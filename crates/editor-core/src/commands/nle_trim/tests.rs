@@ -1500,9 +1500,10 @@ fn every_head_trim_moves_the_keyframes_with_the_content() {
 
 #[test]
 fn a_cut_right_half_carries_the_keyframes_and_the_transition_at_the_cut_clips_end() {
+    // `x` has 300 frames of media before it, the head the crossfade from `w` plays.
     let items = [
         image("w", "v1", 0, 40),
-        video("x", "v1", 40, 100, 0, 30.0, 1000),
+        video("x", "v1", 40, 100, 300, 30.0, 1000),
         image("y", "v1", 140, 100),
     ];
     let keys = attachments(
@@ -2636,4 +2637,355 @@ fn roll_and_slip_of_reversed_audio_keep_the_sound_under_each_frame() {
     run(&mut s, slip("r", 48, &[]));
     let later: Vec<(i64, f64)> = before.iter().map(|(f, p)| (*f, p + 48.0)).collect();
     same_sound(&played(&s, "r"), &later);
+}
+
+// ---------------------------------------------------------------------------
+// Transition repair: handles, rejoined clips, clip types and what an edit reports
+// ---------------------------------------------------------------------------
+
+/// A video on `v1` with the stored source fields the transition repair reads.
+fn handled_video(
+    id: &str,
+    from: i64,
+    frames: i64,
+    source: (i64, Option<i64>, i64),
+    fps: f64,
+    speed: f64,
+) -> String {
+    let (start, end, length) = source;
+    let end = end.map_or(String::new(), |end| format!(r#", "sourceEnd": {end}"#));
+    format!(
+        r#"{{"id": "{id}", "trackId": "v1", "from": {from}, "durationInFrames": {frames},
+            "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
+            "sourceStart": {start}, "sourceDuration": {length}, "sourceFps": {fps},
+            "speed": {speed}, "embeddedAudioMuted": true{end}}}"#
+    )
+}
+
+/// A clip on `v1` of the 24 fps, 90-frame composition `inner`, from its frame 12.
+fn handled_composition(id: &str, from: i64, frames: i64) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "v1", "from": {from}, "durationInFrames": {frames},
+            "type": "composition", "compositionId": "inner", "compositionWidth": 320,
+            "compositionHeight": 180, "sourceStart": 12, "sourceFps": 24, "speed": 1}}"#
+    )
+}
+
+fn text_clip(id: &str, from: i64, frames: i64) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "v1", "from": {from}, "durationInFrames": {frames},
+            "type": "text", "text": "{id}"}}"#
+    )
+}
+
+/// A document at `fps` with the crossfade `t` from `a` to `b` on `v1` (`alignment` when given)
+/// and the 24 fps, 90-frame composition `inner`.
+fn crossfaded(items: &[String], frames: i64, alignment: Option<f64>, fps: f64) -> String {
+    let alignment = alignment.map_or(String::new(), |a| format!(r#", "alignment": {a}"#));
+    let attachments = format!(
+        r#""transitions": [{{"id": "t", "type": "crossfade", "presentation": "fade",
+            "timing": "linear", "leftClipId": "a", "rightClipId": "b", "trackId": "v1",
+            "durationInFrames": {frames}{alignment}}}], "keyframes": []"#
+    );
+    doc_at(items, &attachments, fps).replace(
+        r#""compositions": []"#,
+        r#""compositions": [{"id": "inner", "fps": 24, "width": 320, "height": 180,
+            "durationInFrames": 90,
+            "tracks": [{"id": "it", "kind": "video", "visible": true, "order": 0, "items": []}],
+            "items": [{"id": "leaf", "trackId": "it", "from": 0, "durationInFrames": 90,
+                "type": "image", "mediaId": "mi", "sourceWidth": 320, "sourceHeight": 180}],
+            "transitions": [], "keyframes": []}]"#,
+    )
+}
+
+/// Lengthens the still `p` before `a` and `b` by 10 frames, which moves both later as they are,
+/// and returns the session with the edit's delta.
+fn after_ripple_before(
+    items: &[String],
+    doc: impl Fn(&[String]) -> String,
+) -> (Session, SessionDelta) {
+    let mut all = vec![image("p", "v1", 0, 50)];
+    all.extend_from_slice(items);
+    let mut s = Session::from_json(&doc(&all), 1).expect("test project parses");
+    let delta = run(&mut s, ripple("p", TrimEdge::End, 10, &[], &[]));
+    (s, delta)
+}
+
+#[test]
+fn a_transition_shortens_to_the_media_its_clips_have_past_the_cut() {
+    let video = handled_video;
+    /// `(name, clips)`, the crossfade's alignment, the timeline rate, and the length the
+    /// editor's transition repair gave the 40-frame crossfade once the clips moved.
+    type Case = ((&'static str, Vec<String>), Option<f64>, f64, f64);
+    let cases: [Case; 6] = [
+        (
+            // 10 frames after `a`, 7 before `b`: a quarter of the crossfade plays before the cut.
+            (
+                "unequal handles",
+                vec![
+                    video("a", 50, 100, (0, Some(100), 110), 30.0, 1.0),
+                    video("b", 150, 100, (7, Some(107), 1000), 30.0, 1.0),
+                ],
+            ),
+            Some(0.25),
+            FPS,
+            13.0,
+        ),
+        (
+            // 23.976 fps media at 1.5x on a 29.97 fps timeline: 16 source frames are 13.3
+            // timeline frames and 9 are 7.5.
+            (
+                "rates",
+                vec![
+                    video("a", 50, 80, (100, Some(196), 212), 24000.0 / 1001.0, 1.5),
+                    video("b", 130, 80, (9, Some(105), 5000), 24000.0 / 1001.0, 1.5),
+                ],
+            ),
+            Some(0.6),
+            FPS_2997,
+            13.0,
+        ),
+        (
+            // `b` starts at frame 12 of a 24 fps composition: 15 timeline frames before it.
+            (
+                "composition head",
+                vec![
+                    video("a", 50, 100, (0, Some(100), 1000), 30.0, 1.0),
+                    handled_composition("b", 150, 40),
+                ],
+            ),
+            None,
+            FPS,
+            31.0,
+        ),
+        (
+            // `a` reaches composition frame 76 of 90: 14 frames, 17.5 timeline frames, after it.
+            (
+                "composition tail",
+                vec![
+                    handled_composition("a", 50, 80),
+                    video("b", 130, 100, (0, Some(100), 1000), 30.0, 1.0),
+                ],
+            ),
+            Some(0.0),
+            FPS,
+            17.0,
+        ),
+        (
+            // No media after `a`, so all of the crossfade plays before the cut, in `b`'s head.
+            (
+                "all before the cut",
+                vec![
+                    video("a", 50, 100, (0, Some(100), 100), 30.0, 1.0),
+                    video("b", 150, 100, (20, Some(120), 1000), 30.0, 1.0),
+                ],
+            ),
+            Some(1.0),
+            FPS,
+            20.0,
+        ),
+        (
+            // A ramped clip's handle runs at its average speed: 5 source frames at 0.625x.
+            (
+                "speed curve",
+                vec![
+                    CurveClip {
+                        id: "a",
+                        from: 50,
+                        length: 160,
+                        ..RAMP
+                    }
+                    .json("v1"),
+                    image("b", "v1", 110, 100),
+                ],
+            ),
+            None,
+            FPS,
+            16.0,
+        ),
+    ];
+    for ((name, items), alignment, fps, frames) in cases {
+        let (s, _) = after_ripple_before(&items, |all| crossfaded(all, 40, alignment, fps));
+        assert_eq!(
+            transitions_of(&s),
+            vec![joined("t", "a", "b", frames)],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_transition_goes_when_its_clips_have_no_media_past_the_cut() {
+    // `a` ends where its media does: a centred crossfade has no frame after the cut to play.
+    let no_tail = [
+        handled_video("a", 50, 100, (0, Some(100), 100), 30.0, 1.0),
+        handled_video("b", 150, 100, (50, Some(150), 1000), 30.0, 1.0),
+    ];
+    let (s, _) = after_ripple_before(&no_tail, |all| crossfaded(all, 40, None, FPS));
+    assert!(transitions_of(&s).is_empty());
+    // A video without `sourceEnd` counts as ending at `sourceDuration`, as the editor read it.
+    let no_end = [
+        handled_video("a", 50, 100, (0, None, 1000), 30.0, 1.0),
+        handled_video("b", 150, 100, (50, Some(150), 1000), 30.0, 1.0),
+    ];
+    let (s, _) = after_ripple_before(&no_end, |all| crossfaded(all, 10, None, FPS));
+    assert!(transitions_of(&s).is_empty());
+}
+
+/// Overwrites `[from, from + 100)` of `v1` with a 100-frame still or Lottie `n`.
+fn overwrite_with(from: i64, source: EditSource) -> Command {
+    Edit {
+        record_out: Some(from + 100),
+        ..Edit::at(from).on_video("v1", "n")
+    }
+    .overwrite(source)
+}
+
+/// 80 frames of a 24 fps Lottie: 100 timeline frames.
+fn lottie_100() -> EditSource {
+    EditSource {
+        source_out: Some(80),
+        ..lottie_source(Some(100.0))
+    }
+}
+
+fn three_stills() -> Vec<String> {
+    vec![
+        image("a", "v1", 0, 100),
+        image("b", "v1", 100, 100),
+        image("c", "v1", 200, 100),
+    ]
+}
+
+#[test]
+fn a_transition_moves_to_the_clip_that_takes_the_place_of_its_gone_clip() {
+    let fresh =
+        || Session::from_json(&crossfaded(&three_stills(), 10, None, FPS), 1).expect("parse");
+    let mut s = fresh();
+    run(&mut s, overwrite_with(100, image_source(Some(0), None)));
+    assert_eq!(transitions_of(&s), vec![joined("t", "a", "n", 10.0)]);
+
+    let mut s = fresh();
+    run(&mut s, overwrite_with(0, image_source(Some(0), None)));
+    assert_eq!(transitions_of(&s), vec![joined("t", "n", "b", 10.0)]);
+
+    // A Lottie cannot hold a transition, so nothing takes `b`'s place.
+    let mut s = fresh();
+    run(&mut s, overwrite_with(100, lottie_100()));
+    assert!(transitions_of(&s).is_empty());
+}
+
+#[test]
+fn a_transition_on_a_clip_that_cannot_hold_one_goes_once_an_edit_touches_it() {
+    let items = [text_clip("a", 0, 100), image("b", "v1", 100, 100)];
+    let mut s = Session::from_json(&crossfaded(&items, 10, None, FPS), 1).expect("parse");
+    run(&mut s, ripple("a", TrimEdge::End, 10, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 110), at("b", 110, 210)]);
+    assert!(transitions_of(&s).is_empty());
+}
+
+fn broke(
+    reason: TransitionBreakageReason,
+    message: &str,
+    clips: &[&str],
+) -> Vec<TransitionBreakage> {
+    vec![TransitionBreakage {
+        transition_id: "t".into(),
+        reason,
+        message: message.into(),
+        affected_clip_ids: clips.iter().map(|c| (*c).to_owned()).collect(),
+    }]
+}
+
+#[test]
+fn an_edit_reports_each_transition_it_removes_with_the_editors_reason() {
+    use TransitionBreakageReason as R;
+    let both = ["a", "b"];
+
+    let mut s = Session::from_json(&crossfaded(&three_stills(), 10, None, FPS), 1).expect("parse");
+    let delta = run(
+        &mut s,
+        Edit::at(100)
+            .on_video("v1", "n")
+            .insert(image_source(Some(0), Some(10))),
+    );
+    let not_adjacent = broke(
+        R::NotAdjacent,
+        "Transition removed: clips no longer meet at the cut",
+        &both,
+    );
+    assert_eq!(delta.transition_breakages, not_adjacent);
+    // Only the edit reports it: its undo puts the transition back and reports nothing.
+    assert!(s.undo(None).expect("undo").transition_breakages.is_empty());
+    assert_eq!(transitions_of(&s), vec![joined("t", "a", "b", 10.0)]);
+
+    let mut s = Session::from_json(&crossfaded(&three_stills(), 10, None, FPS), 1).expect("parse");
+    let delta = run(&mut s, overwrite_with(100, lottie_100()));
+    assert_eq!(
+        delta.transition_breakages,
+        broke(R::ClipDeleted, "Transition removed: clip deleted", &["b"])
+    );
+
+    let no_tail = [
+        handled_video("a", 50, 100, (0, Some(100), 100), 30.0, 1.0),
+        handled_video("b", 150, 100, (50, Some(150), 1000), 30.0, 1.0),
+    ];
+    let (_, delta) = after_ripple_before(&no_tail, |all| crossfaded(all, 40, None, FPS));
+    let no_handle = broke(
+        R::InsufficientHandle,
+        "Transition removed: clips do not have enough handle for any duration",
+        &both,
+    );
+    assert_eq!(delta.transition_breakages, no_handle);
+
+    // A one-frame clip leaves no frame for any length.
+    let stills = [image("a", "v1", 0, 100), image("b", "v1", 100, 100)];
+    let mut s = Session::from_json(&crossfaded(&stills, 10, None, FPS), 1).expect("parse");
+    let delta = run(&mut s, ripple("b", TrimEdge::End, -99, &[], &[]));
+    assert_eq!(delta.transition_breakages, no_handle);
+
+    let items = [text_clip("a", 0, 100), image("b", "v1", 100, 100)];
+    let mut s = Session::from_json(&crossfaded(&items, 10, None, FPS), 1).expect("parse");
+    let delta = run(&mut s, ripple("a", TrimEdge::End, 10, &[], &[]));
+    assert_eq!(
+        delta.transition_breakages,
+        broke(
+            R::InvalidType,
+            "Transition removed: clip type does not support transitions",
+            &both
+        )
+    );
+
+    // `b` overlaps `a` by 10 frames under a 20-frame crossfade; trimmed to 4 frames it is too
+    // short for the 10 frames the overlap allows.
+    let overlapped = [image("a", "v1", 0, 100), image("b", "v1", 90, 60)];
+    let mut s = Session::from_json(&crossfaded(&overlapped, 20, None, FPS), 1).expect("parse");
+    let delta = run(&mut s, ripple("b", TrimEdge::Start, 56, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 100), at("b", 90, 94)]);
+    assert_eq!(
+        delta.transition_breakages,
+        broke(
+            R::InvalidDuration,
+            "Transition removed: legacy overlap too small for any transition duration",
+            &both
+        )
+    );
+}
+
+#[test]
+fn the_delta_names_removed_transitions_in_camel_case_and_omits_an_empty_list() {
+    let mut s = Session::from_json(&crossfaded(&three_stills(), 10, None, FPS), 1).expect("parse");
+    let delta = run(&mut s, overwrite_with(100, lottie_100()));
+    let json = serde_json::to_value(&delta).expect("serialize");
+    assert_eq!(
+        json["transitionBreakages"],
+        serde_json::json!([{
+            "transitionId": "t",
+            "reason": "clip_deleted",
+            "message": "Transition removed: clip deleted",
+            "affectedClipIds": ["b"]
+        }])
+    );
+    let undo = serde_json::to_value(s.undo(None).expect("undo")).expect("serialize");
+    assert!(undo.get("transitionBreakages").is_none());
 }

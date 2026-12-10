@@ -241,6 +241,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Composition],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         InverseOp::RestoreComposition { id, comp } => {
@@ -252,6 +253,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Composition],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         InverseOp::RestoreProjectMetadata {
@@ -275,6 +277,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Metadata],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         InverseOp::RestoreMediaPath { media_id, old_path } => {
@@ -293,6 +296,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Media],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         InverseOp::RestorePatchedSections {
@@ -335,6 +339,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Items],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         _ => Err(SessionError::Invalid {

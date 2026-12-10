@@ -8,7 +8,7 @@ import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
 import { useMediaLibraryStore } from '../../../deps/media-library-store'
-import { execute, applyTransitionRepairs } from '../shared'
+import { execute, applyTransitionRepairs, reportSessionTransitionBreakages } from '../shared'
 import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
 import { getAttachedCaptionItemIds } from '../../../utils/linked-items'
 import { clampToAdjacentItems, clampTrimAmount } from '../../../utils/trim-utils'
@@ -283,7 +283,7 @@ const TRIM_COMMAND_TYPE: Record<TrimKind, string> = {
 /**
  * Applies a trim through the session as one undo step. The returned promise settles once the
  * session's result is projected into the stores, and never rejects: a refused trim leaves the
- * timeline as it was and tells the user.
+ * timeline as it was and tells the user. The user also hears of each transition a trim removes.
  */
 async function dispatchTrim(
   kind: TrimKind,
@@ -291,6 +291,7 @@ async function dispatchTrim(
   payload: Record<string, unknown>,
 ): Promise<void> {
   if (!built) return
+  const transitionsBefore = useTransitionsStore.getState().transitions
   try {
     const delta = await useSessionStore
       .getState()
@@ -304,6 +305,7 @@ async function dispatchTrim(
     if (!delta) return
     useTimelineSettingsStore.getState().markDirty()
     requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
   } catch (error) {
     log.warn(`${built.command.op} refused`, error)
     toast.warning(i18n.t(`trimCommands.${kind}Refused`))

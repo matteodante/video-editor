@@ -51,6 +51,26 @@ export interface SessionDelta {
   readonly changes: readonly ChangeKind[]
   readonly affectedItemIds: readonly string[]
   readonly affectedFrameRanges: readonly (readonly [number, number])[]
+  /**
+   * The transitions an editorial command removed because their clips can no longer hold them,
+   * with the editor's message for each. Absent when it removed none, and on undo.
+   */
+  readonly transitionBreakages?: readonly SessionTransitionBreakage[]
+}
+
+/** A transition an editorial command removed (`TransitionBreakage` in `editor-core`). */
+export interface SessionTransitionBreakage {
+  readonly transitionId: string
+  readonly reason:
+    | 'clip_deleted'
+    | 'cross_track'
+    | 'not_adjacent'
+    | 'invalid_type'
+    | 'insufficient_handle'
+    | 'invalid_duration'
+  readonly message: string
+  /** The deleted clips for `clip_deleted`, else both clips of the transition. */
+  readonly affectedClipIds: readonly string[]
 }
 
 export interface JournalStatus {

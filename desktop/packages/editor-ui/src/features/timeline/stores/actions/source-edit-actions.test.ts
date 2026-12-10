@@ -14,6 +14,8 @@ vi.mock('@/features/timeline/deps/media-library-service', () => ({
 import { toast } from 'sonner'
 import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
 import type { MediaMetadata } from '@/types/storage'
+import type { Transition, TransitionBreakage } from '@/types/transition'
+import { onDomainEvent } from '@/shared/utils/domain-events'
 import { i18nReady } from '@/i18n'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
@@ -26,6 +28,7 @@ import { useItemsStore } from '../items-store'
 import { useMarkersStore } from '../markers-store'
 import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
+import { useTransitionsStore } from '../transitions-store'
 import { performInsertEdit } from './source-edit-actions'
 import { clearInOutPoints, setInPoint, setOutPoint } from './marker-actions'
 
@@ -74,20 +77,28 @@ interface SessionDoc {
   items: unknown[]
 }
 
-/** A session that applies commands through `apply`, with an undo and a redo stack of documents. */
-function installSession(initial: SessionDoc, apply: (command: EditorCommand, doc: SessionDoc) => SessionDoc) {
+/**
+ * A session that applies commands through `apply`, with an undo and a redo stack of documents.
+ * Its edits and redos report `breakages` as the transitions they removed.
+ */
+function installSession(
+  initial: SessionDoc,
+  apply: (command: EditorCommand, doc: SessionDoc) => SessionDoc,
+  breakages: readonly object[] = [],
+) {
   const sent: { command: EditorCommand; media?: Record<string, string> }[] = []
   const past: SessionDoc[] = []
   const future: SessionDoc[] = []
   let current = initial
   let revision = 1
-  const delta = (command: string) => ({
+  const delta = (command: string, removed: readonly object[] = []) => ({
     revision: ++revision,
     command,
     compositionId: null,
     changes: ['items'],
     affectedItemIds: [],
     affectedFrameRanges: [],
+    ...(removed.length > 0 ? { transitionBreakages: removed } : {}),
   })
   const bridge = {
     applyCommand: async (command: EditorCommand, _base?: number, mediaPaths?: Record<string, string>) => {
@@ -96,7 +107,7 @@ function installSession(initial: SessionDoc, apply: (command: EditorCommand, doc
       past.push(current)
       future.length = 0
       current = next
-      return delta(command.op)
+      return delta(command.op, breakages)
     },
     undo: async () => {
       future.push(current)
@@ -106,7 +117,7 @@ function installSession(initial: SessionDoc, apply: (command: EditorCommand, doc
     redo: async () => {
       past.push(current)
       current = future.pop()!
-      return delta('redo')
+      return delta('redo', breakages)
     },
     projectJson: async () =>
       JSON.stringify({
@@ -176,6 +187,7 @@ describe('source monitor edits', () => {
   afterEach(() => {
     const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
     if (g.window?.editorHost) g.window.editorHost = { ...g.window.editorHost, session: undefined }
+    useTransitionsStore.getState().setTransitions([])
   })
 
   function installInsertSession() {
@@ -211,6 +223,43 @@ describe('source monitor edits', () => {
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
     expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['INSERT_EDIT'])
     expect(toast.success).toHaveBeenCalledWith('Insert edit applied')
+  })
+
+  it('reports the transitions the edit removed once, not again on its undo or redo', async () => {
+    const crossfade = {
+      id: 'x1',
+      type: 'crossfade',
+      presentation: 'fade',
+      timing: 'linear',
+      leftClipId: 'c1',
+      rightClipId: 'c2',
+      trackId: 'v1',
+      durationInFrames: 10,
+      alignment: 0.5,
+    } as Transition
+    useTransitionsStore.getState().setTransitions([crossfade])
+    const breakage = {
+      transitionId: 'x1',
+      reason: 'not_adjacent',
+      message: 'Transition removed: clips no longer meet at the cut',
+      affectedClipIds: ['c1', 'c2'],
+    }
+    installSession(
+      { tracks: [sessionTrack('v1', 0), sessionTrack('a1', 1)], items: sessionClipOne() },
+      (command, doc) => ({ ...doc, items: itemsAfterInsert(command as InsertEdit) }),
+      [breakage],
+    )
+    const reported: TransitionBreakage[][] = []
+    const stop = onDomainEvent('timeline.transitionBreakagesDetected', ({ breakages }) => {
+      reported.push(breakages)
+    })
+
+    await performInsertEdit()
+    await useSessionStore.getState().undo()
+    await useSessionStore.getState().redo()
+    stop()
+
+    expect(reported).toEqual([[{ ...breakage, transition: crossfade }]])
   })
 
   it('keeps the display metadata of the new clips across undo and redo', async () => {

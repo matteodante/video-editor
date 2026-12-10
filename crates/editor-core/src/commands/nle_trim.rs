@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 
 use super::timeline::recompute_timeline_derived;
 use super::{
-    ChangeKind, Command, InverseOp, RemovedItemSnapshot, SessionDelta, SessionError, timeline_mut,
+    ChangeKind, Command, InverseOp, RemovedItemSnapshot, SessionDelta, SessionError,
+    TransitionBreakage, TransitionBreakageReason, timeline_mut,
 };
 use crate::keyframes::ItemKeyframes;
 use crate::lottie::{LoopMode, LottieTiming};
@@ -207,8 +208,8 @@ fn not_found(what: impl Into<String>) -> SessionError {
 struct Ctx<'c> {
     rate: Rate,
     fps: f64,
-    /// The frame rate of every composition of the project, by id.
-    compositions: &'c HashMap<String, f64>,
+    /// The frame rate and length in frames of every composition of the project, by id.
+    compositions: &'c HashMap<String, (f64, i64)>,
 }
 
 impl Ctx<'_> {
@@ -216,7 +217,7 @@ impl Ctx<'_> {
     /// renderer and the mixer read it: its own `sourceFps`, else the composition's rate.
     fn inner_fps(&self, source_fps: Option<f64>, composition: &str) -> f64 {
         source_fps
-            .or_else(|| self.compositions.get(composition).copied())
+            .or_else(|| self.compositions.get(composition).map(|c| c.0))
             .unwrap_or(self.fps)
     }
 }
@@ -2547,52 +2548,255 @@ fn cut_tails(entries: &[Entry]) -> HashMap<String, String> {
         .collect()
 }
 
-/// What a transition becomes once its clips moved, as the UI repaired transitions after an edit.
+/// A clip as the transition repair reads it.
+struct Joined<'t> {
+    track: &'t str,
+    from: i64,
+    frames: i64,
+    /// The layer, when the clip is one a transition can join: a video, a still or a composition.
+    visual: Option<&'t Layer>,
+}
+
+impl Joined<'_> {
+    fn end(&self) -> i64 {
+        self.from + self.frames
+    }
+}
+
+/// One frame of slack either way at a cut, as the editor and the renderer allow
+/// (`transitions::FRAME_EPSILON`).
+fn meet(left_end: i64, right_from: i64) -> bool {
+    (left_end - right_from).abs() <= 1
+}
+
+fn overlap(left_end: i64, right_from: i64) -> bool {
+    right_from < left_end - 1
+}
+
+/// Source frames as timeline frames at `speed`, as the editor's `sourceToTimelineFrames` counts
+/// them: unchanged at speed 1 and the timeline rate, else scaled and rounded toward zero.
+fn source_to_timeline_frames(frames: f64, speed: f64, source_fps: f64, timeline_fps: f64) -> f64 {
+    let valid = |fps: f64| fps.is_finite() && fps > 0.0;
+    let source_fps = if valid(source_fps) { source_fps } else { 30.0 };
+    let timeline_fps = if valid(timeline_fps) {
+        timeline_fps
+    } else {
+        source_fps
+    };
+    let (source, timeline) = (to_rate(source_fps), to_rate(timeline_fps));
+    if speed == 1.0 && source.num * timeline.den == timeline.num * source.den {
+        return frames;
+    }
+    let scaled = (frames * timeline.num as f64 * source.den as f64)
+        / (timeline.den as f64 * source.num as f64 * speed);
+    if scaled < 0.0 {
+        -(-scaled).floor()
+    } else {
+        scaled.floor()
+    }
+}
+
+/// Timeline frames of media a clip has before its start (`head`) or after its end, as the
+/// editor's `getAvailableHandle` read them from the clip's stored source fields: unbounded for a
+/// still; for a video or a composition the source frames before `sourceStart`, or between
+/// `sourceEnd` (else `sourceDuration`) and `sourceDuration`, at its `speed` (a ramp's average)
+/// and `sourceFps` (else the timeline rate).
+fn transition_handle(l: &Layer, head: bool, ctx: Ctx<'_>) -> f64 {
+    let (start, end, length, source_fps, speed) = match &l.content {
+        Content::Video { clip, .. } => (
+            clip.timing.source_start.unwrap_or(0.0),
+            clip.timing.source_end,
+            clip.source_duration,
+            clip.source_fps,
+            clip.timing.speed.unwrap_or(1.0),
+        ),
+        Content::Composition {
+            id,
+            source_start,
+            speed,
+            source_fps,
+            ..
+        } => {
+            // The session keeps no `sourceEnd` or `sourceDuration` on a composition clip. The
+            // editor set both to the composition's length and moved the end with each trim, to
+            // the composition frame the clip's last frame reaches.
+            let length = ctx.compositions.get(id).map(|c| c.1 as f64);
+            let reach = timeline_to_source_frames(
+                l.duration_in_frames as f64,
+                *speed,
+                ctx.fps,
+                ctx.inner_fps(*source_fps, id),
+            )
+            .trunc();
+            let end = (speed.is_finite() && *speed > 0.0).then_some(*source_start as f64 + reach);
+            (*source_start as f64, end, length, *source_fps, *speed)
+        }
+        _ => return f64::INFINITY,
+    };
+    let frames = if head {
+        start
+    } else {
+        let length = length.unwrap_or(0.0);
+        (length - end.unwrap_or(length)).max(0.0)
+    };
+    source_to_timeline_frames(frames, speed, source_fps.unwrap_or(ctx.fps), ctx.fps)
+}
+
+/// The longest transition two meeting clips hold, as the editor's
+/// `getMaxTransitionDurationForHandles`: a frame shorter than the shorter clip at most, with its
+/// part after the cut within the left clip's tail handle and its part before the cut within the
+/// right clip's head handle. 0 when no length fits.
+fn max_transition_frames(left: &Layer, right: &Layer, alignment: Option<f64>, ctx: Ctx<'_>) -> i64 {
+    let by_clips = left.duration_in_frames.min(right.duration_in_frames) - 1;
+    if by_clips < 1 {
+        return 0;
+    }
+    let tail = transition_handle(left, false, ctx);
+    let head = transition_handle(right, true, ctx);
+    let alignment = alignment.unwrap_or(0.5).clamp(0.0, 1.0);
+    let fits = |frames: i64| {
+        let before = (frames as f64 * alignment).floor();
+        let after = frames as f64 - before;
+        after <= tail && before <= head
+    };
+    let (mut low, mut high, mut best) = (1, by_clips, 0);
+    while low <= high {
+        let mid = (low + high) / 2;
+        if fits(mid) {
+            best = mid;
+            low = mid + 1;
+        } else {
+            high = mid - 1;
+        }
+    }
+    best
+}
+
+/// What a transition becomes once its clips changed, as the editor's transition repair
+/// (`tryRepairTransition`) decided it.
 enum Repair {
     Keep,
     Resize(f64),
-    Drop,
+    /// A clip of it is gone and the clip next to the other one takes its place: the left clip
+    /// when `left` holds, else the right one.
+    Rejoin {
+        left: bool,
+        id: String,
+    },
+    Drop(TransitionBreakageReason, &'static str, Vec<String>),
 }
 
-fn repair(t: &Transition, spans: &HashMap<&str, (&str, i64, i64)>) -> Repair {
-    let (
-        Some(&(left_track, left_from, left_frames)),
-        Some(&(right_track, right_from, right_frames)),
-    ) = (
-        spans.get(t.left_clip_id.as_str()),
-        spans.get(t.right_clip_id.as_str()),
-    )
-    else {
-        return Repair::Drop;
+/// The clip next to `kept` on its track that meets or overlaps it, on the side the gone clip was
+/// on (`left`), when a transition can join it.
+fn neighbour_for(
+    kept_id: &str,
+    kept: &Joined<'_>,
+    left: bool,
+    by_track: &HashMap<&str, Vec<(&str, &Joined<'_>)>>,
+) -> Option<String> {
+    let clips = by_track.get(kept.track)?;
+    let at = clips.iter().position(|(id, _)| *id == kept_id)?;
+    let (id, clip) = if left {
+        clips.get(at.checked_sub(1)?)?
+    } else {
+        clips.get(at + 1)?
     };
-    if left_track != right_track {
-        return Repair::Drop;
+    let joins = if left {
+        meet(clip.end(), kept.from) || overlap(clip.end(), kept.from)
+    } else {
+        meet(kept.end(), clip.from) || overlap(kept.end(), clip.from)
+    };
+    joins.then(|| (*id).to_owned())
+}
+
+fn repair(
+    t: &Transition,
+    clips: &HashMap<&str, Joined<'_>>,
+    by_track: &HashMap<&str, Vec<(&str, &Joined<'_>)>>,
+    ctx: Ctx<'_>,
+) -> Repair {
+    let both = || vec![t.left_clip_id.clone(), t.right_clip_id.clone()];
+    let (left, right) = match (
+        clips.get(t.left_clip_id.as_str()),
+        clips.get(t.right_clip_id.as_str()),
+    ) {
+        (Some(left), Some(right)) => (left, right),
+        (left, right) => {
+            let rejoined = match (left, right) {
+                (None, Some(right)) => neighbour_for(&t.right_clip_id, right, true, by_track)
+                    .map(|id| Repair::Rejoin { left: true, id }),
+                (Some(left), None) => neighbour_for(&t.left_clip_id, left, false, by_track)
+                    .map(|id| Repair::Rejoin { left: false, id }),
+                _ => None,
+            };
+            if let Some(rejoined) = rejoined {
+                return rejoined;
+            }
+            let mut gone = Vec::new();
+            if left.is_none() {
+                gone.push(t.left_clip_id.clone());
+            }
+            if right.is_none() {
+                gone.push(t.right_clip_id.clone());
+            }
+            let message = if gone.len() > 1 {
+                "Transition removed: clips deleted"
+            } else {
+                "Transition removed: clip deleted"
+            };
+            return Repair::Drop(TransitionBreakageReason::ClipDeleted, message, gone);
+        }
+    };
+    if left.track != right.track {
+        return Repair::Drop(
+            TransitionBreakageReason::CrossTrack,
+            "Transition removed: clips moved to different tracks",
+            both(),
+        );
     }
-    let left_end = left_from + left_frames;
-    // One frame of slack either way, as the renderer allows (`transitions::FRAME_EPSILON`).
-    // Clips that meet hold a transition up to one frame shorter than the shorter clip.
-    if (left_end - right_from).abs() <= 1 {
-        let most = (left_frames.min(right_frames) - 1) as f64;
-        return if most < 1.0 {
-            Repair::Drop
-        } else if t.duration_in_frames > most {
-            Repair::Resize(most)
+    let left_end = left.end();
+    let meets = meet(left_end, right.from);
+    if !meets && !overlap(left_end, right.from) {
+        return Repair::Drop(
+            TransitionBreakageReason::NotAdjacent,
+            "Transition removed: clips no longer meet at the cut",
+            both(),
+        );
+    }
+    let (Some(left_layer), Some(right_layer)) = (left.visual, right.visual) else {
+        return Repair::Drop(
+            TransitionBreakageReason::InvalidType,
+            "Transition removed: clip type does not support transitions",
+            both(),
+        );
+    };
+    if meets {
+        let most = max_transition_frames(left_layer, right_layer, t.alignment, ctx);
+        return if most <= 0 {
+            Repair::Drop(
+                TransitionBreakageReason::InsufficientHandle,
+                "Transition removed: clips do not have enough handle for any duration",
+                both(),
+            )
+        } else if t.duration_in_frames > most as f64 {
+            Repair::Resize(most as f64)
         } else {
             Repair::Keep
         };
     }
-    if right_from >= left_end - 1 {
-        return Repair::Drop;
-    }
     // An overlap under the transition, as older projects saved it.
-    let (left_frames, right_frames) = (left_frames as f64, right_frames as f64);
-    let overlap = (left_end - right_from) as f64;
+    let (left_frames, right_frames) = (left.frames as f64, right.frames as f64);
+    let overlap = (left_end - right.from) as f64;
     if overlap < t.duration_in_frames {
         let frames = overlap.floor().max(2.0);
         return if frames < left_frames && frames < right_frames {
             Repair::Resize(frames)
         } else {
-            Repair::Drop
+            Repair::Drop(
+                TransitionBreakageReason::InvalidDuration,
+                "Transition removed: legacy overlap too small for any transition duration",
+                both(),
+            )
         };
     }
     if t.duration_in_frames >= left_frames || t.duration_in_frames >= right_frames {
@@ -2602,26 +2806,57 @@ fn repair(t: &Transition, spans: &HashMap<&str, (&str, i64, i64)>) -> Repair {
 }
 
 /// Moves the transitions at the end of each cut item to the piece that now ends there, then
-/// drops or shortens those of the `changed` items whose clips no longer meet. Returns the
-/// transitions as they were when any changed.
+/// repairs those of the `changed` items as the editor did: a transition whose clip is gone moves
+/// to the clip that took its place, one longer than its clips' media past the cut allows
+/// shortens, and one its clips can no longer hold goes, with the reason. Returns the transitions
+/// as they were when any changed, and the ones removed.
 fn repair_transitions(
     tl: &mut Timeline,
     tails: &HashMap<String, String>,
     changed: &HashSet<&str>,
-) -> Option<Vec<Transition>> {
+    ctx: Ctx<'_>,
+) -> (Option<Vec<Transition>>, Vec<TransitionBreakage>) {
+    let mut breakages = Vec::new();
     let next: Vec<Transition> = {
-        fn span<T: Kind>(item: &T) -> (&str, (&str, i64, i64)) {
-            (item.id(), (item.track(), item.start(), item.frames()))
+        fn joined<T: Kind>(item: &T) -> (&str, Joined<'_>) {
+            let clip = Joined {
+                track: item.track(),
+                from: item.start(),
+                frames: item.frames(),
+                visual: None,
+            };
+            (item.id(), clip)
         }
-        let spans: HashMap<&str, (&str, i64, i64)> = tl
-            .layers
-            .iter()
-            .map(span)
-            .chain(tl.masks.iter().map(span))
-            .chain(tl.controllers.iter().map(span))
-            .chain(tl.adjustments.iter().map(span))
-            .chain(tl.audio.iter().map(span))
+        let layers = tl.layers.iter().map(|l| {
+            let (id, mut clip) = joined(l);
+            if matches!(
+                l.content,
+                Content::Video { .. } | Content::Image { .. } | Content::Composition { .. }
+            ) {
+                clip.visual = Some(l);
+            }
+            (id, clip)
+        });
+        let clips: HashMap<&str, Joined<'_>> = layers
+            .chain(tl.masks.iter().map(joined))
+            .chain(tl.controllers.iter().map(joined))
+            .chain(tl.adjustments.iter().map(joined))
+            .chain(tl.audio.iter().map(joined))
             .collect();
+        // The clips a transition can join on each track, by start; a stable sort keeps the
+        // timeline's order among clips that start together.
+        let mut by_track: HashMap<&str, Vec<(&str, &Joined<'_>)>> = HashMap::new();
+        for l in &tl.layers {
+            if let Some(clip) = clips.get(l.id.as_str()).filter(|c| c.visual.is_some()) {
+                by_track
+                    .entry(clip.track)
+                    .or_default()
+                    .push((l.id.as_str(), clip));
+            }
+        }
+        for clips in by_track.values_mut() {
+            clips.sort_by_key(|(_, clip)| clip.from);
+        }
         tl.transitions
             .iter()
             .filter_map(|t| {
@@ -2634,22 +2869,40 @@ fn repair_transitions(
                 {
                     return Some(t);
                 }
-                match repair(&t, &spans) {
+                match repair(&t, &clips, &by_track, ctx) {
                     Repair::Keep => Some(t),
                     Repair::Resize(frames) => {
                         t.duration_in_frames = frames;
                         Some(t)
                     }
-                    Repair::Drop => None,
+                    Repair::Rejoin { left: true, id } => {
+                        t.left_clip_id = id;
+                        Some(t)
+                    }
+                    Repair::Rejoin { left: false, id } => {
+                        t.right_clip_id = id;
+                        Some(t)
+                    }
+                    Repair::Drop(reason, message, affected_clip_ids) => {
+                        breakages.push(TransitionBreakage {
+                            transition_id: t.id.clone(),
+                            reason,
+                            message: message.to_owned(),
+                            affected_clip_ids,
+                        });
+                        None
+                    }
                 }
             })
             .collect()
     };
-    (next != tl.transitions).then(|| std::mem::replace(&mut tl.transitions, next))
+    let before = (next != tl.transitions).then(|| std::mem::replace(&mut tl.transitions, next));
+    (before, breakages)
 }
 
-/// Applies a planned draft to the timeline and returns its exact inverse.
-fn commit(tl: &mut Timeline, draft: Draft<'_>) -> NleUndo {
+/// Applies a planned draft to the timeline and returns its exact inverse, with the transitions
+/// it removed.
+fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<TransitionBreakage>) {
     let mut undo = NleUndo::default();
     let keyframes = planned_keyframes(tl, &draft.entries);
     let tails = cut_tails(&draft.entries);
@@ -2725,8 +2978,9 @@ fn commit(tl: &mut Timeline, draft: Draft<'_>) -> NleUndo {
         }
     }
     let changed: HashSet<&str> = undo.report.item_ids.iter().map(String::as_str).collect();
-    undo.transitions = repair_transitions(tl, &tails, &changed);
-    undo
+    let (transitions, breakages) = repair_transitions(tl, &tails, &changed, ctx);
+    undo.transitions = transitions;
+    (undo, breakages)
 }
 
 // ---------------------------------------------------------------------------
@@ -2747,10 +3001,10 @@ pub(super) fn exec(
             .ok_or_else(|| not_found(format!("composition `{cid}`")))?,
         None => project.fps,
     };
-    let compositions: HashMap<String, f64> = project
+    let compositions: HashMap<String, (f64, i64)> = project
         .compositions
         .iter()
-        .map(|(id, c)| (id.clone(), c.fps))
+        .map(|(id, c)| (id.clone(), (c.fps, c.duration_in_frames)))
         .collect();
     let ctx = Ctx {
         rate: rate_of(fps, "the composition fps")?,
@@ -2861,9 +3115,10 @@ pub(super) fn exec(
             )));
         }
     };
-    let undo = commit(tl, draft);
+    let (undo, breakages) = commit(tl, draft, ctx);
     recompute_timeline_derived(tl);
     undo.fill(delta);
+    delta.transition_breakages = breakages;
     Ok(InverseOp::RestoreNleEdit {
         composition_id,
         undo: Box::new(undo),
@@ -2892,6 +3147,7 @@ pub(super) fn apply_inverse(
         changes: Vec::new(),
         affected_item_ids: Vec::new(),
         affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
     };
     undo.fill(&mut delta);
     Ok(delta)

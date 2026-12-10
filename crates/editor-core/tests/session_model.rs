@@ -46,8 +46,9 @@ fn base_project_json() -> String {
 /// The base project plus a 24 fps video track `t2` (`r-a`, `r-b`, `r-c` back to back),
 /// an audio track `t3` whose items `x-a`, `x-b`, `x-c` sit under them, each linked to
 /// the video above it (`g-a`, `g-b`, `g-c`), crossfades `r-a`->`r-b` and
-/// `clip-0`->`clip-1`, and opacity keyframes on `r-b` and `clip-0`. `r-c` ramps its speed
-/// with linear and eased segments, and `x-c` plays reversed.
+/// `clip-0`->`clip-1`, and opacity keyframes on `r-b` and `clip-0`. `r-a` and `r-b` end
+/// 800 source frames in, leaving media past the crossfaded cut; `r-c` ramps its speed with
+/// linear and eased segments, and `x-c` plays reversed.
 fn editorial_project_json() -> String {
     let video = |id: &str, from: i64, group: &str, extra: &str| {
         format!(
@@ -69,8 +70,8 @@ fn editorial_project_json() -> String {
         {"frame": 450, "speed": 2.4}, {"frame": 700, "speed": 0.33, "ease": "ease-out"},
         {"frame": 1000, "speed": 1.37}]}"#;
     let items = [
-        video("r-a", 0, "g-a", ""),
-        video("r-b", 1000, "g-b", ""),
+        video("r-a", 0, "g-a", r#", "sourceEnd": 10800"#),
+        video("r-b", 1000, "g-b", r#", "sourceEnd": 10800"#),
         video("r-c", 2000, "g-c", ramp),
         audio("x-a", 0, "g-a", ""),
         audio("x-b", 1000, "g-b", ""),

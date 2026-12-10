@@ -1000,6 +1000,40 @@ pub struct SessionDelta {
     pub changes: Vec<ChangeKind>,
     pub affected_item_ids: Vec<String>,
     pub affected_frame_ranges: Vec<(i64, i64)>,
+    /// The transitions an editorial command removed because their clips can no longer hold
+    /// them, in timeline order. Empty for every other command and for an undo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transition_breakages: Vec<TransitionBreakage>,
+}
+
+/// Why an edit removed a transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionBreakageReason {
+    /// A clip of the transition is gone and no clip next to the other one can take its place.
+    ClipDeleted,
+    /// Its clips are on different tracks.
+    CrossTrack,
+    /// Its clips no longer meet or overlap at the cut.
+    NotAdjacent,
+    /// A clip of the transition is not a video, a still or a composition.
+    InvalidType,
+    /// Its clips have no media past the cut for a transition of any length.
+    InsufficientHandle,
+    /// The overlap under it, or a clip, is too short for any length.
+    InvalidDuration,
+}
+
+/// A transition an edit removed, with the message the editor shows for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionBreakage {
+    pub transition_id: String,
+    pub reason: TransitionBreakageReason,
+    pub message: String,
+    /// The clips that broke it: the deleted ones for [`TransitionBreakageReason::ClipDeleted`],
+    /// else both of its clips.
+    pub affected_clip_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1260,6 +1294,7 @@ pub(crate) fn execute(
         changes: Vec::new(),
         affected_item_ids: Vec::new(),
         affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
     };
     let inv = match cmd {
         Command::AddTrack { .. }

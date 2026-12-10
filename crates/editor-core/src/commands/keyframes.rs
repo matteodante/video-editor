@@ -277,6 +277,7 @@ pub(super) fn apply_inverse(
         changes: vec![ChangeKind::Keyframes],
         affected_item_ids: vec![item_id.clone()],
         affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
     })
 }
 

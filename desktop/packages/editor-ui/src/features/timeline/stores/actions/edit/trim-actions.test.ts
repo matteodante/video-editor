@@ -3,9 +3,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }))
 
 import { toast } from 'sonner'
-import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
+import type { EditorCommand, HostBridge, SessionBridge, SessionDelta } from '@editor/host-bridge'
 import type { MediaMetadata } from '@/types/storage'
 import type { TextItem } from '@/types/timeline'
+import type { Transition, TransitionBreakage } from '@/types/transition'
+import { onDomainEvent } from '@/shared/utils/domain-events'
 import { i18nReady } from '@/i18n'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
@@ -13,6 +15,7 @@ import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from 
 import { useItemsStore } from '../../items-store'
 import { useSessionStore } from '../../session-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
+import { useTransitionsStore } from '../../transitions-store'
 import { rippleTrimItem, slideItem, slipItem } from './trim-actions'
 
 const sessionTracks = [
@@ -35,7 +38,12 @@ function sessionItemsAfterRipple(rightHalfId: string): unknown[] {
 }
 
 function installBridge(
-  applyCommand: (command: EditorCommand) => { revision: number; items: unknown[]; affected: string[] },
+  applyCommand: (command: EditorCommand) => {
+    revision: number
+    items: unknown[]
+    affected: string[]
+    transitionBreakages?: SessionDelta['transitionBreakages']
+  },
 ): EditorCommand[] {
   const sent: EditorCommand[] = []
   let items: unknown[] = []
@@ -51,6 +59,7 @@ function installBridge(
         changes: ['items'],
         affectedItemIds: result.affected,
         affectedFrameRanges: [],
+        ...(result.transitionBreakages ? { transitionBreakages: result.transitionBreakages } : {}),
       }
     },
     projectJson: async () =>
@@ -103,6 +112,7 @@ describe('trim actions dispatch session commands', () => {
   afterEach(() => {
     const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
     if (g.window?.editorHost) g.window.editorHost = { ...g.window.editorHost, session: undefined }
+    useTransitionsStore.getState().setTransitions([])
   })
 
   it('commits a ripple as one rippleTrim and projects the cut title with its display metadata', async () => {
@@ -132,6 +142,50 @@ describe('trim actions dispatch session commands', () => {
       { type: 'RIPPLE_EDIT', payload: { id: 'c1', handle: 'end', trimDelta: -30 } },
     ])
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+  })
+
+  it('reports the transitions the trim removed with the session\'s reasons and the transitions as they were', async () => {
+    const crossfade = {
+      id: 'x1',
+      type: 'crossfade',
+      presentation: 'fade',
+      timing: 'linear',
+      leftClipId: 'c1',
+      rightClipId: 'c2',
+      trackId: 'v1',
+      durationInFrames: 10,
+      alignment: 0.5,
+    } as Transition
+    useTransitionsStore.getState().setTransitions([crossfade])
+    installBridge((command) => {
+      const rightHalfId = (command as { split_ids: Record<string, string> }).split_ids.t1!
+      return {
+        revision: 2,
+        items: sessionItemsAfterRipple(rightHalfId),
+        affected: ['c1'],
+        transitionBreakages: [{
+          transitionId: 'x1',
+          reason: 'not_adjacent',
+          message: 'Transition removed: clips no longer meet at the cut',
+          affectedClipIds: ['c1', 'c2'],
+        }],
+      }
+    })
+    const reported: TransitionBreakage[][] = []
+    const stop = onDomainEvent('timeline.transitionBreakagesDetected', ({ breakages }) => {
+      reported.push(breakages)
+    })
+
+    await rippleTrimItem('c1', 'end', -30)
+    stop()
+
+    expect(reported).toEqual([[{ ...{
+        transitionId: 'x1',
+        reason: 'not_adjacent',
+        message: 'Transition removed: clips no longer meet at the cut',
+        affectedClipIds: ['c1', 'c2'],
+      }, transition: crossfade }]])
+    expect(useTransitionsStore.getState().transitions).toEqual([])
   })
 
   it('tells the user when the session refuses a trim and keeps no undo step', async () => {

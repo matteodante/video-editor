@@ -1,6 +1,7 @@
 import type { MediaMetadata } from '@/types/storage'
 import type { TimelineCommand } from '../commands/types'
 import { useItemsStore } from '../items-store'
+import { useTransitionsStore } from '../transitions-store'
 import { useMarkersStore } from '../markers-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
@@ -17,7 +18,7 @@ import { useSubclipsStore } from '@/studio/subclips'
 import { resolveSourceWindow } from '@/studio/subclips/monitor'
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
-import { getLogger } from './shared'
+import { getLogger, reportSessionTransitionBreakages } from './shared'
 import {
   buildSourceEdit,
   type SourceEditFit,
@@ -166,6 +167,7 @@ async function applySourceEdit(
       added.push(step.meta)
     }
     const media = mediaPathRecord(useMediaLibraryStore.getState().mediaById[mediaId])
+    const transitionsBefore = useTransitionsStore.getState().transitions
     const delta = await session.dispatchCommand(
       plan.edit.command,
       plan.edit.meta,
@@ -174,6 +176,7 @@ async function applySourceEdit(
       plan.edit.seed,
     )
     if (!delta) return
+    reportSessionTransitionBreakages(delta, transitionsBefore)
   } catch (error) {
     await undoAddedTracks(added)
     toast.error(i18n.t('sourceEdit.toast.failed'), {
