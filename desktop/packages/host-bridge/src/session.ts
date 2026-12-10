@@ -405,8 +405,23 @@ export type EditorCommand =
       readonly item_id: string
       readonly targets: readonly ChannelTargetCommand[]
     }
+  | {
+      readonly op: 'deleteSourceRanges'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly ranges: readonly SourceRangeCommand[]
+    }
 
 export type AutomationLaneName = 'volume' | 'pan'
+
+/**
+ * A span of the clip's source media in seconds (a transcript's word times). `deleteSourceRanges` removes every
+ * part of the item, and of the clips linked to it, that plays these spans and closes the gaps on their tracks.
+ */
+export interface SourceRangeCommand {
+  readonly start: number
+  readonly end: number
+}
 
 export interface AutomationPointCommand {
   readonly frame: number
