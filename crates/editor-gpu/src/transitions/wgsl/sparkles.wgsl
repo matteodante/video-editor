@@ -275,7 +275,7 @@ fn sparklesFragment(input: VertexOutput) -> @location(0) vec4f {
     + (glowColor * sparkleFlash * 0.72);
   let compressed = 1.0 - exp(-lifted * (1.0 + (edgeGlow * 0.45)));
 
-  let outRgb = clamp(mix(lifted, compressed, 0.46), vec3f(0.0), vec3f(1.0));
+  let outRgb = clamp(mix(lifted, compressed, 0.46), vec3f(0.0), vec3f(1.0)); // float32: let outRgb = max(mix(lifted, compressed, 0.46), vec3f(0.0));
   let emissiveAlpha = max(outRgb.r, max(outRgb.g, outRgb.b));
   let outAlpha = clamp(max(color.a, emissiveAlpha), 0.0, 1.0);
   return vec4f(outRgb, outAlpha);

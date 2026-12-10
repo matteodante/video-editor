@@ -60,7 +60,20 @@ pub(super) fn exec(
             fps,
             background,
             master_bus_db,
+            working_format,
         } => {
+            let working_format = match working_format {
+                None => None,
+                Some(name) => {
+                    Some(crate::project::WorkingFormat::parse(name).ok_or_else(|| {
+                        SessionError::Invalid {
+                            reason: format!(
+                                "workingFormat `{name}` is neither float16 nor float32"
+                            ),
+                        }
+                    })?)
+                }
+            };
             if let Some(w) = width
                 && *w == 0
             {
@@ -95,6 +108,7 @@ pub(super) fn exec(
                 fps: project.fps,
                 background: project.background,
                 master_bus_db: project.master_bus_db,
+                working_format: project.working_format,
             };
             if let Some(w) = width {
                 project.width = *w;
@@ -110,6 +124,9 @@ pub(super) fn exec(
             }
             if let Some(db) = master_bus_db {
                 project.master_bus_db = *db;
+            }
+            if let Some(working) = working_format {
+                project.working_format = working;
             }
             delta.changes.push(ChangeKind::Metadata);
             Ok(inv)
@@ -242,12 +259,14 @@ pub(super) fn apply_inverse(
             fps,
             background,
             master_bus_db,
+            working_format,
         } => {
             project.width = *width;
             project.height = *height;
             project.fps = *fps;
             project.background = *background;
             project.master_bus_db = *master_bus_db;
+            project.working_format = *working_format;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),

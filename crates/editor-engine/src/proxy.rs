@@ -90,6 +90,7 @@ pub fn generate_proxy(
         use editor_gpu::interop::Importer;
         #[cfg(target_os = "macos")]
         use editor_gpu::interop::corevideo::CoreVideoImporter;
+        use editor_gpu::working::WorkingFormat;
         use editor_media::encode::{EncodeBackend, EncodeCodec, EncodeSettings, VideoEncoder};
         use editor_media::probe::probe_media;
         use editor_types::compose::{LayerPlacement, MaskSet};
@@ -137,8 +138,14 @@ pub fn generate_proxy(
         let mut decoder = open(&importer, source, Policy::Fallback)?;
         #[cfg(target_os = "macos")]
         let writer = CoreVideoImporter::new_writable(&gpu.device).map_err(|e| e.to_string())?;
-        let yuv_to_linear = YuvToLinear::new(&gpu.device);
-        let compositor = Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        // A proxy is an 8/10-bit display-referred file, so its transcode runs in half float whatever the project's
+        // working format.
+        let yuv_to_linear = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
+        let compositor = Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let linear_to_yuv = LinearToYuv::new(&gpu.device);
 
         let make_backend = || -> Result<EncodeBackend, String> {
@@ -338,6 +345,7 @@ pub fn generate_proxy(
                 let t = YuvToLinear::output_texture(
                     &gpu.device,
                     &info,
+                    WorkingFormat::Float16,
                     wgpu::TextureUsages::TEXTURE_BINDING,
                 );
                 src_tex = Some((info.width, info.height, t));

@@ -12,6 +12,7 @@ use crate::text::TextStyle;
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformOverride, TransformProperties};
 use crate::transitions::{Transition, Window};
+pub use editor_types::WorkingFormat;
 pub use editor_types::layer::{
     AutoOrientMode, LayerStyle, MaskBooleanMode, MetadataValue, PathVertex as MaskVertex,
     TrackMatte, TrackMatteMode, Transform3D,
@@ -26,6 +27,8 @@ pub struct Project {
     pub master_bus_db: f64,
     pub bus_audio_eq: Option<AudioEqSettings>,
     pub background: [u8; 3],
+    /// The precision the engine keeps the project's pictures in (`metadata.workingFormat`, `float16` when absent).
+    pub working_format: WorkingFormat,
     pub timeline: Timeline,
     pub compositions: HashMap<String, Composition>,
     pub media: HashMap<String, String>,

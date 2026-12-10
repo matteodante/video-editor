@@ -349,6 +349,7 @@ export type EditorCommand =
       readonly fps?: number | null
       readonly background?: readonly [number, number, number] | null
       readonly master_bus_db?: number | null
+      readonly working_format?: 'float16' | 'float32' | null
     }
   | { readonly op: 'setMediaPath'; readonly media_id: string; readonly path: string }
   | { readonly op: 'removeMediaPath'; readonly media_id: string }

@@ -2405,6 +2405,7 @@ pub struct ExportSummaryJs {
     pub elapsed_ms: f64,
     pub codec: String,
     pub audio_codec: String,
+    pub working_format: String,
 }
 
 #[napi(object)]
@@ -2601,6 +2602,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                             elapsed_ms: summary.elapsed_ms as f64,
                             codec: summary.codec.as_str().to_string(),
                             audio_codec: summary.audio_codec.as_str().to_string(),
+                            working_format: summary.working_format.as_str().to_string(),
                         });
                     }
                     Err(e) => {
@@ -2848,7 +2850,10 @@ pub fn render_project_frame(
         }
     }
 
-    let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used);
+    // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
+    let videos =
+        Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
         videos.frame_from_path(e, l, k, p, t)
@@ -2856,7 +2861,7 @@ pub fn render_project_frame(
     let orig_path = |m: &str| videos.original_path(m);
     let stage_provider = registered_stage_provider();
     let format = wgpu::TextureFormat::Rgba32Float;
-    let retime = editor_engine::retime::RetimePasses::new(wgpu::TextureFormat::Rgba16Float);
+    let retime = editor_engine::retime::RetimePasses::new(working);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -2867,11 +2872,12 @@ pub fn render_project_frame(
         retime: Some(&retime),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let compositor = Compositor::new(&gpu.device, format);
+    let compositor = Compositor::new(&gpu.device, format, working);
     let pool = compositor.pool().clone();
     let effects = Effects::with_pool_and_color_spaces(
         &gpu.device,
         format,
+        working,
         pool.clone(),
         registered_color_spaces(),
     )
@@ -2884,7 +2890,8 @@ pub fn render_project_frame(
         |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
             lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
         };
-    let transitions = Transitions::with_pool(&gpu.device, format, pool.clone()).map_err(reason)?;
+    let transitions =
+        Transitions::with_pool(&gpu.device, format, working, pool.clone()).map_err(reason)?;
     let transition_kit = transitions.kit();
     let pin = PinWarper::with_pool(&gpu.device, format, pool);
     let drawer = FrameDrawer {

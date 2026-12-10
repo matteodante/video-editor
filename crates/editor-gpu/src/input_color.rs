@@ -1,5 +1,6 @@
 use crate::compositing::Picture;
 use crate::pool::TexturePool;
+use crate::working::{self, WorkingFormat};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -266,13 +267,14 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 "#;
 
 pub struct InputColorPass {
+    working: WorkingFormat,
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: Mutex<HashMap<String, wgpu::RenderPipeline>>,
 }
 
 impl InputColorPass {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, working: WorkingFormat) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("input color layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -292,6 +294,7 @@ impl InputColorPass {
             immediate_size: 0,
         });
         Self {
+            working,
             layout,
             pipeline_layout,
             pipelines: Mutex::new(HashMap::new()),
@@ -339,7 +342,7 @@ impl InputColorPass {
                         entry_point: Some("fs"),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format: wgpu::TextureFormat::Rgba16Float,
+                            format: working::texture_format(self.working),
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
@@ -362,7 +365,7 @@ impl InputColorPass {
             device,
             "input color picture",
             size,
-            wgpu::TextureFormat::Rgba16Float,
+            working::texture_format(self.working),
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -454,9 +457,12 @@ mod tests {
 
         let gpu = Gpu::new(true).expect("GPU");
         let pool = TexturePool::default();
-        let pass = InputColorPass::new(&gpu.device);
-        let comp =
-            crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let pass = InputColorPass::new(&gpu.device, WorkingFormat::Float16);
+        let comp = crate::compositing::Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
 
         let sample_rgb = [0.4f32, 0.6f32, 0.3f32];
         let src_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {

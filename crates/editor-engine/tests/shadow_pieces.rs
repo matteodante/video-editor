@@ -6,6 +6,7 @@ use editor_engine::video::Videos;
 use editor_gpu::compositing::Compositor;
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
+use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -18,7 +19,7 @@ fn render_frame_bytes_with_media(
     let importer = Importer::new(gpu).expect("importer");
     let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media);
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let compositor = Compositor::new(&gpu.device, format);
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
     let from_path =
         |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, s: f64| {

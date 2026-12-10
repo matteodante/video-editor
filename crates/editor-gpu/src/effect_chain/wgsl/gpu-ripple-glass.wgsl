@@ -191,7 +191,7 @@ fn rippleGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   var rgb = color.rgb;
   rgb = mix(rgb, shadowColor.rgb, 0.5 * shadows * shadowColor.a);
   rgb += highlightColor.rgb * highlights * highlightColor.a;
-  rgb = clamp(rgb, vec3f(0.0), vec3f(1.0));
+  rgb = clamp(rgb, vec3f(0.0), vec3f(1.0)); // float32: rgb = max(rgb, vec3f(0.0));
 
   return vec4f(rgb, color.a);
 }

@@ -1,5 +1,6 @@
 use crate::compositing::Picture;
 use crate::pool::TexturePool;
+use crate::working::{self, WorkingFormat};
 use std::collections::HashMap;
 
 pub struct Shader {
@@ -208,6 +209,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 
 pub struct TransitionPainter {
     format: wgpu::TextureFormat,
+    working: WorkingFormat,
     sampler: wgpu::Sampler,
     layout: wgpu::BindGroupLayout,
     pipelines: HashMap<&'static str, wgpu::RenderPipeline>,
@@ -257,15 +259,22 @@ fn load_pipeline(
 }
 
 impl TransitionPainter {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, String> {
-        Self::with_pool(device, format, TexturePool::default())
+    /// `format` is the format of the pictures the painter returns; `working` is the precision of its intermediates.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+    ) -> Result<Self, String> {
+        Self::with_pool(device, format, working, TexturePool::default())
     }
 
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
     ) -> Result<Self, String> {
+        let work = working::texture_format(working);
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -308,7 +317,7 @@ impl TransitionPainter {
             let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(s.id),
-                source: wgpu::ShaderSource::Wgsl(s.source.into()),
+                source: wgpu::ShaderSource::Wgsl(working::shader_source(working, s.source)),
             });
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(s.id),
@@ -324,7 +333,7 @@ impl TransitionPainter {
                     entry_point: Some(s.entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba16Float,
+                        format: work,
                         blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
@@ -369,22 +378,11 @@ impl TransitionPainter {
             label: Some("transition load"),
             source: wgpu::ShaderSource::Wgsl(PREMULTIPLY_WGSL.into()),
         });
-        let premultiply = load_pipeline(
-            device,
-            &module,
-            &load_pipeline_layout,
-            "premultiply",
-            wgpu::TextureFormat::Rgba16Float,
-        );
+        let premultiply =
+            load_pipeline(device, &module, &load_pipeline_layout, "premultiply", work);
         let straighten =
             load_pipeline(device, &module, &load_pipeline_layout, "straighten", format);
-        let copy = load_pipeline(
-            device,
-            &module,
-            &load_pipeline_layout,
-            "copy",
-            wgpu::TextureFormat::Rgba16Float,
-        );
+        let copy = load_pipeline(device, &module, &load_pipeline_layout, "copy", work);
         let mask_tex_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -436,6 +434,7 @@ impl TransitionPainter {
         });
         Ok(Self {
             format,
+            working,
             sampler,
             layout,
             pipelines,
@@ -528,7 +527,7 @@ impl TransitionPainter {
                 device,
                 "transition input",
                 (width, height),
-                wgpu::TextureFormat::Rgba16Float,
+                working::texture_format(self.working),
                 usage,
             );
             let convert = if self.mutation == 2 {
@@ -580,7 +579,7 @@ impl TransitionPainter {
             device,
             "transition drawn",
             (width, height),
-            wgpu::TextureFormat::Rgba16Float,
+            working::texture_format(self.working),
             usage,
         );
         Self::pass(encoder, drawn.view(), pipeline, &group, 6);
@@ -675,8 +674,12 @@ mod tests {
     #[test]
     fn every_shader_of_0_1_11_compiles() {
         let gpu = Gpu::new(true).expect("the GPU");
-        let painter = TransitionPainter::new(&gpu.device, wgpu::TextureFormat::Rgba32Float)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let painter = TransitionPainter::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float16,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(SHADERS.len(), 21);
         assert!(SHADERS.iter().all(|s| painter.has(s.id)));
     }
@@ -688,6 +691,7 @@ mod tests {
         let painter = TransitionPainter::with_pool(
             &gpu.device,
             wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
             pool.clone(),
         )
         .expect("painter");
@@ -806,8 +810,11 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let comp =
-            crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let comp = crate::compositing::Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let placement = crate::compositing::LayerPlacement {
             to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
             media: [0.0, 0.0, 4.0, 4.0],
@@ -944,8 +951,11 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let comp =
-            crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let comp = crate::compositing::Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let placement = crate::compositing::LayerPlacement {
             to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
             media: [0.0, 0.0, w as f32, h as f32],
@@ -1002,10 +1012,75 @@ mod tests {
     }
 
     #[test]
+    fn float32_transitions_carry_values_above_one_where_float16_clips_them() {
+        use crate::working::pictures::{read_picture_rgba32f, upload_rgba32f_picture};
+        let gpu = Gpu::new(true).expect("the GPU");
+        let (w, h) = (8u32, 8u32);
+        let plate = [[2.0f32, 2.0, 2.0, 1.0]; 64];
+        // Halfway through an additive dissolve of two 2.0 plates: 2.0 plus a flash of (2 + 2) * 0.22.
+        let uniforms = [0.5, w as f32, h as f32, 0.0];
+        let float32 = TransitionPainter::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("float32 painter");
+        let (_ta, a) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &plate);
+        let (_tb, b) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &plate);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let pic = float32
+            .paint(
+                &gpu.device,
+                &mut enc,
+                "additiveDissolve",
+                &uniforms,
+                [&a, &b],
+                (w, h),
+            )
+            .expect("float32 additive dissolve");
+        gpu.queue.submit([enc.finish()]);
+        let got = read_picture_rgba32f(&gpu, &pic, w, h)[3 * 8 + 3];
+        assert!(
+            got[..3].iter().all(|c| (c - 2.88).abs() < 1e-3),
+            "float32 additive dissolve: {got:?}"
+        );
+
+        let float16 = TransitionPainter::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("float16 painter");
+        let (_ta, a16) = upload_rgba16f(&gpu, w, h, &plate);
+        let (_tb, b16) = upload_rgba16f(&gpu, w, h, &plate);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let pic = float16
+            .paint(
+                &gpu.device,
+                &mut enc,
+                "additiveDissolve",
+                &uniforms,
+                [&a16, &b16],
+                (w, h),
+            )
+            .expect("float16 additive dissolve");
+        gpu.queue.submit([enc.finish()]);
+        let got = read_pic_f32(&gpu, &pic, w, h)[3 * 8 + 3];
+        assert!(
+            got[..3].iter().all(|c| (c - 1.0).abs() < 1e-3),
+            "float16 additive dissolve clips at 1.0: {got:?}"
+        );
+    }
+
+    #[test]
     fn comp7_transitions_preserve_premul_and_transparent_flip_oob() {
         let gpu = Gpu::new(true).expect("the GPU");
-        let painter =
-            TransitionPainter::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("painter");
+        let painter = TransitionPainter::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("painter");
 
         let (w, h) = (16u32, 16u32);
         let opaque = [[1.0f32, 0.5, 0.2, 1.0]; 256];

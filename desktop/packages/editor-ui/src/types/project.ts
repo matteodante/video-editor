@@ -247,9 +247,13 @@ export interface ProjectTimeline {
   keyframes?: ItemKeyframes[]
 }
 
+/** Precision of the engine's intermediate pictures; absent means `float16`. Engine-owned: set by `setProjectMetadata`. */
+export type WorkingFormat = 'float16' | 'float32'
+
 export interface ProjectResolution {
   width: number
   height: number
   fps: number
   backgroundColor?: string
+  workingFormat?: WorkingFormat
 }
