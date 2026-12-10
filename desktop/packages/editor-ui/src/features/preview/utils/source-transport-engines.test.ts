@@ -5,6 +5,7 @@ import {
   createClockTransportEngine,
   createSourceTransportRunner,
   createSourceViewerEngine,
+  sourceMonitorEngineKind,
   type SourceEngineEvent,
 } from './source-transport-engines'
 import { SOURCE_TRANSPORT_PAUSED, type SourceTransportBounds } from './source-transport'
@@ -335,5 +336,19 @@ describe('the transport runner', () => {
     runner.dispatch({ type: 'seek', frame: 5 })
     runner.dispatch({ type: 'toggle' })
     expect(seen).toEqual(['paused@5', 'forward@5'])
+  })
+})
+
+describe('sourceMonitorEngineKind', () => {
+  it('plays audio on the native viewer when the host has viewers, so reverse shuttle is audible', () => {
+    expect(sourceMonitorEngineKind('audio', true)).toBe('viewer')
+    expect(sourceMonitorEngineKind('video', true)).toBe('viewer')
+  })
+
+  it('keeps audio on the clock without viewers and never sends stills to the viewer', () => {
+    expect(sourceMonitorEngineKind('audio', false)).toBe('clock')
+    expect(sourceMonitorEngineKind('video', false)).toBe('viewer')
+    expect(sourceMonitorEngineKind('image', true)).toBe('clock')
+    expect(sourceMonitorEngineKind('lottie', true)).toBe('clock')
   })
 })

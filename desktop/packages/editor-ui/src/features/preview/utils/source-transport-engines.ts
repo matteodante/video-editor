@@ -18,7 +18,20 @@ export type SourceEngineEvent =
   /** The engine can no longer play (the viewer went offline or failed to open). */
   | { readonly type: 'lost' }
 
-/** What the Source Monitor transport drives: the native media viewer for video, the rAF clock for everything else. */
+/**
+ * Which engine plays a media type in the Source Monitor: the native media viewer for video (it says so when the host has
+ * none) and for audio when the host has viewers, so J plays the sound backwards; the rAF clock for images, Lottie and
+ * audio without viewers.
+ */
+export function sourceMonitorEngineKind(
+  mediaType: 'video' | 'audio' | 'image' | 'lottie',
+  hostHasViewers: boolean,
+): 'viewer' | 'clock' {
+  if (mediaType === 'video') return 'viewer'
+  return mediaType === 'audio' && hostHasViewers ? 'viewer' : 'clock'
+}
+
+/** What the Source Monitor transport drives: the native media viewer for video and audio, the rAF clock otherwise. */
 export interface SourceTransportEngine {
   /** False while nothing can play; the transport then refuses to leave the paused state. */
   canPlay(): boolean
@@ -28,7 +41,7 @@ export interface SourceTransportEngine {
   subscribe(listener: (event: SourceEngineEvent) => void): () => void
 }
 
-/** The rAF clock that plays images, Lottie and audio files. It answers synchronously and never shows a stale frame. */
+/** The rAF clock that plays images, Lottie, and audio without native viewers. It answers synchronously and never shows a stale frame. */
 export function createClockTransportEngine(clock: SourceClockController): SourceTransportEngine {
   return {
     canPlay: () => true,

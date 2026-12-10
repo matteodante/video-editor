@@ -58,3 +58,31 @@ export function buildMediaViewerSpec(
     renderHeight: render.height,
   }
 }
+
+/** An audio-only viewer draws a cleared canvas, so its render size never follows the monitor (a resize never reopens it). */
+const AUDIO_VIEWER_RENDER_SIZE = 2
+
+/**
+ * What `host.viewers.open` needs to play one audio file, or `null` when the file has no path on disk: no picture
+ * (`width` and `height` 0), so the engine plays the sound forward, varispeed and in reverse over a cleared 2x2 frame per
+ * tick. Frames and rate are the Source Monitor's count for the file (its `fps`, else 30), so marks keep their frames.
+ */
+export function buildAudioViewerSpec(
+  media: Pick<MediaMetadata, 'id' | 'storageType' | 'filePath' | 'fileName' | 'duration' | 'fps'>,
+  workspaceRoot: string | null,
+): MediaViewerSpec | null {
+  const path = resolveMediaFilePath(media, workspaceRoot)
+  if (!path) return null
+  const rate = toRate(media.fps || 30)
+  return {
+    mediaId: media.id,
+    path,
+    frames: mediaSourceFrames(media),
+    rate: { num: rate.num, den: rate.den },
+    width: 0,
+    height: 0,
+    hasAudio: true,
+    renderWidth: AUDIO_VIEWER_RENDER_SIZE,
+    renderHeight: AUDIO_VIEWER_RENDER_SIZE,
+  }
+}

@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { HostBridge, MediaViewerInfo, MediaViewerSpec } from '@editor/host-bridge'
 import { VideoViewport } from '@/VideoViewport'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import type { MediaMetadata } from '@/types/storage'
-import { buildMediaViewerSpec, type PixelSize } from '../utils/media-viewer-spec'
+import {
+  buildAudioViewerSpec,
+  buildMediaViewerSpec,
+  type PixelSize,
+} from '../utils/media-viewer-spec'
 import type { SourceViewerEngine } from '../utils/source-transport-engines'
 import type { SourceTransportMode } from '../utils/source-transport'
 
@@ -21,9 +25,13 @@ interface SourceViewerPictureProps {
   host: HostBridge | undefined
   engine: SourceViewerEngine
   media: MediaMetadata
+  /** Audio opens the viewer with no picture: `children` (the waveform) then cover the viewport, which keeps the clock. */
+  mediaType: 'video' | 'audio'
   /** The picture's CSS size, already fitted to the media aspect ratio. */
   fit: PixelSize
   mode: SourceTransportMode
+  /** Drawn over the viewport once the viewer is open. */
+  children?: ReactNode
 }
 
 /** `target` once it has held for `delayMs`; the first value passes at once. */
@@ -45,17 +53,29 @@ function useSettledSize(target: PixelSize | null, delayMs: number): PixelSize | 
 }
 
 /**
- * The Source Monitor picture for video: opens the file on the `source` media viewer at the monitor's backing-pixel
- * size, reopens it when that size settles at a new value, closes it on unmount, and draws it with `<VideoViewport/>`.
+ * The Source Monitor picture on the `source` media viewer: opens the file at the monitor's backing-pixel size (audio at
+ * a fixed size, with no picture), reopens it when that size settles at a new value, closes it on unmount, and draws it
+ * with `<VideoViewport/>`.
  */
-export function SourceViewerPicture({ host, engine, media, fit, mode }: SourceViewerPictureProps) {
+export function SourceViewerPicture({
+  host,
+  engine,
+  media,
+  mediaType,
+  fit,
+  mode,
+  children,
+}: SourceViewerPictureProps) {
   const { t } = useTranslation()
   const viewers = host?.viewers
   const scale = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
-  const spec = buildMediaViewerSpec(media, getWorkspaceRoot(), {
-    width: Math.round(fit.width * scale),
-    height: Math.round(fit.height * scale),
-  })
+  const spec =
+    mediaType === 'audio'
+      ? buildAudioViewerSpec(media, getWorkspaceRoot())
+      : buildMediaViewerSpec(media, getWorkspaceRoot(), {
+          width: Math.round(fit.width * scale),
+          height: Math.round(fit.height * scale),
+        })
   const renderSize = useSettledSize(
     spec ? { width: spec.renderWidth, height: spec.renderHeight } : null,
     REOPEN_SETTLE_MS,
@@ -202,6 +222,7 @@ export function SourceViewerPicture({ host, engine, media, fit, mode }: SourceVi
         }}
         onPresented={(presented) => engine.presented(presented)}
       />
+      {children}
     </div>
   )
 }

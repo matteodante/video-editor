@@ -38,7 +38,7 @@ import {
   useClock,
   VideoConfigProvider,
 } from '@/features/preview/deps/player-context'
-import { SourceComposition } from './source-composition'
+import { SourceAudioPicture, SourceComposition } from './source-composition'
 import { SourceViewerPicture } from './source-viewer-picture'
 import { ShuttleIndicator } from '@/shared/ui/shuttle-indicator'
 import { resolveMediaUrl } from '../utils/media-resolver'
@@ -46,6 +46,7 @@ import { mediaSourceFrames, type PixelSize } from '../utils/media-viewer-spec'
 import {
   createClockTransportEngine,
   createSourceViewerEngine,
+  sourceMonitorEngineKind,
   type SourceTransportEngine,
 } from '../utils/source-transport-engines'
 import type { SourceTransportBounds } from '../utils/source-transport'
@@ -284,8 +285,8 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     onClose,
   }
 
-  if (mediaType === 'video') {
-    return <NativeSourceMonitor media={media} {...shared} />
+  if (sourceMonitorEngineKind(mediaType, Boolean(getHostBridge()?.viewers)) === 'viewer') {
+    return <NativeSourceMonitor media={media} src={blobUrl} {...shared} />
   }
 
   return (
@@ -321,8 +322,15 @@ interface SourceMonitorSharedProps {
   onClose?: () => void
 }
 
-/** Video: the native `source` media viewer plays the file on the GPU. */
-function NativeSourceMonitor({ media, ...shared }: SourceMonitorSharedProps & { media: MediaMetadata }) {
+/**
+ * Video and audio: the native `source` media viewer plays the file (audio with no picture, under its waveform), so
+ * J/K/L shuttle both ways with sound.
+ */
+function NativeSourceMonitor({
+  media,
+  src,
+  ...shared
+}: SourceMonitorSharedProps & { media: MediaMetadata; src: string }) {
   const host = getHostBridge()
   const engine = useMemo(
     () =>
@@ -331,16 +339,75 @@ function NativeSourceMonitor({ media, ...shared }: SourceMonitorSharedProps & { 
       ),
     [host],
   )
+  const { mediaId, fps, durationInFrames } = shared
+  const audio = shared.mediaType === 'audio'
   const renderPicture = useCallback(
     (fit: PixelSize, transport: SourceTransport) => (
-      <SourceViewerPicture host={host} engine={engine} media={media} fit={fit} mode={transport.mode} />
+      <SourceViewerPicture
+        host={host}
+        engine={engine}
+        media={media}
+        mediaType={audio ? 'audio' : 'video'}
+        fit={fit}
+        mode={transport.mode}
+      >
+        {audio ? (
+          <TransportAudioPicture
+            mediaId={mediaId}
+            src={src}
+            fps={fps}
+            durationInFrames={durationInFrames}
+            transport={transport}
+          />
+        ) : null}
+      </SourceViewerPicture>
     ),
-    [engine, host, media],
+    [audio, durationInFrames, engine, fps, host, media, mediaId, src],
   )
   return <SourceMonitorInner {...shared} engine={engine} renderPicture={renderPicture} />
 }
 
-/** Images, Lottie and audio: the rAF source clock drives `SourceComposition`. */
+/** An audio file's waveform with the playhead on the transport's frame; a click seeks the transport. */
+function TransportAudioPicture({
+  mediaId,
+  src,
+  fps,
+  durationInFrames,
+  transport,
+}: {
+  mediaId: string
+  src: string
+  fps: number
+  durationInFrames: number
+  transport: SourceTransport
+}) {
+  const { dispatch, getFrame, onFrameChange } = transport
+  const [frame, setFrame] = useState(getFrame)
+  useEffect(() => {
+    setFrame(getFrame())
+    return onFrameChange(setFrame)
+  }, [getFrame, onFrameChange])
+  const safeFps = Math.max(1, fps)
+  const handleSeekSeconds = useCallback(
+    (seconds: number) =>
+      dispatch({
+        type: 'seek',
+        frame: Math.max(0, Math.min(durationInFrames - 1, Math.round(seconds * safeFps))),
+      }),
+    [dispatch, durationInFrames, safeFps],
+  )
+  return (
+    <SourceAudioPicture
+      mediaId={mediaId}
+      src={src}
+      durationSeconds={durationInFrames / safeFps}
+      currentTimeSeconds={frame / safeFps}
+      onSeekSeconds={handleSeekSeconds}
+    />
+  )
+}
+
+/** Images, Lottie, and audio without native viewers: the rAF source clock drives `SourceComposition`. */
 function ClockSourceMonitor({ src, ...shared }: SourceMonitorSharedProps & { src: string }) {
   const clock = useClock()
   const engine = useMemo(() => createClockTransportEngine(clock), [clock])

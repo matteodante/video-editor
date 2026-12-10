@@ -1,4 +1,11 @@
-import { useRef, useEffect, useMemo, useCallback } from 'react'
+import {
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 import { AbsoluteFill } from '@/features/preview/deps/player-core'
 import {
   useClock,
@@ -405,6 +412,24 @@ function AudioSource({
   )
 
   return (
+    <SourceAudioPicture
+      mediaId={mediaId}
+      src={src}
+      durationSeconds={durationInFrames / Math.max(1, fps)}
+      currentTimeSeconds={clock.currentFrame / Math.max(1, fps)}
+      onSeekSeconds={handleSeekSeconds}
+    >
+      <audio ref={audioRef} src={src} preload="auto" />
+    </SourceAudioPicture>
+  )
+}
+
+/** An audio file's picture in the Source Monitor: its waveform with the playhead, whichever engine plays the sound. */
+export function SourceAudioPicture({
+  children,
+  ...waveform
+}: ComponentProps<typeof SourceAudioWaveform> & { children?: ReactNode }) {
+  return (
     <AbsoluteFill
       style={{
         display: 'flex',
@@ -425,15 +450,9 @@ function AudioSource({
           justifyContent: 'center',
         }}
       >
-        <SourceAudioWaveform
-          mediaId={mediaId}
-          src={src}
-          durationSeconds={durationInFrames / Math.max(1, fps)}
-          currentTimeSeconds={clock.currentFrame / Math.max(1, fps)}
-          onSeekSeconds={handleSeekSeconds}
-        />
+        <SourceAudioWaveform {...waveform} />
       </div>
-      <audio ref={audioRef} src={src} preload="auto" />
+      {children}
     </AbsoluteFill>
   )
 }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildMediaViewerSpec, fitViewerRenderSize, mediaSourceFrames } from './media-viewer-spec'
+import {
+  buildAudioViewerSpec,
+  buildMediaViewerSpec,
+  fitViewerRenderSize,
+  mediaSourceFrames,
+} from './media-viewer-spec'
 
 describe('fitViewerRenderSize', () => {
   it('fits the box to the source aspect ratio', () => {
@@ -60,5 +65,35 @@ describe('buildMediaViewerSpec', () => {
   it('counts source frames the way the Source Monitor does', () => {
     expect(mediaSourceFrames({ duration: 4.01, fps: 30 })).toBe(120)
     expect(mediaSourceFrames({ duration: 0, fps: 25 })).toBe(1)
+  })
+})
+
+describe('buildAudioViewerSpec', () => {
+  const song = {
+    id: 'a1',
+    storageType: 'path' as const,
+    filePath: '/media/song.wav',
+    fileName: 'song.wav',
+    duration: 4.01,
+    fps: 0,
+  }
+
+  it('opens an audio file with no picture, a fixed render size and the monitor frame count at 30 fps', () => {
+    expect(buildAudioViewerSpec(song, null)).toEqual({
+      mediaId: 'a1',
+      path: '/media/song.wav',
+      frames: 120,
+      rate: { num: 30, den: 1 },
+      width: 0,
+      height: 0,
+      hasAudio: true,
+      renderWidth: 2,
+      renderHeight: 2,
+    })
+  })
+
+  it('keeps a rate the file reports and returns null without a file on disk', () => {
+    expect(buildAudioViewerSpec({ ...song, fps: 25 }, null)?.rate).toEqual({ num: 25, den: 1 })
+    expect(buildAudioViewerSpec({ ...song, filePath: undefined }, null)).toBeNull()
   })
 })
