@@ -266,6 +266,16 @@ pub fn nearest_fraction(value: f64, max_den: i64) -> Fraction {
     bounded(&dyadic(value), &BigInt::from(max_den), Some(value))
 }
 
+/// The fraction nearest a non-negative `value` whose denominator is at most `max_den`; `value`
+/// itself when its denominator already fits.
+pub fn nearest_fraction_of(value: &Fraction, max_den: i64) -> Fraction {
+    assert!(
+        !value.num.is_negative(),
+        "nearest_fraction_of: value must be >= 0"
+    );
+    bounded(value, &BigInt::from(max_den), None)
+}
+
 pub fn exact_speed(value: f64) -> Fraction {
     assert!(
         value.is_finite() && value > 0.0,

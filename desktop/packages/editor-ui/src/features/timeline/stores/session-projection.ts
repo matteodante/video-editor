@@ -7,7 +7,7 @@ import type { CompositionEditorKind, ProjectResolution } from '@/types/project'
 import { useItemsStore } from './items-store'
 import { useTransitionsStore } from './transitions-store'
 import { useKeyframesStore } from './keyframes-store'
-import { useMarkersStore } from './markers-store'
+import { useMarkersStore, type InOutAutoMark } from './markers-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
@@ -18,6 +18,7 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { sanitizeInOutPoints } from '../utils/in-out-points'
+import { timelineToSourceFrames } from '../utils/source-calculations'
 import { getActiveInOutMaxFrame } from './in-out-bound'
 import type { TimelineCommand } from './commands/types'
 import {
@@ -70,6 +71,8 @@ export interface UiDisplayMeta {
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
+  /** The timeline mark the editor filled in itself (see `InOutAutoMark`). */
+  autoMark?: InOutAutoMark
 }
 
 export function buildMinimalSessionPatch(
@@ -226,6 +229,9 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     if ('originId' in item && item.originId) partial.originId = item.originId
     if ('linkedGroupId' in item && item.linkedGroupId) partial.linkedGroupId = item.linkedGroupId
     if ('thumbnailUrl' in item && item.thumbnailUrl) partial.thumbnailUrl = item.thumbnailUrl
+    // The session does not model an audio item's media length; edits write new audio items and
+    // right halves without it.
+    if (item.type === 'audio' && item.sourceDuration !== undefined) partial.sourceDuration = item.sourceDuration
     itemsById[item.id] = partial as Partial<TimelineItem>
   }
   for (const item of itemsState.items) recordItem(item)
@@ -269,6 +275,7 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     markers: markersState.markers,
     inPoint: markersState.inPoint,
     outPoint: markersState.outPoint,
+    autoMark: markersState.autoMark,
   }
 }
 
@@ -284,6 +291,24 @@ export function buildTypedEditorCommand(
     afterDoc as unknown as Parameters<typeof buildTypedCommandFromDiff>[2],
     activeCompositionId,
   )
+}
+
+/**
+ * The session models an audio item by `sourceStart`, `durationInFrames` and `speed` and carries
+ * `sourceEnd` only as an opaque passthrough: an edit that cuts or retimes the item keeps a stale
+ * value on the left half and none on new items or right halves. `sourceEnd` follows from the
+ * modelled fields, so the projection always derives it.
+ */
+export function withDerivedAudioSourceEnd(item: TimelineItem, timelineFps: number): TimelineItem {
+  if (item.type !== 'audio' || typeof item.sourceStart !== 'number') return item
+  const sourceFrames = timelineToSourceFrames(
+    item.durationInFrames,
+    item.speed ?? 1,
+    timelineFps,
+    item.sourceFps ?? timelineFps,
+  )
+  const sourceEnd = item.sourceStart + sourceFrames
+  return item.sourceEnd === sourceEnd ? item : { ...item, sourceEnd }
 }
 
 /**
@@ -310,13 +335,16 @@ export function projectSessionJsonToStores(
     }
   }
 
-  const mergeItem = (item: TimelineItem): TimelineItem => {
+  const mergeItemAt = (fps: number) => (item: TimelineItem): TimelineItem => {
     const meta = displayMeta?.itemsById[item.id]
     const merged = meta ? ({ ...meta, ...item } as TimelineItem) : item
-    return {
-      ...merged,
-      label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
-    } as TimelineItem
+    return withDerivedAudioSourceEnd(
+      {
+        ...merged,
+        label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
+      } as TimelineItem,
+      fps,
+    )
   }
 
   const mergeKeyframesWithMeta = (
@@ -352,10 +380,11 @@ export function projectSessionJsonToStores(
     return converted
   }
 
+  const rootFps = raw.metadata?.fps ?? useTimelineSettingsStore.getState().fps
   const rawComps = (raw.timeline?.compositions ?? []) as SubComposition[]
   const hydratedComps: SubComposition[] = rawComps.map((c) => {
     const meta = displayMeta?.compositionsById[c.id]
-    const compItems = (c.items ?? []).map(mergeItem)
+    const compItems = (c.items ?? []).map(mergeItemAt(c.fps ?? rootFps))
     const compItemIds = new Set(compItems.map((item) => item.id))
     return {
       ...c,
@@ -382,7 +411,7 @@ export function projectSessionJsonToStores(
     : (raw.timeline?.tracks ?? []).map(mergeTrack)
   const activeItems = activeComp
     ? activeComp.items
-    : (raw.timeline?.items ?? []).map(mergeItem)
+    : (raw.timeline?.items ?? []).map(mergeItemAt(rootFps))
   const activeItemIds = new Set(activeItems.map((item) => item.id))
   const activeTransitions = activeComp
     ? activeComp.transitions
@@ -406,8 +435,9 @@ export function projectSessionJsonToStores(
       outPoint: displayMeta.outPoint,
       maxFrame: getActiveInOutMaxFrame(activeItems, fps),
     })
-    useMarkersStore.getState().setInPoint(sanitized.inPoint)
-    useMarkersStore.getState().setOutPoint(sanitized.outPoint)
+    useMarkersStore
+      .getState()
+      .setInOutPoints(sanitized.inPoint, sanitized.outPoint, displayMeta.autoMark ?? null)
   }
 
   usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)

@@ -29,6 +29,7 @@ import { applyRateStretchPreview, applyMovePreview } from '../utils/item-edit-pr
 import type { PreviewItemUpdate } from '../utils/item-edit-preview'
 import { useTransitionsStore } from '../stores/transitions-store'
 import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
+import { beginEditPreviewDrag } from '../stores/edit-preview-drag'
 
 type StretchHandle = 'start' | 'end'
 
@@ -554,6 +555,8 @@ export function useRateStretch(
       e.stopPropagation()
       e.preventDefault()
       commitPreviewFrameToCurrentFrame()
+      // Takes over the shared previews from a trim whose session result has not landed yet.
+      beginEditPreviewDrag()
 
       setDragState({
         isDragging: true,

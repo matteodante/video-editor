@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, memo, type ReactNode } from 'react'
 import {
   X,
   Play,
@@ -36,14 +36,25 @@ import {
   PlayerEmitterProvider,
   ClockBridgeProvider,
   useClock,
-  useClockIsPlaying,
-  useClockPlaybackRate,
   VideoConfigProvider,
-  usePlayer,
 } from '@/features/preview/deps/player-context'
-import { SourceComposition } from './source-composition'
+import { SourceAudioPicture, SourceComposition } from './source-composition'
+import { SourceViewerPicture } from './source-viewer-picture'
 import { ShuttleIndicator } from '@/shared/ui/shuttle-indicator'
 import { resolveMediaUrl } from '../utils/media-resolver'
+import { mediaSourceFrames, type PixelSize } from '../utils/media-viewer-spec'
+import {
+  createClockTransportEngine,
+  createSourceViewerEngine,
+  sourceMonitorEngineKind,
+  type SourceTransportEngine,
+} from '../utils/source-transport-engines'
+import type { SourceTransportBounds } from '../utils/source-transport'
+import { useSourceTransport, type SourceTransport } from '../hooks/use-source-transport'
+import { getHostBridge } from '@/studio/desktop/bridge'
+import { resolveMediaFilePath } from '@/shared/projects/media-map'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import type { MediaMetadata } from '@/types/storage'
 import {
   clampDraggedSourceInPoint,
   clampDraggedSourceOutPoint,
@@ -64,7 +75,6 @@ import {
   buildMonitorDragPayload,
   clampInMark,
   clampOutMark,
-  clampPlayFrame,
   createSubclipFromMarks,
   resolveSourceWindow,
 } from '@/studio/subclips/monitor'
@@ -72,8 +82,7 @@ import { useItemsStore, useTimelineSettingsStore } from '@/features/preview/deps
 import { useTranslation } from 'react-i18next'
 import { useSettingsStore } from '@/features/preview/deps/settings'
 import { useEditorStore } from '@/shared/state/editor'
-import { useSourcePlayerStore } from '@/shared/state/source-player'
-import { getNextShuttleRate } from '@/shared/state/playback/shuttle'
+import { useSourcePlayerStore, type SourceWindow } from '@/shared/state/source-player'
 import { useSelectionStore } from '@/shared/state/selection'
 import { EDITOR_LAYOUT_CSS_VALUES, getEditorLayout } from '@/config/editor-layout'
 import { createScrubThrottleState, shouldCommitScrubFrame } from '../deps/timeline-utils'
@@ -221,6 +230,7 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
 }: SourceMonitorProps) {
   const [blobUrl, setBlobUrl] = useState<string>('')
   const media = useMediaLibraryStore((s) => s.mediaById[mediaId])
+  const mediaType = media ? getMediaType(media.mimeType) : 'unknown'
 
   useEffect(() => {
     if (!interactive) return
@@ -240,6 +250,7 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
   }, [media, onClose])
 
   useEffect(() => {
+    if (mediaType === 'video' || mediaType === 'unknown') return
     let cancelled = false
     resolveMediaUrl(mediaId)
       .then((url) => {
@@ -251,17 +262,38 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     return () => {
       cancelled = true
     }
-  }, [mediaId])
+  }, [mediaId, mediaType])
 
-  if (!media) return null
-
-  const mediaType = getMediaType(media.mimeType)
-  if (mediaType === 'unknown') return null
+  if (!media || mediaType === 'unknown') return null
 
   const fps = media.fps || 30
   const mediaWidth = media.width || 640
   const mediaHeight = media.height || 360
-  const durationInFrames = mediaType === 'image' ? 1 : Math.max(1, Math.round(media.duration * fps))
+  const durationInFrames = mediaType === 'image' ? 1 : mediaSourceFrames(media)
+  const shared: SourceMonitorSharedProps = {
+    mediaId,
+    mediaType,
+    hasAudio: mediaType === 'video' && !!media.audioCodec,
+    fileName: media.fileName,
+    mediaDuration: media.duration,
+    mediaFps: media.fps,
+    mediaWidth,
+    mediaHeight,
+    durationInFrames,
+    fps,
+    variant,
+    interactive,
+    seekFrame,
+    onClose,
+  }
+
+  const engineKind = sourceMonitorEngineKind(mediaType, {
+    viewers: Boolean(getHostBridge()?.viewers),
+    fileOnDisk: resolveMediaFilePath(media, getWorkspaceRoot()) !== null,
+  })
+  if (engineKind === 'viewer') {
+    return <NativeSourceMonitor media={media} src={blobUrl} {...shared} />
+  }
 
   return (
     <PlayerEmitterProvider>
@@ -272,32 +304,15 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
           height={mediaHeight}
           durationInFrames={durationInFrames}
         >
-          <SourceMonitorInner
-            mediaId={mediaId}
-            src={blobUrl}
-            mediaType={mediaType}
-            hasAudio={mediaType === 'video' && !!media.audioCodec}
-            fileName={media.fileName}
-            mediaDuration={media.duration}
-            mediaFps={media.fps}
-            mediaWidth={mediaWidth}
-            mediaHeight={mediaHeight}
-            durationInFrames={durationInFrames}
-            fps={fps}
-            variant={variant}
-            interactive={interactive}
-            seekFrame={seekFrame}
-            onClose={onClose}
-          />
+          <ClockSourceMonitor src={blobUrl} {...shared} />
         </VideoConfigProvider>
       </ClockBridgeProvider>
     </PlayerEmitterProvider>
   )
 })
 
-interface SourceMonitorInnerProps {
+interface SourceMonitorSharedProps {
   mediaId: string
-  src: string
   mediaType: 'video' | 'audio' | 'image' | 'lottie'
   hasAudio: boolean
   fileName: string
@@ -313,89 +328,188 @@ interface SourceMonitorInnerProps {
   onClose?: () => void
 }
 
-function SourceMonitorInner({
+/**
+ * Video and audio: the native `source` media viewer plays the file (audio with no picture, under its waveform), so
+ * J/K/L shuttle both ways with sound.
+ */
+function NativeSourceMonitor({
+  media,
+  src,
+  ...shared
+}: SourceMonitorSharedProps & { media: MediaMetadata; src: string }) {
+  const host = getHostBridge()
+  const engine = useMemo(
+    () =>
+      createSourceViewerEngine(host?.viewers, 'source', (event, data) =>
+        host?.diagnostics?.emit?.('renderer', event, data),
+      ),
+    [host],
+  )
+  const { mediaId, fps, durationInFrames } = shared
+  const audio = shared.mediaType === 'audio'
+  const renderPicture = useCallback(
+    (fit: PixelSize, transport: SourceTransport) => (
+      <SourceViewerPicture
+        host={host}
+        engine={engine}
+        media={media}
+        mediaType={audio ? 'audio' : 'video'}
+        fit={fit}
+        mode={transport.mode}
+      >
+        {audio ? (
+          <TransportAudioPicture
+            mediaId={mediaId}
+            src={src}
+            fps={fps}
+            durationInFrames={durationInFrames}
+            transport={transport}
+          />
+        ) : null}
+      </SourceViewerPicture>
+    ),
+    [audio, durationInFrames, engine, fps, host, media, mediaId, src],
+  )
+  return <SourceMonitorInner {...shared} engine={engine} renderPicture={renderPicture} />
+}
+
+/** An audio file's waveform with the playhead on the transport's frame; a click seeks the transport. */
+function TransportAudioPicture({
   mediaId,
   src,
-  mediaType,
-  hasAudio,
-  fileName,
-  mediaDuration,
-  mediaFps,
+  fps,
+  durationInFrames,
+  transport,
+}: {
+  mediaId: string
+  src: string
+  fps: number
+  durationInFrames: number
+  transport: SourceTransport
+}) {
+  const { dispatch, getFrame, onFrameChange } = transport
+  const [frame, setFrame] = useState(getFrame)
+  useEffect(() => {
+    setFrame(getFrame())
+    return onFrameChange(setFrame)
+  }, [getFrame, onFrameChange])
+  const safeFps = Math.max(1, fps)
+  const handleSeekSeconds = useCallback(
+    (seconds: number) =>
+      dispatch({
+        type: 'seek',
+        frame: Math.max(0, Math.min(durationInFrames - 1, Math.round(seconds * safeFps))),
+      }),
+    [dispatch, durationInFrames, safeFps],
+  )
+  return (
+    <SourceAudioPicture
+      mediaId={mediaId}
+      src={src}
+      durationSeconds={durationInFrames / safeFps}
+      currentTimeSeconds={frame / safeFps}
+      onSeekSeconds={handleSeekSeconds}
+    />
+  )
+}
+
+/** Images, Lottie, and audio without native viewers: the rAF source clock drives `SourceComposition`. */
+function ClockSourceMonitor({ src, ...shared }: SourceMonitorSharedProps & { src: string }) {
+  const clock = useClock()
+  const engine = useMemo(() => createClockTransportEngine(clock), [clock])
+  const { mediaId, mediaType, mediaWidth, mediaHeight } = shared
+  const renderPicture = useCallback(
+    (fit: PixelSize, transport: SourceTransport) => {
+      if (!src) {
+        return (
+          <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+            Loading media...
+          </div>
+        )
+      }
+      const unscaled = mediaType === 'audio'
+      return (
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: fit.width,
+            height: fit.height,
+            marginLeft: -fit.width / 2,
+            marginTop: -fit.height / 2,
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              transformOrigin: 'top left',
+              width: unscaled ? fit.width : mediaWidth,
+              height: unscaled ? fit.height : mediaHeight,
+              transform: unscaled
+                ? 'none'
+                : `scale(${fit.width / mediaWidth}, ${fit.height / mediaHeight})`,
+            }}
+          >
+            <SourceComposition
+              mediaId={mediaId}
+              src={src}
+              mediaType={mediaType}
+              onSeekFrame={(frame) => transport.dispatch({ type: 'seek', frame })}
+            />
+          </div>
+        </div>
+      )
+    },
+    [mediaHeight, mediaId, mediaType, mediaWidth, src],
+  )
+  return <SourceMonitorInner {...shared} engine={engine} renderPicture={renderPicture} />
+}
+
+/**
+ * The monitor's picture area: measures the space left by the panel padding and hands `children` the media's fitted,
+ * pixel-snapped CSS size. A collapsed area keeps the last size, so the picture (and an open viewer) survives it.
+ * `overlay` sits over the top-left corner of the area.
+ */
+function SourcePictureArea({
   mediaWidth,
   mediaHeight,
-  durationInFrames,
-  fps,
-  variant,
-  interactive,
-  seekFrame,
-  onClose,
-}: SourceMonitorInnerProps) {
-  const { t } = useTranslation()
+  draggable,
+  onDragStart,
+  onDragEnd,
+  overlay,
+  children,
+}: {
+  mediaWidth: number
+  mediaHeight: number
+  draggable: boolean
+  onDragStart?: (e: React.DragEvent) => void
+  onDragEnd?: () => void
+  overlay?: ReactNode
+  children: (fit: PixelSize) => ReactNode
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const contentHostRef = useRef<HTMLDivElement>(null)
-  const contentScaleRef = useRef<HTMLDivElement>(null)
-  const lastLayoutRef = useRef<{
-    scaledWidth: number
-    scaledHeight: number
-    scale: number
-  } | null>(null)
   const editorDensity = useSettingsStore((s) => s.editorDensity)
-  const editorLayout = getEditorLayout(editorDensity)
+  const previewPadding = getEditorLayout(editorDensity).previewPadding
+  const [fit, setFit] = useState<PixelSize | null>(null)
 
   const updateLayout = useCallback(() => {
     const container = containerRef.current
-    const host = contentHostRef.current
-    const scaleDiv = contentScaleRef.current
-    if (!container || !host || !scaleDiv) return
-
-    const cw = Math.max(0, container.clientWidth - editorLayout.previewPadding)
-    const ch = Math.max(0, container.clientHeight - editorLayout.previewPadding)
-    const scale = cw > 0 && ch > 0 ? Math.min(cw / mediaWidth, ch / mediaHeight) : 1
-
-    const snappedSize = getPreviewPixelSnapSize(
-      {
-        width: mediaWidth * scale,
-        height: mediaHeight * scale,
-      },
+    if (!container) return
+    const cw = Math.max(0, container.clientWidth - previewPadding)
+    const ch = Math.max(0, container.clientHeight - previewPadding)
+    if (cw <= 0 || ch <= 0) return
+    const scale = Math.min(cw / mediaWidth, ch / mediaHeight)
+    const snapped = getPreviewPixelSnapSize(
+      { width: mediaWidth * scale, height: mediaHeight * scale },
       getDevicePixelRatio(),
     )
-    const sw = snappedSize.width
-    const sh = snappedSize.height
-    const scaleX = sw / mediaWidth
-    const scaleY = sh / mediaHeight
-    const layoutScale = mediaType === 'audio' ? 1 : scaleX
-
-    const previousLayout = lastLayoutRef.current
-    if (
-      previousLayout &&
-      previousLayout.scaledWidth === sw &&
-      previousLayout.scaledHeight === sh &&
-      previousLayout.scale === layoutScale
-    ) {
-      return
-    }
-
-    lastLayoutRef.current = {
-      scaledWidth: sw,
-      scaledHeight: sh,
-      scale: layoutScale,
-    }
-
-    host.style.width = `${sw}px`
-    host.style.height = `${sh}px`
-    host.style.marginLeft = `${-sw / 2}px`
-    host.style.marginTop = `${-sh / 2}px`
-
-    if (mediaType === 'audio') {
-      scaleDiv.style.width = `${sw}px`
-      scaleDiv.style.height = `${sh}px`
-      scaleDiv.style.transform = 'none'
-    } else {
-      scaleDiv.style.width = `${mediaWidth}px`
-      scaleDiv.style.height = `${mediaHeight}px`
-      scaleDiv.style.transform = `scale(${scaleX}, ${scaleY})`
-    }
-  }, [editorLayout.previewPadding, mediaHeight, mediaType, mediaWidth])
+    setFit((previous) =>
+      previous && previous.width === snapped.width && previous.height === snapped.height
+        ? previous
+        : snapped,
+    )
+  }, [mediaHeight, mediaWidth, previewPadding])
 
   useEffect(() => {
     const el = containerRef.current
@@ -429,15 +543,82 @@ function SourceMonitorInner({
     }
   }, [updateLayout])
 
-  useEffect(() => {
-    if (!src) return
-    const rafId = requestAnimationFrame(() => {
-      updateLayout()
-    })
-    return () => {
-      cancelAnimationFrame(rafId)
+  return (
+    <div
+      ref={containerRef}
+      className="flex-1 min-h-0 relative overflow-hidden bg-video-preview-background"
+      data-testid="source-monitor-picture"
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+    >
+      {fit ? children(fit) : null}
+      {overlay ? <div className="pointer-events-none absolute left-2 top-2 z-10">{overlay}</div> : null}
+    </div>
+  )
+}
+
+interface SourceMonitorInnerProps extends SourceMonitorSharedProps {
+  engine: SourceTransportEngine
+  renderPicture: (fit: PixelSize, transport: SourceTransport) => ReactNode
+}
+
+function SourceMonitorInner({
+  mediaId,
+  mediaType,
+  hasAudio,
+  fileName,
+  mediaDuration,
+  mediaFps,
+  mediaWidth,
+  mediaHeight,
+  durationInFrames,
+  fps,
+  variant,
+  interactive,
+  seekFrame,
+  onClose,
+  engine,
+  renderPicture,
+}: SourceMonitorInnerProps) {
+  const { t } = useTranslation()
+  const lastFrame = Math.max(0, durationInFrames - 1)
+  const rawWindow = useSourcePlayerStore((s) => (interactive ? (s.activeWindow ?? null) : null))
+  const windowStart = rawWindow ? Math.min(rawWindow.start, lastFrame) : null
+  const windowEnd = rawWindow ? Math.min(rawWindow.end, durationInFrames) : null
+  const activeWindow = useMemo(
+    () =>
+      windowStart !== null && windowEnd !== null ? { start: windowStart, end: windowEnd } : null,
+    [windowStart, windowEnd],
+  )
+  const win = useMemo(
+    () => resolveSourceWindow(activeWindow, durationInFrames),
+    [activeWindow, durationInFrames],
+  )
+  const winRef = useRef(win)
+  winRef.current = win
+  const getBounds = useCallback((): SourceTransportBounds => {
+    const { inPoint, outPoint } = useSourcePlayerStore.getState()
+    return {
+      window: winRef.current,
+      inPoint: interactive ? inPoint : null,
+      outPoint: interactive ? outPoint : null,
     }
-  }, [src, updateLayout])
+  }, [interactive])
+  const transport = useSourceTransport(engine, getBounds)
+  const dispatchTransport = transport.dispatch
+  const { mode } = transport
+  const shuttleActive = mode.kind === 'reverse' || (mode.kind === 'forward' && mode.shuttle)
+  const shuttleRate = mode.kind === 'forward' ? mode.rate : mode.kind === 'reverse' ? -mode.speed : 0
+
+  useEffect(() => {
+    if (!interactive) return
+    return useSourcePlayerStore.subscribe((state, previous) => {
+      if (state.previewSourceFrame !== previous.previewSourceFrame) {
+        dispatchTransport({ type: 'preview', frame: state.previewSourceFrame })
+      }
+    })
+  }, [dispatchTransport, interactive])
 
   const setHoveredPanel = useSourcePlayerStore((s) => s.setHoveredPanel)
   const setPlayerMethods = useSourcePlayerStore((s) => s.setPlayerMethods)
@@ -615,34 +796,16 @@ function SourceMonitorInner({
       )}
 
       {/* Video area - same gradient bg as composition panel */}
-      <div
-        ref={containerRef}
-        className="flex-1 min-h-0 relative overflow-hidden bg-video-preview-background"
-        data-testid="source-monitor-picture"
+      <SourcePictureArea
+        mediaWidth={mediaWidth}
+        mediaHeight={mediaHeight}
         draggable={rangeDraggable}
         onDragStart={rangeDraggable ? handlePictureDragStart : undefined}
         onDragEnd={rangeDraggable ? cleanupDrag : undefined}
+        overlay={shuttleActive ? <ShuttleIndicator active playbackRate={shuttleRate} /> : null}
       >
-        {src ? (
-          <div
-            ref={contentHostRef}
-            style={{
-              position: 'absolute',
-              left: '50%',
-              top: '50%',
-              overflow: 'hidden',
-            }}
-          >
-            <div ref={contentScaleRef} style={{ transformOrigin: 'top left' }}>
-              <SourceComposition mediaId={mediaId} src={src} mediaType={mediaType} />
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-            Loading media...
-          </div>
-        )}
-      </div>
+        {(fit) => renderPicture(fit, transport)}
+      </SourcePictureArea>
 
       {/* Controls bar - same height as program monitor */}
       <SourcePlaybackControls
@@ -652,6 +815,9 @@ function SourceMonitorInner({
         hasAudio={hasAudio}
         interactive={interactive}
         seekFrame={seekFrame}
+        transport={transport}
+        activeWindow={activeWindow}
+        win={win}
         onCreateSubclip={handleCreateSubclip}
       />
     </div>
@@ -665,6 +831,9 @@ function SourcePlaybackControls({
   hasAudio,
   interactive,
   seekFrame,
+  transport,
+  activeWindow,
+  win,
   onCreateSubclip,
 }: {
   onCreateSubclip: () => void
@@ -674,28 +843,18 @@ function SourcePlaybackControls({
   hasAudio: boolean
   interactive: boolean
   seekFrame: number | null
+  transport: SourceTransport
+  /** The open subclip's frames, or `null` for the whole file. */
+  activeWindow: SourceWindow | null
+  /** The playable frames: `activeWindow`, else the whole file. */
+  win: SourceWindow
 }) {
   const { t } = useTranslation()
-  const clock = useClock()
-  const player = usePlayer(durationInFrames)
-  const playing = useClockIsPlaying()
-  const playbackRate = useClockPlaybackRate()
-  const shuttleActiveRef = useRef(false)
+  const { mode, dispatch, getFrame, isPlaying, onFrameChange } = transport
+  const playing = mode.kind !== 'paused'
   const lastFrame = Math.max(0, durationInFrames - 1)
-  const rawWindow = useSourcePlayerStore((s) => (interactive ? (s.activeWindow ?? null) : null))
-  const windowStart = rawWindow ? Math.min(rawWindow.start, lastFrame) : null
-  const windowEnd = rawWindow ? Math.min(rawWindow.end, durationInFrames) : null
-  const activeWindow = useMemo(
-    () =>
-      windowStart !== null && windowEnd !== null ? { start: windowStart, end: windowEnd } : null,
-    [windowStart, windowEnd],
-  )
-  const activeWindowRef = useRef(activeWindow)
-  activeWindowRef.current = activeWindow
-  const win = useMemo(
-    () => resolveSourceWindow(activeWindow, durationInFrames),
-    [activeWindow, durationInFrames],
-  )
+  const windowStart = activeWindow?.start ?? null
+  const windowEnd = activeWindow?.end ?? null
   const winRef = useRef(win)
   winRef.current = win
   const winStart = win.start
@@ -711,10 +870,9 @@ function SourcePlaybackControls({
   const setSourcePatchAudioTrackId = useEditorStore((s) => s.setSourcePatchAudioTrackId)
   const toggleSourcePatchVideoEnabled = useEditorStore((s) => s.toggleSourcePatchVideoEnabled)
   const toggleSourcePatchAudioEnabled = useEditorStore((s) => s.toggleSourcePatchAudioEnabled)
-  const currentFrameRef = useRef(clock.currentFrame)
+  const currentFrameRef = useRef(getFrame())
   const progressRef = useRef<HTMLDivElement>(null)
   const currentTimeRef = useRef<HTMLSpanElement>(null)
-  const outPointRef = useRef<number | null>(useSourcePlayerStore.getState().outPoint)
   const [showFrames, setShowFrames] = useState(false)
   const showFramesRef = useRef(showFrames)
   showFramesRef.current = showFrames
@@ -758,121 +916,57 @@ function SourcePlaybackControls({
     [fps, formatFrameNumber, interactive],
   )
 
+  /** Commits `rawFrame` (stopping playback), then drops any scrub preview so the picture lands on the commit. */
   const commitSourceSeek = useCallback(
     (rawFrame: number) => {
-      const w = activeWindowRef.current
-      const frame = w ? clampPlayFrame(rawFrame, w) : rawFrame
+      dispatch({ type: 'seek', frame: rawFrame })
       clearPreviewSourceFrame()
-      updateFrameDisplay(frame)
-      player.seek(frame)
+      updateFrameDisplay(getFrame())
     },
-    [clearPreviewSourceFrame, player, updateFrameDisplay],
+    [clearPreviewSourceFrame, dispatch, getFrame, updateFrameDisplay],
   )
 
-  const restartAtWindowEnd = useCallback(() => {
-    const w = activeWindowRef.current
-    if (w && currentFrameRef.current >= w.end - 1) commitSourceSeek(w.start)
-  }, [commitSourceSeek])
+  const stepFrames = useCallback(
+    (frames: number) => {
+      dispatch({ type: 'step', frames })
+      clearPreviewSourceFrame()
+      updateFrameDisplay(getFrame())
+    },
+    [clearPreviewSourceFrame, dispatch, getFrame, updateFrameDisplay],
+  )
+
+  const togglePlayback = useCallback(() => {
+    const previewFrame = isPlaying() ? null : useSourcePlayerStore.getState().previewSourceFrame
+    if (previewFrame !== null) commitSourceSeek(previewFrame)
+    dispatch({ type: 'toggle' })
+  }, [commitSourceSeek, dispatch, isPlaying])
 
   useEffect(() => {
     if (!interactive) return
     const setPlayerMethods = useSourcePlayerStore.getState().setPlayerMethods
     setPlayerMethods({
-      toggle: () => {
-        shuttleActiveRef.current = false
-        const previewFrame = useSourcePlayerStore.getState().previewSourceFrame
-        if (previewFrame !== null) {
-          commitSourceSeek(previewFrame)
-        }
-        if (player.isPlaying()) {
-          player.pause()
-        } else {
-          restartAtWindowEnd()
-          player.setPlaybackRate(1)
-          player.play()
-        }
-      },
-      pause: () => {
-        shuttleActiveRef.current = false
-        player.pause()
-        player.setPlaybackRate(1)
-      },
-      isPlaying: () => player.isPlaying(),
-      shuttleForward: () => {
-        shuttleActiveRef.current = true
-        if (!player.isPlaying()) restartAtWindowEnd()
-        const nextRate = player.isPlaying() ? getNextShuttleRate(player.getPlaybackRate(), 1) : 1
-        player.setPlaybackRate(nextRate)
-        player.play()
-      },
-      shuttleReverse: () => {
-        shuttleActiveRef.current = true
-        const nextRate = player.isPlaying() ? getNextShuttleRate(player.getPlaybackRate(), -1) : -1
-        player.setPlaybackRate(nextRate)
-        player.play()
-      },
-      seek: (frame) => {
-        commitSourceSeek(frame)
-      },
-      frameBack: (frames) => {
-        clearPreviewSourceFrame()
-        player.frameBack(frames)
-      },
-      frameForward: (frames) => {
-        clearPreviewSourceFrame()
-        player.frameForward(frames)
-      },
+      toggle: togglePlayback,
+      pause: () => dispatch({ type: 'stop' }),
+      isPlaying,
+      shuttleForward: () => dispatch({ type: 'shuttleForward' }),
+      shuttleReverse: () => dispatch({ type: 'shuttleReverse' }),
+      seek: commitSourceSeek,
+      frameBack: (frames) => stepFrames(-frames),
+      frameForward: (frames) => stepFrames(frames),
       getDurationInFrames: () => durationInFrames,
     })
     return () => {
       useSourcePlayerStore.getState().setPlayerMethods(null)
     }
-  }, [
-    clearPreviewSourceFrame,
-    commitSourceSeek,
-    durationInFrames,
-    interactive,
-    player,
-    restartAtWindowEnd,
-  ])
+  }, [commitSourceSeek, dispatch, durationInFrames, interactive, isPlaying, stepFrames, togglePlayback])
 
   useEffect(() => {
-    updateFrameDisplay(clock.currentFrame)
-    return clock.onFrameChange((frame) => {
-      updateFrameDisplay(frame)
-
-      if (
-        replayingRef.current &&
-        clock.isPlaying &&
-        outPointRef.current !== null &&
-        frame >= outPointRef.current
-      ) {
-        player.pause()
-        replayingRef.current = false
-      }
-
-      const w = activeWindowRef.current
-      if (w) {
-        const last = w.end - 1
-        if (frame >= last && (clock.isPlaying || frame > last)) {
-          player.pause()
-          replayingRef.current = false
-          if (frame > last) commitSourceSeek(last)
-        } else if (frame < w.start) {
-          player.pause()
-          replayingRef.current = false
-          commitSourceSeek(w.start)
-        } else if (frame === w.start && clock.isPlaying && player.getPlaybackRate() < 0) {
-          player.pause()
-          replayingRef.current = false
-        }
-      }
-    })
-  }, [clock, commitSourceSeek, player, updateFrameDisplay])
+    updateFrameDisplay(getFrame())
+    return onFrameChange(updateFrameDisplay)
+  }, [getFrame, onFrameChange, updateFrameDisplay])
 
   useEffect(() => {
     if (windowStart === null) return
-    player.pause()
     commitSourceSeek(windowStart)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [windowStart, windowEnd])
@@ -881,19 +975,14 @@ function SourcePlaybackControls({
   useEffect(() => {
     if (!interactive) return
     if (pendingSeekFrame !== null) {
-      player.pause()
       commitSourceSeek(pendingSeekFrame)
       const store = useSourcePlayerStore.getState()
       store.setPendingSeekFrame(null)
       const shouldPlay = store.pendingPlay
       store.setPendingPlay(false)
-      if (shouldPlay) {
-        shuttleActiveRef.current = false
-        player.setPlaybackRate(1)
-        player.play()
-      }
+      if (shouldPlay) dispatch({ type: 'play' })
     }
-  }, [commitSourceSeek, interactive, pendingSeekFrame, player])
+  }, [commitSourceSeek, dispatch, interactive, pendingSeekFrame])
 
   useEffect(() => {
     if (seekFrame === null) return
@@ -902,9 +991,6 @@ function SourcePlaybackControls({
 
   const inPoint = useSourcePlayerStore((s) => s.inPoint)
   const outPoint = useSourcePlayerStore((s) => s.outPoint)
-  useEffect(() => {
-    outPointRef.current = outPoint
-  }, [outPoint])
 
   const barRef = useRef<HTMLDivElement>(null)
   const draggingRef = useRef(false)
@@ -916,7 +1002,7 @@ function SourcePlaybackControls({
   const lastIssuedBarSeekFrameRef = useRef<number | null>(null)
   const scrubThrottleStateRef = useRef(
     createScrubThrottleState({
-      frame: clock.currentFrame,
+      frame: getFrame(),
       nowMs: performance.now(),
     }),
   )
@@ -1009,10 +1095,7 @@ function SourcePlaybackControls({
       e.preventDefault()
       e.stopPropagation()
       draggingRef.current = true
-      if (playing) {
-        player.pause()
-        replayingRef.current = false
-      }
+      if (isPlaying()) dispatch({ type: 'stop' })
       const initialFrame = frameFromBarX(e.clientX)
       if (initialFrame !== null) {
         scrubThrottleStateRef.current = createScrubThrottleState({
@@ -1055,7 +1138,7 @@ function SourcePlaybackControls({
       document.addEventListener('mousemove', onMove)
       document.addEventListener('mouseup', onUp)
     },
-    [flushBarSeekFrame, frameFromBarX, player, playing, scheduleBarSeekFrame],
+    [dispatch, flushBarSeekFrame, frameFromBarX, isPlaying, scheduleBarSeekFrame],
   )
 
   useEffect(() => {
@@ -1197,57 +1280,22 @@ function SourcePlaybackControls({
     useSourcePlayerStore.getState().clearInOutPoints()
   }, [])
 
-  const replayingRef = useRef(false)
-
-  useEffect(() => {
-    if (!playing) {
-      replayingRef.current = false
-    }
-  }, [playing])
-
   const handleReplaySegment = useCallback(() => {
-    const { inPoint: ip, outPoint: op } = useSourcePlayerStore.getState()
-    if (ip === null && op === null) return
-    shuttleActiveRef.current = false
-    player.setPlaybackRate(1)
-    replayingRef.current = true
-    commitSourceSeek(ip ?? winRef.current.start)
-    player.play()
-  }, [commitSourceSeek, player])
+    clearPreviewSourceFrame()
+    dispatch({ type: 'playInToOut' })
+  }, [clearPreviewSourceFrame, dispatch])
 
   const handleGoToStart = useCallback(() => {
     commitSourceSeek(winRef.current.start)
   }, [commitSourceSeek])
 
-  const handleStepBack = useCallback(() => {
-    clearPreviewSourceFrame()
-    player.frameBack(1)
-  }, [clearPreviewSourceFrame, player])
+  const handleStepBack = useCallback(() => stepFrames(-1), [stepFrames])
 
-  const handleTogglePlayback = useCallback(() => {
-    shuttleActiveRef.current = false
-    const previewFrame = useSourcePlayerStore.getState().previewSourceFrame
-    if (previewFrame !== null) {
-      commitSourceSeek(previewFrame)
-    }
-    if (player.isPlaying()) {
-      player.pause()
-      player.setPlaybackRate(1)
-    } else {
-      restartAtWindowEnd()
-      player.setPlaybackRate(1)
-      player.play()
-    }
-  }, [commitSourceSeek, player, restartAtWindowEnd])
-
-  const handleStepForward = useCallback(() => {
-    clearPreviewSourceFrame()
-    player.frameForward(1)
-  }, [clearPreviewSourceFrame, player])
+  const handleStepForward = useCallback(() => stepFrames(1), [stepFrames])
 
   const handleGoToEnd = useCallback(() => {
-    commitSourceSeek(activeWindowRef.current ? winRef.current.end - 1 : lastFrame)
-  }, [commitSourceSeek, lastFrame])
+    commitSourceSeek(winRef.current.end - 1)
+  }, [commitSourceSeek])
 
   const activeTrack = useMemo(
     () => (activeTrackId ? (tracks.find((track) => track.id === activeTrackId) ?? null) : null),
@@ -1388,9 +1436,9 @@ function SourcePlaybackControls({
 
   return (
     <div className="@container flex flex-col shrink-0">
-      {/* Seek bar row with I/O region above and editing buttons */}
-      <div className="border-t border-border panel-header flex items-center gap-2 px-4 h-7 shrink-0">
-        <div className="flex-1 flex flex-col justify-center gap-0.5 min-w-0">
+      {/* Seek bar row with I/O region above and editing buttons; on a narrow monitor the buttons wrap below the bar */}
+      <div className="border-t border-border panel-header flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-0.5 min-h-7 shrink-0">
+        <div className="flex-1 flex flex-col justify-center gap-0.5 min-w-32">
           {/* I/O region strip — styled like timeline I/O controls */}
           {interactive && (inPct !== null || outPct !== null) && (
             <div ref={ioStripMeasureRef} className="w-full h-2.5 relative shrink-0">
@@ -1425,13 +1473,13 @@ function SourcePlaybackControls({
               ref={progressRef}
               className="absolute inset-y-0 left-0 bg-primary transition-none pointer-events-none rounded-l"
               style={{
-                width: `${winLast > winStart ? ((clock.currentFrame - winStart) / (winLast - winStart)) * 100 : 0}%`,
+                width: `${winLast > winStart ? ((currentFrameRef.current - winStart) / (winLast - winStart)) * 100 : 0}%`,
               }}
             />
           </div>
         </div>
         {interactive && (
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-0.5">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -1529,31 +1577,63 @@ function SourcePlaybackControls({
               </TooltipTrigger>
               <TooltipContent side="top">Clear In/Out (Alt+X)</TooltipContent>
             </Tooltip>
+            <div className="w-px h-4 bg-border mx-0.5" />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  style={{
+                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                  }}
+                  onClick={() => performInsertEdit()}
+                  aria-label="Insert (,)"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Insert (,)</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  style={{
+                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                  }}
+                  onClick={() => performOverwriteEdit()}
+                  aria-label="Overwrite (.)"
+                >
+                  <Replace className="w-3.5 h-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Overwrite (.)</TooltipContent>
+            </Tooltip>
           </div>
         )}
       </div>
 
-      {/* Transport row */}
+      {/* Transport row: wraps rather than running under the next panel when the monitor is narrow */}
       <div
-        className="border-t border-border panel-header flex items-center justify-between px-4 shrink-0"
-        style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
+        className="border-t border-border panel-header flex flex-wrap items-center justify-between gap-y-1 px-4 shrink-0"
+        style={{ minHeight: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2">
           <button
             type="button"
+            data-testid="source-monitor-time"
             className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm shrink-0"
             onClick={() => setShowFrames((prev) => !prev)}
           >
             <span ref={currentTimeRef} className="text-primary font-semibold">
-              {formatTime(clock.currentFrame)}
+              {formatTime(currentFrameRef.current)}
             </span>
             <span className="text-muted-foreground">/</span>
             <span>{formatTime(lastFrame)}</span>
           </button>
-          <ShuttleIndicator
-            active={playing && shuttleActiveRef.current}
-            playbackRate={playbackRate}
-          />
         </div>
         <span className="text-[11px] font-mono text-primary/70 shrink-0 hidden @min-[480px]:inline">
           {ioDuration ? `[${ioDuration}]` : ''}
@@ -1602,7 +1682,7 @@ function SourcePlaybackControls({
                   width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
                 }}
-                onClick={handleTogglePlayback}
+                onClick={togglePlayback}
                 aria-label={playing ? 'Pause (Space)' : 'Play (Space)'}
               >
                 {playing ? (
@@ -1651,9 +1731,9 @@ function SourcePlaybackControls({
         </div>
 
         {interactive ? (
-          <div className="flex items-center gap-0.5 shrink-0">
-            <div className="flex items-center gap-1 shrink-0">
-              <div className="flex items-center gap-0.5 rounded-md border border-border bg-secondary/50 px-1 py-0.5">
+          <div className="flex min-w-0 items-center gap-0.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="flex flex-wrap items-center gap-0.5 rounded-md border border-border bg-secondary/50 px-1 py-0.5">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -1733,41 +1813,6 @@ function SourcePlaybackControls({
                 </div>
               ) : null}
             </div>
-            <div className="w-px h-4 bg-border mx-0.5" />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  style={{
-                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  }}
-                  onClick={() => performInsertEdit()}
-                  aria-label="Insert (,)"
-                >
-                  <ArrowDownToLine className="w-3.5 h-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Insert (,)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  style={{
-                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  }}
-                  onClick={() => performOverwriteEdit()}
-                  aria-label="Overwrite (.)"
-                >
-                  <Replace className="w-3.5 h-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Overwrite (.)</TooltipContent>
-            </Tooltip>
           </div>
         ) : (
           <div className="w-[11ch] shrink-0" aria-hidden="true" />

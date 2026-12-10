@@ -22,6 +22,7 @@ use editor_engine::playback::{ClipSetup, Delivered, Playback, ProjectSetup, Scop
 use editor_engine::ram_cache::RamPreviewState;
 use editor_engine::scene::ClipStageProvider;
 use editor_engine::schedule::{Request, Span};
+use editor_engine::viewer::MediaViewerSpec;
 use editor_gpu::color::{ColorSpaceRegistry, InputColorSpace};
 use editor_gpu::device::Gpu;
 use editor_gpu::scopes::{SCOPE_HEIGHT, SCOPE_WIDTH, ScopeConfig, ScopeMode};
@@ -692,6 +693,19 @@ pub struct ProjectDescription {
 
 #[napi]
 pub fn prewarm_playback() {
+    #[cfg(target_os = "macos")]
+    let _ = std::thread::Builder::new()
+        .name("prewarm-decoder".into())
+        .spawn(|| {
+            let started = Instant::now();
+            match editor_media::decode::prewarm_hardware_decoder() {
+                Ok(()) => eprintln!(
+                    "[rust-diag] prewarm_decoder ready_ms={}",
+                    started.elapsed().as_millis()
+                ),
+                Err(e) => eprintln!("[rust-diag] prewarm_decoder failed: {e}"),
+            }
+        });
     let _ = std::thread::Builder::new()
         .name("prewarm-playback".into())
         .spawn(|| {
@@ -852,7 +866,130 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     Ok(engine_playback)
 }
 
+/// A media viewer to open: one media file on its own playback, drawn into the `source`, `trim-in` or `trim-out`
+/// viewport (the host bridge's `MediaViewerSpec`, flattened). A `width` and `height` of 0 open audio-only media: the
+/// viewer plays the sound and draws a cleared 2x2 picture per frame.
+#[napi(object)]
+pub struct MediaViewerDescription {
+    pub viewport_key: String,
+    pub media_id: String,
+    pub path: String,
+    pub frames: u32,
+    pub rate_num: u32,
+    pub rate_den: u32,
+    pub width: u32,
+    pub height: u32,
+    pub has_audio: bool,
+    pub render_width: u32,
+    pub render_height: u32,
+    pub ring: u32,
+}
+
+/// Opens a media viewer next to (and independent of) the program playback: its own presenter ring, its own small
+/// memory budget, no session. The returned playback takes `connect`, `seek`, `play`, `playReverse`, `ramPreview`,
+/// `startAudio`, `setMonitorAudio`, `audioTelemetry`, `release` and `close` like the program's.
+#[napi]
+pub fn open_media_viewer(description: MediaViewerDescription) -> Result<EnginePlayback> {
+    let key = ViewportKey::parse(&description.viewport_key).map_err(reason)?;
+    if !matches!(
+        key,
+        ViewportKey::Source | ViewportKey::TrimIn | ViewportKey::TrimOut
+    ) {
+        return Err(reason(format!(
+            "`{}` is not a media viewer key (source, trim-in, trim-out)",
+            description.viewport_key
+        )));
+    }
+    let spec = MediaViewerSpec {
+        media_id: description.media_id,
+        path: PathBuf::from(description.path),
+        frames: description.frames as usize,
+        rate: Rate::new(
+            i64::from(description.rate_num),
+            i64::from(description.rate_den),
+        ),
+        size: (description.width, description.height),
+        has_audio: description.has_audio,
+        render_size: (description.render_width, description.render_height),
+    };
+    spec.validate().map_err(reason)?;
+    let device = EngineDevice::shared().map_err(reason)?;
+    EnginePlayback::open_media_viewer(
+        device,
+        key,
+        &spec,
+        registered_color_spaces(),
+        description.ring,
+    )
+    .map_err(reason)
+}
+
 impl EnginePlayback {
+    pub fn open_media_viewer(
+        device: EngineDevice,
+        key: ViewportKey,
+        spec: &MediaViewerSpec,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        ring: u32,
+    ) -> std::result::Result<Self, String> {
+        if ring == 0 {
+            return Err("the ring needs at least one slot".into());
+        }
+        let EngineDevice { gpu, errors } = device;
+        let size = spec.render_size();
+        let presenter = SharedTexturePresenter::new(
+            &gpu.device,
+            size,
+            wgpu::TextureFormat::Bgra8Unorm,
+            ring as usize,
+        )
+        .map_err(|e| e.to_string())?;
+        let pixel_format = presenter.electron_pixel_format().to_owned();
+        let info = PlaybackInfo {
+            frames: spec.frames as u32,
+            width: size.0,
+            height: size.1,
+            rate_num: spec.rate.num as u32,
+            rate_den: spec.rate.den as u32,
+            ring,
+            pixel_format: pixel_format.clone(),
+            adapter: gpu.adapter_name.clone(),
+            surface_ids: presenter.surface_ids(),
+            scope_surface_ids: Vec::new(),
+        };
+        let mut viewport_store = ViewportSlotStore::default();
+        viewport_store.registry.attach(ViewportAttachment {
+            viewport_key: key,
+            width: info.width,
+            height: info.height,
+            ring: info.ring,
+            pixel_format,
+            surface_ids: info.surface_ids.clone(),
+        });
+        let device = gpu.device.clone();
+        let sink: Sink = Arc::default();
+        let playback = EngineApi::spawn_media_viewer(
+            gpu,
+            spec,
+            presenter,
+            color_spaces,
+            None,
+            deliver(sink.clone()),
+        )?;
+        playback.set_audio_sync_deferred(true);
+        Ok(Self {
+            info,
+            device: Some(device),
+            playback: Some(playback),
+            api: Mutex::new(None),
+            preview_doc: Mutex::new(None),
+            viewports: Mutex::new(viewport_store),
+            sink,
+            scope_sink: Arc::default(),
+            errors,
+        })
+    }
+
     pub fn open_project(
         device: EngineDevice,
         setup: ProjectSetup,
@@ -1188,6 +1325,26 @@ impl EnginePlayback {
     #[napi]
     pub fn seek(&self, n: u32, request: Option<u32>) -> Result<u32> {
         self.request(Request::Seek(n as usize), request)
+    }
+
+    /// Plays backwards from `from` at `speed` (1, 2 or 4); the frames arrive under `request` like a play's. Any other
+    /// request, or `stopReverse`, ends it; it ends by itself at frame 0.
+    #[napi]
+    pub fn play_reverse(&self, from: u32, speed: u32, request: Option<u32>) -> Result<u32> {
+        self.request(
+            Request::Reverse {
+                from: from as usize,
+                speed,
+            },
+            request,
+        )
+    }
+
+    #[napi]
+    pub fn stop_reverse(&self) {
+        if let Some(p) = &self.playback {
+            p.stop_reverse();
+        }
     }
 
     #[napi]
@@ -1775,6 +1932,7 @@ impl EnginePlayback {
 
     #[napi]
     pub fn audio_telemetry(&self) -> AudioTelemetryJs {
+        let reverse = self.playback.as_ref().is_some_and(|p| p.reverse_active());
         let t = self
             .playback
             .as_ref()
@@ -1817,6 +1975,7 @@ impl EnginePlayback {
             },
             output_rate: t.output_rate,
             output_channels: u32::from(t.output_channels),
+            reverse,
         }
     }
 
@@ -2369,6 +2528,8 @@ pub struct AudioTelemetryJs {
     pub rms_r: f64,
     pub underruns: f64,
     pub headless: bool,
+    /// The clock is a reverse play's.
+    pub reverse: bool,
     /// Root tracks, then submix buses, in signal order.
     pub strips: Vec<StripTelemetryJs>,
     pub loudness: LoudnessJs,

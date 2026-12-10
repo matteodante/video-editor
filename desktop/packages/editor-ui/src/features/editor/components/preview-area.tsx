@@ -6,6 +6,7 @@ import {
   AlignmentToolbar,
   TimecodeDisplay,
   PreviewZoomControls,
+  TrimPreviewOverlay,
   importSourceMonitor,
   importInlineSourcePreview,
   importInlineCompositionPreview,
@@ -156,6 +157,7 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
           suspendOverlay={suspendOverlay}
           chrome={chrome}
         />
+        <TrimPreviewOverlay />
         {skimPreviewOverlay && (
           <div className="absolute inset-0 z-40 bg-video-preview-background">
             {skimPreviewOverlay}

@@ -30,3 +30,19 @@ export function computeSlideContinuitySourceDelta(
 
   return clamped
 }
+
+/**
+ * Source frames a linked counterpart of a slid clip slips by: the slid clip's own continuity
+ * slip, in the counterpart's source frames. The session slips every slid clip alike, whatever
+ * the counterpart's own neighbours are, so the picture and its sound stay in sync.
+ */
+export function computeSlideCounterpartSourceDelta(
+  slidItem: TimelineItem,
+  counterpart: TimelineItem,
+  slidItemSourceDelta: number,
+  timelineFps: number,
+): number {
+  if (slidItemSourceDelta === 0) return 0
+  const ratio = (counterpart.sourceFps ?? timelineFps) / (slidItem.sourceFps ?? timelineFps)
+  return slidItemSourceDelta * ratio
+}

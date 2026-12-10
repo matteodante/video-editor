@@ -3,7 +3,8 @@ import type { ViewportKey } from '@editor/host-bridge'
 
 export interface EngineFrameHandle {
   viewportKey?: ViewportKey
-  stream?: 'video' | 'scopes'
+  /** `viewer` marks a media viewer's frame, which shares its key with a viewport the program may attach. */
+  stream?: 'video' | 'scopes' | 'viewer'
   mode?: string
   n: number
   tick: number

@@ -1,0 +1,8 @@
+{
+  "trimCommands": {
+    "rippleRefused": "Impossibile applicare il taglio ripple",
+    "rollRefused": "Impossibile applicare il taglio roll",
+    "slipRefused": "Impossibile applicare la modifica slip",
+    "slideRefused": "Impossibile applicare la modifica slide"
+  }
+}

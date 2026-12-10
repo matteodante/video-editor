@@ -5,6 +5,11 @@ import {
   type AudioTelemetry,
   type EditorCommand,
   type JournalStatus,
+  type MediaViewerInfo,
+  type MediaViewerKey,
+  type MediaViewerSpec,
+  type MediaViewerTelemetry,
+  type PlayOptions,
   type RamCacheStatus,
   type SessionDelta,
   type SessionRecoveredEvent,
@@ -14,6 +19,7 @@ import {
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { isMediaViewerKey } from './channels'
 import { sendEngineFrame } from './frames'
 
 const WINDOWS_RUNTIME_DLLS = ['avcodec-63.dll', 'dxcompiler.dll'] as const
@@ -153,6 +159,10 @@ export interface EngineHostOptions {
   maxRestarts?: number
   restartBackoffMs?: number
   startupTimeoutMs?: number
+  /** Presenter slots per media viewer (default 4). */
+  viewerRing?: number
+  /** Frames a media viewer's presenter queues before it starts a play (default 2, never above the ring). */
+  viewerPreroll?: number
 }
 
 interface NativeSurfaceTable {
@@ -186,8 +196,53 @@ interface PendingOpenEntry {
   }>
 }
 
+/**
+ * What the main process keeps for one open media viewer. The spec, position and request numbers outlive a worker
+ * crash so recovery can reopen the viewer where it was; the surfaces and the generation do not.
+ */
+interface ViewerRecord {
+  spec: MediaViewerSpec
+  /** Host-minted generation of the native playback drawing for this key, 0 while none is (the worker died). */
+  generation: number
+  table: NativeSurfaceTable | null
+  info: MediaViewerInfo | null
+  pixelFormat: 'bgra' | 'rgbaf16'
+  /** Highest request whose frames are shown; an older request's frames are dropped. A warm never raises it. */
+  shownRequest: number
+  /** Highest request sent, warm included: a reopened playback resumes under it. */
+  lastRequest: number
+  position: number
+  monitor: { volume: number; muted: boolean } | null
+  framesDelivered: number
+  framesTotal: number
+  framesDroppedStale: number
+  framesDroppedStaleGen: number
+}
+
+function silentViewerTelemetry(): MediaViewerTelemetry {
+  return {
+    samplePosition: 0,
+    timeSeconds: 0,
+    frame: 0,
+    playing: false,
+    peakL: 0,
+    peakR: 0,
+    rmsL: 0,
+    rmsR: 0,
+    underruns: 0,
+    headless: false,
+    strips: [],
+    loudness: {},
+    outputRate: 0,
+    outputChannels: 0,
+    reverse: false,
+  }
+}
+
 const absNow = () => performance.timeOrigin + performance.now()
 const DEFAULT_STARTUP_TIMEOUT_MS = 15_000
+const DEFAULT_VIEWER_RING = 4
+const DEFAULT_VIEWER_PREROLL = 2
 const STABLE_WORKER_MS = 10_000
 
 export class EngineHost {
@@ -237,6 +292,10 @@ export class EngineHost {
   private lastFrameRequest: number | null = null
   private lastFrameRevision: number | null = null
   private lastFrameAt: number | null = null
+  private viewers = new Map<MediaViewerKey, ViewerRecord>()
+  private viewerOps = new Map<MediaViewerKey, Promise<void>>()
+  private viewerGeneration = 0
+  private viewerSlotsOut = new Map<string, { viewportKey: MediaViewerKey; release: () => void }>()
 
   constructor(options: EngineHostOptions) {
     this.options = options
@@ -352,6 +411,10 @@ export class EngineHost {
           this.handleScopeFrame(msg)
           return
         }
+        if (msg.type === 'viewerFrame') {
+          this.handleViewerFrame(msg)
+          return
+        }
         if (msg.type === 'proxyProgress') {
           this.options.onProxyProgress?.(String(msg.mediaId ?? ''), Number(msg.progress ?? 0))
           return
@@ -402,6 +465,7 @@ export class EngineHost {
         this.options.onCacheStatus?.(this.emptyCacheStatus())
         this.forgetSlotsOut()
         this.clearViewportTables()
+        this.dropViewerSurfaces()
         for (const entry of this.pending.values()) entry.reject(new Error(`engine worker exited (${code})`))
         this.pending.clear()
         if (!ready) {
@@ -515,6 +579,7 @@ export class EngineHost {
     } catch (error) {
       this.options.onCommandError?.('recover', error instanceof Error ? error.message : String(error))
     }
+    if (!this.shuttingDown && this.child) await this.reopenViewers()
   }
 
   private clearViewportTables(): void {
@@ -709,6 +774,334 @@ export class EngineHost {
     ).catch(() => {
       sendReleaseScope()
     })
+  }
+
+  private handleViewerFrame(msg: Record<string, unknown>): void {
+    const rawKey = String(msg.viewportKey ?? '')
+    const record = isMediaViewerKey(rawKey) ? this.viewers.get(rawKey) : undefined
+    const viewerGeneration = Number(msg.viewerGeneration)
+    const slot = Number(msg.slot)
+    const generation = Number(msg.generation)
+    const request = Number(msg.request)
+    const n = Number(msg.n)
+    // A frame from a playback this host has retired: the worker closes that playback, so nothing goes back to it.
+    if (!record || !record.table || record.generation !== viewerGeneration || !isMediaViewerKey(rawKey)) {
+      if (record) record.framesDroppedStaleGen += 1
+      return
+    }
+    const viewportKey = rawKey
+    const worker = this.child
+    const workerEpoch = this.workerEpoch
+    const releaseNow = () =>
+      this.post({ type: 'releaseViewer', viewportKey, viewerGeneration, slot, generation })
+    if (Number.isFinite(request) && request < record.shownRequest) {
+      record.framesDroppedStale += 1
+      releaseNow()
+      return
+    }
+    const target = this.options.getTargetFrame()
+    if (!target) {
+      this.options.onDiag?.('engine', 'viewer.frame.drop', { reason: 'noTarget', viewportKey, n, request }, 'warn')
+      releaseNow()
+      return
+    }
+    let handle: Buffer
+    try {
+      handle = record.table.handleFor(slot)
+    } catch {
+      this.options.onDiag?.('engine', 'viewer.frame.drop', { reason: 'handleForErr', viewportKey, n, slot }, 'error')
+      releaseNow()
+      return
+    }
+    record.framesDelivered += 1
+    record.framesTotal += 1
+    record.position = n
+    const slotKey = `${workerEpoch}:${viewportKey}:${viewerGeneration}:${slot}:${generation}`
+    let releaseSent = false
+    const sendRelease = () => {
+      if (releaseSent) return
+      releaseSent = true
+      if (this.viewerSlotsOut.get(slotKey)?.release === sendRelease) this.viewerSlotsOut.delete(slotKey)
+      if (this.workerEpoch === workerEpoch && this.child === worker) releaseNow()
+    }
+    this.viewerSlotsOut.set(slotKey, { viewportKey, release: sendRelease })
+    sendEngineFrame(
+      target,
+      {
+        viewportKey,
+        stream: 'viewer',
+        n,
+        tick: Number(msg.tick),
+        revision: Number(msg.revision),
+        request,
+        fromCache: Boolean(msg.fromCache),
+        handle: Uint8Array.from(handle),
+        width: record.info?.width ?? 0,
+        height: record.info?.height ?? 0,
+        pixelFormat: record.pixelFormat,
+      },
+      sendRelease,
+    ).catch(() => {
+      this.framesSendErrors += 1
+      this.options.onDiag?.('engine', 'viewer.frame.drop', { reason: 'sendErr', viewportKey, n, request }, 'error')
+      this.options.onSendError?.()
+      sendRelease()
+    })
+  }
+
+  /** Runs one open or close for `key` after the previous one settled, so a table is never built from freed surfaces. */
+  private serialViewer<T>(key: MediaViewerKey, op: () => Promise<T>): Promise<T> {
+    const next = (this.viewerOps.get(key) ?? Promise.resolve()).then(op)
+    const tail = next.then(
+      () => {},
+      () => {},
+    )
+    this.viewerOps.set(key, tail)
+    void tail.then(() => {
+      if (this.viewerOps.get(key) === tail) this.viewerOps.delete(key)
+    })
+    return next
+  }
+
+  private retireViewer(key: MediaViewerKey, record: ViewerRecord): void {
+    record.table?.clear()
+    record.table = null
+    record.generation = 0
+    record.info = null
+    for (const [slotKey, out] of this.viewerSlotsOut) {
+      if (out.viewportKey === key) this.viewerSlotsOut.delete(slotKey)
+    }
+  }
+
+  /** The worker is gone, and with it every viewer's surfaces and the frames Chromium held; the specs stay for recovery. */
+  private dropViewerSurfaces(): void {
+    for (const [key, record] of this.viewers) this.retireViewer(key, record)
+    this.viewerSlotsOut.clear()
+  }
+
+  private async reopenViewers(): Promise<void> {
+    await Promise.all(
+      [...this.viewers.keys()].map((key) =>
+        this.serialViewer(key, async () => {
+          const record = this.viewers.get(key)
+          if (!record || this.shuttingDown) return
+          try {
+            await this.openViewerInternal(key, record.spec, record, true)
+            this.viewerPost(key, { type: 'viewerSeek', frame: record.position, request: record.lastRequest || undefined }, 'seek')
+          } catch (error) {
+            this.options.onCommandError?.('recover', `${key} viewer: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }),
+      ),
+    )
+  }
+
+  private async openViewerInternal(
+    key: MediaViewerKey,
+    spec: MediaViewerSpec,
+    previous: ViewerRecord | null,
+    fromRecovery: boolean,
+  ): Promise<MediaViewerInfo> {
+    const generation = ++this.viewerGeneration
+    if (previous) this.retireViewer(key, previous)
+    const startedAt = absNow()
+    this.options.onDiag?.('engine', 'viewer.open.start', {
+      viewportKey: key,
+      generation,
+      mediaId: spec.mediaId,
+      width: spec.width,
+      height: spec.height,
+      renderWidth: spec.renderWidth,
+      renderHeight: spec.renderHeight,
+      fromRecovery,
+    })
+    try {
+      const res = await this.request(
+        { type: 'openViewer', viewportKey: key, viewerGeneration: generation, spec, ring: this.options.viewerRing ?? DEFAULT_VIEWER_RING },
+        30000,
+        fromRecovery,
+      )
+      const native = res.info as EnginePlaybackInfo
+      let table: NativeSurfaceTable
+      try {
+        table = new this.SurfaceTableCtor([...native.surfaceIds], this.childPid)
+      } catch (err) {
+        if (this.child && this.workerReady) {
+          await this.sendWorkerRequest(this.child, { type: 'closeViewer', viewportKey: key }, 5000).catch(() => {})
+        }
+        throw err
+      }
+      const info: MediaViewerInfo = {
+        viewportKey: key,
+        mediaId: spec.mediaId,
+        generation,
+        openMs: Number(res.openMs ?? 0),
+        frames: native.frames,
+        width: native.width,
+        height: native.height,
+        rate: { num: native.rateNum, den: native.rateDen },
+        preroll: Math.min(native.ring, this.options.viewerPreroll ?? DEFAULT_VIEWER_PREROLL),
+      }
+      const record: ViewerRecord = previous ?? {
+        spec,
+        generation: 0,
+        table: null,
+        info: null,
+        pixelFormat: 'bgra',
+        shownRequest: 0,
+        lastRequest: 0,
+        position: 0,
+        monitor: null,
+        framesDelivered: 0,
+        framesTotal: 0,
+        framesDroppedStale: 0,
+        framesDroppedStaleGen: 0,
+      }
+      if (!fromRecovery) record.position = 0
+      record.spec = spec
+      record.generation = generation
+      record.table = table
+      record.info = info
+      record.pixelFormat = native.pixelFormat === 'rgbaf16' ? 'rgbaf16' : 'bgra'
+      this.viewers.set(key, record)
+      if (record.monitor) this.viewerPost(key, { type: 'viewerSetMonitor', ...record.monitor }, 'setMonitor')
+      this.options.onDiag?.('engine', 'viewer.open.ok', {
+        viewportKey: key,
+        generation,
+        openMs: info.openMs,
+        roundTripMs: Math.round(absNow() - startedAt),
+        frames: info.frames,
+        width: info.width,
+        height: info.height,
+        ring: native.ring,
+        fromRecovery,
+        replaced: res.closedReport ?? null,
+      })
+      return info
+    } catch (error) {
+      this.viewers.delete(key)
+      this.options.onDiag?.(
+        'engine',
+        'viewer.open.err',
+        { viewportKey: key, generation, fromRecovery, message: error instanceof Error ? error.message : String(error) },
+        'error',
+      )
+      throw error
+    }
+  }
+
+  /** Opens (or reopens) the media viewer for `key` on its own native playback, independent of the program. */
+  openViewer(key: MediaViewerKey, spec: MediaViewerSpec): Promise<MediaViewerInfo> {
+    if (this.shuttingDown) return Promise.reject(new Error('EngineHost is shutting down'))
+    if (!isMediaViewerKey(key)) return Promise.reject(new Error(`${String(key)} is not a media viewer key`))
+    if (typeof spec?.path !== 'string' || !path.isAbsolute(spec.path)) {
+      return Promise.reject(new Error('a media viewer needs the absolute path of its file'))
+    }
+    const copy: MediaViewerSpec = { ...spec, rate: { num: Number(spec.rate?.num), den: Number(spec.rate?.den) } }
+    return this.serialViewer(key, () => this.openViewerInternal(key, copy, this.viewers.get(key) ?? null, false))
+  }
+
+  closeViewer(key: MediaViewerKey): Promise<void> {
+    if (!isMediaViewerKey(key)) return Promise.resolve()
+    return this.serialViewer(key, async () => {
+      const record = this.viewers.get(key)
+      if (!record) return
+      this.viewers.delete(key)
+      const generation = record.generation
+      this.retireViewer(key, record)
+      if (!this.child || !this.workerReady) return
+      const res = await this.sendWorkerRequest(this.child, { type: 'closeViewer', viewportKey: key }, 10000)
+      this.options.onDiag?.('engine', 'viewer.close', {
+        viewportKey: key,
+        generation,
+        framesDelivered: record.framesTotal,
+        closedReport: res.closedReport ?? null,
+        counts: res.counts ?? null,
+      })
+    })
+  }
+
+  viewerInfo(key: MediaViewerKey): MediaViewerInfo | null {
+    const record = isMediaViewerKey(key) ? this.viewers.get(key) : undefined
+    return record && record.generation > 0 ? record.info : null
+  }
+
+  private viewerPost(key: MediaViewerKey, msg: Record<string, unknown>, what: string): void {
+    const record = this.viewers.get(key)
+    if (record && record.generation > 0 && this.child && this.workerReady) {
+      this.post({ ...msg, viewportKey: key, viewerGeneration: record.generation })
+      return
+    }
+    this.options.onDiag?.('engine', `viewer.cmd.${what}`, { viewportKey: key, dropped: true }, 'warn')
+  }
+
+  private noteViewerRequest(key: MediaViewerKey, request: number, presents: boolean, frame?: number): void {
+    const record = this.viewers.get(key)
+    if (!record || !Number.isFinite(request)) return
+    record.lastRequest = Math.max(record.lastRequest, request)
+    if (presents) record.shownRequest = Math.max(record.shownRequest, request)
+    if (frame !== undefined) record.position = frame
+  }
+
+  viewerPlay(key: MediaViewerKey, from: number, options: PlayOptions, request: number): void {
+    this.noteViewerRequest(key, request, true, from)
+    this.viewerPost(
+      key,
+      {
+        type: 'viewerPlay',
+        frame: from,
+        request,
+        end: options.end,
+        rateNum: options.rate?.num,
+        rateDen: options.rate?.den,
+        loopFrom: options.loopFrom,
+      },
+      'play',
+    )
+  }
+
+  viewerPlayReverse(key: MediaViewerKey, from: number, speed: number, request: number): void {
+    this.noteViewerRequest(key, request, true, from)
+    this.viewerPost(key, { type: 'viewerPlayReverse', frame: from, speed, request }, 'playReverse')
+  }
+
+  viewerStop(key: MediaViewerKey, request: number): void {
+    this.noteViewerRequest(key, request, true)
+    this.viewerPost(key, { type: 'viewerStop', request }, 'stop')
+  }
+
+  viewerSeek(key: MediaViewerKey, frame: number, request: number): void {
+    this.noteViewerRequest(key, request, true, frame)
+    this.viewerPost(key, { type: 'viewerSeek', frame, request }, 'seek')
+  }
+
+  /** Fills the viewer's frame cache over `[from, end)`. It presents nothing, so it never raises the stale threshold. */
+  viewerWarm(key: MediaViewerKey, from: number, end: number, request: number): void {
+    this.noteViewerRequest(key, request, false)
+    this.viewerPost(key, { type: 'viewerWarm', frame: from, end, request }, 'warm')
+  }
+
+  viewerStartAudio(key: MediaViewerKey, request: number, fromFrame?: number): void {
+    this.viewerPost(key, { type: 'viewerStartAudio', request, fromFrame }, 'startAudio')
+  }
+
+  viewerSetMonitor(key: MediaViewerKey, volume: number, muted: boolean): void {
+    const record = this.viewers.get(key)
+    if (record) record.monitor = { volume, muted }
+    this.viewerPost(key, { type: 'viewerSetMonitor', volume, muted }, 'setMonitor')
+  }
+
+  async viewerTelemetry(key: MediaViewerKey): Promise<MediaViewerTelemetry> {
+    const record = this.viewers.get(key)
+    if (!record || record.generation <= 0 || !this.child || !this.workerReady || this.shuttingDown) {
+      return silentViewerTelemetry()
+    }
+    const res = await this.sendWorkerRequest(
+      this.child,
+      { type: 'viewerTelemetry', viewportKey: key, viewerGeneration: record.generation },
+      5000,
+    )
+    return (res.telemetry as MediaViewerTelemetry) ?? silentViewerTelemetry()
   }
 
   private post(msg: Record<string, unknown>): void {
@@ -1184,6 +1577,30 @@ export class EngineHost {
     )
   }
 
+  /** Reverse shuttle on the program from `frame` at `speed` (1, 2 or 4); the engine plays reverse audio itself. */
+  playReverse(frame: number, speed: number, request?: number): void {
+    this.lastSeekFrame = frame
+    if (request) this.lastRequest = Math.max(this.lastRequest, request)
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
+      this.post({ type: 'playReverse', frame, speed, request })
+    }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.playReverse',
+      {
+        frame,
+        speed,
+        request,
+        openInFlight: this.openInFlight,
+        activeOpenGen: this.activeOpenGeneration,
+        workerReady: this.workerReady,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
+  }
+
   stop(request?: number): void {
     if (request) this.lastRequest = Math.max(this.lastRequest, request)
     const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
@@ -1565,6 +1982,26 @@ export class EngineHost {
     this.framesDroppedStaleGen = 0
     this.framesDroppedNoTarget = 0
     this.framesSendErrors = 0
+    const viewers: Record<string, unknown> = {}
+    for (const [key, record] of this.viewers) {
+      let inFlight = 0
+      for (const out of this.viewerSlotsOut.values()) if (out.viewportKey === key) inFlight += 1
+      viewers[key] = {
+        generation: record.generation,
+        mediaId: record.spec.mediaId,
+        openMs: record.info?.openMs ?? null,
+        framesDelivered: record.framesDelivered,
+        framesTotal: record.framesTotal,
+        framesDroppedStale: record.framesDroppedStale,
+        framesDroppedStaleGen: record.framesDroppedStaleGen,
+        inFlight,
+        position: record.position,
+      }
+      record.framesDelivered = 0
+      record.framesDroppedStale = 0
+      record.framesDroppedStaleGen = 0
+    }
+    main.viewers = viewers
 
     let worker: Record<string, unknown> | null = null
     let workerDiagError: string | undefined
@@ -1587,6 +2024,7 @@ export class EngineHost {
   releaseFramesHeldByGpuProcess(): number {
     const held = [...this.inFlightSlots.values()].map((entry) => entry.release)
     held.push(...this.scopeSlotsOut.values())
+    held.push(...[...this.viewerSlotsOut.values()].map((out) => out.release))
     for (const release of held) release()
     return held.length
   }
@@ -1618,8 +2056,11 @@ export class EngineHost {
     if (child) {
       if (this.workerReady) {
         try {
-          const res = await this.sendWorkerRequest(child, { type: 'close' }, 10000)
+          const res = await this.sendWorkerRequest(child, { type: 'close', viewers: true }, 10000)
           if (res.closedReport) this.options.onClosedReport?.(res.closedReport as EngineClosedReport)
+          if (Array.isArray(res.viewerReports) && res.viewerReports.length > 0) {
+            this.options.onDiag?.('engine', 'viewer.close', { shutdown: true, closedReports: res.viewerReports })
+          }
           counts = (res.counts as EngineCounts) ?? counts
         } catch {}
       } else {
@@ -1642,6 +2083,8 @@ export class EngineHost {
     }
     this.pending.clear()
     this.clearViewportTables()
+    this.dropViewerSurfaces()
+    this.viewers.clear()
     return counts
   }
 }

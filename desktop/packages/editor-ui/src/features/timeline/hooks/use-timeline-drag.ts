@@ -42,6 +42,7 @@ import { DRAG_THRESHOLD_PIXELS, DEFAULT_TRACK_HEIGHT } from '../constants'
 import { isTimelineMultiSelectModifier } from '../components/timeline-item/post-drag-click-guard'
 import { createLogger } from '@/shared/logging/logger'
 import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
+import { beginEditPreviewDrag } from '../stores/edit-preview-drag'
 
 const logger = createLogger('TimelineDrag')
 
@@ -1339,6 +1340,8 @@ export function useTimelineDrag(
           })
           setActiveSnapTarget(null)
           setActiveLinkedDropTarget(null)
+          // Takes over the shared previews from a trim whose session result has not landed yet.
+          beginEditPreviewDrag()
           clearLinkedMovePreview()
 
           window.removeEventListener('mousemove', checkDragThreshold)

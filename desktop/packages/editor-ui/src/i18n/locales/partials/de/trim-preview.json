@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "Trimmvorschau",
+    "outgoing": "Ausgehend",
+    "incoming": "Eingehend",
+    "firstFrame": "Erstes Bild",
+    "lastFrame": "Letztes Bild",
+    "noClipBefore": "Kein Clip vor diesem Schnitt",
+    "noClipAfter": "Kein Clip nach diesem Schnitt",
+    "noVideo": "Kein Video zum Anzeigen"
+  }
+}

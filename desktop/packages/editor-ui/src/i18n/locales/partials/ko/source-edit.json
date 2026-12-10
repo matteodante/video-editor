@@ -1,0 +1,17 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "먼저 소스 모니터에서 소스를 여세요",
+      "loadFailed": "소스 미디어를 불러오지 못했습니다",
+      "patchDisabled": "먼저 소스의 V 또는 A 대상 트랙을 켜세요",
+      "audioPatchDisabled": "오디오를 편집하려면 소스의 A 대상 트랙을 켜세요",
+      "videoPatchDisabled": "이 소스를 편집하려면 소스의 V 대상 트랙을 켜세요",
+      "noTargets": "소스의 대상 트랙을 정할 수 없습니다",
+      "lockedTarget": "대상 트랙 {{name}}이(가) 잠겨 있습니다",
+      "fitToFillNeedsRecordRange": "길이에 맞춰 채우기에는 타임라인의 인 지점과 아웃 지점이 필요합니다",
+      "insertApplied": "삽입 편집을 적용했습니다",
+      "overwriteApplied": "덮어쓰기 편집을 적용했습니다",
+      "failed": "편집을 적용하지 못했습니다"
+    }
+  }
+}

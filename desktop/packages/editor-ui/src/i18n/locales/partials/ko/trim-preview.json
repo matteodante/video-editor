@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "트림 미리보기",
+    "outgoing": "나가는 클립",
+    "incoming": "들어오는 클립",
+    "firstFrame": "첫 프레임",
+    "lastFrame": "마지막 프레임",
+    "noClipBefore": "이 편집점 앞에 클립이 없습니다",
+    "noClipAfter": "이 편집점 뒤에 클립이 없습니다",
+    "noVideo": "표시할 비디오가 없습니다"
+  }
+}

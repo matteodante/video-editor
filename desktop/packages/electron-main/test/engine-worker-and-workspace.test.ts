@@ -8,13 +8,17 @@ import {
   CLOUD_AUTH_SET_TOKEN_CHANNEL,
   CLOUD_AUTH_SIGN_OUT_CHANNEL,
   CLOUD_AUTH_STATUS_CHANNEL,
+  LIVE_LOG_CHANNEL,
   MEDIA_PROXY_DELETE_CHANNEL,
   MEDIA_PROXY_HAS_CHANNEL,
   MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
+  PLAY_CHANNEL,
+  PLAY_REVERSE_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
   SESSION_CHECK_JOURNAL_CHANNEL,
   SESSION_DELTA_EVENT_CHANNEL,
   SESSION_UNDO_CHANNEL,
+  STOP_CHANNEL,
   VIEWPORT_ATTACH_CHANNEL,
 } from '../src/channels'
 import {
@@ -198,6 +202,161 @@ describe('workspace-ipc media and protocol handlers', () => {
 
     const escapeResp = handler(new Request('editor://app/../secret.txt'))
     expect(escapeResp.status).toBe(404)
+  })
+})
+
+describe('program reverse shuttle', () => {
+  const programPlayback = (withReverse: boolean) => ({
+    info: {
+      frames: 120,
+      width: 640,
+      height: 360,
+      rateNum: 30,
+      rateDen: 1,
+      ring: 4,
+      pixelFormat: 'bgra',
+      adapter: 'mock',
+      surfaceIds: [1, 2, 3, 4],
+      scopeSurfaceIds: [],
+    },
+    held: 0,
+    gpuErrors: 0,
+    releaseErrors: 0,
+    failure: null,
+    reseeks: 0,
+    totalReseeks: 0,
+    gpuAllocatedMb: 0,
+    connect: vi.fn(),
+    connectScopes: vi.fn(),
+    documentSnapshot: vi.fn(),
+    cacheStatus: () => ({
+      cachedRanges: [],
+      cachedFrames: 0,
+      budgetBytes: 0,
+      usedBytes: 0,
+      active: false,
+      state: 'idle',
+      currentFrame: null,
+      rangeStart: 0,
+      rangeEnd: 0,
+      totalFrames: 120,
+      version: 0,
+    }),
+    play: vi.fn(),
+    stop: vi.fn(),
+    seek: vi.fn(),
+    close: vi.fn(),
+    ...(withReverse ? { playReverse: vi.fn() } : {}),
+  })
+
+  it('engine-worker plays the program in reverse on its native playback, and reports a closed engine or an addon without it', async () => {
+    const port = new EventEmitter() as EventEmitter & { postMessage: ReturnType<typeof vi.fn> }
+    port.postMessage = vi.fn()
+    const origParentPort = (process as unknown as { parentPort?: unknown }).parentPort
+    const origAddon = process.env.EDITOR_ENGINE_ADDON
+    const opened: Array<ReturnType<typeof programPlayback>> = []
+    let nextWithReverse = true
+    const mockAddon = {
+      openProject: vi.fn(() => {
+        const p = programPlayback(nextWithReverse)
+        opened.push(p)
+        return p
+      }),
+      engineCounts: () => ({ threads: 0, decoders: 0, leases: 0 }),
+    }
+    vi.doMock('node:module', () => ({ createRequire: () => () => mockAddon }))
+    const send = (data: Record<string, unknown>) => port.emit('message', { data })
+    const open = (id: number) =>
+      send({ type: 'open', id, project: '{}', revision: 1, media: {}, ring: 4, playerWidth: 640, playerHeight: 360, devicePixelRatio: 1 })
+    const posted = () => port.postMessage.mock.calls.map((c) => c[0] as Record<string, unknown>)
+    try {
+      ;(process as unknown as { parentPort: unknown }).parentPort = port
+      process.env.EDITOR_ENGINE_ADDON = '/mock/addon.node'
+      vi.resetModules()
+      await import('../src/engine-worker')
+
+      send({ type: 'playReverse', frame: 30, speed: 1, request: 1 })
+      expect(posted()).toContainEqual({ type: 'commandError', what: 'playReverse', message: 'playReverse: the engine is not open' })
+
+      open(1)
+      await vi.waitFor(() => expect(posted()).toContainEqual(expect.objectContaining({ type: 'opened', id: 1 })))
+      send({ type: 'playReverse', frame: 90, speed: 4, request: 7 })
+      expect(opened[0]!.playReverse!.mock.calls).toEqual([[90, 4, 7]])
+
+      nextWithReverse = false
+      open(2)
+      await vi.waitFor(() => expect(posted()).toContainEqual(expect.objectContaining({ type: 'opened', id: 2 })))
+      send({ type: 'playReverse', frame: 60, speed: 2, request: 8 })
+      expect(posted()).toContainEqual({
+        type: 'commandError',
+        what: 'playReverse',
+        message: 'playReverse is not supported by this native addon',
+      })
+
+      send({ type: 'close', id: 3 })
+      await vi.waitFor(() => expect(posted()).toContainEqual(expect.objectContaining({ type: 'closed', id: 3 })))
+    } finally {
+      ;(process as unknown as { parentPort?: unknown }).parentPort = origParentPort
+      if (origAddon === undefined) delete process.env.EDITOR_ENGINE_ADDON
+      else process.env.EDITOR_ENGINE_ADDON = origAddon
+      vi.doUnmock('node:module')
+    }
+  })
+
+  it('preload numbers playback.playReverse like play and seek, so frames from the request before are dropped', async () => {
+    type Receiver = (
+      payload: { importedSharedTexture: { getVideoFrame: () => unknown; release: () => void } },
+      options?: Record<string, unknown>,
+    ) => Promise<void>
+    let receiver: Receiver | null = null
+    const sent: Array<[string, Record<string, unknown>]> = []
+    vi.doMock('electron', () => ({
+      contextBridge: { exposeInMainWorld: vi.fn() },
+      ipcRenderer: {
+        on: vi.fn(),
+        send: (channel: string, payload: Record<string, unknown>) => {
+          if (channel !== LIVE_LOG_CHANNEL) sent.push([channel, payload])
+        },
+        invoke: vi.fn(),
+      },
+      sharedTexture: {
+        setSharedTextureReceiver: (fn: Receiver) => {
+          receiver = fn
+        },
+      },
+      webUtils: { getPathForFile: vi.fn(() => '') },
+    }))
+    try {
+      vi.resetModules()
+      const { exposeHostBridge } = await import('../src/preload')
+      const bridge = exposeHostBridge()
+      const seen: Array<[number, number]> = []
+      bridge.frames.subscribe((f) => seen.push([f.n, f.request]))
+
+      const deliver = (n: number, request: number) =>
+        receiver!({ importedSharedTexture: { getVideoFrame: () => ({}), release: vi.fn() } }, { viewportKey: 'program', n, request })
+      bridge.playback.play(10)
+      bridge.playback.playReverse!(40, 2)
+      await deliver(12, 1)
+      await deliver(40, 2)
+      bridge.playback.playReverse!(39, 4)
+      await deliver(38, 2)
+      await deliver(39, 3)
+      bridge.playback.stop()
+      await deliver(37, 3)
+      expect(sent).toEqual([
+        [PLAY_CHANNEL, { request: 1, frame: 10 }],
+        [PLAY_REVERSE_CHANNEL, { request: 2, frame: 40, speed: 2 }],
+        [PLAY_REVERSE_CHANNEL, { request: 3, frame: 39, speed: 4 }],
+        [STOP_CHANNEL, { request: 4, frame: 0 }],
+      ])
+      expect(seen).toEqual([
+        [40, 2],
+        [39, 3],
+      ])
+    } finally {
+      vi.doUnmock('electron')
+    }
   })
 })
 

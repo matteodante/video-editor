@@ -1,34 +1,30 @@
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
+import { createLogger } from '@/shared/logging/logger'
+import { secondsToFrame, toRate } from '@/studio/time'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
-import { execute, applyTransitionRepairs } from '../shared'
-import {
-  getMatchingSynchronizedLinkedCounterpartForEdit,
-  getSynchronizedLinkedCounterpartPairForEdit,
-  getSynchronizedLinkedItemsForEdit,
-} from '../linked-edit'
+import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
+import { useMediaLibraryStore } from '../../../deps/media-library-store'
+import { execute, applyTransitionRepairs, reportSessionTransitionBreakages } from '../shared'
+import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
 import { getAttachedCaptionItemIds } from '../../../utils/linked-items'
-import { computeClampedSlipDelta } from '../../../utils/slip-utils'
-import { computeSlideContinuitySourceDelta } from '../../../utils/slide-utils'
-import { clampSlideDeltaToPreserveKeyframes } from '../../../utils/slide-keyframe-constraints'
-import { isMediaItem } from '../../../utils/source-calculations'
-import {
-  clampRippleTrimDeltaToPreserveEditState,
-  clampRollingTrimDeltaToPreserveEditState,
-} from '../../../utils/trim-edit-constraints'
 import { clampToAdjacentItems, clampTrimAmount } from '../../../utils/trim-utils'
 import { getTransitionLinkedIds } from '../../items-store-indexes'
-import {
-  clampSlideDeltaToPreserveTransitions,
-  clampSlipDeltaToPreserveTransitions,
-} from '../../../utils/transition-utils'
-import {
-  propagateInsertedGapToSyncLockedTracks,
-  propagateRemovedIntervalsToSyncLockedTracks,
-} from '../sync-lock-ripple'
 import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
+import {
+  buildRippleTrimCommand,
+  buildRollTrimCommand,
+  buildSlideTrimCommand,
+  buildSlipTrimCommand,
+  type TrimCommand,
+  type TrimCommandContext,
+} from './trim-commands'
 import type { TimelineItem } from '@/types/timeline'
+
+const log = createLogger('TrimActions')
 
 function keepTightestDelta(requested: number, candidate: number): number {
   return requested < 0 ? Math.max(requested, candidate) : Math.min(requested, candidate)
@@ -71,56 +67,6 @@ function getSynchronizedTrimItems(
   }
 
   return Array.from(synchronizedById.values())
-}
-
-function clampSlideParticipantDelta(
-  requestedDelta: number,
-  item: TimelineItem,
-  leftNeighbor: TimelineItem | null,
-  rightNeighbor: TimelineItem | null,
-  items: TimelineItem[],
-  timelineFps: number,
-): number {
-  let clamped = Math.max(requestedDelta, -item.from)
-  const excludedIds = new Set(
-    [item.id, leftNeighbor?.id, rightNeighbor?.id].filter(Boolean) as string[],
-  )
-
-  if (leftNeighbor) {
-    const sourceClamped = clampTrimAmount(leftNeighbor, 'end', clamped, timelineFps).clampedAmount
-    clamped = keepTightestDelta(clamped, sourceClamped)
-    clamped = keepTightestDelta(
-      clamped,
-      clampToAdjacentItems(leftNeighbor, 'end', clamped, items, excludedIds),
-    )
-  }
-  if (rightNeighbor) {
-    const sourceClamped = clampTrimAmount(
-      rightNeighbor,
-      'start',
-      clamped,
-      timelineFps,
-    ).clampedAmount
-    clamped = keepTightestDelta(clamped, sourceClamped)
-    clamped = keepTightestDelta(
-      clamped,
-      clampToAdjacentItems(rightNeighbor, 'start', clamped, items, excludedIds),
-    )
-  }
-
-  for (const other of items) {
-    if (other.trackId !== item.trackId || excludedIds.has(other.id)) continue
-    const otherEnd = other.from + other.durationInFrames
-    if (otherEnd <= item.from && clamped < 0) {
-      clamped = Math.max(clamped, otherEnd - item.from)
-    }
-    const itemEnd = item.from + item.durationInFrames
-    if (other.from >= itemEnd && clamped > 0) {
-      clamped = Math.min(clamped, other.from - itemEnd)
-    }
-  }
-
-  return clamped
 }
 
 function trimAttachedCaptionsToClipBounds(clipIds: Iterable<string>): string[] {
@@ -304,515 +250,103 @@ export function trimItemBreakingTransition(
   )
 }
 
-export function rippleTrimItem(id: string, handle: 'start' | 'end', trimDelta: number): void {
-  if (trimDelta === 0) return
-  execute(
-    'RIPPLE_EDIT',
-    () => {
-      const store = useItemsStore.getState()
-      const item = store.items.find((candidate) => candidate.id === id)
-      if (!item) return
-      const synced = getSynchronizedLinkedItemsForEdit(store.items, id, isLinkedSelectionEnabled())
-      const syncedIds = new Set(synced.map((candidate) => candidate.id))
-      const oldById = new Map(synced.map((candidate) => [candidate.id, candidate]))
-      const transitions = useTransitionsStore.getState().transitions
-      const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
-      const timelineFps = useTimelineSettingsStore.getState().fps
-      let clampedTrimDelta = trimDelta
-      for (const syncedItem of synced) {
-        clampedTrimDelta = keepTightestDelta(
-          clampedTrimDelta,
-          clampRippleTrimDeltaToPreserveEditState(
-            syncedItem,
-            handle,
-            clampedTrimDelta,
-            store.items,
-            transitions,
-            keyframesByItemId,
-            timelineFps,
-            syncedIds,
-            false,
-          ),
-        )
-      }
-      if (clampedTrimDelta === 0) return
-      const oldFrom = item.from
-      const oldEnd = item.from + item.durationInFrames
-      if (handle === 'start')
-        store._trimItemStart(id, clampedTrimDelta, { skipAdjacentClamp: true })
-      else store._trimItemEnd(id, clampedTrimDelta, { skipAdjacentClamp: true })
-      const trimmed = useItemsStore.getState().itemById[id]
-      if (!trimmed) return
-      let shift = 0
-      let interval: { start: number; end: number } | null = null
-      let insertAt: number | null = null
-      if (handle === 'end') {
-        const newEnd = trimmed.from + trimmed.durationInFrames
-        shift = newEnd - oldEnd
-        if (shift < 0) interval = { start: newEnd, end: oldEnd }
-        else if (shift > 0) insertAt = oldEnd
-        for (const syncedItem of synced) {
-          if (syncedItem.id !== id && shift !== 0) {
-            store._trimItemEnd(syncedItem.id, shift, { skipAdjacentClamp: true })
-          }
-        }
-      } else {
-        const actual = trimmed.from - oldFrom
-        if (actual !== 0) {
-          store._moveItem(id, oldFrom)
-          for (const syncedItem of synced) {
-            if (syncedItem.id === id) continue
-            store._trimItemStart(syncedItem.id, actual, { skipAdjacentClamp: true })
-            const before = oldById.get(syncedItem.id)
-            if (before) store._moveItem(syncedItem.id, before.from)
-          }
-        }
-        shift = -actual
-        if (shift < 0) interval = { start: oldEnd + shift, end: oldEnd }
-        else if (shift > 0) insertAt = oldEnd
-      }
-      let lockedAffected: string[] = []
-      let lockedRemoved: string[] = []
-      if (shift !== 0) {
-        const fresh = useItemsStore.getState().items
-        const deltas = new Map<string, number>()
-        for (const syncedItem of synced) {
-          const before = oldById.get(syncedItem.id)
-          if (!before) continue
-          const oldSyncedEnd = before.from + before.durationInFrames
-          const neighbors = new Set<string>()
-          for (const transition of transitions) {
-            if (transition.leftClipId === syncedItem.id) neighbors.add(transition.rightClipId)
-          }
-          for (const candidate of fresh) {
-            if (syncedIds.has(candidate.id) || candidate.trackId !== before.trackId) continue
-            if (candidate.from >= oldSyncedEnd || neighbors.has(candidate.id))
-              deltas.set(candidate.id, shift)
-          }
-        }
-        const updates = fresh.flatMap((candidate) => {
-          const delta = deltas.get(candidate.id) ?? 0
-          return delta === 0 ? [] : [{ id: candidate.id, from: candidate.from + delta }]
-        })
-        if (updates.length > 0) store._moveItems(updates)
-        const editedTracks = new Set(synced.map((candidate) => candidate.trackId))
-        if (interval) {
-          const result = propagateRemovedIntervalsToSyncLockedTracks({
-            editedTrackIds: editedTracks,
-            intervals: [interval],
-          })
-          lockedAffected = result.affectedIds
-          lockedRemoved = result.removedIds
-        } else if (insertAt !== null) {
-          const result = propagateInsertedGapToSyncLockedTracks({
-            editedTrackIds: editedTracks,
-            cutFrame: insertAt,
-            amount: shift,
-          })
-          lockedAffected = result.affectedIds
-        }
-      }
-      const final = useItemsStore.getState().items
-      const affected = Array.from(
-        new Set([
-          ...synced.map((candidate) => candidate.id),
-          ...lockedAffected,
-          ...final
-            .filter(
-              (candidate) =>
-                !syncedIds.has(candidate.id) &&
-                synced.some(
-                  (syncedItem) =>
-                    candidate.trackId === syncedItem.trackId && candidate.from >= syncedItem.from,
-                ),
-            )
-            .map((candidate) => candidate.id),
-        ]),
-      )
-      if (lockedRemoved.length > 0) {
-        useTransitionsStore.getState()._removeTransitionsForItems(lockedRemoved)
-        useKeyframesStore.getState()._removeKeyframesForItems(lockedRemoved)
-      }
-      applyTransitionRepairs(
-        affected,
-        lockedRemoved.length > 0 ? new Set(lockedRemoved) : undefined,
-      )
-      requestPostEditWarmForItems(affected)
-      useTimelineSettingsStore.getState().markDirty()
+function readTrimCommandContext(): TrimCommandContext {
+  const { items, tracks } = useItemsStore.getState()
+  const timelineFps = useTimelineSettingsStore.getState().fps
+  const { mediaById } = useMediaLibraryStore.getState()
+  return {
+    items,
+    tracks,
+    linkedSelectionEnabled: isLinkedSelectionEnabled(),
+    // In the item's source frames as the session counts them (an item without `sourceFps` counts
+    // at the timeline rate), rounded the way a new item's `sourceDuration` is.
+    mediaFrames: (item) => {
+      const media = item.mediaId ? mediaById[item.mediaId] : undefined
+      if (!media || !(media.duration > 0)) return undefined
+      const sourceRate = toRate(item.sourceFps ?? timelineFps)
+      return Math.max(1, secondsToFrame(sourceRate, media.duration))
     },
+    compositionId: getActiveSessionCompositionId(),
+    newId: () => crypto.randomUUID(),
+  }
+}
+
+type TrimKind = 'ripple' | 'roll' | 'slip' | 'slide'
+
+const TRIM_COMMAND_TYPE: Record<TrimKind, string> = {
+  ripple: 'RIPPLE_EDIT',
+  roll: 'ROLLING_EDIT',
+  slip: 'SLIP_EDIT',
+  slide: 'SLIDE_EDIT',
+}
+
+/**
+ * Applies a trim through the session as one undo step. The returned promise settles once the
+ * session's result is projected into the stores, and never rejects: a refused trim leaves the
+ * timeline as it was and tells the user. The user also hears of each transition a trim removes.
+ */
+async function dispatchTrim(
+  kind: TrimKind,
+  built: TrimCommand | null,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  if (!built) return
+  const transitionsBefore = useTransitionsStore.getState().transitions
+  try {
+    const delta = await useSessionStore
+      .getState()
+      .dispatchCommand(
+        built.command,
+        { type: TRIM_COMMAND_TYPE[kind], payload },
+        undefined,
+        undefined,
+        built.seed,
+      )
+    if (!delta) return
+    useTimelineSettingsStore.getState().markDirty()
+    requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+  } catch (error) {
+    log.warn(`${built.command.op} refused`, error)
+    toast.warning(i18n.t(`trimCommands.${kind}Refused`))
+  }
+}
+
+export function rippleTrimItem(
+  id: string,
+  handle: 'start' | 'end',
+  trimDelta: number,
+): Promise<void> {
+  return dispatchTrim(
+    'ripple',
+    buildRippleTrimCommand(readTrimCommandContext(), id, handle, trimDelta),
     { id, handle, trimDelta },
   )
 }
 
-export function rollingTrimItems(leftId: string, rightId: string, editPointDelta: number): void {
-  if (editPointDelta === 0) return
-
-  execute(
-    'ROLLING_EDIT',
-    () => {
-      const itemsStore = useItemsStore.getState()
-      const itemsBefore = itemsStore.items
-      const counterpartPair = getSynchronizedLinkedCounterpartPairForEdit(
-        itemsBefore,
-        leftId,
-        rightId,
-        isLinkedSelectionEnabled(),
-      )
-      const rightBefore = itemsBefore.find((item) => item.id === rightId)
-      const leftBefore = itemsBefore.find((item) => item.id === leftId)
-      if (!leftBefore || !rightBefore) return
-      const transitions = useTransitionsStore.getState().transitions
-      const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
-      const timelineFps = useTimelineSettingsStore.getState().fps
-      let clampedEditPointDelta = clampRollingTrimDeltaToPreserveEditState(
-        leftBefore,
-        'end',
-        editPointDelta,
-        rightBefore,
-        itemsBefore,
-        transitions,
-        keyframesByItemId,
-        timelineFps,
-        false,
-      )
-      if (counterpartPair) {
-        clampedEditPointDelta = keepTightestDelta(
-          clampedEditPointDelta,
-          clampRollingTrimDeltaToPreserveEditState(
-            counterpartPair.leftCounterpart,
-            'end',
-            clampedEditPointDelta,
-            counterpartPair.rightCounterpart,
-            itemsBefore,
-            transitions,
-            keyframesByItemId,
-            timelineFps,
-            false,
-          ),
-        )
-      }
-      if (clampedEditPointDelta === 0) return
-
-      if (clampedEditPointDelta > 0) {
-        itemsStore._trimItemStart(rightId, clampedEditPointDelta)
-        itemsStore._trimItemEnd(leftId, clampedEditPointDelta)
-      } else {
-        itemsStore._trimItemEnd(leftId, clampedEditPointDelta)
-        itemsStore._trimItemStart(rightId, clampedEditPointDelta)
-      }
-
-      const rightAfter = useItemsStore.getState().itemById[rightId]
-      const actualDelta = rightAfter ? rightAfter.from - rightBefore.from : 0
-
-      if (counterpartPair && actualDelta !== 0) {
-        if (actualDelta > 0) {
-          itemsStore._trimItemStart(counterpartPair.rightCounterpart.id, actualDelta, {
-            skipAdjacentClamp: true,
-          })
-          itemsStore._trimItemEnd(counterpartPair.leftCounterpart.id, actualDelta, {
-            skipAdjacentClamp: true,
-          })
-        } else {
-          itemsStore._trimItemEnd(counterpartPair.leftCounterpart.id, actualDelta, {
-            skipAdjacentClamp: true,
-          })
-          itemsStore._trimItemStart(counterpartPair.rightCounterpart.id, actualDelta, {
-            skipAdjacentClamp: true,
-          })
-        }
-      }
-
-      const affectedIds = counterpartPair
-        ? [leftId, rightId, counterpartPair.leftCounterpart.id, counterpartPair.rightCounterpart.id]
-        : [leftId, rightId]
-      applyTransitionRepairs(affectedIds)
-      requestPostEditWarmForItems(affectedIds)
-
-      useTimelineSettingsStore.getState().markDirty()
-    },
+export function rollingTrimItems(
+  leftId: string,
+  rightId: string,
+  editPointDelta: number,
+): Promise<void> {
+  return dispatchTrim(
+    'roll',
+    buildRollTrimCommand(readTrimCommandContext(), leftId, rightId, editPointDelta),
     { leftId, rightId, editPointDelta },
   )
 }
 
-export function slipItem(id: string, slipDelta: number): void {
-  if (slipDelta === 0) return
-
-  execute(
-    'SLIP_EDIT',
-    () => {
-      const itemsStore = useItemsStore.getState()
-      const items = itemsStore.items
-      const item = items.find((i) => i.id === id)
-      if (!item) return
-      if (item.type !== 'video' && item.type !== 'audio' && item.type !== 'composition') return
-      const synchronizedItems = getSynchronizedLinkedItemsForEdit(
-        items,
-        id,
-        isLinkedSelectionEnabled(),
-      )
-
-      const sourceStart = item.sourceStart ?? 0
-      const sourceEnd = item.sourceEnd
-      if (sourceEnd === undefined) return
-
-      const transitions = useTransitionsStore.getState().transitions
-      const timelineFps = useTimelineSettingsStore.getState().fps
-      let clamped = slipDelta
-      for (const synchronizedItem of synchronizedItems) {
-        clamped = computeClampedSlipDelta(
-          synchronizedItem.sourceStart ?? 0,
-          synchronizedItem.sourceEnd,
-          synchronizedItem.sourceDuration,
-          clamped,
-        )
-        clamped = clampSlipDeltaToPreserveTransitions(
-          synchronizedItem,
-          clamped,
-          items,
-          transitions,
-          timelineFps,
-        )
-      }
-
-      if (clamped === 0) return
-
-      itemsStore._updateItem(id, {
-        sourceStart: sourceStart + clamped,
-        sourceEnd: sourceEnd + clamped,
-      })
-
-      for (const synchronizedItem of synchronizedItems) {
-        if (synchronizedItem.id === id || synchronizedItem.sourceEnd === undefined) continue
-        itemsStore._updateItem(synchronizedItem.id, {
-          sourceStart: (synchronizedItem.sourceStart ?? 0) + clamped,
-          sourceEnd: synchronizedItem.sourceEnd + clamped,
-        })
-      }
-
-      const affectedIds = synchronizedItems.map((synchronizedItem) => synchronizedItem.id)
-      applyTransitionRepairs(affectedIds)
-      requestPostEditWarmForItems(affectedIds)
-
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { id, slipDelta },
-  )
+/** Slips `id` by `slipDelta` of its own source frames; positive shows later material. */
+export function slipItem(id: string, slipDelta: number): Promise<void> {
+  return dispatchTrim('slip', buildSlipTrimCommand(readTrimCommandContext(), id, slipDelta), {
+    id,
+    slipDelta,
+  })
 }
 
-export function slideItem(
-  id: string,
-  slideDelta: number,
-  leftNeighborId: string | null,
-  rightNeighborId: string | null,
-): void {
-  if (slideDelta === 0) return
-
-  execute(
-    'SLIDE_EDIT',
-    () => {
-      const itemsStore = useItemsStore.getState()
-      const items = itemsStore.items
-      const transitions = useTransitionsStore.getState().transitions
-      const item = items.find((i) => i.id === id)
-      if (!item) return
-      const leftNeighbor = leftNeighborId
-        ? (items.find((i) => i.id === leftNeighborId) ?? null)
-        : null
-      const rightNeighbor = rightNeighborId
-        ? (items.find((i) => i.id === rightNeighborId) ?? null)
-        : null
-      const synchronizedCounterpart =
-        getSynchronizedLinkedItemsForEdit(items, id, isLinkedSelectionEnabled()).find(
-          (candidate) => candidate.id !== id,
-        ) ?? null
-      const leftCounterpart =
-        synchronizedCounterpart && leftNeighborId
-          ? getMatchingSynchronizedLinkedCounterpartForEdit(
-              items,
-              leftNeighborId,
-              synchronizedCounterpart.trackId,
-              synchronizedCounterpart.type,
-              isLinkedSelectionEnabled(),
-            )
-          : null
-      const rightCounterpart =
-        synchronizedCounterpart && rightNeighborId
-          ? getMatchingSynchronizedLinkedCounterpartForEdit(
-              items,
-              rightNeighborId,
-              synchronizedCounterpart.trackId,
-              synchronizedCounterpart.type,
-              isLinkedSelectionEnabled(),
-            )
-          : null
-      const counterpartEnd = synchronizedCounterpart
-        ? synchronizedCounterpart.from + synchronizedCounterpart.durationInFrames
-        : 0
-      const cpLeftAdj = synchronizedCounterpart
-        ? (items.find(
-            (candidate) =>
-              candidate.trackId === synchronizedCounterpart.trackId &&
-              candidate.id !== synchronizedCounterpart.id &&
-              candidate.from + candidate.durationInFrames === synchronizedCounterpart.from,
-          ) ?? leftCounterpart)
-        : null
-      const cpRightAdj = synchronizedCounterpart
-        ? (items.find(
-            (candidate) =>
-              candidate.trackId === synchronizedCounterpart.trackId &&
-              candidate.id !== synchronizedCounterpart.id &&
-              candidate.from === counterpartEnd,
-          ) ?? rightCounterpart)
-        : null
-      const timelineFps = useTimelineSettingsStore.getState().fps
-      let clampedSlideDelta = clampSlideParticipantDelta(
-        slideDelta,
-        item,
-        leftNeighbor,
-        rightNeighbor,
-        items,
-        timelineFps,
-      )
-      if (synchronizedCounterpart) {
-        clampedSlideDelta = clampSlideParticipantDelta(
-          clampedSlideDelta,
-          synchronizedCounterpart,
-          cpLeftAdj,
-          cpRightAdj,
-          items,
-          timelineFps,
-        )
-      }
-      clampedSlideDelta = clampSlideDeltaToPreserveTransitions(
-        item,
-        clampedSlideDelta,
-        leftNeighbor,
-        rightNeighbor,
-        items,
-        transitions,
-        timelineFps,
-      )
-      if (synchronizedCounterpart) {
-        clampedSlideDelta = clampSlideDeltaToPreserveTransitions(
-          synchronizedCounterpart,
-          clampedSlideDelta,
-          cpLeftAdj,
-          cpRightAdj,
-          items,
-          transitions,
-          timelineFps,
-        )
-      }
-      clampedSlideDelta = clampSlideDeltaToPreserveKeyframes(
-        clampedSlideDelta,
-        [
-          { item, leftNeighbor, rightNeighbor },
-          ...(synchronizedCounterpart
-            ? [
-                {
-                  item: synchronizedCounterpart,
-                  leftNeighbor: cpLeftAdj,
-                  rightNeighbor: cpRightAdj,
-                },
-              ]
-            : []),
-        ],
-        transitions,
-        useKeyframesStore.getState().keyframesByItemId,
-      )
-      if (clampedSlideDelta === 0) return
-      const itemFromBefore = item.from
-      const itemSourceStartBefore = item.sourceStart ?? 0
-
-      const continuitySourceDelta = computeSlideContinuitySourceDelta(
-        item,
-        leftNeighbor,
-        rightNeighbor,
-        clampedSlideDelta,
-        timelineFps,
-      )
-
-      if (clampedSlideDelta > 0) {
-        if (rightNeighborId) {
-          itemsStore._trimItemStart(rightNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
-        }
-        if (leftNeighborId) {
-          itemsStore._trimItemEnd(leftNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
-        }
-      } else {
-        if (leftNeighborId) {
-          itemsStore._trimItemEnd(leftNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
-        }
-        if (rightNeighborId) {
-          itemsStore._trimItemStart(rightNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
-        }
-      }
-
-      itemsStore._moveItem(id, item.from + clampedSlideDelta)
-      if (
-        continuitySourceDelta !== 0 &&
-        (item.type === 'video' || item.type === 'audio' || item.type === 'composition') &&
-        item.sourceEnd !== undefined
-      ) {
-        itemsStore._updateItem(id, {
-          sourceStart: (item.sourceStart ?? 0) + continuitySourceDelta,
-          sourceEnd: item.sourceEnd + continuitySourceDelta,
-        })
-      }
-
-      const updatedItem = useItemsStore.getState().itemById[id]
-      const actualSlideDelta = updatedItem ? updatedItem.from - itemFromBefore : 0
-      const actualSourceDelta =
-        updatedItem && updatedItem.sourceStart !== undefined
-          ? updatedItem.sourceStart - itemSourceStartBefore
-          : 0
-
-      if (synchronizedCounterpart && actualSlideDelta !== 0) {
-        if (actualSlideDelta > 0) {
-          if (cpRightAdj) {
-            itemsStore._trimItemStart(cpRightAdj.id, actualSlideDelta, { skipAdjacentClamp: true })
-          }
-          if (cpLeftAdj) {
-            itemsStore._trimItemEnd(cpLeftAdj.id, actualSlideDelta, { skipAdjacentClamp: true })
-          }
-        } else {
-          if (cpLeftAdj) {
-            itemsStore._trimItemEnd(cpLeftAdj.id, actualSlideDelta, { skipAdjacentClamp: true })
-          }
-          if (cpRightAdj) {
-            itemsStore._trimItemStart(cpRightAdj.id, actualSlideDelta, { skipAdjacentClamp: true })
-          }
-        }
-
-        itemsStore._moveItem(
-          synchronizedCounterpart.id,
-          synchronizedCounterpart.from + actualSlideDelta,
-        )
-        if (
-          actualSourceDelta !== 0 &&
-          isMediaItem(synchronizedCounterpart) &&
-          synchronizedCounterpart.sourceEnd !== undefined
-        ) {
-          itemsStore._updateItem(synchronizedCounterpart.id, {
-            sourceStart: (synchronizedCounterpart.sourceStart ?? 0) + actualSourceDelta,
-            sourceEnd: synchronizedCounterpart.sourceEnd + actualSourceDelta,
-          })
-        }
-      }
-
-      const affectedIds = [id]
-      if (leftNeighborId) affectedIds.push(leftNeighborId)
-      if (rightNeighborId) affectedIds.push(rightNeighborId)
-      if (synchronizedCounterpart) {
-        affectedIds.push(synchronizedCounterpart.id)
-        if (cpLeftAdj) affectedIds.push(cpLeftAdj.id)
-        if (cpRightAdj) affectedIds.push(cpRightAdj.id)
-      }
-      applyTransitionRepairs(affectedIds)
-      requestPostEditWarmForItems(affectedIds)
-
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { id, slideDelta, leftNeighborId, rightNeighborId },
-  )
+export function slideItem(id: string, slideDelta: number): Promise<void> {
+  return dispatchTrim('slide', buildSlideTrimCommand(readTrimCommandContext(), id, slideDelta), {
+    id,
+    slideDelta,
+  })
 }

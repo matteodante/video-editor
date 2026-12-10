@@ -179,7 +179,7 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       return
     }
 
-    setInOutPointsWithoutHistory(safeInPoint, safeOutPoint)
+    setInOutPointsWithoutHistory(safeInPoint, safeOutPoint, { keepAutoMark: true })
   }, [inPoint, outPoint, safeInPoint, safeOutPoint])
 
   const scrollLeftRef = useRef(0)

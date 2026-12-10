@@ -1,0 +1,8 @@
+{
+  "trimCommands": {
+    "rippleRefused": "无法应用波纹修剪",
+    "rollRefused": "无法应用滚动修剪",
+    "slipRefused": "无法应用滑动编辑",
+    "slideRefused": "无法应用滑移编辑"
+  }
+}

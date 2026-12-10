@@ -34,11 +34,11 @@ function sanitizeCompositionRange(compositionId: string, durationInFrames: numbe
   const isActive = getActiveCompositionId() === compositionId
 
   if (isActive) {
-    const { inPoint, outPoint, setInOutPoints } = useMarkersStore.getState()
+    const { inPoint, outPoint, autoMark, setInOutPoints } = useMarkersStore.getState()
     if (inPoint === null || outPoint === null) return
     if (inPoint <= durationInFrames && outPoint <= durationInFrames) return
     const nextIn = Math.min(inPoint, Math.max(0, durationInFrames - 1))
-    setInOutPoints(nextIn, Math.min(outPoint, durationInFrames))
+    setInOutPoints(nextIn, Math.min(outPoint, durationInFrames), autoMark)
     return
   }
 

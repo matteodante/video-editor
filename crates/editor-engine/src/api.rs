@@ -29,6 +29,7 @@ use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
 use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, place};
 use crate::video::Videos;
+use crate::viewer::{MediaViewerSpec, viewer_budget};
 use editor_gpu::viewport::FramePresenter;
 
 #[derive(Clone, Debug)]
@@ -85,9 +86,7 @@ pub struct EngineApi {
 }
 
 fn parse_initial_revision(project_json: &str) -> u64 {
-    serde_json::from_str::<serde_json::Value>(project_json)
-        .ok()
-        .and_then(|v| v.get("revision").and_then(serde_json::Value::as_u64))
+    editor_core::project::io::document_revision(project_json)
         .filter(|r| *r >= 1)
         .unwrap_or(1)
 }
@@ -472,14 +471,11 @@ impl EngineApi {
     ) -> Result<u64, String> {
         let dest = destination.as_ref();
         let _lock = acquire_project_lock(dest)?;
-        let existing_val = std::fs::read_to_string(dest)
-            .ok()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+        let existing = std::fs::read_to_string(dest).ok();
         if let Some(expected) = expected_base_revision
-            && let Some(actual) = existing_val
-                .as_ref()
-                .and_then(|v| v.get("revision"))
-                .and_then(serde_json::Value::as_u64)
+            && let Some(actual) = existing
+                .as_deref()
+                .and_then(editor_core::project::io::document_revision)
             && actual != expected
         {
             return Err(format!(
@@ -488,25 +484,12 @@ impl EngineApi {
         }
 
         let raw_json = self.session.to_json().map_err(|e| e.to_string())?;
-        let mut out_val: serde_json::Value =
-            serde_json::from_str(&raw_json).map_err(|e| format!("parse session json: {e}"))?;
-        if let Some(existing) = &existing_val {
-            editor_core::project::merge_non_engine_metadata(&mut out_val, existing);
-        }
-        if let Some(ui_json) = ui_metadata_json {
-            let ui_val: serde_json::Value = serde_json::from_str(ui_json)
-                .map_err(|e| format!("parse ui metadata json: {e}"))?;
-            editor_core::project::merge_non_engine_metadata_overlay(&mut out_val, &ui_val);
-        }
-        if let Some(obj) = out_val.as_object_mut() {
-            obj.insert(
-                "revision".into(),
-                serde_json::json!(self.session.revision()),
-            );
-        }
-        let mut formatted = serde_json::to_string_pretty(&out_val)
-            .map_err(|e| format!("format project json: {e}"))?;
-        formatted.push('\n');
+        let formatted = editor_core::project::io::saved_project_json(
+            &raw_json,
+            existing.as_deref(),
+            ui_metadata_json,
+            self.session.revision(),
+        )?;
         atomic_write(dest, formatted.as_bytes())?;
         self.session.mark_clean();
         self.last_persisted_revision = self.session.revision();
@@ -575,6 +558,42 @@ impl EngineApi {
             *slot = playback.ram_cache_handle().map(|c| Arc::downgrade(&c));
         }
         Ok(playback)
+    }
+
+    /// Plays one media file on its own native playback (the Source Monitor and the trim monitors). It touches no
+    /// program state: the viewer gets its own small memory budget, and the export never reads its RAM cache.
+    pub fn spawn_media_viewer<P, F>(
+        gpu: Gpu,
+        spec: &MediaViewerSpec,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        stage_provider: Option<Arc<dyn ClipStageProvider>>,
+        on_frame: F,
+    ) -> Result<Playback<P>, String>
+    where
+        P: FramePresenter + Send + 'static,
+        P::Delivery: Send + 'static,
+        F: FnMut(Delivered<P::Delivery>) + Send + 'static,
+    {
+        let project = spec.project()?;
+        let budget = viewer_budget(MemoryBudget::for_gpu(&gpu));
+        Playback::spawn_media_viewer(
+            gpu,
+            ProjectSetup {
+                project,
+                files: spec.files(),
+                pictures: HashMap::new(),
+                size: Some(spec.render_size()),
+                stage_provider,
+                disk_cache: None,
+            },
+            presenter,
+            color_spaces,
+            budget,
+            spec.has_audio,
+            on_frame,
+        )
+        .map_err(|e| e.0)
     }
 
     pub fn export(
@@ -902,6 +921,44 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    /// The fields of a saved project file these tests read back.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SavedFile {
+        schema_version: String,
+        revision: u64,
+        id: Option<String>,
+        name: Option<String>,
+        description: Option<String>,
+        #[serde(default)]
+        media: HashMap<String, String>,
+        metadata: SavedMetadata,
+        timeline: SavedTimeline,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct SavedMetadata {
+        width: u32,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SavedTimeline {
+        zoom_level: Option<f64>,
+        tracks: Vec<SavedTrack>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct SavedTrack {
+        name: Option<String>,
+        height: Option<u32>,
+    }
+
+    fn read_saved(path: &Path) -> SavedFile {
+        serde_json::from_str(&std::fs::read_to_string(path).expect("read saved"))
+            .expect("a saved project file")
+    }
+
     #[test]
     fn save_project_preserves_existing_ui_metadata_and_writes_revision() {
         let nanos = SystemTime::now()
@@ -944,17 +1001,15 @@ mod tests {
         .expect("apply");
         api.save_project(&dest).expect("save");
 
-        let saved: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&dest).expect("read saved"))
-                .expect("valid json");
-        assert_eq!(saved["schemaVersion"], "2.1");
-        assert_eq!(saved["revision"], 2);
-        assert_eq!(saved["id"], "proj-save");
-        assert_eq!(saved["name"], "Save Test");
-        assert_eq!(saved["description"], "Preserve me");
-        assert_eq!(saved["timeline"]["zoomLevel"], 1.75);
-        assert_eq!(saved["timeline"]["tracks"][0]["height"], 88);
-        assert_eq!(saved["metadata"]["width"], 1920);
+        let saved = read_saved(&dest);
+        assert_eq!(saved.schema_version, "2.1");
+        assert_eq!(saved.revision, 2);
+        assert_eq!(saved.id.as_deref(), Some("proj-save"));
+        assert_eq!(saved.name.as_deref(), Some("Save Test"));
+        assert_eq!(saved.description.as_deref(), Some("Preserve me"));
+        assert_eq!(saved.timeline.zoom_level, Some(1.75));
+        assert_eq!(saved.timeline.tracks[0].height, Some(88));
+        assert_eq!(saved.metadata.width, 1920);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1004,9 +1059,11 @@ mod tests {
         extra.insert("m-new".to_owned(), PathBuf::from("/tmp/new-clip.mp4"));
         api.extend_media_files(extra);
         api.save_project(&dest).expect("save");
-        let saved: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&dest).expect("read")).expect("json");
-        assert_eq!(saved["media"]["m-new"], "/tmp/new-clip.mp4");
+        let saved = read_saved(&dest);
+        assert_eq!(
+            saved.media.get("m-new").map(String::as_str),
+            Some("/tmp/new-clip.mp4")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1102,16 +1159,16 @@ mod tests {
             .save_project_checked(&dest, Some(2), Some(ui_overlay))
             .expect("checked save succeeds at matching rev 2");
         assert_eq!(saved_rev, 2);
-        let saved: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&dest).expect("read")).expect("json");
-        assert_eq!(saved["name"], "Renamed UI");
-        assert_eq!(saved["timeline"]["zoomLevel"], 2.5);
-        assert_eq!(saved["timeline"]["tracks"][0]["name"], "Video 1");
+        let saved = read_saved(&dest);
+        assert_eq!(saved.name.as_deref(), Some("Renamed UI"));
+        assert_eq!(saved.timeline.zoom_level, Some(2.5));
+        assert_eq!(saved.timeline.tracks[0].name.as_deref(), Some("Video 1"));
 
         // Simulate external MCP bump on disk from revision 2 -> 3.
-        let mut disk_val = saved;
-        disk_val["revision"] = serde_json::json!(3);
-        std::fs::write(&dest, serde_json::to_string_pretty(&disk_val).unwrap()).expect("mcp bump");
+        let disk = std::fs::read_to_string(&dest).expect("read");
+        let bumped = editor_core::project::io::saved_project_json(&disk, None, None, 3)
+            .expect("the same document at revision 3");
+        std::fs::write(&dest, bumped).expect("mcp bump");
 
         let conflict = api
             .save_project_checked(&dest, Some(api.last_persisted_revision()), Some(ui_overlay))
