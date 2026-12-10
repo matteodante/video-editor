@@ -88,6 +88,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |
 | `crates/editor-gpu/src/input_color.rs` | `v2` | extensible `InputColorSpace` + `ColorSpaceRegistry` hook with built-in color-space standards |
+| `crates/editor-gpu/src/hdr.rs` | `v2` | PQ (SMPTE ST 2084), HLG (ITU-R BT.2100 / ARIB STD-B67) and the BT.2390 EETF written from the specifications, as `f64` oracles and the WGSL they check |
 | `crates/editor-gpu/src/working.rs` | `v2` | the project working format (`Rgba16Float` or `Rgba32Float` intermediates) and the per-line `// float32:` shader variants it selects |
 | `crates/editor-gpu/tests/wgsl_validate.rs` | `v2` | CPU `naga` WGSL parser/validator and 16-byte uniform layout alignment checks |
 | `crates/editor-gpu/src/scopes/` | `0.1.11` | `studio/src/infrastructure/gpu-scopes/` concepts rebuilt natively on pre-blit half-float frames |
