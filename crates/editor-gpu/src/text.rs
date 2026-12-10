@@ -1094,44 +1094,7 @@ mod tests {
             .rasterize_masks(&gpu.device, &gpu.queue, &star_mask, (128, 128))
             .expect("polygon feathered mask")
             .expect("some pic");
-        let read_r = |pic: &Picture, x: u32, y: u32| -> f32 {
-            let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("mask readback"),
-                size: 256,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let mut enc = gpu.device.create_command_encoder(&Default::default());
-            enc.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture: pic.level(0).texture(),
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buf,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(256),
-                        rows_per_image: Some(1),
-                    },
-                },
-                wgpu::Extent3d {
-                    width: 1,
-                    height: 1,
-                    depth_or_array_layers: 1,
-                },
-            );
-            gpu.queue.submit([enc.finish()]);
-            let s = buf.slice(..4);
-            s.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-            gpu.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .expect("poll");
-            let bytes = s.get_mapped_range().expect("range").to_vec();
-            f32::from_le_bytes(bytes[..4].try_into().unwrap())
-        };
+        let read_r = |pic: &Picture, x: u32, y: u32| read_coverage(&gpu, pic, x, y);
         let outside_r = read_r(&star_pic, 0, 0);
         let inside_r = read_r(&star_pic, 60, 70);
         assert!(
@@ -1178,9 +1141,10 @@ mod tests {
         assert_eq!(errors.load(Ordering::Relaxed), 0);
     }
 
-    fn read_r32(gpu: &Gpu, pic: &Picture, x: u32, y: u32) -> f32 {
+    /// One texel of a mask coverage picture (`R16Float`, as the mask raster draws it).
+    fn read_coverage(gpu: &Gpu, pic: &Picture, x: u32, y: u32) -> f32 {
         let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("r32 readback"),
+            label: Some("coverage readback"),
             size: 256,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -1214,7 +1178,19 @@ mod tests {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll");
         let bytes = s.get_mapped_range().expect("range").to_vec();
-        f32::from_le_bytes(bytes[..4].try_into().unwrap())
+        assert_eq!(
+            pic.level(0).texture().format(),
+            wgpu::TextureFormat::R16Float
+        );
+        let h = u16::from_le_bytes([bytes[0], bytes[1]]);
+        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+        let exp = i32::from((h >> 10) & 0x1f);
+        let frac = f32::from(h & 0x3ff);
+        sign * match exp {
+            0 => frac * 2f32.powi(-24),
+            31 => f32::INFINITY,
+            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
+        }
     }
 
     fn read_rgba8(gpu: &Gpu, pic: &Picture, x: u32, y: u32) -> [u8; 4] {
@@ -1362,10 +1338,10 @@ mod tests {
             .rasterize_masks(&gpu.device, &gpu.queue, &left_half, (128, 128))
             .expect("left half feathered mask")
             .expect("some pic");
-        let corner = read_r32(&gpu, &pic, 0, 0);
-        let left_mid = read_r32(&gpu, &pic, 0, 64);
-        let seam = read_r32(&gpu, &pic, 64, 64);
-        let right_mid = read_r32(&gpu, &pic, 127, 64);
+        let corner = read_coverage(&gpu, &pic, 0, 0);
+        let left_mid = read_coverage(&gpu, &pic, 0, 64);
+        let seam = read_coverage(&gpu, &pic, 64, 64);
+        let right_mid = read_coverage(&gpu, &pic, 127, 64);
         assert!(
             corner > 0.98 && left_mid > 0.98,
             "mask reaching canvas borders must stay ~1.0 (not fade inward), got corner={corner}, left_mid={left_mid}"
@@ -1398,7 +1374,7 @@ mod tests {
             .expect("oversized feathered mask")
             .expect("some pic");
         for (x, y) in [(0, 0), (99, 0), (0, 99), (99, 99), (50, 50)] {
-            let v = read_r32(&gpu, &pic100, x, y);
+            let v = read_coverage(&gpu, &pic100, x, y);
             assert!(
                 v > 0.98,
                 "oversized feathered mask on 100x100 canvas must stay ~1.0 at ({x}, {y}), got {v}"

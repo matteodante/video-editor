@@ -12,23 +12,26 @@
 //! The canvas is cut into 32-pixel tiles. A tile no boundary piece comes within reach of (`|expansion| + 1` pixels)
 //! is wholly inside or outside. The others list the pieces in reach: the shader measures the distance to each and
 //! counts their crossings left of the pixel on its row, from that row's parity at the tile's left edge, which the CPU
-//! counts from the pieces the tile does not list.
+//! counts from the pieces the tile does not list. A pass draws its tiles as quads: those some piece reaches (or every
+//! tile, when the pass reads a picture below it) through the shader, the others at the flat coverage the CPU meets
+//! from their inside or outside, and none where that is 0.
 
 use super::{FULL_TRIANGLE_WGSL, Picture, pipeline, pipeline_at, texture_entry, uniform_entry};
 use crate::pool::TexturePool;
-use editor_types::compose::{MaskCoverage, MaskSet, MaskShape};
+use editor_types::compose::{MaskCoverage, MaskSet, MaskShape, combine_mask};
 use editor_types::layer::MaskBooleanMode;
 use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 const TILE: u32 = 32;
-const COVERAGE: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// Coverage in `[0, 1]` needs no more than a half float: its step under 1 is 2^-11, an eighth of an 8-bit LSB.
+const COVERAGE: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// How every coverage picture is made: drawn, read by the next pass, and copied out (as the coverage always could).
 const USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
     .union(wgpu::TextureUsages::TEXTURE_BINDING)
     .union(wgpu::TextureUsages::COPY_SRC);
-const RUN_WORDS: usize = 4 + 8 * 8;
+const RUN_WORDS: usize = 8 + 8 * 8;
 
 const MASKS_WGSL: &str = r#"
 struct Mask {
@@ -41,6 +44,8 @@ struct Mask {
 struct Run {
     // x: the masks this pass meets; y: 1 when it starts the stack; z: tiles across
     info: vec4u,
+    // xy: the canvas's size
+    canvas: vec4u,
     masks: array<Mask, 8>,
 }
 @group(0) @binding(0) var<storage, read> pieces: array<vec4f>;
@@ -120,6 +125,27 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
         first = false;
     }
     return vec4f(c, 0.0, 0.0, 1.0);
+}
+
+struct Tile {
+    @builtin(position) position: vec4f,
+    @location(0) @interpolate(flat) value: f32,
+}
+
+// Corner `corner` (a strip: 0 top left, 1 top right, 2 bottom left, 3 bottom right) of the 32-pixel tile `tile`
+// (across, then down), clipped to the canvas, carrying the tile's flat coverage `value`.
+@vertex
+fn tile_vs(@builtin(vertex_index) corner: u32, @location(0) tile: u32, @location(1) value: f32) -> Tile {
+    let size = vec2f(run.canvas.xy);
+    let at = vec2f(f32(tile % run.info.z), f32(tile / run.info.z));
+    let pixel = min((at + vec2f(f32(corner & 1u), f32(corner >> 1u))) * 32.0, size);
+    return Tile(vec4f(pixel / size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), value);
+}
+
+// A tile no piece reaches: the same coverage at every pixel.
+@fragment
+fn flat(t: Tile) -> @location(0) vec4f {
+    return vec4f(t.value, 0.0, 0.0, 1.0);
 }
 
 // The first mask's shape alone, for its feather to blur.
@@ -350,6 +376,7 @@ pub struct Prepared {
     /// Each rasterized mask, top first, with its first tile.
     masks: Vec<(MaskShape, u32)>,
     across: u32,
+    down: u32,
 }
 
 impl Prepared {
@@ -359,6 +386,7 @@ impl Prepared {
         let down = height.div_ceil(TILE);
         let mut prep = Self {
             across,
+            down,
             ..Self::default()
         };
         let mut rows: Vec<Vec<(f32, u32)>> = vec![Vec::new(); height as usize];
@@ -384,13 +412,21 @@ impl Prepared {
             }
             for (i, p) in pieces.iter().enumerate() {
                 let i = i as u32;
-                if let (Some((x0, x1)), Some((y0, y1))) = (
-                    tile_span(p[0].min(p[2]) - reach, p[0].max(p[2]) + reach, across),
-                    tile_span(p[1].min(p[3]) - reach, p[1].max(p[3]) + reach, down),
-                ) {
+                // The tiles within `reach` of the piece, row of tiles by row: the piece's x extent inside the row's
+                // band grown by `reach`, grown by `reach` (not its bounding box, which a long slanted piece fills).
+                if let Some((y0, y1)) =
+                    tile_span(p[1].min(p[3]) - reach, p[1].max(p[3]) + reach, down)
+                {
                     for ty in y0..=y1 {
-                        for tx in x0..=x1 {
-                            bins[(ty * across + tx) as usize].push(i);
+                        let top = (ty * TILE) as f32;
+                        let Some((lo, hi)) = band_x(p, (top - reach, top + TILE as f32 + reach))
+                        else {
+                            continue;
+                        };
+                        if let Some((x0, x1)) = tile_span(lo - reach, hi + reach, across) {
+                            for tx in x0..=x1 {
+                                bins[(ty * across + tx) as usize].push(i);
+                            }
                         }
                     }
                 }
@@ -447,6 +483,56 @@ impl Prepared {
         }
         prep
     }
+
+    /// The tiles a pass of `run` draws through the shader, and the others with their flat coverage when it is not 0;
+    /// `flat_allowed` when the pass reads no picture (it starts the stack, unfeathered): otherwise every tile is
+    /// shaded.
+    fn tiles_of(
+        &self,
+        run: &[(MaskShape, u32)],
+        flat_allowed: bool,
+    ) -> (Vec<u32>, Vec<(u32, f32)>) {
+        let count = self.across * self.down;
+        if !flat_allowed {
+            return ((0..count).collect(), Vec::new());
+        }
+        let (mut shaded, mut flat) = (Vec::new(), Vec::new());
+        for tile in 0..count {
+            let entries = run
+                .iter()
+                .map(|(m, first)| (m, self.tiles[(first + tile) as usize]));
+            if entries.clone().any(|(_, t)| t[1] > 0) {
+                shaded.push(tile);
+                continue;
+            }
+            let c = entries.fold(None, |c, (m, t)| {
+                Some(combine_mask(
+                    c,
+                    m.mode,
+                    m.own(if t[2] != 0 { 1.0 } else { 0.0 }),
+                ))
+            });
+            if let Some(c) = c.filter(|&c| c > 0.0) {
+                flat.push((tile, c));
+            }
+        }
+        (shaded, flat)
+    }
+}
+
+/// The x extent of the part of the piece `p` between the heights `lo` and `hi`, or `None` when none of it is.
+fn band_x(p: &[f32; 4], (lo, hi): (f32, f32)) -> Option<(f32, f32)> {
+    let (top, bottom) = (p[1].min(p[3]), p[1].max(p[3]));
+    if bottom < lo || top > hi {
+        return None;
+    }
+    let (left, right) = (p[0].min(p[2]), p[0].max(p[2]));
+    if p[1] == p[3] {
+        return Some((left, right));
+    }
+    let at = |y: f32| (p[0] + (y - p[1]) * (p[2] - p[0]) / (p[3] - p[1])).clamp(left, right);
+    let (a, b) = (at(top.max(lo)), at(bottom.min(hi)));
+    Some((a.min(b), a.max(b)))
 }
 
 /// Where the piece `p` crosses the row through `y` (a pixel centre), by the rule the shader counts with: one end at or
@@ -490,7 +576,8 @@ fn words_buffer(device: &wgpu::Device, words: &[u32], usage: wgpu::BufferUsages)
 /// The passes that draw a layer's rasterized masks.
 pub struct MaskRaster {
     layout: wgpu::BindGroupLayout,
-    combine: wgpu::RenderPipeline,
+    /// A pass's tiles a piece reaches, and its flat ones.
+    combine: (wgpu::RenderPipeline, wgpu::RenderPipeline),
     sdf: wgpu::RenderPipeline,
     blur_layout: wgpu::BindGroupLayout,
     blur: wgpu::RenderPipeline,
@@ -504,13 +591,19 @@ impl MaskRaster {
                 storage_entry(0),
                 storage_entry(1),
                 storage_entry(2),
-                uniform_entry(3),
+                wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ..uniform_entry(3)
+                },
                 texture_entry(4),
                 texture_entry(5),
             ],
         });
         let source = format!("{FULL_TRIANGLE_WGSL}{MASKS_WGSL}");
-        let combine = pipeline(device, "masks", source.clone(), &layout, COVERAGE);
+        let combine = (
+            tile_pipeline(device, "masks", &source, &layout, "fs"),
+            tile_pipeline(device, "masks flat", &source, &layout, "flat"),
+        );
         let sdf = pipeline_at(device, "mask shape", source, &layout, (COVERAGE, "sdf"));
         let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mask feather"),
@@ -532,7 +625,7 @@ impl MaskRaster {
         }
     }
 
-    /// Encodes `set`'s rasterized masks at `size` into `encoder`: an `R32Float` picture of their combined coverage,
+    /// Encodes `set`'s rasterized masks at `size` into `encoder`: an `R16Float` picture of their combined coverage,
     /// or `None` when every mask is cut inline.
     pub fn encode(
         &self,
@@ -578,15 +671,13 @@ impl MaskRaster {
                     encoder,
                     pool,
                     (&pieces, &tiles, &refs),
-                    (run[0], prep.across),
+                    run[0],
                     size,
                 )
             });
-            let words = run_words(run, prep.across, stack.is_none(), feathered.is_some());
+            let words = run_words(run, size, stack.is_none(), feathered.is_some());
             let target = pool.take(device, "mask coverage", size, COVERAGE, USAGE);
-            self.draw(
-                encoder,
-                &self.combine,
+            let group = self.group(
                 device,
                 (
                     &pieces,
@@ -598,8 +689,28 @@ impl MaskRaster {
                     stack.as_ref().map_or(none.view(), |s| s.level(0)),
                     feathered.as_ref().map_or(none.view(), |f| f.level(0)),
                 ),
-                target.view(),
             );
+            let (shaded, flat) = prep.tiles_of(run, stack.is_none() && feathered.is_none());
+            let instances: Vec<u32> = shaded
+                .iter()
+                .flat_map(|&t| [t, 0])
+                .chain(flat.iter().flat_map(|&(t, c)| [t, c.to_bits()]))
+                .collect();
+            let instances = words_buffer(device, &instances, wgpu::BufferUsages::VERTEX);
+            let mut rp = begin(encoder, target.view());
+            rp.set_bind_group(0, &group, &[]);
+            rp.set_vertex_buffer(0, instances.slice(..));
+            let ends = [shaded.len() as u32, (shaded.len() + flat.len()) as u32];
+            for (pipeline, range) in [
+                (&self.combine.0, 0..ends[0]),
+                (&self.combine.1, ends[0]..ends[1]),
+            ] {
+                if !range.is_empty() {
+                    rp.set_pipeline(pipeline);
+                    rp.draw(0..4, range);
+                }
+            }
+            drop(rp);
             stack = Some(Picture::from_pooled(target));
             start = end;
         }
@@ -613,15 +724,13 @@ impl MaskRaster {
         encoder: &mut wgpu::CommandEncoder,
         pool: &TexturePool,
         (pieces, tiles, refs): (&wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer),
-        (mask, across): ((MaskShape, u32), u32),
+        mask: (MaskShape, u32),
         size: (u32, u32),
     ) -> Picture {
         let none = pool.take(device, "mask none", (1, 1), COVERAGE, USAGE);
         let shape = pool.take(device, "mask shape", size, COVERAGE, USAGE);
-        let words = run_words(&[mask], across, true, false);
-        self.draw(
-            encoder,
-            &self.sdf,
+        let words = run_words(&[mask], size, true, false);
+        let group = self.group(
             device,
             (
                 pieces,
@@ -630,8 +739,8 @@ impl MaskRaster {
                 &words_buffer(device, &words, wgpu::BufferUsages::UNIFORM),
             ),
             (none.view(), none.view()),
-            shape.view(),
         );
+        pass(encoder, &self.sdf, &group, shape.view());
         let sigma = mask.0.feather.max(0.01);
         let radius = (3.0 * sigma).ceil();
         let mut source = shape;
@@ -662,17 +771,13 @@ impl MaskRaster {
         Picture::from_pooled(source)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw(
+    fn group(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::RenderPipeline,
         device: &wgpu::Device,
         (pieces, tiles, refs, run): (&wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer),
         (above, feathered): (&wgpu::TextureView, &wgpu::TextureView),
-        target: &wgpu::TextureView,
-    ) {
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("masks"),
             layout: &self.layout,
             entries: &[
@@ -701,18 +806,64 @@ impl MaskRaster {
                     resource: wgpu::BindingResource::TextureView(feathered),
                 },
             ],
-        });
-        pass(encoder, pipeline, &group, target);
+        })
     }
 }
 
-fn pass(
-    encoder: &mut wgpu::CommandEncoder,
-    pipeline: &wgpu::RenderPipeline,
-    group: &wgpu::BindGroup,
+/// A pipeline drawing tiles as instanced quads (`tile_vs`, each instance a tile index and a flat coverage) through
+/// `entry`.
+fn tile_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    source: &str,
+    layout: &wgpu::BindGroupLayout,
+    entry: &str,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("tile_vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 8,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0 => Uint32, 1 => Float32],
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(COVERAGE.into())],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// A pass onto `target`, cleared to 0.
+fn begin<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
-) {
-    let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+) -> wgpu::RenderPass<'e> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("masks"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: target,
@@ -727,7 +878,17 @@ fn pass(
         timestamp_writes: None,
         occlusion_query_set: None,
         multiview_mask: None,
-    });
+    })
+}
+
+/// One full-target triangle through `pipeline`.
+fn pass(
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::RenderPipeline,
+    group: &wgpu::BindGroup,
+    target: &wgpu::TextureView,
+) {
+    let mut rp = begin(encoder, target);
     rp.set_pipeline(pipeline);
     rp.set_bind_group(0, group, &[]);
     rp.draw(0..3, 0..1);
@@ -735,13 +896,20 @@ fn pass(
 
 /// The `Run` uniform of `run` (its masks with their first tiles); `feathered` when the first one's coverage is the
 /// blurred picture.
-fn run_words(run: &[(MaskShape, u32)], across: u32, starts: bool, feathered: bool) -> Vec<u32> {
+fn run_words(
+    run: &[(MaskShape, u32)],
+    (width, height): (u32, u32),
+    starts: bool,
+    feathered: bool,
+) -> Vec<u32> {
     let mut w = vec![0u32; RUN_WORDS];
     w[0] = run.len() as u32;
     w[1] = u32::from(starts);
-    w[2] = across;
+    w[2] = width.div_ceil(TILE);
+    w[4] = width;
+    w[5] = height;
     for (k, (m, first_tile)) in run.iter().enumerate() {
-        let o = 4 + k * 8;
+        let o = 8 + k * 8;
         w[o] = *first_tile;
         w[o + 1] = match m.mode {
             MaskBooleanMode::Add => 0,
@@ -994,6 +1162,17 @@ mod tests {
         }
     }
 
+    fn half(h: u16) -> f64 {
+        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+        let exp = i32::from((h >> 10) & 0x1f);
+        let frac = f64::from(h & 0x3ff);
+        sign * match exp {
+            0 => frac * 2f64.powi(-24),
+            31 => f64::INFINITY,
+            _ => (1.0 + frac / 1024.0) * 2f64.powi(exp - 15),
+        }
+    }
+
     struct Rig {
         gpu: Gpu,
         raster: MaskRaster,
@@ -1026,7 +1205,7 @@ mod tests {
                 .raster
                 .encode(device, &mut encoder, &self.pool, set, (w, h))
                 .expect("rasterized masks");
-            let row = (w * 4).div_ceil(256) * 256;
+            let row = (w * 2).div_ceil(256) * 256;
             let readback = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("mask readback"),
                 size: u64::from(row * h),
@@ -1061,8 +1240,8 @@ mod tests {
                 .flat_map(|y| {
                     let bytes = &bytes;
                     (0..w).map(move |x| {
-                        let at = (y * row + x * 4) as usize;
-                        f64::from(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()))
+                        let at = (y * row + x * 2) as usize;
+                        half(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
                     })
                 })
                 .collect()
@@ -1089,6 +1268,67 @@ mod tests {
             );
             gpu
         }
+    }
+
+    #[test]
+    fn a_long_slanted_edge_is_binned_only_into_the_tiles_near_it() {
+        // Distance from the piece `s` to the tile box `[l, t, r, b]` (0 when they meet).
+        fn to_box(s: &[f32; 4], [l, t, r, b]: [f32; 4]) -> f32 {
+            let seg = |p: [f32; 2], s: &[f32; 4]| {
+                let (ab, ap) = ([s[2] - s[0], s[3] - s[1]], [p[0] - s[0], p[1] - s[1]]);
+                let along = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]))
+                    .clamp(0.0, 1.0);
+                (ap[0] - ab[0] * along).hypot(ap[1] - ab[1] * along)
+            };
+            let point = |[x, y]: [f32; 2]| {
+                (l - x)
+                    .max(x - r)
+                    .max(0.0)
+                    .hypot((t - y).max(y - b).max(0.0))
+            };
+            let edges = [[l, t, r, t], [r, t, r, b], [r, b, l, b], [l, b, l, t]];
+            let crosses = edges.iter().any(|e| {
+                let side = |p: [f32; 2], q: &[f32; 4]| {
+                    (q[2] - q[0]) * (p[1] - q[1]) - (q[3] - q[1]) * (p[0] - q[0])
+                };
+                side([s[0], s[1]], e) * side([s[2], s[3]], e) <= 0.0
+                    && side([e[0], e[1]], s) * side([e[2], e[3]], s) <= 0.0
+            });
+            if crosses || point([s[0], s[1]]) == 0.0 {
+                return 0.0;
+            }
+            [point([s[0], s[1]]), point([s[2], s[3]])]
+                .into_iter()
+                .chain([[l, t], [r, t], [r, b], [l, b]].map(|c| seg(c, s)))
+                .fold(f32::INFINITY, f32::min)
+        }
+        let expansion = 12.0;
+        let shape = MaskShape {
+            expansion,
+            ..filled(MaskBooleanMode::Add)
+        };
+        let set = set(&[(
+            polygon(&turned_square([1920.0, 1080.0], 900.0, 20.0)),
+            shape,
+        )]);
+        let prep = Prepared::new(&set, (3840, 2160));
+        let across = 3840u32.div_ceil(TILE);
+        let reach = expansion + 1.0;
+        let mut binned = 0;
+        for (k, t) in prep.tiles.iter().enumerate() {
+            let (tx, ty) = (
+                (k as u32 % across * TILE) as f32,
+                (k as u32 / across * TILE) as f32,
+            );
+            let tile = [tx, ty, tx + TILE as f32, ty + TILE as f32];
+            for &piece in &prep.refs[t[0] as usize..(t[0] + t[1]) as usize] {
+                let d = to_box(&prep.pieces[piece as usize], tile);
+                assert!(d <= 2.0 * reach, "tile {k} holds a piece {d} px away");
+                binned += 1;
+            }
+        }
+        // About three tiles per tile row or column each 1800 px edge spans, not its bounding box's thousand.
+        assert!(binned < 4 * 3 * 60, "{binned} pieces binned");
     }
 
     #[test]
