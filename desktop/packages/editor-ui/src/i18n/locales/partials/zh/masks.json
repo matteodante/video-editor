@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "蒙版模式",
+    "modes": {
+      "add": "相加",
+      "subtract": "相减",
+      "intersect": "交集",
+      "difference": "差值"
+    },
+    "expansion": "蒙版扩展",
+    "trackMatte": {
+      "title": "轨道遮罩",
+      "layer": "遮罩图层",
+      "none": "无",
+      "mode": "遮罩模式",
+      "modes": {
+        "alpha": "Alpha 遮罩",
+        "alphaInverted": "Alpha 反转遮罩",
+        "luma": "亮度遮罩",
+        "lumaInverted": "亮度反转遮罩"
+      },
+      "hints": {
+        "alpha": "仅在遮罩图层不透明的位置显示此图层。遮罩图层本身会被隐藏。",
+        "alphaInverted": "仅在遮罩图层透明的位置显示此图层。遮罩图层本身会被隐藏。",
+        "luma": "仅在遮罩图层明亮的位置显示此图层。遮罩图层本身会被隐藏。",
+        "lumaInverted": "仅在遮罩图层暗的位置显示此图层。遮罩图层本身会被隐藏。"
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "蒙版扩展"
+    },
+    "groups": {
+      "mask": "蒙版"
+    }
+  }
+}

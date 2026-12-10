@@ -75,6 +75,11 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
       'taperEndLength',
     ],
   },
+  {
+    id: 'mask',
+    label: 'Mask',
+    properties: ['maskExpansion'],
+  },
 ]
 
 export function getPropertyAccordionGroups(

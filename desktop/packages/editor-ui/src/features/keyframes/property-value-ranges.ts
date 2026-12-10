@@ -1,6 +1,7 @@
 import { getGpuEffect } from '@/infrastructure/gpu-effects'
 import { MAX_PACKED_RGB, MIN_PACKED_RGB } from '@/features/keyframes/utils/color-keyframes'
 import { LAYER_STYLE_NUMBER_RANGES, parseLayerStyleAnimatableProperty } from '@/types/layer-style'
+import { MASK_EXPANSION_LIMIT_PX } from '@/types/masks'
 import {
   isBuiltInAnimatableProperty,
   parseEffectAnimatableProperty,
@@ -61,6 +62,13 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   taperEndWidth: { property: 'taperEndWidth', min: 0, max: 200, unit: '%', decimals: 1 },
   taperStartLength: { property: 'taperStartLength', min: 0, max: 100, unit: '%', decimals: 1 },
   taperEndLength: { property: 'taperEndLength', min: 0, max: 100, unit: '%', decimals: 1 },
+  maskExpansion: {
+    property: 'maskExpansion',
+    min: -MASK_EXPANSION_LIMIT_PX,
+    max: MASK_EXPANSION_LIMIT_PX,
+    unit: 'px',
+    decimals: 1,
+  },
   framingX: { property: 'framingX', min: -1, max: 1, unit: '', decimals: 2 },
   framingY: { property: 'framingY', min: -1, max: 1, unit: '', decimals: 2 },
 }

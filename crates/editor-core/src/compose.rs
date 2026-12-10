@@ -4,8 +4,8 @@ use crate::graph;
 use crate::keyframes::{ItemKeyframes, animated_crop, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform, Tessellation};
 use crate::project::{
-    Composition, Content, Layer, MaskLayer, MaskShapeKind, Project, ProjectError, Timeline,
-    TransitionDraw,
+    Composition, Content, Layer, MaskBooleanMode, MaskLayer, MaskShapeKind, Project, ProjectError,
+    Timeline, TransitionDraw,
 };
 use crate::shape::{ShapeStyle, shape_paint_with_flip};
 use crate::text::{Measurer, TextLayout, TextShadow, TextStyle, fitted_height, layout};
@@ -131,6 +131,8 @@ fn mask_shape_with_shape(
                 opacity as f32
             },
             feather: 0.0,
+            mode: mask.boolean_mode,
+            expansion: 0.0,
         };
     }
     let path = outline::mask_path_with_transform(
@@ -180,6 +182,8 @@ fn mask_shape_with_shape(
         invert: mask.invert,
         opacity: opacity as f32,
         feather: (mask.feather * uniform) as f32,
+        mode: mask.boolean_mode,
+        expansion: (mask.expansion * uniform) as f32,
     }
 }
 
@@ -440,7 +444,8 @@ pub fn mask_set_tessellated(
         };
         let mut resolved = graph::world_of(scene, &mask.id, node, frame as f64, scene.fps);
         scene.to_canvas(&mut resolved);
-        let shape = resolve_mask_shape(mask, keyframes, (frame - mask.from) as f64);
+        let relative_frame = (frame - mask.from) as f64;
+        let shape = resolve_mask_shape(mask, keyframes, relative_frame);
         *slot = mask_shape_with_shape(
             mask,
             &shape,
@@ -450,6 +455,13 @@ pub fn mask_set_tessellated(
             tessellation,
             &mut set.segments,
         );
+        if let Some(lane) = keyframes
+            .map(|k| k.lane(&PropertyId::MaskExpansion))
+            .filter(|lane| !lane.is_empty())
+        {
+            let expansion = interpolate(lane, relative_frame, mask.expansion);
+            slot.expansion = (expansion * scene.scale().2) as f32;
+        }
     }
     set.count = over.len() as u32;
     Ok(set)
@@ -1424,6 +1436,8 @@ fn text_frame_inner(
                 invert: false,
                 opacity: 1.0,
                 feather: 0.0,
+                mode: MaskBooleanMode::Intersect,
+                expansion: 0.0,
             };
             masks.count += 1;
             [0.0, 0.0, w, h]
@@ -1704,6 +1718,44 @@ mod tests {
         }
         assert_eq!(mip_level(pic, (100.0, 180.0)), 0);
         assert_eq!(mip_level(pic, (0.0, 0.0)), 0);
+    }
+
+    #[test]
+    fn a_masks_mode_and_keyframed_expansion_reach_the_mask_set_in_canvas_pixels() {
+        let p = |keyframes: &str| {
+            Project::parse(&format!(
+                r##"{{"schemaVersion": "2.1", "metadata": {{"width": 320, "height": 180, "fps": 24}},
+                  "timeline": {{"tracks": [{{"id": "m", "kind": "video", "order": 0, "items": []}},
+                                          {{"id": "t", "kind": "video", "order": 1, "items": []}}],
+                    "items": [{{"id": "a", "trackId": "t", "from": 0, "durationInFrames": 20, "type": "image",
+                        "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180}},
+                      {{"id": "k", "trackId": "m", "from": 0, "durationInFrames": 20, "type": "shape",
+                        "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true, "maskType": "alpha",
+                        "maskMode": "subtract", "maskExpansion": 4,
+                        "transform": {{"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}}}],
+                    "transitions": [], "keyframes": [{keyframes}], "compositions": []}}}}"##
+            ))
+            .unwrap()
+        };
+        let at = |p: &Project, size: (u32, u32), frame: i64| {
+            let set = mask_set(&Scene::root_at(p, size), &p.layers()[0], frame).unwrap();
+            (set.masks[0].mode, set.masks[0].expansion)
+        };
+        let animated = p(
+            r#"{"itemId": "k", "lanes": [{"property": "maskExpansion", "keyframes": [
+            {"id": "e0", "frame": 0, "value": -12, "easing": "linear"},
+            {"id": "e1", "frame": 10, "value": 12, "easing": "linear"}]}]}"#,
+        );
+        let full = (320, 180);
+        assert_eq!(at(&animated, full, 0), (MaskBooleanMode::Subtract, -12.0));
+        assert_eq!(at(&animated, full, 5), (MaskBooleanMode::Subtract, 0.0));
+        assert_eq!(at(&animated, full, 15), (MaskBooleanMode::Subtract, 12.0));
+        assert_eq!(
+            at(&animated, (160, 90), 0).1,
+            -6.0,
+            "it scales with the canvas"
+        );
+        assert_eq!(at(&p(""), full, 0).1, 4.0, "no lane: the base value");
     }
 
     #[test]

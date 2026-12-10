@@ -18,6 +18,7 @@ import {
 import type { ShapeSharedValues } from './shape-section-shared-values'
 import type { StrokePathProperty } from './shape-trim-taper-controls'
 import { getPathClosureUpdates } from './shape-section-visibility'
+import { setShapesAsMasks } from '../../masks'
 
 export interface ShapeSectionHandlerParams {
   shapeItems: ShapeItem[]
@@ -398,18 +399,8 @@ export function useShapeSectionHandlers({
   )
 
   const handleIsMaskChange = useCallback(
-    (checked: boolean) => {
-      updateShapeItems({
-        isMask: checked,
-        blendMode: checked ? 'normal' : undefined,
-        maskType: checked ? 'clip' : undefined,
-        maskFeather: checked ? 0 : undefined,
-        maskOpacity: checked ? 100 : undefined,
-        maskInvert: checked ? false : undefined,
-        pathClosed: checked ? true : undefined,
-      })
-    },
-    [updateShapeItems],
+    (checked: boolean) => setShapesAsMasks(shapeItems, checked),
+    [shapeItems],
   )
 
   const handleMaskTypeChange = useCallback(

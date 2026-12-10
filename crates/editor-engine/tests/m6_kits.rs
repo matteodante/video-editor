@@ -788,3 +788,304 @@ fn play2_preview_half_res_matches_full_res_for_blur_dither_ascii_and_pixel_sort_
         );
     }
 }
+
+/// A 64x64 project on black: `items` on tracks `t0` (top) .. `t3`, and `compositions`.
+fn matte_project(items: &str, compositions: &str) -> String {
+    format!(
+        r##"{{"schemaVersion": "2.1",
+          "metadata": {{"width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000"}},
+          "timeline": {{"tracks": [
+              {{"id": "t0", "kind": "video", "order": 0, "items": []}},
+              {{"id": "t1", "kind": "video", "order": 1, "items": []}},
+              {{"id": "t2", "kind": "video", "order": 2, "items": []}},
+              {{"id": "t3", "kind": "video", "order": 3, "items": []}}],
+            "items": [{items}], "transitions": [], "keyframes": [], "compositions": [{compositions}]}}}}"##
+    )
+}
+
+/// A white rectangle `width` x 64 at `x` (from the centre) on `track`, with `extra` fields.
+fn white(id: &str, track: &str, x: i32, width: u32, extra: &str) -> String {
+    format!(
+        r##"{{"id": "{id}", "trackId": "{track}", "from": 0, "durationInFrames": 10, "type": "shape",
+            "shapeType": "rectangle", "fillColor": "#ffffff"{extra},
+            "transform": {{"x": {x}, "y": 0, "width": {width}, "height": 64, "rotation": 0, "opacity": 1}}}}"##
+    )
+}
+
+fn red_at(px: &[u8], x: usize, y: usize) -> u8 {
+    px[(y * 64 + x) * 4]
+}
+
+#[test]
+fn track_mattes_show_a_layer_through_a_gradient_layers_alpha_or_luma() {
+    // The matte: a grey-to-white gradient over the left half at half opacity, on a track below the layer it cuts.
+    let gradient = r##"{"id": "grad", "trackId": "t1", "from": 0, "durationInFrames": 10, "type": "shape",
+        "shapeType": "rectangle", "fillType": "linear", "gradientStartColor": "#404040",
+        "gradientEndColor": "#ffffff", "gradientAngle": 90,
+        "transform": {"x": -16, "y": 0, "width": 32, "height": 64, "rotation": 0, "opacity": 0.5}}"##;
+    let (reference, errs) = render_project_frame(&matte_project(gradient, ""), 0, (64, 64));
+    assert_eq!(errs, 0);
+    let inside = |x: usize, y: usize| red_at(&reference, x, y) > 0;
+    assert!(inside(4, 32) && inside(28, 32) && !inside(36, 32) && !inside(60, 32));
+    for (mode, expect) in [
+        (
+            "alpha",
+            (|_: u8, inside: bool| if inside { 128 } else { 0 }) as fn(u8, bool) -> i32,
+        ),
+        ("alphaInverted", |_, inside| if inside { 127 } else { 255 }),
+        ("luma", |g, _| i32::from(g)),
+        ("lumaInverted", |g, _| 255 - i32::from(g)),
+    ] {
+        let fill = white(
+            "fill",
+            "t0",
+            0,
+            64,
+            &format!(r#", "trackMatte": {{"layerId": "grad", "mode": "{mode}"}}"#),
+        );
+        let (px, errs) = render_project_frame(
+            &matte_project(&format!("{fill}, {gradient}"), ""),
+            0,
+            (64, 64),
+        );
+        assert_eq!(errs, 0);
+        for y in [2, 32, 61] {
+            for x in [1, 8, 20, 30, 33, 45, 62] {
+                let got = i32::from(red_at(&px, x, y));
+                let want = expect(red_at(&reference, x, y), inside(x, y));
+                assert!(
+                    (got - want).abs() <= 2,
+                    "{mode} at ({x}, {y}): {got}, expected {want}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_track_matte_cuts_the_layer_before_its_styles_and_reads_a_matted_precomp() {
+    // An outside stroke traces the matted shape (the left half), not the whole canvas the layer covers.
+    let stroked = white(
+        "fill",
+        "t0",
+        0,
+        64,
+        r##", "trackMatte": {"layerId": "half", "mode": "alpha"},
+            "layerStyles": [{"id": "s", "kind": "stroke", "color": "#ff0000", "size": 3, "position": "outside"}]"##,
+    );
+    let half = white("half", "t1", -16, 32, "");
+    let (px, errs) = render_project_frame(
+        &matte_project(&format!("{stroked}, {half}"), ""),
+        0,
+        (64, 64),
+    );
+    assert_eq!(errs, 0);
+    let at = |x: usize| &px[(32 * 64 + x) * 4..(32 * 64 + x) * 4 + 3];
+    assert_eq!(at(16), [255, 255, 255], "inside the matte");
+    // Red at the stroke's default opacity, 0.75.
+    assert!(
+        (i32::from(at(33)[0]) - 191).abs() <= 2 && at(33)[1] == 0,
+        "the stroke outside the matted edge: {:?}",
+        at(33)
+    );
+    assert_eq!(at(48), [0, 0, 0], "outside the matte and the stroke");
+
+    // A precomp as the matte, holding its own luma matte: white through a mid-grey left half, so the precomp is
+    // white at alpha ~0.5 on the left. The root layer, through its inverted alpha, shows ~0.5 left and whole right;
+    // neither matte layer draws.
+    let inner = format!(
+        r##"{{"id": "pc", "name": "pc", "width": 64, "height": 64, "fps": 30, "durationInFrames": 10,
+            "tracks": [{{"id": "i0", "kind": "video", "order": 0, "items": []}},
+                       {{"id": "i1", "kind": "video", "order": 1, "items": []}}],
+            "items": [{}, {}], "transitions": [], "keyframes": []}}"##,
+        white(
+            "w",
+            "i0",
+            0,
+            64,
+            r#", "trackMatte": {"layerId": "g", "mode": "luma"}"#
+        ),
+        white("g", "i1", -16, 32, "").replace("#ffffff", "#808080"),
+    );
+    let precomp = r#"{"id": "pcl", "trackId": "t1", "from": 0, "durationInFrames": 10, "type": "composition",
+        "compositionId": "pc", "compositionWidth": 64, "compositionHeight": 64, "transform": {"x": 0, "y": 0, "width": 64, "height": 64, "rotation": 0, "opacity": 1}}"#;
+    let fill = white(
+        "fill",
+        "t0",
+        0,
+        64,
+        r#", "trackMatte": {"layerId": "pcl", "mode": "alphaInverted"}"#,
+    );
+    let (px, errs) = render_project_frame(
+        &matte_project(&format!("{fill}, {precomp}"), &inner),
+        0,
+        (64, 64),
+    );
+    assert_eq!(errs, 0);
+    for (x, want) in [(8, 127), (24, 127), (40, 255), (56, 255)] {
+        let got = i32::from(red_at(&px, x, 32));
+        assert!((got - want).abs() <= 2, "({x}, 32): {got}, expected {want}");
+    }
+}
+
+#[test]
+fn a_matte_layer_with_styles_mattes_through_its_styles_too() {
+    // The matte layer (the left half) strokes its outside edge; the white layer shows through the half and, at the
+    // stroke's opacity (0.75), through the stroke. The matte layer itself, stroke included, does not draw.
+    let fill = white(
+        "fill",
+        "t0",
+        0,
+        64,
+        r#", "trackMatte": {"layerId": "half", "mode": "alpha"}"#,
+    );
+    let half = white(
+        "half",
+        "t1",
+        -16,
+        32,
+        r##", "layerStyles": [{"id": "s", "kind": "stroke", "color": "#ff0000", "size": 3, "position": "outside"}]"##,
+    );
+    let (px, errs) =
+        render_project_frame(&matte_project(&format!("{fill}, {half}"), ""), 0, (64, 64));
+    assert_eq!(errs, 0);
+    let at = |x: usize| &px[(32 * 64 + x) * 4..(32 * 64 + x) * 4 + 3];
+    assert_eq!(at(16), [255, 255, 255], "inside the matte");
+    assert!(
+        at(33).iter().all(|&c| (i32::from(c) - 191).abs() <= 2),
+        "through the matte's stroke, white at its opacity: {:?}",
+        at(33)
+    );
+    assert_eq!(at(48), [0, 0, 0], "outside the matte and its stroke");
+}
+
+#[test]
+fn stacked_mask_modes_cut_a_layer_by_their_boolean() {
+    // Mask A covers x < 48 on the top track, mask B x >= 16 under it; the white layer is under both.
+    let mask = |id: &str, track: &str, x: i32, mode: &str| {
+        white(
+            id,
+            track,
+            x,
+            48,
+            &format!(r#", "isMask": true, "maskType": "alpha", "maskMode": "{mode}""#),
+        )
+    };
+    for (mode, visible) in [
+        ("add", [true, true, true, true]),
+        ("subtract", [true, false, false, false]),
+        ("intersect", [false, true, true, false]),
+        ("difference", [true, false, false, true]),
+    ] {
+        let items = format!(
+            "{}, {}, {}",
+            mask("a", "t0", -8, "add"),
+            mask("b", "t1", 8, mode),
+            white("fill", "t2", 0, 64, "")
+        );
+        let (px, errs) = render_project_frame(&matte_project(&items, ""), 0, (64, 64));
+        assert_eq!(errs, 0);
+        for (x, shown) in [8usize, 24, 40, 56].into_iter().zip(visible) {
+            assert_eq!(
+                red_at(&px, x, 32),
+                if shown { 255 } else { 0 },
+                "{mode} at x {x}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_styled_layer_strokes_the_shape_its_boolean_masks_leave() {
+    // Mask A covers x < 48, mask B x >= 16; an outside stroke traces what the stack leaves of the white layer, both
+    // when the stack only multiplies (cut inline) and when it does not (rasterized).
+    let mask = |id: &str, track: &str, x: i32, mode: &str| {
+        white(
+            id,
+            track,
+            x,
+            48,
+            &format!(r#", "isMask": true, "maskType": "alpha", "maskMode": "{mode}""#),
+        )
+    };
+    let stroke = r##", "layerStyles": [{"id": "s", "kind": "stroke", "color": "#ff0000", "size": 3, "position": "outside"}]"##;
+    // (x, expected): white inside what is left, stroke red (at its default opacity, 0.75) just outside it, black
+    // beyond.
+    for (mode, expect) in [
+        (
+            "intersect",
+            [
+                (8, [0, 0, 0]),
+                (14, [191, 0, 0]),
+                (32, [255, 255, 255]),
+                (49, [191, 0, 0]),
+                (56, [0, 0, 0]),
+            ],
+        ),
+        (
+            "difference",
+            [
+                (8, [255, 255, 255]),
+                (17, [191, 0, 0]),
+                (32, [0, 0, 0]),
+                (46, [191, 0, 0]),
+                (56, [255, 255, 255]),
+            ],
+        ),
+    ] {
+        let items = format!(
+            "{}, {}, {}",
+            mask("a", "t0", -8, "add"),
+            mask("b", "t1", 8, mode),
+            white("fill", "t2", 0, 64, stroke)
+        );
+        let (px, errs) = render_project_frame(&matte_project(&items, ""), 0, (64, 64));
+        assert_eq!(errs, 0);
+        for (x, want) in expect {
+            let at = &px[(32 * 64 + x) * 4..(32 * 64 + x) * 4 + 3];
+            assert!(
+                at.iter()
+                    .zip(want)
+                    .all(|(&g, w)| (i32::from(g) - w).abs() <= 2),
+                "{mode} at x {x}: {at:?}, expected {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_transition_side_shows_through_its_track_matte() {
+    // The outgoing white layer shows only through the left half; mid-fade, the right half holds the incoming layer
+    // alone, so it is dimmer than the left, where both are white.
+    let timed = |item: String, from: i64| {
+        item.replace(
+            r#""from": 0, "durationInFrames": 10"#,
+            &format!(r#""from": {from}, "durationInFrames": 10"#),
+        )
+    };
+    let items = format!(
+        "{}, {}, {}",
+        white(
+            "out",
+            "t1",
+            0,
+            64,
+            r#", "trackMatte": {"layerId": "half", "mode": "alpha"}"#
+        ),
+        timed(white("in", "t1", 0, 64, ""), 10),
+        white("half", "t2", -16, 32, "")
+            .replace(r#""durationInFrames": 10"#, r#""durationInFrames": 20"#),
+    );
+    let json = matte_project(&items, "").replace(
+        r#""transitions": []"#,
+        r#""transitions": [{"id": "tr", "type": "crossfade", "presentation": "fade", "timing": "linear",
+            "leftClipId": "out", "rightClipId": "in", "trackId": "t1", "durationInFrames": 6, "alignment": 0.5}]"#,
+    );
+    let (px, errs) = render_project_frame(&json, 10, (64, 64));
+    assert_eq!(errs, 0);
+    let (left, right) = (red_at(&px, 16, 32), red_at(&px, 48, 32));
+    assert!(
+        right > 5 && i32::from(right) < i32::from(left) - 20,
+        "left (both sides) {left}, right (the incoming side alone) {right}"
+    );
+}

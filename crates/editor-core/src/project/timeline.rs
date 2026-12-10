@@ -2,7 +2,7 @@ use super::{
     ProjectError, refuse,
     types::{
         AdjustmentLayer, Controller, Draw, Layer, MaskLayer, Project, Timeline, Track,
-        TransitionDraw,
+        TrackMatteMode, TransitionDraw,
     },
 };
 use crate::audio::project_length;
@@ -10,6 +10,7 @@ use crate::effects::{Effect, resolve_animated_effects};
 use crate::keyframes::ItemKeyframes;
 use crate::transitions::{participant_span, progress};
 use editor_types::property::PropertyId;
+use std::collections::HashSet;
 
 pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), ProjectError> {
     let tracks = &timeline.tracks;
@@ -244,6 +245,24 @@ impl Timeline {
         }
     }
 
+    /// The layer `layer` shows through, and what it reads from it: its track matte, when that names another layer of
+    /// this timeline (hidden tracks included).
+    pub fn track_matte_of(&self, layer: &Layer) -> Option<(&Layer, TrackMatteMode)> {
+        let matte = layer.track_matte.as_ref()?;
+        if matte.layer_id == layer.id {
+            return None;
+        }
+        self.layer(&matte.layer_id).map(|l| (l, matte.mode))
+    }
+
+    /// The layers another layer of this timeline shows through: they are not drawn themselves.
+    pub fn track_matte_ids(&self) -> HashSet<&str> {
+        self.layers
+            .iter()
+            .filter_map(|l| self.track_matte_of(l).map(|(matte, _)| matte.id.as_str()))
+            .collect()
+    }
+
     pub fn draws_at(&self, frame: i64) -> Vec<Draw<'_>> {
         self.draws_at_mode(frame, false)
     }
@@ -271,6 +290,7 @@ impl Timeline {
                 .find(|t| t.id == track_id)
                 .map_or(0.0, |t| t.order)
         };
+        let mattes = self.track_matte_ids();
         let mut tracks: Vec<&Track> = self.tracks.iter().filter(|t| t.visible).collect();
         tracks.sort_by(|a, b| b.order.total_cmp(&a.order));
         let mut draws = Vec::new();
@@ -280,6 +300,7 @@ impl Timeline {
                     .iter()
                     .filter(|l| {
                         l.track_id == track.id
+                            && !mattes.contains(l.id.as_str())
                             && !(omit_guide_layers && l.is_guide)
                             && frame >= l.from
                             && frame < l.from + l.duration_in_frames

@@ -50,6 +50,27 @@ function convertTimelineKeyframesToCanonical21(timeline: ProjectTimeline): Proje
   }
 }
 
+/**
+ * Before mask boolean modes, every mask on a layer narrowed it (the masks intersected), so a mask
+ * from a numeric-version project keeps that meaning as `intersect`. A mask with no mode in a 2.1
+ * project is `add`.
+ */
+function markLegacyMasksIntersect(timeline: ProjectTimeline): ProjectTimeline {
+  const mark = (items: ProjectTimeline['items']): ProjectTimeline['items'] =>
+    items.map((item) =>
+      item.type === 'shape' && item.isMask === true && item.maskMode === undefined
+        ? { ...item, maskMode: 'intersect' }
+        : item,
+    )
+  return {
+    ...timeline,
+    items: mark(timeline.items),
+    ...(timeline.compositions
+      ? { compositions: timeline.compositions.map((comp) => ({ ...comp, items: mark(comp.items) })) }
+      : {}),
+  }
+}
+
 function runLegacyMigrations(project: Project): {
   project: Project
   appliedMigrations: number[]
@@ -109,7 +130,11 @@ export function migrateProject(project: Project): MigrationResult {
   const upgraded: Project = {
     ...normalized,
     ...(normalized.timeline
-      ? { timeline: convertTimelineKeyframesToCanonical21(normalized.timeline) }
+      ? {
+          timeline: markLegacyMasksIntersect(
+            convertTimelineKeyframesToCanonical21(normalized.timeline),
+          ),
+        }
       : {}),
     schemaVersion: CANONICAL_SCHEMA_VERSION,
     revision: normalized.revision ?? project.revision ?? 1,
