@@ -44,9 +44,10 @@ pub fn runtime_ready() -> bool {
     ENVIRONMENT.get().is_some()
 }
 
-/// How a session holds memory. The default keeps the process near the weights plus one run's working set: ONNX
-/// Runtime's CPU arena grows in powers of two and never hands memory back, and memory patterns pre-plan buffers for
-/// one input shape, while the decoder's inputs grow by a token every step.
+/// How a session holds memory. The default turns off ONNX Runtime's CPU arena, which grows in powers of two and never
+/// hands memory back, and memory patterns, which pre-plan buffers for one input shape while the decoder's inputs grow
+/// by a token every step. On the 300 s gate workload the two together saved about 0.24 GB of a 3.5 GB peak; the rest
+/// is not explained yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionMemory {
     /// ONNX Runtime's CPU arena allocator.
