@@ -15,41 +15,61 @@ const CARRIED_SPLIT_FIELDS = [
   'waveformData',
 ] as const
 
-/**
- * Display metadata for the right halves a session command creates when it cuts items, keyed by the
- * right half's id. `splitIds` maps each cut item's id to its right half's id (the command's
- * `split_ids`). Right halves cut from one linked group share a new group, as a split does; a lone
- * right half of a group is unlinked.
- */
-export function seedSplitRightHalves(
+function cutItems(
   items: readonly TimelineItem[],
   splitIds: Readonly<Record<string, string>>,
-  newGroupId: () => string = () => crypto.randomUUID(),
-): Record<string, Partial<TimelineItem>> {
+): { original: TimelineItem; rightId: string }[] {
   const byId = new Map(items.map((item) => [item.id, item]))
-  const cut = Object.entries(splitIds).flatMap(([originalId, rightId]) => {
+  return Object.entries(splitIds).flatMap(([originalId, rightId]) => {
     const original = byId.get(originalId)
     return original ? [{ original, rightId }] : []
   })
+}
+
+/**
+ * The command's `split_group_ids`: a new link group for each linked group with two or more cut
+ * items, keyed by the cut group. `splitIds` maps each cut item's id to its right half's id (the
+ * command's `split_ids`). The session gives the right halves of a group the group named here and
+ * unlinks the halves of a group this map leaves out, so a lone right half of a group is unlinked.
+ * The UI sees every linked item; the session sees the links of audio items and composition clips
+ * only, which is why the UI names the groups.
+ */
+export function splitLinkGroupIds(
+  items: readonly TimelineItem[],
+  splitIds: Readonly<Record<string, string>>,
+  newGroupId: () => string = () => crypto.randomUUID(),
+): Record<string, string> {
   const halvesPerGroup = new Map<string, number>()
-  for (const { original } of cut) {
+  for (const { original } of cutItems(items, splitIds)) {
     if (original.linkedGroupId) {
       halvesPerGroup.set(original.linkedGroupId, (halvesPerGroup.get(original.linkedGroupId) ?? 0) + 1)
     }
   }
-  const rightGroupIds = new Map<string, string>()
+  const groups: Record<string, string> = {}
   for (const [groupId, count] of halvesPerGroup) {
-    if (count > 1) rightGroupIds.set(groupId, newGroupId())
+    if (count > 1) groups[groupId] = newGroupId()
   }
+  return groups
+}
 
+/**
+ * Display metadata for the right halves a session command creates when it cuts items, keyed by the
+ * right half's id. A right half takes the new link group `splitGroupIds` (the command's
+ * `split_group_ids`, from {@link splitLinkGroupIds}) gives its item's group, or no link.
+ */
+export function seedSplitRightHalves(
+  items: readonly TimelineItem[],
+  splitIds: Readonly<Record<string, string>>,
+  splitGroupIds: Readonly<Record<string, string>>,
+): Record<string, Partial<TimelineItem>> {
   const seed: Record<string, Partial<TimelineItem>> = {}
-  for (const { original, rightId } of cut) {
+  for (const { original, rightId } of cutItems(items, splitIds)) {
     const fields: Record<string, unknown> = {}
     for (const key of CARRIED_SPLIT_FIELDS) {
       const value = (original as Record<string, unknown>)[key]
       if (value !== undefined) fields[key] = value
     }
-    const groupId = original.linkedGroupId ? rightGroupIds.get(original.linkedGroupId) : undefined
+    const groupId = original.linkedGroupId ? splitGroupIds[original.linkedGroupId] : undefined
     if (groupId) fields.linkedGroupId = groupId
     seed[rightId] = fields as Partial<TimelineItem>
   }

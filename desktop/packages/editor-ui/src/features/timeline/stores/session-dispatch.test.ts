@@ -20,15 +20,16 @@ const delta = (revision: number, command: string): SessionDelta => ({
 /**
  * Items as the session writes them after an `insertEdit` of 30 frames at frame 30 that cuts a
  * linked video/audio pair (shape taken from `editor apply`): left halves keep their passthrough
- * fields, including a stale audio `sourceEnd`; right halves and new items carry none.
+ * fields, including a stale audio `sourceEnd`; right halves and new items carry none, except the
+ * links the session keeps on audio items (`linked_group_id`, `split_group_ids`).
  */
 const sessionItemsAfterInsert = [
   { id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 30, mediaId: 'm1', sourceStart: 0, sourceEnd: 30, sourceFps: 30, sourceDuration: 300, speed: 1, label: 'Clip one', src: 'blob:one', linkedGroupId: 'g1', originId: 'o1' },
   { id: 'c1-r', type: 'video', trackId: 'v1', from: 60, durationInFrames: 60, mediaId: 'm1', sourceStart: 30, sourceEnd: 90, sourceFps: 30, sourceDuration: 300, speed: 1 },
   { id: 'n1', type: 'video', trackId: 'v1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceEnd: 40, sourceFps: 30, sourceDuration: 300, speed: 1, embeddedAudioMuted: true },
   { id: 'c1a', type: 'audio', trackId: 'a1', from: 0, durationInFrames: 30, mediaId: 'm1', sourceStart: 0, sourceFps: 30, speed: 1, label: 'Clip one', src: 'blob:one', linkedGroupId: 'g1', originId: 'o1', sourceEnd: 90, sourceDuration: 300 },
-  { id: 'c1a-r', type: 'audio', trackId: 'a1', from: 60, durationInFrames: 60, mediaId: 'm1', sourceStart: 30, sourceFps: 30, speed: 1 },
-  { id: 'n1a', type: 'audio', trackId: 'a1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceFps: 30, speed: 1 },
+  { id: 'c1a-r', type: 'audio', trackId: 'a1', from: 60, durationInFrames: 60, mediaId: 'm1', sourceStart: 30, sourceFps: 30, speed: 1, linkedGroupId: 'g-right' },
+  { id: 'n1a', type: 'audio', trackId: 'a1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceFps: 30, speed: 1, linkedGroupId: 'g-new' },
 ]
 
 function installBridge(applyCommand: SessionBridge['applyCommand'], items: unknown[]) {
@@ -99,10 +100,12 @@ describe('dispatchCommand', () => {
       audio_track_id: 'a1',
       audio_item_id: 'n1a',
       split_ids: splitIds,
+      linked_group_id: 'g-new',
+      split_group_ids: { g1: 'g-right' },
     }
     const seed = {
       itemsById: {
-        ...seedSplitRightHalves(useItemsStore.getState().items, splitIds, () => 'g-right'),
+        ...seedSplitRightHalves(useItemsStore.getState().items, splitIds, { g1: 'g-right' }),
         n1: { label: 'Clip two', src: 'blob:two', linkedGroupId: 'g-new', originId: 'o2' },
         n1a: { label: 'Clip two', src: 'blob:two', linkedGroupId: 'g-new', originId: 'o2', sourceDuration: 300 },
       },

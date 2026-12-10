@@ -133,7 +133,27 @@ pub struct EditArgs {
     /// Id for the right half of each item the edit cuts, keyed by the cut item's id.
     #[serde(default)]
     pub split_ids: BTreeMap<String, String>,
+    /// Link group of the new video and audio pair. The engine keeps links on audio items and
+    /// composition clips only, so it sets this on the audio item; the editor keeps the video
+    /// item's `linkedGroupId` with its display data. Needs both targets and a group the
+    /// timeline does not use yet.
+    #[serde(default)]
+    pub linked_group_id: Option<String>,
+    /// Link group for the right halves of each linked group the edit cuts, keyed by the cut
+    /// group (see [`SplitGroups`]).
+    #[serde(default)]
+    pub split_group_ids: SplitGroups,
 }
+
+/// The `split_group_ids` of a command that can cut linked items. Right halves cut from one
+/// link group leave the group, which keeps the left halves:
+/// - with the map, the halves of a group take its entry, and the halves of a group it leaves
+///   out are unlinked;
+/// - without it, the halves of a group take `<group>-r` (`-r2`, … when taken) when two or more
+///   of them share it, and a lone half is unlinked.
+///
+/// A new group must not be one the timeline or another entry already uses.
+pub type SplitGroups = Option<BTreeMap<String, String>>;
 
 /// The edge of a clip a ripple trim moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -727,6 +747,30 @@ impl AnyItem {
         each_item!(self, &mut Layer, |i| Kind::set_start(i, from))
     }
 
+    /// The link group the engine reads: an audio item's or a composition clip's.
+    fn link(&self) -> Option<&str> {
+        match self {
+            Self::Audio(a) => a.linked_group.as_deref(),
+            Self::Layer(l) => match &l.content {
+                Content::Composition { linked_group, .. } => linked_group.as_deref(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn set_link(&mut self, group: Option<String>) {
+        match self {
+            Self::Audio(a) => a.linked_group = group,
+            Self::Layer(l) => {
+                if let Content::Composition { linked_group, .. } = &mut l.content {
+                    *linked_group = group;
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Advances the source window by `advance` timeline frames (negative reveals
     /// earlier media) and sets the length to `frames`, keeping `from`. Items
     /// without source media only change length.
@@ -999,18 +1043,7 @@ impl<'a> IdAlloc<'a> {
             self.reserve(id)?;
             return Ok(id.clone());
         }
-        let mut n: u64 = 1;
-        loop {
-            let candidate = if n == 1 {
-                format!("{original}-r")
-            } else {
-                format!("{original}-r{n}")
-            };
-            if self.taken.insert(candidate.clone()) {
-                return Ok(candidate);
-            }
-            n = n.saturating_add(1);
-        }
+        Ok(free_name(original, &mut self.taken))
     }
 }
 
@@ -1177,6 +1210,78 @@ impl<'a> Draft<'a> {
             item,
             origin: Origin::Fresh,
         });
+    }
+
+    /// Moves the right halves of each cut link group out of the group, as [`SplitGroups`] says.
+    /// The halves still carry the group of the item they were cut from.
+    fn relink_split_halves(
+        &mut self,
+        tl: &Timeline,
+        requested: Option<&BTreeMap<String, String>>,
+    ) -> Result<(), SessionError> {
+        let mut taken = timeline_groups(tl);
+        for entry in &self.entries {
+            if entry.origin == Origin::Fresh
+                && let Some(group) = entry.item.link()
+            {
+                taken.insert(group.to_owned());
+            }
+        }
+        if let Some(map) = requested {
+            for (old, new) in map {
+                if new.is_empty() {
+                    return Err(invalid("split_group_ids values must not be empty"));
+                }
+                if !taken.insert(new.clone()) {
+                    return Err(invalid(format!(
+                        "split_group_ids gives `{old}` the group `{new}`, which is already in use"
+                    )));
+                }
+            }
+        }
+        let mut halves: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            if let (Origin::SplitFrom(_), Some(group)) = (&entry.origin, entry.item.link()) {
+                halves.entry(group.to_owned()).or_default().push(index);
+            }
+        }
+        for (group, indices) in halves {
+            let next = match requested {
+                Some(map) => map.get(&group).cloned(),
+                None if indices.len() > 1 => Some(free_name(&group, &mut taken)),
+                None => None,
+            };
+            for index in indices {
+                self.entries[index].item.set_link(next.clone());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Every link group the engine reads on `tl`: those of audio items and composition clips.
+fn timeline_groups(tl: &Timeline) -> HashSet<String> {
+    let audio = tl.audio.iter().filter_map(|a| a.linked_group.clone());
+    let compositions = tl.layers.iter().filter_map(|l| match &l.content {
+        Content::Composition { linked_group, .. } => linked_group.clone(),
+        _ => None,
+    });
+    audio.chain(compositions).collect()
+}
+
+/// `{base}-r`, then `{base}-r2`, `{base}-r3`, …: the first name not in `taken`, which it joins.
+fn free_name(base: &str, taken: &mut HashSet<String>) -> String {
+    let mut n: u64 = 1;
+    loop {
+        let candidate = if n == 1 {
+            format!("{base}-r")
+        } else {
+            format!("{base}-r{n}")
+        };
+        if taken.insert(candidate.clone()) {
+            return candidate;
+        }
+        n = n.saturating_add(1);
     }
 }
 
@@ -1371,6 +1476,18 @@ fn plan_edit<'a>(
             "an edit needs video_track_id with video_item_id, audio_track_id with audio_item_id, or both",
         ));
     }
+    if let Some(group) = &args.linked_group_id {
+        if video.is_none() || audio.is_none() {
+            return Err(invalid(
+                "linked_group_id needs both a video and an audio target",
+            ));
+        }
+        if group.is_empty() || timeline_groups(tl).contains(group) {
+            return Err(invalid(format!(
+                "linked_group_id `{group}` must be a new, non-empty group"
+            )));
+        }
+    }
     let mut affected: BTreeSet<String> = targets.iter().cloned().collect();
     if mode == EditMode::Insert {
         for track in &args.sync_locked_track_ids {
@@ -1399,8 +1516,11 @@ fn plan_edit<'a>(
         draft.push_fresh(fresh_visual(id, track, src, &resolved, muted, ctx)?);
     }
     if let Some((track, id)) = audio {
-        draft.push_fresh(fresh_audio(id, track, src, &resolved));
+        let mut item = fresh_audio(id, track, src, &resolved);
+        item.set_link(args.linked_group_id.clone());
+        draft.push_fresh(item);
     }
+    draft.relink_split_halves(tl, args.split_group_ids.as_ref())?;
     Ok(draft)
 }
 
@@ -1537,6 +1657,7 @@ struct RippleRequest<'a> {
     linked: &'a [String],
     sync_locked: &'a [String],
     locked: &'a [String],
+    split_groups: Option<&'a BTreeMap<String, String>>,
     media: &'a BTreeMap<String, f64>,
 }
 
@@ -1624,6 +1745,7 @@ fn plan_ripple<'a>(
             (_, false) => draft.open_gap(track, edit_point, change)?,
         }
     }
+    draft.relink_split_halves(tl, req.split_groups)?;
     Ok(draft)
 }
 
@@ -2121,6 +2243,7 @@ pub(super) fn exec(
             sync_locked_track_ids,
             locked_track_ids,
             split_ids,
+            split_group_ids,
             media_durations,
             ..
         } => plan_ripple(
@@ -2132,6 +2255,7 @@ pub(super) fn exec(
                 linked: linked_item_ids,
                 sync_locked: sync_locked_track_ids,
                 locked: locked_track_ids,
+                split_groups: split_group_ids.as_ref(),
                 media: media_durations,
             },
             ctx,

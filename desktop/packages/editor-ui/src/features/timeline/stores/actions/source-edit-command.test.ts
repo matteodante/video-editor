@@ -319,6 +319,10 @@ describe('buildSourceEdit display metadata', () => {
     expect(seed[split.c1!]!.linkedGroupId).toBe(seed[split.c1a!]!.linkedGroupId)
     expect(seed[split.t1!]).toMatchObject({ label: 'Title' })
     expect(new Set([videoId, audioId, ...Object.values(split)]).size).toBe(5)
+
+    // The session sets the same links on the audio items it keeps them for.
+    expect(command.linked_group_id).toBe(seed[audioId]!.linkedGroupId)
+    expect(command.split_group_ids).toEqual({ g1: seed[split.c1a!]!.linkedGroupId })
   })
 
   it('creates one unlinked clip for a source without audio', () => {
@@ -329,6 +333,7 @@ describe('buildSourceEdit display metadata', () => {
     expect(command.source.hasAudio).toBe(false)
     expect(result.newItemIds).toEqual([command.video_item_id])
     expect(result.edit.seed.itemsById?.[command.video_item_id!]).not.toHaveProperty('linkedGroupId')
+    expect(command).not.toHaveProperty('linked_group_id')
   })
 
   it('sends a still as timeline frames of its window and an audio file as an audio clip', () => {

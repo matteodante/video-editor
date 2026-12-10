@@ -4,7 +4,7 @@ import { ratesEqual, toRate } from '@/studio/time'
 import { clampInMark, clampOutMark, getMarkedRange, isWholeWindow } from '@/studio/subclips/monitor'
 import type { TimelineCommand } from '../commands/types'
 import type { DisplayMetaSeed } from '../session-store'
-import { seedSplitRightHalves } from '../display-meta-seed'
+import { seedSplitRightHalves, splitLinkGroupIds } from '../display-meta-seed'
 import { resolveSourceEditTrackTargets } from '../../utils/source-edit-targeting'
 import { resolveEffectiveTrackStates } from '../../utils/group-utils'
 import { isTrackSyncLockEnabled } from '../../utils/track-sync-lock'
@@ -311,8 +311,9 @@ export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
   const label =
     request.subclipName && isWholeWindow(markedRange, window) ? request.subclipName : media.fileName
   const shared = { label, src: media.src, originId, ...(linkedGroupId ? { linkedGroupId } : {}) }
+  const splitGroupIds = splitLinkGroupIds(items, splitIds, newId)
   const itemsById: Record<string, Partial<TimelineItem>> = {
-    ...seedSplitRightHalves(items, splitIds, newId),
+    ...seedSplitRightHalves(items, splitIds, splitGroupIds),
   }
   if (videoItemId) {
     itemsById[videoItemId] = {
@@ -349,7 +350,8 @@ export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
     ...(videoItemId ? { video_track_id: targets.videoTrackId, video_item_id: videoItemId } : {}),
     ...(audioItemId ? { audio_track_id: targets.audioTrackId, audio_item_id: audioItemId } : {}),
     ...(lockedTrackIds.length > 0 ? { locked_track_ids: lockedTrackIds } : {}),
-    ...(cutIds.length > 0 ? { split_ids: splitIds } : {}),
+    ...(cutIds.length > 0 ? { split_ids: splitIds, split_group_ids: splitGroupIds } : {}),
+    ...(linkedGroupId ? { linked_group_id: linkedGroupId } : {}),
   }
   const command: InsertEditCommand | OverwriteEditCommand =
     mode === 'insert'

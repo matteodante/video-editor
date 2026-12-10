@@ -595,6 +595,23 @@ test('run applies editorial insert/overwrite and ripple/roll/slip/slide edits as
       }),
     )
     assert.equal(await fs.readFile(projectPath, 'utf8'), before)
+
+    // The engine keeps a new pair's link group on its audio item.
+    await handleToolCall('run', {
+      projectPath,
+      command: {
+        op: 'insertEdit',
+        source: { mediaId: 'm0', kind: 'video', sourceIn: 0, sourceOut: 30, sourceFps: 30, sourceDuration: 150, hasAudio: true },
+        recordIn: 200,
+        videoTrackId: 't0',
+        videoItemId: 'v3',
+        audioTrackId: 'a0',
+        audioItemId: 'a3',
+        linkedGroupId: 'pair-1',
+      },
+    })
+    const linked = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+    assert.equal(linked.timeline.items.find((i) => i.id === 'a3').linkedGroupId, 'pair-1')
   } finally {
     await fs.rm(workDir, { recursive: true, force: true })
   }

@@ -20,7 +20,9 @@ pub mod keyframes;
 pub mod nle_trim;
 pub mod timeline;
 
-pub use nle_trim::{EditArgs, EditSource, EditSourceKind, FitMode, RollPair, TrimEdge};
+pub use nle_trim::{
+    EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -741,6 +743,9 @@ pub enum Command {
         locked_track_ids: Vec<String>,
         #[serde(default)]
         split_ids: BTreeMap<String, String>,
+        /// See [`SplitGroups`].
+        #[serde(default)]
+        split_group_ids: SplitGroups,
         #[serde(default)]
         media_durations: BTreeMap<String, f64>,
     },
@@ -1263,6 +1268,8 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("syncLockedTrackIds", "sync_locked_track_ids"),
         ("lockedTrackIds", "locked_track_ids"),
         ("splitIds", "split_ids"),
+        ("splitGroupIds", "split_group_ids"),
+        ("linkedGroupId", "linked_group_id"),
         ("linkedItemIds", "linked_item_ids"),
         ("leftItemId", "left_item_id"),
         ("rightItemId", "right_item_id"),

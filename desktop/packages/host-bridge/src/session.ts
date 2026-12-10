@@ -184,7 +184,22 @@ export interface EditCommandFields {
   readonly locked_track_ids?: readonly string[]
   /** Id for the right half of each cut item, keyed by the cut item's id. */
   readonly split_ids?: Readonly<Record<string, string>>
+  /**
+   * Link group of the new video and audio pair. The session keeps links on audio items and
+   * composition clips only, so it sets this on the audio item; the video item's `linkedGroupId`
+   * stays display data. Needs both targets and a group the timeline does not use yet.
+   */
+  readonly linked_group_id?: string | null
+  readonly split_group_ids?: SplitGroupIds | null
 }
+
+/**
+ * New link group for the right halves of each linked group a command cuts, keyed by the cut group;
+ * the left halves keep the group. A group the map leaves out has unlinked right halves. Without the
+ * map, the session names the group `<group>-r` (`-r2`, ...) when it sees two or more right halves
+ * of it, and unlinks a lone half. A new group must not already be in use.
+ */
+export type SplitGroupIds = Readonly<Record<string, string>>
 
 export type CommandPropertyValue =
   | number
@@ -467,6 +482,7 @@ export type EditorCommand =
       readonly sync_locked_track_ids?: readonly string[]
       readonly locked_track_ids?: readonly string[]
       readonly split_ids?: Readonly<Record<string, string>>
+      readonly split_group_ids?: SplitGroupIds | null
       /** Media length in source frames by media id, for items that do not store it. */
       readonly media_durations?: Readonly<Record<string, number>>
     }

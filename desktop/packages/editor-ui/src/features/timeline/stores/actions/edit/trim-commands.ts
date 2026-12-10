@@ -1,7 +1,7 @@
 import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { DisplayMetaSeed } from '../../session-store'
-import { seedSplitRightHalves } from '../../display-meta-seed'
+import { seedSplitRightHalves, splitLinkGroupIds } from '../../display-meta-seed'
 import { isTrackSyncLockEnabled } from '../../../utils/track-sync-lock'
 import {
   getSynchronizedLinkedCounterpartPairForEdit,
@@ -182,6 +182,7 @@ export function buildRippleTrimCommand(
       splitIds[item.id] = ctx.newId()
     }
   }
+  const splitGroupIds = splitLinkGroupIds(ctx.items, splitIds, ctx.newId)
 
   return {
     command: {
@@ -194,11 +195,12 @@ export function buildRippleTrimCommand(
       sync_locked_track_ids: syncLocked,
       locked_track_ids: locked,
       split_ids: splitIds,
+      split_group_ids: splitGroupIds,
       media_durations: mediaDurations(ctx, [anchor, ...partners]),
     },
     seed:
       Object.keys(splitIds).length > 0
-        ? { itemsById: seedSplitRightHalves(ctx.items, splitIds, ctx.newId) }
+        ? { itemsById: seedSplitRightHalves(ctx.items, splitIds, splitGroupIds) }
         : undefined,
   }
 }

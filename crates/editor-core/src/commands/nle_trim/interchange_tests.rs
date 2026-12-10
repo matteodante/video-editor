@@ -12,12 +12,14 @@ fn commands_read_their_documented_json_and_round_trip() {
             "sourceOut": 240, "sourceFps": 24, "sourceDuration": 4800, "sourceSize": [1920, 1080],
             "hasAudio": true}, "recordIn": 300, "videoTrackId": "v1", "audioTrackId": "a1",
             "videoItemId": "clip-v", "audioItemId": "clip-a", "syncLockedTrackIds": ["v2", "a2"],
-            "lockedTrackIds": ["a2"], "splitIds": {"clip-7": "clip-7b"}}"#,
+            "lockedTrackIds": ["a2"], "splitIds": {"clip-7": "clip-7b"}, "linkedGroupId": "pair-1",
+            "splitGroupIds": {"group-7": "group-7b"}}"#,
         r#"{"op": "overwriteEdit", "source": {"mediaId": "m1", "kind": "video", "sourceIn": 0,
             "sourceOut": 100, "sourceFps": 30}, "recordIn": 50, "recordOut": 110,
             "fit": "fitToFill", "videoTrackId": "v1", "videoItemId": "clip-v"}"#,
         r#"{"op": "rippleTrim", "itemId": "clip-3", "edge": "end", "delta": -12,
-            "linkedItemIds": ["clip-3a"], "syncLockedTrackIds": ["v2"], "mediaDurations": {"m1": 4800}}"#,
+            "linkedItemIds": ["clip-3a"], "syncLockedTrackIds": ["v2"], "mediaDurations": {"m1": 4800},
+            "splitIds": {"clip-9": "clip-9b"}, "splitGroupIds": {}}"#,
         r#"{"op": "rollTrim", "leftItemId": "clip-3", "rightItemId": "clip-4", "delta": 6,
             "linkedEdits": [{"leftItemId": "clip-3a", "rightItemId": "clip-4a"}]}"#,
         r#"{"op": "slipTrim", "itemId": "clip-4", "delta": -24, "linkedItemIds": ["clip-4a"]}"#,
@@ -58,6 +60,28 @@ fn commands_read_their_documented_json_and_round_trip() {
     )
     .expect("snake_case nested pairs parse");
     assert_eq!(snake, roll("l", "r", 1, &[("la", "ra")]));
+
+    // An empty `split_group_ids` map unlinks every cut half; leaving it out lets the engine
+    // name the groups, so the two must stay apart on the wire.
+    let groups = |text: &str| -> SplitGroups {
+        let value: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
+        match serde_json::from_value(normalize_command_json(value)).expect("parses") {
+            Command::RippleTrim {
+                split_group_ids, ..
+            } => split_group_ids,
+            other => panic!("not a ripple: {other:?}"),
+        }
+    };
+    let base = r#""op": "rippleTrim", "itemId": "c", "edge": "end", "delta": 1"#;
+    assert_eq!(groups(&format!("{{{base}}}")), None);
+    assert_eq!(
+        groups(&format!(r#"{{{base}, "splitGroupIds": null}}"#)),
+        None
+    );
+    assert_eq!(
+        groups(&format!(r#"{{{base}, "split_group_ids": {{}}}}"#)),
+        Some(BTreeMap::new())
+    );
 
     // The boxed edit arguments still sit next to `op` on the wire.
     let edit = Edit::at(5)

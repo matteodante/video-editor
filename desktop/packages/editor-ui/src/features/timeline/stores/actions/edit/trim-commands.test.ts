@@ -69,9 +69,23 @@ describe('buildRippleTrimCommand', () => {
       sync_locked_track_ids: ['v2'],
       locked_track_ids: ['v3'],
       split_ids: { t1: 'new-1' },
+      split_group_ids: {},
       media_durations: { m1: 300 },
     })
     expect(built?.seed).toEqual({ itemsById: { 'new-1': { label: 'Title t1' } } })
+  })
+
+  it('names one new link group for the right halves of a linked pair it cuts on sync-locked tracks', () => {
+    const built = buildRippleTrimCommand(context({ linkedSelectionEnabled: false }), 't1', 'end', 10)
+    const command = built?.command as { split_ids: Record<string, string>; split_group_ids: Record<string, string> }
+
+    const videoHalf = command.split_ids.c2!
+    const audioHalf = command.split_ids.c2a!
+    const group = command.split_group_ids.g2!
+    expect(command.split_group_ids).toEqual({ g2: group })
+    expect([videoHalf, audioHalf]).not.toContain(group)
+    expect(built?.seed?.itemsById?.[videoHalf]?.linkedGroupId).toBe(group)
+    expect(built?.seed?.itemsById?.[audioHalf]?.linkedGroupId).toBe(group)
   })
 
   // The session splits only the items its clamped range needs and ignores the other ids.

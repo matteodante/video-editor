@@ -236,6 +236,8 @@ pub(super) struct Edit {
     sync: Vec<&'static str>,
     locked: Vec<&'static str>,
     split_ids: Vec<(&'static str, &'static str)>,
+    linked_group: Option<&'static str>,
+    split_groups: Option<Vec<(&'static str, &'static str)>>,
 }
 
 impl Edit {
@@ -252,10 +254,7 @@ impl Edit {
     }
 
     fn split_ids(&self) -> BTreeMap<String, String> {
-        self.split_ids
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect()
+        pairs_map(&self.split_ids)
     }
 
     fn args(self, source: EditSource) -> Box<EditArgs> {
@@ -272,6 +271,8 @@ impl Edit {
             sync_locked_track_ids: strings(&self.sync),
             locked_track_ids: strings(&self.locked),
             split_ids: self.split_ids(),
+            linked_group_id: self.linked_group.map(str::to_owned),
+            split_group_ids: self.split_groups.map(|pairs| pairs_map(&pairs)),
         })
     }
 
@@ -284,6 +285,23 @@ impl Edit {
     }
 }
 
+fn pairs_map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+fn with_split_groups(mut ripple: Command, groups: SplitGroups) -> Command {
+    if let Command::RippleTrim {
+        split_group_ids, ..
+    } = &mut ripple
+    {
+        *split_group_ids = groups;
+    }
+    ripple
+}
+
 fn ripple(item: &str, edge: TrimEdge, delta: i64, linked: &[&str], sync: &[&str]) -> Command {
     Command::RippleTrim {
         composition_id: None,
@@ -294,6 +312,7 @@ fn ripple(item: &str, edge: TrimEdge, delta: i64, linked: &[&str], sync: &[&str]
         sync_locked_track_ids: strings(sync),
         locked_track_ids: Vec::new(),
         split_ids: BTreeMap::new(),
+        split_group_ids: None,
         media_durations: BTreeMap::new(),
     }
 }
@@ -639,6 +658,177 @@ fn insert_names_split_halves_from_the_map_or_a_free_fallback() {
     ));
 }
 
+/// A root timeline whose items are `items`, with tracks `v1`-`v3`, `a1`, `a2` and a
+/// 30 fps composition `inner` for composition clips to show.
+fn doc_with_inner(items: &[String]) -> String {
+    doc(items, "").replace(
+        r#""compositions": []"#,
+        r#""compositions": [{"id": "inner", "fps": 30, "width": 320, "height": 180,
+            "durationInFrames": 600,
+            "tracks": [{"id": "it", "kind": "video", "visible": true, "order": 0, "items": []}],
+            "items": [{"id": "leaf", "trackId": "it", "from": 0, "durationInFrames": 600,
+                "type": "image", "mediaId": "mi", "sourceWidth": 320, "sourceHeight": 180}],
+            "transitions": [], "keyframes": []}]"#,
+    )
+}
+
+/// A clip of composition `inner` on `track`, linked to `group`.
+fn composition_clip(id: &str, track: &str, from: i64, frames: i64, group: &str) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "composition", "compositionId": "inner", "compositionWidth": 320,
+            "compositionHeight": 180, "linkedGroupId": "{group}"}}"#
+    )
+}
+
+/// The sound of composition `inner` on `track`, linked to `group`.
+fn composition_sound(id: &str, track: &str, from: i64, frames: i64, group: &str) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "audio", "compositionId": "inner", "linkedGroupId": "{group}"}}"#
+    )
+}
+
+/// The link group the engine reads on item `id` (an audio item or a composition clip).
+fn link_of(s: &Session, id: &str) -> Option<String> {
+    let tl = &s.project().timeline;
+    if let Some(a) = tl.audio.iter().find(|a| a.id == id) {
+        return a.linked_group.clone();
+    }
+    match tl.layers.iter().find(|l| l.id == id).map(|l| &l.content) {
+        Some(Content::Composition { linked_group, .. }) => linked_group.clone(),
+        other => panic!("`{id}` has no engine link: {other:?}"),
+    }
+}
+
+fn group(name: &str) -> Option<String> {
+    Some(name.to_owned())
+}
+
+/// A clip `cc` of `inner` on `v1` with its sound `cs` on `a1` (group `g`), a video `vv` on
+/// `v3` with its audio `va` on `a2` (group `h`; the engine reads only the audio's link),
+/// and an audio item that already holds the group `g-r`.
+fn linked_cut_session() -> Session {
+    let items = [
+        composition_clip("cc", "v1", 0, 100, "g"),
+        composition_sound("cs", "a1", 0, 100, "g"),
+        video("vv", "v3", 0, 100, 0, 30.0, 1000),
+        audio("va", "a2", 0, 100, 0, 30.0)
+            .replace(r#""sourceFps""#, r#""linkedGroupId": "h", "sourceFps""#),
+        composition_sound("other", "a1", 200, 10, "g-r"),
+    ];
+    Session::from_json(&doc_with_inner(&items), 1).expect("test project parses")
+}
+
+fn cut_everything_at_50(split_groups: Option<Vec<(&'static str, &'static str)>>) -> Command {
+    Edit {
+        sync: vec!["v1", "v3", "a1", "a2"],
+        split_groups,
+        ..Edit::at(50).on_video("v2", "still")
+    }
+    .insert(image_source(Some(0), Some(10)))
+}
+
+#[test]
+fn cut_halves_of_a_link_group_without_a_map_share_a_free_group_and_a_lone_half_is_unlinked() {
+    let mut s = linked_cut_session();
+    run(&mut s, cut_everything_at_50(None));
+    // `g-r` is taken, so the composition clip's and its sound's right halves share `g-r2`.
+    assert_eq!(link_of(&s, "cc-r"), group("g-r2"));
+    assert_eq!(link_of(&s, "cs-r"), group("g-r2"));
+    // The engine sees one half of `h` (the video's link is display data), so it unlinks it.
+    assert_eq!(link_of(&s, "va-r"), None);
+    // Left halves keep their groups.
+    assert_eq!(link_of(&s, "cc"), group("g"));
+    assert_eq!(link_of(&s, "cs"), group("g"));
+    assert_eq!(link_of(&s, "va"), group("h"));
+}
+
+#[test]
+fn cut_halves_follow_the_split_group_map_and_a_group_it_omits_is_unlinked() {
+    let mut s = linked_cut_session();
+    run(&mut s, cut_everything_at_50(Some(vec![("h", "h2")])));
+    assert_eq!(link_of(&s, "va-r"), group("h2"));
+    assert_eq!(link_of(&s, "cc-r"), None);
+    assert_eq!(link_of(&s, "cs-r"), None);
+    assert_eq!(link_of(&s, "va"), group("h"));
+}
+
+#[test]
+fn a_split_group_map_that_reuses_a_group_is_refused() {
+    let mut s = linked_cut_session();
+    for map in [
+        vec![("g", "g")],
+        vec![("g", "g-r")],
+        vec![("g", "k"), ("h", "k")],
+        vec![("g", "")],
+    ] {
+        assert!(matches!(
+            refuse(&mut s, cut_everything_at_50(Some(map))),
+            SessionError::Invalid { .. }
+        ));
+    }
+    let ripple_reuse = with_split_groups(
+        ripple("vv", TrimEdge::End, 10, &[], &["v1", "a1"]),
+        Some(pairs_map(&[("g", "h")])),
+    );
+    assert!(matches!(
+        refuse(&mut s, ripple_reuse),
+        SessionError::Invalid { .. }
+    ));
+}
+
+#[test]
+fn a_sync_locked_ripple_relinks_cut_halves_like_an_insert() {
+    let items = [
+        composition_clip("cc", "v1", 0, 100, "g"),
+        composition_sound("cs", "a1", 0, 100, "g"),
+        video("vv", "v3", 0, 50, 0, 30.0, 1000),
+    ];
+    let session = || Session::from_json(&doc_with_inner(&items), 1).expect("test project parses");
+    // Growing `vv` by 10 opens 50..60 on the sync-locked tracks, cutting `cc` and `cs` at 50.
+    let grow = |groups: SplitGroups| {
+        with_split_groups(ripple("vv", TrimEdge::End, 10, &[], &["v1", "a1"]), groups)
+    };
+    let mut s = session();
+    run(&mut s, grow(Some(pairs_map(&[("g", "g-new")]))));
+    assert_eq!(spans(&s, "v1"), vec![at("cc", 0, 50), at("cc-r", 60, 110)]);
+    assert_eq!(link_of(&s, "cc-r"), group("g-new"));
+    assert_eq!(link_of(&s, "cs-r"), group("g-new"));
+    assert_eq!(link_of(&s, "cc"), group("g"));
+    let mut s = session();
+    run(&mut s, grow(None));
+    assert_eq!(link_of(&s, "cc-r"), group("g-r"));
+    assert_eq!(link_of(&s, "cs-r"), group("g-r"));
+}
+
+#[test]
+fn an_inserted_pair_takes_a_new_link_group_on_its_audio_item() {
+    let mut s = linked_cut_session();
+    let pair = |group: &'static str| Edit {
+        audio: Some(("a2", "new-a")),
+        linked_group: Some(group),
+        ..Edit::at(300).on_video("v2", "new-v")
+    };
+    run(&mut s, pair("pair").insert(video_source(0, 30, 30.0)));
+    assert_eq!(link_of(&s, "new-a"), group("pair"));
+    s.undo(None).expect("undo");
+    for taken in ["g", "h", ""] {
+        assert!(matches!(
+            refuse(&mut s, pair(taken).insert(video_source(0, 30, 30.0))),
+            SessionError::Invalid { .. }
+        ));
+    }
+    let video_only = Edit {
+        linked_group: Some("pair"),
+        ..Edit::at(300).on_video("v2", "new-v")
+    };
+    assert!(matches!(
+        refuse(&mut s, video_only.insert(video_source(0, 30, 30.0))),
+        SessionError::Invalid { .. }
+    ));
+}
+
 #[test]
 fn insert_refuses_bad_targets_without_touching_the_timeline() {
     let mut s = session(&[image("a", "v1", 0, 100)]);
@@ -912,6 +1102,7 @@ fn ripple_clamps_to_the_media_and_to_one_frame() {
         sync_locked_track_ids: Vec::new(),
         locked_track_ids: Vec::new(),
         split_ids: BTreeMap::new(),
+        split_group_ids: None,
         media_durations: BTreeMap::from([("mv".to_owned(), 120.0)]),
     };
     run(&mut a, bounded);
