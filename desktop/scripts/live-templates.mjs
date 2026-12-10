@@ -364,6 +364,9 @@ async function screenshots(cdp, outDir) {
   await cdp.evalValue(`window.__m3EnterComposition('lt', 'Lower third')`)
   await sleep(800)
   await cdp.evalValue(`window.__m3Select(['box'])`)
+  await sleep(500)
+  // The inspector sits in the clip panel's Video tab.
+  shots.videoTab = await click(cdp, '[role="tab"][id$="-trigger-video"]')
   shots.inspector = await present(cdp, '[data-testid="expression-controls-inspector"] [data-testid="expression-control"]')
   shots.inspectorControls = await cdp.evalValue(
     `Array.from(document.querySelectorAll('[data-testid="expression-control"]')).map((e) => [e.dataset.controlId, e.dataset.controlKind])`,
@@ -375,9 +378,16 @@ async function screenshots(cdp, outDir) {
   shots.motionWorkspace = await click(cdp, '[data-testid="workspace-tab-motion"]')
   await sleep(800)
   await cdp.evalValue(`window.__m3Select(['box'])`)
-  const button = '[data-testid="property-expression-button"][data-property="opacity"]'
-  shots.expressionButton = await present(cdp, button)
-  await click(cdp, button)
+  // The box's opacity row, or its width row (which carries the sourceRectAtTime() expression) when the sheet lists
+  // only animated properties.
+  shots.expressionRows = await present(cdp, '[data-testid="property-expression-button"]')
+  shots.expressionButton = await cdp.evalValue(`(() => {
+    const buttons = Array.from(document.querySelectorAll('[data-testid="property-expression-button"]'));
+    const pick = ['opacity', 'width'].map((p) => buttons.find((b) => b.dataset.property === p)).find(Boolean) ?? buttons[0];
+    if (!pick) return null;
+    pick.click();
+    return pick.dataset.property;
+  })()`)
   shots.expressionDock = await present(cdp, '[data-testid="expression-editor-input"]')
   await cdp.evalValue(`(() => {
     const el = document.querySelector('[data-testid="expression-editor-input"]');
