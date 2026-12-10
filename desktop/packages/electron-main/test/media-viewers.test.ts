@@ -167,6 +167,9 @@ describe('engine-worker media viewers', () => {
       await vi.waitFor(() => expect(replyFor(5)).toBeDefined())
       expect(closed).toEqual(['source:clip'])
       expect(replyFor(5)!.closedReport).toMatchObject({ viewportKey: 'source', generation: 7, framesDelivered: 1 })
+      const report = replyFor(5)!.closedReport as Record<string, unknown>
+      expect(typeof report.firstFrameMs).toBe('number')
+      expect(report.openMs).toBe(replyFor(1)!.openMs)
       send({ type: 'viewerSeek', viewportKey: 'source', viewerGeneration: 7, frame: 30, request: 10 })
       expect(source.seek.mock.calls).toHaveLength(1)
 
@@ -178,9 +181,9 @@ describe('engine-worker media viewers', () => {
       send({ type: 'diag', id: 7 })
       await vi.waitFor(() => expect(replyFor(7)).toBeDefined())
       const diag = replyFor(7)!.diag as { viewers: Array<Record<string, unknown>> }
-      expect(diag.viewers.map((v) => [v.viewportKey, v.generation])).toEqual([
-        ['trim-in', 8],
-        ['source', 9],
+      expect(diag.viewers.map((v) => [v.viewportKey, v.generation, v.firstFrameMs])).toEqual([
+        ['trim-in', 8, null],
+        ['source', 9, null],
       ])
 
       send({ type: 'closeViewer', id: 8, viewportKey: 'trim-in' })

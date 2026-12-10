@@ -343,6 +343,8 @@ interface Viewer {
   playback: NativePlayback
   generation: number
   openMs: number
+  /** Open request received until the first frame was ready to send, or null before it. */
+  firstFrameMs: number | null
   framesDelivered: number
 }
 
@@ -358,7 +360,13 @@ function closeViewer(key: string) {
   const viewer = viewers.get(key)
   if (!viewer) return null
   viewers.delete(key)
-  return { viewportKey: key, framesDelivered: viewer.framesDelivered, ...reportClose(viewer.playback, viewer.generation) }
+  return {
+    viewportKey: key,
+    openMs: viewer.openMs,
+    firstFrameMs: viewer.firstFrameMs,
+    framesDelivered: viewer.framesDelivered,
+    ...reportClose(viewer.playback, viewer.generation),
+  }
 }
 
 function silentTelemetry() {
@@ -922,10 +930,17 @@ port.on('message', async (event: Electron.MessageEvent) => {
           ring: Number(msg.ring ?? 4),
         })
         try {
-          const viewer: Viewer = { playback: p, generation: Number(msg.viewerGeneration), openMs: 0, framesDelivered: 0 }
+          const viewer: Viewer = {
+            playback: p,
+            generation: Number(msg.viewerGeneration),
+            openMs: 0,
+            firstFrameMs: null,
+            framesDelivered: 0,
+          }
           const connected = absNow()
           p.connect((frame) => {
             viewer.framesDelivered += 1
+            viewer.firstFrameMs ??= Math.round((performance.now() - started) * 10) / 10
             port.postMessage({
               type: 'viewerFrame',
               viewportKey: key,
@@ -1079,6 +1094,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
               viewportKey,
               generation: viewer.generation,
               openMs: viewer.openMs,
+              firstFrameMs: viewer.firstFrameMs,
               framesDelivered: viewer.framesDelivered,
               held: viewer.playback.held,
               failure: viewer.playback.failure,
