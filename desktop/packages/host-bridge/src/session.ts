@@ -142,11 +142,13 @@ export interface NewTransitionSpec {
 
 /**
  * Source side of an insert or overwrite edit. Source frames count at `sourceFps`
- * (the composition rate when absent); `sourceOut` is exclusive.
+ * (the composition rate when absent); `sourceOut` is exclusive. A `lottie` clip lasts
+ * as long as the marked range and plays the whole animation from its first frame,
+ * looping, at `sourceFps`; it needs `sourceDuration` (the animation's frames).
  */
 export interface EditSource {
   readonly mediaId: string
-  readonly kind: 'video' | 'audio' | 'image'
+  readonly kind: 'video' | 'audio' | 'image' | 'lottie'
   readonly sourceIn?: number | null
   readonly sourceOut?: number | null
   readonly sourceFps?: number | null

@@ -298,14 +298,25 @@ describe('source monitor edits', () => {
     expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['ADD_TRACK', 'INSERT_EDIT'])
   })
 
-  it('tells the user why it cannot edit a Lottie source and sends nothing', async () => {
-    const sent = installInsertSession()
-    useMediaLibraryStore.setState({ mediaById: { m2: { ...media, mimeType: 'application/lottie+json', fileName: 'anim.json' } } })
+  it('inserts a Lottie source through the session', async () => {
+    const sent = installSession(
+      { tracks: [sessionTrack('v1', 0), sessionTrack('a1', 1)], items: sessionClipOne() },
+      (command, doc) => {
+        if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
+        const lottie = { id: command.video_item_id, type: 'lottie', trackId: 'v1', from: 30, durationInFrames: 30, mediaId: 'm2', frameRate: 30, totalFrames: 300, loop: true, sourceWidth: 256, sourceHeight: 144 }
+        return { ...doc, items: [...doc.items, lottie] }
+      },
+    )
+    useMediaLibraryStore.setState({ mediaById: { m2: { ...media, mimeType: 'application/lottie+json', fileName: 'anim.json', audioCodec: undefined } } })
 
     await performInsertEdit()
 
-    expect(sent).toEqual([])
-    expect(toast.warning).toHaveBeenCalledWith('Insert and overwrite edits do not support Lottie animations yet')
+    expect(sent).toHaveLength(1)
+    const command = sent[0]!.command as InsertEdit
+    expect(command.source).toMatchObject({ mediaId: 'm2', kind: 'lottie', sourceIn: 10, sourceOut: 40, sourceFps: 30, sourceDuration: 300 })
+    expect(command).not.toHaveProperty('audio_item_id')
+    expect(useItemsStore.getState().itemById[command.video_item_id!]).toMatchObject({ type: 'lottie', from: 30, label: 'anim.json' })
+    expect(toast.warning).not.toHaveBeenCalled()
   })
 
   it('asks for a timeline range before a fit to fill edit', async () => {

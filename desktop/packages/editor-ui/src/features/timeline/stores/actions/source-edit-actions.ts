@@ -206,8 +206,6 @@ async function undoAddedTracks(added: readonly TimelineCommand[]): Promise<void>
 
 function refusalMessage(refusal: SourceEditRefusal): string {
   switch (refusal.reason) {
-    case 'lottie':
-      return i18n.t('sourceEdit.toast.lottieUnsupported')
     case 'emptyRange':
       return i18n.t('editor.sourceMonitor.emptyRange')
     case 'fitToFillNeedsRecordRange':

@@ -288,8 +288,13 @@ describe('buildSourceEdit cuts and targets', () => {
     expect(refusalOf({ media: { ...video, type: 'image', hasAudio: false }, patch: { ...patchOff, audio: true } })).toEqual({ reason: 'videoPatchDisabled' })
   })
 
-  it('refuses Lottie sources, which the session cannot edit', () => {
-    expect(refusalOf({ media: { ...video, type: 'lottie', hasAudio: false } })).toEqual({ reason: 'lottie' })
+  it('sends a Lottie source with its frame rate and length to the video target alone', () => {
+    const lottie: SourceEditMedia = { ...video, type: 'lottie', fps: 24, durationFrames: 96, hasAudio: false }
+    const command = editOf({ media: lottie, sourceMarks: { in: 0, out: 48 }, sourceWindow: { start: 0, end: 96 } })
+
+    expect(command.source).toEqual({ mediaId: 'm2', kind: 'lottie', sourceIn: 0, sourceOut: 48, sourceFps: 24, sourceDuration: 96, sourceSize: [256, 144] })
+    expect(command).toMatchObject({ video_track_id: 'v1' })
+    expect(command).not.toHaveProperty('audio_track_id')
   })
 })
 

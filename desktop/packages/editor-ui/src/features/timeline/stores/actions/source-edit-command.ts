@@ -82,7 +82,6 @@ export interface SourceEditPlan {
 }
 
 export type SourceEditRefusal =
-  | { reason: 'lottie' }
   | { reason: 'emptyRange' }
   | { reason: 'fitToFillNeedsRecordRange' }
   | { reason: 'patchDisabled' }
@@ -214,8 +213,6 @@ function refuseUnresolvedTargets(request: SourceEditRequest): SourceEditRefusal 
  */
 export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
   const { media, mode, fit, tracks, items, newId } = request
-  if (media.type === 'lottie') return { ok: false, refusal: { reason: 'lottie' } }
-
   const window = request.sourceWindow
   const markedRange = getMarkedRange(request.sourceMarks, window)
   if (!markedRange) return { ok: false, refusal: { reason: 'emptyRange' } }
