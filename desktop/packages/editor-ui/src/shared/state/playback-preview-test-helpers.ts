@@ -17,6 +17,7 @@ export function resetPlaybackPreviewState(currentFrame = 0) {
     previewItemId: null,
     useProxy: true,
     previewQuality: 1,
+    hdrView: false,
   })
   usePreviewBridgeStore.setState({
     displayedFrame: null,

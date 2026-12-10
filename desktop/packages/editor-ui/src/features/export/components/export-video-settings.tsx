@@ -10,10 +10,15 @@ import {
 } from './export-rate-control-fields'
 import { ExportSmartCopyBlock, type ExportSmartCopyBlockProps } from './export-smart-copy-block'
 import { ExportSubtitleFields, type ExportSubtitleFieldsProps } from './export-subtitle-fields'
+import {
+  ExportDynamicRangeField,
+  type ExportDynamicRangeFieldProps,
+} from './export-dynamic-range-field'
 
 export interface ExportVideoSettingsProps {
   presets: ExportPresetGridProps
   alerts: ExportCapabilityAlertsProps
+  dynamicRange: ExportDynamicRangeFieldProps
   format: ExportVideoFormatFieldsProps
   rateControl: ExportRateControlFieldsProps
   smartCopy: ExportSmartCopyBlockProps
@@ -27,6 +32,8 @@ export function ExportVideoSettings(props: ExportVideoSettingsProps) {
 
       <div className="space-y-4">
         <ExportCapabilityAlerts {...props.alerts} />
+
+        <ExportDynamicRangeField {...props.dynamicRange} />
 
         <ExportVideoFormatFields {...props.format} />
 

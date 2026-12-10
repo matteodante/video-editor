@@ -143,6 +143,7 @@ export interface EngineOpenRequest {
   media?: Record<string, string>
   journalPath?: string
   compositionId?: string | null
+  hdr?: boolean
 }
 
 export interface SessionApplyCommandRequest {

@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
+import type { ExportJobRequest } from '@editor/host-bridge'
 import type { ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { RenderProgress, ClientRenderResult, ClientCodec } from '../deps/renderer'
 import {
@@ -51,6 +52,8 @@ const NATIVE_CONTAINERS: Record<NativeMasterFormat, 'mp4' | 'mov'> = {
 
 export interface StartExportOptions {
   nativeFormat?: NativeMasterFormat
+  /** Export the colour-managed project as HDR (10-bit HEVC in MP4); never a smart copy. */
+  hdr?: ExportJobRequest['hdr']
 }
 
 export type ClientRenderStatus =
@@ -137,6 +140,7 @@ export function useClientRender(): UseClientRenderReturn {
       options?: StartExportOptions,
     ): Promise<'finished' | 'declined'> => {
       const nativeFormat = options?.nativeFormat
+      const hdr = options?.hdr
       const opId = createOperationId()
       const event = log.startEvent('render', opId)
       let destination: ExportDestination | null = null
@@ -193,7 +197,7 @@ export function useClientRender(): UseClientRenderReturn {
         const signal = abortControllerRef.current.signal
 
         const smartCopy =
-          nativeFormat !== undefined
+          nativeFormat !== undefined || hdr !== undefined
             ? null
             : await trySmartCopyExport(
                 {
@@ -377,6 +381,7 @@ export function useClientRender(): UseClientRenderReturn {
           nativePayload,
           ...(destination?.nativePath ? { outPath: destination.nativePath } : {}),
           ...(native ? { native } : {}),
+          ...(hdr ? { hdr } : {}),
         })
         if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
 

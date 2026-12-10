@@ -599,6 +599,8 @@ export interface EngineControl {
     media?: Record<string, string>,
     journalPath?: string,
     compositionId?: string | null,
+    /** Open the HDR view: an extended-range ring that a colour-managed project with a PQ display renders into. */
+    hdr?: boolean,
   ): Promise<StreamInfo & { generation: number }>
   startAudio?(request: number, fromFrame?: number): Promise<void>
   ramPreview?(from: number, end?: number, request?: number): Promise<number>
@@ -654,6 +656,8 @@ export interface StreamInfo {
   height: number
   rate: { num: number; den: number }
   preroll: number
+  /** The frames are extended-range (`rgbaf16`, extended sRGB): the viewport presents them on an HDR canvas. */
+  hdr?: boolean
 }
 
 export interface EngineFrame {

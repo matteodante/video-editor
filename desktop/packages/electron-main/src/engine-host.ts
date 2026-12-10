@@ -99,6 +99,8 @@ export interface EngineOpenParams {
   cacheDir?: string
   journalPath?: string
   compositionId?: string | null
+  /** An extended-range (`rgbaf16`) ring for the HDR view; kept here so crash recovery reopens it. */
+  hdr?: boolean
 }
 
 export interface EnginePlaybackInfo {

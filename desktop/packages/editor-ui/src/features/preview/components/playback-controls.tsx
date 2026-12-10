@@ -31,6 +31,7 @@ import {
 import { formatTimecode } from '@/shared/utils/time-utils'
 import { toast } from 'sonner'
 import { MonitorVolumeControl } from './monitor-volume-control'
+import { HdrViewToggle } from './hdr-view-toggle'
 import { PreviewQualityMenu } from '@/studio/preview/PreviewQualityMenu'
 
 interface PlaybackControlsProps {
@@ -346,6 +347,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         >
           <Zap className="w-3.5 h-3.5" />
         </Button>
+        <HdrViewToggle buttonStyle={btnSize} />
         {/* Playback resolution (Full, 1/2, 1/4) */}
         <PreviewQualityMenu buttonStyle={btnSize} />
         <Button

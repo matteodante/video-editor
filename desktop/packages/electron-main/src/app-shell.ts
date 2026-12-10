@@ -438,6 +438,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         cacheDir,
         journalPath: safeJournalPath,
         compositionId: req.compositionId ?? null,
+        hdr: req.hdr === true,
       })
       generation += 1
       stream = {
@@ -446,6 +447,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         height: info.height,
         rate: { num: info.rateNum, den: info.rateDen },
         preroll: Math.min(info.ring, preroll),
+        hdr: info.pixelFormat === 'rgbaf16',
         generation,
       }
       opened?.()

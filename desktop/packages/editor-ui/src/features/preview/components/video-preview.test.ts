@@ -441,6 +441,7 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
       {},
       undefined,
       'comp-9',
+      undefined,
     )
 
     // Non-drag timeline edits while sessionOpen === true do not emit snapshot or patch

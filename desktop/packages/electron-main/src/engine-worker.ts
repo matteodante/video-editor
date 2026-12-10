@@ -420,6 +420,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
             ...(nextCompId ? { compositionId: nextCompId } : {}),
             media: msg.media,
+            ...(msg.hdr === true ? { hdr: true } : {}),
           })
         } else {
           p = addon.openProject({
@@ -432,6 +433,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             quality: msg.quality,
             ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
             ...(nextJournalPath ? { journalPath: nextJournalPath } : {}),
+            ...(msg.hdr === true ? { hdr: true } : {}),
           })
         }
         const madeAt = performance.now()

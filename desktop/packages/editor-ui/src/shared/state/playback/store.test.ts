@@ -4,6 +4,22 @@ import { getResolvedPlaybackFrame } from './frame-resolution'
 import { subscribeNativeAudioTelemetry, usePlaybackStore } from './store'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 
+// The persist middleware takes `window.localStorage` when the store module loads, so it exists first.
+const stored = vi.hoisted(() => {
+  const items = new Map<string, string>()
+  const localStorage = {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  }
+  Object.defineProperty(globalThis, 'window', { value: { localStorage }, configurable: true })
+  return items
+})
+
+function savedPlayback(): Record<string, unknown> {
+  return JSON.parse(stored.get('playback-storage') ?? '{}').state ?? {}
+}
+
 describe('usePlaybackStore displayedFrame clearing', () => {
   beforeEach(() => {
     usePlaybackStore.setState({
@@ -63,6 +79,35 @@ describe('usePlaybackStore displayedFrame clearing', () => {
     usePreviewBridgeStore.getState().setDisplayedFrame(77)
     usePlaybackStore.getState().togglePlayPause()
     expect(usePreviewBridgeStore.getState().displayedFrame).toBeNull()
+  })
+})
+
+describe('usePlaybackStore HDR view', () => {
+  beforeEach(() => {
+    usePlaybackStore.setState(usePlaybackStore.getInitialState())
+  })
+
+  it('starts on the SDR view, and saves each toggle', () => {
+    expect(usePlaybackStore.getState().hdrView).toBe(false)
+
+    usePlaybackStore.getState().toggleHdrView()
+    expect(usePlaybackStore.getState().hdrView).toBe(true)
+    expect(savedPlayback().hdrView).toBe(true)
+
+    usePlaybackStore.getState().toggleHdrView()
+    expect(usePlaybackStore.getState().hdrView).toBe(false)
+    expect(savedPlayback().hdrView).toBe(false)
+  })
+
+  it('restores the saved HDR view, and the SDR view from a state saved before it existed', async () => {
+    stored.set('playback-storage', JSON.stringify({ state: { hdrView: true }, version: 0 }))
+    await usePlaybackStore.persist.rehydrate()
+    expect(usePlaybackStore.getState().hdrView).toBe(true)
+
+    usePlaybackStore.setState(usePlaybackStore.getInitialState())
+    stored.set('playback-storage', JSON.stringify({ state: { useProxy: false }, version: 0 }))
+    await usePlaybackStore.persist.rehydrate()
+    expect(usePlaybackStore.getState()).toMatchObject({ useProxy: false, hdrView: false })
   })
 })
 

@@ -496,7 +496,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       },
     },
     engine: {
-      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath, compositionId) =>
+      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath, compositionId, hdr) =>
         ipcRenderer.invoke(ENGINE_OPEN_CHANNEL, {
           text,
           revision,
@@ -507,6 +507,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           media,
           journalPath,
           compositionId,
+          hdr,
         } satisfies EngineOpenRequest) as Promise<StreamInfo & { generation: number }>,
       startAudio: (request: number, fromFrame?: number) =>
         ipcRenderer.invoke(ENGINE_START_AUDIO_CHANNEL, request, fromFrame) as Promise<void>,

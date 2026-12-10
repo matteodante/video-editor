@@ -143,6 +143,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/scripts/live-layer-styles.mjs` | `v2` | CDP live check of a nested title comp with layer styles, a cross-layer Displacement Map and Precomp Time Remapping (preview, playback, 4K export) |
 | `desktop/scripts/live-templates.mjs` | `v2` | CDP live check of a Motion Graphics Template built in the app (`sourceRectAtTime()`, `wiggle()`, `loopOut("pingpong")`, a Color Control), two instances with their own strings and colours, preview against export, screenshots of the expression editor, Expression Control inspector and template browser |
 | `desktop/scripts/live-masks.mjs` | `v2` | CDP live check of a clip through a luma track matte from a gradient and two intersecting boolean masks with keyframed expansion (preview, 59.94 fps playback, 60-frame export against the engine's renders, halo check on the cut) |
+| `desktop/scripts/live-hdr.mjs` | `v2` | CDP live check of the HDR view: colour management switched on in Settings, viewer and scopes in the SDR and HDR views, the extended-range ring and its floats above SDR white, mid grey held between the views, 10-bit PQ HEVC export tags read back (synthetic patches, or real PQ/HLG clips read in place) |
 | `desktop/scripts/editorial-live.mjs` | `v2` | CDP live check of the Source Monitor on native viewers, 3-point insert/overwrite, the 2-up trim preview for ripple/roll/slip/slide with backward and forward drags, the transition-removal toast and J/K/L shuttle (fixture or a clip from an env var) |
 | `desktop/scripts/media-viewer-perf.mjs` | `v2` | CDP perf driver for media viewer cold and late-GOP opens and presented 2-up trim preview fps |
 | `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, i18n, and promoted `infrastructure/{audio,composition,export,storage,analysis,browser,gpu-effects,gpu-shared,gpu-transitions,interpolation,lottie,upscale}/` modules (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); `_legacy/` removed (`0` files); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
@@ -210,7 +211,16 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/preview/utils/trim-preview-frames.test.ts` | `v2` | 2-up frame mapping for every trim kind and missing neighbours |
 | `desktop/packages/editor-ui/src/features/preview/utils/trim-viewer-controller.ts` | `v2` | 2-up viewer lifecycle and seek coalescing |
 | `desktop/packages/editor-ui/src/features/preview/utils/trim-viewer-controller.test.ts` | `v2` | 2-up viewer controller open, warm, seek and close |
+| `desktop/packages/editor-ui/src/features/preview/components/hdr-view-toggle.tsx` | `v2` | preview toolbar toggle between the project's SDR and HDR views, shown when its config has a Rec.2100 PQ display, with the display's HDR headroom from `(dynamic-range: high)` |
+| `desktop/packages/editor-ui/src/features/preview/components/hdr-view-toggle.test.tsx` | `v2` | HDR view toggle presence, store toggling, headroom warning and headroom subscription |
 | `desktop/packages/editor-ui/src/features/export/utils/native-render-pipeline.ts` | `v2` | native pipelined multi-codec export runner over `HostBridge.export` |
+| `desktop/packages/editor-ui/src/features/export/utils/native-render-pipeline.test.ts` | `v2` | export job requests: HEVC Main 10 tagged PQ or HLG for HDR, no dynamic range for SDR |
+| `desktop/packages/editor-ui/src/features/export/utils/export-dynamic-range.ts` | `v2` | export dynamic range choices (SDR, PQ, HLG) from the config and the native encoder, and the HEVC-in-MP4 constraint of HDR |
+| `desktop/packages/editor-ui/src/features/export/utils/export-dynamic-range.test.ts` | `v2` | dynamic range choices and the codec and format an HDR export allows |
+| `desktop/packages/editor-ui/src/features/export/components/export-dynamic-range-field.tsx` | `v2` | export dialog's dynamic range select |
+| `desktop/packages/editor-ui/src/features/export/components/export-dynamic-range-field.test.tsx` | `v2` | dynamic range select items, absence and choice |
+| `desktop/packages/editor-ui/src/features/export/deps/settings.ts` | `v2` | export's dependency on the settings feature |
+| `desktop/packages/editor-ui/src/features/export/deps/settings-contract.ts` | `v2` | export's settings contract: the open project's HDR capabilities |
 | `desktop/packages/editor-ui/src/features/audio-mixer/` | `v2` | Track Mixer panel (track and bus strips, sends, peak meters, master BS.1770-5 / R128 loudness), Read/Touch automation over `HostBridge.audio` live moves, timeline automation lanes, and the clip channel-mapping dialog, all through the Rust `Session` mixer commands |
 | `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-store.ts` | `v2` | timeline's dependency on the audio mixer store (bus hydration and snapshot) |
 | `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-store-contract.ts` | `v2` | |
@@ -302,6 +312,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/settings/components/color-management-panel.tsx` | `v2` | settings dialog section for the project's OpenColorIO config, working space, display, view and HDR view, applied through `setProjectMetadata` |
 | `desktop/packages/editor-ui/src/features/settings/components/color-management-panel.test.tsx` | `v2` | Vitest specs for the colour management section's controls, states and session commands |
 | `desktop/packages/editor-ui/src/features/settings/deps/project-session.ts` | `v2` | settings' dependency on the project store and the session store |
+| `desktop/packages/editor-ui/src/features/settings/hooks/use-hdr-capabilities.ts` | `v2` | the open project's HDR viewing and export capabilities, its OpenColorIO config described once per config |
+| `desktop/packages/editor-ui/src/features/settings/hooks/use-hdr-capabilities.test.tsx` | `v2` | HDR capabilities without a host or colour management, once described, cached per config, and after a failed describe |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |

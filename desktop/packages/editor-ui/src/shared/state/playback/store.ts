@@ -210,6 +210,7 @@ export const usePlaybackStore = create<PlaybackState & PlaybackActions>()(
       previewItemId: null,
       useProxy: true,
       previewQuality: 1 as PreviewQuality,
+      hdrView: false,
       compositionVisualFrozen: false,
 
       setCurrentFrame: (frame) => {
@@ -358,6 +359,7 @@ export const usePlaybackStore = create<PlaybackState & PlaybackActions>()(
           if (state.previewQuality === nextQuality) return state
           return { previewQuality: nextQuality }
         }),
+      toggleHdrView: () => set((state) => ({ hdrView: !state.hdrView })),
       setCompositionVisualFrozen: (frozen) =>
         set((state) =>
           state.compositionVisualFrozen === frozen ? state : { compositionVisualFrozen: frozen },
@@ -372,6 +374,7 @@ export const usePlaybackStore = create<PlaybackState & PlaybackActions>()(
         loop: state.loop,
         useProxy: state.useProxy,
         previewQuality: state.previewQuality,
+        hdrView: state.hdrView,
       }),
       merge: (persistedState, currentState) => ({
         ...currentState,

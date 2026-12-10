@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { VideoViewport, type Presented } from '@/VideoViewport'
+import { VideoViewport, type ExtendedCapture, type Presented } from '@/VideoViewport'
 import { useEditorExtensions } from '@/extensions'
 import type { EditorCommand, HostBridge, SessionDelta, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
@@ -42,7 +42,7 @@ import {
   type CanonicalProjectDoc,
 } from '@/features/preview/deps/timeline-store'
 import { useProjectStore } from '@/features/preview/deps/projects-contract'
-import { useSettingsStore } from '@/features/preview/deps/settings'
+import { useHdrCapabilities, useSettingsStore } from '@/features/preview/deps/settings'
 import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
 import { proxyService } from '@/features/preview/deps/media-library-contract'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
@@ -357,6 +357,8 @@ export interface PreviewBox {
   projectFps: number
   quality: number
   compositionId?: string | null
+  /** Open the HDR view (an extended-range ring); set only for a project whose config can show PQ. */
+  hdr?: boolean
 }
 
 export interface OpenedPreviewState {
@@ -693,6 +695,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
       latestMedia,
       undefined,
       box.compositionId ?? undefined,
+      box.hdr ? true : undefined,
     ).then(
       (info) => {
         if (openInFlightRef.current === requestPromise) {
@@ -931,6 +934,9 @@ const PreviewBase = memo(function PreviewBase({
   const [stream, setStream] = useState<(StreamInfo & { generation: number }) | null>(null)
   const [ready, setReady] = useState(0)
   const captureRef = useRef<(() => Promise<ImageData | null>) | null>(null)
+  const captureExtendedRef = useRef<(() => Promise<ExtendedCapture | null>) | null>(null)
+  const hdrView = usePlaybackStore((s) => s.hdrView)
+  const hdrCapable = useHdrCapabilities().pq
   const playingControlRef = useRef<((playing: boolean) => void) | null>(null)
   const notePresentedRef = useRef<((frame: number) => void) | null>(null)
 
@@ -963,7 +969,34 @@ const PreviewBase = memo(function PreviewBase({
       })
     })
     const grabs = new Map<string, ImageData>()
-    const hooks = window as unknown as { __m3Grab?: (name: string) => Promise<boolean>; __m3Diff?: (a: string, b: string) => number }
+    const hooks = window as unknown as {
+      __m3Grab?: (name: string) => Promise<boolean>
+      __m3Diff?: (a: string, b: string) => number
+      __m3Sample?: (
+        points: ReadonlyArray<readonly [number, number]>,
+      ) => Promise<{ extended: boolean; values: number[][] } | null>
+    }
+    // The viewport's RGB at each (u, v) in [0, 1]: extended-range floats on an HDR canvas, else 8-bit codes / 255.
+    hooks.__m3Sample = async (points) => {
+      const at = (width: number, height: number, [u, v]: readonly [number, number]) =>
+        Math.min(height - 1, Math.max(0, Math.floor(v * height))) * width +
+        Math.min(width - 1, Math.max(0, Math.floor(u * width)))
+      const extended = await captureExtendedRef.current?.()
+      if (extended) {
+        const values = points.map((point) => {
+          const i = at(extended.width, extended.height, point) * 3
+          return [extended.rgb[i] ?? 0, extended.rgb[i + 1] ?? 0, extended.rgb[i + 2] ?? 0]
+        })
+        return { extended: true, values }
+      }
+      const image = await captureRef.current?.()
+      if (!image) return null
+      const values = points.map((point) => {
+        const i = at(image.width, image.height, point) * 4
+        return [0, 1, 2].map((c) => (image.data[i + c] ?? 0) / 255)
+      })
+      return { extended: false, values }
+    }
     hooks.__m3Grab = async (name) => {
       const image = await captureRef.current?.()
       if (!image) return false
@@ -1039,6 +1072,7 @@ const PreviewBase = memo(function PreviewBase({
       projectFps: effectiveFps,
       quality: previewQuality,
       compositionId: activeCompositionId ?? null,
+      hdr: hdrView && hdrCapable,
     }),
     [
       playerSize.width,
@@ -1048,6 +1082,8 @@ const PreviewBase = memo(function PreviewBase({
       effectiveFps,
       previewQuality,
       activeCompositionId,
+      hdrView,
+      hdrCapable,
     ],
   )
 
@@ -1384,6 +1420,7 @@ const PreviewBase = memo(function PreviewBase({
                   redraw.current?.()
                 }}
                 captureRef={captureRef}
+                captureExtendedRef={captureExtendedRef}
                 onError={(message) => log(`viewport: ${message}`)}
               />
             )}

@@ -55,7 +55,7 @@ A project's `metadata.colorManagement` (`config`, `workingSpace`, `display`, `vi
 - `config` is a built-in config pinned by its versioned URI (`ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5`, `ocio://cg-config-v4.0.0_aces-v2.0_ocio-v2.5`), never `ocio://default` or a `-latest` alias, or the absolute path of a `.ocio` file.
 - `workingSpace` must be a colour space of the config, and `view` a view of `display`.
 - SDR layers enter through the config's `sRGB - Display` space (or `sRGB Encoded Rec.709 (sRGB)`).
-- Where the config defines the `Rec.2100-PQ - Display` space and display, PQ video enters as its own BT.2020 codes, and the viewport's HDR mode and PQ export render through that display under `hdrView`. `Rec.2100-HLG - Display` does the same for HLG.
+- Where the config defines the `Rec.2100-PQ - Display` space and display, PQ video enters as its own BT.2020 codes, and the viewport's HDR mode and PQ export render through that display under `hdrView`. The HDR mode shows those codes as extended-range sRGB with SDR white at the level that keeps mid grey where the SDR view puts it. `Rec.2100-HLG - Display` does the same for HLG.
 - Without `colorManagement` nothing is baked and frames are byte-identical to an unmanaged build.
 
 The host bridge's `color.describeConfig(config)` lists a config's working spaces, displays and views, and whether it supports PQ and HLG.

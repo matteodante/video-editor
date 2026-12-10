@@ -1,3 +1,4 @@
+import type { ExportJobRequest } from '@editor/host-bridge'
 import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import {
@@ -205,6 +206,8 @@ export interface RunRenderArgs {
   native?: { format: NativeMasterFormat; path: string; bitrate: number }
   outPath?: string
   nativePayload?: NativeProjectPayload
+  /** HDR transfer for a colour-managed project; the exporter then needs `hevc_main10`. */
+  hdr?: ExportJobRequest['hdr']
 }
 
 export interface RunRenderOutcome {
@@ -287,6 +290,7 @@ export async function runRender({
   native,
   outPath,
   nativePayload,
+  hdr,
 }: RunRenderArgs): Promise<RunRenderOutcome> {
   const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
   if (!exportBridge) {
@@ -324,6 +328,7 @@ export async function runRender({
     fromFrame: payload.fromFrame,
     toFrame: payload.toFrame,
     overwrite: true,
+    ...(hdr ? { hdr } : {}),
   })
 
   const onAbort = () => {
