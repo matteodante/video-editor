@@ -1663,10 +1663,13 @@ mod library_decoder_tests {
         write_av1_ivf(&path, 3);
 
         assert_eq!(VideoDecoder::probe(&path).expect("probe").codec, "av1");
-        let mut software = SoftwareDecoder::open(&path).expect("open in software");
-        assert_eq!(software.info().codec, "libdav1d");
-        let frame = software.next_frame().expect("decode").expect("a frame");
-        assert_eq!((frame.info.width, frame.info.height), (64, 64));
+        // Every decoder holding the file is gone before the folder is removed: Windows will not delete an open file.
+        {
+            let mut software = SoftwareDecoder::open(&path).expect("open in software");
+            assert_eq!(software.info().codec, "libdav1d");
+            let frame = software.next_frame().expect("decode").expect("a frame");
+            assert_eq!((frame.info.width, frame.info.height), (64, 64));
+        }
         #[cfg(target_os = "macos")]
         {
             let hardware =
