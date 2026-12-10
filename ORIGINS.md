@@ -64,7 +64,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |
 | `crates/editor-engine/tests/goldens/` | `v2` | deterministic `256x144` golden PNG fixtures for `visual_golden` and the `audio_mix.json` mixer fingerprint for `audio_mix_golden` |
 | `crates/editor-engine/tests/audio_mix_golden.rs` | `v2` | mixer regression fingerprint of a bus-less project (track volume, mute, solo, fades, keyframes, EQ, ducking, crossfade, master EQ) |
-| `crates/editor-engine/tests/audio_mixer_graph.rs` | `v2` | the bus graph on generated DC multichannel WAVs: 8-channel routing matrix, buses, pre/post-fader sends, automation block-size invariance, live fader hand-over, zero-allocation mixing |
+| `crates/editor-engine/tests/audio_mixer_graph.rs` | `v2` | the bus graph on generated DC multichannel WAVs: 8-channel routing matrix, buses, pre/post-fader sends, automation block-size invariance, live fader hand-over, zero-allocation mixing, decoder open-ahead |
+| `crates/editor-engine/tests/audio_mixer_perf.rs` | `v2` | ignored release perf check: a 16-track, 4-bus generated project played through the output device, worker mix time per 512-frame block and ring underruns |
 | `crates/editor-ffmpeg-sys/` | `v2` | |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |

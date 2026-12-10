@@ -13,6 +13,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const RING_CAPACITY_FRAMES: usize = 4096;
+/// The worker's mix-time histogram: 50 µs buckets up to 12.8 ms; the last bucket holds anything slower.
+const MIX_TIME_BUCKET_NS: u64 = 50_000;
+const MIX_TIME_BUCKETS: usize = 256;
 const LIVE_START_PREFILL_FRAMES: usize = BLOCK_FRAMES * 2;
 const SAMPLE_BITS: u32 = 42;
 const SAMPLE_MASK: u64 = (1_u64 << SAMPLE_BITS) - 1;
@@ -36,6 +39,18 @@ pub struct AudioTelemetry {
     /// The output device's rate and channel count; zero when headless.
     pub output_rate: u32,
     pub output_channels: u16,
+}
+
+/// How long the audio worker's `mix_block` took per block while playing, and how many decoders it had to
+/// open itself (at the first block, after seeks and plan changes, or when open-ahead was late).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MixTiming {
+    pub blocks: u64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub max_ms: f64,
+    pub inline_opens: u64,
 }
 
 /// One mixer strip's level in [`AudioTelemetry`].
@@ -73,6 +88,10 @@ pub struct AudioClock {
     played_epoch: AtomicU64,
     output_rate: AtomicU32,
     output_channels: AtomicU32,
+    /// How long each `mix_block` of the worker took while playing (see [`AudioClock::mix_timing`]).
+    mix_time_hist: [AtomicU32; MIX_TIME_BUCKETS],
+    mix_time_max_ns: AtomicU64,
+    inline_opens: AtomicU64,
     /// Written by the worker with `try_lock` (a reader holding it delays one publication), read by
     /// [`AudioClock::telemetry`].
     mix: Mutex<MixSnapshot>,
@@ -98,7 +117,48 @@ impl AudioClock {
             played_epoch: AtomicU64::new(u64::MAX),
             output_rate: AtomicU32::new(0),
             output_channels: AtomicU32::new(0),
+            mix_time_hist: std::array::from_fn(|_| AtomicU32::new(0)),
+            mix_time_max_ns: AtomicU64::new(0),
+            inline_opens: AtomicU64::new(0),
             mix: Mutex::new(MixSnapshot::default()),
+        }
+    }
+
+    fn record_mix_time(&self, took: Duration, inline_opens: u64) {
+        let ns = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
+        let bucket = ((ns / MIX_TIME_BUCKET_NS) as usize).min(MIX_TIME_BUCKETS - 1);
+        self.mix_time_hist[bucket].fetch_add(1, Ordering::Relaxed);
+        self.mix_time_max_ns.fetch_max(ns, Ordering::Relaxed);
+        self.inline_opens.store(inline_opens, Ordering::Relaxed);
+    }
+
+    /// The worker's mix time per block since the output started, from a 50 µs histogram (percentiles are
+    /// bucket upper edges, so they round up by at most 50 µs; the maximum is exact).
+    pub fn mix_timing(&self) -> MixTiming {
+        let counts: [u64; MIX_TIME_BUCKETS] =
+            std::array::from_fn(|i| u64::from(self.mix_time_hist[i].load(Ordering::Relaxed)));
+        let blocks: u64 = counts.iter().sum();
+        let at = |q: f64| {
+            if blocks == 0 {
+                return 0.0;
+            }
+            let rank = ((q * blocks as f64).ceil() as u64).clamp(1, blocks);
+            let mut seen = 0;
+            for (i, c) in counts.iter().enumerate() {
+                seen += c;
+                if seen >= rank {
+                    return ((i as u64 + 1) * MIX_TIME_BUCKET_NS) as f64 / 1e6;
+                }
+            }
+            (MIX_TIME_BUCKETS as u64 * MIX_TIME_BUCKET_NS) as f64 / 1e6
+        };
+        MixTiming {
+            blocks,
+            p50_ms: at(0.50),
+            p95_ms: at(0.95),
+            p99_ms: at(0.99),
+            max_ms: self.mix_time_max_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            inline_opens: self.inline_opens.load(Ordering::Relaxed),
         }
     }
 
@@ -842,7 +902,11 @@ fn audio_thread(
     clock: Arc<AudioClock>,
     force_headless: bool,
 ) {
+    // The worker mixes about a millisecond of every ten: at the default class macOS parks such a thread
+    // on an efficiency core at a low clock, and the mix takes several times longer.
+    editor_media::thread::mark_playback();
     let mut mixer = AudioMixer::new(plan, files);
+    mixer.enable_open_ahead();
     let mut live = if force_headless {
         None
     } else {
@@ -1040,6 +1104,7 @@ fn audio_thread(
         }
 
         let (mon_g, mon_m) = clock.monitor();
+        let mix_started = Instant::now();
         let (meter, src_frames, next_frac) = if is_unit_rate {
             let meter = mixer.mix_block(mix_sample, &mut block[..out_frames * 2], mon_g, mon_m);
             for i in 0..out_frames {
@@ -1097,6 +1162,7 @@ fn audio_thread(
             }
             (meter, src_frames, next_frac)
         };
+        clock.record_mix_time(mix_started.elapsed(), mixer.inline_opens());
 
         store_meters(&clock, meter);
         publish_mix(&clock, &mixer);

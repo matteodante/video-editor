@@ -27,6 +27,7 @@ use editor_media::audio::AudioDecoder;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc;
 
 pub const BLOCK_FRAMES: usize = 512;
 pub const AUDIO_MIX_RATE: u32 = 48_000;
@@ -35,6 +36,10 @@ pub const MIX_CHUNK_FRAMES: usize = 2048;
 /// The decoder cache never holds fewer than this many decoders, and grows to the plan's largest number
 /// of clips playing at once.
 const MIN_DECODERS: usize = 12;
+/// How far ahead of the mix the opener prepares decoders for clips about to start (2 s). Opening a file
+/// costs tens of milliseconds (about 50 ms for a WAV on an M4), several times what the output ring holds,
+/// so sixteen clips starting together would stall the mixing thread for most of a second.
+const OPEN_AHEAD_SAMPLES: i64 = 2 * AUDIO_MIX_RATE as i64;
 const RAMP_SAMPLES: u32 = 240;
 const STRETCH_CHUNK_FRAMES: usize = 2048;
 /// How fast a live fader move is followed: a one-pole smoother with a 5 ms time constant.
@@ -153,6 +158,75 @@ struct ClipState {
     eq: Option<(AudioEqSettings, EqProcessor)>,
     duck: Option<Duck>,
     stretch: Option<CachedStretch>,
+    /// The opener was asked for this clip's decoder.
+    opening: bool,
+}
+
+/// Work for the opener thread: open a clip's decoder, or close one the mixer evicted.
+enum OpenerJob {
+    Open {
+        clip_id: String,
+        path: usize,
+        file: PathBuf,
+        map: Option<Vec<u16>>,
+    },
+    Close(AudioDecoder),
+}
+
+struct OpenedDecoder {
+    clip_id: String,
+    path: usize,
+    file: PathBuf,
+    map: Option<Vec<u16>>,
+    decoder: AudioDecoder,
+}
+
+/// A thread that opens decoders before their clips start and closes the ones the mixer lets go, so file
+/// opens and closes stay off the mixing thread during playback. It ends when the mixer drops it.
+struct Opener {
+    jobs: mpsc::Sender<OpenerJob>,
+    opened: mpsc::Receiver<OpenedDecoder>,
+}
+
+impl Opener {
+    fn spawn() -> Option<Self> {
+        let (jobs, job_rx) = mpsc::channel::<OpenerJob>();
+        let (done_tx, opened) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("audio decoder opener".into())
+            .spawn(move || {
+                while let Ok(job) = job_rx.recv() {
+                    let OpenerJob::Open {
+                        clip_id,
+                        path,
+                        file,
+                        map,
+                    } = job
+                    else {
+                        continue;
+                    };
+                    let opened = match &map {
+                        Some(m) => AudioDecoder::open_mapped(&file, m),
+                        None => AudioDecoder::open(&file),
+                    };
+                    // A file that does not open is left to the mixer, which marks it silent.
+                    if let Ok(decoder) = opened {
+                        let sent = done_tx.send(OpenedDecoder {
+                            clip_id,
+                            path,
+                            file,
+                            map,
+                            decoder,
+                        });
+                        if sent.is_err() {
+                            break;
+                        }
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self { jobs, opened })
+    }
 }
 
 /// A live fader move on one strip, from the UI, ahead of the command that commits it.
@@ -218,6 +292,8 @@ pub struct AudioMixer {
     max_decoders: usize,
     no_audio_paths: HashSet<PathBuf>,
     use_tick: u64,
+    opener: Option<Opener>,
+    inline_opens: u64,
     bus_eq: Option<(AudioEqSettings, EqProcessor)>,
     master_loudness: LoudnessMeter,
     ramp_pos: u32,
@@ -284,6 +360,8 @@ impl AudioMixer {
             max_decoders: MIN_DECODERS,
             no_audio_paths: HashSet::new(),
             use_tick: 0,
+            opener: None,
+            inline_opens: 0,
             bus_eq: None,
             master_loudness: LoudnessMeter::stereo(true),
             ramp_pos: 0,
@@ -301,6 +379,22 @@ impl AudioMixer {
 
     pub fn plan(&self) -> &Arc<AudioPlan> {
         &self.plan
+    }
+
+    /// Opens the decoders of clips that start within the next 2 s on a helper thread, and closes evicted
+    /// ones there, so that playback reaching a clip never waits for its file to open (real-time playback
+    /// turns this on; an offline export mixes faster than real time and opens inline). Without the
+    /// thread, decoders open on the mixing thread as before.
+    pub fn enable_open_ahead(&mut self) {
+        if self.opener.is_none() {
+            self.opener = Opener::spawn();
+        }
+    }
+
+    /// Decoders opened on the mixing thread itself: at the first block, after a seek or a plan change,
+    /// or when the opener was late. Steady playback with open-ahead adds none.
+    pub fn inline_opens(&self) -> u64 {
+        self.inline_opens
     }
 
     /// Takes a new plan. When only the strips changed (a fader, a send, an automation lane), playback
@@ -343,7 +437,8 @@ impl AudioMixer {
                 d.path = i;
             }
         }
-        self.max_decoders = peak_overlap(&plan).max(MIN_DECODERS);
+        // Room for the clips playing now and for the ones the opener prepares next to them.
+        self.max_decoders = 2 * peak_overlap(&plan).max(MIN_DECODERS);
 
         let mut slot_of: HashMap<&str, usize> = HashMap::new();
         for c in &plan.clips {
@@ -396,6 +491,7 @@ impl AudioMixer {
                     eq,
                     duck,
                     stretch: old_stretch,
+                    opening: false,
                 }
             })
             .collect();
@@ -493,6 +589,7 @@ impl AudioMixer {
                 d.envelope.reset();
             }
             c.stretch = None;
+            c.opening = false;
         }
         if let Some((_, b)) = &mut self.bus_eq {
             b.reset();
@@ -551,6 +648,10 @@ impl AudioMixer {
             self.arm_ramp();
         }
         self.last_end_sample = Some(start_sample + frames as u64);
+        if self.opener.is_some() {
+            self.take_opened();
+            self.open_ahead(start_sample + frames as u64);
+        }
         let mon_g = if monitor_muted {
             0.0
         } else {
@@ -1057,6 +1158,7 @@ impl AudioMixer {
         }
 
         let file = &self.paths[path];
+        self.inline_opens += 1;
         let opened = match &clip.channel_map {
             Some(map) => AudioDecoder::open_mapped(file, map),
             None => AudioDecoder::open(file),
@@ -1069,15 +1171,7 @@ impl AudioMixer {
             }
         };
 
-        if self.decoders.len() >= self.max_decoders
-            && let Some((evict_idx, _)) = self
-                .decoders
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, d)| d.last_used)
-        {
-            self.decoders.swap_remove(evict_idx);
-        }
+        self.make_room_for_decoder();
         self.decoders.push(CachedDecoder {
             clip_id: clip.id.clone(),
             path,
@@ -1087,6 +1181,119 @@ impl AudioMixer {
         });
         let idx = self.decoders.len() - 1;
         Some(&mut self.decoders[idx].decoder)
+    }
+}
+
+impl AudioMixer {
+    /// Evicts the least recently used decoder when the pool is full, closing it on the opener when there
+    /// is one.
+    fn make_room_for_decoder(&mut self) {
+        if self.decoders.len() < self.max_decoders {
+            return;
+        }
+        let Some((evict_idx, _)) = self
+            .decoders
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, d)| d.last_used)
+        else {
+            return;
+        };
+        let evicted = self.decoders.swap_remove(evict_idx);
+        self.close_decoder(evicted.decoder);
+    }
+
+    fn close_decoder(&self, decoder: AudioDecoder) {
+        if let Some(o) = &self.opener
+            && let Err(mpsc::SendError(OpenerJob::Close(d))) =
+                o.jobs.send(OpenerJob::Close(decoder))
+        {
+            drop(d);
+        }
+    }
+
+    fn has_decoder(&self, clip: &AudioClip, path: usize) -> bool {
+        self.decoders.iter().any(|d| {
+            d.clip_id == clip.id && d.path == path && d.map.as_ref() == clip.channel_map.as_ref()
+        })
+    }
+
+    /// Asks the opener for the decoders of clips that start within [`OPEN_AHEAD_SAMPLES`] after `from`.
+    /// Allocates only for a clip it asks for.
+    fn open_ahead(&mut self, from: u64) {
+        let Some(opener) = &self.opener else {
+            return;
+        };
+        let from = from as i64;
+        let plan = Arc::clone(&self.plan);
+        for (idx, clip) in plan.clips.iter().enumerate() {
+            let state = &self.clips[idx];
+            if clip.muted || state.opening {
+                continue;
+            }
+            let (start, _) = clip.span(plan.rate);
+            if start < from || start >= from + OPEN_AHEAD_SAMPLES {
+                continue;
+            }
+            let Some(path) = state.path else {
+                continue;
+            };
+            if self.no_audio_paths.contains(&self.paths[path]) || self.has_decoder(clip, path) {
+                continue;
+            }
+            let job = OpenerJob::Open {
+                clip_id: clip.id.clone(),
+                path,
+                file: self.paths[path].clone(),
+                map: clip.channel_map.clone(),
+            };
+            if opener.jobs.send(job).is_err() {
+                return;
+            }
+            self.clips[idx].opening = true;
+        }
+    }
+
+    /// Adds the decoders the opener finished to the pool; one whose clip changed or already has a
+    /// decoder goes back to be closed.
+    fn take_opened(&mut self) {
+        while let Some(o) = self
+            .opener
+            .as_ref()
+            .and_then(|op| op.opened.try_recv().ok())
+        {
+            let path = if self.paths.get(o.path) == Some(&o.file) {
+                Some(o.path)
+            } else {
+                self.paths.iter().position(|p| *p == o.file)
+            };
+            let clip = self
+                .plan
+                .clips
+                .iter()
+                .position(|c| c.id == o.clip_id && c.channel_map == o.map);
+            if let Some(idx) = clip {
+                self.clips[idx].opening = false;
+            }
+            let wanted = path.zip(clip).filter(|&(p, idx)| {
+                self.clips[idx].path == Some(p) && !self.has_decoder(&self.plan.clips[idx], p)
+            });
+            let Some((path, _)) = wanted else {
+                self.close_decoder(o.decoder);
+                continue;
+            };
+            // Stamped as used now: the pool holds twice the clips that ever play together, so the
+            // decoders of clips that ended (older) go before it, and one whose clip playback never reaches
+            // ages out like any other.
+            self.make_room_for_decoder();
+            self.decoders.push(CachedDecoder {
+                clip_id: o.clip_id,
+                path,
+                map: o.map,
+                decoder: o.decoder,
+                last_used: self.use_tick,
+            });
+        }
     }
 }
 

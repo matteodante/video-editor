@@ -395,7 +395,10 @@ fn mixing_allocates_nothing_once_the_decoders_are_open() {
         r#", "audioBuses": [{"id": "b0", "outputBusId": "fx"}, {"id": "b1"}, {"id": "fx", "pan": 0.2}],
             "busAudioEq": {"enabled": true, "highCutEnabled": true, "highCutFrequencyHz": 8000}"#,
     );
+    // Configured as the playback worker is: decoders of upcoming clips open on the opener thread (none
+    // come up here: every clip starts at 0).
     let mut mx = mixer(&p, &m);
+    mx.enable_open_ahead();
     let mut out = vec![0.0_f32; BLOCK_FRAMES * 2];
     for b in 0..8 {
         mx.mix_block((b * BLOCK_FRAMES) as u64, &mut out, 1.0, false);
@@ -414,4 +417,88 @@ fn mixing_allocates_nothing_once_the_decoders_are_open() {
     );
     // The odd tracks skip the low cut, so their DC reaches the master.
     assert!(out.iter().any(|v| v.abs() > 0.01), "the mix is not silent");
+}
+
+#[test]
+fn open_ahead_opens_the_next_clip_off_the_mixing_thread() {
+    let m = media("ahead");
+    let p = project(
+        r#"{"id": "a", "order": 0}, {"id": "b", "order": 1}"#,
+        r#"{"id": "c0", "trackId": "a", "from": 0, "durationInFrames": 30, "type": "audio", "mediaId": "dc"},
+           {"id": "c1", "trackId": "b", "from": 45, "durationInFrames": 30, "type": "audio", "mediaId": "four",
+            "audioChannelMap": [0]}"#,
+        "",
+    );
+    // Mixed at a few times real time, as a worker that runs ahead of the device would.
+    let play = |ahead: bool| {
+        let mut mixer = mixer(&p, &m);
+        if ahead {
+            mixer.enable_open_ahead();
+        }
+        let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+        let mut at = 0_u64;
+        let mut late_peak = 0.0_f32;
+        while at < 48_000 * 2 {
+            mixer.mix_block(at, &mut block, 1.0, false);
+            if at >= 72_000 + 4_800 {
+                late_peak = late_peak.max(block.iter().fold(0.0_f32, |a, s| a.max(s.abs())));
+            }
+            at += BLOCK_FRAMES as u64;
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        (mixer.inline_opens(), late_peak)
+    };
+    let (inline, peak) = play(true);
+    assert_eq!(inline, 1, "only the first clip opens on the mixing thread");
+    let quarter = decoded(0.3) as f32 * pan_gains(0.0).0 as f32;
+    assert!(
+        (peak - quarter).abs() < 1e-3,
+        "the second clip plays: {peak}"
+    );
+    assert_eq!(play(false).0, 2, "without open-ahead both open inline");
+}
+
+#[test]
+fn decoders_opened_ahead_for_clips_never_reached_age_out_instead_of_evicting_playing_ones() {
+    let m = media("aging");
+    // 30 short clips on one track, each starting 1 s after the last, then two overlapping clips at 40 s.
+    let mut items: Vec<String> = (0..30)
+        .map(|k| {
+            format!(
+                r#"{{"id": "s{k}", "trackId": "a", "from": {}, "durationInFrames": 3, "type": "audio", "mediaId": "dc"}}"#,
+                k * 30 + 15
+            )
+        })
+        .collect();
+    items.push(r#"{"id": "x", "trackId": "b", "from": 1200, "durationInFrames": 60, "type": "audio", "mediaId": "dc"}"#.into());
+    items.push(r#"{"id": "y", "trackId": "c", "from": 1200, "durationInFrames": 60, "type": "audio", "mediaId": "four"}"#.into());
+    let p = project(
+        r#"{"id": "a", "order": 0}, {"id": "b", "order": 1}, {"id": "c", "order": 2}"#,
+        &items.join(","),
+        "",
+    );
+    let mut mixer = mixer(&p, &m);
+    mixer.enable_open_ahead();
+    let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+    // Approach each short clip without reaching it (jump past it: a seek, which plays nothing of it),
+    // letting the opener deliver its decoder.
+    for k in 0..30_u64 {
+        let before = (k * 30 + 15) * 1_600 - 24_000;
+        mixer.seek(before);
+        mixer.mix_block(before, &mut block, 1.0, false);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        mixer.mix_block(before + BLOCK_FRAMES as u64, &mut block, 1.0, false);
+    }
+    let start = 1_200 * 1_600;
+    mixer.seek(start);
+    mixer.mix_block(start, &mut block, 1.0, false);
+    let after_first = mixer.inline_opens();
+    for b in 1..10_u64 {
+        mixer.mix_block(start + b * BLOCK_FRAMES as u64, &mut block, 1.0, false);
+    }
+    assert_eq!(
+        mixer.inline_opens(),
+        after_first,
+        "the playing clips keep their decoders"
+    );
 }
