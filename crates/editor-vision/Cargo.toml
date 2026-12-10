@@ -1,0 +1,21 @@
+[package]
+name = "editor-vision"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+description = "Local inference for the v2 engine: ONNX Runtime sessions loaded from a pinned runtime, SHA-256 pinned model manifests, Whisper speech to text"
+
+[dependencies]
+# No default features: `download-binaries` would fetch ONNX Runtime at build time. The runtime is a pinned
+# dylib fetched by scripts/fetch-onnxruntime.sh and loaded at run time (`load-dynamic`).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# Same pin as editor-text: zlib for the decoder's compression-ratio check.
+miniz_oxide = "=0.8.9"
+
+[lints]
+workspace = true

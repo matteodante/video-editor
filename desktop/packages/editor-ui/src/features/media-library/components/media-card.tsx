@@ -69,15 +69,9 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useSourcePlayerStore } from '@/shared/state/source-player'
 import { createSubclipFromMarks, getMarkedRange } from '@/studio/subclips/library/actions'
 import {
-  getTranscriptionOverallPercent,
-  getTranscriptionProgressDetail,
-  getTranscriptionProgressLabel,
-  isIndeterminateTranscriptionProgress,
-} from '@/shared/utils/transcription-progress'
-import {
-  isTranscriptionOutOfMemoryError,
-  TRANSCRIPTION_OOM_HINT,
-} from '@/shared/utils/transcription-cancellation'
+  transcriptionProgressLabel,
+  transcriptionProgressPercent,
+} from '../transcription/transcription-messages'
 import { TranscribeDialog, type TranscribeDialogValues } from './transcribe-dialog'
 import { useSubtitleScanProgressStore } from '../stores/subtitle-scan-progress-store'
 import { audioScrubPreview, getAudioScrubTime } from '../utils/audio-scrub-preview'
@@ -297,7 +291,10 @@ function resolveProxyGroupVisibility(props: MediaCardActionMenuProps) {
 
 function resolveTranscriptGroupVisibility(props: MediaCardActionMenuProps) {
   const canShowGenerateTranscript =
-    props.isTranscribable && !props.isBroken && !props.isTranscribing
+    props.isTranscribable &&
+    !props.isBroken &&
+    !props.isTranscribing &&
+    Boolean(globalThis.window?.editorHost?.ai)
   const canShowDeleteTranscript =
     props.isTranscribable && !props.isBroken && props.hasTranscript && !props.isTranscribing
   return {
@@ -621,7 +618,7 @@ function TranscriptActions({
     <>
       <ContextMenuLabel>{t('media.card.menuTranscript')}</ContextMenuLabel>
       {canShowGenerateTranscript && (
-        <ContextMenuItem onClick={onGenerateTranscript}>
+        <ContextMenuItem data-testid="media-transcribe-action" onClick={onGenerateTranscript}>
           <FileText className="w-3 h-3 mr-2" />
           {hasTranscript ? t('media.card.refreshTranscript') : t('media.card.generateTranscript')}
         </ContextMenuItem>
@@ -1007,25 +1004,15 @@ const MediaCardInternal = memo(function MediaCardInternal({
             try {
               const result = await runMediaTranscriptionJob(target.id, {
                 model: values.model,
-                quantization: values.quantization,
                 language: values.language || undefined,
-                onModelFallback: () => {
-                  store.showNotification({
-                    type: 'info',
-                    message: i18n.t('transcript.largeTurboFallback'),
-                  })
-                },
               })
               if (result.status === 'cancelled') {
-                continue
+                break
               }
               succeeded += 1
             } catch (error) {
-              const baseMessage =
+              lastErrorMessage =
                 error instanceof Error ? error.message : i18n.t('media.card.transcribeFailed')
-              lastErrorMessage = isTranscriptionOutOfMemoryError(error)
-                ? TRANSCRIPTION_OOM_HINT
-                : baseMessage
               failed += 1
             }
           }
@@ -1549,21 +1536,9 @@ const MediaCardInternal = memo(function MediaCardInternal({
     [media.duration, media.fps, media.id],
   )
 
-  const transcriptProgressPercent = transcriptProgress
-    ? Math.round(getTranscriptionOverallPercent(transcriptProgress))
-    : null
-  const transcriptStagePercent = transcriptProgress
-    ? Math.round(transcriptProgress.progress * 100)
-    : null
-  const transcriptProgressIndeterminate = transcriptProgress
-    ? isIndeterminateTranscriptionProgress(transcriptProgress)
-    : false
-  const transcriptProgressLabel = transcriptProgress
-    ? getTranscriptionProgressLabel(transcriptProgress)
-    : t('media.card.transcribing')
-  const transcriptProgressDetail = transcriptProgress
-    ? getTranscriptionProgressDetail(transcriptProgress)
-    : null
+  const transcriptStagePercent = transcriptionProgressPercent(transcriptProgress)
+  const transcriptProgressPercent = isTranscribing ? (transcriptStagePercent ?? 0) : null
+  const transcriptProgressLabel = transcriptionProgressLabel(transcriptProgress)
 
   const transcribeDialog = (
     <TranscribeDialog
@@ -1576,9 +1551,8 @@ const MediaCardInternal = memo(function MediaCardInternal({
       hasTranscript={hasTranscript}
       isRunning={isTranscribing}
       progressPercent={transcriptStagePercent}
-      progressIndeterminate={transcriptProgressIndeterminate}
+      progressIndeterminate={transcriptStagePercent === null}
       progressLabel={transcriptProgressLabel}
-      progressDetail={transcriptProgressDetail}
       errorMessage={transcribeErrorMessage}
       onStart={handleStartTranscription}
       onCancel={handleCancelTranscript}
@@ -1726,6 +1700,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                   transcriptProgressPercent !== null && (
                     <div
                       role="progressbar"
+                      data-testid="media-transcription-progress"
                       aria-label={t('media.card.transcriptProgressAria')}
                       aria-valuemin={0}
                       aria-valuemax={100}
@@ -1942,6 +1917,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                 transcriptProgressPercent !== null && (
                   <div
                     role="progressbar"
+                    data-testid="media-transcription-progress"
                     aria-label={t('media.card.transcriptProgressAria')}
                     aria-valuemin={0}
                     aria-valuemax={100}

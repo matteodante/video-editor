@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "자막 가져오기…",
+    "exportCaptions": "자막 내보내기…"
+  },
+  "captions": {
+    "format": "형식",
+    "cueCount_one": "자막 {{count}}개",
+    "cueCount_other": "자막 {{count}}개",
+    "export": {
+      "title": "자막 내보내기",
+      "description": "타임라인이 재생하는 그대로 자막을 저장합니다. 잘라낸 부분은 제외됩니다.",
+      "source": "소스",
+      "sources": {
+        "transcript": "전사 단어",
+        "captions": "자막 항목"
+      },
+      "loading": "타임라인 미디어의 전사를 읽는 중…",
+      "nothing": "내보낼 항목이 없습니다. 타임라인의 미디어에 전사가 없고 타임라인에 자막 항목도 없습니다.",
+      "transcriptFailed": "전사를 읽을 수 없습니다: {{message}}",
+      "save": "저장…",
+      "saving": "저장 중…",
+      "savedTo": "{{path}}에 저장했습니다",
+      "saveFailed": "파일을 저장할 수 없습니다: {{message}}"
+    },
+    "import": {
+      "title": "자막 가져오기",
+      "description": "SRT, WebVTT 또는 ASS 파일의 자막을 각자의 시간에 맞춰 새 자막 트랙에 추가합니다.",
+      "chooseFile": "파일 선택…",
+      "reading": "파일을 읽는 중…",
+      "empty": "파일에 추가할 자막이 없습니다.",
+      "readFailed": "파일을 읽을 수 없습니다: {{message}}",
+      "add": "타임라인에 추가",
+      "added_one": "새 자막 트랙에 자막 {{count}}개를 추가했습니다",
+      "added_other": "새 자막 트랙에 자막 {{count}}개를 추가했습니다"
+    }
+  }
+}

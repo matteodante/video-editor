@@ -1,7 +1,8 @@
 import type { TimelineItem } from '@/types/timeline'
 import type { MediaTranscript, MediaTranscriptWord } from '@/types/storage'
+import { transcriptPauses } from '@/shared/utils/native-transcript'
 import { getItemSourceSpanSeconds, sourceSecondsToTimelineFrame } from './media-item-frames'
-import type { RemoveSilenceRange } from '../stores/actions/edit/range-removal-actions'
+import { normalizeRanges, type SourceRange } from './source-range-intervals'
 
 export interface TranscriptToken {
   key: string
@@ -12,6 +13,8 @@ export interface TranscriptToken {
   sourceEnd: number
   startFrame: number
   endFrame: number
+  /** Sentence number across the token list: a sentence ends after `.`, `?`, `!` or `…`, or where the clip changes. */
+  sentenceIndex: number
 }
 
 export type TranscriptableItem = Extract<TimelineItem, { type: 'video' | 'audio' }> & {
@@ -65,6 +68,7 @@ export function buildTranscriptTokens(
       const clampedStart = Math.max(word.start, span.start)
       const clampedEnd = Math.min(word.end, span.end)
       tokens.push({
+        sentenceIndex: 0,
         key: `${item.id}:${index}`,
         itemId: item.id,
         mediaId: item.mediaId,
@@ -80,12 +84,24 @@ export function buildTranscriptTokens(
   const sorted = tokens.toSorted((left, right) => left.startFrame - right.startFrame)
 
   const seen = new Set<string>()
-  return sorted.filter((token) => {
+  const unique = sorted.filter((token) => {
     const signature = `${token.startFrame}:${token.endFrame}:${token.text}`
     if (seen.has(signature)) return false
     seen.add(signature)
     return true
   })
+  let sentence = 0
+  unique.forEach((token, index) => {
+    const prev = unique[index - 1]
+    if (prev && (prev.itemId !== token.itemId || endsSentence(prev.text))) sentence += 1
+    token.sentenceIndex = sentence
+  })
+  return unique
+}
+
+/** The engine's sentence rule (`ends_sentence`): a closing quote or bracket may follow the mark. */
+function endsSentence(text: string): boolean {
+  return /[.?!…]["')\]»”’]*$/.test(text.trim())
 }
 
 export function findActiveTokenIndex(
@@ -99,8 +115,8 @@ export function findActiveTokenIndex(
 
 export function buildRemovalRangesByMediaId(
   selectedTokens: readonly TranscriptToken[],
-): Record<string, RemoveSilenceRange[]> {
-  const rangesByMediaId: Record<string, RemoveSilenceRange[]> = {}
+): Record<string, SourceRange[]> {
+  const rangesByMediaId: Record<string, SourceRange[]> = {}
   let runItemId: string | null = null
   let runStart = 0
   let runEnd = 0
@@ -138,4 +154,30 @@ export function getSelectedTokenSlice(
   const lo = Math.min(anchorIndex, focusIndex)
   const hi = Math.max(anchorIndex, focusIndex)
   return tokens.slice(lo, hi + 1)
+}
+
+/**
+ * The engine's pauses of at least `minGapSeconds` in each item's transcript, inside the source span the item plays
+ * (so the lead-in before the first word and the tail after the last count), merged per media. Source seconds.
+ */
+export async function collectTranscriptPauses(
+  items: readonly TranscriptableItem[],
+  transcriptsByMediaId: Readonly<Record<string, MediaTranscript | undefined>>,
+  minGapSeconds: number,
+  timelineFps: number,
+): Promise<Record<string, SourceRange[]>> {
+  const perItem = await Promise.all(
+    items.map(async (item) => {
+      const transcript = transcriptsByMediaId[item.mediaId]
+      const span = getItemSourceSpanSeconds(item, timelineFps)
+      if (!transcript || !span) return null
+      return { mediaId: item.mediaId, pauses: await transcriptPauses(transcript, minGapSeconds, span) }
+    }),
+  )
+  const byMedia: Record<string, SourceRange[]> = {}
+  for (const entry of perItem) {
+    if (!entry || entry.pauses.length === 0) continue
+    byMedia[entry.mediaId] = normalizeRanges([...(byMedia[entry.mediaId] ?? []), ...entry.pauses])
+  }
+  return byMedia
 }

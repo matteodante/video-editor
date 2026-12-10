@@ -12,7 +12,7 @@ import type { SubtitleExportMode } from '@/types/export'
 export interface ExportSubtitleFieldsProps {
   mode: SubtitleExportMode
   onModeChange: (mode: SubtitleExportMode) => void
-  modeOptions: SubtitleExportMode[]
+  modeOptions: readonly SubtitleExportMode[]
   hasTranscriptSubtitles: boolean
 }
 

@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import type { TimelineItem as TimelineItemType } from '@/types/timeline'
 import type { AnimatableProperty } from '@/types/keyframe'
-import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/storage'
+import type { MediaTranscriptModel } from '@/types/storage'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useClearKeyframesDialogStore } from '@/shared/state/clear-keyframes-dialog'
@@ -211,7 +211,6 @@ export function useTimelineItemActions({
       options?: {
         forceTranscription?: boolean
         replaceExisting?: boolean
-        quantization?: MediaTranscriptQuantization
         language?: string
         onSuccess?: () => void
         onError?: (error: unknown) => void
@@ -230,7 +229,6 @@ export function useTimelineItemActions({
     (
       values: {
         model: MediaTranscriptModel
-        quantization: MediaTranscriptQuantization
         language: string
       },
       hasExistingCaptions: boolean,
@@ -239,7 +237,6 @@ export function useTimelineItemActions({
       handleCaptionGeneration(values.model, {
         forceTranscription: true,
         replaceExisting: hasExistingCaptions,
-        quantization: values.quantization,
         language: values.language,
         onSuccess: callbacks?.onSuccess,
         onError: callbacks?.onError,
@@ -479,7 +476,7 @@ export function useTimelineItemActions({
       )
 
     if (targetItems.length === 0) {
-      toast.info('Select an audio or video clip first')
+      toast.info(i18n.t('timeline.itemActions.selectAvClipFirst'))
       return
     }
 

@@ -398,6 +398,15 @@ function builtinCapabilities() {
       howTo: 'Call `run` with `{ command: { op: "addAudioBus", id: "dialogue", name: "Dialogue" } }`, `{ op: "updateMixerStrip", stripId: "a1", outputBusId: "dialogue", volume: -3, pan: -0.2 }`, `{ op: "setAudioSend", stripId: "a1", busId: "verb", levelDb: -12, preFader: false }`, `{ op: "setAutomation", stripId: "a1", lane: "volume", keyframes: [{ frame: 0, value: -6 }, { frame: 48, value: 0 }] }`, or `{ op: "mapClipChannels", itemId: "cam", targets: [{ channels: [0], trackId: "boom" }, { channels: [1], trackId: "lav" }] }` (0-based source channels, one per mono track or two per stereo track).',
     },
     {
+      id: 'transcript-text-cuts-captions',
+      category: 'audio',
+      title: 'Text-Based Editing: Cut Words, Sentences & Pauses by Transcript Times; SRT/WebVTT/ASS Captions',
+      tool: 'run',
+      aliases: ['transcript', 'text-based editing', 'cut words', 'remove pauses', 'filler words', 'captions', 'subtitles', 'srt', 'vtt', 'webvtt', 'ass', 'whisper'],
+      replaces: ['descript', 'ffmpeg silenceremove', 'auto-editor', 'whisper.cpp', 'ffmpeg subtitles'],
+      howTo: 'Call `run` with `{ command: { op: "deleteSourceRanges", itemId: "cam", ranges: [{ start: 3.5, end: 5.0 }, { start: 6.4, end: 8.0 }] } }`: ranges are seconds of the clip\'s source media (transcript word times); every part of the clip and its linked clips that plays them is removed and the gaps close, as one undoable step; add `rippleTrackIds: ["titles"]` to cut the same frames out of other tracks (captions, music) so they stay in sync. The `editor` CLI transcribes locally when the Whisper base model files are already installed (`editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json>`; it downloads nothing), writes a transcript as the cut timeline plays it with `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>` and converts formats with `editor subtitles`.',
+    },
+    {
       id: 'gpu-color-grading',
       category: 'color',
       title: 'Native 16-bit GPU Color Grading, LUTs & Adjustment Layers',

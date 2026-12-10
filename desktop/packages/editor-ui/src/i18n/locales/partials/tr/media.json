@@ -298,21 +298,16 @@
     },
     "transcribe": {
       "autoDetect": "Otomatik algıla",
-      "firstUseDownload": "İlk kullanımda ≈{{size}} indirilir.",
       "generateTitle": "Transkripsiyon oluştur",
       "language": "Dil",
       "model": "Model",
       "noLanguages": "Dil yok",
-      "parakeetAutoDetects": "{{count}} Avrupa dilini otomatik olarak algılar.",
-      "parakeetChooseWhisper": "Çince, Japonca, Korece ve diğer diller için bir Whisper modeli seçin.",
       "progressAria": "İlerleme",
-      "quantization": "Niceleme",
       "refreshTitle": "Transkripsiyonu yenile",
       "searchLanguages": "Dillerde ara",
       "start": "Başlat",
       "stop": "Durdur",
       "tryAgain": "Tekrar dene",
-      "useWhisperInstead": "Bunun yerine Whisper kullan",
       "whisperLanguageHint": "Daha iyi doğruluk için konuşulan dili seçin veya otomatik algılamayı kullanın."
     },
     "type": {

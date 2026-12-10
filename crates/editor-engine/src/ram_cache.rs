@@ -29,6 +29,27 @@ pub struct MemoryBudget {
     pub export_idle_decoder_frames: usize,
     /// Decoded GPU linear frame cache budget during export.
     pub export_frame_cache_bytes: usize,
+    /// Ceiling for one loaded inference model (weights, a prepacked copy and its working set).
+    pub inference_bytes: u64,
+    /// Memory a local transcription may reserve (the model's measured peak plus its decoded audio). On 16 GB hosts
+    /// it is 1.25 GB, above `inference_bytes`, so Whisper base (measured peak 1.18 GB on Apple M4) fits.
+    pub transcription_bytes: u64,
+}
+
+/// 1.25 GB, the transcription reservation granted on 16 GB hosts.
+const TRANSCRIPTION_MID_BYTES: u64 = 1_250_000_000;
+
+/// Total RAM of this machine where the platform reports it without native calls (`sysctl hw.memsize` on macOS);
+/// `None` elsewhere, which leaves [`MemoryBudget::default`] in force.
+pub fn host_ram_bytes() -> Option<u64> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()?;
+    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
 }
 
 impl Default for MemoryBudget {
@@ -44,6 +65,8 @@ impl Default for MemoryBudget {
             idle_decoder_frames: Some(24),
             export_idle_decoder_frames: 1,
             export_frame_cache_bytes: 0,
+            inference_bytes: 1024 * MIB as u64,
+            transcription_bytes: TRANSCRIPTION_MID_BYTES,
         }
     }
 }
@@ -65,6 +88,8 @@ impl MemoryBudget {
                 idle_decoder_frames: Some(12),
                 export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
+                inference_bytes: 768 * MIB as u64,
+                transcription_bytes: 768 * MIB as u64,
             };
         }
 
@@ -83,6 +108,8 @@ impl MemoryBudget {
                 idle_decoder_frames: Some(20),
                 export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
+                inference_bytes: 1024 * MIB as u64,
+                transcription_bytes: TRANSCRIPTION_MID_BYTES,
             };
         }
 
@@ -98,10 +125,17 @@ impl MemoryBudget {
                 idle_decoder_frames: Some(30),
                 export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
+                inference_bytes: 2048 * MIB as u64,
+                transcription_bytes: 2048 * MIB as u64,
             };
         }
 
         Self::default()
+    }
+
+    /// The tier for this machine's RAM (see [`host_ram_bytes`]).
+    pub fn for_this_host() -> Self {
+        Self::for_host_bytes(host_ram_bytes(), None)
     }
 
     /// Scales sub-budgets around a target RAM preview cache ceiling.

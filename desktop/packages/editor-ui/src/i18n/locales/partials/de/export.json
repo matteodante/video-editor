@@ -100,11 +100,9 @@
         "off": "Aus",
         "burn": "Einbrennen",
         "sidecar": "Separate .srt",
-        "embedded": "Eingebettete Spur",
         "offDescription": "Keine Untertitel im exportierten Video.",
         "burnDescription": "Untertitel werden ins Video eingebrannt – in jedem Player sichtbar.",
-        "sidecarDescription": "Sauberes Video plus separate .srt-Untertiteldatei.",
-        "embeddedDescription": "Eine umschaltbare Untertitelspur (WebM/MKV)."
+        "sidecarDescription": "Sauberes Video plus separate .srt-Untertiteldatei."
       },
       "subtitles": "Untertitel",
       "video": "Video",

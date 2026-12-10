@@ -32,7 +32,6 @@ import { invalidArgumentError, studioError } from '../errors'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { useProjectStore } from '@/features/projects/stores/project-store'
 import { getCompatibleVideoCodecs, getDefaultVideoCodec } from '@/features/export/deps/renderer'
-import { getSubtitleModeOptions } from '@/features/export/utils/export-subtitles'
 
 /** The settings' fields, as `pickSettings` copies them out of a patch. */
 const SETTING_FIELDS = [
@@ -85,7 +84,7 @@ const VIDEO_CONTAINERS: readonly ExportVideoContainer[] = ['mp4', 'mov', 'webm',
 const AUDIO_CONTAINERS: readonly ExportAudioContainer[] = ['mp3', 'aac', 'wav']
 
 /** Subtitle modes `ExtendedExportSettings` declares (`@/types/export`). */
-const SUBTITLE_MODES: readonly ExportSubtitleMode[] = ['off', 'burn', 'sidecar', 'embedded']
+const SUBTITLE_MODES: readonly ExportSubtitleMode[] = ['off', 'burn', 'sidecar']
 
 /** Target video bitrate range of the dialog's field, in bits per second (0.1–500 Mbps). */
 const VIDEO_BITRATE_MIN = 100_000
@@ -312,30 +311,9 @@ function validateVideoFormat(
       valid: codecsFor(container),
     })
   }
-  const subtitleModes = getSubtitleModeOptions(container)
-  const subtitleMode = settings.subtitleMode
-  if (subtitleMode === undefined || subtitleModes.includes(subtitleMode)) return
-  if (fields.videoContainer !== undefined && fields.subtitleMode === undefined) {
-    throw invalidArgumentError({
-      method,
-      argument: `${path}.videoContainer`,
-      expectation: `a container that can carry ${subtitleMode} subtitles`,
-      value: container,
-      valid: VIDEO_CONTAINERS.filter((candidate) =>
-        getSubtitleModeOptions(candidate).includes(subtitleMode),
-      ),
-    })
-  }
-  throw invalidArgumentError({
-    method,
-    argument: `${path}.subtitleMode`,
-    expectation: `a subtitle mode the ${container.toUpperCase()} container carries`,
-    value: subtitleMode,
-    valid: subtitleModes,
-  })
 }
 
-/** Check the fields that only make sense together: codec, container, subtitles. */
+/** Check the fields that only make sense together: codec and container. */
 function validateCombination(
   settings: ExportSettingsInfo,
   fields: Partial<ExportSettingsInfo>,

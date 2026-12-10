@@ -42,7 +42,6 @@ const page = {
           rows: [
             ['Contenitori video', 'MP4, MOV, WebM, MKV'],
             ['Solo audio', 'MP3, AAC, WAV'],
-            ['Traccia di sottotitoli separabile', 'WebM, MKV'],
           ],
         },
         {
@@ -57,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Quando un’esportazione video ha una trascrizione, il controllo **Sottotitoli** sceglie come vengono incluse le didascalie. Le opzioni si adattano al contenitore che hai scelto.',
+          text: 'Quando un’esportazione video ha una trascrizione, il controllo **Sottotitoli** sceglie come vengono incluse le didascalie.',
         },
         {
           kind: 'table',
@@ -72,16 +71,7 @@ const page = {
               '**File .srt separato** `.srt`',
               'Video pulito più un file di sottotitoli `.srt` separato, scaricato insieme.',
             ],
-            [
-              '**Traccia incorporata**',
-              'Una traccia di sottotitoli attivabile e disattivabile, contenuta nel contenitore.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'L’opzione della traccia incorporata compare solo per `WebM` e `MKV`. Su `MP4` e `MOV`, scegli i sottotitoli impressi o un file separato, oppure cambia contenitore per avere una traccia attivabile.',
         },
         {
           kind: 'note',

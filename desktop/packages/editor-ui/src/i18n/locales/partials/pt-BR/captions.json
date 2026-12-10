@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Importar legendas…",
+    "exportCaptions": "Exportar legendas…"
+  },
+  "captions": {
+    "format": "Formato",
+    "cueCount_one": "{{count}} legenda",
+    "cueCount_other": "{{count}} legendas",
+    "export": {
+      "title": "Exportar legendas",
+      "description": "Grava as legendas como a linha do tempo as reproduz, sem as partes cortadas.",
+      "source": "Origem",
+      "sources": {
+        "transcript": "Palavras da transcrição",
+        "captions": "Itens de legenda"
+      },
+      "loading": "Lendo as transcrições das mídias da linha do tempo…",
+      "nothing": "Nada para exportar: nenhuma mídia da linha do tempo tem transcrição e a linha do tempo não tem itens de legenda.",
+      "transcriptFailed": "Não foi possível ler as transcrições: {{message}}",
+      "save": "Salvar…",
+      "saving": "Salvando…",
+      "savedTo": "Salvo em {{path}}",
+      "saveFailed": "Não foi possível salvar o arquivo: {{message}}"
+    },
+    "import": {
+      "title": "Importar legendas",
+      "description": "Adiciona as legendas de um arquivo SRT, WebVTT ou ASS a uma nova faixa de legendas, cada uma no seu tempo.",
+      "chooseFile": "Escolher arquivo…",
+      "reading": "Lendo o arquivo…",
+      "empty": "O arquivo não tem legendas para adicionar.",
+      "readFailed": "Não foi possível ler o arquivo: {{message}}",
+      "add": "Adicionar à linha do tempo",
+      "added_one": "{{count}} legenda adicionada em uma nova faixa de legendas",
+      "added_other": "{{count}} legendas adicionadas em uma nova faixa de legendas"
+    }
+  }
+}

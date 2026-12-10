@@ -370,7 +370,7 @@ export type ExportVideoContainer = 'mp4' | 'mov' | 'webm' | 'mkv'
 export type ExportAudioContainer = 'mp3' | 'aac' | 'wav'
 
 /** Transcript subtitle handling (the SDK's `ExportSubtitleMode`). */
-export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar' | 'embedded'
+export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar'
 
 /** Picture, sound, or both (the SDK's `ExportMode`). */
 export type ExportMode = 'video' | 'audio'

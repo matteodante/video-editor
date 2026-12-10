@@ -6,6 +6,7 @@ import {
 } from '@/features/timeline/deps/media-transcription-service'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { createLogger } from '@/shared/logging/logger'
+import { transcriptPauses } from '@/shared/utils/native-transcript'
 import type { MediaTranscript } from '@/types/storage'
 import {
   applyRemovalPreviewOverlays,
@@ -13,6 +14,7 @@ import {
   isAudioVideoItem,
 } from '@/features/timeline/utils/removal-preview-overlays'
 import { getItemSourceSpanSeconds } from '@/features/timeline/utils/media-item-frames'
+import { normalizeRanges } from '@/features/timeline/utils/source-range-intervals'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import {
   detectSilentRanges,
@@ -92,7 +94,10 @@ interface SourceSpan {
 
 interface MediaAnalysisTarget {
   mediaId: string
+  /** Merged spans, decoded once each for signal mode. */
   spans: SourceSpan[]
+  /** The span each item plays, for the engine's per-clip pauses in speech mode. */
+  itemSpans: SourceSpan[]
 }
 
 interface SerializedAudioSegment {
@@ -148,7 +153,11 @@ function collectTargets(itemIds: readonly string[]): MediaAnalysisTarget[] {
     spansByMediaId.set(item.mediaId, spans)
   }
 
-  return Array.from(spansByMediaId, ([mediaId, spans]) => ({ mediaId, spans: mergeSpans(spans) }))
+  return Array.from(spansByMediaId, ([mediaId, spans]) => ({
+    mediaId,
+    spans: mergeSpans(spans),
+    itemSpans: spans,
+  }))
 }
 
 function serializeSlice(
@@ -270,83 +279,38 @@ async function getOrCreateTranscript(mediaId: string, signal: AbortSignal | unde
   return result.transcript
 }
 
-function collectSpeechRanges(transcript: MediaTranscript): SourceSpan[] {
-  const wordRanges = transcript.segments.flatMap((segment) =>
-    (segment.words ?? []).map((word) => ({ start: word.start, end: word.end })),
+function hasSpeech(transcript: MediaTranscript): boolean {
+  return transcript.segments.some(
+    (segment) => (segment.words?.length ?? 0) > 0 || segment.text.trim().length > 0,
   )
-  const ranges = wordRanges.length
-    ? wordRanges
-    : transcript.segments.map((segment) => ({ start: segment.start, end: segment.end }))
-  return mergeSpans(ranges)
 }
 
-function getSpeechGapRange(
-  start: number,
-  end: number,
-  minSilenceSeconds: number,
-  paddingStartSeconds: number,
-  paddingEndSeconds: number,
-): AudioSilenceRange | null {
-  if (end - start < minSilenceSeconds) return null
-  const paddedStart = start + paddingStartSeconds
-  const paddedEnd = end - paddingEndSeconds
-  return paddedEnd > paddedStart ? { start: paddedStart, end: paddedEnd } : null
-}
-
-function detectSpeechSilenceForSpan(
-  span: SourceSpan,
-  speech: readonly SourceSpan[],
-  minSilenceSeconds: number,
-  paddingStartSeconds: number,
-  paddingEndSeconds: number,
-): AudioSilenceRange[] {
-  const overlappingSpeech = speech.filter(
-    (spoken) => spoken.end > span.start && spoken.start < span.end,
-  )
-
-  const ranges: AudioSilenceRange[] = []
-  let cursor = span.start
-  for (const spoken of overlappingSpeech) {
-    const gap = getSpeechGapRange(
-      cursor,
-      Math.max(span.start, spoken.start),
-      minSilenceSeconds,
-      paddingStartSeconds,
-      paddingEndSeconds,
-    )
-    if (gap) ranges.push(gap)
-    cursor = Math.max(cursor, Math.min(span.end, spoken.end))
-  }
-  const trailingGap = getSpeechGapRange(
-    cursor,
-    span.end,
-    minSilenceSeconds,
-    paddingStartSeconds,
-    paddingEndSeconds,
-  )
-  if (trailingGap) ranges.push(trailingGap)
-  return ranges
-}
-
-export function detectSpeechSilenceRanges(
+/**
+ * Speech mode: the engine's pauses (`Transcript::pauses`, the measured-quiet part of each gap) of at least the
+ * minimum silence inside each clip's span, shrunk by the padding kept after and before speech. A pause that reaches
+ * the clip's edge keeps no padding on that side, so no sliver of silence stays behind as a clip of its own. A
+ * transcript with no speech yields nothing rather than the whole clip.
+ */
+async function speechPauseRanges(
   transcript: MediaTranscript,
-  spans: readonly SourceSpan[],
+  itemSpans: readonly SourceSpan[],
   settings: Pick<SilenceRemovalSettings, 'minSilenceMs' | 'paddingEndMs' | 'paddingStartMs'>,
-): AudioSilenceRange[] {
-  const speech = collectSpeechRanges(transcript)
-  if (speech.length === 0) return []
+): Promise<AudioSilenceRange[]> {
+  if (!hasSpeech(transcript)) return []
   const minSilenceSeconds = Math.max(0, settings.minSilenceMs) / 1000
   const paddingStartSeconds = Math.max(0, settings.paddingStartMs) / 1000
   const paddingEndSeconds = Math.max(0, settings.paddingEndMs) / 1000
-  return spans.flatMap((span) =>
-    detectSpeechSilenceForSpan(
-      span,
-      speech,
-      minSilenceSeconds,
-      paddingStartSeconds,
-      paddingEndSeconds,
+  const EDGE = 1e-6
+  const padded = await Promise.all(
+    itemSpans.map(async (span) =>
+      (await transcriptPauses(transcript, minSilenceSeconds, span)).flatMap((pause) => {
+        const start = pause.start <= span.start + EDGE ? pause.start : pause.start + paddingStartSeconds
+        const end = pause.end >= span.end - EDGE ? pause.end : pause.end - paddingEndSeconds
+        return end > start ? [{ start, end }] : []
+      }),
     ),
   )
+  return normalizeRanges(padded.flat())
 }
 
 async function analyzeSpeechTarget(
@@ -355,7 +319,9 @@ async function analyzeSpeechTarget(
   signal: AbortSignal | undefined,
 ): Promise<AudioSilenceRange[]> {
   const transcript = await getOrCreateTranscript(target.mediaId, signal)
-  return detectSpeechSilenceRanges(transcript, target.spans, settings)
+  const ranges = await speechPauseRanges(transcript, target.itemSpans, settings)
+  throwIfAborted(signal)
+  return ranges
 }
 
 async function settleTargets(

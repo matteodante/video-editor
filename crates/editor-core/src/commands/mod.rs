@@ -23,6 +23,7 @@ pub mod keyframes;
 pub mod nle_trim;
 pub mod templates;
 pub mod timeline;
+pub mod transcript;
 
 pub use nle_trim::{
     EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
@@ -300,6 +301,12 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "mapClipChannels",
         domain: "mixer",
         description: "Map a multichannel clip's channels onto mono or stereo tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "deleteSourceRanges",
+        domain: "timeline",
+        description: "Cut source-time ranges (transcript words, sentences or pauses) from a clip and its synced sound, rippling each track and the tracks named in rippleTrackIds",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -760,6 +767,16 @@ pub enum Command {
         item_id: String,
         targets: Vec<audio::ChannelTarget>,
     },
+    DeleteSourceRanges {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        ranges: Vec<crate::transcript::SourceRange>,
+        /// Other tracks that keep sync with the cut (the editor's sync-locked tracks): each removed span is
+        /// cut out of them too and what follows moves left with it.
+        #[serde(default)]
+        ripple_track_ids: Vec<String>,
+    },
     SetExpressionControl {
         #[serde(default)]
         composition_id: Option<String>,
@@ -908,6 +925,7 @@ impl Command {
             Self::SetAutomation { .. } => "setAutomation",
             Self::RecordAutomation { .. } => "recordAutomation",
             Self::MapClipChannels { .. } => "mapClipChannels",
+            Self::DeleteSourceRanges { .. } => "deleteSourceRanges",
             Self::SetExpressionControl { .. } => "setExpressionControl",
             Self::RemoveExpressionControl { .. } => "removeExpressionControl",
             Self::SetCompositionControls { .. } => "setCompositionControls",
@@ -969,6 +987,7 @@ impl Command {
             | Self::RemoveAudioSend { .. }
             | Self::SetAutomation { .. }
             | Self::RecordAutomation { .. } => None,
+            Self::DeleteSourceRanges { composition_id, .. } => composition_id.as_deref(),
             Self::SetExpressionControl { composition_id, .. }
             | Self::RemoveExpressionControl { composition_id, .. }
             | Self::SetCompositionControlOverride { composition_id, .. } => {
@@ -1115,6 +1134,7 @@ pub(crate) enum InverseOp {
         right_item_id: String,
         old_duration: i64,
         old_timing_duration: Option<f64>,
+        old_source_end: Option<f64>,
     },
     RestoreRippleDelete {
         composition_id: Option<String>,
@@ -1349,6 +1369,7 @@ pub(crate) fn execute(
         | Command::SetAutomation { .. }
         | Command::RecordAutomation { .. }
         | Command::MapClipChannels { .. } => audio::exec(project, cmd, &mut delta)?,
+        Command::DeleteSourceRanges { .. } => transcript::exec(project, cmd, &mut delta)?,
         Command::SetExpressionControl { .. }
         | Command::RemoveExpressionControl { .. }
         | Command::SetCompositionControls { .. }
@@ -1397,6 +1418,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("guardFrames", "guard_frames"),
         ("controlId", "control_id"),
         ("packageJson", "package_json"),
+        ("rippleTrackIds", "ripple_track_ids"),
         ("workingFormat", "working_format"),
         ("recordIn", "record_in"),
         ("recordOut", "record_out"),

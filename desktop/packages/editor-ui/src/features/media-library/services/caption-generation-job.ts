@@ -1,9 +1,5 @@
-import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/storage'
+import type { MediaTranscriptModel } from '@/types/storage'
 import { i18n } from '@/i18n'
-import {
-  isTranscriptionOutOfMemoryError,
-  TRANSCRIPTION_OOM_HINT,
-} from '@/shared/utils/transcription-cancellation'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { mediaTranscriptionService } from './media-transcription-service'
 import { runMediaTranscriptionJob } from './media-transcription-runner'
@@ -11,7 +7,6 @@ import type { MediaLibraryNotification } from '../types'
 
 export interface GenerateCaptionItemsOptions {
   model: MediaTranscriptModel
-  quantization?: MediaTranscriptQuantization
   language?: string
   forceTranscription?: boolean
   replaceExisting?: boolean
@@ -25,7 +20,7 @@ export async function generateCaptionItemsForClip(
   options: GenerateCaptionItemsOptions,
 ): Promise<void> {
   const store = useMediaLibraryStore.getState()
-  const { model, quantization, language, forceTranscription = false, replaceExisting = false } = options
+  const { model, language, forceTranscription = false, replaceExisting = false } = options
 
   try {
     const existingTranscript = await mediaTranscriptionService.getTranscript(mediaId)
@@ -33,7 +28,7 @@ export async function generateCaptionItemsForClip(
       forceTranscription || !existingTranscript || existingTranscript.model !== model
 
     if (needsTranscription) {
-      const result = await runMediaTranscriptionJob(mediaId, { model, quantization, language })
+      const result = await runMediaTranscriptionJob(mediaId, { model, language })
       if (result.status === 'cancelled') {
         return
       }
@@ -67,9 +62,6 @@ export async function generateCaptionItemsForClip(
 }
 
 function captionFailureMessage(error: unknown): MediaLibraryNotification['message'] {
-  if (isTranscriptionOutOfMemoryError(error)) {
-    return TRANSCRIPTION_OOM_HINT
-  }
   return error instanceof Error
     ? error.message
     : i18n.t('timeline.captions.failedGenerateSegment')

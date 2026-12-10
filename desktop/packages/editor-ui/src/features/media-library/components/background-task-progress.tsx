@@ -13,6 +13,7 @@ interface BackgroundTaskProgressProps {
   fillClassName: string
   details?: ReactNode
   detailsToggleAriaLabel?: string
+  testId?: string
 }
 
 export function BackgroundTaskProgress({
@@ -26,13 +27,14 @@ export function BackgroundTaskProgress({
   fillClassName,
   details,
   detailsToggleAriaLabel,
+  testId,
 }: BackgroundTaskProgressProps) {
   const clampedPercent =
     progressPercent == null ? null : Math.max(0, Math.min(100, Math.round(progressPercent)))
   const [expanded, setExpanded] = useState(false)
 
   return (
-    <div className="px-3 py-2 border-t border-border flex-shrink-0 bg-panel-bg/50">
+    <div className="px-3 py-2 border-t border-border flex-shrink-0 bg-panel-bg/50" data-testid={testId}>
       <div className="flex items-center gap-2 text-xs">
         {icon}
         <div className="flex-1 min-w-0">

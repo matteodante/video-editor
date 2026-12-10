@@ -56,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'When a video export has a transcript, the **Subtitles** control chooses how captions are included. The options adapt to the container you picked.',
+          text: 'When a video export has a transcript, the **Subtitles** control chooses how captions are included.',
         },
         {
           kind: 'table',
@@ -68,16 +68,7 @@ const page = {
               '**Sidecar** `.srt`',
               'Clean video plus a separate `.srt` subtitle file downloaded alongside it.',
             ],
-            [
-              '**Embedded track**',
-              'A soft, toggleable subtitle track carried inside the container.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'The embedded-track option appears only for `WebM` and `MKV`. On `MP4` and `MOV`, choose burn-in or a sidecar file, or switch container for a toggleable track.',
         },
         {
           kind: 'note',

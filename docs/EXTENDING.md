@@ -127,7 +127,7 @@ mountEditor(customExtensions)
 Downstream desktop shells call `launchDesktopShell` from `@editor/electron-main/app-shell` and supply host-level options without modifying core shell code:
 
 - `appTitle`, `scheme`, `addonPath`: application window title, custom URL scheme, and native `.node` addon path.
-- `cloudOrigin`, `cloudForwardedHeaders`, `aiServiceName`: optional remote API origin, forwarded headers, and service display name.
+- `cloudOrigin`, `cloudForwardedHeaders`: optional remote API origin and forwarded headers.
 - `enableAgentSetupMenu`: enables the native `AI Agents` top-level application menu (enabled in `apps/standalone/electron/main.ts`, omitted when a downstream shell manages agent setup inside the app).
 
 For headless agent integrations, `@editor/mcp-server` reads `MCP_SERVER_NAME` from the environment (direct server invocations default to `editor`, while the standalone launcher sets `video-editor`) alongside `EDITOR_*` binary, addon, media, and project paths.

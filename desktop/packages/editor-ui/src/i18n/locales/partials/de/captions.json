@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Untertitel importieren…",
+    "exportCaptions": "Untertitel exportieren…"
+  },
+  "captions": {
+    "format": "Format",
+    "cueCount_one": "{{count}} Untertitel",
+    "cueCount_other": "{{count}} Untertitel",
+    "export": {
+      "title": "Untertitel exportieren",
+      "description": "Schreibt die Untertitel so, wie die Timeline sie abspielt, ohne die geschnittenen Teile.",
+      "source": "Quelle",
+      "sources": {
+        "transcript": "Wörter des Transkripts",
+        "captions": "Untertitel-Elemente"
+      },
+      "loading": "Transkripte der Medien in der Timeline werden gelesen…",
+      "nothing": "Nichts zu exportieren: Kein Medium in der Timeline hat ein Transkript, und die Timeline enthält keine Untertitel-Elemente.",
+      "transcriptFailed": "Die Transkripte konnten nicht gelesen werden: {{message}}",
+      "save": "Speichern…",
+      "saving": "Wird gespeichert…",
+      "savedTo": "Gespeichert unter {{path}}",
+      "saveFailed": "Die Datei konnte nicht gespeichert werden: {{message}}"
+    },
+    "import": {
+      "title": "Untertitel importieren",
+      "description": "Fügt die Untertitel einer SRT-, WebVTT- oder ASS-Datei einer neuen Untertitelspur hinzu, jeden zu seiner Zeit.",
+      "chooseFile": "Datei auswählen…",
+      "reading": "Datei wird gelesen…",
+      "empty": "Die Datei enthält keine Untertitel zum Hinzufügen.",
+      "readFailed": "Die Datei konnte nicht gelesen werden: {{message}}",
+      "add": "Zur Timeline hinzufügen",
+      "added_one": "{{count}} Untertitel auf einer neuen Untertitelspur hinzugefügt",
+      "added_other": "{{count}} Untertitel auf einer neuen Untertitelspur hinzugefügt"
+    }
+  }
+}

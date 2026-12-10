@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "导入字幕…",
+    "exportCaptions": "导出字幕…"
+  },
+  "captions": {
+    "format": "格式",
+    "cueCount_one": "{{count}} 条字幕",
+    "cueCount_other": "{{count}} 条字幕",
+    "export": {
+      "title": "导出字幕",
+      "description": "按时间线的播放方式写出字幕，不含已剪掉的部分。",
+      "source": "来源",
+      "sources": {
+        "transcript": "转写文字",
+        "captions": "字幕项"
+      },
+      "loading": "正在读取时间线中媒体的转写…",
+      "nothing": "没有可导出的内容：时间线上的媒体都没有转写，时间线上也没有字幕项。",
+      "transcriptFailed": "无法读取转写：{{message}}",
+      "save": "保存…",
+      "saving": "正在保存…",
+      "savedTo": "已保存到 {{path}}",
+      "saveFailed": "无法保存文件：{{message}}"
+    },
+    "import": {
+      "title": "导入字幕",
+      "description": "将 SRT、WebVTT 或 ASS 文件中的字幕按各自时间添加到新的字幕轨道。",
+      "chooseFile": "选择文件…",
+      "reading": "正在读取文件…",
+      "empty": "文件中没有可添加的字幕。",
+      "readFailed": "无法读取文件：{{message}}",
+      "add": "添加到时间线",
+      "added_one": "已在新的字幕轨道上添加 {{count}} 条字幕",
+      "added_other": "已在新的字幕轨道上添加 {{count}} 条字幕"
+    }
+  }
+}

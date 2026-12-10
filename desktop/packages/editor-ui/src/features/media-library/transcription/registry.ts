@@ -1,27 +1,11 @@
-import { ProviderRegistry } from '@/shared/utils/provider-registry'
 import type { MediaTranscriptModel } from '@/types/storage'
-import { browserWhisperTranscriptionAdapter } from './browser-whisper-adapter'
-import type { MediaTranscriptionAdapter, MediaTranscriptionModelOption } from './adapter-types'
+import { LEGACY_TRANSCRIPTION_MODEL_LABELS } from '@/shared/utils/whisper-settings'
 
-const DEFAULT_MEDIA_TRANSCRIPTION_ADAPTER_ID = browserWhisperTranscriptionAdapter.id
-
-const mediaTranscriptionAdapterRegistry = new ProviderRegistry<MediaTranscriptionAdapter>(
-  [browserWhisperTranscriptionAdapter],
-  DEFAULT_MEDIA_TRANSCRIPTION_ADAPTER_ID,
-)
-
-export function getDefaultMediaTranscriptionAdapter(): MediaTranscriptionAdapter {
-  return mediaTranscriptionAdapterRegistry.getDefault()
+const NATIVE_MODEL_LABELS: Readonly<Record<string, string>> = {
+  'whisper-base': 'Whisper Base',
 }
 
-export function getMediaTranscriptionModelOptions(): readonly MediaTranscriptionModelOption[] {
-  return getDefaultMediaTranscriptionAdapter().modelOptions
-}
-
-export function getDefaultMediaTranscriptionModel(): MediaTranscriptModel {
-  return getDefaultMediaTranscriptionAdapter().defaultModel
-}
-
+/** The name of the model a transcript was made with, including the browser models of earlier versions. */
 export function getMediaTranscriptionModelLabel(model: MediaTranscriptModel): string {
-  return getDefaultMediaTranscriptionAdapter().getModelLabel(model)
+  return NATIVE_MODEL_LABELS[model] ?? LEGACY_TRANSCRIPTION_MODEL_LABELS[model] ?? model
 }

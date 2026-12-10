@@ -1,57 +1,30 @@
-import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/storage'
-import {
-  DEFAULT_BROWSER_WHISPER_MODEL,
-  normalizeSelectableBrowserWhisperModel,
-} from './browser-whisper-models'
-
-export const DEFAULT_WHISPER_MODEL: MediaTranscriptModel = DEFAULT_BROWSER_WHISPER_MODEL
-export const DEFAULT_WHISPER_QUANTIZATION: MediaTranscriptQuantization = 'hybrid'
+/** The model a transcription asks for when nothing else is chosen; resolved against `AiBridge.models()` per job. */
+export const DEFAULT_TRANSCRIPTION_MODEL = 'whisper-base'
 export const DEFAULT_WHISPER_LANGUAGE = ''
 export const WHISPER_AUTO_LANGUAGE_VALUE = 'auto'
 
-export function normalizeSelectableWhisperModel(
-  model: MediaTranscriptModel | undefined,
-): MediaTranscriptModel {
-  return normalizeSelectableBrowserWhisperModel(model)
+/** The browser models of earlier versions; old transcripts and settings may still name them. */
+export const LEGACY_TRANSCRIPTION_MODEL_LABELS: Readonly<Record<string, string>> = {
+  'parakeet-tdt-v3': 'Parakeet',
+  'whisper-tiny': 'Whisper Tiny',
+  'whisper-small': 'Whisper Small',
+  'whisper-large': 'Whisper Large v3 Turbo',
 }
 
-export const WHISPER_QUANTIZATION_OPTIONS: ReadonlyArray<{
-  value: MediaTranscriptQuantization
-  label: string
-  description: string
-}> = [
-  {
-    value: 'hybrid',
-    label: 'Hybrid (Recommended)',
-    description: 'Best default. Balanced memory use with the safest Whisper behavior.',
-  },
-  {
-    value: 'fp32',
-    label: 'FP32 (Highest Memory)',
-    description: 'Use when memory is not a concern and you want the safest full-precision path.',
-  },
-  {
-    value: 'fp16',
-    label: 'FP16 (Lower Memory on WebGPU)',
-    description: 'Use on capable WebGPU systems when you want lower memory than FP32.',
-  },
-  {
-    value: 'q8',
-    label: 'Q8 (Tight Memory)',
-    description: 'Use only when memory is tighter. Often less reliable than Hybrid for Whisper.',
-  },
-  {
-    value: 'q4',
-    label: 'Q4 (Lowest Memory)',
-    description: 'Last-resort low-memory mode. Expect rougher captions and slower tuning.',
-  },
-]
+/** A stored model preference as one the native engine can run: legacy browser ids become the default model. */
+export function normalizeTranscriptionModelPreference(model: unknown): string {
+  return typeof model === 'string' && model.length > 0 && !Object.hasOwn(LEGACY_TRANSCRIPTION_MODEL_LABELS, model)
+    ? model
+    : DEFAULT_TRANSCRIPTION_MODEL
+}
 
-export function getWhisperQuantizationOption(
-  value: MediaTranscriptQuantization | undefined,
-): (typeof WHISPER_QUANTIZATION_OPTIONS)[number] {
-  const fallback = WHISPER_QUANTIZATION_OPTIONS[0]!
-  return WHISPER_QUANTIZATION_OPTIONS.find((option) => option.value === value) ?? fallback
+/** The offered model a preference names, or the first offered one for a legacy or unknown id. */
+export function pickTranscriptionModel<M extends { readonly id: string }>(
+  models: readonly M[],
+  preference: unknown,
+): M | undefined {
+  const id = normalizeTranscriptionModelPreference(preference)
+  return models.find((model) => model.id === id) ?? models[0]
 }
 
 const WHISPER_LANGUAGE_NAMES = {

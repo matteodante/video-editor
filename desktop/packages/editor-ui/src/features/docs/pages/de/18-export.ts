@@ -42,7 +42,6 @@ const page = {
           rows: [
             ['Video-Container', 'MP4, MOV, WebM, MKV'],
             ['Nur Audio', 'MP3, AAC, WAV'],
-            ['Weiche Untertitelspur', 'WebM, MKV'],
           ],
         },
         {
@@ -57,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Wenn ein Videoexport ein Transkript hat, legt die Steuerung **Untertitel** fest, wie Untertitel enthalten sind. Die Optionen passen sich dem gewählten Container an.',
+          text: 'Wenn ein Videoexport ein Transkript hat, legt die Steuerung **Untertitel** fest, wie Untertitel enthalten sind.',
         },
         {
           kind: 'table',
@@ -72,16 +71,7 @@ const page = {
               '**Separate** `.srt`',
               'Sauberes Video plus eine separate `.srt`-Untertiteldatei, die zusammen mit ihm heruntergeladen wird.',
             ],
-            [
-              '**Eingebettete Spur**',
-              'Eine weiche, umschaltbare Untertitelspur, die im Container mitgeführt wird.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'Die Option „Eingebettete Spur“ erscheint nur bei `WebM` und `MKV`. Wähle bei `MP4` und `MOV` das Einbrennen oder eine separate Datei, oder wechsle den Container für eine umschaltbare Spur.',
         },
         {
           kind: 'note',

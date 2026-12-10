@@ -44,7 +44,7 @@ import { ExportNoticeView } from './export-notice-view'
 import { useBrokenMediaIds, useMediaMetadataById } from '../deps/media-library'
 import { assessSmartCopyEligibility } from '../utils/smart-copy'
 import { resolveVideoBitrate } from '../deps/renderer'
-import { detectTranscriptSubtitles, getSubtitleModeOptions } from '../utils/export-subtitles'
+import { detectTranscriptSubtitles, SUBTITLE_EXPORT_MODES } from '../utils/export-subtitles'
 import {
   findDominantVideoMediaId,
   getExportRange,
@@ -149,11 +149,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   const hasInOutPoints = hasInOutRange(inPoint, outPoint)
   const hasTranscriptSubtitles = useMemo(() => detectTranscriptSubtitles(items), [items])
-  const subtitleModeOptions = useMemo(
-    () => getSubtitleModeOptions(videoContainer),
-    [videoContainer],
-  )
-  const effectiveSubtitleMode = subtitleModeOptions.includes(subtitleMode) ? subtitleMode : 'burn'
+  const effectiveSubtitleMode = subtitleMode
 
   const exportRange = useMemo(
     () =>
@@ -677,7 +673,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
               subtitles: {
                 mode: effectiveSubtitleMode,
                 onModeChange: setSubtitleMode,
-                modeOptions: subtitleModeOptions,
+                modeOptions: SUBTITLE_EXPORT_MODES,
                 hasTranscriptSubtitles,
               },
             }}

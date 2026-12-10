@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'Transkripsiyon, YZ sekmesinden ayrı olarak Medya kitaplığında ve Transkript iş akışında yer alır.',
-            '**Parakeet** hızlı varsayılan motordur ve birçok Avrupa dilini kapsar.',
-            "Whisper modelleri (Tiny, Base, Small, Large v3 Turbo) de kullanılabilir ve gerektiğinde Editor Whisper'a geri döner.",
+            'Yazıya dökme bu bilgisayarda **Whisper Base** (yaklaşık 290 MB) ile çalışır; hiçbir ses makinenizden çıkmaz.',
+            "Model yalnızca istemde **İndir**'e tıkladıktan sonra bir kez indirilir ve kullanılmadan önce SHA-256 değeriyle doğrulanır. Bir yazıya dökme işlemi ayrılabilecek bellekten fazlasını gerektirirse bir istem bunu bildirir ve **Yine de yazıya dök** seçeneğini sunar.",
           ],
         },
         {

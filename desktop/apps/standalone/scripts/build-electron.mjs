@@ -25,10 +25,4 @@ esbuild.buildSync({
   entryPoints: [path.join(desktopDir, 'packages/electron-main/src/engine-worker.ts')],
   outfile: path.join(distDir, 'engine-worker.cjs'),
 })
-esbuild.buildSync({
-  ...common,
-  external: ['electron', '@huggingface/transformers', 'onnxruntime-node', 'sharp'],
-  entryPoints: [path.join(desktopDir, 'packages/electron-main/src/ai-worker.ts')],
-  outfile: path.join(distDir, 'ai-worker.cjs'),
-})
 console.log('standalone: electron shell built into dist/')
