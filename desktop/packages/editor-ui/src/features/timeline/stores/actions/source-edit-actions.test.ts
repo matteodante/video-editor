@@ -27,6 +27,7 @@ import { useMarkersStore } from '../markers-store'
 import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { performInsertEdit } from './source-edit-actions'
+import { clearInOutPoints, setInPoint, setOutPoint } from './marker-actions'
 
 type InsertEdit = Extract<EditorCommand, { op: 'insertEdit' }>
 
@@ -314,5 +315,108 @@ describe('source monitor edits', () => {
 
     expect(sent).toEqual([])
     expect(toast.warning).toHaveBeenCalledWith('Fit to fill needs a timeline In point and Out point')
+  })
+
+  describe('timeline marks the editor fills in', () => {
+    type SessionItem = { id: string; from: number; durationInFrames: number; sourceStart?: number; [key: string]: unknown }
+
+    /** Inserts like the session: cuts what spans the record In and ripples everything after it. */
+    function rippleInsert(command: InsertEdit, doc: SessionDoc): SessionDoc {
+      const frames = command.source.sourceOut! - command.source.sourceIn!
+      const at = command.record_in ?? command.record_out! - frames
+      const items = (doc.items as SessionItem[]).flatMap((item) => {
+        const end = item.from + item.durationInFrames
+        if (item.from >= at) return [{ ...item, from: item.from + frames }]
+        if (end <= at) return [item]
+        const right = { ...item, id: command.split_ids![item.id]!, from: at + frames, durationInFrames: end - at, sourceStart: (item.sourceStart ?? 0) + at - item.from }
+        return [{ ...item, durationInFrames: at - item.from }, right]
+      })
+      const placed = { from: at, durationInFrames: frames, mediaId: 'm2', sourceStart: command.source.sourceIn!, sourceFps: 30, speed: 1 }
+      items.push({ ...placed, id: command.video_item_id!, type: 'video', trackId: command.video_track_id!, sourceEnd: command.source.sourceOut!, sourceDuration: 300 })
+      items.push({ ...placed, id: command.audio_item_id!, type: 'audio', trackId: command.audio_track_id! })
+      return { ...doc, items }
+    }
+
+    /** A linked pair on V1/A1 that runs `frames` long, in the stores and in the session. */
+    function installLongTimeline(frames: number) {
+      useItemsStore.getState().setItems([
+        makeTimelineVideoItem({ id: 'long', trackId: 'v1', durationInFrames: frames, mediaId: 'm1', sourceEnd: frames, sourceDuration: 1000 }),
+        makeTimelineAudioItem({ id: 'long-a', trackId: 'a1', durationInFrames: frames, mediaId: 'm1', sourceStart: 0, sourceEnd: frames, sourceDuration: 1000, sourceFps: 30 }),
+      ])
+      return installSession(
+        {
+          tracks: [sessionTrack('v1', 0), sessionTrack('a1', 1)],
+          items: [
+            { id: 'long', type: 'video', trackId: 'v1', from: 0, durationInFrames: frames, mediaId: 'm1', sourceStart: 0, sourceEnd: frames, sourceFps: 30, sourceDuration: 1000, speed: 1 },
+            { id: 'long-a', type: 'audio', trackId: 'a1', from: 0, durationInFrames: frames, mediaId: 'm1', sourceStart: 0, sourceFps: 30, speed: 1 },
+          ],
+        },
+        (command, doc) => {
+          if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
+          return rippleInsert(command, doc)
+        },
+      )
+    }
+
+    it('inserts at a timeline In twice without taking the filled-in Out as a record Out', async () => {
+      const sent = installLongTimeline(300)
+      setInPoint(100)
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 300, autoMark: 'out' })
+
+      await performInsertEdit()
+      // The first insert grows the timeline past the filled-in Out, and its projection keeps the flag.
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 300, autoMark: 'out' })
+      await performInsertEdit()
+
+      expect(sent).toHaveLength(2)
+      for (const { command } of sent) {
+        expect(command).toMatchObject({ op: 'insertEdit', record_in: 100, source: { sourceIn: 10, sourceOut: 40 } })
+        expect(command).not.toHaveProperty('record_out')
+        expect(command).not.toHaveProperty('fit')
+      }
+    })
+
+    it('backtimes the source range against a lone timeline Out instead of filling 0..Out', async () => {
+      const sent = installLongTimeline(700)
+      useSourcePlayerStore.setState({ inPoint: 100, outPoint: 250 })
+      setOutPoint(600)
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 0, outPoint: 600, autoMark: 'in' })
+
+      await performInsertEdit()
+
+      expect(sent).toHaveLength(1)
+      const command = sent[0]!.command as InsertEdit
+      expect(command).toMatchObject({ record_out: 600, source: { sourceIn: 100, sourceOut: 250 } })
+      expect(command).not.toHaveProperty('record_in')
+      expect(command).not.toHaveProperty('fit')
+    })
+
+    it('sends a mark the user sets over a filled-in one, and undo, redo and clear restore the flag', async () => {
+      installLongTimeline(300)
+      setInPoint(100)
+      setOutPoint(250)
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 250, autoMark: null })
+
+      await useSessionStore.getState().undo()
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 300, autoMark: 'out' })
+      await useSessionStore.getState().redo()
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 250, autoMark: null })
+
+      await useSessionStore.getState().undo()
+      clearInOutPoints()
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: null, outPoint: null, autoMark: null })
+      await useSessionStore.getState().undo()
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 300, autoMark: 'out' })
+    })
+
+    it('keeps the flag of a filled-in mark the user moves past the other one', async () => {
+      installLongTimeline(300)
+      setOutPoint(200)
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 0, outPoint: 200, autoMark: 'in' })
+      setOutPoint(150)
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 0, outPoint: 150, autoMark: 'in' })
+      setInPoint(180)
+      expect(useMarkersStore.getState()).toMatchObject({ inPoint: 180, outPoint: 300, autoMark: 'out' })
+    })
   })
 })

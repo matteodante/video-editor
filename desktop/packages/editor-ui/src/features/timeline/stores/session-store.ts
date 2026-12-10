@@ -8,7 +8,7 @@ import type {
 } from '@editor/host-bridge'
 import type { ProjectMarker, TimelineItem, TimelineTrack } from '@/types/timeline'
 import { registerSessionContextSync } from './composition-navigation-store'
-import { useMarkersStore } from './markers-store'
+import { useMarkersStore, type InOutAutoMark } from './markers-store'
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
 import { useTimelineSettingsStore } from './timeline-settings-store'
@@ -33,6 +33,7 @@ export interface UiMarkerInOutSnapshot {
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
+  autoMark: InOutAutoMark
 }
 
 export interface SessionHistoryEntry {
@@ -146,6 +147,13 @@ let transactionStartUi: UiMarkerInOutSnapshot | null = null
 let transactionRecordedCommands: TimelineCommand[] = []
 let subscribedRecoveryBridge: SessionBridge | null = null
 let unsubRecoveryBridge: (() => void) | null = null
+/** Bridge tasks queued or running; the task that brings it back to 0 drains the queue. */
+let pendingBridgeTasks = 0
+/**
+ * True while the stores may lag the session: a command was applied but skipped its projection
+ * because a newer mutation had started. The task that drains the bridge queue re-projects.
+ */
+let projectionStale = false
 
 function ensureRecoveryListener(bridge: SessionBridge | undefined): void {
   if (!bridge?.onRecovered || subscribedRecoveryBridge === bridge) return
@@ -162,6 +170,7 @@ function captureMarkerInOutSnapshot(): UiMarkerInOutSnapshot {
     markers: m.markers.map((marker) => ({ ...marker })),
     inPoint: m.inPoint,
     outPoint: m.outPoint,
+    autoMark: m.autoMark,
   }
 }
 
@@ -169,6 +178,7 @@ function sameMarkerInOut(a: UiMarkerInOutSnapshot, b: UiMarkerInOutSnapshot): bo
   return (
     a.inPoint === b.inPoint &&
     a.outPoint === b.outPoint &&
+    a.autoMark === b.autoMark &&
     JSON.stringify(a.markers) === JSON.stringify(b.markers)
   )
 }
@@ -176,7 +186,7 @@ function sameMarkerInOut(a: UiMarkerInOutSnapshot, b: UiMarkerInOutSnapshot): bo
 function applyMarkerInOutSnapshot(snap: UiMarkerInOutSnapshot): void {
   const m = useMarkersStore.getState()
   m.setMarkers(snap.markers.map((marker) => ({ ...marker })))
-  m.setInOutPoints(snap.inPoint, snap.outPoint)
+  m.setInOutPoints(snap.inPoint, snap.outPoint, snap.autoMark)
 }
 
 function trimEntriesToEngineDepth(
@@ -233,8 +243,22 @@ export function getActiveSessionCompositionId(): string | undefined {
   return activeCompositionArg(useSessionStore.getState().activeContextKey)
 }
 
+/**
+ * Runs `task` after every queued bridge task. The task that drains the queue re-projects the
+ * session first when a command skipped its projection, so its promise and `flush()` settle on
+ * stores that show the session.
+ */
 function enqueueBridgeTask<T>(task: () => Promise<T>): Promise<T> {
-  const next = dispatchChain.then(task, task)
+  pendingBridgeTasks += 1
+  const run = async (): Promise<T> => {
+    try {
+      return await task()
+    } finally {
+      pendingBridgeTasks -= 1
+      if (pendingBridgeTasks === 0 && projectionStale) await reprojectStaleSession()
+    }
+  }
+  const next = dispatchChain.then(run, run)
   dispatchChain = next.then(
     () => undefined,
     (err) => {
@@ -242,6 +266,40 @@ function enqueueBridgeTask<T>(task: () => Promise<T>): Promise<T> {
     },
   )
   return next
+}
+
+/**
+ * Projects the session into the stores when a command skipped its projection, unless a transaction
+ * is open or anything mutated meanwhile. Runs inside the bridge chain; a failure is logged, never
+ * thrown, so the command that drained the queue still resolves as applied.
+ */
+async function reprojectStaleSession(): Promise<void> {
+  const bridge = getSessionBridge()
+  const settled = () => {
+    const state = useSessionStore.getState()
+    return state.sessionOpen && state.transactionDepth === 0 && pendingBridgeTasks === 0
+  }
+  if (!bridge || !settled()) return
+  const epoch = mutationEpoch
+  try {
+    const json = await bridge.projectJson()
+    if (mutationEpoch !== epoch || !settled()) return
+    const currentMeta = useSessionStore.getState().displayMeta
+    const projected = projectSessionJsonToStores(json, currentMeta)
+    projectionStale = false
+    useSessionStore.setState({
+      lastCommittedDoc: projected,
+      displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+    })
+  } catch (err) {
+    console.error('[useSessionStore] re-projection failed:', err)
+  }
+}
+
+/** Re-projects a stale session once nothing is queued, e.g. when a transaction ends. */
+function reprojectWhenSettled(): void {
+  if (!projectionStale || pendingBridgeTasks > 0) return
+  void enqueueBridgeTask(async () => {})
 }
 
 export const useSessionStore = create<SessionStoreState & SessionStoreActions>()((set, get) => {
@@ -268,17 +326,39 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     return entry
   }
 
-  const dropHistoryEntry = (entry: SessionHistoryEntry) => {
+  /**
+   * Removes the entry of a command the session rejected. `redo` names the redo entries its push
+   * cleared and the (empty) list the push left; they come back while the entry is still the latest
+   * undo step and the redo list is still the one the push left, so nothing else changed history.
+   */
+  const dropHistoryEntry = (
+    entry: SessionHistoryEntry,
+    redo?: { cleared: SessionHistoryEntry[]; left: SessionHistoryEntry[] },
+  ) => {
     set((state) => {
       if (!state.undoEntries.includes(entry)) return state
+      const restoresRedo =
+        redo !== undefined &&
+        state.undoEntries[state.undoEntries.length - 1] === entry &&
+        state.redoEntries === redo.left
       const undoEntries = state.undoEntries.filter((candidate) => candidate !== entry)
       const top = undoEntries[undoEntries.length - 1]
+      const redoEntries = restoresRedo ? redo.cleared : state.redoEntries
+      const topRedo = redoEntries[redoEntries.length - 1]
       return {
         undoEntries,
         undoDepth: undoEntries.length,
         canUndo: undoEntries.length > 0,
         lastCommandType: top?.command.type ?? null,
         undoLabel: top ? formatTimelineCommandLabel(top.command) : null,
+        ...(restoresRedo
+          ? {
+              redoEntries,
+              redoDepth: redoEntries.length,
+              canRedo: redoEntries.length > 0,
+              redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+            }
+          : {}),
       }
     })
   }
@@ -342,6 +422,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           const currentMeta = get().displayMeta
           const projected = projectSessionJsonToStores(json, currentMeta)
           racedEditDuringUndoRedo = false
+          projectionStale = false
           set({
             revision: delta.revision,
             lastCommittedDoc: projected,
@@ -434,7 +515,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const bridge = getSessionBridge()
       const entryMeta = meta ?? { type: command.op.toUpperCase() }
       const cmdEpoch = ++mutationEpoch
+      const clearedRedo = get().redoEntries
       const entry = pushLabelEntry(entryMeta)
+      const leftRedo = get().redoEntries
       if (seed) set((state) => ({ displayMeta: seedDisplayMeta(state.displayMeta, seed) }))
       if (!bridge) {
         set((state) => ({ revision: state.revision + 1 }))
@@ -445,19 +528,23 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         try {
           delta = await bridge.applyCommand(command, baseRevision, media)
         } catch (err) {
-          dropHistoryEntry(entry)
+          dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
           throw err
         }
         if (mutationEpoch === cmdEpoch) {
           const json = await bridge.projectJson()
           const currentMeta = get().displayMeta
           const projected = projectSessionJsonToStores(json, currentMeta)
+          projectionStale = false
           set({
             revision: delta.revision,
             lastCommittedDoc: projected,
             displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
           })
         } else {
+          // A newer mutation started while the session applied this command; the task that drains
+          // the queue re-projects, so the stores do not keep missing this command's result.
+          projectionStale = true
           set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
         }
         return delta
@@ -489,6 +576,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       transactionStartUi = null
       transactionRecordedCommands = []
       const committed = commitDocDiff(command, beforeDoc, beforeUi)
+      reprojectWhenSettled()
       return { committed, commands }
     },
 
@@ -505,6 +593,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         if (startDoc) {
           projectSessionJsonToStores(JSON.stringify(startDoc), startMeta ?? get().displayMeta)
         }
+        reprojectWhenSettled()
       }
     },
 
@@ -516,6 +605,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         transactionStartMeta = null
         transactionStartUi = null
         transactionRecordedCommands = []
+        reprojectWhenSettled()
       }
     },
 
@@ -572,6 +662,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             const json = await bridge.projectJson()
             const currentMeta = get().displayMeta
             const projected = projectSessionJsonToStores(json, currentMeta)
+            projectionStale = false
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -642,6 +733,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             const json = await bridge.projectJson()
             const currentMeta = get().displayMeta
             const projected = projectSessionJsonToStores(json, currentMeta)
+            projectionStale = false
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -804,6 +896,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       transactionStartMeta = null
       transactionStartUi = null
       transactionRecordedCommands = []
+      projectionStale = false
       set({
         revision: 0,
         canUndo: false,

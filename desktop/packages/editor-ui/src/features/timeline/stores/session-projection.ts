@@ -7,7 +7,7 @@ import type { CompositionEditorKind, ProjectResolution } from '@/types/project'
 import { useItemsStore } from './items-store'
 import { useTransitionsStore } from './transitions-store'
 import { useKeyframesStore } from './keyframes-store'
-import { useMarkersStore } from './markers-store'
+import { useMarkersStore, type InOutAutoMark } from './markers-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
@@ -69,6 +69,8 @@ export interface UiDisplayMeta {
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
+  /** The timeline mark the editor filled in itself (see `InOutAutoMark`). */
+  autoMark: InOutAutoMark
 }
 
 export function buildMinimalSessionPatch(
@@ -267,6 +269,7 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     markers: markersState.markers,
     inPoint: markersState.inPoint,
     outPoint: markersState.outPoint,
+    autoMark: markersState.autoMark,
   }
 }
 
@@ -427,8 +430,9 @@ export function projectSessionJsonToStores(
       outPoint: displayMeta.outPoint,
       maxFrame: getActiveInOutMaxFrame(activeItems, fps),
     })
-    useMarkersStore.getState().setInPoint(sanitized.inPoint)
-    useMarkersStore.getState().setOutPoint(sanitized.outPoint)
+    useMarkersStore
+      .getState()
+      .setInOutPoints(sanitized.inPoint, sanitized.outPoint, displayMeta.autoMark ?? null)
   }
 
   usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)

@@ -3,7 +3,6 @@ import type { TimelineCommand } from '../commands/types'
 import { useItemsStore } from '../items-store'
 import { useMarkersStore } from '../markers-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { getActiveInOutMaxFrame } from '../in-out-bound'
 import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useEditorStore } from '@/shared/state/editor'
@@ -120,8 +119,10 @@ async function readSourceEditRequest(
     subclipName: inSubclip ? subclip.name : null,
     sourceMarks: { in: roundMark(inPoint), out: roundMark(outPoint) },
     sourceWindow: resolveSourceWindow(inSubclip ? activeWindow : null, durationFrames),
-    recordMarks: { in: roundMark(markers.inPoint), out: roundMark(markers.outPoint) },
-    recordAutoOut: getActiveInOutMaxFrame(),
+    recordMarks: {
+      in: markers.autoMark === 'in' ? null : roundMark(markers.inPoint),
+      out: markers.autoMark === 'out' ? null : roundMark(markers.outPoint),
+    },
     playhead: Math.max(0, Math.round(usePlaybackStore.getState().currentFrame)),
     timelineFps,
     tracks,

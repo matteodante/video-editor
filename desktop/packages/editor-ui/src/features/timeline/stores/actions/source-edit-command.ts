@@ -51,10 +51,11 @@ export interface SourceEditRequest {
   sourceMarks: EditMarks
   /** Source frames the monitor plays: the open subclip's window or the whole media. */
   sourceWindow: { start: number; end: number }
-  /** In/Out of the open timeline, in timeline frames. */
+  /**
+   * In/Out the user marked on the open timeline, in timeline frames. A mark the editor filled in
+   * itself (the markers store's `autoMark`) is not a record mark and stays null.
+   */
   recordMarks: EditMarks
-  /** The Out `setInPoint` fills in when only In is marked (`getActiveInOutMaxFrame`). */
-  recordAutoOut: number
   playhead: number
   timelineFps: number
   tracks: TimelineTrack[]
@@ -100,18 +101,6 @@ export interface EditPoints {
   sourceOut?: number
   recordIn?: number
   recordOut?: number
-}
-
-/**
- * The timeline marks the user set. `setInPoint` fills a missing Out with the end of the timeline,
- * so next to an In an Out on that frame is taken as unmarked, except for fit to fill, which needs
- * both.
- */
-export function userRecordMarks(marks: EditMarks, autoOut: number, fit: SourceEditFit): EditMarks {
-  if (fit === 'trim' && marks.in !== null && marks.out === autoOut) {
-    return { in: marks.in, out: null }
-  }
-  return marks
 }
 
 /**
@@ -230,7 +219,7 @@ export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
   const window = request.sourceWindow
   const markedRange = getMarkedRange(request.sourceMarks, window)
   if (!markedRange) return { ok: false, refusal: { reason: 'emptyRange' } }
-  const record = userRecordMarks(request.recordMarks, request.recordAutoOut, fit)
+  const record = request.recordMarks
   if (fit === 'fitToFill' && (record.in === null || record.out === null)) {
     return { ok: false, refusal: { reason: 'fitToFillNeedsRecordRange' } }
   }

@@ -62,7 +62,6 @@ function request(overrides: Partial<SourceEditRequest> = {}): SourceEditRequest 
     sourceMarks: { in: null, out: null },
     sourceWindow: { start: 0, end: 300 },
     recordMarks: { in: null, out: null },
-    recordAutoOut: 300,
     playhead: 0,
     timelineFps: 30,
     ...timeline(),
@@ -124,12 +123,18 @@ describe('buildSourceEdit edit points', () => {
     expect(part.edit.seed.itemsById?.[partCommand.video_item_id!]).toMatchObject({ label: 'two.mp4' })
   })
 
-  it('takes the timeline In with the Out setInPoint filled in as a three-point edit at In', () => {
-    const command = editOf({ sourceMarks: { in: 10, out: 40 }, recordMarks: { in: 20, out: 300 }, recordAutoOut: 300 })
+  it('takes a lone timeline In as a three-point edit at In', () => {
+    const command = editOf({ sourceMarks: { in: 10, out: 40 }, recordMarks: { in: 20, out: null } })
 
     expect(command.record_in).toBe(20)
     expect(command).not.toHaveProperty('record_out')
     expect(command).not.toHaveProperty('fit')
+  })
+
+  it('keeps a timeline Out the user marked on the last frame of the timeline', () => {
+    const command = editOf({ mode: 'overwrite', sourceMarks: { in: 10, out: 40 }, recordMarks: { in: 20, out: 300 } })
+
+    expect(command).toMatchObject({ record_in: 20, record_out: 300, fit: 'trim' })
   })
 
   it('backtimes source In and Out against a timeline Out', () => {
@@ -161,7 +166,7 @@ describe('buildSourceEdit edit points', () => {
   })
 
   it('sends all four points with fit to fill, keeping an Out at the timeline end', () => {
-    const command = editOf({ fit: 'fitToFill', recordMarks: { in: 20, out: 300 }, recordAutoOut: 300 })
+    const command = editOf({ fit: 'fitToFill', recordMarks: { in: 20, out: 300 } })
 
     expect(command).toMatchObject({ source: { sourceIn: 0, sourceOut: 300 }, record_in: 20, record_out: 300, fit: 'fitToFill' })
   })
