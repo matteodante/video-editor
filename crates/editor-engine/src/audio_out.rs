@@ -17,6 +17,9 @@ const RING_CAPACITY_FRAMES: usize = 4096;
 const MIX_TIME_BUCKET_NS: u64 = 50_000;
 const MIX_TIME_BUCKETS: usize = 256;
 const LIVE_START_PREFILL_FRAMES: usize = BLOCK_FRAMES * 2;
+/// Bounded wait on play/seek for the opener thread to deliver decoders under the playhead before
+/// starting to mix blocks. Commands (`Pause`, `Seek`, `Shutdown`) interrupt the wait within ~2 ms.
+const DECODER_READY_TIMEOUT: Duration = Duration::from_millis(2_000);
 const SAMPLE_BITS: u32 = 42;
 const SAMPLE_MASK: u64 = (1_u64 << SAMPLE_BITS) - 1;
 
@@ -41,11 +44,11 @@ pub struct AudioTelemetry {
     pub output_channels: u16,
 }
 
-/// How long the audio worker's `mix_block` took per block while playing, how many decoders it had to open
-/// itself (at the first block, after seeks and plan changes, or when open-ahead was late), and how many it
-/// asked the opener thread for. The `cpu_` figures are the worker thread's own CPU time over the same
-/// blocks (`cpu_blocks` is 0 where the platform has no per-thread clock): CPU time near the wall time
-/// means the block ran but slowly (core, clock); wall time far above it means the thread waited.
+/// How long the audio worker's `mix_block` took per block while playing, how many decoders it opened
+/// inline (always 0 when the opener thread is active), and how many it asked the opener thread for.
+/// The `cpu_` figures are the worker thread's own CPU time over the same blocks (`cpu_blocks` is 0
+/// where the platform has no per-thread clock): CPU time near the wall time means the block ran but
+/// slowly (core, clock); wall time far above it means the thread waited.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MixTiming {
     pub blocks: u64,
@@ -1093,6 +1096,7 @@ fn audio_thread(
     let mut playing = false;
     let mut pending_start_clock = false;
     let mut prefilled_frames: usize = 0;
+    let mut waiting_decoders_since: Option<Instant> = None;
     let mut mix_sample: u64 = 0;
     let mut epoch: u64 = clock.flush_seq.load(Ordering::Acquire);
     let mut span = ActiveSpan::default();
@@ -1120,6 +1124,9 @@ fn audio_thread(
             match cmd {
                 AudioCmd::Update(p, f) => {
                     mixer.update(p, f);
+                    if playing {
+                        mixer.prepare_at(mix_sample);
+                    }
                     publish_mix(&clock, &mixer);
                     if !playing {
                         clear_meters(&clock);
@@ -1146,6 +1153,7 @@ fn audio_thread(
                     };
                     draining_end_since = None;
                     mixer.seek(start_sample);
+                    waiting_decoders_since = Some(Instant::now());
                     epoch = clock.set_sample_position_and_bump_epoch(start_sample);
                     playing = true;
                     if live.is_some() {
@@ -1164,6 +1172,7 @@ fn audio_thread(
                     span.timeline_frac = 0.0;
                     draining_end_since = None;
                     mixer.seek(s);
+                    waiting_decoders_since = playing.then(Instant::now);
                     epoch = clock.set_sample_position_and_bump_epoch(s);
                     if pending_start_clock {
                         prefilled_frames = 0;
@@ -1176,6 +1185,7 @@ fn audio_thread(
                     playing = false;
                     pending_start_clock = false;
                     prefilled_frames = 0;
+                    waiting_decoders_since = None;
                     draining_end_since = None;
                     clock.playing.store(false, Ordering::Release);
                     epoch = clock.bump_epoch_keep_sample();
@@ -1203,6 +1213,7 @@ fn audio_thread(
                 span.timeline_frac = 0.0;
                 draining_end_since = None;
                 mixer.seek(rep_s);
+                waiting_decoders_since = Some(Instant::now());
             } else {
                 if let Some(ref l) = live
                     && !l.disconnected.load(Ordering::Acquire)
@@ -1217,6 +1228,7 @@ fn audio_thread(
                 playing = false;
                 pending_start_clock = false;
                 prefilled_frames = 0;
+                waiting_decoders_since = None;
                 draining_end_since = None;
                 clock.playing.store(false, Ordering::Release);
                 clear_meters(&clock);
@@ -1243,6 +1255,36 @@ fn audio_thread(
 
         let rate_f64 = (span.rate_num as f64) / (span.rate_den as f64);
         let is_unit_rate = span.rate_num == span.rate_den;
+
+        // On play or seek, hold mixing until the opener thread delivers decoders for clips under
+        // the playhead (bounded timeout; waking every <= 2 ms so commands cancel immediately).
+        if let Some(since) = waiting_decoders_since {
+            let ready_frames = if is_unit_rate {
+                match span.end_sample {
+                    Some(end_s) => {
+                        end_s.saturating_sub(mix_sample).min(BLOCK_FRAMES as u64) as usize
+                    }
+                    None => BLOCK_FRAMES,
+                }
+            } else {
+                let raw = ((BLOCK_FRAMES as f64) * rate_f64).ceil().max(1.0) as usize;
+                let capped = raw.min(BLOCK_FRAMES * 4);
+                match span.end_sample {
+                    Some(end_s) => (end_s.saturating_sub(mix_sample) as usize).min(capped),
+                    None => capped,
+                }
+            };
+            if mixer.decoders_ready_at(mix_sample, ready_frames)
+                || since.elapsed() >= DECODER_READY_TIMEOUT
+            {
+                waiting_decoders_since = None;
+                next_headless_tick = Instant::now();
+            } else {
+                let remaining = DECODER_READY_TIMEOUT.saturating_sub(since.elapsed());
+                mixer.wait_opened_step(remaining.min(Duration::from_millis(2)));
+                continue;
+            }
+        }
 
         if live.is_none() {
             let now = Instant::now();
