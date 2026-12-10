@@ -14,6 +14,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 |---|---|---|
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
 | `crates/editor-cli/` | `v2` | |
+| `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |

@@ -1017,6 +1017,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor-color"
+version = "0.0.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "editor-core"
 version = "0.0.0"
 dependencies = [

@@ -4,12 +4,12 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 ## Layout
 
-- `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`)
+- `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`, `editor-color`)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n, clean `infrastructure/` modules (`_legacy/` removed)
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
-- `scripts/`: Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`; codec library pins in `ffmpeg-codec-libs.sh`), `fetch-dxc.sh`, benchmarks
+- `scripts/`: Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`; codec library pins in `ffmpeg-codec-libs.sh`), static OpenColorIO builders for `editor-color` (`build-ocio-static.sh`, `build-ocio-static-win.sh`; pins in `ocio-libs.sh`), `fetch-dxc.sh`, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
 - `.agents/skills/verify-editor/SKILL.md`: End-to-end verification harness (`doctor`, `drive-render`, `drive-mcp`, `cleanup`)
 - `skills/video-editor/SKILL.md`: External user-facing MCP skill for driving Video Editor over stdio
@@ -50,6 +50,7 @@ node desktop/scripts/live-masks.mjs --out-dir <dir>      # CDP live check: luma 
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
 sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs with libvpx/dav1d/SVT-AV1/Opus (macOS, needs cmake meson ninja pkg-config; *-win.sh + fetch-dxc.sh on Windows)
+sh scripts/build-ocio-static.sh                         # build vendored static OpenColorIO 2.5.2 + deps for editor-color (macOS, needs cmake ninja; *-win.sh from Git Bash in an MSVC x64 developer shell on Windows)
 ```
 
 Preserve existing line endings per `.gitattributes` (`* -text`; LF for new files and shell scripts).
