@@ -969,7 +969,13 @@ export class EngineHost {
         framesDroppedStale: 0,
         framesDroppedStaleGen: 0,
       }
-      if (!fromRecovery) record.position = 0
+      if (!fromRecovery) {
+        // A fresh open takes the renderer's numbering as it comes: a reloaded renderer counts a key's requests from 1
+        // again, and the retired playback's frames are already dropped by generation.
+        record.position = 0
+        record.shownRequest = 0
+        record.lastRequest = 0
+      }
       record.spec = spec
       record.generation = generation
       record.table = table
@@ -1031,6 +1037,11 @@ export class EngineHost {
         counts: res.counts ?? null,
       })
     })
+  }
+
+  /** Closes every open viewer: the renderer that drove them is gone (it reloaded, navigated or crashed). */
+  closeAllViewers(): Promise<void> {
+    return Promise.all([...this.viewers.keys()].map((key) => this.closeViewer(key))).then(() => undefined)
   }
 
   viewerInfo(key: MediaViewerKey): MediaViewerInfo | null {

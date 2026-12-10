@@ -1,4 +1,4 @@
-import type { IpcMain } from 'electron'
+import type { IpcMain, WebContents } from 'electron'
 import type { MediaViewerInfo, MediaViewerKey, MediaViewerSpec, MediaViewerTelemetry, PlayOptions } from '@editor/host-bridge'
 import {
   isMediaViewerKey,
@@ -36,6 +36,27 @@ export interface ViewerHost {
 function requireKey(key: unknown): MediaViewerKey {
   if (!isMediaViewerKey(key)) throw new Error(`${String(key)} is not a media viewer key`)
   return key
+}
+
+/**
+ * Closes every media viewer when the renderer that opened them goes: a reload or navigation of the main frame, or a
+ * crash. Its decoders, surfaces and audio would otherwise run on with nobody to show them.
+ */
+export function closeViewersWithRenderer(deps: {
+  webContents: Pick<WebContents, 'on'>
+  getHost: () => { closeAllViewers(): Promise<void> } | null
+  onError?: (message: string) => void
+}): void {
+  const { webContents, getHost, onError } = deps
+  const closeAll = () => {
+    void getHost()
+      ?.closeAllViewers()
+      .catch((error: unknown) => onError?.(error instanceof Error ? error.message : String(error)))
+  }
+  webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) closeAll()
+  })
+  webContents.on('render-process-gone', closeAll)
 }
 
 /** Registers the `MediaViewerBridge` channels; a command naming anything but a viewer key is ignored. */

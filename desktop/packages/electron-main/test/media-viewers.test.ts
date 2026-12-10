@@ -15,7 +15,7 @@ import {
   VIEWER_TELEMETRY_CHANNEL,
   VIEWER_WARM_CHANNEL,
 } from '../src/channels'
-import { registerViewerIpc, type ViewerHost } from '../src/viewer-ipc'
+import { closeViewersWithRenderer, registerViewerIpc, type ViewerHost } from '../src/viewer-ipc'
 
 const spec = {
   mediaId: 'clip',
@@ -352,3 +352,23 @@ describe('viewer IPC', () => {
     expect(host.viewerTelemetry).toHaveBeenCalledWith('source')
   })
 })
+
+describe('viewers and the renderer', () => {
+  it('closes every viewer when the main frame reloads or navigates, or the renderer crashes, and not on in-page moves', async () => {
+    const webContents = new EventEmitter()
+    const host = { closeAllViewers: vi.fn(async () => {}) }
+    const errors: string[] = []
+    closeViewersWithRenderer({ webContents: webContents as never, getHost: () => host, onError: (m) => errors.push(m) })
+    webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
+    webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+    expect(host.closeAllViewers).not.toHaveBeenCalled()
+    webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    expect(host.closeAllViewers).toHaveBeenCalledTimes(1)
+    webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
+    expect(host.closeAllViewers).toHaveBeenCalledTimes(2)
+    host.closeAllViewers.mockRejectedValueOnce(new Error('worker gone'))
+    webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    await vi.waitFor(() => expect(errors).toEqual(['worker gone']))
+  })
+})
+

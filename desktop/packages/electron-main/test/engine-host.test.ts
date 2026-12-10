@@ -1423,6 +1423,55 @@ describe('EngineHost media viewers', () => {
     await host.closeAndShutdown()
   })
 
+  it('a viewer opened again by a reloaded renderer, which numbers its requests from 1 again, shows its frames', async () => {
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+    await host.openViewer('source', viewerSpec())
+    const child = forkedChildren[0]!
+    host.viewerSeek('source', 30, 40)
+    child.emitMessage(viewerFrame('source', 1, 30, 40))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(1)
+
+    const reopened = await host.openViewer('source', viewerSpec())
+    host.viewerSeek('source', 5, 1)
+    child.emitMessage(viewerFrame('source', reopened.generation, 5, 1))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(2)
+    expect(sendFrameMock.mock.calls[1]![1]).toMatchObject({ viewportKey: 'source', n: 5, request: 1 })
+    const viewers = (await host.collectDiagnostics()).main as { viewers: Record<string, Record<string, unknown>> }
+    expect(viewers.viewers.source).toMatchObject({ framesDroppedStale: 0, position: 5 })
+    await host.closeAndShutdown()
+  })
+
+  it('closes every viewer for a renderer that went away, so the engine holds none of them', async () => {
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+    await host.openViewer('source', viewerSpec())
+    await host.openViewer('trim-in', viewerSpec())
+    const child = forkedChildren[0]!
+    await host.closeAllViewers()
+    expect(
+      child.posted
+        .filter((m) => m.type === 'closeViewer')
+        .map((m) => m.viewportKey)
+        .sort(),
+    ).toEqual(['source', 'trim-in'])
+    expect(surfaceTables.map((t) => t.cleared)).toEqual([true, true])
+    expect(host.viewerInfo('source')).toBeNull()
+    expect(host.viewerInfo('trim-in')).toBeNull()
+    expect(((await host.collectDiagnostics()).main as { viewers: Record<string, unknown> }).viewers).toEqual({})
+    await host.closeAllViewers()
+    expect(child.posted.filter((m) => m.type === 'closeViewer')).toHaveLength(2)
+    await host.closeAndShutdown()
+  })
+
   it('refuses a key that is not a viewer and a file without an absolute path', async () => {
     const host = new EngineHost({
       workerScript: '/mock/worker.cjs',
