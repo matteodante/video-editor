@@ -78,9 +78,11 @@ const instance = (id, trackId, label, y) => ({
 
 // The lower third as it starts: a title, a box and an accent bar, with no expressions or controls yet.
 function project(now) {
+  // A Motion composition (as the app makes one), so the Motion workspace edits it.
   const lowerThird = {
     id: 'lt',
     name: 'Lower third',
+    editorKind: 'composite-2d',
     fps: FPS,
     width: W,
     height: H,
@@ -446,25 +448,26 @@ async function screenshots(cdp, outDir) {
   await cdp.evalValue(`document.querySelector('[data-testid="expression-controls-inspector"]')?.scrollIntoView({ block: 'center' })`)
   await sleep(500)
   await cdp.capturePng('expression-control-inspector.png')
-  // The expression editor with a syntax error: the Edit workspace's keyframe panel for the box (the Motion
-  // workspace works on Motion compositions only). The panel's toggle is labelled in the app's language.
-  const toggleLabels = fs
+  // The expression editor with a syntax error: the Motion workspace's timeline for the template composition.
+  shots.motionWorkspace = await click(cdp, '[data-testid="workspace-tab-motion"]')
+  await sleep(1200)
+  await cdp.evalValue(`window.__m3Select(['bar'])`)
+  await sleep(500)
+  // Twirl the layers open (shift-click on a layer's expand button expands them all); its label is localized.
+  const expandLabels = fs
     .readdirSync(PARTIALS)
-    .map((lang) => JSON.parse(fs.readFileSync(path.join(PARTIALS, lang, 'keyframes.json'), 'utf8')).timeline?.keyframeEditor?.editLane?.show)
+    .map((lang) => JSON.parse(fs.readFileSync(path.join(PARTIALS, lang, 'editor.json'), 'utf8')).editor?.compose?.expandLayerProperties)
     .filter(Boolean)
-  shots.keyframePanel = await cdp.evalValue(`(() => {
-    const labels = new Set(${JSON.stringify(toggleLabels)});
+  shots.layersExpanded = await cdp.evalValue(`(() => {
+    const labels = new Set(${JSON.stringify(expandLabels)});
     const button = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => labels.has(b.getAttribute('aria-label')));
     if (!button) return false;
-    button.click();
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
     return true;
   })()`)
   await sleep(800)
-  // The panel lists animated properties: the bar's opacity carries keyframes and its loopOut("pingpong") expression.
-  await cdp.evalValue(`window.__m3Select(['bar'])`)
-  await sleep(500)
   shots.expressionRows = await present(cdp, '[data-testid="property-expression-button"]')
-  await cdp.capturePng('keyframe-panel.png')
+  await cdp.capturePng('motion-workspace.png')
   shots.expressionButton = await cdp.evalValue(`(() => {
     const buttons = Array.from(document.querySelectorAll('[data-testid="property-expression-button"]'));
     const pick = ['opacity', 'width'].map((p) => buttons.find((b) => b.dataset.property === p)).find(Boolean) ?? buttons[0];
