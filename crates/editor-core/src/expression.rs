@@ -39,6 +39,8 @@ pub const MAX_SOURCE_UNITS: usize = 65_536;
 /// them ([`Host::charge`]) so a chain of expressions shares one budget.
 pub const MAX_OPERATIONS: u64 = 1_000_000;
 
+pub(crate) use eval::{BUDGET_MESSAGE, STACK_MESSAGE};
+
 /// A compile or run error with its place in the source: 1-based `line` and `column`, and the
 /// UTF-16 range `start..end` (what a text field's selection uses).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +211,19 @@ pub trait Host {
     fn property_id(&mut self, key: &str) -> Option<PropertyId>;
     /// The stable registry key of a property; seeds `random`, `noise` and `wiggle`.
     fn property_key(&mut self, property: &PropertyId) -> String;
+    /// How deep in native recursion this evaluation starts. Expressions that read each other run
+    /// nested on one stack, so the evaluator's recursion cap bounds the whole chain: an expression
+    /// another one reads starts where its reader was ([`Host::reading_at`]). 0 at the top.
+    fn native_depth(&mut self) -> u32 {
+        0
+    }
+    /// Before a host read, which may run other expressions: the evaluator's native depth now.
+    fn reading_at(&mut self, _native_depth: u32) {}
+    /// After a read that may have run other expressions: whether one of them hit the recursion
+    /// cap. The reader shares that stack, so it is out of stack too.
+    fn out_of_stack(&mut self) -> bool {
+        false
+    }
 }
 
 /// The property being evaluated: its layer (in the composition being evaluated), the frame and
