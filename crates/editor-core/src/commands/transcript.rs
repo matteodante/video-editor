@@ -1,5 +1,6 @@
-//! Text-based editing: delete spans of source media time (words, sentences, pauses) from a clip and the
-//! items that play the same media in sync with it, closing each gap with a ripple.
+//! Text-based editing: delete spans of source media time (words, sentences, pauses) from a clip. The spans
+//! become timeline frames once, through the clip, and those frames are cut out of the clip's track, the tracks
+//! of the items that play the same media in sync with it and the named ripple tracks alike, closing each gap.
 
 use std::collections::{HashMap, HashSet};
 
@@ -65,7 +66,6 @@ pub(super) fn exec(
         project,
         composition_id,
         &frames,
-        group,
         &tracks,
         &mut lineage,
         delta,
@@ -235,78 +235,20 @@ fn track_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
         })
 }
 
-/// Removes `frames` from every item of `group`, last span first: a ripple only moves what lies after it,
-/// so the earlier spans keep their frames. Each removal splits the piece at the span's edges and ripple
-/// deletes the middle, so the item's own track closes the gap; each of `tracks` that no piece covered loses
-/// the same span.
+/// Removes the timeline frames `frames` (merged, in timeline order) from every one of `tracks`, last span first:
+/// a ripple only moves what lies after it, so the earlier spans keep their frames. Every track loses exactly
+/// the same frames, so what played in sync before the cut still does after it.
 fn cut(
     project: &mut Project,
     composition_id: &Option<String>,
     frames: &[(i64, i64)],
-    mut group: Vec<String>,
     tracks: &[String],
     lineage: &mut HashMap<String, String>,
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
-    let comp = composition_id.as_deref();
-    for &(r0, r1) in frames.iter().rev() {
-        let mut closed: Vec<String> = Vec::new();
-        let tl = project_timeline(project, comp);
-        let pieces: Vec<(String, i64, i64)> = group
-            .iter()
-            .filter_map(|id| span_of(tl, id).map(|(f, e)| (id.clone(), f, e)))
-            .filter(|&(_, f, e)| f < r1 && e > r0)
-            .collect();
-        for (piece, from, end) in pieces {
-            let mut target = piece.clone();
-            if r1 < end {
-                let right = fresh_id(project_timeline(project, comp), &piece);
-                run(
-                    project,
-                    delta,
-                    Command::SplitClip {
-                        composition_id: composition_id.clone(),
-                        item_id: piece.clone(),
-                        split_frame: r1,
-                        new_item_id: right.clone(),
-                    },
-                )?;
-                let origin = lineage
-                    .get(&piece)
-                    .cloned()
-                    .unwrap_or_else(|| piece.clone());
-                lineage.insert(right.clone(), origin);
-                group.push(right);
-            }
-            if r0 > from {
-                let middle = fresh_id(project_timeline(project, comp), &piece);
-                run(
-                    project,
-                    delta,
-                    Command::SplitClip {
-                        composition_id: composition_id.clone(),
-                        item_id: piece.clone(),
-                        split_frame: r0,
-                        new_item_id: middle.clone(),
-                    },
-                )?;
-                target = middle;
-            }
-            if let Some(track) = track_of(project_timeline(project, comp), &target) {
-                closed.push(track.to_owned());
-            }
-            run(
-                project,
-                delta,
-                Command::RippleDelete {
-                    composition_id: composition_id.clone(),
-                    item_id: target.clone(),
-                },
-            )?;
-            group.retain(|id| *id != target);
-        }
-        for track in tracks.iter().filter(|t| !closed.contains(t)) {
-            close_span(project, composition_id, track, (r0, r1), lineage, delta)?;
+    for &span in frames.iter().rev() {
+        for track in tracks {
+            close_span(project, composition_id, track, span, lineage, delta)?;
         }
     }
     Ok(())
@@ -1022,6 +964,195 @@ mod tests {
                 ("snd".into(), 70, 200, 130.0),
             ]
         );
+    }
+
+    /// What `track` plays at `frame`: the media and its source frame (30 fps media on a 30 fps timeline).
+    fn playing(p: &Project, track: &str, frame: i64) -> Option<(String, i64)> {
+        let inside = |from: i64, len: i64| from <= frame && frame < from + len;
+        p.timeline
+            .layers
+            .iter()
+            .filter(|l| l.track_id == track && inside(l.from, l.duration_in_frames))
+            .find_map(|l| match &l.content {
+                Content::Video { media_id, clip, .. } => Some((
+                    media_id.clone(),
+                    clip.timing.source_start.unwrap_or(0.0).round() as i64 + frame - l.from,
+                )),
+                _ => None,
+            })
+            .or_else(|| {
+                p.timeline
+                    .audio
+                    .iter()
+                    .filter(|a| a.track_id == track && inside(a.from, a.duration_in_frames))
+                    .map(|a| {
+                        (
+                            a.media_id.clone(),
+                            a.source_start_exact.round() as i64 + frame - a.from,
+                        )
+                    })
+                    .next()
+            })
+    }
+
+    /// Every frame `0..end` of every track before the cut that lies outside `removed` plays, after it, the same
+    /// media and source frame at the frame moved left by the removed frames before it; nothing else changes.
+    fn assert_every_track_loses_exactly(
+        before: &Project,
+        after: &Project,
+        tracks: &[&str],
+        removed: &[(i64, i64)],
+        end: i64,
+    ) {
+        for track in tracks {
+            for t in 0..end {
+                if removed.iter().any(|&(a, b)| a <= t && t < b) {
+                    continue;
+                }
+                let shift: i64 = removed.iter().map(|&(a, b)| (b.min(t) - a).max(0)).sum();
+                assert_eq!(
+                    playing(after, track, t - shift),
+                    playing(before, track, t),
+                    "track {track}: frame {t} should play at {} after the cut",
+                    t - shift
+                );
+            }
+        }
+    }
+
+    fn snd_cut(start_frame: i64, end_frame: i64) -> Command {
+        // `snd` plays its media from source second 1, so timeline frame f is source second 1 + f / 30.
+        Command::DeleteSourceRanges {
+            composition_id: None,
+            item_id: "snd".into(),
+            ranges: vec![SourceRange {
+                start: 1.0 + start_frame as f64 / 30.0,
+                end: 1.0 + end_frame as f64 / 30.0,
+            }],
+            ripple_track_ids: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_l_cut_loses_the_same_frames_on_both_tracks() {
+        // `cam`'s sound `snd` runs 20 frames under the next shot `cam2`; `snd2` is `cam2`'s sound.
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 30, "sourceFps": 30,
+                      "fadeIn": 0.5, "fadeOut": 0.5 },
+                    { "id": "cam2", "trackId": "v0", "from": 300, "durationInFrames": 100, "type": "video",
+                      "mediaId": "m2", "src": "next.mp4", "sourceStart": 0, "sourceFps": 30 },
+                    { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 320, "type": "audio",
+                      "mediaId": "m", "sourceStart": 30, "sourceFps": 30 },
+                    { "id": "snd2", "trackId": "a0", "from": 320, "durationInFrames": 100, "type": "audio",
+                      "mediaId": "m2", "sourceStart": 20, "sourceFps": 30 }
+                ],
+                "transitions": [
+                    { "id": "dissolve", "type": "visual", "presentation": "fade", "timing": "linear",
+                      "leftClipId": "cam", "rightClipId": "cam2", "trackId": "v0", "durationInFrames": 10 }
+                ],
+                "keyframes": [ { "itemId": "cam2", "lanes": [ { "property": "x", "keyframes": [
+                    { "id": "k0", "frame": 0, "value": 0, "easing": "linear" },
+                    { "id": "k1", "frame": 50, "value": 100, "easing": "linear" } ] } ] } ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        let before = s.project().clone();
+        // The pause after `snd`'s last word plays at frames 290-320.
+        s.apply(snd_cut(290, 320), None).unwrap();
+        // Both tracks lose frames 290-320: the end of `cam`, the first 20 frames of `cam2`, the end of `snd`.
+        assert_eq!(
+            spans(s.project()),
+            vec![
+                ("cam".into(), 0, 290, 30.0),
+                ("cam2~cut1".into(), 290, 80, 20.0),
+                ("snd".into(), 0, 290, 30.0),
+                ("snd2".into(), 290, 100, 20.0),
+            ]
+        );
+        assert_every_track_loses_exactly(&before, s.project(), &["v0", "a0"], &[(290, 320)], 420);
+        // Undo restores the fades, the keyframes and the transition of the cut clips.
+        assert!(before.timeline.keyframes.contains_key("cam2"));
+        s.undo(None).unwrap();
+        assert_eq!(s.project(), &before);
+        assert_eq!(s.project().timeline.transitions.len(), 1);
+    }
+
+    #[test]
+    fn a_split_video_under_one_sound_loses_the_same_frames_as_the_sound() {
+        // `cam1` and `cam2` are one shot split at frame 100, under its continuous sound `snd`.
+        let session = || {
+            Session::from_json(
+                r#"{
+                "schemaVersion": "2.1", "id": "p", "name": "p",
+                "metadata": { "width": 320, "height": 180, "fps": 30 },
+                "timeline": {
+                    "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                    "items": [
+                        { "id": "cam1", "trackId": "v0", "from": 0, "durationInFrames": 100, "type": "video",
+                          "mediaId": "m", "src": "talk.mp4", "sourceStart": 30, "sourceFps": 30 },
+                        { "id": "cam2", "trackId": "v0", "from": 100, "durationInFrames": 200, "type": "video",
+                          "mediaId": "m", "src": "talk.mp4", "sourceStart": 130, "sourceFps": 30 },
+                        { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 300, "type": "audio",
+                          "mediaId": "m", "sourceStart": 30, "sourceFps": 30 }
+                    ]
+                }
+            }"#,
+                1,
+            )
+            .unwrap()
+        };
+        let mut s = session();
+        let before = s.project().clone();
+        s.apply(snd_cut(90, 110), None).unwrap();
+        assert_eq!(
+            spans(s.project()),
+            vec![
+                ("cam1".into(), 0, 90, 30.0),
+                ("cam2~cut1".into(), 90, 190, 140.0),
+                ("snd".into(), 0, 90, 30.0),
+                ("snd~cut1".into(), 90, 190, 140.0),
+            ]
+        );
+        assert_every_track_loses_exactly(&before, s.project(), &["v0", "a0"], &[(90, 110)], 300);
+        s.undo(None).unwrap();
+        assert_eq!(s.project(), &before);
+
+        // Any span, also several at once, across or beside the split: both tracks stay in sync.
+        for spans in [
+            vec![(95, 100)],
+            vec![(100, 105)],
+            vec![(0, 10), (99, 101), (290, 300)],
+            vec![(40, 60), (80, 120), (150, 151)],
+            vec![(0, 300)],
+        ] {
+            let mut s = session();
+            let before = s.project().clone();
+            let cmd = Command::DeleteSourceRanges {
+                composition_id: None,
+                item_id: "snd".into(),
+                ranges: spans
+                    .iter()
+                    .map(|&(a, b)| SourceRange {
+                        start: 1.0 + a as f64 / 30.0,
+                        end: 1.0 + b as f64 / 30.0,
+                    })
+                    .collect(),
+                ripple_track_ids: Vec::new(),
+            };
+            s.apply(cmd, None).unwrap();
+            assert_every_track_loses_exactly(&before, s.project(), &["v0", "a0"], &spans, 300);
+            s.undo(None).unwrap();
+            assert_eq!(s.project(), &before);
+        }
     }
 
     #[test]
