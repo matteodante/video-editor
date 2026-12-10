@@ -577,6 +577,29 @@ pub fn live_decoders() -> usize {
     LIVE_DECODERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Two 64x64 frames of the testsrc2 test clip in HEVC Main 10, as the editor's own exporter writes them (1.8 KB).
+#[cfg(target_os = "macos")]
+const WARMUP_CLIP: &[u8] = include_bytes!("../assets/decode-warmup.mp4");
+
+/// Decodes one frame of a tiny clip with VideoToolbox, once per process, so the first clip a user opens does not pay
+/// for starting the hardware decoder: in the app on an M4, a 4K HEVC first frame took 147 ms in a process that had not
+/// decoded yet and 73 ms after one decode had run. The clip goes through a temporary file, removed at once.
+#[cfg(target_os = "macos")]
+pub fn prewarm_hardware_decoder() -> Result<(), DecodeError> {
+    static RAN: std::sync::Once = std::sync::Once::new();
+    let mut result = Ok(());
+    RAN.call_once(|| {
+        let path =
+            std::env::temp_dir().join(format!("editor-decode-warmup-{}.mp4", std::process::id()));
+        result = std::fs::write(&path, WARMUP_CLIP)
+            .map_err(|e| plain_error("prewarm", e.to_string()))
+            .and_then(|()| VideoDecoder::open(&path, Backend::VideoToolbox))
+            .and_then(|mut decoder| decoder.next_frame().map(drop));
+        let _ = std::fs::remove_file(&path);
+    });
+    result
+}
+
 pub struct SoftwareDecoder(VideoDecoder);
 
 impl SoftwareDecoder {
@@ -1652,6 +1675,16 @@ mod library_decoder_tests {
 #[cfg(test)]
 mod unreferenced_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_hardware_decoder_warms_up_on_its_embedded_clip_and_leaves_no_file() {
+        prewarm_hardware_decoder().expect("the warm-up clip decodes");
+        let path =
+            std::env::temp_dir().join(format!("editor-decode-warmup-{}.mp4", std::process::id()));
+        assert!(!path.exists());
+        prewarm_hardware_decoder().expect("a second call is a no-op");
+    }
 
     /// Length-prefixed NAL units, 4-byte sizes.
     fn packet(nals: &[&[u8]]) -> Vec<u8> {

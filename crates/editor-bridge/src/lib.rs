@@ -585,6 +585,19 @@ pub struct ProjectDescription {
 
 #[napi]
 pub fn prewarm_playback() {
+    #[cfg(target_os = "macos")]
+    let _ = std::thread::Builder::new()
+        .name("prewarm-decoder".into())
+        .spawn(|| {
+            let started = Instant::now();
+            match editor_media::decode::prewarm_hardware_decoder() {
+                Ok(()) => eprintln!(
+                    "[rust-diag] prewarm_decoder ready_ms={}",
+                    started.elapsed().as_millis()
+                ),
+                Err(e) => eprintln!("[rust-diag] prewarm_decoder failed: {e}"),
+            }
+        });
     let _ = std::thread::Builder::new()
         .name("prewarm-playback".into())
         .spawn(|| {
