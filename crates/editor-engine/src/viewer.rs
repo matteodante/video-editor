@@ -4,6 +4,7 @@
 //! viewer builds a one-layer `2.1` project around the file (canvas = source picture, frame rate = source rate, length =
 //! source frames, one full-frame video layer and the file's audio) and plays it through the same [`Playback`] the
 //! program uses, so a viewer gets the scheduler, the RAM preview cache, varispeed audio and reverse scrub for free.
+//! Audio-only media (source size 0x0) gets only the audio item over a cleared 2x2 canvas.
 //!
 //! [`Playback`]: crate::playback::Playback
 
