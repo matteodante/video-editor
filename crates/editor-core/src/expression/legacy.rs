@@ -33,7 +33,7 @@ pub struct Context<'a> {
 
 const MAX_SOURCE_LENGTH: usize = 2048;
 const MAX_TOKENS: usize = 512;
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {

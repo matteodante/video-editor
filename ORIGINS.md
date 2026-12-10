@@ -46,9 +46,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/commands/nle_trim/tests.rs` | `v2` | edit-point resolution, insert/overwrite, sync-lock, trim, keyframe, transition, link-group and undo/redo invariants of the editorial commands |
 | `crates/editor-core/src/commands/nle_trim/interchange_tests.rs` | `v2` | the editorial commands' documented JSON shapes parse, round-trip and sit in the catalog |
 | `crates/editor-core/tests/templates.rs` | `v2` | a lower third template end to end: two instances, `sourceRectAtTime`, Color Control, packages, undo |
+| `crates/editor-core/tests/expression_chains.rs` | `v2` | expressions that read each other: one native stack for the chain (on the engine's 2 MiB threads) and one run per frame for an expression that fails |
 | `crates/editor-core/tests/expression_harness/` | `v2` | stub expression host shared by the fuzz replay test and the `expression_parser` fuzz target |
 | `crates/editor-core/tests/expression_fuzz_replay.rs` | `v2` | replays the expression fuzz path over seeds and hostile inputs |
-| `crates/editor-core/tests/expression_perf.rs` | `v2` | release gate: 100 After Effects expressions over 1,000 frames, against the same frames with them disabled |
+| `crates/editor-core/tests/expression_perf.rs` | `v2` | release gate: 100 After Effects expressions over 1,000 frames, against the same frames with them disabled; also reports, ungated, what 50 expressions that never end cost per frame |
 | `crates/editor-core/src/graph.rs` | `freecut` | `studio/src/features/keyframes/utils/animated-transform-resolver.ts` (links and expressions), `shared/utils/transform-parenting.ts`, `runtime/composition-runtime/utils/frame-scene.ts` (`resolveItemTransformAtFrame`): FreeCut's, extended in v2 with expressions on every property, Expression Controls and the expression host |
 | `crates/editor-core/src/preview.rs` | `freecut` | `studio/src/features/preview/utils/preview-render-size.ts` (`getRealtimePreviewRenderSize`, FreeCut's), with 0.1.11's `scalePreviewRenderSize` (`studio/src/studio/preview/quality.ts`) |
 | `crates/editor-core/src/pin.rs` | `freecut` | `studio/src/runtime/composition-runtime/utils/corner-pin.ts` (the pin's sizing, homography and mesh): FreeCut's, unchanged by DroneClean |
