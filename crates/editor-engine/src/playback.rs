@@ -178,16 +178,22 @@ pub struct Playback<P: FramePresenter> {
     size: (u32, u32),
 }
 
+#[derive(Clone, Copy)]
+enum AudioSink {
+    Device,
+    Headless,
+}
+
 static LIVE_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn live_threads() -> usize {
     LIVE_THREADS.load(Ordering::Relaxed)
 }
 
-struct Running;
+pub(crate) struct Running;
 
 impl Running {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         LIVE_THREADS.fetch_add(1, Ordering::Relaxed);
         Running
     }
@@ -604,6 +610,60 @@ where
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
+        Self::spawn_project_inner(
+            gpu,
+            setup,
+            presenter,
+            color_spaces,
+            scope_presenter,
+            budget,
+            AudioSink::Device,
+            on_frame,
+            on_scope,
+        )
+    }
+
+    /// A media viewer's playback: a project with no scopes, on the viewer's own budget. A viewer of a file without
+    /// audio keeps a headless clock instead of opening an output stream of silence.
+    pub fn spawn_media_viewer(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        budget: MemoryBudget,
+        has_audio: bool,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
+        let sink = if has_audio {
+            AudioSink::Device
+        } else {
+            AudioSink::Headless
+        };
+        Self::spawn_project_inner(
+            gpu,
+            setup,
+            presenter,
+            color_spaces,
+            None,
+            budget,
+            sink,
+            on_frame,
+            |_| {},
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_project_inner(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        scope_presenter: Option<P>,
+        budget: MemoryBudget,
+        sink: AudioSink,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+        on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
         let size = setup.render_size();
         if presenter.size() != size {
             return Err(EngineError(format!(
@@ -619,11 +679,10 @@ where
         if let Some(provider) = &setup.stage_provider {
             provider.prewarm_gpu_stages(&gpu.device, crate::video::FRAME_FORMAT, PICTURE);
         }
-        let audio = setup
-            .project
-            .audio()
-            .ok()
-            .map(|plan| AudioOutput::spawn(Arc::new(plan), setup.files.clone()));
+        let audio = setup.project.audio().ok().map(|plan| match sink {
+            AudioSink::Device => AudioOutput::spawn(Arc::new(plan), setup.files.clone()),
+            AudioSink::Headless => AudioOutput::spawn_headless(Arc::new(plan), setup.files.clone()),
+        });
         let ram_cache = (presenter.format() == wgpu::TextureFormat::Bgra8Unorm).then(|| {
             let mut cache = PreviewRamCache::new(budget.ram_cache_bytes);
             cache.configure(
