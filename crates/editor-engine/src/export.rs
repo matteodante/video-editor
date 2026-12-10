@@ -190,6 +190,9 @@ pub struct ExportSummary {
     /// The exported mix's BS.1770 loudness and true-peak, measured on the master as it was mixed (before
     /// encoding); `None` without audio.
     pub loudness: Option<LoudnessReading>,
+    /// The working format the frames were drawn in: the project's, or `Float16` where the adapter cannot filter
+    /// 32-bit float textures.
+    pub working_format: editor_gpu::working::WorkingFormat,
 }
 
 #[derive(Debug)]
@@ -224,9 +227,6 @@ pub fn capabilities() -> ExportCapabilities {
         }
     }
 }
-
-#[cfg(any(target_os = "macos", windows))]
-const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[cfg(any(target_os = "macos", windows))]
 fn project_rate(fps: f64) -> Result<Rational, String> {
@@ -386,7 +386,9 @@ pub fn export_project_with_hooks(
         let mut pipeline = platform::Pipeline::new(gpu, &importer, info)?;
         let to_yuv = LinearToYuv::new(&gpu.device);
         let export_pool = TexturePool::with_budget_bytes(budget.export_texture_pool_bytes);
-        let compositor = Compositor::with_pool(&gpu.device, CANVAS, export_pool);
+        let working = crate::kits::working_format_for(&gpu.device, project.working_format);
+        let canvas_format = editor_gpu::working::texture_format(working);
+        let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
 
         let all_media_paths = files.clone();
         let audio_files = files.clone();
@@ -441,14 +443,15 @@ pub fn export_project_with_hooks(
             .with_frame_cache_bytes(budget.export_frame_cache_bytes)
             .with_decoder_surface_cap(budget.decoder_surface_cap)
             .with_retain_previous(has_retime)
-            .with_idle_close(budget.export_idle_decoder_frames);
+            .with_idle_close(budget.export_idle_decoder_frames)
+            .with_working_format(working);
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
             videos.frame_from_path(e, l, k, p, t)
         };
         let orig_path = |m: &str| videos.original_path(m);
-        let retime = crate::retime::RetimePasses::new(CANVAS);
+        let retime = crate::retime::RetimePasses::new(working);
         let kit = VideoKit {
             frames: &frames,
             frame_from_path: Some(&frame_from_path),
@@ -461,21 +464,24 @@ pub fn export_project_with_hooks(
         let pool = compositor.pool().clone();
         let effects = crate::kits::Effects::with_pool_and_color_spaces(
             &gpu.device,
-            CANVAS,
+            canvas_format,
+            working,
             pool.clone(),
             hooks.color_spaces.clone(),
         )?;
         let effect_kit = effects.kit();
-        let texts = crate::kits::Texts::new(&gpu.device, CANVAS);
+        let texts = crate::kits::Texts::new(&gpu.device, canvas_format);
         let text_kit = texts.kit(&gpu.queue);
-        let transitions = crate::kits::Transitions::with_pool(&gpu.device, CANVAS, pool.clone())?;
+        let transitions =
+            crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
         let transition_kit = transitions.kit();
-        let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, CANVAS, pool);
+        let pin =
+            editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
         let drawer = FrameDrawer {
             device: &gpu.device,
             queue: Some(&gpu.queue),
             compositor: &compositor,
-            format: CANVAS,
+            format: canvas_format,
             project,
             pictures: &picture_of,
             place: &place,
@@ -498,7 +504,7 @@ pub fn export_project_with_hooks(
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: CANVAS,
+            format: canvas_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
@@ -912,6 +918,7 @@ pub fn export_project_with_hooks(
             codec: options.codec,
             audio_codec: options.audio_codec,
             loudness: audio_mixer.as_ref().map(AudioMixer::loudness),
+            working_format: working,
         })
     }
 }

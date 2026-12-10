@@ -161,7 +161,7 @@ fn colorBatchFragment(input: VertexOutput) -> @location(0) vec4f {
         let safeRange = max(op.values0.y - op.values0.x, 1.0e-5);
         let safeGamma = max(op.values0.z, 0.05);
         color = (color - vec3f(op.values0.x)) / safeRange;
-        color = clamp(color, vec3f(0.0), vec3f(1.0));
+        color = clamp(color, vec3f(0.0), vec3f(1.0)); // float32: color = max(color, vec3f(0.0));
         color = pow(color, vec3f(1.0 / safeGamma));
         color = mix(vec3f(op.values0.w), vec3f(op.values1.x), color);
       } else if (op.header.x == 7u) {

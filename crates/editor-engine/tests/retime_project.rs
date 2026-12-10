@@ -9,6 +9,7 @@ use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::compositing::Compositor;
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
+use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -151,12 +152,14 @@ fn render_project_pixels(
         HashMap::from([("m".into(), clip.to_path_buf())]),
     );
     let format = wgpu::TextureFormat::Rgba16Float;
-    let compositor = Compositor::new(&gpu.device, format);
-    let retime = RetimePasses::new(format);
+    let working = WorkingFormat::Float16;
+    let compositor = Compositor::new(&gpu.device, format, working);
+    let retime = RetimePasses::new(working);
     let registry = Arc::new(ColorSpaceRegistry::with_defaults());
     let effects_passes = Effects::with_pool_and_color_spaces(
         &gpu.device,
         format,
+        working,
         compositor.pool().clone(),
         registry,
     )

@@ -139,7 +139,7 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let levels = mix(256.0, 24.0, strength * bigActive * 0.4);
   let quantized = floor(color.rgb * levels + 0.5) / levels;
-  color = vec4f(clamp(quantized, vec3f(0.0), vec3f(color.a)), color.a);
+  color = vec4f(clamp(quantized, vec3f(0.0), vec3f(color.a)), color.a); // float32: color = vec4f(max(quantized, vec3f(0.0)), color.a);
 
   return color;
 }

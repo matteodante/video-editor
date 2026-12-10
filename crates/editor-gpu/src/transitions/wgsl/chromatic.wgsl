@@ -125,7 +125,7 @@ fn chromaticFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let edgeDist = abs(sweepPos - p);
   let edgeGlow = exp(-edgeDist * edgeDist * 40.0) * 0.08 * envelope;
-  let outRgb = clamp(color.rgb + edgeGlow * color.a, vec3f(0.0), vec3f(color.a));
+  let outRgb = clamp(color.rgb + edgeGlow * color.a, vec3f(0.0), vec3f(color.a)); // float32: let outRgb = max(color.rgb + edgeGlow * color.a, vec3f(0.0));
   color = vec4f(outRgb, color.a);
 
   return color;

@@ -142,5 +142,5 @@ fn liquidDistortFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = mix(refractedRight, leftColor, reveal);
   let glassMix = smoothstep(0.0, 1.0, caustic * 0.65 + envelope * 0.2);
   let glassed = mix(color.rgb, color.rgb + shine * color.a, glassMix);
-  return vec4f(clamp(glassed, vec3f(0.0), vec3f(color.a)), color.a);
+  return vec4f(clamp(glassed, vec3f(0.0), vec3f(color.a)), color.a); // float32: return vec4f(max(glassed, vec3f(0.0)), color.a);
 }

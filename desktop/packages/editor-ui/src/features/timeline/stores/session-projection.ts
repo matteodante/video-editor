@@ -423,6 +423,7 @@ export function projectSessionJsonToStores(
       height: raw.metadata.height,
       fps: raw.metadata.fps,
       backgroundColor: raw.metadata.backgroundColor ?? projectStore.currentProject.metadata.backgroundColor,
+      ...(raw.metadata.workingFormat ? { workingFormat: raw.metadata.workingFormat } : {}),
     }
     const updatedProject = {
       ...projectStore.currentProject,

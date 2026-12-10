@@ -6,7 +6,7 @@ use super::{
         EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode, MaskLayer,
         MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
         ShadowRange, StabilizationSettings, Timeline, Track, TrackMatte, TrackMatteMode,
-        Transform3D, TriangleDirection,
+        Transform3D, TriangleDirection, WorkingFormat,
     },
 };
 use crate::audio::mixer::{AudioBus, AudioSend, Automation, Routing};
@@ -52,7 +52,7 @@ pub struct ReadMemo {
     pub(super) keyframes: HashMap<String, (Value, ItemKeyframes, Vec<String>)>,
 }
 
-const METADATA_KEYS: &[&str] = &["width", "height", "fps", "backgroundColor"];
+const METADATA_KEYS: &[&str] = &["width", "height", "fps", "backgroundColor", "workingFormat"];
 
 const TIMELINE_KEYS: &[&str] = &[
     "tracks",
@@ -577,6 +577,14 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
             ))
         })?,
     };
+    let working_format = match metadata.get("workingFormat") {
+        None | Some(Value::Null) => WorkingFormat::Float16,
+        Some(v) => v.as_str().and_then(WorkingFormat::parse).ok_or_else(|| {
+            refuse(format!(
+                "the metadata's `workingFormat` {v} is neither \"float16\" nor \"float32\""
+            ))
+        })?,
+    };
     let timeline = object(
         root.get("timeline")
             .ok_or_else(|| refuse("the project has no timeline"))?,
@@ -606,6 +614,7 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
         master_bus_db: number(timeline, "masterBusDb", "the timeline")?.unwrap_or(0.0),
         bus_audio_eq,
         background,
+        working_format,
         timeline: body,
         compositions,
         media,
@@ -5981,16 +5990,20 @@ fn project_to_value(project: &Project) -> Value {
             media_map.insert(k.clone(), Value::String(v.clone()));
         }
     }
+    let mut metadata = json!({
+        "width": project.width,
+        "height": project.height,
+        "fps": project.fps,
+        "backgroundColor": hex_rgb(project.background),
+    });
+    if project.working_format != WorkingFormat::Float16 {
+        metadata["workingFormat"] = Value::String(project.working_format.as_str().into());
+    }
     json!({
         "schemaVersion": SCHEMA_VERSION,
         "id": "p",
         "name": "p",
-        "metadata": {
-            "width": project.width,
-            "height": project.height,
-            "fps": project.fps,
-            "backgroundColor": hex_rgb(project.background),
-        },
+        "metadata": metadata,
         "media": Value::Object(media_map),
         "timeline": timeline_to_value(
             &project.timeline,
@@ -6022,6 +6035,16 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
                 if let Some(old) = current.iter().find(|t| t["id"] == track["id"]) {
                     keep_engine_mix_keys(track, old, ENGINE_TRACK_MIX_KEYS);
                 }
+            }
+        }
+        // The working format is the engine's: only `setProjectMetadata` changes it, so a patch's metadata keeps the
+        // current one.
+        if key == "metadata"
+            && let Some(next) = value.as_object_mut()
+        {
+            next.remove("workingFormat");
+            if let Some(working) = root["metadata"].get("workingFormat").cloned() {
+                next.insert("workingFormat".into(), working);
             }
         }
         let slot = match key {
@@ -6173,7 +6196,8 @@ fn merge_metadata_with_mode(out: &mut Value, prior: &Value, overwrite_ui: bool) 
         prior_obj.get("metadata").and_then(Value::as_object),
     ) {
         for (key, val) in prior_meta {
-            if !out_meta.contains_key(key) {
+            // The engine writes `workingFormat` only when it is not the default, so its absence is a value.
+            if key != "workingFormat" && !out_meta.contains_key(key) {
                 out_meta.insert(key.clone(), val.clone());
             }
         }

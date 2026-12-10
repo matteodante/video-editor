@@ -140,5 +140,5 @@ fn grainFragment(input: VertexOutput) -> @location(0) vec4f {
   let luma = luminance(color.rgb);
   let grainIntensity = params.amount * (1.0 - luma * 0.5);
   let grainColor = color.rgb + vec3f(noise * grainIntensity);
-  return vec4f(clamp(grainColor, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(clamp(grainColor, vec3f(0.0), vec3f(1.0)), color.a); // float32: return vec4f(max(grainColor, vec3f(0.0)), color.a);
 }

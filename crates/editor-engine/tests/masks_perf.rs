@@ -15,6 +15,7 @@ use editor_core::project::{Layer, Project, SCHEMA_VERSION};
 use editor_gpu::compositing::masks::{MaskRaster, Prepared};
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture, blend_index};
 use editor_gpu::device::Gpu;
+use editor_gpu::working::WorkingFormat;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -198,9 +199,10 @@ fn four_boolean_masks_with_12px_expansion_cost_at_4k() {
         }));
     }
     let device = &gpu.device;
-    let compositor = Compositor::new(device, CANVAS);
+    let compositor = Compositor::new(device, CANVAS, WorkingFormat::Float16);
     let pool = compositor.pool().clone();
-    let unblended = Compositor::with_pool(device, CANVAS, pool.clone()).without_blending();
+    let unblended = Compositor::with_pool(device, CANVAS, WorkingFormat::Float16, pool.clone())
+        .without_blending();
     let multiply = blend_index("multiply").expect("the multiply blend mode");
     let raster = MaskRaster::new(device);
     let footage = Picture::upload(device, &gpu.queue, &noise(SIZE, 1), SIZE);

@@ -9,6 +9,7 @@ use editor_gpu::pool::TexturePool;
 use editor_gpu::styles::LayerStyler;
 use editor_gpu::text::TextPainter;
 use editor_gpu::transitions::TransitionPainter;
+use editor_gpu::working::WorkingFormat;
 use editor_types::text::TextPaint;
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -47,6 +48,16 @@ static ANIMATE_TEXT: &AnimateTextFn = &text_style_at;
 static TRANSITION_PROGRESS: &(dyn Fn(&TransitionDraw<'_>, i64) -> f64 + Sync) =
     &|draw: &TransitionDraw<'_>, _frame: i64| draw.progress;
 
+/// The working format `device` renders a project that asks for `requested` in: `requested`, or `Float16` (with a note
+/// on stderr) on an adapter that cannot filter 32-bit float textures.
+pub fn working_format_for(device: &wgpu::Device, requested: WorkingFormat) -> WorkingFormat {
+    let (working, fallback) = editor_gpu::working::resolve(device, requested);
+    if let Some(reason) = fallback {
+        eprintln!("[gpu] {reason}");
+    }
+    working
+}
+
 pub struct Effects {
     chain: EffectChain,
     styler: LayerStyler,
@@ -54,18 +65,24 @@ pub struct Effects {
 }
 
 impl Effects {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, String> {
-        Self::with_pool(device, format, TexturePool::default())
+    /// `format` is the format of the pictures the effects return; `working` is the precision between their passes.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+    ) -> Result<Self, String> {
+        Self::with_pool(device, format, working, TexturePool::default())
     }
 
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
     ) -> Result<Self, String> {
         Ok(Self {
             styler: LayerStyler::new(device, format, pool.clone())?,
-            chain: EffectChain::with_pool(device, format, pool)?,
+            chain: EffectChain::with_pool(device, format, working, pool)?,
             reading: RefCell::default(),
         })
     }
@@ -73,12 +90,19 @@ impl Effects {
     pub fn with_pool_and_color_spaces(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
         color_spaces: Arc<ColorSpaceRegistry>,
     ) -> Result<Self, String> {
         Ok(Self {
             styler: LayerStyler::new(device, format, pool.clone())?,
-            chain: EffectChain::with_pool_and_color_spaces(device, format, pool, color_spaces)?,
+            chain: EffectChain::with_pool_and_color_spaces(
+                device,
+                format,
+                working,
+                pool,
+                color_spaces,
+            )?,
             reading: RefCell::default(),
         })
     }
@@ -145,17 +169,22 @@ pub struct Transitions {
 }
 
 impl Transitions {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, String> {
-        Self::with_pool(device, format, TexturePool::default())
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+    ) -> Result<Self, String> {
+        Self::with_pool(device, format, working, TexturePool::default())
     }
 
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
     ) -> Result<Self, String> {
         Ok(Self {
-            painter: TransitionPainter::with_pool(device, format, pool)?,
+            painter: TransitionPainter::with_pool(device, format, working, pool)?,
         })
     }
 

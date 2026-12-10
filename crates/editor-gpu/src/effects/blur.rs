@@ -1,5 +1,6 @@
 use crate::effects::flow::{FlowSize, GapFlow};
-use std::cell::OnceCell;
+use crate::working::{self, WorkingFormat};
+use std::cell::{Cell, OnceCell};
 use wgpu::util::DeviceExt;
 
 const TILE_FRAME_PIXELS: f64 = 48.0;
@@ -53,10 +54,17 @@ pub fn tile_side_for(frame: FlowSize, flow: FlowSize) -> u32 {
     (side as u32).max(1)
 }
 
-pub fn accumulator_format_for(device: &wgpu::Device) -> wgpu::TextureFormat {
-    if device
-        .features()
-        .contains(wgpu::Features::FLOAT32_BLENDABLE)
+/// The format the gather passes sum their samples in. A `Float16` project sums in `Rgba32Float` where the device
+/// blends it and in `Rgba16Float` otherwise; a `Float32` project always sums in `Rgba32Float`, in the shader where
+/// the device does not blend it.
+pub fn accumulator_format_for(
+    device: &wgpu::Device,
+    working: WorkingFormat,
+) -> wgpu::TextureFormat {
+    if working == WorkingFormat::Float32
+        || device
+            .features()
+            .contains(wgpu::Features::FLOAT32_BLENDABLE)
     {
         wgpu::TextureFormat::Rgba32Float
     } else {
@@ -75,6 +83,9 @@ pub struct VectorBlur {
     pub size: FlowSize,
     pub flow_size: FlowSize,
     pub accumulator_format: wgpu::TextureFormat,
+    /// Whether the middle passes add to the sum in the shader (reading one accumulator, writing the other) because
+    /// the device does not blend the accumulator's format.
+    shader_sum: bool,
     tiles_wide: u32,
     tiles_high: u32,
     side: u32,
@@ -92,7 +103,8 @@ pub struct VectorBlur {
     velocity_texture: wgpu::Texture,
     velocity_view: wgpu::TextureView,
     neighbors_view: wgpu::TextureView,
-    accumulator: OnceCell<wgpu::TextureView>,
+    accumulators: [OnceCell<wgpu::TextureView>; 2],
+    sum_in: Cell<usize>,
     sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
     tilemax_group: wgpu::BindGroup,
@@ -100,9 +112,10 @@ pub struct VectorBlur {
 }
 
 impl VectorBlur {
+    /// Blurs pictures of the `working` format into pictures of that format.
     pub fn new(
         device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        working: WorkingFormat,
         size: FlowSize,
         flow_size: FlowSize,
     ) -> Self {
@@ -110,7 +123,10 @@ impl VectorBlur {
             size.width >= 1 && size.height >= 1 && flow_size.width >= 1 && flow_size.height >= 1,
             "vector blur: sizes must be whole pixels"
         );
-        let accumulator_format = accumulator_format_for(device);
+        let accumulator_format = accumulator_format_for(device, working);
+        let shader_sum = !working::blends(device, accumulator_format);
+        let format = working::texture_format(working);
+        let light_format = format;
         let texture_entry = |binding, filterable: bool| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -153,11 +169,11 @@ impl VectorBlur {
         });
         let linear_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vector-blur-linear"),
-            source: wgpu::ShaderSource::Wgsl(LINEAR_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, LINEAR_WGSL)),
         });
         let blur_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vector-blur"),
-            source: wgpu::ShaderSource::Wgsl(BLUR_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, BLUR_WGSL)),
         });
         let render = |label: &str,
                       layout: &wgpu::BindGroupLayout,
@@ -220,7 +236,7 @@ impl VectorBlur {
             &linear_layout,
             &linear_module,
             "fragmentMain",
-            wgpu::TextureFormat::Rgba16Float,
+            light_format,
             None,
         );
         let velocity = compute("vector-blur-velocity", VELOCITY_WGSL);
@@ -242,17 +258,28 @@ impl VectorBlur {
             accumulator_format,
             None,
         );
-        let middle = render(
-            "vector-blur-middle",
-            &blur_layout,
-            &blur_module,
-            "sumMain",
-            accumulator_format,
-            Some(wgpu::BlendState {
-                color: add,
-                alpha: add,
-            }),
-        );
+        let middle = if shader_sum {
+            render(
+                "vector-blur-middle",
+                &blur_layout,
+                &blur_module,
+                "addMain",
+                accumulator_format,
+                None,
+            )
+        } else {
+            render(
+                "vector-blur-middle",
+                &blur_layout,
+                &blur_module,
+                "sumMain",
+                accumulator_format,
+                Some(wgpu::BlendState {
+                    color: add,
+                    alpha: add,
+                }),
+            )
+        };
         let last = render(
             "vector-blur-last",
             &blur_layout,
@@ -288,7 +315,7 @@ impl VectorBlur {
         let light = texture(
             "vector-blur-light",
             size,
-            wgpu::TextureFormat::Rgba16Float,
+            light_format,
             U::TEXTURE_BINDING | U::RENDER_ATTACHMENT | U::COPY_SRC,
         );
         let velocity_texture = texture(
@@ -390,6 +417,7 @@ impl VectorBlur {
             size,
             flow_size,
             accumulator_format,
+            shader_sum,
             tiles_wide,
             tiles_high,
             side,
@@ -407,7 +435,8 @@ impl VectorBlur {
             velocity_texture,
             velocity_view,
             neighbors_view,
-            accumulator: OnceCell::new(),
+            accumulators: [OnceCell::new(), OnceCell::new()],
+            sum_in: Cell::new(0),
             sampler,
             uniforms,
             tilemax_group,
@@ -419,8 +448,8 @@ impl VectorBlur {
         &self.velocity_texture
     }
 
-    fn accumulator_view(&self, device: &wgpu::Device) -> &wgpu::TextureView {
-        self.accumulator.get_or_init(|| {
+    fn accumulator_view(&self, device: &wgpu::Device, index: usize) -> &wgpu::TextureView {
+        self.accumulators[index].get_or_init(|| {
             use wgpu::TextureUsages as U;
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -526,9 +555,16 @@ impl VectorBlur {
             }
             _ => false,
         };
+        // `First` starts the sum in accumulator 0. A `Middle` pass adds to it in place by blending, or, in the shader,
+        // reads the accumulator that holds the sum and writes the other one. `Last` reads the one that holds it.
+        let (sum_index, target_index) = match step {
+            GatherStep::First => (0, 0),
+            GatherStep::Middle if self.shader_sum => (self.sum_in.get(), 1 - self.sum_in.get()),
+            _ => (self.sum_in.get(), self.sum_in.get()),
+        };
         let target = match (encodes, output) {
             (true, Some(out)) => out,
-            (false, _) => self.accumulator_view(device),
+            (false, _) => self.accumulator_view(device, target_index),
             (true, None) => return Err("vector blur: missing output view".into()),
         };
         let half = if moving { sample.extent / 2.0 } else { 0.0 };
@@ -559,8 +595,9 @@ impl VectorBlur {
             contents: &words,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let sum_view = if step == GatherStep::Last {
-            self.accumulator_view(device)
+        let reads_sum = step == GatherStep::Last || (step == GatherStep::Middle && self.shader_sum);
+        let sum_view = if reads_sum {
+            self.accumulator_view(device, sum_index)
         } else {
             &picture_view
         };
@@ -604,11 +641,14 @@ impl VectorBlur {
             GatherStep::Middle => &self.middle,
             GatherStep::Last => &self.last,
         };
-        let load = if step == GatherStep::Middle {
+        let load = if step == GatherStep::Middle && !self.shader_sum {
             wgpu::LoadOp::Load
         } else {
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
         };
+        if !encodes {
+            self.sum_in.set(target_index);
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vector-blur"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1021,13 +1061,13 @@ mod tests {
 
         let flow = OpticalFlow::new(
             &gpu.device,
-            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
             frame_size,
             FlowDetail::High,
         );
         let blur = VectorBlur::new(
             &gpu.device,
-            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
             frame_size,
             flow.flow_size,
         );
@@ -1155,13 +1195,13 @@ mod tests {
 
         let flow = OpticalFlow::new(
             &gpu.device,
-            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
             frame_size,
             FlowDetail::Normal,
         );
         let blur = VectorBlur::new(
             &gpu.device,
-            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
             frame_size,
             flow.flow_size,
         );
@@ -1286,6 +1326,202 @@ mod tests {
         assert!(
             vx_mean >= 3.0 && vx_max >= 6.0,
             "smooth bar1 motion propagation collapsed (mean vx={vx_mean:.2} >= 3.0, max vx={vx_max:.2} >= 6.0)"
+        );
+    }
+
+    fn upload_rgba32f(gpu: &Gpu, w: u32, h: u32, pixels: &[[f32; 4]]) -> wgpu::Texture {
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test-rgba32f"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let raw: Vec<u8> = pixels
+            .iter()
+            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
+        gpu.queue.write_texture(
+            tex.as_image_copy(),
+            &raw,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 16),
+                rows_per_image: Some(h),
+            },
+            tex.size(),
+        );
+        tex
+    }
+
+    fn read_rgba32f(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
+        let (w, h) = (tex.width(), tex.height());
+        let row_bytes = (w as usize) * 16;
+        let padded = row_bytes.div_ceil(256) * 256;
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test-readback-32f"),
+            size: (padded * h as usize) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded as u32),
+                    rows_per_image: Some(h),
+                },
+            },
+            tex.size(),
+        );
+        gpu.queue.submit(Some(encoder.finish()));
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        let word = |at: usize| f32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+        let mut out = Vec::with_capacity((w * h) as usize);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let at = y * padded + x * 16;
+                out.push([word(at), word(at + 4), word(at + 8), word(at + 12)]);
+            }
+        }
+        out
+    }
+
+    /// Four equal samples of a still `picture` gathered First, Middle, Middle, Last into a picture of its format (the
+    /// blur's working format).
+    fn gather_four(gpu: &Gpu, blur: &VectorBlur, picture: &wgpu::Texture) -> wgpu::Texture {
+        let out = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gathered"),
+            size: picture.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: picture.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let out_view = out.create_view(&Default::default());
+        let sample = VectorSample {
+            picture,
+            before: None,
+            after: None,
+            extent: 1.0,
+            weight: 0.25,
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for step in [
+            GatherStep::First,
+            GatherStep::Middle,
+            GatherStep::Middle,
+            GatherStep::Last,
+        ] {
+            let output = (step == GatherStep::Last).then_some(&out_view);
+            blur.pass(&gpu.device, &mut encoder, &sample, step, output)
+                .expect("gather pass");
+        }
+        gpu.queue.submit(Some(encoder.finish()));
+        out
+    }
+
+    #[test]
+    fn float32_gathers_keep_super_whites_with_and_without_float32_blending() {
+        // 4 + 1/1024 is exact in f32 and lands on 4.0 in f16 (step 1/256 at 4); the gather's sRGB round trip costs
+        // well under 5e-4, so a float32 sum within 5e-4 of it never passed through half float.
+        const SUPER: f32 = 4.0 + 1.0 / 1024.0;
+        let (w, h) = (64u32, 48u32);
+        let size = FlowSize {
+            width: w,
+            height: h,
+        };
+        let plate: Vec<[f32; 4]> = (0..w * h)
+            .map(|i| {
+                if i % w < w / 2 {
+                    [SUPER, SUPER, SUPER, 1.0]
+                } else {
+                    [0.0, 0.0, 0.0, 1.0]
+                }
+            })
+            .collect();
+        let blended = Gpu::new(true).expect("GPU with validation");
+        let unblended = Gpu::without_features(true, wgpu::Features::FLOAT32_BLENDABLE)
+            .expect("a device without FLOAT32_BLENDABLE");
+        assert!(
+            !unblended
+                .device
+                .features()
+                .contains(wgpu::Features::FLOAT32_BLENDABLE)
+        );
+        for gpu in [&blended, &unblended] {
+            let float32_blends = gpu
+                .device
+                .features()
+                .contains(wgpu::Features::FLOAT32_BLENDABLE);
+            let flow = OpticalFlow::new(
+                &gpu.device,
+                WorkingFormat::Float32,
+                size,
+                FlowDetail::Normal,
+            );
+            let blur = VectorBlur::new(&gpu.device, WorkingFormat::Float32, size, flow.flow_size);
+            assert_eq!(blur.shader_sum, !float32_blends);
+            let picture = upload_rgba32f(gpu, w, h, &plate);
+            let out = read_rgba32f(gpu, &gather_four(gpu, &blur, &picture));
+            for (i, px) in out.iter().enumerate() {
+                let expected = if i as u32 % w < w / 2 { SUPER } else { 0.0 };
+                assert!(
+                    px[..3].iter().all(|c| (c - expected).abs() < 5e-4)
+                        && (px[3] - 1.0).abs() < 1e-6,
+                    "float32 gather (blends {float32_blends}) pixel {i}: {px:?}, expected {expected}"
+                );
+            }
+        }
+
+        // A float16 project on the device that does not blend Rgba32Float sums in Rgba16Float with the fixed-function
+        // blend it always had.
+        assert_eq!(
+            accumulator_format_for(&unblended.device, WorkingFormat::Float16),
+            wgpu::TextureFormat::Rgba16Float
+        );
+        let flow = OpticalFlow::new(
+            &unblended.device,
+            WorkingFormat::Float16,
+            size,
+            FlowDetail::Normal,
+        );
+        let blur = VectorBlur::new(
+            &unblended.device,
+            WorkingFormat::Float16,
+            size,
+            flow.flow_size,
+        );
+        assert!(!blur.shader_sum);
+        let picture = upload_rgba16f(
+            &unblended,
+            w,
+            h,
+            &plate,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let out = read_rgba16f(&unblended, &gather_four(&unblended, &blur, &picture));
+        let far = out[0];
+        assert!(
+            (far[0] - 4.0).abs() <= 1.0 / 256.0,
+            "float16 gather far pixel: {far:?}"
         );
     }
 }

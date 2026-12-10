@@ -357,14 +357,24 @@ pub fn build_curves_lut(params: &BTreeMap<String, Param>) -> (String, Vec<u16>) 
         }
     }
 
+    let curve = |x: f64| {
+        let m = evaluate_monotone_curve(&master, x);
+        [&red, &green, &blue].map(|ch| evaluate_monotone_curve(ch, m).clamp(0.0, 1.0))
+    };
+    // The slope of each channel's curve at 1.0, which a float32 project extends the curve by above 1.0. It rides in
+    // the alpha of the last three texels (red, green, blue from the end); the lookups read only RGB.
+    let h = 1.0e-4;
+    let (top, below) = (curve(1.0), curve(1.0 - h));
+    let slopes = [0, 1, 2].map(|c| ((top[c] - below[c]) / h) as f32);
     let mut out = Vec::with_capacity(CURVES_LUT_WIDTH as usize * 4);
     for i in 0..CURVES_LUT_WIDTH {
         let x = f64::from(i) / f64::from(CURVES_LUT_WIDTH - 1);
-        let m = evaluate_monotone_curve(&master, x);
-        let r = evaluate_monotone_curve(&red, m).clamp(0.0, 1.0) as f32;
-        let g = evaluate_monotone_curve(&green, m).clamp(0.0, 1.0) as f32;
-        let b = evaluate_monotone_curve(&blue, m).clamp(0.0, 1.0) as f32;
-        push_rgba16f(&mut out, r, g, b, 1.0);
+        let [r, g, b] = curve(x).map(|v| v as f32);
+        let alpha = match CURVES_LUT_WIDTH - 1 - i {
+            from_end @ 0..=2 => slopes[from_end as usize],
+            _ => 1.0,
+        };
+        push_rgba16f(&mut out, r, g, b, alpha);
     }
     (key, out)
 }
@@ -991,6 +1001,40 @@ LUT_3D_SIZE 2
         let q3 = half_to_f32(rgba16f[192 * 4]);
         assert!(q1 < 0.2, "shadows pulled down, got {q1}");
         assert!(q3 > 0.8, "highlights lifted up, got {q3}");
+        let slope = |from_end: usize| half_to_f32(rgba16f[(255 - from_end) * 4 + 3]);
+        // The end tangent of the last segment, (1 - 0.88) / 0.25, eased by the monotone spline.
+        assert!(
+            (0.3..0.6).contains(&slope(0)),
+            "the red slope at 1.0, got {}",
+            slope(0)
+        );
+        assert_eq!(slope(0), slope(1));
+        assert_eq!(slope(0), slope(2));
+        assert_eq!(half_to_f32(rgba16f[100 * 4 + 3]), 1.0);
+    }
+
+    #[test]
+    fn curves_carry_their_slope_at_one_for_float32_projects() {
+        let half_to_f32 = |h: u16| -> f32 {
+            let exp = ((h >> 10) & 0x1f) as i32;
+            let frac = f32::from(h & 0x3ff);
+            match exp {
+                0 => frac * 2f32.powi(-24),
+                _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
+            }
+        };
+        let (_, identity) = build_curves_lut(&BTreeMap::new());
+        for from_end in 0..3 {
+            assert_eq!(half_to_f32(identity[(255 - from_end) * 4 + 3]), 1.0);
+        }
+        let mut params = BTreeMap::new();
+        params.insert("redPoints".into(), Param::Text("[[0,0],[0.8,1]]".into()));
+        params.insert("bluePoints".into(), Param::Text("[[0,0],[1,0.5]]".into()));
+        let (_, lut) = build_curves_lut(&params);
+        let slope = |from_end: usize| half_to_f32(lut[(255 - from_end) * 4 + 3]);
+        assert_eq!(slope(0), 0.0, "red is flat after its last point");
+        assert_eq!(slope(1), 1.0, "green is the identity");
+        assert!((slope(2) - 0.5).abs() < 1.0e-3, "blue, got {}", slope(2));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use editor_gpu::color::{ChromaFilter, Conversion, LinearToSrgb8, YuvToLinear};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
+use editor_gpu::working::WorkingFormat;
 use editor_media::decode::VideoDecoder;
 use editor_media::probe::{library_record, probe_media};
 use editor_media::thumbnail::{extract_filmstrip, extract_thumbnail};
@@ -452,7 +453,7 @@ fn export(
         })
         .unwrap_or_default();
     println!(
-        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second{loudness})",
+        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second, {} working format{loudness})",
         done.frames,
         project_file.display(),
         out.display(),
@@ -462,7 +463,8 @@ fn export(
         done.audio_codec.as_str(),
         done.audio_samples,
         done.bytes,
-        done.frames as f64 / seconds
+        done.frames as f64 / seconds,
+        done.working_format.as_str()
     );
     Ok(())
 }
@@ -546,7 +548,10 @@ fn render(
             _ => continue,
         }
     }
-    let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used);
+    // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
+    let videos =
+        Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path =
         |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, s: f64| {
@@ -554,7 +559,7 @@ fn render(
         };
     let orig_path = |m: &str| videos.original_path(m);
     let format = wgpu::TextureFormat::Rgba32Float;
-    let retime = editor_engine::retime::RetimePasses::new(wgpu::TextureFormat::Rgba16Float);
+    let retime = editor_engine::retime::RetimePasses::new(working);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -565,9 +570,10 @@ fn render(
         retime: Some(&retime),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let compositor = Compositor::new(&gpu.device, format);
+    let compositor = Compositor::new(&gpu.device, format, working);
     let pool = compositor.pool().clone();
-    let effects = editor_engine::kits::Effects::with_pool(&gpu.device, format, pool.clone())?;
+    let effects =
+        editor_engine::kits::Effects::with_pool(&gpu.device, format, working, pool.clone())?;
     let effect_kit = effects.kit();
     let texts = editor_engine::kits::Texts::new(&gpu.device, format);
     let text_kit = texts.kit(&gpu.queue);
@@ -577,7 +583,7 @@ fn render(
             lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
         };
     let transitions =
-        editor_engine::kits::Transitions::with_pool(&gpu.device, format, pool.clone())?;
+        editor_engine::kits::Transitions::with_pool(&gpu.device, format, working, pool.clone())?;
     let transition_kit = transitions.kit();
     let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
     let node_cache = cache_dir
@@ -952,12 +958,19 @@ fn frame(
     let linear = YuvToLinear::output_texture(
         &gpu.device,
         &info,
+        WorkingFormat::Float16,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
     );
     let srgb = LinearToSrgb8::output_texture(&gpu.device, info.width, info.height);
     let to_srgb = LinearToSrgb8::new(&gpu.device);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    YuvToLinear::new(&gpu.device).encode(&gpu.device, &mut encoder, &lease.planes, &conv, &linear);
+    YuvToLinear::new(&gpu.device, WorkingFormat::Float16).encode(
+        &gpu.device,
+        &mut encoder,
+        &lease.planes,
+        &conv,
+        &linear,
+    );
     let (read, texel) = if scene {
         to_srgb.encode(&gpu.device, &mut encoder, &linear, &srgb);
         (&srgb, 4)

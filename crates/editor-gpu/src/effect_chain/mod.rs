@@ -1,6 +1,7 @@
 use crate::compositing::Picture;
 use crate::input_color::{ColorSpaceRegistry, InputColorPass, InputColorSpace};
 use crate::pool::TexturePool;
+use crate::working::{self, WorkingFormat};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
@@ -666,6 +667,7 @@ struct LookStage {
 
 pub struct EffectChain {
     format: wgpu::TextureFormat,
+    working: WorkingFormat,
     sampler: wgpu::Sampler,
     effects: HashMap<&'static str, Stage>,
     compute_effects: HashMap<&'static str, ComputeStage>,
@@ -687,7 +689,7 @@ fn stage(
     entry: &str,
     uniform_size: u64,
     data: Option<DataBinding>,
-    format: wgpu::TextureFormat,
+    working: WorkingFormat,
 ) -> Result<Stage, String> {
     let mut entries = vec![
         wgpu::BindGroupLayoutEntry {
@@ -748,7 +750,7 @@ fn stage(
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: wgpu::ShaderSource::Wgsl(working::shader_source(working, source)),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -764,7 +766,7 @@ fn stage(
             entry_point: Some(entry),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format,
+                format: working::texture_format(working),
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -792,6 +794,7 @@ fn compute_stage(
     source: &str,
     entry: &str,
     uniform_size: u64,
+    working: WorkingFormat,
 ) -> Result<ComputeStage, String> {
     let mut entries = vec![
         wgpu::BindGroupLayoutEntry {
@@ -809,7 +812,7 @@ fn compute_stage(
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
-                format: wgpu::TextureFormat::Rgba16Float,
+                format: working::texture_format(working),
                 view_dimension: wgpu::TextureViewDimension::D2,
             },
             count: None,
@@ -839,7 +842,7 @@ fn compute_stage(
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: wgpu::ShaderSource::Wgsl(working::shader_source(working, source)),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
@@ -861,7 +864,7 @@ fn compute_stage(
     })
 }
 
-fn look_stage(device: &wgpu::Device) -> Result<LookStage, String> {
+fn look_stage(device: &wgpu::Device, working: WorkingFormat) -> Result<LookStage, String> {
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("look pass"),
         entries: &[
@@ -915,7 +918,7 @@ fn look_stage(device: &wgpu::Device) -> Result<LookStage, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("look pass"),
-        source: wgpu::ShaderSource::Wgsl(LOOK_PASS.into()),
+        source: wgpu::ShaderSource::Wgsl(working::shader_source(working, LOOK_PASS)),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("look pass"),
@@ -931,7 +934,7 @@ fn look_stage(device: &wgpu::Device) -> Result<LookStage, String> {
             entry_point: Some("fragmentMain"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba16Float,
+                format: working::texture_format(working),
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -983,18 +986,26 @@ fn convert_pipeline(
 }
 
 impl EffectChain {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, String> {
-        Self::with_pool(device, format, TexturePool::default())
+    /// `format` is the format of the pictures the chain returns; `working` is the precision it keeps between its
+    /// passes.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        working: WorkingFormat,
+    ) -> Result<Self, String> {
+        Self::with_pool(device, format, working, TexturePool::default())
     }
 
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
     ) -> Result<Self, String> {
         Self::with_pool_and_color_spaces(
             device,
             format,
+            working,
             pool,
             Arc::new(ColorSpaceRegistry::with_defaults()),
         )
@@ -1003,6 +1014,7 @@ impl EffectChain {
     pub fn with_pool_and_color_spaces(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
         color_spaces: Arc<ColorSpaceRegistry>,
     ) -> Result<Self, String> {
@@ -1012,7 +1024,8 @@ impl EffectChain {
         }
         let built = crate::compile::build_each(EFFECT_SHADERS, |s| {
             if s.compute {
-                compute_stage(device, s.id, s.source, s.entry, s.uniform_size).map(Built::Compute)
+                compute_stage(device, s.id, s.source, s.entry, s.uniform_size, working)
+                    .map(Built::Compute)
             } else {
                 stage(
                     device,
@@ -1021,7 +1034,7 @@ impl EffectChain {
                     s.entry,
                     s.uniform_size,
                     s.data,
-                    wgpu::TextureFormat::Rgba16Float,
+                    working,
                 )
                 .map(Built::Render)
             }
@@ -1045,10 +1058,10 @@ impl EffectChain {
             "colorBatchFragment",
             BATCH_UNIFORM_SIZE,
             None,
-            wgpu::TextureFormat::Rgba16Float,
+            working,
         )?;
-        let look = look_stage(device)?;
-        let input_color = InputColorPass::new(device);
+        let look = look_stage(device, working)?;
+        let input_color = InputColorPass::new(device, working);
         let load_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("effect chain load"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -1076,7 +1089,7 @@ impl EffectChain {
             &module,
             &load_pipeline_layout,
             "sanitize",
-            wgpu::TextureFormat::Rgba16Float,
+            working::texture_format(working),
         );
         let sanitize = convert_pipeline(device, &module, &load_pipeline_layout, "sanitize", format);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1087,6 +1100,7 @@ impl EffectChain {
         });
         Ok(Self {
             format,
+            working,
             sampler,
             effects,
             compute_effects,
@@ -1183,7 +1197,7 @@ impl EffectChain {
             device,
             "look picture",
             size,
-            wgpu::TextureFormat::Rgba16Float,
+            working::texture_format(self.working),
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1280,7 +1294,7 @@ impl EffectChain {
             );
             return Ok(Picture::from_pooled(out));
         }
-        let work_fmt = wgpu::TextureFormat::Rgba16Float;
+        let work_fmt = working::texture_format(self.working);
         let mut ping = self
             .pool
             .take(device, "effect ping", size, work_fmt, work_usage);
@@ -1497,12 +1511,17 @@ const BATCH_UNIFORM_SIZE: u64 = 16 + 12 * 48;
 mod tests {
     use super::*;
     use crate::device::Gpu;
+    use crate::working::pictures::{read_picture_rgba32f, upload_rgba32f_picture};
 
     #[test]
     fn every_effect_shader_compiles() {
         let gpu = Gpu::new(true).expect("the GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba32Float)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float16,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(EFFECT_SHADERS.len(), 59);
         assert!(EFFECT_SHADERS.iter().all(|s| chain.has(s.id)));
     }
@@ -1511,9 +1530,13 @@ mod tests {
     fn half_float_effect_chain_preserves_sub_8bit_precision_and_reuses_pool() {
         let gpu = Gpu::new(true).expect("the GPU");
         let pool = TexturePool::default();
-        let chain =
-            EffectChain::with_pool(&gpu.device, wgpu::TextureFormat::Rgba16Float, pool.clone())
-                .expect("chain");
+        let chain = EffectChain::with_pool(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+            pool.clone(),
+        )
+        .expect("chain");
         let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("src"),
             size: wgpu::Extent3d {
@@ -1600,8 +1623,11 @@ mod tests {
         assert_eq!(pool.made(), made_after_steady, "steady-state pool reuse");
 
         let pic = out_pic.unwrap();
-        let comp =
-            crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let comp = crate::compositing::Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("out"),
             size: wgpu::Extent3d {
@@ -1744,8 +1770,11 @@ mod tests {
     }
 
     fn read_picture_rgba(gpu: &crate::device::Gpu, pic: &Picture, w: u32, h: u32) -> Vec<[f32; 4]> {
-        let comp =
-            crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let comp = crate::compositing::Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test out"),
             size: wgpu::Extent3d {
@@ -1818,7 +1847,12 @@ mod tests {
     #[test]
     fn wave7a_analytical_gpu_passes_and_tetrahedral_look() {
         let gpu = Gpu::new(true).expect("the GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         let words =
             |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
 
@@ -2081,7 +2115,12 @@ mod tests {
     #[test]
     fn wave7b_distort_and_stylize_compute_and_atlas_passes() {
         let gpu = Gpu::new(true).expect("the GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         let words =
             |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
 
@@ -2206,7 +2245,12 @@ mod tests {
     #[test]
     fn data_cache_distinguishes_different_lut_contents_with_same_key_and_extent() {
         let gpu = Gpu::new(true).expect("GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         let (_tex, src) =
             upload_rgba16f_picture(&gpu.device, &gpu.queue, 2, 2, &[[0.8, 0.4, 0.2, 1.0]; 4]);
         let uniforms: [f32; 16] = [
@@ -2314,7 +2358,12 @@ mod tests {
     #[test]
     fn comp3_nan_traps_and_batch_hdr_parity() {
         let gpu = Gpu::new(true).expect("GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         let words =
             |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
 
@@ -2550,7 +2599,12 @@ mod tests {
     #[test]
     fn comp4_premul_blurs_sharpen_gaussian_units_and_glow_alpha() {
         let gpu = Gpu::new(true).expect("GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         let words =
             |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
 
@@ -2702,9 +2756,199 @@ mod tests {
     }
 
     #[test]
+    fn float32_chains_keep_super_whites_through_blur_and_glow() {
+        // 4 + 1/1024 is exact in f32 and rounds to 4.0 in f16 (whose step at 4 is 1/256), so a float32 chain that
+        // keeps it to 1e-4 kept its working pictures in Rgba32Float from end to end.
+        const SUPER: f32 = 4.0 + 1.0 / 1024.0;
+        let gpu = Gpu::new(true).expect("the GPU");
+        let (w, h) = (16u32, 8u32);
+        let edge: Vec<[f32; 4]> = (0..w * h)
+            .map(|i| {
+                if i % w < w / 2 {
+                    [SUPER, SUPER, SUPER, 1.0]
+                } else {
+                    [0.0, 0.0, 0.0, 1.0]
+                }
+            })
+            .collect();
+        let words =
+            |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        // radius 3 (sigma 1 px): pixels 4+ px from the edge only see the plate.
+        let blur = words(&[3.0, w as f32, h as f32, 3.0]);
+        // Every ring of the glow stays on the plate at x = 0, so the glow there doubles it: plate + plate * amount * 2.
+        let glow = words(&[0.5, 0.5, 0.12, 0.5, w as f32, h as f32, 4.0, 16.0]);
+        let cases: [(&str, &[u8], f32); 2] = [
+            ("gpu-gaussian-blur", &blur, SUPER),
+            ("gpu-glow", &glow, 2.0 * SUPER),
+        ];
+
+        let float32 = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("float32 chain");
+        let (_t, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &edge);
+        for (kind, uniforms, plate) in cases {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let pic = float32
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    &src,
+                    (w, h),
+                    &[ChainPass::Single { kind, uniforms }],
+                )
+                .expect(kind);
+            gpu.queue.submit([enc.finish()]);
+            let out = read_picture_rgba32f(&gpu, &pic, w, h);
+            for y in 0..h as usize {
+                let far = out[y * w as usize];
+                assert!(
+                    far[..3].iter().all(|c| (c - plate).abs() < 1e-4),
+                    "{kind} float32 far pixel row {y}: {far:?}, expected {plate}"
+                );
+                let spill = out[y * w as usize + w as usize / 2];
+                assert!(
+                    spill[0] > 1.0 && spill[0] < plate,
+                    "{kind} float32 spill past the edge row {y}: {spill:?}"
+                );
+            }
+        }
+
+        // The same plate through the default half-float chain lands on f16's 4.0 (8.0 for the glow), the precision
+        // the float32 chain above does not drop.
+        let float16 = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("float16 chain");
+        let (_t, src16) = upload_rgba16f_picture(&gpu.device, &gpu.queue, w, h, &edge);
+        for (kind, uniforms, plate) in cases {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let pic = float16
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    &src16,
+                    (w, h),
+                    &[ChainPass::Single { kind, uniforms }],
+                )
+                .expect(kind);
+            gpu.queue.submit([enc.finish()]);
+            let far = read_picture_rgba(&gpu, &pic, w, h)[0];
+            let f16_plate = if plate > 5.0 { 8.0 } else { 4.0 };
+            assert_eq!(far[0], f16_plate, "{kind} float16 far pixel: {far:?}");
+        }
+    }
+
+    #[test]
+    fn float32_curves_and_levels_carry_values_above_one_where_float16_clips_them() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let words =
+            |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        // An identity curve whose slopes at 1.0 (alpha of the last three texels: red, green, blue from the end) are
+        // 1, 0 and 0.5: a float32 project continues each channel past 1.0 along its own slope.
+        let one = f32_to_f16_word(1.0);
+        let mut curve = Vec::with_capacity(256 * 4);
+        for i in 0..256usize {
+            let v = f32_to_f16_word(i as f32 / 255.0);
+            let slope = match 255 - i {
+                0 => one,
+                1 => f32_to_f16_word(0.0),
+                2 => f32_to_f16_word(0.5),
+                _ => one,
+            };
+            curve.extend_from_slice(&[v, v, v, slope]);
+        }
+        let plate = [[2.5f32, 2.5, 2.5, 1.0]; 16];
+        let curves = |chain: &EffectChain, src: &Picture| {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let pic = chain
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    src,
+                    (4, 4),
+                    &[ChainPass::Data {
+                        kind: "gpu-curves",
+                        uniforms: &[],
+                        data: ChainDataTexture {
+                            dimension: DataBinding::D2,
+                            key: "test:identity-with-slopes",
+                            width: 256,
+                            height: 1,
+                            depth: 1,
+                            rgba16f: &curve,
+                        },
+                    }],
+                )
+                .expect("curves");
+            gpu.queue.submit([enc.finish()]);
+            pic
+        };
+        // Levels with input white at 0.5 doubles the plate: 5.0 in float32, 1.0 in float16.
+        let levels_uniforms = words(&[0.0, 0.5, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        let levels = |chain: &EffectChain, src: &Picture| {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let pic = chain
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    src,
+                    (4, 4),
+                    &[ChainPass::Single {
+                        kind: "gpu-levels",
+                        uniforms: &levels_uniforms,
+                    }],
+                )
+                .expect("levels");
+            gpu.queue.submit([enc.finish()]);
+            pic
+        };
+
+        let float32 = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("float32 chain");
+        let (_t, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, 4, 4, &plate);
+        let got = read_picture_rgba32f(&gpu, &curves(&float32, &src), 4, 4)[5];
+        let near = |a: f32, b: f32| (a - b).abs() < 2e-3;
+        assert!(
+            near(got[0], 2.5) && near(got[1], 1.0) && near(got[2], 1.75),
+            "float32 curves above 1.0: {got:?}"
+        );
+        let got = read_picture_rgba32f(&gpu, &levels(&float32, &src), 4, 4)[5];
+        assert!(near(got[0], 5.0), "float32 levels above 1.0: {got:?}");
+
+        let float16 = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("float16 chain");
+        let (_t, src16) = upload_rgba16f_picture(&gpu.device, &gpu.queue, 4, 4, &plate);
+        let got = read_picture_rgba(&gpu, &curves(&float16, &src16), 4, 4)[5];
+        assert!(
+            got[..3].iter().all(|c| near(*c, 1.0)),
+            "float16 curves clip at 1.0: {got:?}"
+        );
+        let got = read_picture_rgba(&gpu, &levels(&float16, &src16), 4, 4)[5];
+        assert!(near(got[0], 1.0), "float16 levels clip at 1.0: {got:?}");
+    }
+
+    #[test]
     fn comp8_look_pass_separates_shaper_and_3d_lut_domains() {
         let gpu = Gpu::new(true).expect("GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         // Linear 1D shaper mapping [0, 2] -> [0, 1] and 2x2x2 identity 3D LUT over [0, 1]
         let mut shaper_words = Vec::with_capacity(1024 * 4);
         for i in 0..1024 {
@@ -2818,7 +3062,12 @@ mod tests {
         layer: &[[f32; 4]],
     ) -> Vec<[f32; 4]> {
         let gpu = Gpu::new(true).expect("the GPU");
-        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
         let (_input_tex, input) = upload_rgba16f_picture(&gpu.device, &gpu.queue, w, h, input);
         let (_layer_tex, layer) = upload_rgba16f_picture(&gpu.device, &gpu.queue, w, h, layer);
         let uniforms: Vec<u8> = uniforms.iter().flat_map(|v| v.to_le_bytes()).collect();

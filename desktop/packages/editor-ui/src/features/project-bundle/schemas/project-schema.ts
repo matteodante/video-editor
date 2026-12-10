@@ -748,6 +748,7 @@ const projectResolutionSchema = z.object({
     .string()
     .regex(/^#[0-9A-Fa-f]{6}$/)
     .optional(),
+  workingFormat: z.enum(['float16', 'float32']).optional(),
 })
 
 const projectSchema = z
