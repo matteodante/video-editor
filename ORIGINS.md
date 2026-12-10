@@ -65,6 +65,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` audio output (allocation-free device callback), master A/V clock, underrun accounting, and mixer telemetry |
 | `crates/editor-engine/src/audio_ring.rs` | `v2` | lock-free SPSC frame ring of atomic slots between the mix worker and the device callback |
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
+| `crates/editor-engine/src/transcript.rs` | `v2` | local transcription of a media file: native 16 kHz decode, the `MemoryBudget` inference ceiling, Whisper from `editor-vision`, returned in source seconds |
+| `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
 | `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
 | `crates/editor-engine/src/render_graph/styles.rs` | `v2` | a layer's effects and styles finished on a canvas-size picture, styles after effects and masks, before the blend mode |
 | `crates/editor-engine/src/render_graph/layer_inputs.rs` | `v2` | cross-layer effect sources drawn on the owner's canvas, with a guard against cycles |
@@ -78,6 +80,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/tests/audio_mixer_graph.rs` | `v2` | the bus graph on generated DC multichannel WAVs: 8-channel routing matrix, buses, pre/post-fader sends, automation block-size invariance, live fader hand-over, zero-allocation mixing, decoder open-ahead |
 | `crates/editor-engine/tests/audio_mixer_perf.rs` | `v2` | ignored release perf check: a 16-track, 4-bus generated project played through the output device, worker mix time per 512-frame block and ring underruns |
 | `crates/editor-ffmpeg-sys/` | `v2` | |
+| `crates/editor-vision/` | `v2` | local inference: ONNX Runtime (`ort`, MIT OR Apache-2.0) loaded from a pinned dylib, SHA-256 pinned model manifests and a store that verifies then renames, Whisper (weights MIT) speech to text with OpenAI's timestamp rules and voiced-frame word timing |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |

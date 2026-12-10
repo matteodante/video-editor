@@ -29,6 +29,9 @@ pub struct MemoryBudget {
     pub export_idle_decoder_frames: usize,
     /// Decoded GPU linear frame cache budget during export.
     pub export_frame_cache_bytes: usize,
+    /// Ceiling for one loaded inference model (weights, a prepacked copy and its working set), checked before
+    /// local transcription loads a model.
+    pub inference_bytes: u64,
 }
 
 impl Default for MemoryBudget {
@@ -44,6 +47,7 @@ impl Default for MemoryBudget {
             idle_decoder_frames: Some(24),
             export_idle_decoder_frames: 1,
             export_frame_cache_bytes: 0,
+            inference_bytes: 1024 * MIB as u64,
         }
     }
 }
@@ -65,6 +69,7 @@ impl MemoryBudget {
                 idle_decoder_frames: Some(12),
                 export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
+                inference_bytes: 768 * MIB as u64,
             };
         }
 
@@ -83,6 +88,7 @@ impl MemoryBudget {
                 idle_decoder_frames: Some(20),
                 export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
+                inference_bytes: 1024 * MIB as u64,
             };
         }
 
@@ -98,6 +104,7 @@ impl MemoryBudget {
                 idle_decoder_frames: Some(30),
                 export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
+                inference_bytes: 2048 * MIB as u64,
             };
         }
 
