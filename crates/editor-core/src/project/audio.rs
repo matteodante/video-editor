@@ -256,6 +256,11 @@ fn collect_timeline_audio(
                     source_fps,
                     ..
                 } => {
+                    // A time-remapped composition shows its pictures out of order, held or reversed; its sound is
+                    // not retimed to follow, so it stays silent rather than play out of sync.
+                    if crate::timeline::precomp::remaps_time(timeline, layer) {
+                        continue;
+                    }
                     if let Some(comp) = ctx.compositions.get(id) {
                         let outer_from = if depth == 0 {
                             layer.from as f64
@@ -519,6 +524,47 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_remapped_composition_is_silent_and_an_unremapped_one_still_plays() {
+        let project = |remap: &str, keyframes: &str| {
+            let json = format!(
+                r#"{{
+                "schemaVersion": "2.1", "id": "p", "name": "p",
+                "metadata": {{ "width": 320, "height": 180, "fps": 30 }},
+                "timeline": {{
+                    "tracks": [{{ "id": "t0", "order": 0 }}],
+                    "items": [{{
+                        "id": "inst", "trackId": "t0", "from": 0, "durationInFrames": 60,
+                        "type": "composition", "compositionId": "inner",
+                        "compositionWidth": 320, "compositionHeight": 180{remap}
+                    }}],
+                    "keyframes": [{keyframes}],
+                    "compositions": [{{
+                        "id": "inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 60,
+                        "tracks": [{{ "id": "it0", "order": 0 }}],
+                        "items": [{{
+                            "id": "leaf", "trackId": "it0", "from": 0, "durationInFrames": 60,
+                            "type": "audio", "mediaId": "m0"
+                        }}]
+                    }}]
+                }}
+            }}"#
+            );
+            Project::parse(&json).expect("parse remap project")
+        };
+        let plain = project("", "");
+        assert_eq!(plain.audio().expect("audio").clips.len(), 1);
+        let frozen = project(r#", "timeRemap": 0.5"#, "");
+        assert!(frozen.audio().expect("audio").clips.is_empty());
+        let ramped = project(
+            "",
+            r#"{"itemId": "inst", "lanes": [{"property": "timeRemap", "keyframes": [
+                {"id": "a", "frame": 0, "value": 0, "easing": "linear"},
+                {"id": "b", "frame": 30, "value": 1.5, "easing": "linear"}]}]}"#,
+        );
+        assert!(ramped.audio().expect("audio").clips.is_empty());
+    }
 
     #[test]
     fn subcomp_audio_respects_source_start_outer_trim_nested_speed_fades_keyframes_and_unique_ids()

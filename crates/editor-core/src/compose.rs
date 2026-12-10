@@ -199,7 +199,7 @@ fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
     }
 }
 
-fn layer_node<'s>(scene: &'s Scene, layer: &'s Layer) -> graph::Node<'s> {
+pub(crate) fn layer_node<'s>(scene: &'s Scene, layer: &'s Layer) -> graph::Node<'s> {
     graph::Node {
         from: layer.from as f64,
         base: resolve_transform(layer.transform.as_ref(), scene.logical, layer_source(layer)),
@@ -316,36 +316,21 @@ impl<'a> Scene<'a> {
         frame: i64,
     ) -> Option<(Scene<'a>, i64)> {
         let Content::Composition {
-            id,
-            width,
-            height,
-            source_start,
-            speed,
-            source_fps,
+            id, width, height, ..
         } = &layer.content
         else {
             return None;
         };
         let composition: &Composition = project.compositions.get(id)?;
-        let local = composition_frame(
-            *source_start,
-            frame - layer.from,
-            *speed,
-            self.fps,
-            source_fps.unwrap_or(composition.fps),
+        let local = crate::timeline::precomp::nested_frame(self, layer, composition, frame)?;
+        let canvas = crate::timeline::precomp::nested_canvas(
+            self,
+            project,
+            layer,
+            composition,
+            (*width, *height),
+            frame,
         );
-        if local < 0 || local >= composition.duration_in_frames {
-            return None;
-        }
-        let (sx, sy, _) = self.scale();
-        let canvas = if self.unscaled() {
-            (*width, *height)
-        } else {
-            (
-                (width * sx).round().max(2.0),
-                (height * sy).round().max(2.0),
-            )
-        };
         Some((
             Scene {
                 timeline: &composition.timeline,

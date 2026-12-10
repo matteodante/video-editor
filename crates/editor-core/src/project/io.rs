@@ -1246,6 +1246,20 @@ fn effects(
                     }
                 };
                 let fits = match (&param, key.as_str()) {
+                    (Param::Bool(_), "wrap" | "preserveTransparency") => true,
+                    (
+                        Param::Text(_),
+                        "layer" | "horizontalSource" | "verticalSource" | "channel",
+                    ) => true,
+                    (
+                        Param::Number(_),
+                        "wrap"
+                        | "preserveTransparency"
+                        | "layer"
+                        | "horizontalSource"
+                        | "verticalSource"
+                        | "channel",
+                    ) => false,
                     (
                         Param::Bool(_),
                         "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"

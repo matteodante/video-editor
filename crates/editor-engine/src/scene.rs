@@ -19,11 +19,13 @@ use editor_core::project::{
 use editor_core::subtitle::resolve_subtitle_text;
 use editor_core::text::{Font, Measurer, TextStyle};
 use editor_core::time::{Rate, to_rate};
+use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::timeline::video::{frame_seconds, source_seconds};
 use editor_gpu::compositing::pin::PinWarper;
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectChain};
 use editor_gpu::pool::TexturePool;
+use editor_gpu::styles::LayerStyler;
 use editor_gpu::text::TextPainter;
 use editor_gpu::transitions::TransitionPainter;
 use editor_types::property::PropertyId;
@@ -398,6 +400,11 @@ pub struct EffectKit<'a> {
     pub effects_for: &'a dyn Fn(&Timeline, &Layer, i64) -> Vec<Effect>,
     pub plan: &'a PlanEffects<'a>,
     pub masks_before: bool,
+    /// Draws layer styles; a layer with styles and no styler is an error.
+    pub styles: Option<&'a LayerStyler>,
+    /// The layers (by their timeline's address and id) whose cross-layer effect inputs are being drawn, so a layer
+    /// reading itself, or two layers reading each other, read nothing instead of recursing.
+    pub reading: &'a RefCell<Vec<(usize, String)>>,
 }
 
 pub struct TextKit<'a> {
@@ -588,10 +595,18 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
                             None => scene.timeline.effects_for(layer, frame),
                         };
-                        if !effects.is_empty()
+                        if (!effects.is_empty() || any_enabled(&layer.layer_styles))
                             && let Some(drawn) = raw.pop()
                         {
-                            raw.push(self.effected(encoder, scene, layer, drawn, &effects, frame)?);
+                            raw.push(self.finished(
+                                encoder,
+                                scene,
+                                layer,
+                                drawn,
+                                &effects,
+                                frame,
+                                omit_guide_layers,
+                            )?);
                         }
                     }
                 }
@@ -605,8 +620,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     }
                     let below_pic = self.flush_layers_to_picture(encoder, &raw, size)?;
                     raw.clear();
-                    let result = self
-                        .run_effect_chain(encoder, scene, &adj.id, &below_pic, &effects, frame)?;
+                    let result = self.run_effect_chain(
+                        encoder,
+                        scene,
+                        &adj.id,
+                        &below_pic,
+                        &effects,
+                        (frame, omit_guide_layers),
+                    )?;
                     let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
                     let placement = LayerPlacement {
                         to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
@@ -1164,6 +1185,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(out)
     }
 
+    /// Runs `effects` (`owner_id`'s, on `scene` at `frame`) over the canvas-size `input`. A cross-layer effect's pass
+    /// reads its source layer as [`FrameDrawer::layer_input`] draws it, and is skipped when that reads nothing.
     pub(crate) fn run_effect_chain(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1171,7 +1194,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         owner_id: &str,
         input: &Picture,
         effects: &[Effect],
-        frame: i64,
+        (frame, omit_guide_layers): (i64, bool),
     ) -> Result<Picture, String> {
         let kit = self
             .effects
@@ -1181,45 +1204,56 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             return Err("effects on a canvas under two pixels, which v2 does not draw yet".into());
         }
         let passes = Self::plan_effect_passes(scene, kit, effects, frame, owner_id)?;
+        let sources =
+            self.layer_inputs(encoder, scene, owner_id, &passes, frame, omit_guide_layers)?;
         let chain: Vec<ChainPass<'_>> = passes
             .iter()
-            .map(|p| match p {
-                Pass::Single { kind, uniforms } => ChainPass::Single { kind, uniforms },
-                Pass::Batch { uniforms } => ChainPass::Batch { uniforms },
-                Pass::Data {
-                    kind,
-                    uniforms,
-                    data,
-                } => ChainPass::Data {
-                    kind,
-                    uniforms,
-                    data: ChainDataTexture {
-                        dimension: match data.kind {
-                            DataTextureKind::Tex2dRgba16F => DataBinding::D2,
-                            DataTextureKind::Tex3dRgba16F => DataBinding::D3,
+            .zip(&sources)
+            .filter_map(|(p, source)| {
+                Some(match p {
+                    Pass::Single { kind, uniforms } => ChainPass::Single { kind, uniforms },
+                    Pass::Batch { uniforms } => ChainPass::Batch { uniforms },
+                    Pass::Data {
+                        kind,
+                        uniforms,
+                        data,
+                    } => ChainPass::Data {
+                        kind,
+                        uniforms,
+                        data: ChainDataTexture {
+                            dimension: match data.kind {
+                                DataTextureKind::Tex2dRgba16F => DataBinding::D2,
+                                DataTextureKind::Tex3dRgba16F => DataBinding::D3,
+                            },
+                            key: &data.key,
+                            width: data.width,
+                            height: data.height,
+                            depth: data.depth,
+                            rgba16f: &data.rgba16f,
                         },
-                        key: &data.key,
-                        width: data.width,
-                        height: data.height,
-                        depth: data.depth,
-                        rgba16f: &data.rgba16f,
                     },
-                },
-                Pass::Compute { kind, uniforms } => ChainPass::Compute { kind, uniforms },
+                    Pass::Compute { kind, uniforms } => ChainPass::Compute { kind, uniforms },
+                    Pass::Layer { kind, uniforms, .. } => ChainPass::Layer {
+                        kind,
+                        uniforms,
+                        layer: source.as_deref()?,
+                    },
+                })
             })
             .collect();
         kit.chain.paint(self.device, encoder, input, size, &chain)
     }
 
-    pub(crate) fn effected(
+    /// `drawn` (what `layer` drew last) baked at full canvas size with its placement, masks included, but no blend
+    /// mode; returns the placement that draws the baked picture back where it belongs.
+    pub(crate) fn on_effect_canvas(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         layer: &Layer,
         (placement, source): (LayerPlacement, Source),
-        effects: &[Effect],
         frame: i64,
-    ) -> Result<(LayerPlacement, Source), String> {
+    ) -> Result<(LayerPlacement, Picture), String> {
         let kit = self
             .effects
             .ok_or("a layer with effects, with no effect shaders loaded")?;
@@ -1252,14 +1286,32 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             canvas.texture(),
             &[(before, picture, before_mask.as_deref())],
         );
-        let canvas_pic = Picture::from_pooled(canvas);
-        let result =
-            self.run_effect_chain(encoder, scene, &layer.id, &canvas_pic, effects, frame)?;
         let mut after = canvas_placement(scene, layer, frame).map_err(|e| e.0)?;
         if kit.masks_before {
             after.masks = Default::default();
         }
         after.blend_mode = layer.blend_mode;
+        Ok((after, Picture::from_pooled(canvas)))
+    }
+
+    pub(crate) fn effected(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        drawn: (LayerPlacement, Source),
+        effects: &[Effect],
+        (frame, omit_guide_layers): (i64, bool),
+    ) -> Result<(LayerPlacement, Source), String> {
+        let (after, canvas_pic) = self.on_effect_canvas(encoder, scene, layer, drawn, frame)?;
+        let result = self.run_effect_chain(
+            encoder,
+            scene,
+            &layer.id,
+            &canvas_pic,
+            effects,
+            (frame, omit_guide_layers),
+        )?;
         Ok((after, Source::Drawn(Rc::new(result))))
     }
 
@@ -1298,11 +1350,18 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 Some(kit) => (kit.effects_for)(scene.timeline, participant, frame),
                 None => scene.timeline.effects_for(participant, frame),
             };
-            if !effects.is_empty()
+            if (!effects.is_empty() || any_enabled(&participant.layer_styles))
                 && let Some(drawn) = part_layers.pop()
             {
-                let mut effected =
-                    self.effected(encoder, scene, participant, drawn, &effects, frame)?;
+                let mut effected = self.finished(
+                    encoder,
+                    scene,
+                    participant,
+                    drawn,
+                    &effects,
+                    frame,
+                    omit_guide_layers,
+                )?;
                 effected.0.masks = Default::default();
                 effected.0.blend_mode = 0;
                 part_layers.push(effected);
