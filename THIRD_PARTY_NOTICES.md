@@ -36,6 +36,17 @@ Both FFmpeg builders fetch these exact releases over HTTPS from upstream, check 
 | SVT-AV1 (Alliance for Open Media) | `4.3.0`, `https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.bz2` | BSD-3-Clause-Clear (`LICENSE.md`; code from up to v0.8.7 also BSD-2-Clause, `LICENSE-BSD2.md`), with the Alliance for Open Media Patent License 1.0 (`PATENTS.md`) | AV1 software encoder (`libsvtav1`). Bundles `third_party/fastfeat` (BSD-3-Clause) and `third_party/safestringlib` (MIT) |
 | Opus (Xiph.Org) | `1.6.1`, `https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz` | BSD-3-Clause, with the royalty-free patent licences of Xiph.Org, Microsoft and Broadcom that `COPYING` names | Opus audio encoder and decoder (`libopus`) |
 
+## Test Fonts (`crates/editor-text/tests/fonts/`, Not Shipped)
+
+`scripts/build-text-test-fonts.py` subsets these faces from pinned Fontsource npm tarballs (SHA-256 checked) for the text tests; `SOURCES.txt` in that folder lists versions, hashes and character sets. Each subset is a Modified Version under the SIL Open Font License 1.1 and keeps its upstream names, none of which uses a Reserved Font Name. `test-bitmap-sbix.ttf` and `test-bitmap-cbdt.ttf` there are drawn from code and carry no third-party data.
+
+| Component | Files | License | Notice |
+|---|---|---|---|
+| Inter 4.001 (`@fontsource/inter` `5.3.0`, `@fontsource-variable/inter` `5.3.1`) | `inter-latin-400.ttf`, `inter-latin-700.ttf`, `inter-latin-ext-400.ttf`, `inter-variable-latin.ttf` | SIL OFL-1.1 | `OFL-inter.txt` (`Copyright 2016 The Inter Project Authors`) |
+| Noto Sans Arabic 2.012 (`@fontsource/noto-sans-arabic` `5.3.1`) | `noto-sans-arabic-400.ttf` | SIL OFL-1.1 | `OFL-noto-sans-arabic.txt` (`Copyright 2022 The Noto Project Authors`) |
+| Noto Sans SC 2.004 (`@fontsource/noto-sans-sc` `5.3.2`) | `noto-sans-cjk-400.ttf` | SIL OFL-1.1, Reserved Font Name `Source` (not used by the subset's names) | `OFL-noto-sans-cjk.txt`; the font's name ID 0 reads `(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.` |
+| Noto Color Emoji 2.055 (`@fontsource/noto-color-emoji` `5.3.4`) | `noto-color-emoji-colrv1.ttf` | SIL OFL-1.1 | `OFL-noto-color-emoji.txt` (`Copyright 2021 Google Inc.`) |
+
 ## Models Downloaded on User Demand (Not Bundled)
 
 The editor makes no network request the user did not initiate. Optional AI models (Whisper / Parakeet ASR, RIFE interpolation, CLIP / MiniLM semantic search) are downloaded on demand from Hugging Face only when triggered by the user and stored locally under `<userData>/models/` or browser Cache Storage.

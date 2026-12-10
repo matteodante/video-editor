@@ -1,0 +1,198 @@
+Fonts for crates/editor-text's tests, built by scripts/build-text-test-fonts.py
+(python3 -I, fontTools 4.68.0). Run it again to rebuild them; it fails unless every
+font hashes to the sha256 below. Plain TrueType, no WOFF, no build timestamp.
+
+inter-latin-400.ttf
+  size: 34016 bytes
+  sha256: 96a294b50d5b0564f0b75df2793e4b05dbe6f45f4898b12cb16901e7cae7e022
+  source: @fontsource/inter@5.3.0
+  tarball: https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz
+  tarball sha256: 02034af8d41dcc67ac8eab88f642e129bb8a2e8922abf30229c32725f54d8fd6
+  file in tarball: package/files/inter-latin-400-normal.woff
+  characters (102): U+0020 U+0021 U+0022 U+0023 U+0024 U+0025 U+0026 U+0027 U+0028 U+0029 U+002A U+002B U+002C U+002D U+002E U+002F U+0030 U+0031 U+0032 U+0033 U+0034 U+0035 U+0036 U+0037 U+0038 U+0039 U+003A U+003B U+003C U+003D U+003E U+003F U+0040 U+0041 U+0042 U+0043 U+0044 U+0045 U+0046 U+0047 U+0048 U+0049 U+004A U+004B U+004C U+004D U+004E U+004F U+0050 U+0051 U+0052 U+0053 U+0054 U+0055 U+0056 U+0057 U+0058 U+0059 U+005A U+005B U+005C U+005D U+005E U+005F U+0060 U+0061 U+0062 U+0063 U+0064 U+0065 U+0066 U+0067 U+0068 U+0069 U+006A U+006B U+006C U+006D U+006E U+006F U+0070 U+0071 U+0072 U+0073 U+0074 U+0075 U+0076 U+0077 U+0078 U+0079 U+007A U+007B U+007C U+007D U+007E U+00E7 U+00C7 U+00F6 U+00D6 U+00FC U+00DC U+0131
+  glyphs: 230 (source 515)
+  tables: GDEF GPOS GSUB OS/2 STAT cmap gasp glyf head hhea hmtx loca maxp name post
+  names: family 'Inter', style 'Regular', full 'Inter Regular', PostScript 'Inter-Regular' (kept from the source)
+  name ID 13: absent; name ID 14: https://openfontlicense.org
+  licence: SIL Open Font License 1.1, OFL-inter.txt (the package's LICENSE, verbatim)
+  reserved font name: none (the LICENSE header and name IDs 0, 13, 14 declare none)
+
+inter-latin-700.ttf
+  size: 34036 bytes
+  sha256: c2af7a95377a38b842b7fc0e11bb9def8d2925666a389648133139845d404bac
+  source: @fontsource/inter@5.3.0
+  tarball: https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz
+  tarball sha256: 02034af8d41dcc67ac8eab88f642e129bb8a2e8922abf30229c32725f54d8fd6
+  file in tarball: package/files/inter-latin-700-normal.woff
+  characters (102): U+0020 U+0021 U+0022 U+0023 U+0024 U+0025 U+0026 U+0027 U+0028 U+0029 U+002A U+002B U+002C U+002D U+002E U+002F U+0030 U+0031 U+0032 U+0033 U+0034 U+0035 U+0036 U+0037 U+0038 U+0039 U+003A U+003B U+003C U+003D U+003E U+003F U+0040 U+0041 U+0042 U+0043 U+0044 U+0045 U+0046 U+0047 U+0048 U+0049 U+004A U+004B U+004C U+004D U+004E U+004F U+0050 U+0051 U+0052 U+0053 U+0054 U+0055 U+0056 U+0057 U+0058 U+0059 U+005A U+005B U+005C U+005D U+005E U+005F U+0060 U+0061 U+0062 U+0063 U+0064 U+0065 U+0066 U+0067 U+0068 U+0069 U+006A U+006B U+006C U+006D U+006E U+006F U+0070 U+0071 U+0072 U+0073 U+0074 U+0075 U+0076 U+0077 U+0078 U+0079 U+007A U+007B U+007C U+007D U+007E U+00E7 U+00C7 U+00F6 U+00D6 U+00FC U+00DC U+0131
+  glyphs: 230 (source 515)
+  tables: GDEF GPOS GSUB OS/2 STAT cmap gasp glyf head hhea hmtx loca maxp name post
+  names: family 'Inter', style 'Bold', full 'Inter Bold', PostScript 'Inter-Bold' (kept from the source)
+  name ID 13: absent; name ID 14: https://openfontlicense.org
+  licence: SIL Open Font License 1.1, OFL-inter.txt (the package's LICENSE, verbatim)
+  reserved font name: none (the LICENSE header and name IDs 0, 13, 14 declare none)
+
+inter-latin-ext-400.ttf
+  size: 9888 bytes
+  sha256: 3f38e9f1f18251fcd9c986b89fa97cd7525f0e38a9d31d754c00994dbb846028
+  source: @fontsource/inter@5.3.0
+  tarball: https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz
+  tarball sha256: 02034af8d41dcc67ac8eab88f642e129bb8a2e8922abf30229c32725f54d8fd6
+  file in tarball: package/files/inter-latin-ext-400-normal.woff
+  characters (51): U+011F U+011E U+015F U+015E U+0130 U+0142 U+0141 U+0105 U+0104 U+0107 U+0106 U+0119 U+0118 U+0144 U+0143 U+015B U+015A U+017A U+0179 U+017C U+017B U+010D U+010C U+010F U+010E U+011B U+011A U+0148 U+0147 U+0159 U+0158 U+0161 U+0160 U+0165 U+0164 U+016F U+016E U+017E U+017D U+0151 U+0150 U+0171 U+0170 U+0219 U+0218 U+021B U+021A U+0103 U+0102 U+0304 U+0308
+  glyphs: 86 (source 859)
+  tables: GDEF GPOS GSUB OS/2 STAT cmap gasp glyf head hhea hmtx loca maxp name post
+  names: family 'Inter', style 'Regular', full 'Inter Regular', PostScript 'Inter-Regular' (kept from the source)
+  name ID 13: absent; name ID 14: https://openfontlicense.org
+  licence: SIL Open Font License 1.1, OFL-inter.txt (the package's LICENSE, verbatim)
+  reserved font name: none (the LICENSE header and name IDs 0, 13, 14 declare none)
+
+inter-variable-latin.ttf
+  size: 64652 bytes
+  sha256: b68231de8886c27208f20910c734956e62cd62df911dda3ecfcb495301b827f7
+  source: @fontsource-variable/inter@5.3.1
+  tarball: https://registry.npmjs.org/@fontsource-variable/inter/-/inter-5.3.1.tgz
+  tarball sha256: 4dd25405e92ba54d85757ab625583db6ceedecb32ea3a7acf5638a170a08934e
+  file in tarball: package/files/inter-latin-wght-normal.woff2
+  characters (95): U+0020 U+0021 U+0022 U+0023 U+0024 U+0025 U+0026 U+0027 U+0028 U+0029 U+002A U+002B U+002C U+002D U+002E U+002F U+0030 U+0031 U+0032 U+0033 U+0034 U+0035 U+0036 U+0037 U+0038 U+0039 U+003A U+003B U+003C U+003D U+003E U+003F U+0040 U+0041 U+0042 U+0043 U+0044 U+0045 U+0046 U+0047 U+0048 U+0049 U+004A U+004B U+004C U+004D U+004E U+004F U+0050 U+0051 U+0052 U+0053 U+0054 U+0055 U+0056 U+0057 U+0058 U+0059 U+005A U+005B U+005C U+005D U+005E U+005F U+0060 U+0061 U+0062 U+0063 U+0064 U+0065 U+0066 U+0067 U+0068 U+0069 U+006A U+006B U+006C U+006D U+006E U+006F U+0070 U+0071 U+0072 U+0073 U+0074 U+0075 U+0076 U+0077 U+0078 U+0079 U+007A U+007B U+007C U+007D U+007E
+  glyphs: 223 (source 518)
+  tables: GDEF GPOS GSUB HVAR MVAR OS/2 STAT avar cmap fvar gasp glyf gvar head hhea hmtx loca maxp name post prep
+  names: family 'Inter', style 'Regular', full 'Inter Regular', PostScript 'Inter-Regular' (kept from the source)
+  name ID 13: absent; name ID 14: https://openfontlicense.org
+  licence: SIL Open Font License 1.1, OFL-inter.txt (the package's LICENSE, verbatim)
+  reserved font name: none (the LICENSE header and name IDs 0, 13, 14 declare none)
+  axis: wght 100-900, default 400
+  advances (font units, unitsPerEm 2048) of 'n', 'o', 'W', '1':
+    wght 100: [1196, 1186, 1902, 752]
+    wght 400: [1210, 1228, 2018, 833]
+    wght 700: [1275, 1256, 2125, 883]
+    wght 800: [1301, 1268, 2168, 904]
+    wght 900: [1330, 1280, 2216, 926]
+
+noto-sans-arabic-400.ttf
+  size: 24068 bytes
+  sha256: 6b576ef96aceff49c30f1f2e22acfc97cb3b00f096ca144dd59f9a61830cbd67
+  source: @fontsource/noto-sans-arabic@5.3.1
+  tarball: https://registry.npmjs.org/@fontsource/noto-sans-arabic/-/noto-sans-arabic-5.3.1.tgz
+  tarball sha256: d1b94affd3689ea9157caa0b6609e567cdd4a840b299544e43441583ad877084
+  file in tarball: package/files/noto-sans-arabic-arabic-400-normal.woff
+  characters (64): U+0020 U+060C U+061B U+061F U+0621 U+0622 U+0623 U+0624 U+0625 U+0626 U+0627 U+0628 U+0629 U+062A U+062B U+062C U+062D U+062E U+062F U+0630 U+0631 U+0632 U+0633 U+0634 U+0635 U+0636 U+0637 U+0638 U+0639 U+063A U+063B U+063C U+063D U+063E U+063F U+0640 U+0641 U+0642 U+0643 U+0644 U+0645 U+0646 U+0647 U+0648 U+0649 U+064A U+064B U+064C U+064D U+064E U+064F U+0650 U+0651 U+0652 U+0660 U+0661 U+0662 U+0663 U+0664 U+0665 U+0666 U+0667 U+0668 U+0669
+  glyphs: 156 (source 1340)
+  tables: GDEF GPOS GSUB OS/2 STAT cmap gasp glyf head hhea hmtx loca maxp name post
+  names: family 'Noto Sans Arabic', style 'Regular', full 'Noto Sans Arabic Regular', PostScript 'NotoSansArabic-Regular' (kept from the source)
+  name ID 13: absent; name ID 14: https://scripts.sil.org/OFL
+  licence: SIL Open Font License 1.1, OFL-noto-sans-arabic.txt (the package's LICENSE, verbatim)
+  reserved font name: none (the LICENSE header and name IDs 0, 13, 14 declare none)
+  GSUB features: ccmp fina init locl medi pnum rlig tnum; GPOS features: kern mark mkmk
+  ccmp splits dotted letters into a dotless base and its dots (U+0628 -> uni066E + dotbelowar); init/medi/fina then change the base
+  checked: distinct init, medi and fina forms for U+0628 U+062A U+0633 U+0639 U+0643 U+0644 U+0645 U+0647 U+064A, a fina form and no init form for U+0627; the source has no isol feature (isolated forms are the cmap glyphs)
+  lam-alef: rlig's contextual lookups replace lam init (uni0644.init) with uni0644.init.rlig, lam medi (uni0644.medi) with uni0644.medi.rlig, alef fina (uni0627.fina) with uni0627.fina.rlig; there is no lam-alef ligature glyph
+  GSUB lookups kept of the source's: ccmp 3/4, init 2/2, medi 2/2, fina 1/1, rlig 5/9, liga 0/1 (the layout closure drops lookups no kept glyph reaches: rlig's for U+06BE and similar letters, and liga's only one, the U+FDF2 Allah ligature, which needs U+0670)
+
+noto-sans-cjk-400.ttf
+  size: 11764 bytes
+  sha256: 91615159c7b7dd9813595025d93d9ad824ba71cbe52956985bf3910bfbc672f9
+  source: @fontsource/noto-sans-sc@5.3.2
+  tarball: https://registry.npmjs.org/@fontsource/noto-sans-sc/-/noto-sans-sc-5.3.2.tgz
+  tarball sha256: 99d1099540af2781b111ae3f03e09f189cb450c85e95d884c0f779d15e93d1df
+  file in tarball: package/files/noto-sans-sc-chinese-simplified-400-normal.woff
+  characters (46): U+0020 U+3000 U+3001 U+3002 U+300A U+300B U+300C U+300D U+4E00 U+4E09 U+4E16 U+4E2D U+4E50 U+4E8C U+4F60 U+52A8 U+5934 U+597D U+5B57 U+5C3E U+5E55 U+5E74 U+5F71 U+5FEB U+6211 U+6587 U+65B0 U+6807 U+6B22 U+6D4B U+7247 U+7535 U+753B U+754C U+7684 U+7F16 U+89C6 U+8BD5 U+8F91 U+8FCE U+9891 U+9898 U+FF01 U+FF0C U+FF1A U+FF1F
+  test strings: 你好世界 / 你好　世界 / 字幕标题 / 动画文字 / 中文视频编辑 / 新年快乐！ / 欢迎，我的电影。 / 「片头」《片尾》 / 测试：一、二、三？
+  glyphs: 57 (source 8248)
+  tables: BASE GPOS GSUB OS/2 STAT cmap gasp glyf head hhea hmtx loca maxp name post prep vhea vmtx
+  names: family 'Noto Sans SC Thin', style 'Regular', full 'Noto Sans SC Thin Regular', PostScript 'NotoSansSCThin-Regular' (kept from the source)
+  name ID 13: absent; name ID 14: http://scripts.sil.org/OFL
+  licence: SIL Open Font License 1.1, OFL-noto-sans-cjk.txt (the package's LICENSE, verbatim)
+  reserved font name: name ID 0 declares 'Source'; no family name uses it, so the names are kept
+
+noto-color-emoji-colrv1.ttf
+  size: 9640 bytes
+  sha256: 9655262e41f49a6e5b3d6a48443f49e3eecbbeead8b476cb589e7ef5a4dfc959
+  source: @fontsource/noto-color-emoji@5.3.4
+  tarball: https://registry.npmjs.org/@fontsource/noto-color-emoji/-/noto-color-emoji-5.3.4.tgz
+  tarball sha256: 9e0a4f6589bcf054ccd6b07c676497621f0bc51d9033441696f000e51b52212e
+  file in tarball: package/files/noto-color-emoji-emoji-400-normal.woff
+  characters (8): U+1F600 U+1F44D U+1F308 U+1F3AC U+2764 U+1F525 U+1F916 U+200D
+  glyphs: 73 (source 42325)
+  tables: COLR CPAL GSUB OS/2 cmap glyf head hhea hmtx loca maxp name post vhea vmtx
+  names: family 'Noto Color Emoji', style 'Regular', full 'Noto Color Emoji', PostScript 'NotoColorEmoji' (kept from the source)
+  name ID 13: absent; name ID 14: http://scripts.sil.org/OFL
+  licence: SIL Open Font License 1.1, OFL-noto-color-emoji.txt (the package's LICENSE, verbatim)
+  reserved font name: none (the LICENSE header and name IDs 0, 13, 14 declare none)
+  paint formats per emoji (count of each Paint in its graph):
+    U+2764 (glyph 4): PaintColrLayers 1, PaintGlyph 5, PaintSolid 5, PaintTransform 1
+    U+1F308 (glyph 7): PaintColrLayers 1, PaintGlyph 6, PaintSolid 6
+    U+1F3AC (glyph 1): PaintColrLayers 1, PaintGlyph 30, PaintSolid 30, PaintTransform 8
+    U+1F44D (glyph 5): PaintColrLayers 1, PaintGlyph 6, PaintSolid 6
+    U+1F525 (glyph 8): PaintColrLayers 1, PaintGlyph 2, PaintRadialGradient 2, PaintTransform 2
+    U+1F600 (glyph 2): PaintColrLayers 1, PaintGlyph 10, PaintRadialGradient 1, PaintSolid 9, PaintTransform 4
+    U+1F916 (glyph 3): PaintColrLayers 1, PaintGlyph 15, PaintLinearGradient 8, PaintRadialGradient 2, PaintSolid 5, PaintTransform 8
+    U+2764 U+200D U+1F525 (glyph 6): PaintColrLayers 1, PaintGlyph 8, PaintLinearGradient 4, PaintRadialGradient 2, PaintScale 1, PaintSolid 2
+  paint formats in the font: PaintColrLayers, PaintGlyph, PaintLinearGradient, PaintRadialGradient, PaintScale, PaintSolid, PaintTransform
+  COLR version 1, CPAL palettes 1, ClipList yes; the SVG table is dropped
+  U+FE0F has no glyph of its own; the cmap's format 14 subtable maps U+2764 U+FE0F to the default glyph, U+1F3AC U+FE0F to the default glyph, U+1F44D U+FE0F to the default glyph (selectors: U+FE0F); the ZWJ ligature in ccmp lists no U+FE0F
+  test sequences: U+2764 U+FE0F; U+2764 U+FE0F U+200D U+1F525
+
+test-bitmap-sbix.ttf
+  size: 204432 bytes
+  sha256: ab6392d887f44d44e985605d77ad92a2df1749251c865ef19fddea5bcf12ba02
+  source: generated by this script from code alone (no third-party data)
+  glyphs: 5 (.notdef, space, u1F600, uni2B50, uni25A0)
+  tables: OS/2 cmap glyf head hhea hmtx loca maxp name post sbix
+  names: family 'Test Bitmap Sbix', style 'Regular'
+  unitsPerEm 1024; hhea/OS/2 ascender 56 px, descender -8 px at ppem 64; glyph advance 64 px (1024 units); .notdef and space 512 units
+  strikes: 64, 128 ppem; PNG 8-bit RGBA, straight alpha (a premultiplying decoder may return a half-alpha channel one off, e.g. G 159 for 160 at alpha 128)
+  u1F600 U+1F600 at 64 ppem: image 64x64 px, left 0, top 56 (sbix originOffsetX 0 originOffsetY -8)
+    pixel (16, 16) = RGBA (230, 40, 20, 255)
+    pixel (47, 16) = RGBA (20, 90, 230, 255)
+    pixel (32, 47) = RGBA (250, 210, 30, 255)
+    pixel (2, 2) = RGBA (0, 0, 0, 0)
+  u1F600 U+1F600 at 128 ppem: image 128x128 px, left 0, top 112 (sbix originOffsetX 0 originOffsetY -16)
+    pixel (32, 32) = RGBA (230, 40, 20, 255)
+    pixel (94, 32) = RGBA (20, 90, 230, 255)
+    pixel (64, 94) = RGBA (250, 210, 30, 255)
+    pixel (4, 4) = RGBA (0, 0, 0, 0)
+  uni2B50 U+2B50 at 64 ppem: image 64x64 px, left 0, top 56 (sbix originOffsetX 0 originOffsetY -8)
+    pixel (32, 16) = RGBA (255, 140, 0, 255)
+    pixel (16, 47) = RGBA (30, 160, 80, 128)
+    pixel (47, 47) = RGBA (200, 30, 160, 255)
+    pixel (61, 61) = RGBA (0, 0, 0, 0)
+  uni2B50 U+2B50 at 128 ppem: image 128x128 px, left 0, top 112 (sbix originOffsetX 0 originOffsetY -16)
+    pixel (64, 32) = RGBA (255, 140, 0, 255)
+    pixel (32, 94) = RGBA (30, 160, 80, 128)
+    pixel (94, 94) = RGBA (200, 30, 160, 255)
+    pixel (122, 122) = RGBA (0, 0, 0, 0)
+  uni25A0 U+25A0 at 64 ppem: image 40x48 px, left 12, top 52 (sbix originOffsetX 12 originOffsetY 4)
+    pixel (4, 4) = RGBA (255, 255, 255, 255)
+    pixel (20, 24) = RGBA (110, 40, 220, 255)
+    pixel (35, 43) = RGBA (0, 0, 0, 255)
+  uni25A0 U+25A0 at 128 ppem: image 80x96 px, left 24, top 104 (sbix originOffsetX 24 originOffsetY 8)
+    pixel (8, 8) = RGBA (255, 255, 255, 255)
+    pixel (40, 48) = RGBA (110, 40, 220, 255)
+    pixel (70, 86) = RGBA (0, 0, 0, 255)
+
+test-bitmap-cbdt.ttf
+  size: 42088 bytes
+  sha256: 48f20f22461dc33b2b11cf6c4b2990882c0cee0782d23e1c328eb0db1ca9e08a
+  source: generated by this script from code alone (no third-party data)
+  glyphs: 5 (.notdef, space, u1F600, uni2B50, uni25A0)
+  tables: CBDT CBLC OS/2 cmap glyf head hhea hmtx loca maxp name post
+  names: family 'Test Bitmap Cbdt', style 'Regular'
+  unitsPerEm 1024; hhea/OS/2 ascender 56 px, descender -8 px at ppem 64; glyph advance 64 px (1024 units); .notdef and space 512 units
+  strikes: 64 ppem; PNG 8-bit RGBA, straight alpha (a premultiplying decoder may return a half-alpha channel one off, e.g. G 159 for 160 at alpha 128)
+  u1F600 U+1F600 at 64 ppem: image 64x64 px, left 0, top 56 (CBDT BearingX 0 BearingY 56 Advance 64)
+    pixel (16, 16) = RGBA (230, 40, 20, 255)
+    pixel (47, 16) = RGBA (20, 90, 230, 255)
+    pixel (32, 47) = RGBA (250, 210, 30, 255)
+    pixel (2, 2) = RGBA (0, 0, 0, 0)
+  uni2B50 U+2B50 at 64 ppem: image 64x64 px, left 0, top 56 (CBDT BearingX 0 BearingY 56 Advance 64)
+    pixel (32, 16) = RGBA (255, 140, 0, 255)
+    pixel (16, 47) = RGBA (30, 160, 80, 128)
+    pixel (47, 47) = RGBA (200, 30, 160, 255)
+    pixel (61, 61) = RGBA (0, 0, 0, 0)
+  uni25A0 U+25A0 at 64 ppem: image 40x48 px, left 12, top 52 (CBDT BearingX 12 BearingY 52 Advance 64)
+    pixel (4, 4) = RGBA (255, 255, 255, 255)
+    pixel (20, 24) = RGBA (110, 40, 220, 255)
+    pixel (35, 43) = RGBA (0, 0, 0, 255)
+
+total: 434584 bytes of fonts

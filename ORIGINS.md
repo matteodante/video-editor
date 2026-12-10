@@ -10,6 +10,8 @@
 
 Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 1 keeps it out).
 
+The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-party test data, not editor code: no origin above fits them, and `THIRD_PARTY_NOTICES.md` and that folder's `SOURCES.txt` record where they come from.
+
 | Path | Origin | From |
 |---|---|---|
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
@@ -86,9 +88,12 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-ffmpeg-sys/` | `v2` | |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
+| `crates/editor-text/tests/fonts/test-bitmap-sbix.ttf` | `v2` | drawn by `scripts/build-text-test-fonts.py` from code alone |
+| `crates/editor-text/tests/fonts/test-bitmap-cbdt.ttf` | `v2` | drawn by `scripts/build-text-test-fonts.py` from code alone |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |
 | `crates/editor-gpu/src/input_color.rs` | `v2` | extensible `InputColorSpace` + `ColorSpaceRegistry` hook with built-in color-space standards |
 | `crates/editor-gpu/src/working.rs` | `v2` | the project working format (`Rgba16Float` or `Rgba32Float` intermediates) and the per-line `// float32:` shader variants it selects |
+| `crates/editor-gpu/src/text/` | `v2` | colour glyphs through vello clips, blend layers and gradients; bitmap glyphs from a bounded texture cache; blurred groups in a decimated atlas (separable Gaussian, instanced composite); their pixel tests and frame benchmark |
 | `crates/editor-gpu/tests/wgsl_validate.rs` | `v2` | CPU `naga` WGSL parser/validator and 16-byte uniform layout alignment checks |
 | `crates/editor-gpu/src/scopes/` | `0.1.11` | `studio/src/infrastructure/gpu-scopes/` concepts rebuilt natively on pre-blit half-float frames |
 | `crates/editor-gpu/src/effects/flow.rs` | `0.1.11` | `studio/src/studio/optical-flow/` (dispatches and uniforms transliterated) |
@@ -229,6 +234,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |
+| `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
 | `fuzz/fuzz_targets/expression_parser.rs` | `v2` | `cargo-fuzz` target compiling and evaluating After Effects expressions |
 | `fuzz/seeds/` | `v2` | seed inputs for the `cargo-fuzz` targets |
