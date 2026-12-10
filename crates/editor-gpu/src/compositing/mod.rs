@@ -24,8 +24,8 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 const MASK_COMMON_WGSL: &str = r#"
 // One analytic mask (`editor_types::compose::MaskShape`): `shape.x` coverage (0 rect clip, 2 filled rect),
-// `more` inverted / opacity / feather / 1 when it is rasterized, `rect` canvas bounds (left, top, right, bottom).
-// The masks `MaskSet::inline` does not cut here are rasterized into `mask_tex` (`compositing::masks`).
+// `more` inverted / opacity / feather, `rect` canvas bounds (left, top, right, bottom). Only the masks
+// `MaskSet::inline` cuts here are listed; the others reach the pass rasterized, in `mask_tex` (`compositing::masks`).
 struct Mask {
     shape: vec4f,
     more: vec4f,
@@ -77,9 +77,6 @@ fn mask_factor(position: vec2f, mutation: u32) -> f32 {
     }
     for (var k = 0u; k < u32(layer.mask_count.x); k++) {
         let m = layer.masks[k];
-        if (m.more.w > 0.5) {
-            continue;
-        }
         let coverage = u32(m.shape.x);
         if (coverage == 0u) {
             f *= rect_cover(m.rect, position);
@@ -401,6 +398,11 @@ fn layer_words(
     size: (u32, u32),
     has_raster_mask: bool,
 ) -> Vec<f32> {
+    // The masks this pass cuts (`MaskSet::inline`); the check mutation 15 lists them all, feathered or not.
+    let inline: Vec<&MaskShape> = (p.masks.active().iter().enumerate())
+        .filter(|&(k, _)| mutation == 15 || p.masks.inline(k))
+        .map(|(_, m)| m)
+        .collect();
     let [a, c, e, b, d, f] = p.to_layer;
     let members: [[f32; 4]; LAYER_MEMBERS.len() - 1] = [
         [a, c, e, 0.0],
@@ -413,7 +415,7 @@ fn layer_words(
         p.rounded.map_or([0.0; 4], |r| r.rect),
         p.feather,
         [
-            p.masks.count as f32,
+            inline.len() as f32,
             if has_raster_mask && mutation != 12 {
                 1.0
             } else {
@@ -424,12 +426,11 @@ fn layer_words(
         ],
     ];
     let mut words: Vec<f32> = members.iter().flatten().copied().collect();
-    for (k, m) in p.masks.masks.iter().enumerate() {
-        let mut one = mask_words(m);
+    for k in 0..MAX_MASKS {
+        let mut one = inline.get(k).map_or([0.0; MASK_WORDS], |m| mask_words(m));
         if mutation == 15 {
             one[6] = 0.0;
         }
-        one[7] = f32::from(u8::from(!p.masks.inline(k)));
         words.extend_from_slice(&one);
     }
     debug_assert_eq!(

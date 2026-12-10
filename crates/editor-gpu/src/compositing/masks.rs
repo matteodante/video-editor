@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+/// The side of a tile in pixels: at most 32, a tile's row parities being the bits of one word.
 const TILE: u32 = 32;
 /// Coverage in `[0, 1]` needs no more than a half float: its step under 1 is 2^-11, an eighth of an 8-bit LSB.
 const COVERAGE: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
@@ -58,8 +59,8 @@ struct Run {
 // How much of the pixel the mask's shape covers, expanded.
 fn shape(m: Mask, pixel: vec2u) -> f32 {
     let p = vec2f(pixel) + 0.5;
-    let t = tiles[m.ints.x + (pixel.y / 32u) * run.info.z + pixel.x / 32u];
-    var inside = ((t.z >> (pixel.y % 32u)) & 1u) == 1u;
+    let t = tiles[m.ints.x + (pixel.y / TILE) * run.info.z + pixel.x / TILE];
+    var inside = ((t.z >> (pixel.y % TILE)) & 1u) == 1u;
     if (t.y == 0u) {
         return select(0.0, 1.0, inside);
     }
@@ -132,13 +133,13 @@ struct Tile {
     @location(0) @interpolate(flat) value: f32,
 }
 
-// Corner `corner` (a strip: 0 top left, 1 top right, 2 bottom left, 3 bottom right) of the 32-pixel tile `tile`
+// Corner `corner` (a strip: 0 top left, 1 top right, 2 bottom left, 3 bottom right) of the tile `tile`
 // (across, then down), clipped to the canvas, carrying the tile's flat coverage `value`.
 @vertex
 fn tile_vs(@builtin(vertex_index) corner: u32, @location(0) tile: u32, @location(1) value: f32) -> Tile {
     let size = vec2f(run.canvas.xy);
     let at = vec2f(f32(tile % run.info.z), f32(tile / run.info.z));
-    let pixel = min((at + vec2f(f32(corner & 1u), f32(corner >> 1u))) * 32.0, size);
+    let pixel = min((at + vec2f(f32(corner & 1u), f32(corner >> 1u))) * f32(TILE), size);
     return Tile(vec4f(pixel / size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), value);
 }
 
@@ -599,7 +600,7 @@ impl MaskRaster {
                 texture_entry(5),
             ],
         });
-        let source = format!("{FULL_TRIANGLE_WGSL}{MASKS_WGSL}");
+        let source = format!("const TILE: u32 = {TILE}u;\n{FULL_TRIANGLE_WGSL}{MASKS_WGSL}");
         let combine = (
             tile_pipeline(device, "masks", &source, &layout, "fs"),
             tile_pipeline(device, "masks flat", &source, &layout, "flat"),
