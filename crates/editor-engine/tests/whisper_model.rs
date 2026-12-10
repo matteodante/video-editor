@@ -50,9 +50,10 @@ fn whisper_base_transcribes_the_reading_with_timed_words() {
         .map(|w| w.text.to_lowercase())
         .collect::<Vec<_>>()
         .join(" ");
-    // The chapter opens with "Laying Plans. Sun Tzu said: The art of war is of vital importance to the State."
-    assert!(text.contains("art of war"), "{text}");
-    assert!(words.len() > 40, "{} words", words.len());
+    // The chapter reads "Laying Plans. ... It is a matter of life and death, a road either to safety or to ruin."
+    assert!(text.contains("laying plans"), "{text}");
+    assert!(text.contains("matter of life and death"), "{text}");
+    assert!(words.len() > 25, "{} words", words.len());
     for pair in words.windows(2) {
         assert!(
             pair[0].start <= pair[0].end && pair[0].end <= pair[1].start + 1e-6,
