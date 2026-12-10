@@ -35,8 +35,12 @@ export function DopesheetExpressionPresetsMenu({
         return (
           <optgroup key={group} label={t(`expressions.presets.groups.${group.toLowerCase()}`)}>
             {groupedPresets.map((preset) => (
-              <option key={preset.label} value={preset.source} title={preset.description}>
-                {preset.label}
+              <option
+                key={preset.key}
+                value={preset.source}
+                title={t(`${preset.key}.description`, preset.values)}
+              >
+                {t(`${preset.key}.label`)}
               </option>
             ))}
           </optgroup>

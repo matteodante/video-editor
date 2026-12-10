@@ -60,6 +60,242 @@
         "adjust": "Ayarla",
         "motion": "Hareket",
         "timing": "Zamanlama"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "50 ekle",
+            "description": "Sabit bir ofset ekler."
+          },
+          "subtract50": {
+            "label": "50 çıkar",
+            "description": "Sabit bir ofset çıkarır."
+          },
+          "double": {
+            "label": "İki katı",
+            "description": "Ayarlanan değeri iki katına çıkarır."
+          },
+          "half": {
+            "label": "Yarısı",
+            "description": "Ayarlanan değeri yarıya indirir."
+          },
+          "clamp0To100": {
+            "label": "0–100 sınırla",
+            "description": "Sonucu 0 ile 100 arasında tutar."
+          },
+          "gentleOscillation": {
+            "label": "Yumuşak salınım",
+            "description": "Ayarlanan değer etrafında saniyede bir kez yumuşakça salınır."
+          },
+          "fastOscillation": {
+            "label": "Hızlı salınım",
+            "description": "Saniyede iki döngülük daha küçük bir salınım."
+          },
+          "positiveBounce": {
+            "label": "Pozitif sekme",
+            "description": "Ayarlanan değerin üzerinde seker."
+          },
+          "increaseOverTime": {
+            "label": "Zamanla artır",
+            "description": "Saniyede 20 birim ekler."
+          },
+          "increaseByFrame": {
+            "label": "Kare başına artır",
+            "description": "Her kompozisyon karesi için iki birim ekler."
+          },
+          "blendToward100": {
+            "label": "100'e doğru geçiş",
+            "description": "İlk iki saniyede 100'e doğru geçiş yapar."
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "Sağa kaydır",
+            "description": "{{px}} px sağa taşır."
+          },
+          "offsetDown": {
+            "label": "Aşağı kaydır",
+            "description": "{{px}} px aşağı taşır."
+          },
+          "horizontalDrift": {
+            "label": "Yatay sürüklenme",
+            "description": "Saniyede bir kez sola ve sağa sürüklenir."
+          },
+          "verticalBob": {
+            "label": "Dikey salınım",
+            "description": "Saniyede bir kez dikey olarak inip çıkar."
+          },
+          "circularOrbit": {
+            "label": "Dairesel yörünge",
+            "description": "Ayarlanan konum etrafında yörüngede döner."
+          },
+          "ellipticalOrbit": {
+            "label": "Eliptik yörünge",
+            "description": "Geniş bir eliptik yörünge izler."
+          },
+          "positiveBounce": {
+            "label": "Pozitif sekme",
+            "description": "Ayarlanan konumdan aşağı doğru seker."
+          },
+          "glideTowardOrigin": {
+            "label": "Orijine kay",
+            "description": "İki saniyede kompozisyonun sol üst köşesine kayar."
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "%10 büyüt",
+            "description": "İki ekseni de %10 büyütür."
+          },
+          "shrink10": {
+            "label": "%10 küçült",
+            "description": "İki ekseni de %10 küçültür."
+          },
+          "resetTo100": {
+            "label": "%100'e sıfırla",
+            "description": "İki ekseni de %100'e döndürür."
+          },
+          "gentleBreathe": {
+            "label": "Yumuşak nefes",
+            "description": "Saniyede bir döngülük hafif bir ölçek nabzı."
+          },
+          "strongPulse": {
+            "label": "Güçlü nabız",
+            "description": "Belirgin bir ölçek nabzı."
+          },
+          "positivePulse": {
+            "label": "Pozitif nabız",
+            "description": "Küçülmeden ayarlanan ölçeğin üzerinde atar."
+          },
+          "alternatingAxes": {
+            "label": "Dönüşümlü eksenler",
+            "description": "X ve Y ölçek eksenlerini dönüşümlü değiştirir."
+          },
+          "growOverTime": {
+            "label": "Zamanla büyü",
+            "description": "Saniyede ayarlanan ölçeğin %5'i kadar büyür."
+          },
+          "settleToward100": {
+            "label": "%100'e yerleş",
+            "description": "İki saniyede iki ekseni de %100'e doğru geçirir."
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "Çeyrek tur",
+            "description": "90 derece ekler."
+          },
+          "halfTurn": {
+            "label": "Yarım tur",
+            "description": "180 derece ekler."
+          },
+          "reverse": {
+            "label": "Ters çevir",
+            "description": "Ayarlanan açıyı ters çevirir."
+          },
+          "clockwiseSpin": {
+            "label": "Saat yönünde dönüş",
+            "description": "Saniyede 45° saat yönünde döndürür."
+          },
+          "fastSpin": {
+            "label": "Hızlı dönüş",
+            "description": "Saniyede 180° saat yönünde döndürür."
+          },
+          "counterClockwise": {
+            "label": "Saat yönünün tersine",
+            "description": "Saniyede 45° saat yönünün tersine döndürür."
+          },
+          "gentleSwing": {
+            "label": "Yumuşak sallanma",
+            "description": "Ayarlanan açı etrafında 15° sallanır."
+          },
+          "fastWobble": {
+            "label": "Hızlı titreme",
+            "description": "Saniyede üç döngülük küçük bir titreme."
+          },
+          "rotateByFrame": {
+            "label": "Kare başına döndür",
+            "description": "Her kompozisyon karesi için iki derece ekler."
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "Yarı opaklık",
+            "description": "Ayarlanan opaklığı yarıya indirir."
+          },
+          "invertOpacity": {
+            "label": "Opaklığı tersine çevir",
+            "description": "Opaklığı tersine çevirir (0–100)."
+          },
+          "clampValidRange": {
+            "label": "Geçerli aralıkta sınırla",
+            "description": "Opaklığı 0 ile 100 arasında tutar."
+          },
+          "gentlePulse": {
+            "label": "Yumuşak nabız",
+            "description": "Opaklık saniyede bir kez yumuşakça atar."
+          },
+          "strongPulse": {
+            "label": "Güçlü nabız",
+            "description": "Opaklık saniyede bir kez güçlüce atar."
+          },
+          "softBlink": {
+            "label": "Yumuşak yanıp sönme",
+            "description": "İki saniyede bir saydam ile opak arasında geçiş yapar."
+          },
+          "rapidBlink": {
+            "label": "Hızlı yanıp sönme",
+            "description": "Saydam ile opak arasında hızla geçiş yapar."
+          },
+          "fadeOut": {
+            "label": "Yavaşça kaybol",
+            "description": "Opaklığı saniyede 25 azaltır."
+          },
+          "fadeIn": {
+            "label": "Yavaşça belir",
+            "description": "Opaklığı saniyede 25 artırır."
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "0–100 sınırla",
+            "description": "Değeri yüzde benzeri bir aralıkta tutar."
+          },
+          "half": {
+            "label": "Yarısı",
+            "description": "Ayarlanan değeri yarıya indirir."
+          },
+          "gentlePulse": {
+            "label": "Yumuşak nabız",
+            "description": "0–100 aralığında atar."
+          },
+          "fullPingPong": {
+            "label": "Tam ping-pong",
+            "description": "0 ile 100 arasında yumuşakça gidip gelir."
+          },
+          "revealOverTime": {
+            "label": "Zamanla göster",
+            "description": "Saniyede 20 artar, en fazla 100'e kadar."
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "Çeyrek tur",
+            "description": "90° yol ofseti ekler."
+          },
+          "continuousSpin": {
+            "label": "Sürekli dönüş",
+            "description": "Yol ofsetini saniyede 90° döndürür."
+          },
+          "fastSpin": {
+            "label": "Hızlı dönüş",
+            "description": "Yol ofsetini saniyede bir tur döndürür."
+          },
+          "gentleSwing": {
+            "label": "Yumuşak sallanma",
+            "description": "Yol ofsetini 45° sallar."
+          }
+        }
       }
     },
     "guide": {
@@ -69,6 +305,97 @@
         "references": "Başvurular",
         "errors": "Hatalar",
         "recipes": "Tarifler"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "Geçerli değer",
+        "description": "Bu ifadeden önceki özellik değeri."
+      },
+      "seconds": {
+        "title": "Saniye",
+        "description": "Saniye cinsinden kompozisyon zamanı."
+      },
+      "frame": {
+        "title": "Kare",
+        "description": "Geçerli kompozisyon karesi."
+      },
+      "arithmetic": {
+        "title": "Aritmetik",
+        "description": "Skaler veya uyumlu vektör değerlerini birleştirin."
+      },
+      "vector": {
+        "title": "Vektör",
+        "description": "Konum, Ölçek veya Çapa için iki eksenli değer; bir ekseni value[0] ile okuyun."
+      },
+      "sineCosine": {
+        "title": "Sinüs / kosinüs",
+        "description": "Yumuşak, tekrarlayan hareket. Bir döngü 2 * Math.PI radyandır."
+      },
+      "absolute": {
+        "title": "Mutlak değer",
+        "description": "Negatif değerleri pozitif yapar; sekmeler için kullanışlıdır."
+      },
+      "minMax": {
+        "title": "Minimum / maksimum",
+        "description": "Küçük veya büyük değeri seçer."
+      },
+      "clamp": {
+        "title": "Sınırla",
+        "description": "Sonucu bir aralık içinde tutar."
+      },
+      "interpolate": {
+        "title": "Enterpolasyon",
+        "description": "t'yi tMin–tMax aralığından from–to aralığına eşler; ease() aynısını yumuşatarak yapar."
+      },
+      "wiggle": {
+        "title": "Wiggle",
+        "description": "Değer etrafında rastgele hareket: freq saniyedeki salınım sayısı, amp özellik birimiyle."
+      },
+      "propertyReference": {
+        "title": "Özellik başvurusu",
+        "description": "Bir katmandan uyumlu bir özelliği okur."
+      },
+      "layerByName": {
+        "title": "Ada göre katman",
+        "description": "Başka bir katmanın özelliğini After Effects usulüyle okur."
+      },
+      "expressionControl": {
+        "title": "İfade Denetimi",
+        "description": "Bu katmanın bir İfade Denetimini adıyla okur."
+      },
+      "pickProperty": {
+        "title": "Özellik seç",
+        "description": "Seçiciye tıklayın, ardından vurgulanan bir özellik satırını seçin."
+      },
+      "addOffset": {
+        "title": "Ofset ekle",
+        "description": "Başvurular normal aritmetikte kullanılabilir."
+      },
+      "valueTypes": {
+        "title": "Değer türleri",
+        "description": "Başvurular hedefle aynı değer biçimini döndürmelidir."
+      },
+      "wrongValueType": {
+        "title": "Yanlış değer türü",
+        "description": "Skaler bir özellik vektör döndüremez; tersi de geçerlidir."
+      },
+      "unavailableReference": {
+        "title": "Kullanılamayan başvuru",
+        "description": "Başvurulan katman veya özellik artık yok."
+      },
+      "runtimeError": {
+        "title": "Çalışma hatası",
+        "description": "Özellik anahtar kare değerini korur; hata kaynağın altında gösterilir."
+      },
+      "unknownName": {
+        "title": "Bilinmeyen ad",
+        "description": "Matematik işlevleri Math içindedir: Math.sin(time) yazın."
+      },
+      "syntaxError": {
+        "title": "Sözdizimi hatası",
+        "syntax": "Uygula devre dışı",
+        "description": "Hatanın satırı, sütunu ve aralığı işaretlenir; düzeltin veya İptal'e tıklayın."
       }
     }
   }

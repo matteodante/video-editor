@@ -60,6 +60,242 @@
         "adjust": "調整",
         "motion": "モーション",
         "timing": "タイミング"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "50 を加算",
+            "description": "固定のオフセットを加算します。"
+          },
+          "subtract50": {
+            "label": "50 を減算",
+            "description": "固定のオフセットを減算します。"
+          },
+          "double": {
+            "label": "2 倍",
+            "description": "設定値を 2 倍にします。"
+          },
+          "half": {
+            "label": "半分",
+            "description": "設定値を半分にします。"
+          },
+          "clamp0To100": {
+            "label": "0–100 にクランプ",
+            "description": "結果を 0 から 100 の範囲に保ちます。"
+          },
+          "gentleOscillation": {
+            "label": "穏やかな振動",
+            "description": "1 秒に 1 回、設定値の周りをなめらかに動きます。"
+          },
+          "fastOscillation": {
+            "label": "速い振動",
+            "description": "1 秒に 2 周期の小さな振動です。"
+          },
+          "positiveBounce": {
+            "label": "正方向のバウンス",
+            "description": "設定値より上でバウンスします。"
+          },
+          "increaseOverTime": {
+            "label": "時間とともに増加",
+            "description": "1 秒ごとに 20 単位を加算します。"
+          },
+          "increaseByFrame": {
+            "label": "フレームごとに増加",
+            "description": "コンポジションの 1 フレームごとに 2 単位を加算します。"
+          },
+          "blendToward100": {
+            "label": "100 へブレンド",
+            "description": "最初の 2 秒間で 100 へブレンドします。"
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "右へオフセット",
+            "description": "右へ {{px}} px 移動します。"
+          },
+          "offsetDown": {
+            "label": "下へオフセット",
+            "description": "下へ {{px}} px 移動します。"
+          },
+          "horizontalDrift": {
+            "label": "水平ドリフト",
+            "description": "1 秒に 1 回、左右に漂います。"
+          },
+          "verticalBob": {
+            "label": "上下の揺れ",
+            "description": "1 秒に 1 回、上下に揺れます。"
+          },
+          "circularOrbit": {
+            "label": "円軌道",
+            "description": "設定した位置の周りを周回します。"
+          },
+          "ellipticalOrbit": {
+            "label": "楕円軌道",
+            "description": "幅の広い楕円軌道をたどります。"
+          },
+          "positiveBounce": {
+            "label": "正方向のバウンス",
+            "description": "設定した位置から下向きにバウンスします。"
+          },
+          "glideTowardOrigin": {
+            "label": "原点へ移動",
+            "description": "2 秒かけてコンポジションの左上隅へなめらかに移動します。"
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "10% 拡大",
+            "description": "両方の軸を 10% 拡大します。"
+          },
+          "shrink10": {
+            "label": "10% 縮小",
+            "description": "両方の軸を 10% 縮小します。"
+          },
+          "resetTo100": {
+            "label": "100% にリセット",
+            "description": "両方の軸を 100% に戻します。"
+          },
+          "gentleBreathe": {
+            "label": "穏やかな呼吸",
+            "description": "1 秒に 1 周期の控えめなスケールの脈動です。"
+          },
+          "strongPulse": {
+            "label": "強いパルス",
+            "description": "はっきりとしたスケールの脈動です。"
+          },
+          "positivePulse": {
+            "label": "正方向のパルス",
+            "description": "縮小せずに設定したスケールより大きく脈動します。"
+          },
+          "alternatingAxes": {
+            "label": "軸を交互に",
+            "description": "X と Y のスケール軸を交互に変化させます。"
+          },
+          "growOverTime": {
+            "label": "時間とともに拡大",
+            "description": "1 秒ごとに設定したスケールの 5% ずつ拡大します。"
+          },
+          "settleToward100": {
+            "label": "100% へ収束",
+            "description": "2 秒かけて両方の軸を 100% へブレンドします。"
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "1/4 回転",
+            "description": "90 度を加算します。"
+          },
+          "halfTurn": {
+            "label": "半回転",
+            "description": "180 度を加算します。"
+          },
+          "reverse": {
+            "label": "反転",
+            "description": "設定した角度を反転します。"
+          },
+          "clockwiseSpin": {
+            "label": "時計回りに回転",
+            "description": "毎秒 45° で時計回りに回転します。"
+          },
+          "fastSpin": {
+            "label": "高速回転",
+            "description": "毎秒 180° で時計回りに回転します。"
+          },
+          "counterClockwise": {
+            "label": "反時計回り",
+            "description": "毎秒 45° で反時計回りに回転します。"
+          },
+          "gentleSwing": {
+            "label": "穏やかなスイング",
+            "description": "設定した角度を中心に 15° 振れます。"
+          },
+          "fastWobble": {
+            "label": "速いぐらつき",
+            "description": "1 秒に 3 周期の小さなぐらつきです。"
+          },
+          "rotateByFrame": {
+            "label": "フレームごとに回転",
+            "description": "コンポジションの 1 フレームごとに 2 度を加算します。"
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "不透明度を半分に",
+            "description": "設定した不透明度を半分にします。"
+          },
+          "invertOpacity": {
+            "label": "不透明度を反転",
+            "description": "不透明度を反転します（0–100）。"
+          },
+          "clampValidRange": {
+            "label": "有効範囲にクランプ",
+            "description": "不透明度を 0 から 100 の範囲に保ちます。"
+          },
+          "gentlePulse": {
+            "label": "穏やかなパルス",
+            "description": "1 秒に 1 回、不透明度を穏やかに脈動させます。"
+          },
+          "strongPulse": {
+            "label": "強いパルス",
+            "description": "1 秒に 1 回、不透明度を強く脈動させます。"
+          },
+          "softBlink": {
+            "label": "ソフトな点滅",
+            "description": "2 秒ごとに透明と不透明の間でフェードします。"
+          },
+          "rapidBlink": {
+            "label": "高速点滅",
+            "description": "透明と不透明の間をすばやくフェードします。"
+          },
+          "fadeOut": {
+            "label": "フェードアウト",
+            "description": "1 秒ごとに不透明度を 25 下げます。"
+          },
+          "fadeIn": {
+            "label": "フェードイン",
+            "description": "1 秒ごとに不透明度を 25 上げます。"
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "0–100 にクランプ",
+            "description": "値をパーセントのような範囲に保ちます。"
+          },
+          "half": {
+            "label": "半分",
+            "description": "設定値を半分にします。"
+          },
+          "gentlePulse": {
+            "label": "穏やかなパルス",
+            "description": "0–100 の範囲内で脈動します。"
+          },
+          "fullPingPong": {
+            "label": "フルピンポン",
+            "description": "0 と 100 の間をなめらかに往復します。"
+          },
+          "revealOverTime": {
+            "label": "時間とともに表示",
+            "description": "1 秒ごとに 20 増加し、100 で止まります。"
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "1/4 回転",
+            "description": "パスのオフセットに 90° を加算します。"
+          },
+          "continuousSpin": {
+            "label": "連続回転",
+            "description": "パスのオフセットを毎秒 90° で回転させます。"
+          },
+          "fastSpin": {
+            "label": "高速回転",
+            "description": "パスのオフセットを 1 秒に 1 回転させます。"
+          },
+          "gentleSwing": {
+            "label": "穏やかなスイング",
+            "description": "パスのオフセットを 45° 振ります。"
+          }
+        }
       }
     },
     "guide": {
@@ -69,6 +305,97 @@
         "references": "参照",
         "errors": "エラー",
         "recipes": "レシピ"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "現在の値",
+        "description": "このエクスプレッション適用前のプロパティの値です。"
+      },
+      "seconds": {
+        "title": "秒",
+        "description": "コンポジションの時間（秒）です。"
+      },
+      "frame": {
+        "title": "フレーム",
+        "description": "現在のコンポジションのフレームです。"
+      },
+      "arithmetic": {
+        "title": "算術演算",
+        "description": "スカラー値同士、または同じ形のベクトル値同士を組み合わせます。"
+      },
+      "vector": {
+        "title": "ベクトル",
+        "description": "位置、スケール、アンカーの 2 軸の値です。1 つの軸は value[0] で読み取ります。"
+      },
+      "sineCosine": {
+        "title": "サイン / コサイン",
+        "description": "なめらかに繰り返す動きです。1 周期は 2 * Math.PI ラジアンです。"
+      },
+      "absolute": {
+        "title": "絶対値",
+        "description": "負の値を正の値にします。バウンスに便利です。"
+      },
+      "minMax": {
+        "title": "最小 / 最大",
+        "description": "小さいほう、または大きいほうの値を選びます。"
+      },
+      "clamp": {
+        "title": "クランプ",
+        "description": "結果を範囲内に保ちます。"
+      },
+      "interpolate": {
+        "title": "補間",
+        "description": "t を tMin–tMax から from–to にマッピングします。ease() は同じ処理をなめらかに行います。"
+      },
+      "wiggle": {
+        "title": "ウィグル",
+        "description": "値の周りのランダムな動きです。freq は 1 秒あたりの揺れの回数、amp はプロパティの単位で指定します。"
+      },
+      "propertyReference": {
+        "title": "プロパティ参照",
+        "description": "レイヤーから互換性のあるプロパティを読み取ります。"
+      },
+      "layerByName": {
+        "title": "名前でレイヤーを指定",
+        "description": "After Effects と同じ方法で別のレイヤーのプロパティを読み取ります。"
+      },
+      "expressionControl": {
+        "title": "エクスプレッション制御",
+        "description": "このレイヤーのエクスプレッション制御を名前で読み取ります。"
+      },
+      "pickProperty": {
+        "title": "プロパティを選択",
+        "description": "ピッカーをクリックしてから、ハイライトされたプロパティの行を選びます。"
+      },
+      "addOffset": {
+        "title": "オフセットを加算",
+        "description": "参照は通常の算術演算に使用できます。"
+      },
+      "valueTypes": {
+        "title": "値の型",
+        "description": "参照はターゲットと同じ形の値を返す必要があります。"
+      },
+      "wrongValueType": {
+        "title": "値の型が不正",
+        "description": "スカラーのプロパティはベクトルを返せません。逆も同様です。"
+      },
+      "unavailableReference": {
+        "title": "使用できない参照",
+        "description": "参照先のレイヤーまたはプロパティはもう存在しません。"
+      },
+      "runtimeError": {
+        "title": "実行時エラー",
+        "description": "プロパティはキーフレームの値を維持し、エラーはソースの下に表示されます。"
+      },
+      "unknownName": {
+        "title": "不明な名前",
+        "description": "数学関数は Math にあります。Math.sin(time) と書きます。"
+      },
+      "syntaxError": {
+        "title": "構文エラー",
+        "syntax": "適用は無効",
+        "description": "エラーの行、列、範囲がマークされます。修正するか、キャンセルしてください。"
       }
     }
   }

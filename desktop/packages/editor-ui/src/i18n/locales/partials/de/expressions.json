@@ -60,6 +60,242 @@
         "adjust": "Anpassen",
         "motion": "Bewegung",
         "timing": "Timing"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "50 addieren",
+            "description": "Einen festen Versatz addieren."
+          },
+          "subtract50": {
+            "label": "50 subtrahieren",
+            "description": "Einen festen Versatz subtrahieren."
+          },
+          "double": {
+            "label": "Verdoppeln",
+            "description": "Den eingegebenen Wert verdoppeln."
+          },
+          "half": {
+            "label": "Halbieren",
+            "description": "Den eingegebenen Wert halbieren."
+          },
+          "clamp0To100": {
+            "label": "Auf 0–100 begrenzen",
+            "description": "Das Ergebnis zwischen 0 und 100 halten."
+          },
+          "gentleOscillation": {
+            "label": "Sanfte Schwingung",
+            "description": "Einmal pro Sekunde weich um den eingegebenen Wert schwingen."
+          },
+          "fastOscillation": {
+            "label": "Schnelle Schwingung",
+            "description": "Eine kleinere Schwingung mit zwei Zyklen pro Sekunde."
+          },
+          "positiveBounce": {
+            "label": "Positives Federn",
+            "description": "Oberhalb des eingegebenen Werts federn."
+          },
+          "increaseOverTime": {
+            "label": "Mit der Zeit erhöhen",
+            "description": "20 Einheiten pro Sekunde addieren."
+          },
+          "increaseByFrame": {
+            "label": "Pro Frame erhöhen",
+            "description": "Zwei Einheiten pro Kompositions-Frame addieren."
+          },
+          "blendToward100": {
+            "label": "Zu 100 überblenden",
+            "description": "In den ersten zwei Sekunden zu 100 überblenden."
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "Nach rechts versetzen",
+            "description": "{{px}} px nach rechts verschieben."
+          },
+          "offsetDown": {
+            "label": "Nach unten versetzen",
+            "description": "{{px}} px nach unten verschieben."
+          },
+          "horizontalDrift": {
+            "label": "Horizontales Driften",
+            "description": "Einmal pro Sekunde nach links und rechts driften."
+          },
+          "verticalBob": {
+            "label": "Vertikales Wippen",
+            "description": "Einmal pro Sekunde vertikal wippen."
+          },
+          "circularOrbit": {
+            "label": "Kreisbahn",
+            "description": "Um die eingegebene Position kreisen."
+          },
+          "ellipticalOrbit": {
+            "label": "Elliptische Bahn",
+            "description": "Einer weiten elliptischen Bahn folgen."
+          },
+          "positiveBounce": {
+            "label": "Positives Federn",
+            "description": "Von der eingegebenen Position nach unten federn."
+          },
+          "glideTowardOrigin": {
+            "label": "Zum Ursprung gleiten",
+            "description": "In zwei Sekunden zur oberen linken Ecke der Komposition gleiten."
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "Um 10 % vergrößern",
+            "description": "Beide Achsen um 10 % vergrößern."
+          },
+          "shrink10": {
+            "label": "Um 10 % verkleinern",
+            "description": "Beide Achsen um 10 % verkleinern."
+          },
+          "resetTo100": {
+            "label": "Auf 100 % zurücksetzen",
+            "description": "Beide Achsen auf 100 % zurücksetzen."
+          },
+          "gentleBreathe": {
+            "label": "Sanftes Atmen",
+            "description": "Ein dezenter Skalierungspuls mit einem Zyklus pro Sekunde."
+          },
+          "strongPulse": {
+            "label": "Starker Puls",
+            "description": "Ein deutlicher Skalierungspuls."
+          },
+          "positivePulse": {
+            "label": "Positiver Puls",
+            "description": "Über die eingegebene Skalierung pulsieren, ohne zu schrumpfen."
+          },
+          "alternatingAxes": {
+            "label": "Wechselnde Achsen",
+            "description": "Die X- und Y-Skalierungsachsen abwechseln."
+          },
+          "growOverTime": {
+            "label": "Mit der Zeit wachsen",
+            "description": "Pro Sekunde um 5 % der eingegebenen Skalierung wachsen."
+          },
+          "settleToward100": {
+            "label": "Auf 100 % einpendeln",
+            "description": "Beide Achsen in zwei Sekunden zu 100 % überblenden."
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "Vierteldrehung",
+            "description": "90 Grad addieren."
+          },
+          "halfTurn": {
+            "label": "Halbe Drehung",
+            "description": "180 Grad addieren."
+          },
+          "reverse": {
+            "label": "Umkehren",
+            "description": "Den eingegebenen Winkel umkehren."
+          },
+          "clockwiseSpin": {
+            "label": "Drehen im Uhrzeigersinn",
+            "description": "Mit 45° pro Sekunde im Uhrzeigersinn drehen."
+          },
+          "fastSpin": {
+            "label": "Schnelles Drehen",
+            "description": "Mit 180° pro Sekunde im Uhrzeigersinn drehen."
+          },
+          "counterClockwise": {
+            "label": "Gegen den Uhrzeigersinn",
+            "description": "Mit 45° pro Sekunde gegen den Uhrzeigersinn drehen."
+          },
+          "gentleSwing": {
+            "label": "Sanftes Schwingen",
+            "description": "Um 15° um den eingegebenen Winkel schwingen."
+          },
+          "fastWobble": {
+            "label": "Schnelles Wackeln",
+            "description": "Ein kleines Wackeln mit drei Zyklen pro Sekunde."
+          },
+          "rotateByFrame": {
+            "label": "Pro Frame drehen",
+            "description": "Zwei Grad pro Kompositions-Frame addieren."
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "Halbe Deckkraft",
+            "description": "Die eingegebene Deckkraft halbieren."
+          },
+          "invertOpacity": {
+            "label": "Deckkraft umkehren",
+            "description": "Die Deckkraft umkehren (0–100)."
+          },
+          "clampValidRange": {
+            "label": "Auf gültigen Bereich begrenzen",
+            "description": "Die Deckkraft zwischen 0 und 100 halten."
+          },
+          "gentlePulse": {
+            "label": "Sanfter Puls",
+            "description": "Die Deckkraft einmal pro Sekunde sanft pulsieren lassen."
+          },
+          "strongPulse": {
+            "label": "Starker Puls",
+            "description": "Die Deckkraft einmal pro Sekunde stark pulsieren lassen."
+          },
+          "softBlink": {
+            "label": "Sanftes Blinken",
+            "description": "Alle zwei Sekunden zwischen transparent und deckend überblenden."
+          },
+          "rapidBlink": {
+            "label": "Schnelles Blinken",
+            "description": "Schnell zwischen transparent und deckend überblenden."
+          },
+          "fadeOut": {
+            "label": "Ausblenden",
+            "description": "Die Deckkraft um 25 pro Sekunde verringern."
+          },
+          "fadeIn": {
+            "label": "Einblenden",
+            "description": "Die Deckkraft um 25 pro Sekunde erhöhen."
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "Auf 0–100 begrenzen",
+            "description": "Den Wert in einem prozentähnlichen Bereich halten."
+          },
+          "half": {
+            "label": "Halbieren",
+            "description": "Den eingegebenen Wert halbieren."
+          },
+          "gentlePulse": {
+            "label": "Sanfter Puls",
+            "description": "Innerhalb des Bereichs 0–100 pulsieren."
+          },
+          "fullPingPong": {
+            "label": "Volles Pingpong",
+            "description": "Weich zwischen 0 und 100 hin- und herlaufen."
+          },
+          "revealOverTime": {
+            "label": "Mit der Zeit aufdecken",
+            "description": "Um 20 pro Sekunde erhöhen, höchstens bis 100."
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "Vierteldrehung",
+            "description": "Einen Pfadversatz von 90° addieren."
+          },
+          "continuousSpin": {
+            "label": "Fortlaufendes Drehen",
+            "description": "Den Pfadversatz mit 90° pro Sekunde drehen."
+          },
+          "fastSpin": {
+            "label": "Schnelles Drehen",
+            "description": "Den Pfadversatz einmal pro Sekunde drehen."
+          },
+          "gentleSwing": {
+            "label": "Sanftes Schwingen",
+            "description": "Den Pfadversatz um 45° schwingen."
+          }
+        }
       }
     },
     "guide": {
@@ -69,6 +305,97 @@
         "references": "Verweise",
         "errors": "Fehler",
         "recipes": "Rezepte"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "Aktueller Wert",
+        "description": "Der Eigenschaftswert vor diesem Ausdruck."
+      },
+      "seconds": {
+        "title": "Sekunden",
+        "description": "Kompositionszeit in Sekunden."
+      },
+      "frame": {
+        "title": "Frame",
+        "description": "Der aktuelle Kompositions-Frame."
+      },
+      "arithmetic": {
+        "title": "Arithmetik",
+        "description": "Skalare oder passende Vektorwerte kombinieren."
+      },
+      "vector": {
+        "title": "Vektor",
+        "description": "Ein zweiachsiger Wert für Position, Skalierung oder Anker; eine Achse mit value[0] lesen."
+      },
+      "sineCosine": {
+        "title": "Sinus / Kosinus",
+        "description": "Weiche, sich wiederholende Bewegung. Ein Zyklus sind 2 * Math.PI Radiant."
+      },
+      "absolute": {
+        "title": "Absolutwert",
+        "description": "Negative Werte positiv machen; nützlich für Federbewegungen."
+      },
+      "minMax": {
+        "title": "Minimum / Maximum",
+        "description": "Den kleineren oder größeren Wert wählen."
+      },
+      "clamp": {
+        "title": "Begrenzen",
+        "description": "Ein Ergebnis innerhalb eines Bereichs halten."
+      },
+      "interpolate": {
+        "title": "Interpolieren",
+        "description": "t von tMin–tMax auf from–to abbilden; ease() macht dasselbe mit Glättung."
+      },
+      "wiggle": {
+        "title": "Wiggle",
+        "description": "Zufällige Bewegung um den Wert: freq Ausschläge pro Sekunde, amp in Einheiten der Eigenschaft."
+      },
+      "propertyReference": {
+        "title": "Eigenschaftsverweis",
+        "description": "Eine kompatible Eigenschaft einer Ebene lesen."
+      },
+      "layerByName": {
+        "title": "Ebene nach Name",
+        "description": "Die Eigenschaft einer anderen Ebene wie in After Effects lesen."
+      },
+      "expressionControl": {
+        "title": "Expressionssteuerung",
+        "description": "Eine Expressionssteuerung dieser Ebene über ihren Namen lesen."
+      },
+      "pickProperty": {
+        "title": "Eigenschaft wählen",
+        "description": "Auf die Auswahl klicken und dann eine hervorgehobene Eigenschaftszeile wählen."
+      },
+      "addOffset": {
+        "title": "Versatz addieren",
+        "description": "Verweise können in normaler Arithmetik verwendet werden."
+      },
+      "valueTypes": {
+        "title": "Werttypen",
+        "description": "Verweise müssen dieselbe Wertform wie das Ziel liefern."
+      },
+      "wrongValueType": {
+        "title": "Falscher Werttyp",
+        "description": "Eine skalare Eigenschaft kann keinen Vektor liefern und umgekehrt."
+      },
+      "unavailableReference": {
+        "title": "Nicht verfügbarer Verweis",
+        "description": "Die referenzierte Ebene oder Eigenschaft existiert nicht mehr."
+      },
+      "runtimeError": {
+        "title": "Laufzeitfehler",
+        "description": "Die Eigenschaft behält ihren Keyframe-Wert; der Fehler erscheint unter dem Quelltext."
+      },
+      "unknownName": {
+        "title": "Unbekannter Name",
+        "description": "Mathematische Funktionen liegen auf Math: Math.sin(time) schreiben."
+      },
+      "syntaxError": {
+        "title": "Syntaxfehler",
+        "syntax": "Anwenden deaktiviert",
+        "description": "Zeile, Spalte und Bereich des Fehlers sind markiert; beheben oder Abbrechen."
       }
     }
   }

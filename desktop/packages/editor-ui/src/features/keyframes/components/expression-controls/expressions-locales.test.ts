@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTranslator } from '@/i18n/test-locale-trees'
-import { EXPRESSION_CONTROL_KINDS } from '@/types/keyframe'
+import { EXPRESSION_CONTROL_KINDS, type DirectLinkableProperty } from '@/types/keyframe'
+import {
+  EXPRESSION_GUIDE_ITEMS,
+  getExpressionPresets,
+} from '../dopesheet-editor/dopesheet-expression-catalog'
 
 const partials = import.meta.glob<{ default: Record<string, unknown> }>(
   '@/i18n/locales/partials/*/expressions.json',
@@ -20,7 +24,38 @@ function expressionsPartial(lang: string): Record<string, unknown> | undefined {
     .default
 }
 
+// One property per preset family; any other property falls back to the scalar family.
+const PRESET_FAMILY_PROPERTIES: readonly DirectLinkableProperty[] = [
+  'position',
+  'anchor',
+  'scale',
+  'rotation',
+  'opacity',
+  'trimPathStart',
+  'trimPathOffset',
+  'maskExpansion',
+]
+
 describe('expression editor and Expression Control locales', () => {
+  it('every expression preset and reference entry has an English key', () => {
+    const english = new Set(keyPaths(expressionsPartial('en')))
+    const presetKeys = PRESET_FAMILY_PROPERTIES.map((property) =>
+      getExpressionPresets(property).map((preset) => preset.key),
+    )
+    for (const keys of presetKeys) expect(new Set(keys).size).toBe(keys.length)
+    const catalogKeys = [
+      ...presetKeys.flat().flatMap((key) => [`${key}.label`, `${key}.description`]),
+      ...Object.values(EXPRESSION_GUIDE_ITEMS)
+        .flat()
+        .flatMap((item) => [
+          `expressions.reference.${item.id}.title`,
+          `expressions.reference.${item.id}.description`,
+          ...('syntaxKey' in item ? [item.syntaxKey] : []),
+        ]),
+    ]
+    expect(catalogKeys.filter((key) => !english.has(key))).toEqual([])
+  })
+
   it('every language has an expressions.json with the English key tree', () => {
     const english = keyPaths(expressionsPartial('en'))
     expect(english).toEqual(

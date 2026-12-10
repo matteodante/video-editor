@@ -60,6 +60,242 @@
         "adjust": "调整",
         "motion": "运动",
         "timing": "时间"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "加 50",
+            "description": "添加固定偏移。"
+          },
+          "subtract50": {
+            "label": "减 50",
+            "description": "减去固定偏移。"
+          },
+          "double": {
+            "label": "加倍",
+            "description": "将设定值加倍。"
+          },
+          "half": {
+            "label": "减半",
+            "description": "将设定值减半。"
+          },
+          "clamp0To100": {
+            "label": "限制在 0–100",
+            "description": "将结果保持在 0 到 100 之间。"
+          },
+          "gentleOscillation": {
+            "label": "柔和振荡",
+            "description": "每秒围绕设定值平滑移动一次。"
+          },
+          "fastOscillation": {
+            "label": "快速振荡",
+            "description": "每秒两个周期的较小振荡。"
+          },
+          "positiveBounce": {
+            "label": "正向弹跳",
+            "description": "在设定值上方弹跳。"
+          },
+          "increaseOverTime": {
+            "label": "随时间增加",
+            "description": "每秒增加 20 个单位。"
+          },
+          "increaseByFrame": {
+            "label": "按帧增加",
+            "description": "每个合成帧增加两个单位。"
+          },
+          "blendToward100": {
+            "label": "过渡到 100",
+            "description": "在前两秒内过渡到 100。"
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "向右偏移",
+            "description": "向右移动 {{px}} px。"
+          },
+          "offsetDown": {
+            "label": "向下偏移",
+            "description": "向下移动 {{px}} px。"
+          },
+          "horizontalDrift": {
+            "label": "水平漂移",
+            "description": "每秒左右漂移一次。"
+          },
+          "verticalBob": {
+            "label": "上下浮动",
+            "description": "每秒上下浮动一次。"
+          },
+          "circularOrbit": {
+            "label": "圆形轨道",
+            "description": "围绕设定位置环绕运动。"
+          },
+          "ellipticalOrbit": {
+            "label": "椭圆轨道",
+            "description": "沿较宽的椭圆轨道运动。"
+          },
+          "positiveBounce": {
+            "label": "正向弹跳",
+            "description": "从设定位置向下弹跳。"
+          },
+          "glideTowardOrigin": {
+            "label": "滑向原点",
+            "description": "在两秒内滑向合成的左上角。"
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "放大 10%",
+            "description": "将两个轴放大 10%。"
+          },
+          "shrink10": {
+            "label": "缩小 10%",
+            "description": "将两个轴缩小 10%。"
+          },
+          "resetTo100": {
+            "label": "重置为 100%",
+            "description": "将两个轴恢复为 100%。"
+          },
+          "gentleBreathe": {
+            "label": "柔和呼吸",
+            "description": "每秒一个周期的轻微缩放脉动。"
+          },
+          "strongPulse": {
+            "label": "强烈脉动",
+            "description": "明显的缩放脉动。"
+          },
+          "positivePulse": {
+            "label": "正向脉动",
+            "description": "在设定缩放之上脉动，不会缩小。"
+          },
+          "alternatingAxes": {
+            "label": "交替轴",
+            "description": "交替改变 X 和 Y 缩放轴。"
+          },
+          "growOverTime": {
+            "label": "随时间放大",
+            "description": "每秒按设定缩放的 5% 放大。"
+          },
+          "settleToward100": {
+            "label": "趋于 100%",
+            "description": "在两秒内将两个轴过渡到 100%。"
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "四分之一圈",
+            "description": "增加 90 度。"
+          },
+          "halfTurn": {
+            "label": "半圈",
+            "description": "增加 180 度。"
+          },
+          "reverse": {
+            "label": "反向",
+            "description": "反转设定角度。"
+          },
+          "clockwiseSpin": {
+            "label": "顺时针旋转",
+            "description": "以每秒 45° 顺时针旋转。"
+          },
+          "fastSpin": {
+            "label": "快速旋转",
+            "description": "以每秒 180° 顺时针旋转。"
+          },
+          "counterClockwise": {
+            "label": "逆时针",
+            "description": "以每秒 45° 逆时针旋转。"
+          },
+          "gentleSwing": {
+            "label": "柔和摆动",
+            "description": "围绕设定角度摆动 15°。"
+          },
+          "fastWobble": {
+            "label": "快速晃动",
+            "description": "每秒三个周期的轻微晃动。"
+          },
+          "rotateByFrame": {
+            "label": "按帧旋转",
+            "description": "每个合成帧增加两度。"
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "不透明度减半",
+            "description": "将设定的不透明度减半。"
+          },
+          "invertOpacity": {
+            "label": "反转不透明度",
+            "description": "反转不透明度（0–100）。"
+          },
+          "clampValidRange": {
+            "label": "限制在有效范围",
+            "description": "将不透明度保持在 0 到 100 之间。"
+          },
+          "gentlePulse": {
+            "label": "柔和脉动",
+            "description": "每秒柔和地脉动一次不透明度。"
+          },
+          "strongPulse": {
+            "label": "强烈脉动",
+            "description": "每秒强烈地脉动一次不透明度。"
+          },
+          "softBlink": {
+            "label": "柔和闪烁",
+            "description": "每两秒在透明和不透明之间渐变。"
+          },
+          "rapidBlink": {
+            "label": "快速闪烁",
+            "description": "在透明和不透明之间快速渐变。"
+          },
+          "fadeOut": {
+            "label": "淡出",
+            "description": "每秒将不透明度降低 25。"
+          },
+          "fadeIn": {
+            "label": "淡入",
+            "description": "每秒将不透明度提高 25。"
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "限制在 0–100",
+            "description": "将值保持在类似百分比的范围内。"
+          },
+          "half": {
+            "label": "减半",
+            "description": "将设定值减半。"
+          },
+          "gentlePulse": {
+            "label": "柔和脉动",
+            "description": "在 0–100 范围内脉动。"
+          },
+          "fullPingPong": {
+            "label": "完整往返",
+            "description": "在 0 和 100 之间平滑往返。"
+          },
+          "revealOverTime": {
+            "label": "随时间显现",
+            "description": "每秒增加 20，上限为 100。"
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "四分之一圈",
+            "description": "添加 90° 的路径偏移。"
+          },
+          "continuousSpin": {
+            "label": "持续旋转",
+            "description": "以每秒 90° 旋转路径偏移。"
+          },
+          "fastSpin": {
+            "label": "快速旋转",
+            "description": "每秒将路径偏移旋转一圈。"
+          },
+          "gentleSwing": {
+            "label": "柔和摆动",
+            "description": "将路径偏移摆动 45°。"
+          }
+        }
       }
     },
     "guide": {
@@ -69,6 +305,97 @@
         "references": "引用",
         "errors": "错误",
         "recipes": "示例"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "当前值",
+        "description": "应用此表达式之前的属性值。"
+      },
+      "seconds": {
+        "title": "秒",
+        "description": "以秒为单位的合成时间。"
+      },
+      "frame": {
+        "title": "帧",
+        "description": "当前合成帧。"
+      },
+      "arithmetic": {
+        "title": "算术",
+        "description": "组合标量值或形状相同的矢量值。"
+      },
+      "vector": {
+        "title": "矢量",
+        "description": "位置、缩放或锚点的双轴值；用 value[0] 读取单个轴。"
+      },
+      "sineCosine": {
+        "title": "正弦 / 余弦",
+        "description": "平滑的重复运动。一个周期为 2 * Math.PI 弧度。"
+      },
+      "absolute": {
+        "title": "绝对值",
+        "description": "将负值变为正值；适用于弹跳。"
+      },
+      "minMax": {
+        "title": "最小值 / 最大值",
+        "description": "选择较小或较大的值。"
+      },
+      "clamp": {
+        "title": "限制范围",
+        "description": "将结果保持在某个范围内。"
+      },
+      "interpolate": {
+        "title": "插值",
+        "description": "将 t 从 tMin–tMax 映射到 from–to；ease() 执行相同映射并带平滑。"
+      },
+      "wiggle": {
+        "title": "抖动",
+        "description": "围绕值的随机运动：freq 为每秒抖动次数，amp 以属性单位计。"
+      },
+      "propertyReference": {
+        "title": "属性引用",
+        "description": "从图层读取兼容的属性。"
+      },
+      "layerByName": {
+        "title": "按名称引用图层",
+        "description": "以 After Effects 的方式读取其他图层的属性。"
+      },
+      "expressionControl": {
+        "title": "表达式控制",
+        "description": "按名称读取此图层的表达式控制。"
+      },
+      "pickProperty": {
+        "title": "选择属性",
+        "description": "点击拾取器，然后选择一个高亮的属性行。"
+      },
+      "addOffset": {
+        "title": "添加偏移",
+        "description": "引用可以参与普通的算术运算。"
+      },
+      "valueTypes": {
+        "title": "值类型",
+        "description": "引用必须返回与目标相同形状的值。"
+      },
+      "wrongValueType": {
+        "title": "值类型错误",
+        "description": "标量属性不能返回矢量，反之亦然。"
+      },
+      "unavailableReference": {
+        "title": "引用不可用",
+        "description": "引用的图层或属性已不存在。"
+      },
+      "runtimeError": {
+        "title": "运行时错误",
+        "description": "属性保留其关键帧值；错误显示在源代码下方。"
+      },
+      "unknownName": {
+        "title": "未知名称",
+        "description": "数学函数位于 Math 上：请写 Math.sin(time)。"
+      },
+      "syntaxError": {
+        "title": "语法错误",
+        "syntax": "应用已停用",
+        "description": "已标出错误所在的行、列和范围；请修正或取消。"
       }
     }
   }

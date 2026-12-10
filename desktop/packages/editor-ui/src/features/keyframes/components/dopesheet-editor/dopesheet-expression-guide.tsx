@@ -68,13 +68,15 @@ export function DopesheetExpressionGuide({
           <div className="grid grid-cols-2 gap-1">
             {presets.map((preset) => (
               <button
-                key={`${preset.group}-${preset.label}`}
+                key={preset.key}
                 type="button"
                 className="min-w-0 rounded border border-border/60 bg-background/70 px-1.5 py-1 text-left hover:border-sky-500/50 hover:bg-sky-500/5"
-                title={`${preset.description}\n${preset.source}`}
+                title={`${t(`${preset.key}.description`, preset.values)}\n${preset.source}`}
                 onClick={() => onApplyPreset(preset.source)}
               >
-                <span className="block truncate text-[9px] text-foreground">{preset.label}</span>
+                <span className="block truncate text-[9px] text-foreground">
+                  {t(`${preset.key}.label`)}
+                </span>
                 <span className="block truncate font-mono text-[8px] text-muted-foreground">
                   {preset.source}
                 </span>
@@ -83,21 +85,26 @@ export function DopesheetExpressionGuide({
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-1">
-            {EXPRESSION_GUIDE_ITEMS[activeSection].map((item) => (
-              <div
-                key={item.title}
-                className="min-w-0 rounded border border-border/60 bg-background/70 px-1.5 py-1"
-                title={item.description}
-              >
-                <div className="flex items-baseline gap-1">
-                  <span className="shrink-0 text-[8px] font-medium text-foreground">
-                    {item.title}
-                  </span>
-                  <code className="truncate text-[8px] text-sky-300">{item.syntax}</code>
+            {EXPRESSION_GUIDE_ITEMS[activeSection].map((item) => {
+              const description = t(`expressions.reference.${item.id}.description`)
+              return (
+                <div
+                  key={item.id}
+                  className="min-w-0 rounded border border-border/60 bg-background/70 px-1.5 py-1"
+                  title={description}
+                >
+                  <div className="flex items-baseline gap-1">
+                    <span className="shrink-0 text-[8px] font-medium text-foreground">
+                      {t(`expressions.reference.${item.id}.title`)}
+                    </span>
+                    <code className="truncate text-[8px] text-sky-300">
+                      {'syntax' in item ? item.syntax : t(item.syntaxKey)}
+                    </code>
+                  </div>
+                  <div className="truncate text-[8px] text-muted-foreground">{description}</div>
                 </div>
-                <div className="truncate text-[8px] text-muted-foreground">{item.description}</div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

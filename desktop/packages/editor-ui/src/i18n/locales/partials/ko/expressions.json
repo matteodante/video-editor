@@ -60,6 +60,242 @@
         "adjust": "조정",
         "motion": "모션",
         "timing": "타이밍"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "50 더하기",
+            "description": "고정 오프셋을 더합니다."
+          },
+          "subtract50": {
+            "label": "50 빼기",
+            "description": "고정 오프셋을 뺍니다."
+          },
+          "double": {
+            "label": "두 배",
+            "description": "설정 값을 두 배로 만듭니다."
+          },
+          "half": {
+            "label": "절반",
+            "description": "설정 값을 절반으로 줄입니다."
+          },
+          "clamp0To100": {
+            "label": "0–100 제한",
+            "description": "결과를 0에서 100 사이로 유지합니다."
+          },
+          "gentleOscillation": {
+            "label": "부드러운 진동",
+            "description": "초당 한 번 설정 값 주위를 부드럽게 움직입니다."
+          },
+          "fastOscillation": {
+            "label": "빠른 진동",
+            "description": "초당 2주기의 더 작은 진동입니다."
+          },
+          "positiveBounce": {
+            "label": "양의 바운스",
+            "description": "설정 값 위로 튀어 오릅니다."
+          },
+          "increaseOverTime": {
+            "label": "시간에 따라 증가",
+            "description": "초당 20단위를 더합니다."
+          },
+          "increaseByFrame": {
+            "label": "프레임마다 증가",
+            "description": "컴포지션 프레임마다 2단위를 더합니다."
+          },
+          "blendToward100": {
+            "label": "100으로 블렌드",
+            "description": "처음 2초 동안 100으로 블렌드합니다."
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "오른쪽으로 오프셋",
+            "description": "오른쪽으로 {{px}} px 이동합니다."
+          },
+          "offsetDown": {
+            "label": "아래로 오프셋",
+            "description": "아래로 {{px}} px 이동합니다."
+          },
+          "horizontalDrift": {
+            "label": "수평 드리프트",
+            "description": "초당 한 번 좌우로 떠다닙니다."
+          },
+          "verticalBob": {
+            "label": "수직 흔들림",
+            "description": "초당 한 번 위아래로 흔들립니다."
+          },
+          "circularOrbit": {
+            "label": "원형 궤도",
+            "description": "설정 위치 주위를 공전합니다."
+          },
+          "ellipticalOrbit": {
+            "label": "타원 궤도",
+            "description": "넓은 타원 궤도를 따라 움직입니다."
+          },
+          "positiveBounce": {
+            "label": "양의 바운스",
+            "description": "설정 위치에서 아래쪽으로 튑니다."
+          },
+          "glideTowardOrigin": {
+            "label": "원점으로 이동",
+            "description": "2초에 걸쳐 컴포지션의 왼쪽 위 모서리로 미끄러지듯 이동합니다."
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "10% 확대",
+            "description": "두 축을 10% 확대합니다."
+          },
+          "shrink10": {
+            "label": "10% 축소",
+            "description": "두 축을 10% 축소합니다."
+          },
+          "resetTo100": {
+            "label": "100%로 재설정",
+            "description": "두 축을 100%로 되돌립니다."
+          },
+          "gentleBreathe": {
+            "label": "부드러운 호흡",
+            "description": "초당 1주기의 미묘한 스케일 펄스입니다."
+          },
+          "strongPulse": {
+            "label": "강한 펄스",
+            "description": "뚜렷한 스케일 펄스입니다."
+          },
+          "positivePulse": {
+            "label": "양의 펄스",
+            "description": "축소 없이 설정 스케일 위로 펄스합니다."
+          },
+          "alternatingAxes": {
+            "label": "축 교대",
+            "description": "X와 Y 스케일 축을 번갈아 바꿉니다."
+          },
+          "growOverTime": {
+            "label": "시간에 따라 확대",
+            "description": "초당 설정 스케일의 5%씩 커집니다."
+          },
+          "settleToward100": {
+            "label": "100%로 안정",
+            "description": "2초에 걸쳐 두 축을 100%로 블렌드합니다."
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "1/4 회전",
+            "description": "90도를 더합니다."
+          },
+          "halfTurn": {
+            "label": "반 회전",
+            "description": "180도를 더합니다."
+          },
+          "reverse": {
+            "label": "반전",
+            "description": "설정 각도를 반전합니다."
+          },
+          "clockwiseSpin": {
+            "label": "시계 방향 회전",
+            "description": "초당 45°로 시계 방향으로 회전합니다."
+          },
+          "fastSpin": {
+            "label": "빠른 회전",
+            "description": "초당 180°로 시계 방향으로 회전합니다."
+          },
+          "counterClockwise": {
+            "label": "시계 반대 방향",
+            "description": "초당 45°로 시계 반대 방향으로 회전합니다."
+          },
+          "gentleSwing": {
+            "label": "부드러운 스윙",
+            "description": "설정 각도를 중심으로 15° 흔들립니다."
+          },
+          "fastWobble": {
+            "label": "빠른 흔들림",
+            "description": "초당 3주기의 작은 흔들림입니다."
+          },
+          "rotateByFrame": {
+            "label": "프레임마다 회전",
+            "description": "컴포지션 프레임마다 2도를 더합니다."
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "불투명도 절반",
+            "description": "설정 불투명도를 절반으로 줄입니다."
+          },
+          "invertOpacity": {
+            "label": "불투명도 반전",
+            "description": "불투명도를 반전합니다(0–100)."
+          },
+          "clampValidRange": {
+            "label": "유효 범위로 제한",
+            "description": "불투명도를 0에서 100 사이로 유지합니다."
+          },
+          "gentlePulse": {
+            "label": "부드러운 펄스",
+            "description": "초당 한 번 불투명도를 부드럽게 펄스합니다."
+          },
+          "strongPulse": {
+            "label": "강한 펄스",
+            "description": "초당 한 번 불투명도를 강하게 펄스합니다."
+          },
+          "softBlink": {
+            "label": "부드러운 깜박임",
+            "description": "2초마다 투명과 불투명 사이를 페이드합니다."
+          },
+          "rapidBlink": {
+            "label": "빠른 깜박임",
+            "description": "투명과 불투명 사이를 빠르게 페이드합니다."
+          },
+          "fadeOut": {
+            "label": "페이드 아웃",
+            "description": "초당 불투명도를 25씩 줄입니다."
+          },
+          "fadeIn": {
+            "label": "페이드 인",
+            "description": "초당 불투명도를 25씩 높입니다."
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "0–100 제한",
+            "description": "값을 백분율과 같은 범위로 유지합니다."
+          },
+          "half": {
+            "label": "절반",
+            "description": "설정 값을 절반으로 줄입니다."
+          },
+          "gentlePulse": {
+            "label": "부드러운 펄스",
+            "description": "0–100 범위 안에서 펄스합니다."
+          },
+          "fullPingPong": {
+            "label": "전체 핑퐁",
+            "description": "0과 100 사이를 부드럽게 오갑니다."
+          },
+          "revealOverTime": {
+            "label": "시간에 따라 표시",
+            "description": "초당 20씩 증가하며 최대 100입니다."
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "1/4 회전",
+            "description": "패스 오프셋에 90°를 더합니다."
+          },
+          "continuousSpin": {
+            "label": "연속 회전",
+            "description": "패스 오프셋을 초당 90°로 회전합니다."
+          },
+          "fastSpin": {
+            "label": "빠른 회전",
+            "description": "패스 오프셋을 초당 한 바퀴 회전합니다."
+          },
+          "gentleSwing": {
+            "label": "부드러운 스윙",
+            "description": "패스 오프셋을 45° 흔듭니다."
+          }
+        }
       }
     },
     "guide": {
@@ -69,6 +305,97 @@
         "references": "참조",
         "errors": "오류",
         "recipes": "레시피"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "현재 값",
+        "description": "이 표현식 적용 전의 속성 값입니다."
+      },
+      "seconds": {
+        "title": "초",
+        "description": "초 단위의 컴포지션 시간입니다."
+      },
+      "frame": {
+        "title": "프레임",
+        "description": "현재 컴포지션 프레임입니다."
+      },
+      "arithmetic": {
+        "title": "산술",
+        "description": "스칼라 값 또는 형태가 같은 벡터 값을 결합합니다."
+      },
+      "vector": {
+        "title": "벡터",
+        "description": "위치, 스케일 또는 앵커의 2축 값입니다. value[0]으로 한 축을 읽습니다."
+      },
+      "sineCosine": {
+        "title": "사인 / 코사인",
+        "description": "부드럽게 반복되는 움직임입니다. 1주기는 2 * Math.PI 라디안입니다."
+      },
+      "absolute": {
+        "title": "절댓값",
+        "description": "음수 값을 양수로 바꿉니다. 바운스에 유용합니다."
+      },
+      "minMax": {
+        "title": "최솟값 / 최댓값",
+        "description": "더 작은 값 또는 더 큰 값을 선택합니다."
+      },
+      "clamp": {
+        "title": "클램프",
+        "description": "결과를 범위 안에 유지합니다."
+      },
+      "interpolate": {
+        "title": "보간",
+        "description": "t를 tMin–tMax에서 from–to로 매핑합니다. ease()는 같은 작업을 부드럽게 수행합니다."
+      },
+      "wiggle": {
+        "title": "위글",
+        "description": "값 주위의 무작위 움직임입니다. freq는 초당 흔들림 횟수, amp는 속성 단위의 크기입니다."
+      },
+      "propertyReference": {
+        "title": "속성 참조",
+        "description": "레이어에서 호환되는 속성을 읽습니다."
+      },
+      "layerByName": {
+        "title": "이름으로 레이어 지정",
+        "description": "After Effects 방식으로 다른 레이어의 속성을 읽습니다."
+      },
+      "expressionControl": {
+        "title": "표현식 컨트롤",
+        "description": "이 레이어의 표현식 컨트롤을 이름으로 읽습니다."
+      },
+      "pickProperty": {
+        "title": "속성 선택",
+        "description": "선택 도구를 클릭한 다음 강조 표시된 속성 행을 선택합니다."
+      },
+      "addOffset": {
+        "title": "오프셋 더하기",
+        "description": "참조는 일반 산술 연산에 사용할 수 있습니다."
+      },
+      "valueTypes": {
+        "title": "값 유형",
+        "description": "참조는 대상과 같은 형태의 값을 반환해야 합니다."
+      },
+      "wrongValueType": {
+        "title": "잘못된 값 유형",
+        "description": "스칼라 속성은 벡터를 반환할 수 없으며, 그 반대도 마찬가지입니다."
+      },
+      "unavailableReference": {
+        "title": "사용할 수 없는 참조",
+        "description": "참조된 레이어나 속성이 더 이상 존재하지 않습니다."
+      },
+      "runtimeError": {
+        "title": "실행 오류",
+        "description": "속성은 키프레임 값을 유지하며, 오류는 소스 아래에 표시됩니다."
+      },
+      "unknownName": {
+        "title": "알 수 없는 이름",
+        "description": "수학 함수는 Math에 있습니다. Math.sin(time)으로 작성하세요."
+      },
+      "syntaxError": {
+        "title": "구문 오류",
+        "syntax": "적용 비활성화",
+        "description": "오류의 행, 열, 범위가 표시됩니다. 수정하거나 취소하세요."
       }
     }
   }
