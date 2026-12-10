@@ -26,6 +26,7 @@ cpal.workspace = true
 assert_no_alloc.workspace = true
 
 [dev-dependencies]
+libc.workspace = true
 png = "0.18"
 proptest = "1"
 # Count, rather than abort on, allocator calls inside `assert_no_alloc` in the test binary (audio_out tests).

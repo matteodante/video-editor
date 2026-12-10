@@ -69,6 +69,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-bridge/src/transcribe.rs` | `v2` | engine-process calls for local transcription and the model store (`transcribeMedia`, `visionModels`, `visionInstallPart`, `visionRemoveModel`) |
 | `crates/editor-engine/src/transcript.rs` | `v2` | local transcription of a media file: native 16 kHz decode, the `MemoryBudget` inference ceiling, Whisper from `editor-vision`, returned in source seconds |
 | `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
+| `crates/editor-engine/examples/transcribe_stages.rs` | `v2` | memory diagnosis: physical footprint and peak after the encoder, the first decoder pass and the greedy loop of one 30 s window |
 | `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
 | `crates/editor-engine/src/render_graph/styles.rs` | `v2` | a layer's effects and styles finished on a canvas-size picture, styles after effects and masks, before the blend mode |
 | `crates/editor-engine/src/render_graph/layer_inputs.rs` | `v2` | cross-layer effect sources drawn on the owner's canvas, with a guard against cycles |

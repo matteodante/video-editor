@@ -1043,6 +1043,7 @@ dependencies = [
  "editor-text",
  "editor-types",
  "editor-vision",
+ "libc",
  "png",
  "proptest",
  "serde",

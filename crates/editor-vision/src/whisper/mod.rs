@@ -267,6 +267,81 @@ impl Whisper {
         Ok(DecodedWindow { tokens, probs })
     }
 
+    /// Memory diagnosis: decodes the first 30 s window of `samples` in stages and calls `after(stage, detail)` once
+    /// the encoder has run, once the first decoder pass has run, every 16 greedy tokens, and at the end.
+    #[doc(hidden)]
+    pub fn stage_first_window(
+        &mut self,
+        samples: &[f32],
+        language: &str,
+        after: &mut dyn FnMut(&str, String),
+    ) -> Result<(), VisionError> {
+        let shape = |v: &DynValue| -> String {
+            v.try_extract_tensor::<f32>()
+                .map(|(s, _)| {
+                    s.iter()
+                        .map(|d| d.to_string())
+                        .collect::<Vec<_>>()
+                        .join("x")
+                })
+                .unwrap_or_default()
+        };
+        let lang = self
+            .generation
+            .lang_to_id
+            .get(&format!("<|{language}|>"))
+            .copied()
+            .ok_or_else(|| {
+                VisionError::InvalidModel(format!("language `{language}` is not supported"))
+            })?;
+        let transcribe = self
+            .generation
+            .task_to_id
+            .get("transcribe")
+            .copied()
+            .ok_or_else(|| VisionError::InvalidModel("no transcribe task token".into()))?;
+        let window = &samples[..samples.len().min(mel::WINDOW_SAMPLES)];
+        let states = self.encode(window)?;
+        after("encoder", format!("last_hidden_state {}", shape(&states)));
+        let prompt = [self.generation.decoder_start_token_id, lang, transcribe];
+        let (mut logits, mut past_dec, past_enc) = self.step(&prompt, &states, None)?;
+        after(
+            "decoder first pass",
+            format!(
+                "{} decoder key/values {} and {} encoder key/values {} held",
+                past_dec.len(),
+                past_dec.first().map(&shape).unwrap_or_default(),
+                past_enc.len(),
+                past_enc.first().map(&shape).unwrap_or_default()
+            ),
+        );
+        let mut tokens = Vec::new();
+        while tokens.len() < MAX_WINDOW_TOKENS {
+            self.apply_rules(&mut logits, &tokens);
+            let (next, _) = argmax_with_prob(&logits);
+            if next == self.generation.eos_token_id {
+                break;
+            }
+            tokens.push(next);
+            let (l, dec, _) = self.step(&[next], &states, Some((&past_dec, &past_enc)))?;
+            logits = l;
+            past_dec = dec;
+            if tokens.len() % 16 == 0 {
+                after(
+                    "greedy step",
+                    format!(
+                        "token {}: {} decoder key/values {} held",
+                        tokens.len(),
+                        past_dec.len(),
+                        past_dec.first().map(&shape).unwrap_or_default()
+                    ),
+                );
+            }
+        }
+        after("greedy loop done", format!("{} tokens", tokens.len()));
+        Ok(())
+    }
+
     /// OpenAI's `SuppressTokens`, `SuppressBlank` and `ApplyTimestampRules` on one row of logits.
     fn apply_rules(&self, logits: &mut [f32], sampled: &[u32]) {
         let eot = self.generation.eos_token_id as usize;
