@@ -417,6 +417,28 @@ fn px(rgba: &[u8], x: u32, y: u32) -> [u8; 4] {
     [rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]]
 }
 
+/// One blue card for each of `styles`, centred at `centers` (offsets from the canvas centre), on a mid-grey background.
+fn layer_styles_six_project(styles: &[serde_json::Value], centers: &[(i32, i32)]) -> String {
+    let items: Vec<_> = styles
+        .iter()
+        .zip(centers)
+        .enumerate()
+        .map(|(i, (style, (x, y)))| {
+            json!({ "id": format!("card{i}"), "type": "shape", "trackId": "t1", "from": 0,
+                "durationInFrames": 30, "shapeType": "rectangle", "fillColor": "#3366cc",
+                "transform": { "x": x, "y": y, "width": 52, "height": 36, "rotation": 0, "opacity": 1 },
+                "layerStyles": [style] })
+        })
+        .collect();
+    json!({
+        "schemaVersion": SCHEMA_VERSION, "id": "golden-styles", "name": "Golden Layer Styles",
+        "metadata": { "width": W, "height": H, "fps": 30, "backgroundColor": "#707070" },
+        "timeline": { "tracks": [track("t1", 0, true)], "items": items, "transitions": [],
+            "keyframes": [], "compositions": [] }
+    })
+    .to_string()
+}
+
 /// The six layer styles, one per card, on a mid-grey background.
 #[test]
 fn golden_layer_styles_six() {
@@ -442,24 +464,7 @@ fn golden_layer_styles_six() {
         (0, 34),
         (80, 34),
     ];
-    let items: Vec<_> = styles
-        .iter()
-        .zip(centers)
-        .enumerate()
-        .map(|(i, (style, (x, y)))| {
-            json!({ "id": format!("card{i}"), "type": "shape", "trackId": "t1", "from": 0,
-                "durationInFrames": 30, "shapeType": "rectangle", "fillColor": "#3366cc",
-                "transform": { "x": x, "y": y, "width": 52, "height": 36, "rotation": 0, "opacity": 1 },
-                "layerStyles": [style] })
-        })
-        .collect();
-    let project = json!({
-        "schemaVersion": SCHEMA_VERSION, "id": "golden-styles", "name": "Golden Layer Styles",
-        "metadata": { "width": W, "height": H, "fps": 30, "backgroundColor": "#707070" },
-        "timeline": { "tracks": [track("t1", 0, true)], "items": items, "transitions": [],
-            "keyframes": [], "compositions": [] }
-    })
-    .to_string();
+    let project = layer_styles_six_project(&styles, &centers);
     let frame = render_frames(&project, HashMap::new(), &[5]).remove(0);
     let bg = luma(&px(&frame, 4, 4));
     // Card centres on the canvas, with their half sizes.
@@ -502,6 +507,65 @@ fn golden_layer_styles_six() {
         "outside stroke {ring:?}"
     );
     assert_golden("layer_styles_six", W, H, &frame, 0.990, 3.0);
+}
+
+/// The six layer styles through the render graph's node cache, which stores each styled layer drawn (the compositor
+/// draws them from their styles otherwise): stored on the first frame and read back from the disk on the second, the
+/// same picture as without the cache.
+#[test]
+fn golden_layer_styles_six_through_the_node_cache() {
+    let styles = [
+        "dropShadow",
+        "innerShadow",
+        "outerGlow",
+        "innerGlow",
+        "bevel",
+        "stroke",
+    ]
+    .map(|kind| json!({ "id": "s", "kind": kind, "color": "#ffff60", "opacity": 1.0, "size": 6 }));
+    let centers = [
+        (-80, -34),
+        (0, -34),
+        (80, -34),
+        (-80, 34),
+        (0, 34),
+        (80, 34),
+    ];
+    let project = layer_styles_six_project(&styles, &centers);
+    let uncached = render_frames(&project, HashMap::new(), &[5]).remove(0);
+    let dir = std::env::temp_dir().join(format!("golden-styles-cache-{}", std::process::id()));
+    let gpu = Gpu::new(true).expect("GPU");
+    let api = EngineApi::open(&project, HashMap::new())
+        .expect("open golden project")
+        .with_disk_cache(editor_engine::disk_cache::DiskCacheConfig::with_dir(
+            &dir,
+            1 << 28,
+        ));
+    let (_, _, stored, first) = api
+        .render_frame_rgba_with_diagnostics(&gpu, 5, false)
+        .expect("render, storing the styled layers");
+    let (_, _, read, second) = api
+        .render_frame_rgba_with_diagnostics(&gpu, 5, false)
+        .expect("render, reading them back");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(first.vram_bytes > 0, "nothing was stored: {first:?}");
+    assert!(second.ssd_hits > 0, "nothing was read back: {second:?}");
+    for (name, frame) in [("stored", &stored), ("read back", &read)] {
+        let worst = frame
+            .iter()
+            .zip(&uncached)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            worst <= 1,
+            "the {name} frame differs from the uncached one by {worst} codes"
+        );
+    }
+    assert!(
+        uncached.chunks(4).any(|p| p[0] > 200 && p[2] < 140),
+        "no yellow style drawn"
+    );
 }
 
 /// A white disc on a hidden track displaces the left edge of a white bar by its luminance.

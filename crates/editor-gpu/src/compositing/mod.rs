@@ -2,6 +2,7 @@ pub mod blend;
 pub mod pin;
 
 use crate::pool::{PooledTexture, TexturePool};
+use crate::styles::StyledLayer;
 pub use editor_types::blend::{BLEND_MODES, blend_index};
 pub use editor_types::compose::LayerPlacement;
 use editor_types::compose::{MAX_MASKS, MaskCoverage, MaskShape};
@@ -205,7 +206,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let mutation = u32(layer.params.y);
     // the accumulator so far, premultiplied
     let b = textureLoad(base, vec2i(position.xy), 0);
-    var s = sample_layer(position.xy, mutation);
+    var s = layer_source(position.xy, mutation);
     s.alpha *= mask_factor(position.xy, mutation);
     let mode = select(u32(layer.params.w), 0u, mutation == 5u);
     if (mode == 0u) {
@@ -230,12 +231,29 @@ fn place(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (any(p + 0.5 <= lo) || any(p - 0.5 >= hi)) {
         return vec4f(0.0);
     }
-    var s = sample_layer(position.xy, u32(layer.params.y));
+    var s = layer_source(position.xy, u32(layer.params.y));
     s.alpha *= mask_factor(position.xy, u32(layer.params.y));
     if (s.alpha <= 1.0e-6) {
         return vec4f(0.0);
     }
     return vec4f(s.color, clamp(s.alpha, 0.0, 1.0));
+}
+"#;
+
+// What `fs` and `place` draw at a pixel: the layer's picture, sampled through its placement.
+const PICTURE_SOURCE_WGSL: &str = r#"
+fn layer_source(position: vec2f, mutation: u32) -> Sample {
+    return sample_layer(position, mutation);
+}
+"#;
+
+// What `fs` and `place` draw at a pixel for a styled picture (`Picture::is_styled`): its layer styles, drawn from the
+// picture at that pixel (`styled_at`, the styles' own composite, bound as group 1), the picture being at the canvas's
+// own size and place; the layer's opacity scales it as it scales any layer.
+const STYLED_SOURCE_WGSL: &str = r#"
+fn layer_source(position: vec2f, mutation: u32) -> Sample {
+    let styled = styled_at(position);
+    return Sample(styled.rgb, styled.a * layer.params.x);
 }
 "#;
 
@@ -269,6 +287,8 @@ pub struct Compositor {
     final_layout: wgpu::BindGroupLayout,
     pool: TexturePool,
     mutation: u32,
+    styled_layer_pipeline: wgpu::RenderPipeline,
+    styled_place_pipeline: wgpu::RenderPipeline,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -314,13 +334,23 @@ fn pipeline_at(
     layout: &wgpu::BindGroupLayout,
     (format, entry): (wgpu::TextureFormat, &str),
 ) -> wgpu::RenderPipeline {
+    pipeline_with(device, label, source, &[Some(layout)], (format, entry))
+}
+
+fn pipeline_with(
+    device: &wgpu::Device,
+    label: &str,
+    source: String,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    (format, entry): (wgpu::TextureFormat, &str),
+) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[Some(layout)],
+        bind_group_layouts: layouts,
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -487,6 +517,7 @@ pub fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32
 pub struct Picture {
     levels: Vec<wgpu::TextureView>,
     _backing: Option<Arc<PooledTexture>>,
+    styles: Option<Arc<StyledLayer>>,
 }
 
 impl Picture {
@@ -529,6 +560,7 @@ impl Picture {
         Self {
             levels,
             _backing: None,
+            styles: None,
         }
     }
 
@@ -536,6 +568,7 @@ impl Picture {
         Self {
             levels: vec![view],
             _backing: None,
+            styles: None,
         }
     }
 
@@ -544,16 +577,57 @@ impl Picture {
         Self {
             levels: vec![view],
             _backing: Some(Arc::new(pooled)),
+            styles: None,
         }
     }
 
     pub fn level(&self, level: u32) -> &wgpu::TextureView {
-        &self.levels[(level as usize).min(self.levels.len() - 1)]
+        debug_assert!(
+            self.styles.is_none(),
+            "a styled picture is drawn by the compositor only"
+        );
+        self.layer_level(level)
     }
 
     pub fn texture(&self) -> Option<&wgpu::Texture> {
+        debug_assert!(
+            self.styles.is_none(),
+            "a styled picture is drawn by the compositor only"
+        );
         self._backing.as_deref().map(PooledTexture::texture)
     }
+
+    /// A picture whose layer styles ([`crate::styles::LayerStyler::defer`]) the compositor draws as it draws this one,
+    /// at the canvas's own size and place. Its texture is the unstyled layer, so only the compositor's layer passes
+    /// ([`Compositor::encode_layers`], [`Compositor::encode_picture_layers`], [`Compositor::encode_placed`]) read it;
+    /// [`Picture::level`] and [`Picture::texture`] refuse it in debug builds.
+    pub fn is_styled(&self) -> bool {
+        self.styles.is_some()
+    }
+
+    pub(crate) fn with_styles(&self, styles: StyledLayer) -> Self {
+        Self {
+            styles: Some(Arc::new(styles)),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn styles(&self) -> Option<&StyledLayer> {
+        self.styles.as_deref()
+    }
+
+    fn layer_level(&self, level: u32) -> &wgpu::TextureView {
+        &self.levels[(level as usize).min(self.levels.len() - 1)]
+    }
+}
+
+/// The layer module for a styled picture: the styles' composite as group 1 and `layer_source` drawing it.
+pub(crate) fn styled_layer_wgsl() -> String {
+    format!(
+        "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{}{STYLED_SOURCE_WGSL}",
+        blend::BLEND_MODES_WGSL,
+        crate::styles::COMPOSITE_WGSL.replace("@group(0)", "@group(1)")
+    )
 }
 
 fn uniform(device: &wgpu::Device, words: &[f32]) -> wgpu::Buffer {
@@ -602,7 +676,7 @@ impl Compositor {
             device,
             "composite layer",
             format!(
-                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}",
+                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}",
                 blend::BLEND_MODES_WGSL
             ),
             &layer_layout,
@@ -619,10 +693,27 @@ impl Compositor {
             device,
             "composite place",
             format!(
-                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}",
+                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}",
                 blend::BLEND_MODES_WGSL
             ),
             &layer_layout,
+            (format, "place"),
+        );
+        let style_layout = crate::styles::composite_layout(device);
+        let styled_source = styled_layer_wgsl();
+        let styled_layouts = [Some(&layer_layout), Some(&style_layout)];
+        let styled_layer_pipeline = pipeline_with(
+            device,
+            "composite styled layer",
+            styled_source.clone(),
+            &styled_layouts,
+            (ACCUMULATOR, "fs"),
+        );
+        let styled_place_pipeline = pipeline_with(
+            device,
+            "composite styled place",
+            styled_source,
+            &styled_layouts,
             (format, "place"),
         );
         Self {
@@ -633,6 +724,8 @@ impl Compositor {
             final_layout,
             pool,
             mutation: 0,
+            styled_layer_pipeline,
+            styled_place_pipeline,
         }
     }
 
@@ -684,6 +777,19 @@ impl Compositor {
         target: &wgpu::TextureView,
         draw: Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)>,
     ) {
+        Self::pass_groups(
+            encoder,
+            target,
+            draw.map(|(pipeline, group)| (pipeline, [group])),
+        )
+    }
+
+    /// [`Compositor::pass`] binding `N` groups, in order from group 0.
+    fn pass_groups<const N: usize>(
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        draw: Option<(&wgpu::RenderPipeline, [&wgpu::BindGroup; N])>,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("composite"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -700,9 +806,11 @@ impl Compositor {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if let Some((pipeline, group)) = draw {
+        if let Some((pipeline, groups)) = draw {
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
+            for (index, group) in groups.iter().enumerate() {
+                pass.set_bind_group(index as u32, *group, &[]);
+            }
             pass.draw(0..3, 0..1);
         }
     }
@@ -777,11 +885,11 @@ impl Compositor {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(picture.level(level)),
+                    resource: wgpu::BindingResource::TextureView(picture.layer_level(level)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(picture.level(level)),
+                    resource: wgpu::BindingResource::TextureView(picture.layer_level(level)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -790,13 +898,20 @@ impl Compositor {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(
-                        mask.map_or(picture.level(level), |m| m.level(0)),
+                        mask.map_or(picture.layer_level(level), |m| m.level(0)),
                     ),
                 },
             ],
         });
         let view = canvas.create_view(&Default::default());
-        Self::pass(encoder, &view, Some((&self.place_pipeline, &group)));
+        match picture.styles() {
+            Some(styles) => Self::pass_groups(
+                encoder,
+                &view,
+                Some((&self.styled_place_pipeline, [&group, styles.group()])),
+            ),
+            None => Self::pass(encoder, &view, Some((&self.place_pipeline, &group))),
+        }
     }
 
     pub fn encode_picture(
@@ -854,7 +969,7 @@ impl Compositor {
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(picture.level(
+                        resource: wgpu::BindingResource::TextureView(picture.layer_level(
                             if self.mutation == 10 {
                                 0
                             } else {
@@ -876,11 +991,15 @@ impl Compositor {
                     },
                 ],
             });
-            Self::pass(
-                encoder,
-                accumulators[1 - current].view(),
-                Some((&self.layer_pipeline, &group)),
-            );
+            let target = accumulators[1 - current].view();
+            match picture.styles() {
+                Some(styles) => Self::pass_groups(
+                    encoder,
+                    target,
+                    Some((&self.styled_layer_pipeline, [&group, styles.group()])),
+                ),
+                None => Self::pass(encoder, target, Some((&self.layer_pipeline, &group))),
+            }
             current = 1 - current;
         }
         let buffer = uniform(device, &background);
@@ -1195,7 +1314,7 @@ mod tests {
     #[test]
     fn the_layer_uniform_is_packed_where_the_shader_reads_it() {
         let source = format!(
-            "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}",
+            "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}",
             blend::BLEND_MODES_WGSL
         );
         let module = wgpu::naga::front::wgsl::parse_str(&source).expect("the layer shader parses");

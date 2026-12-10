@@ -67,8 +67,8 @@ impl FrameDrawer<'_, '_> {
             )?
         };
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        let styled = styler.apply(self.device, encoder, &canvas, size, &styles, opacity)?;
-        Ok((after, Source::Drawn(Rc::new(styled))))
+        let styled = styler.defer(self.device, encoder, &canvas, size, &styles, opacity)?;
+        Ok((after, Source::Styled(Rc::new(styled))))
     }
 }
 
