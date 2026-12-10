@@ -7,8 +7,8 @@
 | Crate | Purpose |
 |---|---|
 | `editor-types` | Zero-dependency shared value types (`ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, `PropertyId`, `PropertyValue`, `Transform3D`, `LayerStyle`, `MaskBooleanMode`, error enums). |
-| `editor-ffmpeg-sys` | Minimal `bindgen` bindings to the repository's own LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`). |
-| `editor-media` | FFmpeg demuxer, packet indexer, hardware/software video & audio decode/encode (`VideoToolbox` / `D3D11VA` / `NVENC`), and O(log N) VFR seek index. |
+| `editor-ffmpeg-sys` | Minimal `bindgen` bindings to the repository's own LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`). Its `libavcodec` statically carries pinned `libvpx` (VP9), `dav1d`, `SVT-AV1` and `Opus` (`scripts/ffmpeg-codec-libs.sh`); the crate's tests round-trip each one and check the configuration stays LGPL. |
+| `editor-media` | FFmpeg demuxer, packet indexer, hardware/software video & audio decode/encode (`VideoToolbox` / `D3D11VA` / `NVENC`), and O(log N) VFR seek index. Hardware decode always opens FFmpeg's own decoder for the codec (where the hwaccels live); software decode takes FFmpeg's default, `libdav1d` for AV1. |
 | `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 50+ GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs (with optional `R16Uint`/`Rg16Uint` WGSL unpack fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent), waveform/parade/vectorscope scopes, zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle), and CPU `naga` WGSL/uniform layout test (`tests/wgsl_validate.rs`). |
 | `editor-text` | WOFF/SFNT reader, `harfrust` text shaping, `skrifa` glyph outlining, and OS system font scanning. |
 | `editor-lottie` | `dotlottie-rs` + ThorVG Lottie vector animation rasterizer. |
