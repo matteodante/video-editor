@@ -191,6 +191,28 @@ fn automation_lanes_are_set_and_recorded_with_touch_semantics() {
         "clamped to the fader's top"
     );
 
+    for easing in ["ease-in", "ease-in-out", "spring"] {
+        let eased = format!(
+            r#"{{"op": "setAutomation", "stripId": "music", "lane": "volume", "keyframes": [
+            {{"frame": 0, "value": -6, "easing": "{easing}"}}, {{"frame": 30, "value": 0}}]}}"#
+        );
+        assert!(
+            s.apply(cmd(&eased), None).is_err(),
+            "lanes refuse the {easing} easing the overlay cannot draw"
+        );
+    }
+    s.apply(
+        cmd(
+            r#"{"op": "setAutomation", "stripId": "boom", "lane": "volume", "keyframes": [
+            {"frame": 0, "value": -6, "easing": "hold"}, {"frame": 30, "value": 0}]}"#,
+        ),
+        None,
+    )
+    .unwrap();
+    let held = s.project().audio().unwrap().strips[1].volume_lane.clone();
+    assert_eq!(editor_core::keyframes::interpolate(&held, 29.0, 0.0), -6.0);
+    s.undo(None).unwrap();
+
     // A recorded pass from frame 30 to 60 holding -20 dB: the lane returns to -6 dB around it.
     let points: Vec<[f64; 2]> = (30..=60).map(|f| [f as f64, -20.0]).collect();
     let record = serde_json::json!({

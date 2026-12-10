@@ -230,9 +230,17 @@ export function formatDb(db: number): string {
   return `${db > 0 ? '+' : ''}${db.toFixed(1)}`
 }
 
-/** LUFS or dB TP to one decimal, an en dash when not yet measurable. */
+/** The quietest loudness the readouts show: BS.1770's absolute gate (-70 LKFS). */
+export const LOUDNESS_FLOOR = -70
+
+/**
+ * LUFS or dB TP to one decimal; an en dash when not yet measurable or below [LOUDNESS_FLOOR] (a window of
+ * digital silence measures hundreds of LUFS down, which says nothing).
+ */
 export function formatLoudness(value: number | undefined): string {
-  return value === undefined || !Number.isFinite(value) ? '–' : value.toFixed(1)
+  return value === undefined || !Number.isFinite(value) || value < LOUDNESS_FLOOR
+    ? '–'
+    : value.toFixed(1)
 }
 
 /** Which strip telemetry belongs to which strip, by id. */

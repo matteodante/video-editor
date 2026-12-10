@@ -166,6 +166,13 @@ fn lane_keyframes(
             return Err(invalid("automation frames start at 0"));
         }
         let value = finite(p.value, "an automation value")?.clamp(lo, hi);
+        // Lanes take straight segments and steps only: what the Touch recorder writes and the timeline
+        // overlay draws (an eased segment would play a curve the overlay shows as a line).
+        if !matches!(p.easing.as_str(), "linear" | "hold") {
+            return Err(invalid(
+                "automation keyframes take the linear or hold easing",
+            ));
+        }
         let k = UnifiedKeyframe::scalar(frame, value, parse_easing(&p.easing)?, None);
         match out.iter_mut().find(|o| o.frame == frame) {
             Some(same) => *same = k,

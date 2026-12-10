@@ -278,7 +278,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setAutomation",
         domain: "mixer",
-        description: "Replace a strip's volume or pan automation lane",
+        description: "Replace a strip's volume or pan automation lane (linear or hold keyframes)",
         mutates_timeline: false,
     },
     CommandMeta {

@@ -8,6 +8,7 @@ import {
   controlMode,
   dbToFaderFraction,
   faderFractionToDb,
+  formatLoudness,
   generateBusId,
   isAudioCapableTrack,
   levelToMeterFraction,
@@ -158,5 +159,16 @@ describe('control mode', () => {
     expect(controlMode({ hasLane: true, automationMode: 'touch', playing: false })).toBe('lane')
     expect(controlMode({ hasLane: true, automationMode: 'read', playing: true })).toBe('lane')
     expect(controlMode({ hasLane: false, automationMode: 'read', playing: true })).toBe('free')
+  })
+})
+
+describe('formatLoudness', () => {
+  it('shows a tenth of a unit down to the absolute gate and a dash below it or before a reading', () => {
+    expect(formatLoudness(-23.04)).toBe('-23.0')
+    expect(formatLoudness(-70)).toBe('-70.0')
+    expect(formatLoudness(-198.2)).toBe('–')
+    expect(formatLoudness(Number.NEGATIVE_INFINITY)).toBe('–')
+    expect(formatLoudness(undefined)).toBe('–')
+    expect(formatLoudness(-0.4)).toBe('-0.4')
   })
 })
