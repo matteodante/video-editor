@@ -1060,9 +1060,11 @@ async function refusedProject(ctx, refusedFile) {
   })()`)
   if (select) await cdp.click(select.x, select.y)
   await sleep(200)
+  const timeline = await rectOf(cdp, '[data-item-id="clip-s"]')
+  await cdp.mouse('mouseMoved', timeline.x, timeline.bottom + 20)
   await cdp.key('delete')
   const opened = await waitFor('session opens', async () => (!(await notice()) && events('open.ok', since).length > 0 ? true : null), 20000).catch(() => null)
-  const items = opened ? (await sessionDoc(cdp)).timeline.items.map(itemSummary) : null
+  const items = opened ? ((await sessionDoc(cdp).catch(() => null))?.timeline.items.map(itemSummary) ?? null) : null
   check('deleting the reversed clip (selected from the notice) opens the session and clears the notice', select && opened && items && !items.some((i) => i.id === 'clip-r'), { selectButton: Boolean(select), opened: Boolean(opened), items })
   if (!opened) return
 
@@ -1077,11 +1079,13 @@ async function refusedProject(ctx, refusedFile) {
   const saved = await saveAndRead(ctx, refusedFile)
   const savedS = saved.timeline.items.find((i) => i.id === 'clip-s')
   check('the ripple and the deletion are on disk after save', savedS?.durationInFrames === after.durationInFrames && !saved.timeline.items.some((i) => i.id === 'clip-r'), { saved: savedS?.durationInFrames ?? null, ids: saved.timeline.items.map((i) => i.id) })
-  const reopenedSince = mark()
   await switchProject(ctx, 'editorial')
   await switchProject(ctx, 'refused')
-  const reopened = await waitFor('reopened session', () => events('open.ok', reopenedSince).length >= 2, 20000).catch(() => null)
-  const reopenedS = reopened ? (await sessionDoc(cdp)).timeline.items.find((i) => i.id === 'clip-s') : null
+  // Only the refused project holds Clip S, so its session is the one read.
+  const reopenedS = await waitFor('reopened session', async () => {
+    if (await notice()) return null
+    return (await sessionDoc(cdp).catch(() => null))?.timeline.items.find((i) => i.id === 'clip-s') ?? null
+  }, 20000).catch(() => null)
   check('after reopening, the project opens with the ripple and no notice', reopenedS?.durationInFrames === after.durationInFrames && !(await notice()), { reopened: reopenedS?.durationInFrames ?? null })
 }
 
