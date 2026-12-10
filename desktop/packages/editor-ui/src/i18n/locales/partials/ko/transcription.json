@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "음성 모델 다운로드",
+      "body": "전사는 이 컴퓨터에서 {{model}}(으)로 실행됩니다. 모델은 다운로드를 클릭한 후에만 한 번 다운로드되며 이 컴퓨터에 보관됩니다.",
+      "modelLabel": "모델",
+      "licenceLabel": "라이선스",
+      "sizeLabel": "다운로드 크기",
+      "download": "다운로드",
+      "tryAgain": "다시 시도",
+      "progressAria": "모델 다운로드 진행률",
+      "progress": "{{received}} / {{total}}"
+    },
+    "overBudget": {
+      "title": "사용 가능한 메모리가 부족합니다",
+      "body": "{{file}}을(를) 전사하려면 약 {{needed}}GB의 메모리가 필요하지만 지금은 {{budget}}GB만 확보할 수 있습니다. 그래도 전사하면 편집기가 느려지거나 실패할 수 있습니다. 먼저 다른 앱이나 프로젝트를 닫거나, 그래도 전사하세요.",
+      "transcribeAnyway": "그래도 전사"
+    },
+    "errors": {
+      "cancelled": "전사가 취소되었습니다.",
+      "modelMissing": "음성 모델이 다운로드되지 않았습니다. 전사를 다시 시작하여 다운로드하세요.",
+      "checksumMismatch": "다운로드한 모델 파일이 체크섬과 일치하지 않아 삭제했습니다. 연결을 확인하고 다시 시도하세요.",
+      "runtimeMissing": "이 설치에 전사 런타임이 없습니다. 앱을 다시 설치하여 복원하세요.",
+      "overBudget": "전사에 약 {{needed}}GB의 메모리가 필요하지만 지금은 {{budget}}GB만 확보할 수 있습니다.",
+      "failed": "전사 실패: {{message}}",
+      "noEngine": "전사에는 데스크톱 앱의 엔진이 필요하지만 여기서는 사용할 수 없습니다.",
+      "noPromptHost": "모델을 다운로드하거나 메모리 한도를 넘기 전에 확인하려면 편집기 창이 열려 있어야 합니다.",
+      "noModels": "전사 엔진에서 제공하는 음성 모델이 없습니다.",
+      "mediaNotFound": "미디어를 찾을 수 없습니다.",
+      "notAudioVideo": "오디오 및 비디오 파일만 전사할 수 있습니다.",
+      "noFilePath": "디스크에서 {{file}}의 파일을 찾을 수 없습니다. 다시 연결한 후 다시 시도하세요.",
+      "unreadable": "{{file}}을(를) 읽을 수 없습니다. 다시 연결한 후 다시 시도하세요.",
+      "tooLargeToCopy": "{{file}}은(는) 디스크에서 연결되지 않고 프로젝트 안에 저장되어 있으며, 전사용으로 복사하기에는 너무 큽니다. 원본 파일에 다시 연결한 후 다시 시도하세요.",
+      "captionsFailed": "자막을 생성하지 못했습니다."
+    },
+    "progress": {
+      "queued": "대기 중",
+      "decoding": "오디오 읽는 중",
+      "loading": "모델 불러오는 중",
+      "transcribing": "전사 중"
+    },
+    "model": {
+      "installed": "다운로드되어 이 컴퓨터에서 사용할 수 있습니다.",
+      "notInstalled": "아직 다운로드되지 않았습니다({{size}}). 다운로드하기 전에 확인합니다."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (이전 버전)"
+    }
+  }
+}

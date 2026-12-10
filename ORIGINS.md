@@ -155,6 +155,15 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.test.ts` | `v2` | Vitest specs for the `layer` param picker |
 | `desktop/packages/editor-ui/src/features/effects/utils/effect-i18n.test.ts` | `v2` | Vitest specs for scoped effect labels and cross-layer effect locale completeness |
 | `desktop/packages/editor-ui/src/features/effects/components/layer-styles/` | `v2` | Layer Styles section: add menu of absent kinds, per-style switch, remove, colour, position and keyframable number rows, with render and locale specs |
+| `desktop/packages/editor-ui/src/shared/utils/native-transcript.ts` | `v2` | stored transcripts as the engine reads them, engine pauses, and the transcription error kinds |
+| `desktop/packages/editor-ui/src/shared/utils/native-transcript.test.ts` | `v2` | Vitest specs for the transcript conversion and error kinds |
+| `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-prompts.ts` | `v2` | store of the model download and over-budget prompts a transcription job awaits |
+| `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-prompt-host.tsx` | `v2` | the model download prompt (opt-in download, byte progress, cancel, checksum failures) and the over-budget prompt |
+| `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-messages.ts` | `v2` | user-facing messages for transcription failures |
+| `desktop/packages/editor-ui/src/features/media-library/transcription/use-transcription-models.ts` | `v2` | the engine's transcription models as React state |
+| `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
+| `desktop/packages/editor-ui/src/features/media-library/services/media-transcription-service.test.ts` | `v2` | Vitest specs for native transcription: words and silences kept, download and over-budget prompts, cancel |
+| `desktop/packages/editor-ui/src/features/editor/deps/transcription-prompt-host.ts` | `v2` | editor-side import of the transcription prompt host |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-target.ts` | `v2` | which selected clip the Layer Styles section edits: a single visual layer |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.ts` | `v2` | `layerStyle:` and `timeRemap` lanes, base values, and playhead display values |

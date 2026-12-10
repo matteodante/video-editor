@@ -3,11 +3,8 @@ import type {
   MediaTranscriptModel,
   MediaTranscriptQuantization,
 } from '@/types/storage'
-import {
-  isTranscriptionCancellationError,
-  isTranscriptionOutOfMemoryError,
-} from '@/shared/utils/transcription-cancellation'
-import type { TranscribeOptions } from '../transcription/types'
+import { isTranscriptionCancellationError } from '@/shared/utils/transcription-cancellation'
+import type { TranscriptionProgressSnapshot } from '@/shared/utils/transcription-progress'
 import type { MediaTranscriptStatus } from '../types'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { mediaTranscriptionService } from './media-transcription-service'
@@ -15,12 +12,15 @@ import { mediaTranscriptionService } from './media-transcription-service'
 type QueueState = 'queued' | 'running'
 
 export interface RunMediaTranscriptionJobOptions {
+  /** An id from `AiBridge.models()`; a legacy or absent id runs the model the engine offers. */
   model?: MediaTranscriptModel
+  /** Ignored: the native engine has no precision choice. Accepted for callers that still pass it on. */
   quantization?: MediaTranscriptQuantization
   language?: string
   updateProgress?: boolean
-  onProgress?: TranscribeOptions['onProgress']
+  onProgress?: (progress: TranscriptionProgressSnapshot) => void
   onQueueStatusChange?: (state: QueueState) => void
+  /** Never called: the native engine runs the model it was asked for. Accepted for callers that still pass it. */
   onModelFallback?: (from: MediaTranscriptModel, to: MediaTranscriptModel) => void
 }
 
@@ -34,11 +34,12 @@ function setInitialTranscriptionState(mediaId: string): void {
   store.setTranscriptProgress(mediaId, { stage: 'queued', progress: 0 })
 }
 
+/** Writes each snapshot to the store; a new stage replaces the last one instead of merging with it. */
 function createProgressHandler(
   mediaId: string,
   updateProgress: boolean,
-  onProgress: TranscribeOptions['onProgress'] | undefined,
-): TranscribeOptions['onProgress'] {
+  onProgress: RunMediaTranscriptionJobOptions['onProgress'],
+): (progress: TranscriptionProgressSnapshot) => void {
   let lastStage: string | null = null
   let lastPercent = -1
 
@@ -51,9 +52,11 @@ function createProgressHandler(
       return
     }
 
+    const store = useMediaLibraryStore.getState()
+    if (progress.stage !== lastStage) store.clearTranscriptProgress(mediaId)
     lastStage = progress.stage
     lastPercent = percent
-    useMediaLibraryStore.getState().setTranscriptProgress(mediaId, progress)
+    store.setTranscriptProgress(mediaId, progress)
   }
 }
 
@@ -64,21 +67,18 @@ function createQueueStatusHandler(
   return (state) => {
     onQueueStatusChange?.(state)
     const store = useMediaLibraryStore.getState()
-
+    store.setTranscriptStatus(mediaId, state === 'queued' ? 'queued' : 'transcribing')
     if (state === 'queued') {
-      store.setTranscriptStatus(mediaId, 'queued')
       store.setTranscriptProgress(mediaId, { stage: 'queued', progress: 0 })
-      return
-    }
-
-    store.setTranscriptStatus(mediaId, 'transcribing')
-    const currentProgress = store.transcriptProgress.get(mediaId)
-    if (!currentProgress || currentProgress.stage === 'queued') {
-      store.setTranscriptProgress(mediaId, { stage: 'downloading', progress: 0 })
     }
   }
 }
 
+/**
+ * Transcribes a media file through the native engine and keeps the media library's status and progress current.
+ * Resolves `cancelled` when someone stops the job or declines a prompt it raised (model download, memory budget);
+ * throws an Error whose message is ready to show for every other failure.
+ */
 export async function runMediaTranscriptionJob(
   mediaId: string,
   options: RunMediaTranscriptionJobOptions = {},
@@ -90,28 +90,12 @@ export async function runMediaTranscriptionJob(
   setInitialTranscriptionState(mediaId)
 
   try {
-    const transcribeWithModel = (model: MediaTranscriptModel | undefined) =>
-      mediaTranscriptionService.transcribeMedia(mediaId, {
-        model,
-        quantization: options.quantization,
-        language: options.language || undefined,
-        onQueueStatusChange: createQueueStatusHandler(mediaId, options.onQueueStatusChange),
-        onProgress: createProgressHandler(mediaId, updateProgress, options.onProgress),
-      })
-
-    let transcript: MediaTranscript
-    try {
-      transcript = await transcribeWithModel(options.model)
-    } catch (error) {
-      if (options.model !== 'whisper-large' || !isTranscriptionOutOfMemoryError(error)) {
-        throw error
-      }
-
-      const fallbackModel: MediaTranscriptModel = 'whisper-small'
-      options.onModelFallback?.(options.model, fallbackModel)
-      setInitialTranscriptionState(mediaId)
-      transcript = await transcribeWithModel(fallbackModel)
-    }
+    const transcript = await mediaTranscriptionService.transcribeMedia(mediaId, {
+      model: options.model,
+      language: options.language || undefined,
+      onQueueStatusChange: createQueueStatusHandler(mediaId, options.onQueueStatusChange),
+      onProgress: createProgressHandler(mediaId, updateProgress, options.onProgress),
+    })
 
     useMediaLibraryStore.getState().setTranscriptStatus(mediaId, 'ready')
     useMediaLibraryStore.getState().clearTranscriptProgress(mediaId)

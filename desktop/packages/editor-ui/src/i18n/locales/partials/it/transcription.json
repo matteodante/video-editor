@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Scarica il modello vocale",
+      "body": "La trascrizione avviene su questo computer con {{model}}. Il modello si scarica una sola volta, solo dopo che fai clic su Scarica, e resta su questo computer.",
+      "modelLabel": "Modello",
+      "licenceLabel": "Licenza",
+      "sizeLabel": "Dimensione del download",
+      "download": "Scarica",
+      "tryAgain": "Riprova",
+      "progressAria": "Avanzamento del download del modello",
+      "progress": "{{received}} di {{total}}"
+    },
+    "overBudget": {
+      "title": "Memoria libera insufficiente",
+      "body": "Per trascrivere {{file}} servono circa {{needed}} GB di memoria, ma ora se ne possono riservare solo {{budget}} GB. Trascrivere comunque può rallentare l'editor o non riuscire. Chiudi prima altre app o progetti, oppure trascrivi comunque.",
+      "transcribeAnyway": "Trascrivi comunque"
+    },
+    "errors": {
+      "cancelled": "Trascrizione annullata.",
+      "modelMissing": "Il modello vocale non è scaricato. Avvia di nuovo la trascrizione per scaricarlo.",
+      "checksumMismatch": "I file del modello scaricati non corrispondevano al loro checksum e sono stati scartati. Controlla la connessione e riprova.",
+      "runtimeMissing": "In questa installazione manca il runtime di trascrizione. Reinstalla l'app per ripristinarlo.",
+      "overBudget": "La trascrizione richiede circa {{needed}} GB di memoria, ma ora se ne possono riservare solo {{budget}} GB.",
+      "failed": "Trascrizione non riuscita: {{message}}",
+      "noEngine": "La trascrizione richiede il motore dell'app desktop, che qui non è disponibile.",
+      "noPromptHost": "La trascrizione richiede una finestra dell'editor aperta per chiedere conferma prima di scaricare il modello o superare il limite di memoria.",
+      "noModels": "Il motore di trascrizione non offre alcun modello vocale.",
+      "mediaNotFound": "Media non trovato.",
+      "notAudioVideo": "Si possono trascrivere solo file audio e video.",
+      "noFilePath": "Impossibile trovare sul disco il file di {{file}}. Ricollegalo e riprova.",
+      "unreadable": "Impossibile leggere {{file}}. Ricollegalo e riprova.",
+      "tooLargeToCopy": "{{file}} è salvato nel progetto invece di essere collegato dal disco, ed è troppo grande per essere copiato per la trascrizione. Ricollegalo al file originale e riprova.",
+      "captionsFailed": "Impossibile generare i sottotitoli."
+    },
+    "progress": {
+      "queued": "In coda",
+      "decoding": "Lettura dell'audio",
+      "loading": "Caricamento del modello",
+      "transcribing": "Trascrizione"
+    },
+    "model": {
+      "installed": "Scaricato e pronto su questo computer.",
+      "notInstalled": "Non ancora scaricato ({{size}}). Ti verrà chiesto prima del download."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (versioni precedenti)"
+    }
+  }
+}

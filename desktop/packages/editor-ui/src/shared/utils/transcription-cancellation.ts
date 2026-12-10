@@ -1,13 +1,16 @@
-import { LOCAL_INFERENCE_UNLOADED_MESSAGE } from '@/shared/state/local-inference'
-
 export const TRANSCRIPTION_CANCELLED_MESSAGE = 'Transcription cancelled'
 
+/** A transcription someone cancelled, or whose model download or over-budget run the person declined. */
+export class TranscriptionCancelledError extends Error {
+  constructor() {
+    super(TRANSCRIPTION_CANCELLED_MESSAGE)
+    this.name = 'TranscriptionCancelledError'
+  }
+}
+
+/** Whether a transcription ended because it was cancelled; any other failure, whatever its text, is not. */
 export function isTranscriptionCancellationError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.message === TRANSCRIPTION_CANCELLED_MESSAGE ||
-      error.message === LOCAL_INFERENCE_UNLOADED_MESSAGE)
-  )
+  return error instanceof TranscriptionCancelledError
 }
 
 const OOM_PATTERNS = [
@@ -18,27 +21,13 @@ const OOM_PATTERNS = [
   /failed to allocate/i,
   /cannot allocate/i,
   /memory allocation/i,
-  /array buffer allocation/i,
-  /device lost/i,
-  /webgpu.*buffer/i,
-  /createbuffer/i,
-  /wasm memory/i,
-  /maximum.*memory/i,
 ]
 
 export function isTranscriptionOutOfMemoryError(error: unknown): boolean {
   if (error instanceof RangeError) return true
-
-  if (!(error instanceof Error)) {
-    if (typeof error === 'string') {
-      return OOM_PATTERNS.some((pattern) => pattern.test(error))
-    }
-    return false
-  }
-
-  const message = `${error.message} ${error.name}`
+  const message = error instanceof Error ? `${error.message} ${error.name}` : String(error)
   return OOM_PATTERNS.some((pattern) => pattern.test(message))
 }
 
 export const TRANSCRIPTION_OOM_HINT =
-  'The model ran out of memory. Try Whisper Small or a lower quantization (q8 or q4), then try again.'
+  'Transcription ran out of memory. Close other apps or projects to free memory, then try again.'

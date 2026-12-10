@@ -96,13 +96,13 @@ export interface ThumbnailData {
   height: number
 }
 
-export type MediaTranscriptModel =
-  | 'parakeet-tdt-v3'
-  | 'whisper-tiny'
-  | 'whisper-base'
-  | 'whisper-small'
-  | 'whisper-large'
+/**
+ * The model a transcript was made with: an id the native engine offers (`AiBridge.models()`), or one of the browser
+ * models of earlier versions (`parakeet-tdt-v3`, `whisper-tiny`, `whisper-small`, `whisper-large`) on old transcripts.
+ */
+export type MediaTranscriptModel = string
 
+/** The precision a browser model ran with; only on transcripts made before the native engine. */
 export type MediaTranscriptQuantization = 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4'
 
 export interface MediaTranscriptSegment {
@@ -130,7 +130,7 @@ export interface MediaTranscript {
   mediaId: string
   model: MediaTranscriptModel
   language?: string
-  quantization: MediaTranscriptQuantization
+  quantization?: MediaTranscriptQuantization
   text: string
   segments: MediaTranscriptSegment[]
   /**

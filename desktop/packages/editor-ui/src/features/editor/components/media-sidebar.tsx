@@ -48,6 +48,7 @@ import {
   setMediaDragData,
 } from '@/features/editor/deps/media-library'
 import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
+import { TranscriptionPromptHost } from '@/features/editor/deps/transcription-prompt-host'
 import { LottieBrowserPanel } from '@/features/editor/deps/lottie-browser'
 import { TemplateBrowserPanel } from '@/features/editor/deps/templates'
 import { TransitionsPanel } from './transitions-panel'
@@ -885,6 +886,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
 
   return (
     <div className="flex h-full flex-shrink-0">
+      <TranscriptionPromptHost />
       {/* Vertical Category Bar */}
       <div
         className="panel-header border-r border-border flex flex-col items-center flex-shrink-0"

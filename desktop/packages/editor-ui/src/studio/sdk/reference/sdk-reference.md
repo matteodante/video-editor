@@ -298,15 +298,15 @@ await studio.media.url('m-1')
 transcribe(id: MediaId, options?: MediaTranscribeOptions): Promise<MediaTranscriptInfo>
 ```
 
-Transcribe a file's speech on this machine: one Whisper or Parakeet pass over its audio, minutes for a long file. The transcript is stored with the media (the editor's Generate transcript) and returned. Library state. Not an undo step.
+Transcribe a file's speech on this machine with the native engine's Whisper model, minutes for a long file. The transcript, with every word's times and the measured silences, is stored with the media (the editor's Generate transcript) and returned. When the model is not downloaded yet, or the memory budget cannot cover the run, the editor asks the person first and the call waits for their answer; nothing downloads without their click. Library state. Not an undo step.
 
 - Maps to: `runMediaTranscriptionJob (media-transcription-runner.ts)`
-- Throws: NOT_FOUND, INVALID_ARGUMENT, CONFLICT, INTERNAL
+- Throws: NOT_FOUND, INVALID_ARGUMENT, UNSUPPORTED, CONFLICT, INTERNAL
 
 Example:
 
 ```ts
-const t = await studio.media.transcribe('m-1', { model: 'whisper-small' })
+const t = await studio.media.transcribe('m-1', { language: 'it' })
 ```
 
 ### `studio.media.cancelTranscription()`
@@ -3824,12 +3824,11 @@ export interface StudioErrorJson {
 
 ### `MediaTranscribeOptions`
 
-The options of `media.transcribe`: which model runs, and how.
+The options of `media.transcribe`: which model runs, and in which language.
 
 ```ts
 export interface MediaTranscribeOptions {
-    model?: 'parakeet-tdt-v3' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'whisper-large';
-    quantization?: 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4';
+    model?: string;
     language?: string;
 }
 ```
@@ -3841,9 +3840,8 @@ The transcript `media.transcribe` returned: the same record the editor stores.
 ```ts
 export interface MediaTranscriptInfo {
     mediaId: string;
-    model: 'parakeet-tdt-v3' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'whisper-large';
+    model: string;
     language?: string;
-    quantization: 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4';
     text: string;
     segments: Array<{
         text: string;
@@ -3855,6 +3853,10 @@ export interface MediaTranscriptInfo {
             end: number;
             confidence?: number;
         }>;
+    }>;
+    silences?: Array<{
+        start: number;
+        end: number;
     }>;
     createdAt: number;
     updatedAt: number;

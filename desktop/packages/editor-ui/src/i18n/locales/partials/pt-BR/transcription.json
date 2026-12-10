@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Baixar o modelo de voz",
+      "body": "A transcrição roda neste computador com {{model}}. O modelo é baixado uma única vez, só depois que você clicar em Baixar, e fica neste computador.",
+      "modelLabel": "Modelo",
+      "licenceLabel": "Licença",
+      "sizeLabel": "Tamanho do download",
+      "download": "Baixar",
+      "tryAgain": "Tentar novamente",
+      "progressAria": "Progresso do download do modelo",
+      "progress": "{{received}} de {{total}}"
+    },
+    "overBudget": {
+      "title": "Memória livre insuficiente",
+      "body": "Transcrever {{file}} precisa de cerca de {{needed}} GB de memória, mas agora só é possível reservar {{budget}} GB. Transcrever mesmo assim pode deixar o editor lento ou falhar. Feche outros apps ou projetos antes, ou transcreva mesmo assim.",
+      "transcribeAnyway": "Transcrever mesmo assim"
+    },
+    "errors": {
+      "cancelled": "A transcrição foi cancelada.",
+      "modelMissing": "O modelo de voz não está baixado. Inicie a transcrição novamente para baixá-lo.",
+      "checksumMismatch": "Os arquivos do modelo baixados não correspondiam ao checksum e foram descartados. Verifique sua conexão e tente novamente.",
+      "runtimeMissing": "O runtime de transcrição está faltando nesta instalação. Reinstale o app para restaurá-lo.",
+      "overBudget": "A transcrição precisa de cerca de {{needed}} GB de memória, mas agora só é possível reservar {{budget}} GB.",
+      "failed": "A transcrição falhou: {{message}}",
+      "noEngine": "A transcrição precisa do mecanismo do app para desktop, que não está disponível aqui.",
+      "noPromptHost": "A transcrição precisa de uma janela do editor aberta para perguntar antes de baixar o modelo ou ultrapassar o limite de memória.",
+      "noModels": "O mecanismo de transcrição não oferece nenhum modelo de voz.",
+      "mediaNotFound": "Mídia não encontrada.",
+      "notAudioVideo": "Só é possível transcrever arquivos de áudio e vídeo.",
+      "noFilePath": "Não foi possível encontrar no disco o arquivo de {{file}}. Vincule-o novamente e tente de novo.",
+      "unreadable": "Não foi possível ler {{file}}. Vincule-o novamente e tente de novo.",
+      "tooLargeToCopy": "{{file}} está armazenado dentro do projeto em vez de vinculado do disco, e é grande demais para ser copiado para a transcrição. Vincule-o ao arquivo original e tente de novo.",
+      "captionsFailed": "Não foi possível gerar as legendas."
+    },
+    "progress": {
+      "queued": "Na fila",
+      "decoding": "Lendo o áudio",
+      "loading": "Carregando o modelo",
+      "transcribing": "Transcrevendo"
+    },
+    "model": {
+      "installed": "Baixado e pronto neste computador.",
+      "notInstalled": "Ainda não baixado ({{size}}). Você será consultado antes do download."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (versões anteriores)"
+    }
+  }
+}
