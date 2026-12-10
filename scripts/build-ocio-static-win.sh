@@ -48,8 +48,12 @@ ocio_libs_fetch "$WORK"
 rm -rf "$DEPS" "$OUT"
 mkdir -p "$DEPS/src" "$OUT"
 ocio_libs_unpack "$WORK" "$DEPS/src"
+NINJA_BIN=$(cygpath -m "$(command -v ninja)")
+CL_BIN=$(cygpath -m "$(command -v cl)")
+RC_BIN=$(cygpath -m "$(command -v rc)")
+MT_BIN=$(cygpath -m "$(command -v mt)")
 # /MD everywhere (CMP0091 + MultiThreadedDLL): Rust's MSVC target links the dynamic CRT.
-COMMON="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
+COMMON="-G Ninja -DCMAKE_BUILD_TYPE=Release \
 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL \
 -DCMAKE_INSTALL_PREFIX=$DEPS_W -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH=$DEPS_W \
 -DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
@@ -59,7 +63,9 @@ cmake_build() {
   name=$1
   shift
   # shellcheck disable=SC2086
-  cmake -S "$DEPS_W/src/$name" -B "$DEPS_W/build/$name" $COMMON "$@"
+  cmake -S "$DEPS_W/src/$name" -B "$DEPS_W/build/$name" $COMMON \
+    -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_C_COMPILER="$CL_BIN" -DCMAKE_CXX_COMPILER="$CL_BIN" \
+    -DCMAKE_RC_COMPILER="$RC_BIN" -DCMAKE_MT="$MT_BIN" "$@"
   cmake --build "$DEPS_W/build/$name"
   cmake --install "$DEPS_W/build/$name"
 }
