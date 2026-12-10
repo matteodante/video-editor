@@ -193,6 +193,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/media-library/transcription/use-transcription-models.ts` | `v2` | the engine's transcription models as React state |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/media-transcription-service.test.ts` | `v2` | Vitest specs for native transcription: words and silences kept, download and over-budget prompts, cancel |
+| `desktop/packages/editor-ui/src/features/media-library/utils/caption-colours.test.ts` | `v2` | Vitest contract that every caption style gives colours the engine's project reader takes |
 | `desktop/packages/editor-ui/src/features/editor/deps/transcription-prompt-host.ts` | `v2` | editor-side import of the transcription prompt host |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/range-removal-actions.test.ts` | `v2` | Vitest specs for cutting source ranges through the engine's `deleteSourceRanges` (one dispatch per clip, refusals, partial results) |
 | `desktop/packages/editor-ui/src/features/timeline/utils/silence-removal-preview.test.ts` | `v2` | Vitest specs for the silence dialog's speech mode on engine pauses |

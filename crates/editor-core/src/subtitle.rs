@@ -22,7 +22,8 @@ pub struct SubtitleSegment {
     pub italic: bool,
     pub underline: bool,
     pub color: [u8; 3],
-    pub background: Option<[u8; 3]>,
+    /// RGBA; an alpha below 255 draws the box translucent.
+    pub background: Option<[u8; 4]>,
     pub background_radius: f64,
     pub align: HAlign,
     pub vertical: VAlign,
