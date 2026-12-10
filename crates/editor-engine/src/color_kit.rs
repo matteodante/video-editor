@@ -219,7 +219,14 @@ impl ColorKit {
 
     /// The project background (display codes) in the working space.
     pub fn background(&self, rgb: [u8; 3]) -> Result<[f32; 3], String> {
-        let mut px = [rgb.map(|c| f32::from(c) / 255.0)];
+        self.picked(rgb.map(|c| f32::from(c) / 255.0))
+    }
+
+    /// A picked colour (straight display codes in 0..1, as a layer style or a transition hands it to the GPU) in the
+    /// working space, through the exact transform the input LUT bakes, so it matches the same colour painted as a
+    /// picture.
+    pub fn picked(&self, rgb: [f32; 3]) -> Result<[f32; 3], String> {
+        let mut px = [rgb];
         self.sdr_to_working.apply(&mut px)?;
         Ok(px[0])
     }

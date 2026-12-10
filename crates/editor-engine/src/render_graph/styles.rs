@@ -6,6 +6,7 @@
 //! itself. The result is drawn back with the layer's blend mode. Style lengths are composition pixels, scaled to the
 //! canvas like everything else on it.
 
+use crate::color_kit::ColorKit;
 use crate::scene::{FrameDrawer, Source};
 use editor_core::compose::Scene;
 use editor_core::effects::Effect;
@@ -30,7 +31,12 @@ impl FrameDrawer<'_, '_> {
         frame: i64,
         omit_guide_layers: bool,
     ) -> Result<(LayerPlacement, Source), String> {
-        let styles = canvas_styles(scene, layer, frame);
+        let mut styles = canvas_styles(scene, layer, frame);
+        if let Some(kit) = self.color {
+            for style in &mut styles {
+                in_working_space(style, kit)?;
+            }
+        }
         if styles.is_empty() {
             return if effects.is_empty() {
                 Ok(drawn)
@@ -69,6 +75,28 @@ impl FrameDrawer<'_, '_> {
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         let styled = styler.defer(self.device, encoder, &canvas, size, &styles, opacity)?;
         Ok((after, Source::Styled(Rc::new(styled))))
+    }
+}
+
+/// `style`'s colours (display codes) brought into a colour-managed project's working space, alpha untouched.
+fn in_working_space(style: &mut CanvasStyle, kit: &ColorKit) -> Result<(), String> {
+    let convert = |color: &mut [f32; 4]| -> Result<(), String> {
+        let [r, g, b] = kit.picked([color[0], color[1], color[2]])?;
+        color[..3].copy_from_slice(&[r, g, b]);
+        Ok(())
+    };
+    match style {
+        CanvasStyle::DropShadow { color, .. }
+        | CanvasStyle::InnerShadow { color, .. }
+        | CanvasStyle::OuterGlow { color, .. }
+        | CanvasStyle::InnerGlow { color, .. }
+        | CanvasStyle::Stroke { color, .. } => convert(color),
+        CanvasStyle::Bevel {
+            highlight, shadow, ..
+        } => {
+            convert(highlight)?;
+            convert(shadow)
+        }
     }
 }
 

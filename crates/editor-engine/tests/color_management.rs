@@ -660,3 +660,89 @@ fn the_hdr_viewport_shows_the_hdr_views_pq_codes_as_extended_srgb_with_mid_grey_
     playback.release(frame.frame.slot, frame.frame.generation);
     assert_eq!(playback.failure(), None);
 }
+
+/// A mid-saturation colour picked once and used as a fill and as a colour parameter.
+const PICKED: [u8; 3] = [0xb0, 0x70, 0x3c];
+const PICKED_HEX: &str = "#b0703c";
+
+/// Two renders of one picked colour, one painted as a picture and one handed to the GPU as a parameter, match within
+/// 2 codes: the input LUT's own error on a colour in range, as the frame test above allows between the GPU and
+/// OpenColorIO.
+fn assert_same_picked_colour(fill: [u8; 3], parameter: [u8; 3], what: &str) {
+    eprintln!("{what}: fill {fill:?}, parameter {parameter:?}");
+    for c in 0..3 {
+        assert!(
+            (i32::from(fill[c]) - i32::from(parameter[c])).abs() <= 2,
+            "{what} channel {c}: fill {fill:?}, parameter {parameter:?}"
+        );
+    }
+}
+
+#[test]
+fn a_picked_colour_is_the_same_as_a_fill_and_as_a_layer_style_colour() {
+    let gpu = Gpu::new(false).expect("GPU");
+    // A 24 x 16 card centred on the canvas (x 20..44, y 10..26) with a 6 px Outside stroke of its own colour.
+    let card = json!([{ "id": "card", "type": "shape", "trackId": "t1", "from": 0, "durationInFrames": 30,
+        "shapeType": "rectangle", "fillColor": PICKED_HEX,
+        "transform": { "x": 0, "y": 0, "width": 24, "height": 16, "rotation": 0, "opacity": 1 },
+        "layerStyles": [{ "id": "s", "kind": "stroke", "color": PICKED_HEX, "opacity": 1.0, "size": 6,
+            "strokePosition": "outside" }] }]);
+    let (fill_at, stroke_at) = ((32, H / 2), (17, H / 2));
+
+    let plain = EngineApi::open(&project(None, json!({}), card.clone()), HashMap::new()).unwrap();
+    let (_, _, off) = plain.render_frame_rgba(&gpu, 0, false).unwrap();
+    assert_eq!(pixel(&off, fill_at.0, fill_at.1), PICKED);
+    assert_eq!(pixel(&off, stroke_at.0, stroke_at.1), PICKED);
+
+    let color = aces();
+    let managed = EngineApi::open(&project(Some(&color), json!({}), card), HashMap::new()).unwrap();
+    let (_, _, on) = managed.render_frame_rgba(&gpu, 0, false).unwrap();
+    let fill = pixel(&on, fill_at.0, fill_at.1);
+    assert_close_u8(
+        fill,
+        cpu_pipeline(&studio(), codes(PICKED), &color.display, &color.view),
+        2.0,
+        "fill",
+    );
+    assert_same_picked_colour(fill, pixel(&on, stroke_at.0, stroke_at.1), "stroke");
+}
+
+#[test]
+fn a_picked_colour_is_the_same_as_a_fill_and_as_a_dip_to_color_transition() {
+    let gpu = Gpu::new(false).expect("GPU");
+    // Two full-canvas clips of the picked colour, dipping through that same colour across their cut at frame 10:
+    // every frame of the transition, its midpoint included, is the colour a solid of it shows.
+    let clip = |id: &str, from: i64| {
+        json!({ "id": id, "type": "shape", "trackId": "t1", "from": from, "durationInFrames": 10,
+            "shapeType": "rectangle", "fillColor": PICKED_HEX,
+            "transform": { "x": 0, "y": 0, "width": W, "height": H, "rotation": 0, "opacity": 1 } })
+    };
+    let color = aces();
+    let mut doc: serde_json::Value = serde_json::from_str(&project(
+        Some(&color),
+        json!({}),
+        json!([clip("out", 0), clip("in", 10)]),
+    ))
+    .unwrap();
+    doc["timeline"]["transitions"] = json!([{ "id": "dip", "type": "crossfade",
+        "presentation": "dipToColorDissolve", "timing": "linear", "leftClipId": "out", "rightClipId": "in",
+        "trackId": "t1", "durationInFrames": 8, "alignment": 0.5,
+        "properties": { "color": codes(PICKED) } }]);
+    let managed = EngineApi::open(&doc.to_string(), HashMap::new()).unwrap();
+    let (_, _, solid) = managed.render_frame_rgba(&gpu, 0, false).unwrap();
+    let solid = pixel(&solid, W / 2, H / 2);
+    assert_close_u8(
+        solid,
+        cpu_pipeline(&studio(), codes(PICKED), &color.display, &color.view),
+        2.0,
+        "solid",
+    );
+    for frame in 6..=13 {
+        let (_, _, dip) = managed.render_frame_rgba(&gpu, frame, false).unwrap();
+        assert_same_picked_colour(
+            solid,
+            pixel(&dip, W / 2, H / 2),
+            &format!("dip at frame {frame}"),
+        );
+    }
+}
