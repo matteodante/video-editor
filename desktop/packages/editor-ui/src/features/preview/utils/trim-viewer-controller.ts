@@ -26,11 +26,16 @@ export interface TrimViewerController {
    * media whose open failed is tried again only after a null target.
    */
   setTarget(spec: MediaViewerSpec | null): void
-  /** The frame to show, in frames of the clip's source rate; one seek per animation frame at most. */
+  /**
+   * The frame to show, in frames of the clip's source rate. One seek is in flight at most: the host drops the frame
+   * of a request a later seek superseded, so a seek sent before the previous one's frame arrives would discard it,
+   * and a drag faster than the engine would never show a frame. The next seek, to the latest frame, goes when the
+   * frame in flight is presented (or is overdue).
+   */
   setFrame(sourceFrame: number, sourceFps: number): void
   /** The viewport of viewer `generation` subscribed to its frames (again after a device loss). */
   ready(generation: number): void
-  /** The viewport drew frame `n`. */
+  /** The viewport drew frame `n`: the seek in flight has landed. */
   presented(n: number): void
   /** Closes the viewer once any open in flight settles. */
   dispose(): void
@@ -38,6 +43,11 @@ export interface TrimViewerController {
 
 /** How long the viewer must sit on its frame before its cache is warmed around it. */
 export const WARM_IDLE_MS = 80
+/**
+ * How long a seek's frame may take before the next seek is sent anyway, for a frame lost on the way (an engine or
+ * transport error). Far above a cold 4K decode, so a slow frame is never superseded by the next seek.
+ */
+export const SEEK_TIMEOUT_MS = 1000
 /** Part of a viewer's 128 MiB RAM cache a warm window may fill (frames are cached as BGRA, 4 bytes a pixel). */
 const WARM_CACHE_BYTES = 96 * 1024 * 1024
 const MIN_WARM_RADIUS = 4
@@ -46,6 +56,11 @@ const MAX_WARM_RADIUS = 120
 const IDLE: TrimViewerState = { status: 'idle' }
 const OPENING: TrimViewerState = { status: 'opening' }
 const FAILED: TrimViewerState = { status: 'failed' }
+
+/** The seek stream: nothing pending, a seek waiting for the next animation frame, or a seek whose frame is due. */
+type SeekState = { readonly kind: 'idle' } | { readonly kind: 'scheduled' | 'inFlight'; readonly cancel: () => void }
+
+const NO_SEEK: SeekState = { kind: 'idle' }
 
 /** Frames each side of the shown frame one warm caches, sized so the window fits the viewer's cache. */
 export function warmRadius(info: Pick<MediaViewerInfo, 'width' | 'height'>): number {
@@ -93,7 +108,7 @@ export function createTrimViewerController(options: {
   let readyGeneration: number | null = null
   let sent: number | null = null
   let warmCenter: number | null = null
-  let cancelSeek: (() => void) | null = null
+  let seeking: SeekState = NO_SEEK
   let cancelWarm: (() => void) | null = null
 
   const publish = (next: TrimViewerState) => {
@@ -108,9 +123,13 @@ export function createTrimViewerController(options: {
     cancelWarm = null
   }
 
+  const stopSeek = () => {
+    if (seeking.kind !== 'idle') seeking.cancel()
+    seeking = NO_SEEK
+  }
+
   const resetStream = () => {
-    cancelSeek?.()
-    cancelSeek = null
+    stopSeek()
     stopWarm()
     readyGeneration = null
     sent = null
@@ -157,19 +176,27 @@ export function createTrimViewerController(options: {
     publish(IDLE)
   }
 
+  /** Seeks to the latest frame unless it is the one last sent, and holds the next seek until this one's frame lands. */
   const seek = () => {
-    cancelSeek = null
+    stopSeek()
     if (disposed || !shown || readyGeneration !== shown.generation || !target) return
     const frame = toViewerFrame(target.sourceFrame, target.sourceFps, shown)
     if (frame === sent) return
     stopWarm()
     sent = frame
     viewers.seek(key, frame)
+    seeking = { kind: 'inFlight', cancel: scheduler.later(overdue, SEEK_TIMEOUT_MS) }
+  }
+
+  /** The frame in flight never came: seek to the latest frame even if it is the one sent. */
+  const overdue = () => {
+    sent = null
+    seek()
   }
 
   const warm = () => {
     cancelWarm = null
-    if (disposed || !shown || sent === null || cancelSeek) return
+    if (disposed || !shown || sent === null || seeking.kind !== 'idle') return
     const radius = warmRadius(shown)
     if (warmCenter !== null && Math.abs(sent - warmCenter) <= radius / 2) return
     warmCenter = sent
@@ -186,20 +213,21 @@ export function createTrimViewerController(options: {
     },
     setFrame(sourceFrame, sourceFps) {
       target = { sourceFrame, sourceFps }
-      if (disposed || cancelSeek || !shown || readyGeneration !== shown.generation) return
+      if (disposed || seeking.kind !== 'idle' || !shown || readyGeneration !== shown.generation) return
       if (toViewerFrame(sourceFrame, sourceFps, shown) === sent) return
       stopWarm()
-      cancelSeek = scheduler.frame(seek)
+      seeking = { kind: 'scheduled', cancel: scheduler.frame(seek) }
     },
     ready(generation) {
       if (disposed || !shown || shown.generation !== generation) return
       readyGeneration = generation
       sent = null
-      cancelSeek?.()
       seek()
     },
     presented(n) {
-      if (disposed || n !== sent || cancelSeek) return
+      if (disposed) return
+      if (seeking.kind === 'inFlight') seek()
+      if (n !== sent || seeking.kind !== 'idle') return
       stopWarm()
       cancelWarm = scheduler.later(warm, WARM_IDLE_MS)
     },
