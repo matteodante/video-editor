@@ -432,6 +432,8 @@
           "clearInOut": "인/아웃 지점 지우기",
           "insertEdit": "삽입 편집",
           "overwriteEdit": "덮어쓰기 편집",
+          "insertEditFitToFill": "삽입 편집 (길이에 맞춰 채우기)",
+          "overwriteEditFitToFill": "덮어쓰기 편집 (길이에 맞춰 채우기)",
           "saveProject": "프로젝트 저장",
           "exportVideo": "동영상 내보내기",
           "openSceneBrowser": "장면 브라우저 열기 (AI 자막 검색)",

@@ -80,6 +80,8 @@ export const HOTKEYS = {
   CLEAR_IN_OUT: "alt+x",
   INSERT_EDIT: "comma",
   OVERWRITE_EDIT: "period",
+  INSERT_EDIT_FIT_TO_FILL: "shift+comma",
+  OVERWRITE_EDIT_FIT_TO_FILL: "shift+period",
 } as const;
 
 export type HotkeyKey = keyof typeof HOTKEYS;
@@ -367,6 +369,8 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   CLEAR_IN_OUT: "Clear In/Out points",
   INSERT_EDIT: "Insert edit",
   OVERWRITE_EDIT: "Overwrite edit",
+  INSERT_EDIT_FIT_TO_FILL: "Insert edit (fit to fill)",
+  OVERWRITE_EDIT_FIT_TO_FILL: "Overwrite edit (fit to fill)",
 };
 
 const HOTKEY_COMMAND_LOOKUP = createHotkeyCommandLookup();

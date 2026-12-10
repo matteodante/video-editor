@@ -432,6 +432,8 @@
           "clearInOut": "Giriş/Çıkış noktalarını temizle",
           "insertEdit": "Ekleme düzenlemesi",
           "overwriteEdit": "Üzerine yazma düzenlemesi",
+          "insertEditFitToFill": "Ekleme düzenlemesi (aralığa sığdır)",
+          "overwriteEditFitToFill": "Üzerine yazma düzenlemesi (aralığa sığdır)",
           "saveProject": "Projeyi kaydet",
           "exportVideo": "Videoyu dışa aktar",
           "openSceneBrowser": "Sahne Tarayıcısını aç (YZ altyazılarında ara)",

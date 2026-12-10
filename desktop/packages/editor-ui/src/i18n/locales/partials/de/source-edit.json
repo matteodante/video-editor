@@ -1,0 +1,18 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "Öffne zuerst eine Quelle im Quellmonitor",
+      "loadFailed": "Das Quellmedium konnte nicht geladen werden",
+      "patchDisabled": "Aktiviere zuerst die V- und/oder A-Zielspur der Quelle",
+      "audioPatchDisabled": "Aktiviere die A-Zielspur der Quelle, um Audio zu bearbeiten",
+      "videoPatchDisabled": "Aktiviere die V-Zielspur der Quelle, um diese Quelle zu bearbeiten",
+      "noTargets": "Die Zielspuren der Quelle konnten nicht ermittelt werden",
+      "lockedTarget": "Die Zielspur {{name}} ist gesperrt",
+      "lottieUnsupported": "Einfüge- und Überschreibbearbeitungen unterstützen noch keine Lottie-Animationen",
+      "fitToFillNeedsRecordRange": "„An Bereich anpassen“ braucht einen In- und einen Out-Punkt in der Timeline",
+      "insertApplied": "Einfügebearbeitung ausgeführt",
+      "overwriteApplied": "Überschreibbearbeitung ausgeführt",
+      "failed": "Die Bearbeitung konnte nicht ausgeführt werden"
+    }
+  }
+}

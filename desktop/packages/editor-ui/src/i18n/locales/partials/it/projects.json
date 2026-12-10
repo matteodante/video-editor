@@ -432,6 +432,8 @@
           "clearInOut": "Cancella punti In/Out",
           "insertEdit": "Modifica con inserimento",
           "overwriteEdit": "Modifica con sovrascrittura",
+          "insertEditFitToFill": "Modifica con inserimento (adatta per riempire)",
+          "overwriteEditFitToFill": "Modifica con sovrascrittura (adatta per riempire)",
           "saveProject": "Salva progetto",
           "exportVideo": "Esporta video",
           "openSceneBrowser": "Apri il browser delle scene (cerca nelle didascalie IA)",

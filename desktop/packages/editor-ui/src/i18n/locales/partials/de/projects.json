@@ -432,6 +432,8 @@
           "clearInOut": "In-/Out-Punkte löschen",
           "insertEdit": "Einfügebearbeitung",
           "overwriteEdit": "Überschreibbearbeitung",
+          "insertEditFitToFill": "Einfügebearbeitung (an Bereich anpassen)",
+          "overwriteEditFitToFill": "Überschreibbearbeitung (an Bereich anpassen)",
           "saveProject": "Projekt speichern",
           "exportVideo": "Video exportieren",
           "openSceneBrowser": "Szenenbrowser öffnen (KI-Untertitel durchsuchen)",

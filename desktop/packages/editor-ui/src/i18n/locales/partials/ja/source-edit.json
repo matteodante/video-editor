@@ -1,0 +1,18 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "まずソースモニターでソースを開いてください",
+      "loadFailed": "ソースメディアを読み込めませんでした",
+      "patchDisabled": "まずソースの V または A のターゲットトラックを有効にしてください",
+      "audioPatchDisabled": "オーディオを編集するにはソースの A ターゲットトラックを有効にしてください",
+      "videoPatchDisabled": "このソースを編集するにはソースの V ターゲットトラックを有効にしてください",
+      "noTargets": "ソースのターゲットトラックを決定できませんでした",
+      "lockedTarget": "ターゲットトラック {{name}} はロックされています",
+      "lottieUnsupported": "インサート編集と上書き編集はまだ Lottie アニメーションに対応していません",
+      "fitToFillNeedsRecordRange": "フィットトゥフィルにはタイムラインのイン点とアウト点が必要です",
+      "insertApplied": "インサート編集を適用しました",
+      "overwriteApplied": "上書き編集を適用しました",
+      "failed": "編集を適用できませんでした"
+    }
+  }
+}

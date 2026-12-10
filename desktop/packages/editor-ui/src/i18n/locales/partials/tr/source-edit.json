@@ -1,0 +1,18 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "Önce kaynak monitöründe bir kaynak açın",
+      "loadFailed": "Kaynak medya yüklenemedi",
+      "patchDisabled": "Önce kaynağın V ve/veya A hedef parçalarını etkinleştirin",
+      "audioPatchDisabled": "Sesi düzenlemek için kaynağın A hedef parçasını etkinleştirin",
+      "videoPatchDisabled": "Bu kaynağı düzenlemek için kaynağın V hedef parçasını etkinleştirin",
+      "noTargets": "Kaynağın hedef parçaları belirlenemedi",
+      "lockedTarget": "{{name}} hedef parçası kilitli",
+      "lottieUnsupported": "Ekleme ve üzerine yazma düzenlemeleri henüz Lottie animasyonlarını desteklemiyor",
+      "fitToFillNeedsRecordRange": "Aralığa sığdırmak için zaman çizelgesinde bir giriş ve bir çıkış noktası gerekir",
+      "insertApplied": "Ekleme düzenlemesi uygulandı",
+      "overwriteApplied": "Üzerine yazma düzenlemesi uygulandı",
+      "failed": "Düzenleme uygulanamadı"
+    }
+  }
+}

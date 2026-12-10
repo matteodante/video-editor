@@ -1,0 +1,18 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "Abra primeiro uma fonte no monitor de origem",
+      "loadFailed": "Não foi possível carregar a mídia de origem",
+      "patchDisabled": "Ative primeiro as trilhas de destino V e/ou A da fonte",
+      "audioPatchDisabled": "Ative a trilha de destino A da fonte para editar o áudio",
+      "videoPatchDisabled": "Ative a trilha de destino V da fonte para editar esta fonte",
+      "noTargets": "Não foi possível determinar as trilhas de destino da fonte",
+      "lockedTarget": "A trilha de destino {{name}} está bloqueada",
+      "lottieUnsupported": "As edições de inserção e sobrescrita ainda não suportam animações Lottie",
+      "fitToFillNeedsRecordRange": "Ajustar para preencher precisa de um ponto de entrada e um de saída na linha do tempo",
+      "insertApplied": "Edição de inserção aplicada",
+      "overwriteApplied": "Edição de sobrescrita aplicada",
+      "failed": "Não foi possível aplicar a edição"
+    }
+  }
+}

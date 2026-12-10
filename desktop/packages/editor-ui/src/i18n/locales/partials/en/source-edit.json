@@ -1,0 +1,18 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "Open a source in the source monitor first",
+      "loadFailed": "Failed to load source media",
+      "patchDisabled": "Enable the V and/or A source patch targets first",
+      "audioPatchDisabled": "Enable the A source patch target to edit audio",
+      "videoPatchDisabled": "Enable the V source patch target to edit this source",
+      "noTargets": "Unable to resolve source patch targets",
+      "lockedTarget": "Target track {{name}} is locked",
+      "lottieUnsupported": "Insert and overwrite edits do not support Lottie animations yet",
+      "fitToFillNeedsRecordRange": "Fit to fill needs a timeline In point and Out point",
+      "insertApplied": "Insert edit applied",
+      "overwriteApplied": "Overwrite edit applied",
+      "failed": "The edit could not be applied"
+    }
+  }
+}

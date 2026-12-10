@@ -1,0 +1,318 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/features/timeline/deps/media-library-resolver', async () => ({
+  getMediaType: (await import('@/features/media-library/utils/validation')).getMediaType,
+  resolveMediaUrl: async (mediaId: string) => `blob:${mediaId}`,
+}))
+vi.mock('@/features/timeline/deps/media-library-service', () => ({
+  importMediaLibraryService: async () => ({
+    mediaLibraryService: { getThumbnailBlobUrl: async (mediaId: string) => `blob:thumb-${mediaId}` },
+  }),
+}))
+
+import { toast } from 'sonner'
+import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
+import type { MediaMetadata } from '@/types/storage'
+import { i18nReady } from '@/i18n'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { useEditorStore } from '@/shared/state/editor'
+import { useSourcePlayerStore } from '@/shared/state/source-player'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
+import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from '../../test-helpers'
+import { useItemsStore } from '../items-store'
+import { useMarkersStore } from '../markers-store'
+import { useSessionStore } from '../session-store'
+import { useTimelineSettingsStore } from '../timeline-settings-store'
+import { performInsertEdit } from './source-edit-actions'
+
+type InsertEdit = Extract<EditorCommand, { op: 'insertEdit' }>
+
+const media: MediaMetadata = {
+  id: 'm2',
+  storageType: 'path',
+  filePath: '/media/two.mp4',
+  fileName: 'two.mp4',
+  fileSize: 1,
+  mimeType: 'video/mp4',
+  duration: 10,
+  width: 256,
+  height: 144,
+  fps: 30,
+  codec: 'h264',
+  bitrate: 1,
+  audioCodec: 'aac',
+  tags: [],
+  createdAt: 0,
+  updatedAt: 0,
+} as MediaMetadata
+
+const sessionTrack = (id: string, order: number) => ({ id, order, visible: true, muted: false, solo: false, volume: 0 })
+
+/**
+ * Items as `editor apply` writes them after inserting source frames 10..40 at frame 30 over a
+ * linked pair on V1/A1: left halves keep their passthrough fields; right halves and new clips
+ * carry no label, source URL or link.
+ */
+function itemsAfterInsert(command: InsertEdit): unknown[] {
+  const split = command.split_ids ?? {}
+  return [
+    { id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 30, mediaId: 'm1', sourceStart: 0, sourceEnd: 30, sourceFps: 30, sourceDuration: 300, speed: 1, label: 'Clip one', src: 'blob:one', linkedGroupId: 'g1', originId: 'o1' },
+    { id: split.c1, type: 'video', trackId: 'v1', from: 60, durationInFrames: 60, mediaId: 'm1', sourceStart: 30, sourceEnd: 90, sourceFps: 30, sourceDuration: 300, speed: 1, audioSrc: 'embedded' },
+    { id: command.video_item_id, type: 'video', trackId: 'v1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceEnd: 40, sourceFps: 30, sourceDuration: 300, sourceWidth: 256, sourceHeight: 144, speed: 1, embeddedAudioMuted: true },
+    { id: 'c1a', type: 'audio', trackId: 'a1', from: 0, durationInFrames: 30, mediaId: 'm1', sourceStart: 0, sourceFps: 30, speed: 1, label: 'Clip one', src: 'blob:one', linkedGroupId: 'g1', originId: 'o1', sourceEnd: 90, sourceDuration: 300 },
+    { id: split.c1a, type: 'audio', trackId: 'a1', from: 60, durationInFrames: 60, mediaId: 'm1', sourceStart: 30, sourceFps: 30, speed: 1 },
+    { id: command.audio_item_id, type: 'audio', trackId: 'a1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceFps: 30, speed: 1 },
+  ]
+}
+
+interface SessionDoc {
+  tracks: unknown[]
+  items: unknown[]
+}
+
+/** A session that applies commands through `apply`, with an undo and a redo stack of documents. */
+function installSession(initial: SessionDoc, apply: (command: EditorCommand, doc: SessionDoc) => SessionDoc) {
+  const sent: { command: EditorCommand; media?: Record<string, string> }[] = []
+  const past: SessionDoc[] = []
+  const future: SessionDoc[] = []
+  let current = initial
+  let revision = 1
+  const delta = (command: string) => ({
+    revision: ++revision,
+    command,
+    compositionId: null,
+    changes: ['items'],
+    affectedItemIds: [],
+    affectedFrameRanges: [],
+  })
+  const bridge = {
+    applyCommand: async (command: EditorCommand, _base?: number, mediaPaths?: Record<string, string>) => {
+      sent.push({ command, media: mediaPaths })
+      const next = apply(command, current)
+      past.push(current)
+      future.length = 0
+      current = next
+      return delta(command.op)
+    },
+    undo: async () => {
+      future.push(current)
+      current = past.pop()!
+      return delta('undo')
+    },
+    redo: async () => {
+      past.push(current)
+      current = future.pop()!
+      return delta('redo')
+    },
+    projectJson: async () =>
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 256, height: 144, fps: 30 },
+        timeline: { tracks: current.tracks, items: current.items, transitions: [], keyframes: [] },
+      }),
+    onDelta: () => () => {},
+  } as unknown as SessionBridge
+  const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+  g.window ??= {}
+  g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
+  return sent
+}
+
+const clipOne = () => [
+  makeTimelineVideoItem({ id: 'c1', trackId: 'v1', durationInFrames: 90, mediaId: 'm1', src: 'blob:one', label: 'Clip one', linkedGroupId: 'g1', originId: 'o1', sourceEnd: 90, sourceDuration: 300 }),
+  makeTimelineAudioItem({ id: 'c1a', trackId: 'a1', durationInFrames: 90, mediaId: 'm1', src: 'blob:one', label: 'Clip one', linkedGroupId: 'g1', originId: 'o1', sourceStart: 0, sourceEnd: 90, sourceDuration: 300, sourceFps: 30 }),
+]
+
+const sessionClipOne = () => [
+  { id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 90, mediaId: 'm1', sourceStart: 0, sourceEnd: 90, sourceFps: 30, sourceDuration: 300, speed: 1, label: 'Clip one', src: 'blob:one', linkedGroupId: 'g1', originId: 'o1' },
+  { id: 'c1a', type: 'audio', trackId: 'a1', from: 0, durationInFrames: 90, mediaId: 'm1', sourceStart: 0, sourceFps: 30, speed: 1, label: 'Clip one', src: 'blob:one', linkedGroupId: 'g1', originId: 'o1', sourceEnd: 90, sourceDuration: 300 },
+]
+
+describe('source monitor edits', () => {
+  beforeAll(async () => {
+    await i18nReady
+  })
+
+  beforeEach(() => {
+    vi.mocked(toast.warning).mockClear()
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.success).mockClear()
+    useSessionStore.getState().resetSession()
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-source-edit',
+      name: 'Source edit',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 256, height: 144, fps: 30 },
+    })
+    useTimelineSettingsStore.getState().setFps(30)
+    useTimelineSettingsStore.getState().markClean()
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+      makeTimelineTrack({ id: 'a1', name: 'A1', kind: 'audio', order: 1 }),
+    ])
+    useItemsStore.getState().setItems(clipOne())
+    useMediaLibraryStore.setState({ mediaById: { m2: media } })
+    useEditorStore.setState({
+      sourcePreviewMediaId: 'm2',
+      sourcePatchVideoEnabled: true,
+      sourcePatchAudioEnabled: true,
+      sourcePatchVideoTrackId: 'v1',
+      sourcePatchAudioTrackId: 'a1',
+    })
+    useSourcePlayerStore.setState({ inPoint: 10, outPoint: 40, activeSubclipId: null, activeWindow: null })
+    useMarkersStore.getState().setInOutPoints(null, null)
+    usePlaybackStore.getState().setCurrentFrame(30)
+    useSelectionStore.setState({ activeTrackId: null })
+    useSessionStore.setState({ sessionOpen: true })
+  })
+
+  afterEach(() => {
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    if (g.window?.editorHost) g.window.editorHost = { ...g.window.editorHost, session: undefined }
+  })
+
+  function installInsertSession() {
+    return installSession(
+      { tracks: [sessionTrack('v1', 0), sessionTrack('a1', 1)], items: sessionClipOne() },
+      (command, doc) => {
+        if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
+        return { ...doc, items: itemsAfterInsert(command) }
+      },
+    )
+  }
+
+  it('inserts through the session and projects the new pair with its label, source and link', async () => {
+    const sent = installInsertSession()
+
+    await performInsertEdit()
+
+    expect(sent).toHaveLength(1)
+    const command = sent[0]!.command as InsertEdit
+    expect(command).toMatchObject({ op: 'insertEdit', record_in: 30, source: { mediaId: 'm2', sourceIn: 10, sourceOut: 40 } })
+    expect(sent[0]!.media).toEqual({ m2: '/media/two.mp4' })
+
+    const byId = useItemsStore.getState().itemById
+    const newVideo = byId[command.video_item_id!]
+    const newAudio = byId[command.audio_item_id!]
+    expect(newVideo).toMatchObject({ from: 30, durationInFrames: 30, label: 'two.mp4', src: 'blob:m2', thumbnailUrl: 'blob:thumb-m2' })
+    expect(newAudio).toMatchObject({ from: 30, label: 'two.mp4', src: 'blob:m2', sourceDuration: 300 })
+    expect(newVideo!.linkedGroupId).toBeTruthy()
+    expect(newVideo!.linkedGroupId).toBe(newAudio!.linkedGroupId)
+    expect(byId[command.split_ids!.c1!]).toMatchObject({ from: 60, label: 'Clip one', src: 'blob:one' })
+
+    expect(usePlaybackStore.getState().currentFrame).toBe(60)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+    expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['INSERT_EDIT'])
+    expect(toast.success).toHaveBeenCalledWith('Insert edit applied')
+  })
+
+  it('keeps the display metadata of the new clips across undo and redo', async () => {
+    const sent = installInsertSession()
+    await performInsertEdit()
+    const command = sent[0]!.command as InsertEdit
+
+    await useSessionStore.getState().undo()
+    expect(useItemsStore.getState().itemById[command.video_item_id!]).toBeUndefined()
+
+    await useSessionStore.getState().redo()
+    const byId = useItemsStore.getState().itemById
+    const newVideo = byId[command.video_item_id!]
+    const newAudio = byId[command.audio_item_id!]
+    expect(newVideo).toMatchObject({ label: 'two.mp4', src: 'blob:m2', thumbnailUrl: 'blob:thumb-m2' })
+    expect(newAudio).toMatchObject({ label: 'two.mp4', src: 'blob:m2' })
+    expect(newVideo!.linkedGroupId).toBe(newAudio!.linkedGroupId)
+    expect(byId[command.split_ids!.c1!]).toMatchObject({ label: 'Clip one', src: 'blob:one' })
+  })
+
+  it('refuses to edit without an open session and leaves no undo step', async () => {
+    const sent = installInsertSession()
+    useSessionStore.setState({ sessionOpen: false })
+
+    await performInsertEdit()
+
+    expect(sent).toEqual([])
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+    expect(toast.error).toHaveBeenCalledWith('The edit could not be applied')
+  })
+
+  it('ignores a second edit while one is in flight', async () => {
+    const sent = installInsertSession()
+
+    await Promise.all([performInsertEdit(), performInsertEdit()])
+
+    expect(sent).toHaveLength(1)
+  })
+
+  it('adds a missing audio track first and takes it back when the session rejects the edit', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([])
+    useEditorStore.setState({ sourcePatchAudioTrackId: null })
+    const sent = installSession({ tracks: [sessionTrack('v1', 0)], items: [] }, (command, doc) => {
+      if (command.op === 'addTrack') {
+        return { ...doc, tracks: [...doc.tracks, { ...sessionTrack(command.id, command.order), kind: 'video' }] }
+      }
+      throw new Error('insertEdit: source media is offline')
+    })
+
+    await performInsertEdit()
+
+    expect(sent.map((entry) => entry.command.op)).toEqual(['addTrack', 'insertEdit'])
+    const added = sent[0]!.command as Extract<EditorCommand, { op: 'addTrack' }>
+    expect((sent[1]!.command as InsertEdit).audio_track_id).toBe(added.id)
+    expect(useItemsStore.getState().tracks.map((track) => track.id)).toEqual(['v1'])
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+    expect(toast.error).toHaveBeenCalledWith('The edit could not be applied', { description: 'insertEdit: source media is offline' })
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('projects an added audio track as an audio track', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([])
+    useEditorStore.setState({ sourcePatchAudioTrackId: null })
+    installSession({ tracks: [sessionTrack('v1', 0)], items: [] }, (command, doc) => {
+      if (command.op === 'addTrack') {
+        return { ...doc, tracks: [...doc.tracks, { ...sessionTrack(command.id, command.order), kind: 'video' }] }
+      }
+      if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
+      return {
+        ...doc,
+        items: [
+          { id: command.video_item_id, type: 'video', trackId: 'v1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceEnd: 40, sourceFps: 30, sourceDuration: 300, speed: 1 },
+          { id: command.audio_item_id, type: 'audio', trackId: command.audio_track_id, from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceFps: 30, speed: 1 },
+        ],
+      }
+    })
+
+    await performInsertEdit()
+
+    const tracks = useItemsStore.getState().tracks
+    expect(tracks).toHaveLength(2)
+    expect(tracks[1]).toMatchObject({ kind: 'audio', name: 'A1' })
+    expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['ADD_TRACK', 'INSERT_EDIT'])
+  })
+
+  it('tells the user why it cannot edit a Lottie source and sends nothing', async () => {
+    const sent = installInsertSession()
+    useMediaLibraryStore.setState({ mediaById: { m2: { ...media, mimeType: 'application/lottie+json', fileName: 'anim.json' } } })
+
+    await performInsertEdit()
+
+    expect(sent).toEqual([])
+    expect(toast.warning).toHaveBeenCalledWith('Insert and overwrite edits do not support Lottie animations yet')
+  })
+
+  it('asks for a timeline range before a fit to fill edit', async () => {
+    const sent = installInsertSession()
+
+    await performInsertEdit('fitToFill')
+
+    expect(sent).toEqual([])
+    expect(toast.warning).toHaveBeenCalledWith('Fit to fill needs a timeline In point and Out point')
+  })
+})
