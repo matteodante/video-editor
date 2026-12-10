@@ -898,6 +898,8 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 inline: false,
                 preset: false,
                 motion: None,
+                animators: Vec::new(),
+                path: None,
             })));
         }
         NewLayerKind::Video {

@@ -2927,6 +2927,8 @@ fn text_style(
         inline,
         preset: text("textStylePresetId")?.is_some(),
         motion,
+        animators: Vec::new(),
+        path: None,
     })
 }
 

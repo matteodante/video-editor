@@ -17,6 +17,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
 | `crates/editor-cli/` | `v2` | |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
+| `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
 | `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |

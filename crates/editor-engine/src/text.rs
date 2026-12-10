@@ -838,6 +838,8 @@ mod tests {
             inline: false,
             preset: false,
             motion: None,
+            animators: Vec::new(),
+            path: None,
         }
     }
 
