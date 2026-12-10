@@ -36,6 +36,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/template.rs` | `v2` | Motion Graphics Templates: promoted controls, instance expansion, packages |
 | `crates/editor-core/tests/expression_harness/` | `v2` | stub expression host shared by the fuzz replay test and the `expression_parser` fuzz target |
 | `crates/editor-core/tests/expression_fuzz_replay.rs` | `v2` | replays the expression fuzz path over seeds and hostile inputs |
+| `crates/editor-core/tests/expression_perf.rs` | `v2` | release gate: 100 After Effects expressions over 1,000 frames, against the same frames with them disabled |
 | `crates/editor-core/src/graph.rs` | `freecut` | `studio/src/features/keyframes/utils/animated-transform-resolver.ts` (links and expressions), `shared/utils/transform-parenting.ts`, `runtime/composition-runtime/utils/frame-scene.ts` (`resolveItemTransformAtFrame`): FreeCut's, extended in v2 with expressions on every property, Expression Controls and the expression host |
 | `crates/editor-core/src/preview.rs` | `freecut` | `studio/src/features/preview/utils/preview-render-size.ts` (`getRealtimePreviewRenderSize`, FreeCut's), with 0.1.11's `scalePreviewRenderSize` (`studio/src/studio/preview/quality.ts`) |
 | `crates/editor-core/src/pin.rs` | `freecut` | `studio/src/runtime/composition-runtime/utils/corner-pin.ts` (the pin's sizing, homography and mesh): FreeCut's, unchanged by DroneClean |

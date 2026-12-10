@@ -30,6 +30,7 @@ pub struct Expression {
     source: String,
     /// `None` for an expression in the 0.1.11 language.
     program: Option<Arc<Result<Program, Diagnostic>>>,
+    references: Arc<expression::References>,
 }
 
 /// The language an expression is written in.
@@ -45,22 +46,36 @@ impl Expression {
     /// An After Effects expression, compiled once here.
     pub fn new(target: PropertyId, source: impl Into<String>, enabled: bool) -> Self {
         let source = source.into();
-        let program = Some(Arc::new(Program::compile(&source)));
+        let program = Program::compile(&source);
+        let references = program
+            .as_ref()
+            .map(|p| p.references().clone())
+            .unwrap_or_default();
         Self {
             target,
             enabled,
             source,
-            program,
+            program: Some(Arc::new(program)),
+            references: Arc::new(references),
         }
     }
 
     /// An expression in the 0.1.11 language.
     pub fn legacy(target: PropertyId, source: impl Into<String>, enabled: bool) -> Self {
+        let source = source.into();
+        let references = expression::References {
+            items: expression::legacy::referenced_properties(&source)
+                .into_iter()
+                .map(|(item, _)| (None, item))
+                .collect(),
+            dynamic: false,
+        };
         Self {
             target,
             enabled,
-            source: source.into(),
+            source,
             program: None,
+            references: Arc::new(references),
         }
     }
 
@@ -82,19 +97,10 @@ impl Expression {
         self.program.as_deref().map(Result::as_ref)
     }
 
-    /// The layers the expression can read beyond its own, known from the source.
-    pub fn references(&self) -> expression::References {
-        match self.program() {
-            Some(Ok(program)) => program.references().clone(),
-            Some(Err(_)) => expression::References::default(),
-            None => expression::References {
-                items: expression::legacy::referenced_properties(&self.source)
-                    .into_iter()
-                    .map(|(item, _)| (None, item))
-                    .collect(),
-                dynamic: false,
-            },
-        }
+    /// The layers the expression can read beyond its own, known from the source (none when it
+    /// does not compile).
+    pub fn references(&self) -> &expression::References {
+        &self.references
     }
 }
 
