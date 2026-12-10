@@ -405,8 +405,63 @@ export type EditorCommand =
       readonly item_id: string
       readonly targets: readonly ChannelTargetCommand[]
     }
+  | {
+      /** Adds or replaces an Expression Control on a layer; `value` is a number, a point, a `#rrggbb` colour, a boolean or a layer id. */
+      readonly op: 'setExpressionControl'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly control_id: string
+      readonly name?: string | null
+      readonly kind: ExpressionControlKindName
+      readonly value: TemplateControlValue
+    }
+  | {
+      readonly op: 'removeExpressionControl'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly control_id: string
+    }
+  | {
+      /** Replaces a composition's promoted template controls. */
+      readonly op: 'setCompositionControls'
+      readonly composition_id: string
+      readonly controls: readonly PromotedControlCommand[]
+    }
+  | {
+      /** Sets one template control's value on a composition layer; `null` shows the template's own. */
+      readonly op: 'setCompositionControlOverride'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly control_id: string
+      readonly value: TemplateControlValue | null
+    }
+  | { readonly op: 'importTemplatePackage'; readonly package_json: string }
 
 export type AutomationLaneName = 'volume' | 'pan'
+
+export type ExpressionControlKindName =
+  | 'slider'
+  | 'point'
+  | 'point3d'
+  | 'angle'
+  | 'checkbox'
+  | 'color'
+  | 'layer'
+
+/** A template or Expression Control value as project JSON writes it. */
+export type TemplateControlValue = string | number | boolean | readonly number[]
+
+/**
+ * A promoted control: `property` is `text.text`, `text.color`, `shape.fillColor`, `shape.strokeColor`
+ * or `control:<kind>:<control id>`; a missing `defaultValue` takes the property's current value.
+ */
+export interface PromotedControlCommand {
+  readonly id: string
+  readonly name?: string
+  readonly targetItemId: string
+  readonly property: string
+  readonly defaultValue?: TemplateControlValue
+}
 
 export interface AutomationPointCommand {
   readonly frame: number

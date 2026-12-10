@@ -37,7 +37,8 @@ pub struct PromotedControl {
 /// number, a boolean, or a list of numbers (a point). Instances keep their values in this form
 /// and type them against their template's controls when they draw, so a value survives its
 /// template changing.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum ControlValue {
     Text(String),
     Number(f64),
@@ -55,6 +56,7 @@ impl ControlValue {
                 let channel = |i: usize| n.get(i).copied().unwrap_or(1.0) as f32;
                 PropertyValue::ColorRgba([channel(0), channel(1), channel(2), channel(3)])
             }
+            (Self::Text(id), PropertyKind::Enum) => PropertyValue::Enum(id.clone()),
             (Self::Number(v), PropertyKind::Scalar) => PropertyValue::Scalar(*v),
             (Self::Bool(v), PropertyKind::Bool) => PropertyValue::Bool(*v),
             (Self::Number(v), PropertyKind::Bool) => PropertyValue::Bool(*v != 0.0),
@@ -365,6 +367,70 @@ pub fn media_of(project: &Project, compositions: &[String]) -> BTreeMap<String, 
         }
     }
     media
+}
+
+/// What importing a package added to a project: the template's composition id (renamed when
+/// the project already had it), every composition added, and the media entries added.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Imported {
+    pub root: String,
+    pub compositions: Vec<String>,
+    pub media: Vec<String>,
+}
+
+/// Adds a package's compositions and media to `project`. A composition whose id the project
+/// already uses is renamed (`<id>-2`, `<id>-3`, ...) and the layers nesting it follow; a media id
+/// the project maps to another file is refused, since layers name media by id.
+pub fn import(project: &mut Project, package: &TemplatePackage) -> Result<Imported, String> {
+    for (id, path) in &package.media {
+        if project.media.get(id).is_some_and(|own| own != path) {
+            return Err(format!(
+                "the template's media `{id}` is a different file in this project"
+            ));
+        }
+    }
+    let mut renamed = BTreeMap::new();
+    for (id, _) in &package.compositions {
+        let mut fresh = id.clone();
+        let mut n = 2;
+        while project.compositions.contains_key(&fresh)
+            || renamed.values().any(|taken: &String| *taken == fresh)
+        {
+            fresh = format!("{id}-{n}");
+            n += 1;
+        }
+        renamed.insert(id.clone(), fresh);
+    }
+    let mut compositions = Vec::new();
+    for (id, comp) in &package.compositions {
+        let mut comp = comp.clone();
+        for layer in &mut comp.timeline.layers {
+            if let Content::Composition { id: nested, .. } = &mut layer.content
+                && let Some(fresh) = renamed.get(nested.as_str())
+            {
+                nested.clone_from(fresh);
+            }
+        }
+        let fresh = renamed.get(id).cloned().unwrap_or_else(|| id.clone());
+        project.compositions.insert(fresh.clone(), comp);
+        compositions.push(fresh);
+    }
+    let mut media = Vec::new();
+    for (id, path) in &package.media {
+        if !project.media.contains_key(id) {
+            project.media.insert(id.clone(), path.clone());
+            media.push(id.clone());
+        }
+    }
+    let root = renamed
+        .get(&package.root)
+        .cloned()
+        .unwrap_or_else(|| package.root.clone());
+    Ok(Imported {
+        root,
+        compositions,
+        media,
+    })
 }
 
 #[cfg(test)]

@@ -1013,8 +1013,29 @@ pub fn set_text_property(style: &mut TextStyle, p: &PropertyId, value: &Property
         if let Some(text) = value.as_text()
             && text != plain_text(style)
         {
+            // One span in the first span's look: layout draws spans, so the text needs one.
+            let look = style
+                .spans
+                .first()
+                .cloned()
+                .unwrap_or_else(|| crate::text::Span {
+                    text: String::new(),
+                    font: crate::text::Font {
+                        family: style.font_family.clone(),
+                        size: style.font_size,
+                        weight: style.font_weight,
+                        italic: false,
+                    },
+                    letter_spacing: style.letter_spacing,
+                    color: style.color,
+                    underline: style.underline,
+                    own_size: false,
+                });
             style.text = text.to_string();
-            style.spans.clear();
+            style.spans = vec![crate::text::Span {
+                text: text.to_string(),
+                ..look
+            }];
         }
         return;
     }

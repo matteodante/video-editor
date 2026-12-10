@@ -540,7 +540,7 @@ impl EngineApi {
         let playback = Playback::spawn_project_with_budget(
             gpu,
             ProjectSetup {
-                project: self.render_project().into_owned(),
+                project: self.session.project().clone(),
                 files,
                 pictures: HashMap::new(),
                 size,

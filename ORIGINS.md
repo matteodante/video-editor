@@ -40,6 +40,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/expression/` | `v2` | the After Effects expression language: lexer, parser, interpreter, builtins (`wiggle`, `loopOut`, `valueAtTime`, `sourceRectAtTime`, `toComp`, ...), units, behaviour tests |
 | `crates/editor-core/src/expression/legacy.rs` | `freecut` | `studio/src/features/keyframes/utils/property-expression.ts` (the expression language saved projects keep until edited): FreeCut's |
 | `crates/editor-core/src/template.rs` | `v2` | Motion Graphics Templates: promoted controls, instance expansion, packages |
+| `crates/editor-core/src/commands/templates.rs` | `v2` | Expression Control, template control, instance value and template package commands |
+| `crates/editor-core/tests/templates.rs` | `v2` | a lower third template end to end: two instances, `sourceRectAtTime`, Color Control, packages, undo |
 | `crates/editor-core/tests/expression_harness/` | `v2` | stub expression host shared by the fuzz replay test and the `expression_parser` fuzz target |
 | `crates/editor-core/tests/expression_fuzz_replay.rs` | `v2` | replays the expression fuzz path over seeds and hostile inputs |
 | `crates/editor-core/tests/expression_perf.rs` | `v2` | release gate: 100 After Effects expressions over 1,000 frames, against the same frames with them disabled |
