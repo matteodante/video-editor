@@ -212,8 +212,9 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const previewClientSettings = useMemo(() => {
     const mapped = mapToClientSettings({ ...settings, sourceVideo }, fps)
     mapped.container = videoContainer
+    mapped.subtitleMode = effectiveSubtitleMode
     return mapped
-  }, [fps, settings, sourceVideo, videoContainer])
+  }, [effectiveSubtitleMode, fps, settings, sourceVideo, videoContainer])
 
   const smartCopyAssessment = useMemo<SmartCopyAssessment>(() => {
     const assessment = assessSmartCopyEligibility({

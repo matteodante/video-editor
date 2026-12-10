@@ -46,6 +46,20 @@ const clip = {
   label: 'clip.mp4',
 } as TimelineItem
 
+const captionTrack = { ...track, id: 'track-2', name: 'Captions', order: 1 } as TimelineTrack
+
+const caption = {
+  id: 'caption-1',
+  type: 'subtitle',
+  trackId: 'track-2',
+  from: 0,
+  durationInFrames: 300,
+  label: 'Captions',
+  source: { type: 'subtitle-import', mediaId: 'srt-1' },
+  cues: [{ id: 'cue-1', startSeconds: 0, endSeconds: 2, text: 'Hello' }],
+  color: '#ffffff',
+} as unknown as TimelineItem
+
 const settings = {
   mode: 'video',
   codec: 'avc',
@@ -55,11 +69,15 @@ const settings = {
   smartCopy: true,
 } as ClientExportSettings
 
-function context(colorManaged: boolean): SmartCopyContext {
+function context(
+  colorManaged: boolean,
+  items: TimelineItem[] = [clip],
+  subtitleMode?: ClientExportSettings['subtitleMode'],
+): SmartCopyContext {
   return {
-    settings,
-    tracks: [track],
-    items: [clip],
+    settings: { ...settings, subtitleMode },
+    tracks: [track, captionTrack],
+    items,
     transitions: [],
     keyframes: [],
     fps: 30,
@@ -95,5 +113,40 @@ describe('smart copy of a colour-managed project', () => {
     expect(outcome.result).toBeUndefined()
     expect(outcome.assessment.reason).toBe('color-managed')
     expect(getMediaFileById).not.toHaveBeenCalled()
+  })
+})
+
+describe('smart copy of a timeline with subtitle items', () => {
+  beforeEach(() => getMediaFileById.mockClear())
+
+  it('renders when the captions are burned in, since the copied stream has none', () => {
+    for (const mode of ['burn', undefined] as const) {
+      expect(assessSmartCopyEligibility(context(false, [clip, caption], mode))).toMatchObject({
+        eligible: false,
+        reason: 'timeline-layout',
+      })
+    }
+  })
+
+  it('renders when the captions go to a sidecar file, which only a render writes', () => {
+    expect(assessSmartCopyEligibility(context(false, [clip, caption], 'sidecar'))).toMatchObject({
+      eligible: false,
+      reason: 'timeline-layout',
+    })
+  })
+
+  it('copies when the export leaves the captions out entirely', () => {
+    expect(assessSmartCopyEligibility(context(false, [clip, caption], 'off'))).toMatchObject({
+      eligible: true,
+      reason: 'eligible',
+    })
+  })
+
+  it('renders a clip with any other layer on top', () => {
+    const title = { ...clip, id: 'title-1', type: 'text', trackId: 'track-2', text: 'Title' } as unknown as TimelineItem
+    expect(assessSmartCopyEligibility(context(false, [clip, title], 'off'))).toMatchObject({
+      eligible: false,
+      reason: 'timeline-layout',
+    })
   })
 })
