@@ -43,7 +43,9 @@ pub struct AudioTelemetry {
 
 /// How long the audio worker's `mix_block` took per block while playing, how many decoders it had to open
 /// itself (at the first block, after seeks and plan changes, or when open-ahead was late), and how many it
-/// asked the opener thread for.
+/// asked the opener thread for. The `cpu_` figures are the worker thread's own CPU time over the same
+/// blocks (`cpu_blocks` is 0 where the platform has no per-thread clock): CPU time near the wall time
+/// means the block ran but slowly (core, clock); wall time far above it means the thread waited.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MixTiming {
     pub blocks: u64,
@@ -53,6 +55,56 @@ pub struct MixTiming {
     pub max_ms: f64,
     pub inline_opens: u64,
     pub ahead_opens: u64,
+    pub cpu_blocks: u64,
+    pub cpu_p50_ms: f64,
+    pub cpu_p95_ms: f64,
+    pub cpu_p99_ms: f64,
+    pub cpu_max_ms: f64,
+}
+
+/// A lock-free histogram of block times in [`MIX_TIME_BUCKET_NS`] buckets, with the exact maximum.
+struct BlockTimes {
+    counts: [AtomicU32; MIX_TIME_BUCKETS],
+    max_ns: AtomicU64,
+}
+
+impl BlockTimes {
+    fn new() -> Self {
+        Self {
+            counts: std::array::from_fn(|_| AtomicU32::new(0)),
+            max_ns: AtomicU64::new(0),
+        }
+    }
+
+    fn record(&self, took: Duration) {
+        let ns = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
+        let bucket = ((ns / MIX_TIME_BUCKET_NS) as usize).min(MIX_TIME_BUCKETS - 1);
+        self.counts[bucket].fetch_add(1, Ordering::Relaxed);
+        self.max_ns.fetch_max(ns, Ordering::Relaxed);
+    }
+
+    /// Blocks, p50, p95, p99 (bucket upper edges: they round up by at most one bucket) and the maximum.
+    fn summary(&self) -> (u64, f64, f64, f64, f64) {
+        let counts: [u64; MIX_TIME_BUCKETS] =
+            std::array::from_fn(|i| u64::from(self.counts[i].load(Ordering::Relaxed)));
+        let blocks: u64 = counts.iter().sum();
+        let at = |q: f64| {
+            if blocks == 0 {
+                return 0.0;
+            }
+            let rank = ((q * blocks as f64).ceil() as u64).clamp(1, blocks);
+            let mut seen = 0;
+            for (i, c) in counts.iter().enumerate() {
+                seen += c;
+                if seen >= rank {
+                    return ((i as u64 + 1) * MIX_TIME_BUCKET_NS) as f64 / 1e6;
+                }
+            }
+            (MIX_TIME_BUCKETS as u64 * MIX_TIME_BUCKET_NS) as f64 / 1e6
+        };
+        let max = self.max_ns.load(Ordering::Relaxed) as f64 / 1e6;
+        (blocks, at(0.50), at(0.95), at(0.99), max)
+    }
 }
 
 /// One mixer strip's level in [`AudioTelemetry`].
@@ -90,9 +142,10 @@ pub struct AudioClock {
     played_epoch: AtomicU64,
     output_rate: AtomicU32,
     output_channels: AtomicU32,
-    /// How long each `mix_block` of the worker took while playing (see [`AudioClock::mix_timing`]).
-    mix_time_hist: [AtomicU32; MIX_TIME_BUCKETS],
-    mix_time_max_ns: AtomicU64,
+    /// How long each `mix_block` of the worker took while playing, in wall time and in the worker's CPU
+    /// time (see [`AudioClock::mix_timing`]).
+    mix_wall: BlockTimes,
+    mix_cpu: BlockTimes,
     inline_opens: AtomicU64,
     ahead_opens: AtomicU64,
     /// Written by the worker with `try_lock` (a reader holding it delays one publication), read by
@@ -120,51 +173,47 @@ impl AudioClock {
             played_epoch: AtomicU64::new(u64::MAX),
             output_rate: AtomicU32::new(0),
             output_channels: AtomicU32::new(0),
-            mix_time_hist: std::array::from_fn(|_| AtomicU32::new(0)),
-            mix_time_max_ns: AtomicU64::new(0),
+            mix_wall: BlockTimes::new(),
+            mix_cpu: BlockTimes::new(),
             inline_opens: AtomicU64::new(0),
             ahead_opens: AtomicU64::new(0),
             mix: Mutex::new(MixSnapshot::default()),
         }
     }
 
-    fn record_mix_time(&self, took: Duration, inline_opens: u64, ahead_opens: u64) {
-        let ns = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
-        let bucket = ((ns / MIX_TIME_BUCKET_NS) as usize).min(MIX_TIME_BUCKETS - 1);
-        self.mix_time_hist[bucket].fetch_add(1, Ordering::Relaxed);
-        self.mix_time_max_ns.fetch_max(ns, Ordering::Relaxed);
+    fn record_mix_time(
+        &self,
+        took: Duration,
+        cpu: Option<Duration>,
+        inline_opens: u64,
+        ahead_opens: u64,
+    ) {
+        self.mix_wall.record(took);
+        if let Some(cpu) = cpu {
+            self.mix_cpu.record(cpu);
+        }
         self.inline_opens.store(inline_opens, Ordering::Relaxed);
         self.ahead_opens.store(ahead_opens, Ordering::Relaxed);
     }
 
-    /// The worker's mix time per block since the output started, from a 50 µs histogram (percentiles are
-    /// bucket upper edges, so they round up by at most 50 µs; the maximum is exact).
+    /// The worker's mix time per block since the output started, from 50 µs histograms (percentiles are
+    /// bucket upper edges, so they round up by at most 50 µs; the maxima are exact).
     pub fn mix_timing(&self) -> MixTiming {
-        let counts: [u64; MIX_TIME_BUCKETS] =
-            std::array::from_fn(|i| u64::from(self.mix_time_hist[i].load(Ordering::Relaxed)));
-        let blocks: u64 = counts.iter().sum();
-        let at = |q: f64| {
-            if blocks == 0 {
-                return 0.0;
-            }
-            let rank = ((q * blocks as f64).ceil() as u64).clamp(1, blocks);
-            let mut seen = 0;
-            for (i, c) in counts.iter().enumerate() {
-                seen += c;
-                if seen >= rank {
-                    return ((i as u64 + 1) * MIX_TIME_BUCKET_NS) as f64 / 1e6;
-                }
-            }
-            (MIX_TIME_BUCKETS as u64 * MIX_TIME_BUCKET_NS) as f64 / 1e6
-        };
+        let (blocks, p50_ms, p95_ms, p99_ms, max_ms) = self.mix_wall.summary();
+        let (cpu_blocks, cpu_p50_ms, cpu_p95_ms, cpu_p99_ms, cpu_max_ms) = self.mix_cpu.summary();
         MixTiming {
             blocks,
-            p50_ms: at(0.50),
-            p95_ms: at(0.95),
-            p99_ms: at(0.99),
-            max_ms: self.mix_time_max_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            p50_ms,
+            p95_ms,
+            p99_ms,
+            max_ms,
             inline_opens: self.inline_opens.load(Ordering::Relaxed),
             ahead_opens: self.ahead_opens.load(Ordering::Relaxed),
+            cpu_blocks,
+            cpu_p50_ms,
+            cpu_p95_ms,
+            cpu_p99_ms,
+            cpu_max_ms,
         }
     }
 
@@ -705,6 +754,73 @@ fn device_callback_resampled(
     assert_no_alloc::assert_no_alloc(|| consume_resampled(cons, clock, resampler, data));
 }
 
+/// The worker's budget for one block, as the mixer's perf gate states it (p99 per 512-frame block).
+#[cfg(target_os = "macos")]
+const MIX_BLOCK_BUDGET: Duration = Duration::from_micros(3_500);
+
+/// The worker's own audio work interval (macOS): each block is one cycle due within `MIX_BLOCK_BUDGET`,
+/// and the scheduler picks cores and clocks to meet that deadline. Per-block traces on a quiet M4: without
+/// the interval about three blocks in four ran on efficiency cores at about 1.5 ms of CPU each (p99 3.5 to
+/// 4.0 ms); with it all but one block in 5,500 ran on performance cores (p99 0.83 to 0.99 ms). A deadline
+/// of the whole 10.7 ms period kept them on efficiency cores (p99 4.2 to 4.5 ms), and so did joining the
+/// device's IO workgroup, which is meant for threads the IO thread triggers.
+struct MixInterval {
+    #[cfg(target_os = "macos")]
+    joined: Option<editor_media::thread::AudioWorkInterval>,
+    #[cfg(target_os = "macos")]
+    failed: bool,
+}
+
+impl MixInterval {
+    fn join() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            match editor_media::thread::AudioWorkInterval::join_new(c"editor audio mix") {
+                Ok(joined) => Self {
+                    joined: Some(joined),
+                    failed: false,
+                },
+                Err(e) => {
+                    eprintln!("[rust-diag] audio_worker_interval_not_joined {e}");
+                    Self {
+                        joined: None,
+                        failed: true,
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self {}
+    }
+
+    fn start(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(i) = self.joined.as_mut()
+            && let Err(e) = i.start(MIX_BLOCK_BUDGET)
+        {
+            self.report(e);
+        }
+    }
+
+    fn finish(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(i) = self.joined.as_mut()
+            && let Err(e) = i.finish()
+        {
+            self.report(e);
+        }
+    }
+
+    /// Logs the first failure only: one per block would flood the log.
+    #[cfg(target_os = "macos")]
+    fn report(&mut self, errno: i32) {
+        if !self.failed {
+            self.failed = true;
+            eprintln!("[rust-diag] audio_worker_interval_failed errno {errno}");
+        }
+    }
+}
+
 fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
     if std::env::var_os("EDITOR_AUDIO_HEADLESS").is_some_and(|v| v != "0" && !v.is_empty()) {
         return None;
@@ -926,6 +1042,7 @@ fn audio_thread(
     if live.is_none() {
         clock.headless.store(true, Ordering::Relaxed);
     }
+    let mut interval = MixInterval::join();
 
     let mut playing = false;
     let mut pending_start_clock = false;
@@ -1115,6 +1232,8 @@ fn audio_thread(
         }
 
         let (mon_g, mon_m) = clock.monitor();
+        interval.start();
+        let cpu_started = editor_media::thread::thread_cpu_time();
         let mix_started = Instant::now();
         let (meter, src_frames, next_frac) = if is_unit_rate {
             let meter = mixer.mix_block(mix_sample, &mut block[..out_frames * 2], mon_g, mon_m);
@@ -1173,8 +1292,12 @@ fn audio_thread(
             }
             (meter, src_frames, next_frac)
         };
+        let took = mix_started.elapsed();
+        let cpu = cpu_started.zip(editor_media::thread::thread_cpu_time());
+        interval.finish();
         clock.record_mix_time(
-            mix_started.elapsed(),
+            took,
+            cpu.map(|(a, b)| b.saturating_sub(a)),
             mixer.inline_opens(),
             mixer.opens_requested(),
         );

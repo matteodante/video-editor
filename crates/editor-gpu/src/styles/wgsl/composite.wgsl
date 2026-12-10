@@ -33,8 +33,8 @@ struct Composite {
 
 const NO_EDGE: f32 = -1.0e9;
 
-@group(0) @binding(0) var layer: texture_2d<f32>;
-@group(0) @binding(1) var bilinear: sampler;
+@group(0) @binding(0) var style_layer: texture_2d<f32>;
+@group(0) @binding(1) var style_sampler: sampler;
 @group(0) @binding(2) var<uniform> u: Composite;
 @group(0) @binding(3) var drop_shadow_mask: texture_2d<f32>;
 @group(0) @binding(4) var outer_glow_mask: texture_2d<f32>;
@@ -43,17 +43,11 @@ const NO_EDGE: f32 = -1.0e9;
 @group(0) @binding(7) var bevel_mask: texture_2d<f32>;
 @group(0) @binding(8) var stroke_edges: texture_2d<f32>;
 
-@vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-}
-
 fn layer_alpha(p: vec2<i32>) -> f32 {
     if (any(p < vec2<i32>(0)) || any(p >= vec2<i32>(u.canvas.yz))) {
         return 0.0;
     }
-    return clamp(textureLoad(layer, p, 0).a, 0.0, 1.0);
+    return clamp(textureLoad(style_layer, p, 0).a, 0.0, 1.0);
 }
 
 fn alpha_at(x: vec2<f32>) -> f32 {
@@ -73,7 +67,7 @@ fn mask_at(mask: texture_2d<f32>, factor: f32, x: vec2<f32>) -> f32 {
         return alpha_at(x);
     }
     let uv = (x + u.canvas.x) / (factor * vec2<f32>(textureDimensions(mask)));
-    return textureSampleLevel(mask, bilinear, uv, 0.0).r;
+    return textureSampleLevel(mask, style_sampler, uv, 0.0).r;
 }
 
 fn spread(m: f32, gain: f32) -> f32 {
@@ -120,13 +114,13 @@ fn bevel(base: vec3<f32>, x: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-@fragment
-fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let x = at.xy;
+// The styled layer at the canvas pixel centred at `x`, straight colour: what the styles' composite pass writes there
+// and what the compositor's layer pass draws for a styled picture.
+fn styled_at(x: vec2<f32>) -> vec4<f32> {
     let p = vec2<i32>(x);
     // Every read is issued before any is used, so they are in flight together; a style that is off reads nothing.
     // The layer comes in straight and the styled picture goes out straight; in between it is premultiplied.
-    let source = textureLoad(layer, p, 0);
+    let source = textureLoad(style_layer, p, 0);
     var drop_shadow = 0.0;
     if (u.drop_shadow.color.a > 0.0) {
         drop_shadow = mask_at(drop_shadow_mask, u.drop_shadow.shape.w, x - u.drop_shadow.shape.xy);

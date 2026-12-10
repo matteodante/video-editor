@@ -1,8 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-//! What Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame's GPU time. Run alone, with
-//! `--ignored --nocapture`, so the device is made without validation:
-//! `cargo test --release -p editor-engine --test layer_styles_perf -- --ignored --nocapture`.
+//! What Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame's GPU time. Run each test alone,
+//! with nothing else loading the machine (the device is made without validation), the gate first:
+//! `cargo test --release -p editor-engine --test layer_styles_perf -- --ignored --nocapture --exact
+//! drop_shadow_outer_glow_and_displacement_map_cost_at_4k`, then the same with
+//! `drop_shadow_and_outer_glow_by_placement_and_with_the_node_cache_at_4k`. Each prints one `RESULT` JSON line.
 //!
 //! The budgeted case is the hardest realistic one: the styles and the displacement on a full-frame 4K layer that
 //! holds footage-like content (per-pixel noise, which no framebuffer compression can shrink), displaced by a second
@@ -12,6 +14,7 @@
 
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::kits::{Effects, Texts, Transitions};
+use editor_engine::render_graph::TwoTierNodeCache;
 use editor_engine::scene::{FrameDrawer, place};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
@@ -343,4 +346,220 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
 
 fn round(ms: f64) -> f64 {
     (ms * 1000.0).round() / 1000.0
+}
+
+/// The footage layer of the budgeted case, placed by `transform`, with `styles`, under `mask` (a mask layer on a track
+/// above it) when there is one, lasting `frames`.
+fn placed_project(
+    transform: Value,
+    styles: Option<Value>,
+    mask: Option<Value>,
+    frames: i64,
+) -> Project {
+    let mut subject = image("clip", "t1", "footage", SIZE);
+    subject["transform"] = transform;
+    subject["durationInFrames"] = json!(frames);
+    if let Some(styles) = styles {
+        subject["layerStyles"] = styles;
+    }
+    let mut tracks = vec![
+        json!({ "id": "t1", "name": "t1", "kind": "video", "order": 1, "visible": true,
+        "muted": false, "solo": false, "volume": 0, "items": [] }),
+    ];
+    let mut items = vec![subject];
+    if let Some(mask) = mask {
+        tracks.push(
+            json!({ "id": "m", "name": "m", "kind": "video", "order": 0, "visible": true,
+            "muted": false, "solo": false, "volume": 0, "items": [] }),
+        );
+        items.push(mask);
+    }
+    let doc = json!({
+        "schemaVersion": SCHEMA_VERSION, "id": "perf-placed", "name": "Layer styles by placement perf",
+        "metadata": { "width": SIZE.0, "height": SIZE.1, "fps": 30, "backgroundColor": "#141820" },
+        "timeline": { "tracks": tracks, "items": items, "transitions": [], "keyframes": [], "compositions": [] }
+    });
+    Project::parse(&doc.to_string()).expect("parse the placed perf project")
+}
+
+/// What Drop Shadow + Outer Glow (the defaults) add to the budgeted footage layer when it is not drawn untouched over
+/// the whole canvas, and with the node cache on, each case under its own key; not the gate. Run alone, like the gate
+/// (see the top of this file).
+#[test]
+#[ignore]
+fn drop_shadow_and_outer_glow_by_placement_and_with_the_node_cache_at_4k() {
+    let gpu = Gpu::new(false).expect("the GPU");
+    println!("adapter: {}", gpu.adapter_name);
+    let errors = Arc::new(AtomicUsize::new(0));
+    {
+        let errors = errors.clone();
+        gpu.device.on_uncaptured_error(Arc::new(move |e| {
+            eprintln!("wgpu error: {e}");
+            errors.fetch_add(1, Ordering::Relaxed);
+        }));
+    }
+    let compositor = Compositor::new(&gpu.device, CANVAS, WorkingFormat::Float16);
+    let pool = compositor.pool().clone();
+    let effects = Effects::with_pool(&gpu.device, CANVAS, WorkingFormat::Float16, pool.clone())
+        .expect("effects");
+    let texts = Texts::new(&gpu.device, CANVAS);
+    let transitions = Transitions::with_pool(&gpu.device, CANVAS, WorkingFormat::Float16, pool)
+        .expect("transitions");
+    let (effect_kit, text_kit, transition_kit) =
+        (effects.kit(), texts.kit(&gpu.queue), transitions.kit());
+    let footage = Picture::upload(&gpu.device, &gpu.queue, &noise(SIZE, 1), SIZE);
+    let pictures = |id: &str| (id == "footage").then_some((&footage, SIZE));
+    let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("perf canvas"),
+        size: wgpu::Extent3d {
+            width: SIZE.0,
+            height: SIZE.1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: CANVAS,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let wait = || {
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the GPU finishes");
+    };
+    // The node cache as playback opens it on a 16 GB machine: half of a 256 MiB texture pool, in VRAM only.
+    let node_cache = TwoTierNodeCache::with_vram_budget(128 * 1024 * 1024);
+
+    let at = |x: f64, y: f64, width: f64, height: f64| json!({ "x": x, "y": y, "width": width, "height": height, "rotation": 0, "opacity": 1 });
+    let untouched = at(0.0, 0.0, 3840.0, 2160.0);
+    let scaled = at(0.0, 0.0, 2880.0, 1620.0);
+    let moved = at(240.0, 135.0, 3840.0, 2160.0);
+    let ellipse = json!({ "id": "mask", "type": "shape", "trackId": "m", "from": 0, "durationInFrames": 60,
+        "shapeType": "ellipse", "isMask": true,
+        "transform": { "x": 0, "y": 0, "width": 3000, "height": 1800, "rotation": 0, "opacity": 1 } });
+    // (name, placement, mask, through the node cache): each case plain, then with the styles.
+    let cases: [(&str, Value, Option<Value>, bool); 5] = [
+        ("untouched", untouched.clone(), None, false),
+        ("scaled to 75 %", scaled, None, false),
+        ("moved by (240, 135)", moved, None, false),
+        (
+            "under an ellipse mask",
+            untouched.clone(),
+            Some(ellipse),
+            false,
+        ),
+        (
+            "untouched, node cache on, every frame a new node",
+            untouched,
+            None,
+            true,
+        ),
+    ];
+    let mut variants = Vec::new();
+    for (name, transform, mask, cached) in &cases {
+        let frames = if *cached { 1_000_000 } else { 60 };
+        for styles in [None, Some(default_styles())] {
+            let label = format!(
+                "footage {name}: {}",
+                if styles.is_some() {
+                    "Drop Shadow + Outer Glow"
+                } else {
+                    "plain"
+                }
+            );
+            let project = placed_project(transform.clone(), styles, mask.clone(), frames);
+            variants.push((label, project, *cached));
+        }
+    }
+    let drawers: Vec<(FrameDrawer, bool)> = variants
+        .iter()
+        .map(|(_, project, cached)| {
+            let drawer = FrameDrawer {
+                device: &gpu.device,
+                queue: Some(&gpu.queue),
+                compositor: &compositor,
+                format: CANVAS,
+                project,
+                pictures: &pictures,
+                place: &place,
+                text: Some(&text_kit),
+                lottie: None,
+                transitions: Some(&transition_kit),
+                effects: Some(&effect_kit),
+                pin: None,
+                video: None,
+                media_paths: None,
+                node_cache: cached.then_some(&node_cache),
+            };
+            (drawer, *cached)
+        })
+        .collect();
+    // Through the cache every frame is a new one, so each draws its styled layer and stores it; otherwise frame 10,
+    // as the gate draws it.
+    let next_frame = std::cell::Cell::new(0i64);
+    let encode = |(drawer, cached): &(FrameDrawer, bool), encoder: &mut wgpu::CommandEncoder| {
+        let frame = if *cached {
+            next_frame.set(next_frame.get() + 1);
+            next_frame.get()
+        } else {
+            10
+        };
+        let placed = drawer
+            .layers_at(encoder, frame, SIZE)
+            .expect("draw the frame");
+        let resolved = drawer.resolve(&placed).expect("resolve the frame");
+        compositor.encode_layers(
+            &gpu.device,
+            encoder,
+            &canvas,
+            drawer.project.background,
+            &resolved,
+        );
+    };
+    let batched = |drawer: &(FrameDrawer, bool)| {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for _ in 0..BATCH {
+            encode(drawer, &mut encoder);
+        }
+        let commands = encoder.finish();
+        wait();
+        let started = std::time::Instant::now();
+        gpu.queue.submit([commands]);
+        wait();
+        started.elapsed().as_secs_f64() * 1e3 / f64::from(BATCH)
+    };
+    for drawer in &drawers {
+        batched(drawer);
+        batched(drawer);
+    }
+    let mut gpu_ms = vec![Vec::new(); drawers.len()];
+    for _ in 0..ROUNDS {
+        for (i, drawer) in drawers.iter().enumerate() {
+            gpu_ms[i].push(batched(drawer));
+        }
+    }
+    assert_eq!(errors.load(Ordering::Relaxed), 0, "wgpu reported errors");
+    let medians: Vec<f64> = gpu_ms.iter_mut().map(|g| median(g)).collect();
+    let mut rows = Vec::new();
+    for (((name, _, _), g), samples) in variants.iter().zip(&medians).zip(&gpu_ms) {
+        let (min, max) = (samples[0], samples[samples.len() - 1]);
+        println!("{name}: GPU {g:.3} ms per frame (min {min:.3}, max {max:.3})");
+        rows.push(
+            json!({ "variant": name, "gpu_ms_median": round(*g), "gpu_ms_min": round(min),
+            "gpu_ms_max": round(max) }),
+        );
+    }
+    let extra = |case: usize| round(medians[2 * case + 1] - medians[2 * case]);
+    println!(
+        "RESULT {}",
+        json!({
+            "adapter": gpu.adapter_name, "size": [SIZE.0, SIZE.1], "format": "Rgba16Float",
+            "batch": BATCH, "rounds": ROUNDS, "variants": rows,
+            "styles_extra_gpu_ms": {
+                "untouched": extra(0), "scaled_75_percent": extra(1), "moved_240_135": extra(2),
+                "ellipse_mask": extra(3), "node_cache_on_every_frame_new": extra(4)
+            }
+        })
+    );
 }

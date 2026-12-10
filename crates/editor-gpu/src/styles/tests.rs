@@ -1361,3 +1361,149 @@ fn styling_again_takes_no_new_textures() {
     }
     assert_eq!(bench.pool.made(), made);
 }
+
+/// The canvas-size identity placement, at `opacity`, in the blend mode `blend`.
+fn whole(opacity: f32, blend: &str) -> crate::compositing::LayerPlacement {
+    let side = CANVAS as f32;
+    crate::compositing::LayerPlacement {
+        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        media: [0.0, 0.0, side, side],
+        viewport: [0.0, 0.0, side, side],
+        opacity,
+        blend_mode: crate::compositing::blend_index(blend).expect("a blend mode"),
+        rounded: None,
+        mip_level: 0,
+        feather: [0.0; 4],
+        masks: Default::default(),
+    }
+}
+
+#[test]
+fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
+    let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
+    let device = &bench.gpu.device;
+    let compositor = crate::compositing::Compositor::with_pool(
+        device,
+        bench.format,
+        crate::working::WorkingFormat::Float16,
+        bench.pool.clone(),
+    );
+    let layer = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &disc());
+    // A coloured gradient under the layer, and a raster mask fading it out from left to right.
+    let gradient: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
+        .map(|i| {
+            let (x, y) = ((i % CANVAS) as f32 / 160.0, (i / CANVAS) as f32 / 160.0);
+            [0.2 + 0.6 * x, 0.7 - 0.5 * y, 0.4, 1.0]
+        })
+        .collect();
+    let base = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &gradient);
+    let ramp: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
+        .map(|i| {
+            let m = 1.0 - (i % CANVAS) as f32 / 200.0;
+            [m, m, m, 1.0]
+        })
+        .collect();
+    let mask = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &ramp);
+    let styles = every_style();
+    let draw = |top: &Picture| {
+        let target = bench.pool.take(
+            device,
+            "styles test composite",
+            SIZE,
+            bench.format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        compositor.encode_picture_layers(
+            device,
+            &mut encoder,
+            target.texture(),
+            &[
+                (whole(1.0, "normal"), &base, None),
+                (whole(0.7, "multiply"), top, Some(&mask)),
+            ],
+        );
+        bench.gpu.queue.submit([encoder.finish()]);
+        read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let applied = bench
+        .styler
+        .apply(device, &mut encoder, &layer, SIZE, &styles, 0.8)
+        .unwrap();
+    let deferred = bench
+        .styler
+        .defer(device, &mut encoder, &layer, SIZE, &styles, 0.8)
+        .unwrap();
+    bench.gpu.queue.submit([encoder.finish()]);
+    assert!(deferred.is_styled() && !applied.is_styled());
+    let (want, got, unstyled) = (draw(&applied), draw(&deferred), draw(&layer));
+    let worst = want
+        .iter()
+        .zip(&got)
+        .flat_map(|(w, g)| w.iter().zip(g).map(|(a, b)| (a - b).abs()))
+        .fold(0.0f32, f32::max);
+    // The applied picture is rounded to half floats before it is composited; the deferred one is not.
+    assert!(
+        worst <= 2e-3,
+        "the deferred picture composites {worst} away"
+    );
+    let styled_pixels = want
+        .iter()
+        .zip(&unstyled)
+        .filter(|(w, u)| w.iter().zip(*u).any(|(a, b)| (a - b).abs() > 0.05))
+        .count();
+    assert!(
+        styled_pixels > 1000,
+        "the styles change only {styled_pixels} pixels"
+    );
+
+    // Drawn on its own, a deferred picture is its applied styles.
+    let target = bench.pool.take(
+        device,
+        "styles test placed",
+        SIZE,
+        bench.format,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+    );
+    let mut encoder = device.create_command_encoder(&Default::default());
+    compositor.encode_placed(
+        device,
+        &mut encoder,
+        target.texture(),
+        (&whole(1.0, "normal"), &deferred, None),
+    );
+    bench.gpu.queue.submit([encoder.finish()]);
+    let placed = read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE);
+    let alone = read_back(&bench.gpu, &bench.pool, &applied, SIZE);
+    assert_eq!(
+        placed, alone,
+        "a placed deferred picture differs from its applied styles"
+    );
+}
+
+#[test]
+fn the_compositors_styled_layer_module_validates_with_the_composite_as_group_1() {
+    for working in [
+        crate::working::WorkingFormat::Float16,
+        crate::working::WorkingFormat::Float32,
+    ] {
+        let source = crate::compositing::styled_layer_wgsl(working);
+        let module = wgpu::naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{working:?}: {e:?}"));
+        let groups: Vec<u32> = module
+            .global_variables
+            .iter()
+            .filter_map(|(_, var)| var.binding.as_ref().map(|b| b.group))
+            .collect();
+        assert!(groups.contains(&0) && groups.contains(&1) && groups.iter().all(|g| *g <= 1));
+    }
+    assert!(!COMPOSITE_WGSL.contains("@group(1)"));
+    assert_eq!(SPECS[COMPOSITE].entry, "composite");
+}

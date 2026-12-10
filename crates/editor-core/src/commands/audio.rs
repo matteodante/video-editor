@@ -576,6 +576,7 @@ fn map_clip_channels(
                 ducking: e.ducking.clone(),
                 metadata: None,
                 channel_map: None,
+                linked_group: None,
             };
             (template, old)
         }

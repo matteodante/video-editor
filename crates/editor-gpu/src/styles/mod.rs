@@ -108,7 +108,24 @@ pub struct Shader {
 
 const EXTRACT_WGSL: &str = include_str!("wgsl/extract.wgsl");
 const BLUR_WGSL: &str = include_str!("wgsl/blur.wgsl");
-const COMPOSITE_WGSL: &str = include_str!("wgsl/composite.wgsl");
+/// The styles' composite as a library: its `styled_at` and what that reads, bound as one group. The composite pass
+/// ([`COMPOSITE_PASS_WGSL`]) and the compositor's layer pass for a styled picture both draw it.
+pub(crate) const COMPOSITE_WGSL: &str = include_str!("wgsl/composite.wgsl");
+const COMPOSITE_PASS_WGSL: &str = concat!(
+    include_str!("wgsl/composite.wgsl"),
+    r#"
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return styled_at(at.xy);
+}
+"#
+);
 const STROKE_WGSL: &str = include_str!("wgsl/stroke.wgsl");
 
 const BLUR_TAP_ROWS: usize = 32;
@@ -582,7 +599,7 @@ const SPECS: [PassSpec; 7] = [
     },
     PassSpec {
         label: "layer style composite",
-        source: COMPOSITE_WGSL,
+        source: COMPOSITE_PASS_WGSL,
         entry: "composite",
         bindings: &[
             Binding::Load,
@@ -613,13 +630,20 @@ const SPECS: [PassSpec; 7] = [
     },
 ];
 
-fn build_pass(
-    device: &wgpu::Device,
-    spec: &PassSpec,
-    format: wgpu::TextureFormat,
-) -> Result<Pass, String> {
-    let entries: Vec<wgpu::BindGroupLayoutEntry> = spec
-        .bindings
+/// The composite pass's bindings, which the compositor's layer pass binds as its group 1 for a styled picture: the
+/// same entries make the same layout, so a styled picture's group is one the composite pass could bind too.
+pub(crate) fn composite_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("layer style composite"),
+        entries: &layout_entries(SPECS[COMPOSITE].bindings),
+    })
+}
+
+/// The index of the composite pass in [`SPECS`].
+const COMPOSITE: usize = 4;
+
+fn layout_entries(bindings: &[Binding]) -> Vec<wgpu::BindGroupLayoutEntry> {
+    bindings
         .iter()
         .enumerate()
         .map(|(i, binding)| wgpu::BindGroupLayoutEntry {
@@ -642,10 +666,17 @@ fn build_pass(
             },
             count: None,
         })
-        .collect();
+        .collect()
+}
+
+fn build_pass(
+    device: &wgpu::Device,
+    spec: &PassSpec,
+    format: wgpu::TextureFormat,
+) -> Result<Pass, String> {
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(spec.label),
-        entries: &entries,
+        entries: &layout_entries(spec.bindings),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(spec.label),
@@ -790,6 +821,22 @@ impl Masks {
     }
 }
 
+/// A styled picture's own resources ([`LayerStyler::defer`]): the composite's bind group and what it binds, held until
+/// the picture is drawn so the texture pool does not hand them to another pass first.
+pub struct StyledLayer {
+    group: wgpu::BindGroup,
+    _layer: Picture,
+    _masks: Option<Masks>,
+    _edges: Option<PooledTexture>,
+    _params: wgpu::Buffer,
+}
+
+impl StyledLayer {
+    pub(crate) fn group(&self) -> &wgpu::BindGroup {
+        &self.group
+    }
+}
+
 pub struct LayerStyler {
     format: wgpu::TextureFormat,
     pool: TexturePool,
@@ -873,6 +920,42 @@ impl LayerStyler {
         self.encode(device, encoder, layer, size, (styles, opacity), None)
     }
 
+    /// What [`LayerStyler::apply`] draws, left for the compositor to draw: the masks and the stroke's edges are drawn
+    /// now, and the returned picture is `layer` carrying them, which the compositor's layer pass styles as it draws it,
+    /// without the full-resolution styled picture in between. The picture is drawn at the canvas's own size and place
+    /// and only by the compositor (see [`Picture::is_styled`]).
+    pub fn defer(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        layer: &Picture,
+        size: (u32, u32),
+        styles: &[CanvasStyle],
+        opacity: f32,
+    ) -> Result<Picture, String> {
+        let mut untimed = Timing {
+            query_set: None,
+            started: false,
+        };
+        let (plan, masks, edges) = self.prepare(
+            device,
+            encoder,
+            layer,
+            size,
+            (styles, opacity),
+            &mut untimed,
+        )?;
+        let (group, params) =
+            self.composite_group(device, layer, &plan, masks.as_ref(), edges.as_ref())?;
+        Ok(layer.with_styles(StyledLayer {
+            group,
+            _layer: layer.clone(),
+            _masks: masks,
+            _edges: edges,
+            _params: params,
+        }))
+    }
+
     fn encode(
         &self,
         device: &wgpu::Device,
@@ -882,19 +965,12 @@ impl LayerStyler {
         (styles, opacity): (&[CanvasStyle], f32),
         query_set: Option<&wgpu::QuerySet>,
     ) -> Result<Picture, String> {
-        let plan = plan(styles, size, opacity)?;
         let mut timing = Timing {
             query_set,
             started: false,
         };
-        let masks = plan
-            .masks
-            .as_ref()
-            .map(|m| self.draw_masks(device, encoder, layer, size, m, &mut timing))
-            .transpose()?;
-        let edges = (!plan.jumps.is_empty())
-            .then(|| self.draw_edges(device, encoder, layer, size, &plan.jumps, &mut timing))
-            .transpose()?;
+        let (plan, masks, edges) =
+            self.prepare(device, encoder, layer, size, (styles, opacity), &mut timing)?;
         self.draw_composite(
             device,
             encoder,
@@ -920,6 +996,52 @@ impl LayerStyler {
         edges: Option<&PooledTexture>,
         timing: &mut Timing<'_>,
     ) -> Result<Picture, String> {
+        let (group, _params) = self.composite_group(device, layer, plan, masks, edges)?;
+        let out = self
+            .pool
+            .take(device, "layer style picture", size, self.format, USAGE);
+        draw(
+            encoder,
+            out.view(),
+            &self.composite,
+            &group,
+            timing.writes(true),
+        );
+        Ok(Picture::from_pooled(out))
+    }
+
+    /// The plan of `styles` and the masks and stroke edges it draws from `layer`.
+    #[allow(clippy::type_complexity)]
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        layer: &Picture,
+        size: (u32, u32),
+        (styles, opacity): (&[CanvasStyle], f32),
+        timing: &mut Timing<'_>,
+    ) -> Result<(Plan, Option<Masks>, Option<PooledTexture>), String> {
+        let plan = plan(styles, size, opacity)?;
+        let masks = plan
+            .masks
+            .as_ref()
+            .map(|m| self.draw_masks(device, encoder, layer, size, m, timing))
+            .transpose()?;
+        let edges = (!plan.jumps.is_empty())
+            .then(|| self.draw_edges(device, encoder, layer, size, &plan.jumps, timing))
+            .transpose()?;
+        Ok((plan, masks, edges))
+    }
+
+    /// The composite's bind group over `layer`, the masks and the stroke's edges, and the uniform buffer it binds.
+    fn composite_group(
+        &self,
+        device: &wgpu::Device,
+        layer: &Picture,
+        plan: &Plan,
+        masks: Option<&Masks>,
+        edges: Option<&PooledTexture>,
+    ) -> Result<(wgpu::BindGroup, wgpu::Buffer), String> {
         let params = uniform(device, "layer style composite", &plan.uniforms)?;
         let mut resources = vec![
             wgpu::BindingResource::TextureView(layer.level(0)),
@@ -935,17 +1057,8 @@ impl LayerStyler {
         resources.push(wgpu::BindingResource::TextureView(
             edges.unwrap_or(&self.no_edges).view(),
         ));
-        let out = self
-            .pool
-            .take(device, "layer style picture", size, self.format, USAGE);
-        draw(
-            encoder,
-            out.view(),
-            &self.composite,
-            &group(device, &self.composite, &resources),
-            timing.writes(true),
-        );
-        Ok(Picture::from_pooled(out))
+        let group = group(device, &self.composite, &resources);
+        Ok((group, params))
     }
 
     fn draw_masks(

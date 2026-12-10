@@ -598,7 +598,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             if (!effects.is_empty() || any_enabled(&layer.layer_styles))
                 && let Some(drawn) = raw.pop()
             {
-                let effected = self.drawer.finished(
+                let mut effected = self.drawer.finished(
                     encoder,
                     &scene,
                     layer,
@@ -607,8 +607,15 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                     frame,
                     self.omit_guide_layers,
                 )?;
-                if cacheable && let Source::Drawn(pic) = &effected.1 {
-                    self.store_cached(encoder, hash, pic, size);
+                if cacheable && self.drawer.node_cache.is_some() {
+                    // The cache keeps pictures that any reader can sample: a styled layer is stored drawn.
+                    if let Source::Styled(pic) = &effected.1 {
+                        effected.1 =
+                            Source::Drawn(Rc::new(self.drawer.styles_drawn(encoder, pic, size)));
+                    }
+                    if let Source::Drawn(pic) = &effected.1 {
+                        self.store_cached(encoder, hash, pic, size);
+                    }
                 }
                 raw.push(effected);
             }
