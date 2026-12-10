@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "色彩管理",
+    "description": "通过 OpenColorIO 配置在所选的场景线性工作色彩空间中合成此项目，并将项目切换为 32 位浮点。",
+    "hdrHint": "HDR 查看和 HDR 导出需要带有 Rec.2100 PQ 显示设备的配置。",
+    "config": {
+      "label": "配置",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "自定义配置文件…",
+      "fileFilter": "OpenColorIO 配置",
+      "file": "文件：{{path}}"
+    },
+    "workingSpace": "工作色彩空间",
+    "display": "显示设备",
+    "view": "视图",
+    "hdrView": "HDR 视图",
+    "noHdr": "此配置不支持 HDR 查看或 HDR 导出。",
+    "loading": "正在读取配置…",
+    "errors": {
+      "describe": "无法读取此配置：{{message}}",
+      "unusable": "此配置没有场景线性工作色彩空间，或没有带视图的显示设备。",
+      "apply": "色彩管理未更改：{{message}}",
+      "builtins": "无法列出内置配置：{{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "显示 HDR 视图（Rec.2100 PQ）",
+      "showSdr": "显示 SDR 视图",
+      "noHeadroom": "此显示器未报告 HDR 余量：高于 SDR 白色的值会被裁切，因此 HDR 视图在这里看起来像更亮的 SDR 画面。",
+      "needsConfig": "HDR 查看需要一个已启用色彩管理、且配置带有 Rec.2100 PQ 显示设备的项目。"
+    },
+    "export": {
+      "dynamicRange": "动态范围",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ（Rec.2100，10 位 HEVC）",
+      "hlg": "HDR HLG（Rec.2100，10 位 HEVC）",
+      "needsConfig": "HDR 导出需要一个已启用色彩管理、且配置带有 Rec.2100 显示设备的项目。"
+    }
+  }
+}

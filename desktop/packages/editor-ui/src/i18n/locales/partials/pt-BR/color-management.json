@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Gerenciamento de cores",
+    "description": "Compõe este projeto no espaço de trabalho linear de cena escolhido por meio de uma configuração OpenColorIO e passa o projeto para ponto flutuante de 32 bits.",
+    "hdrHint": "A visualização e a exportação em HDR exigem uma configuração com uma tela Rec.2100 PQ.",
+    "config": {
+      "label": "Configuração",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "Arquivo de configuração personalizado…",
+      "fileFilter": "Configuração OpenColorIO",
+      "file": "Arquivo: {{path}}"
+    },
+    "workingSpace": "Espaço de trabalho",
+    "display": "Tela",
+    "view": "Visualização",
+    "hdrView": "Visualização HDR",
+    "noHdr": "Esta configuração não oferece visualização nem exportação em HDR.",
+    "loading": "Lendo a configuração…",
+    "errors": {
+      "describe": "Não foi possível ler esta configuração: {{message}}",
+      "unusable": "Esta configuração não tem um espaço de trabalho linear de cena ou uma tela com alguma visualização.",
+      "apply": "O gerenciamento de cores não foi alterado: {{message}}",
+      "builtins": "Não foi possível listar as configurações integradas: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "Mostrar a visualização HDR (Rec.2100 PQ)",
+      "showSdr": "Mostrar a visualização SDR",
+      "noHeadroom": "Esta tela não informa margem para HDR: valores acima do branco SDR são cortados, então aqui a visualização HDR parece uma imagem SDR mais clara.",
+      "needsConfig": "A visualização HDR exige um projeto com gerenciamento de cores cuja configuração tenha uma tela Rec.2100 PQ."
+    },
+    "export": {
+      "dynamicRange": "Faixa dinâmica",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, HEVC de 10 bits)",
+      "hlg": "HDR HLG (Rec.2100, HEVC de 10 bits)",
+      "needsConfig": "A exportação HDR exige um projeto com gerenciamento de cores cuja configuração tenha uma tela Rec.2100."
+    }
+  }
+}

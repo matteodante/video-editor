@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Gestione del colore",
+    "description": "Compone questo progetto nello spazio di lavoro lineare di scena scelto tramite una configurazione OpenColorIO e porta il progetto a 32 bit in virgola mobile.",
+    "hdrHint": "La visione e l'esportazione HDR richiedono una configurazione con un display Rec.2100 PQ.",
+    "config": {
+      "label": "Configurazione",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "File di configurazione personalizzato…",
+      "fileFilter": "Configurazione OpenColorIO",
+      "file": "File: {{path}}"
+    },
+    "workingSpace": "Spazio di lavoro",
+    "display": "Display",
+    "view": "Vista",
+    "hdrView": "Vista HDR",
+    "noHdr": "Questa configurazione non offre né visione né esportazione HDR.",
+    "loading": "Lettura della configurazione…",
+    "errors": {
+      "describe": "Impossibile leggere questa configurazione: {{message}}",
+      "unusable": "Questa configurazione non ha uno spazio di lavoro lineare di scena o un display con una vista.",
+      "apply": "La gestione del colore non è stata modificata: {{message}}",
+      "builtins": "Impossibile elencare le configurazioni integrate: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "Mostra la vista HDR (Rec.2100 PQ)",
+      "showSdr": "Mostra la vista SDR",
+      "noHeadroom": "Questo display non dichiara margine HDR: i valori sopra il bianco SDR vengono tagliati, quindi qui la vista HDR sembra un'immagine SDR più luminosa.",
+      "needsConfig": "La visione HDR richiede un progetto con gestione del colore la cui configurazione abbia un display Rec.2100 PQ."
+    },
+    "export": {
+      "dynamicRange": "Gamma dinamica",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, HEVC a 10 bit)",
+      "hlg": "HDR HLG (Rec.2100, HEVC a 10 bit)",
+      "needsConfig": "L'esportazione HDR richiede un progetto con gestione del colore la cui configurazione abbia un display Rec.2100."
+    }
+  }
+}

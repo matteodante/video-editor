@@ -296,6 +296,21 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/trim-preview.json` | `v2` | 2-up trim preview strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/trim-preview.json` | `v2` | 2-up trim preview strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/trim-preview.json` | `v2` | 2-up trim preview strings |
+| `desktop/packages/editor-ui/src/features/settings/color-management.ts` | `v2` | project colour management settings logic: defaults, config labels and choices, HDR view choices, settings resolved against a described OpenColorIO config |
+| `desktop/packages/editor-ui/src/features/settings/color-management.test.ts` | `v2` | Vitest specs for colour management settings resolution, config labels and the colour management locales |
+| `desktop/packages/editor-ui/src/features/settings/components/color-management-panel.tsx` | `v2` | settings dialog section for the project's OpenColorIO config, working space, display, view and HDR view, applied through `setProjectMetadata` |
+| `desktop/packages/editor-ui/src/features/settings/components/color-management-panel.test.tsx` | `v2` | Vitest specs for the colour management section's controls, states and session commands |
+| `desktop/packages/editor-ui/src/features/settings/deps/project-session.ts` | `v2` | settings' dependency on the project store and the session store |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/color-management.json` | `v2` | colour management settings, viewer HDR toggle and HDR export strings |
 | `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/expression-diagnostics.ts` | `v2` | diagnostic range slicing, reported value formatting, and which diagnostic the expression editor shows |
 | `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/expression-diagnostics.test.tsx` | `v2` | Vitest specs for diagnostic ranges, value formatting, and the expression editor's diagnostic and Apply states |
 | `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/use-expression-session.ts` | `v2` | debounced `checkExpression` and playhead `expressionReport` queries to the Rust `Session` |

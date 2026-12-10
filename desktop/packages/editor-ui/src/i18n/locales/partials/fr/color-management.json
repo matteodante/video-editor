@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Gestion des couleurs",
+    "description": "Compose ce projet dans l'espace de travail linéaire scène choisi via une configuration OpenColorIO, et passe le projet en virgule flottante 32 bits.",
+    "hdrHint": "L'affichage et l'export HDR exigent une configuration dotée d'un affichage Rec.2100 PQ.",
+    "config": {
+      "label": "Configuration",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "Fichier de configuration personnalisé…",
+      "fileFilter": "Configuration OpenColorIO",
+      "file": "Fichier : {{path}}"
+    },
+    "workingSpace": "Espace de travail",
+    "display": "Affichage",
+    "view": "Vue",
+    "hdrView": "Vue HDR",
+    "noHdr": "Cette configuration n'offre ni affichage HDR ni export HDR.",
+    "loading": "Lecture de la configuration…",
+    "errors": {
+      "describe": "Impossible de lire cette configuration : {{message}}",
+      "unusable": "Cette configuration n'a pas d'espace de travail linéaire scène ou pas d'affichage avec une vue.",
+      "apply": "La gestion des couleurs n'a pas été modifiée : {{message}}",
+      "builtins": "Impossible de lister les configurations intégrées : {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "Afficher la vue HDR (Rec.2100 PQ)",
+      "showSdr": "Afficher la vue SDR",
+      "noHeadroom": "Cet écran n'indique aucune marge HDR : les valeurs au-dessus du blanc SDR sont écrêtées, la vue HDR ressemble donc ici à une image SDR plus lumineuse.",
+      "needsConfig": "L'affichage HDR exige un projet en gestion des couleurs dont la configuration a un affichage Rec.2100 PQ."
+    },
+    "export": {
+      "dynamicRange": "Plage dynamique",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, HEVC 10 bits)",
+      "hlg": "HDR HLG (Rec.2100, HEVC 10 bits)",
+      "needsConfig": "L'export HDR exige un projet en gestion des couleurs dont la configuration a un affichage Rec.2100."
+    }
+  }
+}

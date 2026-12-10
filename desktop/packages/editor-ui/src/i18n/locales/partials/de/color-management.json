@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Farbmanagement",
+    "description": "Setzt dieses Projekt über eine OpenColorIO-Konfiguration im gewählten szenenlinearen Arbeitsfarbraum zusammen und stellt das Projekt auf 32-Bit-Gleitkomma um.",
+    "hdrHint": "HDR-Ansicht und HDR-Export brauchen eine Konfiguration mit einem Rec.2100-PQ-Display.",
+    "config": {
+      "label": "Konfiguration",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "Eigene Konfigurationsdatei…",
+      "fileFilter": "OpenColorIO-Konfiguration",
+      "file": "Datei: {{path}}"
+    },
+    "workingSpace": "Arbeitsfarbraum",
+    "display": "Display",
+    "view": "Ansicht",
+    "hdrView": "HDR-Ansicht",
+    "noHdr": "Diese Konfiguration bietet weder HDR-Ansicht noch HDR-Export.",
+    "loading": "Konfiguration wird gelesen…",
+    "errors": {
+      "describe": "Diese Konfiguration konnte nicht gelesen werden: {{message}}",
+      "unusable": "Diese Konfiguration hat keinen szenenlinearen Arbeitsfarbraum oder kein Display mit einer Ansicht.",
+      "apply": "Das Farbmanagement wurde nicht geändert: {{message}}",
+      "builtins": "Die integrierten Konfigurationen konnten nicht aufgelistet werden: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "HDR-Ansicht zeigen (Rec.2100 PQ)",
+      "showSdr": "SDR-Ansicht zeigen",
+      "noHeadroom": "Dieses Display meldet keinen HDR-Spielraum: Werte über SDR-Weiß werden abgeschnitten, daher wirkt die HDR-Ansicht hier wie ein helleres SDR-Bild.",
+      "needsConfig": "Die HDR-Ansicht braucht ein farbverwaltetes Projekt, dessen Konfiguration ein Rec.2100-PQ-Display hat."
+    },
+    "export": {
+      "dynamicRange": "Dynamikumfang",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, 10-Bit-HEVC)",
+      "hlg": "HDR HLG (Rec.2100, 10-Bit-HEVC)",
+      "needsConfig": "Der HDR-Export braucht ein farbverwaltetes Projekt, dessen Konfiguration ein Rec.2100-Display hat."
+    }
+  }
+}

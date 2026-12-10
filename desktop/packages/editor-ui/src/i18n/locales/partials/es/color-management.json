@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Gestión del color",
+    "description": "Compone este proyecto en el espacio de trabajo lineal de escena elegido mediante una configuración de OpenColorIO y pasa el proyecto a coma flotante de 32 bits.",
+    "hdrHint": "La visualización y la exportación HDR necesitan una configuración con una pantalla Rec.2100 PQ.",
+    "config": {
+      "label": "Configuración",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "Archivo de configuración personalizado…",
+      "fileFilter": "Configuración de OpenColorIO",
+      "file": "Archivo: {{path}}"
+    },
+    "workingSpace": "Espacio de trabajo",
+    "display": "Pantalla",
+    "view": "Vista",
+    "hdrView": "Vista HDR",
+    "noHdr": "Esta configuración no ofrece visualización ni exportación HDR.",
+    "loading": "Leyendo la configuración…",
+    "errors": {
+      "describe": "No se pudo leer esta configuración: {{message}}",
+      "unusable": "Esta configuración no tiene un espacio de trabajo lineal de escena o una pantalla con alguna vista.",
+      "apply": "No se cambió la gestión del color: {{message}}",
+      "builtins": "No se pudieron listar las configuraciones integradas: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "Mostrar la vista HDR (Rec.2100 PQ)",
+      "showSdr": "Mostrar la vista SDR",
+      "noHeadroom": "Esta pantalla no indica margen HDR: los valores por encima del blanco SDR se recortan, así que aquí la vista HDR parece una imagen SDR más brillante.",
+      "needsConfig": "La visualización HDR necesita un proyecto con gestión del color cuya configuración tenga una pantalla Rec.2100 PQ."
+    },
+    "export": {
+      "dynamicRange": "Rango dinámico",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, HEVC de 10 bits)",
+      "hlg": "HDR HLG (Rec.2100, HEVC de 10 bits)",
+      "needsConfig": "La exportación HDR necesita un proyecto con gestión del color cuya configuración tenga una pantalla Rec.2100."
+    }
+  }
+}
