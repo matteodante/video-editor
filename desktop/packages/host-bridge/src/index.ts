@@ -527,6 +527,11 @@ export interface DocumentPush {
 
 export interface Playback {
   play(from: number, options?: PlayOptions): void
+  /**
+   * Reverse shuttle from `from` at `speed` (1, 2 or 4 times real time) with reverse audio scrub. It ends by itself at
+   * frame 0, or on the next play, seek or stop.
+   */
+  playReverse?(from: number, speed: number): void
   stop(): void
   seek(frame: number): void
 }

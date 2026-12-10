@@ -553,6 +553,113 @@ describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 
     cleanup()
   })
 
+  describe('native reverse shuttle', () => {
+    const makeController = (totalFrames = 100) => {
+      const bridge = { play: vi.fn(), stop: vi.fn(), seek: vi.fn(), playReverse: vi.fn() }
+      const requestFrame = vi.fn(() => 1)
+      const setPlayingSync = vi.fn()
+      const controller = createPreviewTransportController({
+        playback: bridge,
+        streamRate: { num: 30, den: 1 },
+        totalFramesRef: { current: totalFrames },
+        effectiveFpsRef: { current: 30 },
+        setPlayingSync,
+        requestFrame,
+        cancelFrame: vi.fn(),
+      })
+      return { bridge, requestFrame, setPlayingSync, controller, cleanup: controller.init() }
+    }
+
+    it('plays J on the engine instead of the rAF loop, follows presented frames down, and pauses at frame 0', () => {
+      const { bridge, requestFrame, setPlayingSync, controller, cleanup } = makeController()
+      usePlaybackStore.getState().setCurrentFrame(20)
+      usePlaybackStore.getState().play()
+      expect(bridge.play).toHaveBeenCalledTimes(1)
+
+      usePlaybackStore.getState().shuttleReverse()
+      expect(bridge.playReverse.mock.calls).toEqual([[20, 1]])
+      expect(setPlayingSync).toHaveBeenLastCalledWith(false)
+      expect(bridge.stop).not.toHaveBeenCalled()
+      expect(requestFrame).not.toHaveBeenCalled()
+
+      controller.notePresented(19)
+      expect(usePlaybackStore.getState().currentFrame).toBe(19)
+      controller.notePresented(24)
+      expect(usePlaybackStore.getState().currentFrame).toBe(19)
+      expect(usePlaybackStore.getState().isPlaying).toBe(true)
+
+      controller.notePresented(0)
+      expect(usePlaybackStore.getState().currentFrame).toBe(0)
+      expect(usePlaybackStore.getState().isPlaying).toBe(false)
+      expect(bridge.stop).toHaveBeenCalledTimes(1)
+      expect(bridge.seek).toHaveBeenLastCalledWith(0)
+      cleanup()
+    })
+
+    it('re-issues from the last presented frame on a rate change, and L cancels it for forward play', () => {
+      const { bridge, controller, cleanup } = makeController()
+      usePlaybackStore.getState().setCurrentFrame(60)
+      usePlaybackStore.getState().shuttleReverse()
+      controller.notePresented(55)
+      usePlaybackStore.getState().shuttleReverse()
+      controller.notePresented(50)
+      usePlaybackStore.getState().shuttleReverse()
+      expect(bridge.playReverse.mock.calls).toEqual([
+        [60, 1],
+        [55, 2],
+        [50, 4],
+      ])
+
+      usePlaybackStore.getState().shuttleForward()
+      expect(bridge.play).toHaveBeenLastCalledWith(50, { end: 100 })
+      controller.notePresented(40)
+      expect(usePlaybackStore.getState().currentFrame).toBe(50)
+      expect(bridge.playReverse).toHaveBeenCalledTimes(3)
+      cleanup()
+    })
+
+    it('stops the engine on K and holds the last presented frame', () => {
+      const { bridge, controller, cleanup } = makeController()
+      usePlaybackStore.getState().setCurrentFrame(30)
+      usePlaybackStore.getState().shuttleReverse()
+      controller.notePresented(28)
+      bridge.seek.mockClear()
+
+      usePlaybackStore.getState().pause()
+      expect(bridge.stop).toHaveBeenCalledTimes(1)
+      expect(bridge.seek.mock.calls).toEqual([[28]])
+      controller.notePresented(27)
+      expect(usePlaybackStore.getState().currentFrame).toBe(28)
+      cleanup()
+    })
+
+    it('keeps the rAF loop for speeds the engine does not reverse at', () => {
+      const { bridge, requestFrame, cleanup } = makeController()
+      usePlaybackStore.getState().setCurrentFrame(20)
+      usePlaybackStore.getState().play()
+      usePlaybackStore.getState().setPlaybackRate(-8)
+      expect(bridge.playReverse).not.toHaveBeenCalled()
+      expect(bridge.stop).toHaveBeenCalledTimes(1)
+      expect(requestFrame).toHaveBeenCalledTimes(1)
+      cleanup()
+    })
+
+    it('starts from the last frame when the playhead is past the end, and pauses at once from frame 0', () => {
+      const { bridge, cleanup } = makeController(50)
+      usePlaybackStore.getState().setCurrentFrame(80)
+      usePlaybackStore.getState().shuttleReverse()
+      expect(bridge.playReverse.mock.calls).toEqual([[49, 1]])
+      usePlaybackStore.getState().pause()
+
+      usePlaybackStore.getState().setCurrentFrame(0)
+      usePlaybackStore.getState().shuttleReverse()
+      expect(bridge.playReverse).toHaveBeenCalledTimes(1)
+      expect(usePlaybackStore.getState().isPlaying).toBe(false)
+      expect(bridge.seek).toHaveBeenLastCalledWith(0)
+      cleanup()
+    })
+  })
+
   it('respects previewFrameEpoch >= currentFrameEpoch when resolving seek frame', () => {
     usePlaybackStore.getState().setCurrentFrame(10)
     usePlaybackStore.getState().setPreviewFrame(40)

@@ -1591,6 +1591,30 @@ export class EngineHost {
     )
   }
 
+  /** Reverse shuttle on the program from `frame` at `speed` (1, 2 or 4); the engine plays reverse audio itself. */
+  playReverse(frame: number, speed: number, request?: number): void {
+    this.lastSeekFrame = frame
+    if (request) this.lastRequest = Math.max(this.lastRequest, request)
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
+      this.post({ type: 'playReverse', frame, speed, request })
+    }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.playReverse',
+      {
+        frame,
+        speed,
+        request,
+        openInFlight: this.openInFlight,
+        activeOpenGen: this.activeOpenGeneration,
+        workerReady: this.workerReady,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
+  }
+
   stop(request?: number): void {
     if (request) this.lastRequest = Math.max(this.lastRequest, request)
     const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady

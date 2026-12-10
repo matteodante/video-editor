@@ -708,6 +708,40 @@ describe('EngineHost', () => {
     await host.closeAndShutdown()
   })
 
+  it('sends a program reverse shuttle under its request, drops frames from earlier requests, and drops it while no engine is open', async () => {
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      queueMicrotask(() => child.emitReady(6100))
+    }
+    const diag: Array<{ event: string; data?: Record<string, unknown> }> = []
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      onDiag: (_source, event, data) => diag.push({ event, data }),
+    })
+
+    host.playReverse(40, 2, 1)
+    expect(diag.find((d) => d.event === 'cmd.playReverse')?.data).toMatchObject({ frame: 40, speed: 2, dropped: true })
+
+    await host.open(baseOpenParams())
+    const child = forkedChildren[0]!
+    host.play(10, 2)
+    host.playReverse(90, 4, 3)
+    expect(child.posted.filter((m) => m.type === 'playReverse')).toEqual([
+      { type: 'playReverse', frame: 90, speed: 4, request: 3 },
+    ])
+
+    child.emitMessage({ type: 'frame', openGeneration: 1, n: 11, tick: 0, revision: 1, request: 2, slot: 0, generation: 1 })
+    expect(sendFrameMock).not.toHaveBeenCalled()
+    expect(child.posted.filter((m) => m.type === 'release')).toHaveLength(1)
+    child.emitMessage({ type: 'frame', openGeneration: 1, n: 90, tick: 0, revision: 1, request: 3, slot: 1, generation: 2 })
+    await vi.waitFor(() => expect(sendFrameMock).toHaveBeenCalledTimes(1))
+    expect(sendFrameMock.mock.calls[0]![1]).toMatchObject({ viewportKey: 'program', n: 90, request: 3 })
+
+    await host.closeAndShutdown()
+  })
+
   it('sends a replaced worker\'s frame back to nobody, though the new worker counts its opens from 1 again', async () => {
     forkBehavior = (child, idx) => {
       autoRespondOpen(child, 1)

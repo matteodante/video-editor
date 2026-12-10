@@ -35,6 +35,7 @@ import {
   LIVE_LOG_CHANNEL,
   MEDIA_PROXY_PROGRESS_CHANNEL,
   PLAY_CHANNEL,
+  PLAY_REVERSE_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
@@ -453,6 +454,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         host?.play(c.frame, c.request)
       }
     })
+    ipcMain.on(PLAY_REVERSE_CHANNEL, (_e, c: PlaybackCommand) => host?.playReverse(c.frame, Number(c.speed), c.request))
     ipcMain.on(STOP_CHANNEL, (_e, c: PlaybackCommand) => host?.stop(c.request))
     ipcMain.on(SEEK_CHANNEL, (_e, c: PlaybackCommand) => host?.seek(c.frame, c.request))
     ipcMain.handle(ENGINE_START_AUDIO_CHANNEL, (_e, request: number, fromFrame?: number) => {

@@ -399,6 +399,14 @@ export interface PreviewTransportControllerParams {
   emit?: PreviewDiagEmit
 }
 
+/**
+ * A running reverse shuttle. `native`: the engine sends stills paced by its reverse audio clock and each presented
+ * frame moves the playhead. `seekLoop`: a silent rAF seek loop, for bridges without `playReverse` or other speeds.
+ */
+type ReverseShuttle = { kind: 'native'; frame: number } | { kind: 'seekLoop'; raf: number | null }
+
+const NATIVE_REVERSE_SPEEDS: ReadonlySet<number> = new Set([1, 2, 4])
+
 export function createPreviewTransportController(params: PreviewTransportControllerParams) {
   const {
     playback,
@@ -413,7 +421,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
   } = params
 
   let lastSought = -1
-  let reverseRaf: number | null = null
+  let reverse: ReverseShuttle | null = null
   let inFlightRedraw: {
     frame: number
     startedAt: number
@@ -428,10 +436,8 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const stopReverseShuttle = () => {
-    if (reverseRaf !== null) {
-      cancelFrame(reverseRaf)
-      reverseRaf = null
-    }
+    if (reverse?.kind === 'seekLoop' && reverse.raf !== null) cancelFrame(reverse.raf)
+    reverse = null
   }
 
   const seek = (frame: number) => {
@@ -446,21 +452,31 @@ export function createPreviewTransportController(params: PreviewTransportControl
     emit?.('transport.seek', { frame: n, totalFrames: totalFramesRef.current })
   }
 
-  const startReverseShuttle = (from: number) => {
+  const startReverseShuttle = (from: number, rate: number) => {
     stopReverseShuttle()
     setPlayingSync(false)
-    playback.stop()
     lastSought = -1
     const clampedFrom = Math.max(0, Math.min(totalFramesRef.current - 1, Math.round(from)))
+    const speed = Math.abs(rate)
+    const native = Boolean(playback.playReverse) && NATIVE_REVERSE_SPEEDS.has(speed)
+    emit?.('transport.start', { from: clampedFrom, rate, mode: 'reverse', native })
+    if (playback.playReverse && native && clampedFrom > 0) {
+      reverse = { kind: 'native', frame: clampedFrom }
+      playback.playReverse(clampedFrom, speed)
+      return
+    }
+    playback.stop()
     if (clampedFrom <= 0) {
       seek(0)
       usePlaybackStore.getState().pause()
       return
     }
+    const loop: Extract<ReverseShuttle, { kind: 'seekLoop' }> = { kind: 'seekLoop', raf: null }
+    reverse = loop
     let pos = clampedFrom
     let lastTime: number | null = null
     const step = (nowMs: number) => {
-      reverseRaf = null
+      loop.raf = null
       const pb = usePlaybackStore.getState()
       if (!pb.isPlaying || pb.playbackRate >= 0) return
       const dt = lastTime === null ? 0 : Math.min(0.1, Math.max(0, (nowMs - lastTime) / 1000))
@@ -474,9 +490,22 @@ export function createPreviewTransportController(params: PreviewTransportControl
         pb.pause()
         return
       }
-      reverseRaf = requestFrame(step)
+      loop.raf = requestFrame(step)
     }
-    reverseRaf = requestFrame(step)
+    loop.raf = requestFrame(step)
+  }
+
+  // Reverse frames only count down, so a frame above the last one is a leftover of the request before.
+  const followNativeReverse = (frame: number) => {
+    if (reverse?.kind !== 'native' || frame > reverse.frame) return
+    reverse.frame = frame
+    const pb = usePlaybackStore.getState()
+    if (!pb.isPlaying || pb.playbackRate >= 0) return
+    if (frame !== pb.currentFrame) pb.setCurrentFrame(frame)
+    if (frame <= 0) {
+      emit?.('transport.auto_pause_start', { n: frame })
+      pb.pause()
+    }
   }
 
   const start = (from: number, rate: number) => {
@@ -484,8 +513,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     stopReverseShuttle()
     lastSought = -1
     if (rate < 0) {
-      emit?.('transport.start', { from, rate, mode: 'reverse' })
-      startReverseShuttle(from)
+      startReverseShuttle(from, rate)
       return
     }
     const end = Math.max(from + 1, totalFramesRef.current)
@@ -534,6 +562,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const notePresented = (frame: number) => {
+    followNativeReverse(frame)
     if (!inFlightRedraw || inFlightRedraw.frame !== frame) return
     const shouldFlush = inFlightRedraw.pending
     clearInFlightRedraw()

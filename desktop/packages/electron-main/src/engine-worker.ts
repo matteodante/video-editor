@@ -504,6 +504,13 @@ port.on('message', async (event: Electron.MessageEvent) => {
           msg.request as number | undefined,
         )
         break
+      case 'playReverse':
+        if (!playback) throw new Error('playReverse: the engine is not open')
+        if (typeof playback.playReverse !== 'function') {
+          throw new Error('playReverse is not supported by this native addon')
+        }
+        playback.playReverse(Number(msg.frame), Number(msg.speed), msg.request as number | undefined)
+        break
       case 'stop':
         if (!playback) throw new Error('stop: the engine is not open')
         playback.stop(msg.request as number | undefined)

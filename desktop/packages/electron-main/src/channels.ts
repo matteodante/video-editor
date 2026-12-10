@@ -3,6 +3,7 @@ import type { MediaViewerKey, MediaViewerSpec } from '@editor/host-bridge'
 export const FRAMES_INFO_CHANNEL = 'editor:frames:info'
 export const ENGINE_OPEN_CHANNEL = 'editor:engine:open'
 export const PLAY_CHANNEL = 'editor:playback:play'
+export const PLAY_REVERSE_CHANNEL = 'editor:playback:playReverse'
 export const STOP_CHANNEL = 'editor:playback:stop'
 export const SEEK_CHANNEL = 'editor:playback:seek'
 export const DOCUMENT_SNAPSHOT_CHANNEL = 'editor:document:snapshot'
@@ -156,6 +157,7 @@ export interface PlaybackCommand {
   end?: number
   rate?: { num: number; den: number }
   loopFrom?: number
+  speed?: number
 }
 
 export interface LiveLogEventPayload {

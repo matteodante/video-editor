@@ -27,7 +27,6 @@ import {
   type MediaWaveformResult,
   type NativeFileInfo,
   type NativeSaveFileFilter,
-  type PlayOptions,
   type RamCacheStatus,
   type ScopeConfigureOptions,
   type ScopeEngineFrame,
@@ -92,6 +91,7 @@ import {
   MEDIA_THUMBNAIL_CHANNEL,
   MEDIA_WAVEFORM_CHANNEL,
   PLAY_CHANNEL,
+  PLAY_REVERSE_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
@@ -210,7 +210,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   let staleDropCount = 0
   let lastStaleDropWarnAt = 0
   let lastNoSubscriberWarnAt = 0
-  const send = (channel: string, frame: number, options: PlayOptions = {}) => {
+  const send = (channel: string, frame: number, options: Omit<PlaybackCommand, 'request' | 'frame'> = {}) => {
     latest += 1
     const command: PlaybackCommand = { request: latest, frame, ...options }
     ipcRenderer.send(channel, command)
@@ -373,6 +373,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     },
     playback: {
       play: (from, options) => send(PLAY_CHANNEL, from, options),
+      playReverse: (from, speed) => send(PLAY_REVERSE_CHANNEL, from, { speed }),
       stop: () => send(STOP_CHANNEL, 0),
       seek: (frame) => send(SEEK_CHANNEL, frame),
     },
