@@ -2909,6 +2909,7 @@ fn audio_item(
         ducking,
         metadata: opt_metadata(map),
         channel_map: channel_map(map, what)?,
+        linked_group: linked_group(map),
         id,
     })
 }
@@ -3502,7 +3503,15 @@ fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, 
         source_start: start as i64,
         speed: number(map, "speed", what)?.unwrap_or(1.0),
         source_fps: number(map, "sourceFps", what)?,
+        linked_group: linked_group(map),
     })
+}
+
+/// The item's `linkedGroupId`, which ties a composition clip to its sound.
+fn linked_group(map: &Map<String, Value>) -> Option<String> {
+    map.get("linkedGroupId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 fn mask(
@@ -4891,7 +4900,11 @@ fn layer_to_value(l: &Layer) -> Value {
             source_start,
             speed,
             source_fps,
+            linked_group,
         } => {
+            if let Some(group) = linked_group {
+                m.insert("linkedGroupId".into(), Value::String(group.clone()));
+            }
             m.insert("type".into(), Value::String("composition".into()));
             m.insert("compositionId".into(), Value::String(id.clone()));
             m.insert("compositionWidth".into(), json!(*width));
@@ -5435,6 +5448,9 @@ fn timeline_to_value(
         am.insert("mediaId".into(), Value::String(aud.media_id.clone()));
         if let Some(cid) = &aud.composition_id {
             am.insert("compositionId".into(), Value::String(cid.clone()));
+        }
+        if let Some(group) = &aud.linked_group {
+            am.insert("linkedGroupId".into(), Value::String(group.clone()));
         }
         am.insert("sourceStart".into(), json!(aud.source_start_exact));
         if let Some(fps) = aud.source_fps {

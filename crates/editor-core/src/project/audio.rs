@@ -1,6 +1,6 @@
 use super::{
     ProjectError, refuse,
-    types::{Composition, Content, Project, Timeline, Track},
+    types::{AudioItem, Composition, Content, Project, Timeline, Track},
 };
 use crate::audio::mixer::{TrackStrip, route};
 use crate::audio::{AudioClip, AudioPlan, AudioTransition, Fade, project_length};
@@ -94,6 +94,10 @@ fn collect_timeline_audio(
 
         for a in timeline.audio.iter().filter(|a| a.track_id == track.id) {
             if let Some(comp_id) = &a.composition_id {
+                // The sound of a time-remapped composition clip is silent, as the clip's own sound is (below).
+                if sounds_a_remapped_clip(timeline, a, comp_id) {
+                    continue;
+                }
                 if let Some(comp) = ctx.compositions.get(comp_id) {
                     let outer_from = if depth == 0 {
                         a.from as f64
@@ -594,6 +598,18 @@ impl Project {
     }
 }
 
+/// Whether `audio`, a sound of the composition `comp_id`, belongs to (shares its link group with) a clip of that
+/// composition on `timeline` whose time is remapped.
+fn sounds_a_remapped_clip(timeline: &Timeline, audio: &AudioItem, comp_id: &str) -> bool {
+    let Some(group) = audio.linked_group.as_deref() else {
+        return false;
+    };
+    timeline.layers.iter().any(|layer| {
+        matches!(&layer.content, Content::Composition { id, linked_group: Some(g), .. } if id == comp_id && g == group)
+            && crate::timeline::precomp::remaps_time(timeline, layer)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,6 +653,89 @@ mod tests {
                 {"id": "b", "frame": 30, "value": 1.5, "easing": "linear"}]}]}"#,
         );
         assert!(ramped.audio().expect("audio").clips.is_empty());
+    }
+
+    #[test]
+    fn the_sound_of_a_time_remapped_composition_clip_is_silent_and_other_sounds_of_it_still_play() {
+        // `inst` shows `inner` and `snd` is its sound (one link group); `other` plays `inner` too, unlinked.
+        let project = |remap: &str| {
+            let json = format!(
+                r#"{{
+                "schemaVersion": "2.1", "id": "p", "name": "p",
+                "metadata": {{ "width": 320, "height": 180, "fps": 30 }},
+                "timeline": {{
+                    "tracks": [{{ "id": "v0", "order": 0 }}, {{ "id": "a0", "order": 1 }}, {{ "id": "a1", "order": 2 }}],
+                    "items": [
+                        {{ "id": "inst", "trackId": "v0", "from": 0, "durationInFrames": 60, "linkedGroupId": "g1",
+                           "type": "composition", "compositionId": "inner",
+                           "compositionWidth": 320, "compositionHeight": 180{remap} }},
+                        {{ "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 60, "linkedGroupId": "g1",
+                           "type": "audio", "compositionId": "inner" }},
+                        {{ "id": "other", "trackId": "a1", "from": 0, "durationInFrames": 60,
+                           "type": "audio", "compositionId": "inner" }}
+                    ],
+                    "compositions": [{{
+                        "id": "inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 60,
+                        "tracks": [{{ "id": "it0", "order": 0 }}],
+                        "items": [{{
+                            "id": "leaf", "trackId": "it0", "from": 0, "durationInFrames": 60,
+                            "type": "audio", "mediaId": "m0"
+                        }}]
+                    }}]
+                }}
+            }}"#
+            );
+            Project::parse(&json).expect("parse the linked sound project")
+        };
+        let playing = |p: &Project| {
+            let mut ids: Vec<String> = p
+                .audio()
+                .expect("audio")
+                .clips
+                .into_iter()
+                .map(|c| c.id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(
+            playing(&project("")),
+            ["inst/leaf", "other/leaf", "snd/leaf"]
+        );
+        let remapped = project(r#", "timeRemap": 0.5"#);
+        assert_eq!(playing(&remapped), ["other/leaf"]);
+        // The link survives a save and a reload.
+        let reloaded = Project::parse(&remapped.to_json().expect("save")).expect("reload");
+        assert_eq!(playing(&reloaded), ["other/leaf"]);
+
+        // Through the patch the editor sends (`ApplyJsonPatch`): a patch that leaves the clip and its sound alone keeps
+        // their link; upserting them without `linkedGroupId` (unlinking them) lets the sound play, and the project no
+        // longer carries the link.
+        let patch = |remapped: &Project, ops: serde_json::Value| {
+            let ops = serde_json::json!({ "ops": ops }).to_string();
+            crate::project::io::apply_compat_json_patch(remapped, None, &ops)
+                .expect("apply the patch")
+                .0
+        };
+        let other = serde_json::json!({ "id": "other", "trackId": "a1", "from": 0, "durationInFrames": 60,
+            "type": "audio", "compositionId": "inner", "volume": -6 });
+        let unrelated = patch(
+            &remapped,
+            serde_json::json!([{ "op": "upsert", "in": "items", "value": other }]),
+        );
+        assert_eq!(playing(&unrelated), ["other/leaf"]);
+        let unlinked = patch(
+            &remapped,
+            serde_json::json!([
+                { "op": "upsert", "in": "items", "value": { "id": "inst", "trackId": "v0", "from": 0,
+                  "durationInFrames": 60, "type": "composition", "compositionId": "inner",
+                  "compositionWidth": 320, "compositionHeight": 180, "timeRemap": 0.5 } },
+                { "op": "upsert", "in": "items", "value": { "id": "snd", "trackId": "a0", "from": 0,
+                  "durationInFrames": 60, "type": "audio", "compositionId": "inner" } }
+            ]),
+        );
+        assert_eq!(playing(&unlinked), ["other/leaf", "snd/leaf"]);
+        assert!(!unlinked.to_json().expect("save").contains("linkedGroupId"));
     }
 
     #[test]
