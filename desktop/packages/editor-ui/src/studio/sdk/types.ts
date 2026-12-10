@@ -1278,7 +1278,7 @@ export type ExportVideoContainer = 'mp4' | 'mov' | 'webm' | 'mkv'
 export type ExportAudioContainer = 'mp3' | 'aac' | 'wav'
 
 /** What happens to transcript subtitles on export (`SubtitleExportMode`). */
-export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar' | 'embedded'
+export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar'
 
 /** Whether an export renders the picture, the sound, or both. */
 export type ExportMode = 'video' | 'audio'

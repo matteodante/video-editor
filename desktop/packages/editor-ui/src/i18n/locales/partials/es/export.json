@@ -100,11 +100,9 @@
         "off": "Desactivado",
         "burn": "Incrustar",
         "sidecar": "Archivo .srt",
-        "embedded": "Pista incrustada",
         "offDescription": "Sin subtítulos en el vídeo exportado.",
         "burnDescription": "Los subtítulos se incrustan en el vídeo, visibles en cualquier reproductor.",
-        "sidecarDescription": "Vídeo limpio más un archivo de subtítulos .srt aparte.",
-        "embeddedDescription": "Una pista de subtítulos activable (WebM/MKV)."
+        "sidecarDescription": "Vídeo limpio más un archivo de subtítulos .srt aparte."
       },
       "subtitles": "Subtítulos",
       "video": "Vídeo",

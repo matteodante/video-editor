@@ -42,7 +42,6 @@ const page = {
           rows: [
             ['Contêineres de vídeo', 'MP4, MOV, WebM, MKV'],
             ['Somente áudio', 'MP3, AAC, WAV'],
-            ['Faixa de legendas alternável', 'WebM, MKV'],
           ],
         },
         {
@@ -57,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Quando uma exportação de vídeo tem uma transcrição, o controle **Legendas** escolhe como as legendas são incluídas. As opções se adaptam ao contêiner escolhido.',
+          text: 'Quando uma exportação de vídeo tem uma transcrição, o controle **Legendas** escolhe como as legendas são incluídas.',
         },
         {
           kind: 'table',
@@ -72,16 +71,7 @@ const page = {
               '**Arquivo** `.srt`',
               'Vídeo limpo mais um arquivo de legendas `.srt` separado, baixado junto com ele.',
             ],
-            [
-              '**Faixa incorporada**',
-              'Uma faixa de legendas alternável, carregada dentro do contêiner.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'A opção de faixa incorporada aparece apenas para `WebM` e `MKV`. Em `MP4` e `MOV`, escolha embutir ou um arquivo separado, ou troque de contêiner para ter uma faixa alternável.',
         },
         {
           kind: 'note',

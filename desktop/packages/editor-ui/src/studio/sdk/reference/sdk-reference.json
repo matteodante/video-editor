@@ -1939,7 +1939,7 @@
     },
     {
       "name": "ExportSubtitleMode",
-      "declaration": "export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar' | 'embedded';",
+      "declaration": "export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar';",
       "summary": "What happens to transcript subtitles on export (`SubtitleExportMode`)."
     },
     {

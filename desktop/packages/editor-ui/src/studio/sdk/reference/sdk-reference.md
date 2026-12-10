@@ -3538,7 +3538,7 @@ export type ExportAudioContainer = 'mp3' | 'aac' | 'wav';
 What happens to transcript subtitles on export (`SubtitleExportMode`).
 
 ```ts
-export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar' | 'embedded';
+export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar';
 ```
 
 ### `ExportMode`
