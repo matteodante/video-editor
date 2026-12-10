@@ -8,7 +8,7 @@ For example, a downstream `AGPL-3.0-or-later` or commercially licensed desktop a
 
 Defined in `crates/editor-gpu/src/input_color.rs` and registered via `editor_bridge::register_color_space`.
 
-Implement `InputColorSpace` to convert any camera log or HDR encoding into the engine's `Rgba16Float` display-referred working space before LUTs, color wheels, and effects run:
+Implement `InputColorSpace` to convert any camera log or HDR encoding into the engine's working format (`Rgba16Float`, or `Rgba32Float` in a `float32` project) before LUTs, color wheels, and effects run:
 
 ```rust
 use editor_gpu::color::InputColorSpace;
@@ -46,7 +46,7 @@ pub fn init_addon() {
 
 `ColorSpaceRegistry` compiles your WGSL snippet directly into the staging shader and pairs it with `cpu_reference` for unit-test verification.
 
-`wgsl_transform_fn` returns `&str`, so a space may build its WGSL once and hold it (an implementation returning `&'static str`, as above, still fits). `target()` says what `transformInput` gives: `InputTarget::DisplayReferred` (the default, display codes such as sRGB, as above) or `InputTarget::SceneLinear`. In a colour-managed project (below), display-referred output enters the working space through the config's sRGB display space like every other SDR layer; scene-linear output is taken as already in the working space.
+`wgsl_transform_fn` returns `&str`, so a space may also build its WGSL once and hold it. `target()` says what `transformInput` gives: `InputTarget::DisplayReferred` (the default, display codes such as sRGB, as above) or `InputTarget::SceneLinear`. In a colour-managed project (below), display-referred output enters the working space through the config's sRGB display space like every other SDR layer; scene-linear output is taken as already in the working space.
 
 ### Colour-managed projects (OpenColorIO)
 

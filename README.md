@@ -174,6 +174,8 @@ The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scale
 | `crates/editor-core` | Timeline schema, math, optical-flow retiming, keyframe curves |
 | `crates/editor-gpu` | Cross-platform `wgpu` Metal/DX12 compositor & color shaders |
 | `crates/editor-ffmpeg-sys` | Vendored LGPL FFmpeg 9.0.2 (`VideoToolbox` / `NVENC` / `MediaFoundation`) |
+| `crates/editor-color` | OpenColorIO colour management, statically linked, baked into 3D LUTs |
+| `crates/editor-vision` | Local Whisper transcription over ONNX Runtime |
 | `crates/editor-engine` | Real-time playback scheduler, cache rings, audio mixer |
 | `crates/editor-addon` | Native Node-API (`napi`) bridge embedded in Electron |
 | `desktop/packages/editor-ui` | React + Vite multi-track UI (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`) |
@@ -186,9 +188,12 @@ The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scale
 <summary><strong>Build & Verify From Source</strong></summary>
 
 ```sh
-# 1. Build vendored LGPL FFmpeg shared libraries (and fetch DXC on Windows)
-sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
+# 1. Build the vendored native libraries into vendor/
+sh scripts/build-ffmpeg-shared.sh        # LGPL FFmpeg, macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
+sh scripts/build-ocio-static.sh          # static OpenColorIO, macOS arm64 (or build-ocio-static-win.sh from Git Bash in an MSVC x64 developer shell)
+sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for local transcription; the packagers ship it
 sh scripts/fetch-dxc.sh                  # Windows x64 only (dxcompiler.dll)
+export EDITOR_FFMPEG_DIR="$PWD/vendor/ffmpeg/macos-arm64" EDITOR_OCIO_DIR="$PWD/vendor/ocio/macos-arm64"  # Windows: windows-x86_64 and windows-x64
 
 # 2. Install desktop dependencies & run full workspace verification
 npm --prefix desktop ci

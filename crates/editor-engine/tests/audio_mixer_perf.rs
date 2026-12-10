@@ -34,7 +34,8 @@ use std::time::{Duration, Instant};
 
 const SECONDS: f64 = 60.0;
 const FPS: f64 = 30.0;
-/// The roadmap's limit for the 99th percentile of the per-block mix time.
+/// The limit for the 99th percentile of the per-block mix time: 3.5 ms of a 512-frame block's
+/// 10.7 ms at 48 kHz.
 const P99_LIMIT_MS: f64 = 3.5;
 
 /// A 16-bit WAV whose channel `k` at frame `i` is `sample(k, i)` (clamped to [-1, 1]).

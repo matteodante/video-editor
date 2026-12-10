@@ -22,6 +22,7 @@ Use this skill when inspecting media, detecting music beats, editing schema `2.1
 
 - `editor catalog --json` — Dump the authoritative `COMMAND_CATALOG` (`schemaVersion: "2.1"`, `commands: [...]`).
 - `editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]` — Execute a single `Command` JSON object or a batch JSON array through `editor_core::session::Session`, rejecting stale `--base-revision` values with a structured `revisionConflict` error and writing atomically.
+- Transcription and captions: `editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json>` transcribes locally with Whisper base files that are already installed (it downloads nothing); `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>` writes that transcript as the cut timeline plays it; `editor subtitles <in> --out <out>` converts between SRT, WebVTT and ASS. Cut transcript sentences or pauses with `run` and `deleteSourceRanges`.
 
 ## Editorial edits
 

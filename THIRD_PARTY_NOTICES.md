@@ -40,7 +40,7 @@ Both FFmpeg builders fetch these exact releases over HTTPS from upstream, check 
 
 ## OpenColorIO and Its Libraries, Statically Linked into `editor-color`
 
-`scripts/build-ocio-static.sh` and `scripts/build-ocio-static-win.sh` fetch these exact releases over HTTPS from upstream, check the SHA-256 pinned in `scripts/ocio-libs.sh` and build them as static libraries, which the `editor-color` crate links; no system, Homebrew or `pkg-config` copy is used. The licence texts ship in `vendor/ocio/<platform>/LICENSES/`, which `scripts/build-ocio-static.sh` (macOS) and `scripts/build-ocio-static-win.sh` (Windows, MSVC) write from each source archive, beside a `NOTICE.txt` naming every release below. `cargo xtask check-boundaries` fails when a version or SHA-256 pinned in `scripts/ocio-libs.sh` is missing from this table.
+`scripts/build-ocio-static.sh` and `scripts/build-ocio-static-win.sh` fetch these exact releases over HTTPS from upstream, check the SHA-256 pinned in `scripts/ocio-libs.sh` and build them as static libraries, which the `editor-color` crate links; no system, Homebrew or `pkg-config` copy is used. The licence texts are written to `vendor/ocio/<platform>/LICENSES/`, which `scripts/build-ocio-static.sh` (macOS) and `scripts/build-ocio-static-win.sh` (Windows, MSVC) write from each source archive, beside a `NOTICE.txt` naming every release below. `cargo xtask check-boundaries` fails when a version or SHA-256 pinned in `scripts/ocio-libs.sh` is missing from this table.
 
 | Component | Version / Source | License | Notes |
 |---|---|---|---|

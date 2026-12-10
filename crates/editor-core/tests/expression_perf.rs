@@ -1,5 +1,5 @@
-//! Release perf gate for After Effects expressions (ROADMAP `PR-25`, Verification Perf): 100
-//! active expressions over 1,000 frames may add at most 1.0 ms median per frame.
+//! Release perf gate for After Effects expressions: 100 active expressions over 1,000 frames
+//! may add at most 1.0 ms median per frame.
 //!
 //! "Added" is measured against the same project with every expression disabled. One frame is the
 //! CPU work the renderer does per frame through the functions `editor-engine` calls: the render
