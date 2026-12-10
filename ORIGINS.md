@@ -41,7 +41,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/expression/legacy.rs` | `freecut` | `studio/src/features/keyframes/utils/property-expression.ts` (the expression language saved projects keep until edited): FreeCut's |
 | `crates/editor-core/src/template.rs` | `v2` | Motion Graphics Templates: promoted controls, instance expansion, packages |
 | `crates/editor-core/src/commands/templates.rs` | `v2` | Expression Control, template control, instance value and template package commands |
-| `crates/editor-core/src/commands/nle_trim.rs` | `v2` | three/four-point insert and overwrite edits with track targeting and sync-lock, and ripple, roll, slip and slide trims as atomic session commands |
+| `crates/editor-core/src/commands/nle_trim.rs` | `v2` | three/four-point insert and overwrite edits with track targeting and sync-lock, and ripple, roll, slip and slide trims as atomic session commands, over speed-curve clips and reversed audio, with the editor's transition repair |
 | `crates/editor-core/src/commands/nle_trim/tests.rs` | `v2` | edit-point resolution, insert/overwrite, sync-lock, trim, keyframe, transition, link-group and undo/redo invariants of the editorial commands |
 | `crates/editor-core/src/commands/nle_trim/interchange_tests.rs` | `v2` | the editorial commands' documented JSON shapes parse, round-trip and sit in the catalog |
 | `crates/editor-core/tests/templates.rs` | `v2` | a lower third template end to end: two instances, `sourceRectAtTime`, Color Control, packages, undo |
@@ -137,7 +137,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/scripts/live-layer-styles.mjs` | `v2` | CDP live check of a nested title comp with layer styles, a cross-layer Displacement Map and Precomp Time Remapping (preview, playback, 4K export) |
 | `desktop/scripts/live-templates.mjs` | `v2` | CDP live check of a Motion Graphics Template built in the app (`sourceRectAtTime()`, `wiggle()`, `loopOut("pingpong")`, a Color Control), two instances with their own strings and colours, preview against export, screenshots of the expression editor, Expression Control inspector and template browser |
 | `desktop/scripts/live-masks.mjs` | `v2` | CDP live check of a clip through a luma track matte from a gradient and two intersecting boolean masks with keyframed expansion (preview, 59.94 fps playback, 60-frame export against the engine's renders, halo check on the cut) |
-| `desktop/scripts/editorial-live.mjs` | `v2` | CDP live check of the Source Monitor on native viewers, 3-point insert/overwrite, the 2-up trim preview for ripple/roll/slip/slide and J/K/L shuttle (fixture or a clip from an env var) |
+| `desktop/scripts/editorial-live.mjs` | `v2` | CDP live check of the Source Monitor on native viewers, 3-point insert/overwrite, the 2-up trim preview for ripple/roll/slip/slide with backward and forward drags, the transition-removal toast and J/K/L shuttle (fixture or a clip from an env var) |
 | `desktop/scripts/media-viewer-perf.mjs` | `v2` | CDP perf driver for media viewer cold and late-GOP opens and presented 2-up trim preview fps |
 | `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, i18n, and promoted `infrastructure/{audio,composition,export,storage,analysis,browser,gpu-effects,gpu-shared,gpu-transitions,interpolation,lottie,upscale}/` modules (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); `_legacy/` removed (`0` files); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
@@ -197,8 +197,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/preview/utils/media-viewer-spec.test.ts` | `v2` | media viewer spec sizing and rates |
 | `desktop/packages/editor-ui/src/features/preview/utils/source-transport.ts` | `v2` | Source Monitor transport state: J/K/L rate ladder, reverse, frame step, In/Out window |
 | `desktop/packages/editor-ui/src/features/preview/utils/source-transport.test.ts` | `v2` | J/K/L ladder and transport state |
-| `desktop/packages/editor-ui/src/features/preview/utils/source-transport-engines.ts` | `v2` | Source Monitor transport engines: native viewer (forward and reverse play) and HTML clock |
-| `desktop/packages/editor-ui/src/features/preview/utils/source-transport-engines.test.ts` | `v2` | transport engine calls for play, reverse, seek and stop |
+| `desktop/packages/editor-ui/src/features/preview/utils/source-transport-engines.ts` | `v2` | Source Monitor transport engines: native viewer (forward and reverse play, one seek in flight) and HTML clock |
+| `desktop/packages/editor-ui/src/features/preview/utils/source-transport-engines.test.ts` | `v2` | transport engine calls for play, reverse, seek and stop, and seeks held while one is in flight |
 | `desktop/packages/editor-ui/src/features/preview/utils/trim-preview-frames.ts` | `v2` | 2-up outgoing/incoming frame mapping for ripple, roll, slip and slide |
 | `desktop/packages/editor-ui/src/features/preview/utils/trim-preview-frames.test.ts` | `v2` | 2-up frame mapping for every trim kind and missing neighbours |
 | `desktop/packages/editor-ui/src/features/preview/utils/trim-viewer-controller.ts` | `v2` | 2-up viewer lifecycle and seek coalescing |
