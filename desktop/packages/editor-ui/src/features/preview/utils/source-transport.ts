@@ -141,8 +141,12 @@ function playForward(
   bounds: SourceTransportBounds,
 ): SourceTransportStep {
   if (end - from <= 1) return settle(state, from, bounds)
+  const mode: ForwardMode = { kind: 'forward', rate, from, end, shuttle }
+  // A span that would show only `from` (2x or 4x within `rate` frames of `end`) never fills the
+  // viewer's preroll of two frames, so it would stall instead of ending; settle as its end does.
+  if (lastSpanFrame(mode) === from) return settle(state, end - 1, bounds)
   return {
-    state: { mode: { kind: 'forward', rate, from, end, shuttle }, frame: from },
+    state: { mode, frame: from },
     calls: [{ type: 'play', from, end, rate }],
   }
 }

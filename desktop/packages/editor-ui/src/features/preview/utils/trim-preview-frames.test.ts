@@ -14,7 +14,8 @@ function video(fields: Partial<VideoItem> & Pick<VideoItem, 'id' | 'from' | 'dur
   return { type: 'video', trackId: 't1', label: `${fields.id}.mp4`, mediaId: `m-${fields.id}`, src: '', ...fields }
 }
 
-// A: 30 timeline frames at speed 2 of a 60 fps file -> 120 source frames [100, 220).
+// A: 30 timeline frames at speed 2 of a 60 fps file -> 120 source frames [100, 220). The program shows
+// source frame 100 + 4k at clip frame k, so its last frame is 216, not 219.
 const A = video({ id: 'a', from: 0, durationInFrames: 30, sourceStart: 100, sourceEnd: 220, speed: 2, sourceFps: 60, sourceDuration: 1000 })
 // B: 60 timeline frames of a 25 fps file -> 50 source frames [50, 100).
 const B = video({ id: 'b', from: 30, durationInFrames: 60, sourceStart: 50, sourceEnd: 100, sourceFps: 25, sourceDuration: 500 })
@@ -35,28 +36,37 @@ function shown(id: 'a' | 'b' | 'c', sourceFrame: number, sourceFps: number) {
 
 describe('resolveTrimPreviewFrames', () => {
   it('ripple at the end of A shows A’s new last frame and the next clip’s first frame', () => {
-    // 20 frames at speed 2, 60/30 -> 80 source frames: [100, 180), last 179.
+    // 20 frames at speed 2, 60/30: the last clip frame 19 shows 100 + 4 * 19 = 176.
     expect(frames({ kind: 'ripple', itemId: 'a', handle: 'end', trimDelta: -10 })).toEqual({
       kind: 'ripple',
-      outgoing: shown('a', 179, 60),
+      outgoing: shown('a', 176, 60),
       incoming: shown('b', 50, 25),
     })
   })
 
   it('ripple at the start of B shows the previous clip’s last frame and B’s new first frame', () => {
-    // 7 timeline frames of a 25 fps clip -> floor(5.83) = 5 source frames.
+    // 7 timeline frames of a 25 fps clip -> floor(5.83) = 5 source frames; A ends on 100 + 4 * 29 = 216.
     expect(frames({ kind: 'ripple', itemId: 'b', handle: 'start', trimDelta: 7 })).toEqual({
       kind: 'ripple',
-      outgoing: shown('a', 219, 60),
+      outgoing: shown('a', 216, 60),
       incoming: shown('b', 55, 25),
     })
   })
 
   it('a roll shows both sides of the moved cut, whichever handle was dragged', () => {
-    // A grows to 36 frames -> 144 source frames, last 243; B starts floor(6 * 25 / 30) = 5 later.
-    const expected = { kind: 'roll', outgoing: shown('a', 243, 60), incoming: shown('b', 55, 25) }
+    // A grows to 36 frames, last clip frame 35 -> 100 + 4 * 35 = 240; B starts floor(6 * 25 / 30) = 5 later.
+    const expected = { kind: 'roll', outgoing: shown('a', 240, 60), incoming: shown('b', 55, 25) }
     expect(frames({ kind: 'roll', itemId: 'a', neighborId: 'b', handle: 'end', delta: 6 })).toEqual(expected)
     expect(frames({ kind: 'roll', itemId: 'b', neighborId: 'a', handle: 'start', delta: 6 })).toEqual(expected)
+  })
+
+  it('a roll to the left shows frames from before the right clip’s old start', () => {
+    // A ends on clip frame 23 -> 100 + 4 * 23 = 192; B starts 6 timeline frames earlier, floor(50 - 5) = 45.
+    expect(frames({ kind: 'roll', itemId: 'a', neighborId: 'b', handle: 'end', delta: -6 })).toEqual({
+      kind: 'roll',
+      outgoing: shown('a', 192, 60),
+      incoming: shown('b', 45, 25),
+    })
   })
 
   it('a slip shows the clip’s first and last frames after the slip, in source frames', () => {
@@ -70,7 +80,7 @@ describe('resolveTrimPreviewFrames', () => {
   it('a slide shows the left neighbour’s new last frame and the right neighbour’s new first frame', () => {
     expect(
       frames({ kind: 'slide', itemId: 'b', leftNeighborId: 'a', rightNeighborId: 'c', slideDelta: 6 }),
-    ).toEqual({ kind: 'slide', outgoing: shown('a', 243, 60), incoming: shown('c', 16, 30) })
+    ).toEqual({ kind: 'slide', outgoing: shown('a', 240, 60), incoming: shown('c', 16, 30) })
   })
 
   it('clamps frames to the media file', () => {
@@ -84,10 +94,39 @@ describe('resolveTrimPreviewFrames', () => {
     })
   })
 
-  it('a reversed clip ends on the start of its source window', () => {
+  it('a reversed clip plays its window back to front, stepping as the program does', () => {
     const reversed = { ...A, isReversed: true }
+    // Rust's reversed branch: end - 1 - floor(k * 2 * 60 / 30) with end 220. Untrimmed, clip frame 29 shows
+    // 219 - 116 = 103; after a ripple of -10, clip frame 19 shows 219 - 76 = 143.
+    expect(frames({ kind: 'roll', itemId: 'a', neighborId: 'b', handle: 'end', delta: 0 }, [reversed, B])).toMatchObject({
+      outgoing: { itemId: 'a', sourceFrame: 103 },
+    })
     expect(frames({ kind: 'ripple', itemId: 'a', handle: 'end', trimDelta: -10 }, [reversed, B])).toMatchObject({
-      outgoing: { itemId: 'a', sourceFrame: 100 },
+      outgoing: { itemId: 'a', sourceFrame: 143 },
+    })
+    expect(frames({ kind: 'slip', itemId: 'a', slipDelta: -20 }, [reversed])).toMatchObject({
+      outgoing: { sourceFrame: 199 },
+      incoming: { sourceFrame: 83 },
+    })
+  })
+
+  it('maps an untrimmed neighbour with a speed curve through the curve', () => {
+    // A runs at 2x by its curve while its own speed says 1x: clip frame 29 shows 100 + 2 * 29 * 60 / 30 = 216.
+    const curved = { ...A, speed: 1, speedCurve: { keys: [{ frame: 0, speed: 2 }, { frame: 30, speed: 2 }] } }
+    expect(frames({ kind: 'ripple', itemId: 'b', handle: 'start', trimDelta: 7 }, [curved, B])).toMatchObject({
+      outgoing: { itemId: 'a', sourceFrame: 216 },
+      incoming: { itemId: 'b', sourceFrame: 55 },
+    })
+  })
+
+  it('maps a clip that starts between source frames as the program does', () => {
+    // Speed 1.5 at 30/30 with half a frame carried over: clip frame k shows floor(10.5 + 1.5k).
+    const offset = video({ id: 'c', from: 90, durationInFrames: 30, sourceStart: 10, sourceFps: 30, speed: 1.5, sourceFrameOffset: { num: 1, den: 2 }, sourceDuration: 1000 })
+    expect(frames({ kind: 'ripple', itemId: 'c', handle: 'start', trimDelta: 3 }, [B, offset])).toMatchObject({
+      incoming: { sourceFrame: 15 },
+    })
+    expect(frames({ kind: 'ripple', itemId: 'c', handle: 'end', trimDelta: 0 }, [offset])).toMatchObject({
+      outgoing: { sourceFrame: 54 },
     })
   })
 

@@ -332,6 +332,40 @@ describe('span ends at shuttle speeds', () => {
     expect(state).toEqual(paused(15))
   })
 
+  it('settles on the last frame instead of playing a 2x or 4x span that would show only its first frame', () => {
+    // 2x from 98 of 100 and 4x from 97 of 100 would show one frame, which never fills the preroll.
+    const twice = run(paused(90), [{ type: 'shuttleForward' }, { type: 'presented', frame: 98 }, { type: 'shuttleForward' }])
+    expect(twice.calls).toEqual([
+      { type: 'play', from: 90, end: 100, rate: 1 },
+      { type: 'stop' },
+      { type: 'seek', frame: 99 },
+    ])
+    expect(twice.state).toEqual(paused(99))
+
+    const fourTimes = run(paused(90), [
+      { type: 'shuttleForward' },
+      { type: 'presented', frame: 95 },
+      { type: 'shuttleForward' },
+      { type: 'presented', frame: 97 },
+      { type: 'shuttleForward' },
+    ])
+    expect(fourTimes.calls).toEqual([
+      { type: 'play', from: 90, end: 100, rate: 1 },
+      { type: 'play', from: 95, end: 100, rate: 2 },
+      { type: 'stop' },
+      { type: 'seek', frame: 99 },
+    ])
+    expect(fourTimes.state).toEqual(paused(99))
+
+    // Three frames left at 2x still play: the span shows 10 and 12, enough to start.
+    const marked: SourceTransportBounds = { ...WHOLE, inPoint: 10, outPoint: 13 }
+    const short = run(paused(0), [{ type: 'playInToOut' }, { type: 'shuttleForward' }], marked)
+    expect(short.calls).toEqual([
+      { type: 'play', from: 10, end: 13, rate: 1 },
+      { type: 'play', from: 10, end: 13, rate: 2 },
+    ])
+  })
+
   it('finds the last frame each rate shows', () => {
     const span = (rate: 1 | 2 | 4, from: number, end: number) =>
       lastSpanFrame({ kind: 'forward', rate, from, end, shuttle: true })

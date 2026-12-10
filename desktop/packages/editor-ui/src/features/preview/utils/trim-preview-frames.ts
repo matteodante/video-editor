@@ -1,11 +1,7 @@
 import type { TimelineItem, VideoItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
-import {
-  applyTrimEndPreview,
-  applyTrimStartPreview,
-  findHandleNeighborWithTransitions,
-  type TrimHandle,
-} from '../deps/timeline-edit-preview'
+import { clipSourcePosition } from '@/studio/speed'
+import { findHandleNeighborWithTransitions, type TrimHandle } from '../deps/timeline-edit-preview'
 
 /**
  * The trim gesture in progress, read from the timeline's edit preview stores. Deltas are the stores' own:
@@ -103,13 +99,17 @@ export function readTrimEdit(stores: TrimEditStores): TrimEdit | null {
   return null
 }
 
-/** A clip's source window after the edit, in source frames; `end` is exclusive. */
-interface SourceWindow {
-  readonly start: number
-  readonly end: number
+/**
+ * A clip as the edit leaves it, in terms of the unedited clip: the clip frames whose content it then shows
+ * first and last, and the source frames a slip adds to every frame.
+ */
+interface EditedClip {
+  readonly firstFrame: number
+  readonly lastFrame: number
+  readonly sourceShift: number
 }
 
-type WindowOf = (item: VideoItem) => SourceWindow
+type EditOf = (item: VideoItem) => EditedClip
 
 const NO_CLIP_BEFORE: TrimPreviewSide = { kind: 'empty', reason: 'no-clip-before' }
 const NO_CLIP_AFTER: TrimPreviewSide = { kind: 'empty', reason: 'no-clip-after' }
@@ -117,7 +117,10 @@ const NO_VIDEO: TrimPreviewSide = { kind: 'empty', reason: 'no-video' }
 
 /**
  * The frames the 2-up trim preview shows for `edit`, or null when the edited clip is not on the timeline.
- * Source windows follow the timeline's own trim preview arithmetic, so the frames match what the edit commits.
+ * A trim keeps what every remaining clip frame shows (the session re-times a clip without moving its
+ * content), so an edge frame is the unedited clip's source frame at a clip frame: `delta` for a moved
+ * start, `duration + delta - 1` for a moved end. A slip shifts the source window instead. Clip frames map
+ * to source frames as the program maps them (`clipSourcePosition`, the port of Rust `clip_source_position`).
  */
 export function resolveTrimPreviewFrames(
   edit: TrimEdit,
@@ -129,23 +132,22 @@ export function resolveTrimPreviewFrames(
   const item = find(edit.itemId)
   if (!item) return null
 
-  const untrimmed: WindowOf = (video) => sourceWindow(video, timelineFps)
+  const lastClipFrame = (video: VideoItem) => Math.max(0, wholeFrames(video.durationInFrames) - 1)
+  const untrimmed: EditOf = (video) => ({ firstFrame: 0, lastFrame: lastClipFrame(video), sourceShift: 0 })
   const endMovedBy =
-    (delta: number): WindowOf =>
+    (delta: number): EditOf =>
     (video) => ({
-      start: untrimmed(video).start,
-      end: applyTrimEndPreview(video, delta, timelineFps).sourceEnd ?? untrimmed(video).end,
+      firstFrame: 0,
+      lastFrame: Math.max(0, lastClipFrame(video) + wholeFrames(delta)),
+      sourceShift: 0,
     })
   const startMovedBy =
-    (delta: number): WindowOf =>
-    (video) => ({
-      start: applyTrimStartPreview(video, delta, timelineFps).sourceStart ?? untrimmed(video).start,
-      end: untrimmed(video).end,
-    })
-  const last = (clip: TimelineItem | null, missing: TrimPreviewSide, windowOf: WindowOf) =>
-    edgeSide(clip, 'last', missing, windowOf, timelineFps)
-  const first = (clip: TimelineItem | null, missing: TrimPreviewSide, windowOf: WindowOf) =>
-    edgeSide(clip, 'first', missing, windowOf, timelineFps)
+    (delta: number): EditOf =>
+    (video) => ({ firstFrame: wholeFrames(delta), lastFrame: lastClipFrame(video), sourceShift: 0 })
+  const last = (clip: TimelineItem | null, missing: TrimPreviewSide, editOf: EditOf) =>
+    edgeSide(clip, 'last', missing, editOf, timelineFps)
+  const first = (clip: TimelineItem | null, missing: TrimPreviewSide, editOf: EditOf) =>
+    edgeSide(clip, 'first', missing, editOf, timelineFps)
 
   switch (edit.kind) {
     case 'ripple': {
@@ -174,10 +176,7 @@ export function resolveTrimPreviewFrames(
       }
     }
     case 'slip': {
-      const slipped: WindowOf = (video) => {
-        const range = untrimmed(video)
-        return { start: range.start + edit.slipDelta, end: range.end + edit.slipDelta }
-      }
+      const slipped: EditOf = (video) => ({ ...untrimmed(video), sourceShift: wholeFrames(edit.slipDelta) })
       return {
         kind: 'slip',
         outgoing: first(item, NO_CLIP_BEFORE, slipped),
@@ -193,39 +192,40 @@ export function resolveTrimPreviewFrames(
   }
 }
 
-function sourceWindow(item: VideoItem, timelineFps: number): SourceWindow {
-  const start = item.sourceStart ?? 0
-  const end = item.sourceEnd ?? applyTrimEndPreview(item, 0, timelineFps).sourceEnd ?? start + 1
-  return { start, end }
-}
-
 /**
- * The first or last frame the program shows of `clip` over `windowOf(clip)`: a reversed clip shows its
- * window back to front. Clamped to the media file.
+ * The first or last frame the program shows of `clip` once `editOf` applies, a reversed clip included.
+ * Clamped to the media file.
  */
 function edgeSide(
   clip: TimelineItem | null,
   edge: 'first' | 'last',
   missing: TrimPreviewSide,
-  windowOf: WindowOf,
+  editOf: EditOf,
   timelineFps: number,
 ): TrimPreviewSide {
   if (!clip) return missing
   if (clip.type !== 'video' || !clip.mediaId) return NO_VIDEO
-  const range = windowOf(clip)
-  const showsWindowStart = (edge === 'first') !== (clip.isReversed === true)
-  const frame = Math.floor(showsWindowStart ? range.start : range.end - 1)
+  const edited = editOf(clip)
+  const clipFrame = edge === 'first' ? edited.firstFrame : edited.lastFrame
+  const sourceFps =
+    clip.sourceFps !== undefined && Number.isFinite(clip.sourceFps) && clip.sourceFps > 0
+      ? clip.sourceFps
+      : timelineFps
+  const speed = clip.speed !== undefined && Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1
+  const frame = clipSourcePosition({ ...clip, sourceFps, speed }, clipFrame, timelineFps).frame + edited.sourceShift
   return {
     kind: 'frame',
     itemId: clip.id,
     mediaId: clip.mediaId,
     label: clip.label,
     sourceFrame: clampToSource(frame, clip.sourceDuration),
-    sourceFps:
-      clip.sourceFps !== undefined && Number.isFinite(clip.sourceFps) && clip.sourceFps > 0
-        ? clip.sourceFps
-        : timelineFps,
+    sourceFps,
   }
+}
+
+/** `frames` as a whole number of frames; anything not finite counts as none. */
+function wholeFrames(frames: number): number {
+  return Number.isFinite(frames) ? Math.round(frames) : 0
 }
 
 function clampToSource(frame: number, sourceDuration: number | undefined): number {

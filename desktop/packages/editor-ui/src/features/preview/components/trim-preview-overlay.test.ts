@@ -59,9 +59,9 @@ describe('TrimPreviewOverlay', () => {
     expect(html).toContain('data-trim-preview="ripple"')
     expect(html).toMatch(/data-trim-preview-side="outgoing" data-viewer-key="trim-out"[^>]*aria-label="Outgoing"/)
     expect(html).toMatch(/data-trim-preview-side="incoming" data-viewer-key="trim-in"[^>]*aria-label="Incoming"/)
-    // A's last frame is source frame 179 of a 60 fps file; B starts on frame 50 of a 25 fps file.
+    // A's last frame is source frame 100 + 4 * 19 = 176 of a 60 fps file; B starts on frame 50 of a 25 fps file.
     expect(html).toMatch(/data-trim-preview-label=""[^>]*>a\.mp4<\/span>/)
-    expect(html).toMatch(/data-source-frame="179"[^>]*>00:00:02:59<\/span>/)
+    expect(html).toMatch(/data-source-frame="176"[^>]*>00:00:02:56<\/span>/)
     expect(html).toMatch(/data-trim-preview-label=""[^>]*>b\.mp4<\/span>/)
     expect(html).toMatch(/data-source-frame="50"[^>]*>00:00:02:00<\/span>/)
   })

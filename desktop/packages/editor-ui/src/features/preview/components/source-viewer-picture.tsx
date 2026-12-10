@@ -69,12 +69,15 @@ export function SourceViewerPicture({ host, engine, media, fit, mode }: SourceVi
   const openTokenRef = useRef(0)
   const playingControlRef = useRef<((playing: boolean) => void) | null>(null)
   const readyGenerationRef = useRef<number | null>(null)
+  /** Whether a file was asked of the `source` viewer since it was last closed. */
+  const viewerRequestedRef = useRef(false)
   const offline = !viewers || !spec
 
   useEffect(() => {
     if (!viewers || !openSpec) return
     const token = ++openTokenRef.current
     engine.detach('reopening')
+    viewerRequestedRef.current = true
     viewers.open('source', openSpec).then(
       (info) => {
         if (token !== openTokenRef.current) return
@@ -104,14 +107,24 @@ export function SourceViewerPicture({ host, engine, media, fit, mode }: SourceVi
   }, [engine, host, openSpec, viewers])
 
   useEffect(() => {
-    if (offline) engine.detach('unavailable')
-  }, [engine, offline])
+    if (!offline) return
+    engine.detach('unavailable')
+    // The media went offline: void any open still in flight, forget the opened file so the picture opens
+    // afresh when the media comes back, and close the viewer so the engine stops holding the file.
+    openTokenRef.current += 1
+    setState({ kind: 'opening' })
+    if (!viewers || !viewerRequestedRef.current) return
+    viewerRequestedRef.current = false
+    void viewers.close('source').catch(() => {})
+    host?.diagnostics?.emit?.('renderer', 'source_viewer.close', { viewportKey: 'source' })
+  }, [engine, host, offline, viewers])
 
   useEffect(
     () => () => {
       openTokenRef.current += 1
       engine.detach('reopening')
       if (!viewers) return
+      viewerRequestedRef.current = false
       void viewers.close('source').catch(() => {})
       host?.diagnostics?.emit?.('renderer', 'source_viewer.close', { viewportKey: 'source' })
     },
