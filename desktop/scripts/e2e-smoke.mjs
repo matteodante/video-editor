@@ -41,7 +41,7 @@ function findFirstExisting(relPath) {
   return null
 }
 
-function findEditorCli() {
+export function findEditorCli() {
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
   const candidates = []
   if (process.env.CARGO_TARGET_DIR) {
@@ -75,7 +75,7 @@ function resolveElectronExe() {
   return candidate
 }
 
-function assertBuiltArtifacts() {
+export function assertBuiltArtifacts() {
   if (!fs.existsSync(STANDALONE_MAIN) || !fs.existsSync(STANDALONE_ADDON)) {
     throw new Error(
       `Missing standalone build artifacts (${STANDALONE_MAIN} / ${STANDALONE_ADDON}). Run \`npm --prefix desktop/apps/standalone run build\` first.`,
@@ -86,7 +86,7 @@ function assertBuiltArtifacts() {
   }
 }
 
-function runtimeEnv(baseEnv) {
+export function runtimeEnv(baseEnv) {
   const env = { ...baseEnv }
   if (process.platform === 'win32') {
     const ffmpegBin = findFirstExisting('vendor/ffmpeg/windows-x86_64/bin')
@@ -133,9 +133,9 @@ function getFreePort() {
   })
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function waitFor(label, fn, timeoutMs = 30000, intervalMs = 100) {
+export async function waitFor(label, fn, timeoutMs = 30000, intervalMs = 100) {
   const deadline = Date.now() + timeoutMs
   let lastErr = null
   while (Date.now() < deadline) {
@@ -505,7 +505,7 @@ function seedWorkspace(workspaceDir, fixtureCopy) {
   }
 }
 
-function readLiveLogEvents(logPath) {
+export function readLiveLogEvents(logPath) {
   if (!fs.existsSync(logPath)) return []
   return fs
     .readFileSync(logPath, 'utf8')
@@ -521,7 +521,7 @@ function readLiveLogEvents(logPath) {
     })
 }
 
-async function openProjectFromDashboard(cdp, projectId) {
+export async function openProjectFromDashboard(cdp, projectId) {
   const cardRect = await waitFor(`${projectId} project card`, () =>
     cdp.evalValue(`(() => {
       const el = document.querySelector('[data-project-card][data-project-id="${projectId}"]');
@@ -536,7 +536,7 @@ async function openProjectFromDashboard(cdp, projectId) {
   await cdp.click(cardRect.x, cardRect.y, 2)
 }
 
-async function withElectronSession({ userDataDir, workspaceDir, cacheDir, outDir, run }) {
+export async function withElectronSession({ userDataDir, workspaceDir, cacheDir, outDir, run }) {
   const port = await getFreePort()
   const electronExe = resolveElectronExe()
   const liveLogPath = path.join(userDataDir, 'logs', 'live.jsonl')
@@ -626,7 +626,7 @@ async function getSessionSnapshot(cdp) {
   })()`)
 }
 
-async function waitForEditorReady(cdp, liveLogPath, minRev = 1) {
+export async function waitForEditorReady(cdp, liveLogPath, minRev = 1) {
   await waitFor('editor preview & open.ok', async () => {
     const events = readLiveLogEvents(liveLogPath)
     if (!events.some((e) => e.ev === 'open.ok')) return false
@@ -639,7 +639,7 @@ async function waitForEditorReady(cdp, liveLogPath, minRev = 1) {
   })
 }
 
-async function measurePreviewViewport(cdp) {
+export async function measurePreviewViewport(cdp) {
   const rect = await waitFor('non-empty preview rect', () =>
     cdp.evalValue(`(() => {
       const host = document.querySelector('[data-engine-preview]');
@@ -1136,7 +1136,10 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+// Other live scripts import the harness above; only running this file runs the smoke test.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+}
