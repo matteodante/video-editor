@@ -611,7 +611,7 @@ fn sounds_a_remapped_clip(timeline: &Timeline, audio: &AudioItem, comp_id: &str)
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -655,123 +655,62 @@ mod tests {
         assert!(ramped.audio().expect("audio").clips.is_empty());
     }
 
+    /// `inst` shows `inner` and `snd` is its sound (one link group); `other` plays `inner` too, unlinked. `remap` is
+    /// added to `inst`.
+    pub(in crate::project) fn linked_sound_project(remap: &str) -> Project {
+        let json = format!(
+            r#"{{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": {{ "width": 320, "height": 180, "fps": 30 }},
+            "timeline": {{
+                "tracks": [{{ "id": "v0", "order": 0 }}, {{ "id": "a0", "order": 1 }}, {{ "id": "a1", "order": 2 }}],
+                "items": [
+                    {{ "id": "inst", "trackId": "v0", "from": 0, "durationInFrames": 60, "linkedGroupId": "g1",
+                       "type": "composition", "compositionId": "inner",
+                       "compositionWidth": 320, "compositionHeight": 180{remap} }},
+                    {{ "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 60, "linkedGroupId": "g1",
+                       "type": "audio", "compositionId": "inner" }},
+                    {{ "id": "other", "trackId": "a1", "from": 0, "durationInFrames": 60,
+                       "type": "audio", "compositionId": "inner" }}
+                ],
+                "compositions": [{{
+                    "id": "inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 60,
+                    "tracks": [{{ "id": "it0", "order": 0 }}],
+                    "items": [{{
+                        "id": "leaf", "trackId": "it0", "from": 0, "durationInFrames": 60,
+                        "type": "audio", "mediaId": "m0"
+                    }}]
+                }}]
+            }}
+        }}"#
+        );
+        Project::parse(&json).expect("parse the linked sound project")
+    }
+
+    /// The ids of the clips `p` plays, sorted.
+    pub(in crate::project) fn playing(p: &Project) -> Vec<String> {
+        let mut ids: Vec<String> = p
+            .audio()
+            .expect("audio")
+            .clips
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        ids.sort();
+        ids
+    }
+
     #[test]
     fn the_sound_of_a_time_remapped_composition_clip_is_silent_and_other_sounds_of_it_still_play() {
-        // `inst` shows `inner` and `snd` is its sound (one link group); `other` plays `inner` too, unlinked.
-        let project = |remap: &str| {
-            let json = format!(
-                r#"{{
-                "schemaVersion": "2.1", "id": "p", "name": "p",
-                "metadata": {{ "width": 320, "height": 180, "fps": 30 }},
-                "timeline": {{
-                    "tracks": [{{ "id": "v0", "order": 0 }}, {{ "id": "a0", "order": 1 }}, {{ "id": "a1", "order": 2 }}],
-                    "items": [
-                        {{ "id": "inst", "trackId": "v0", "from": 0, "durationInFrames": 60, "linkedGroupId": "g1",
-                           "type": "composition", "compositionId": "inner",
-                           "compositionWidth": 320, "compositionHeight": 180{remap} }},
-                        {{ "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 60, "linkedGroupId": "g1",
-                           "type": "audio", "compositionId": "inner" }},
-                        {{ "id": "other", "trackId": "a1", "from": 0, "durationInFrames": 60,
-                           "type": "audio", "compositionId": "inner" }}
-                    ],
-                    "compositions": [{{
-                        "id": "inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 60,
-                        "tracks": [{{ "id": "it0", "order": 0 }}],
-                        "items": [{{
-                            "id": "leaf", "trackId": "it0", "from": 0, "durationInFrames": 60,
-                            "type": "audio", "mediaId": "m0"
-                        }}]
-                    }}]
-                }}
-            }}"#
-            );
-            Project::parse(&json).expect("parse the linked sound project")
-        };
-        let playing = |p: &Project| {
-            let mut ids: Vec<String> = p
-                .audio()
-                .expect("audio")
-                .clips
-                .into_iter()
-                .map(|c| c.id)
-                .collect();
-            ids.sort();
-            ids
-        };
         assert_eq!(
-            playing(&project("")),
+            playing(&linked_sound_project("")),
             ["inst/leaf", "other/leaf", "snd/leaf"]
         );
-        let remapped = project(r#", "timeRemap": 0.5"#);
+        let remapped = linked_sound_project(r#", "timeRemap": 0.5"#);
         assert_eq!(playing(&remapped), ["other/leaf"]);
         // The link survives a save and a reload.
         let reloaded = Project::parse(&remapped.to_json().expect("save")).expect("reload");
         assert_eq!(playing(&reloaded), ["other/leaf"]);
-
-        // Through the patch the editor sends (`ApplyJsonPatch`): a patch that leaves the clip and its sound alone keeps
-        // their link; upserting them without `linkedGroupId` (unlinking them) lets the sound play, and the project no
-        // longer carries the link.
-        let patch = |remapped: &Project, ops: serde_json::Value| {
-            let ops = serde_json::json!({ "ops": ops }).to_string();
-            crate::project::io::apply_compat_json_patch(remapped, None, &ops)
-                .expect("apply the patch")
-                .0
-        };
-        let other = serde_json::json!({ "id": "other", "trackId": "a1", "from": 0, "durationInFrames": 60,
-            "type": "audio", "compositionId": "inner", "volume": -6 });
-        let unrelated = patch(
-            &remapped,
-            serde_json::json!([{ "op": "upsert", "in": "items", "value": other }]),
-        );
-        assert_eq!(playing(&unrelated), ["other/leaf"]);
-        let unlinked = patch(
-            &remapped,
-            serde_json::json!([
-                { "op": "upsert", "in": "items", "value": { "id": "inst", "trackId": "v0", "from": 0,
-                  "durationInFrames": 60, "type": "composition", "compositionId": "inner",
-                  "compositionWidth": 320, "compositionHeight": 180, "timeRemap": 0.5 } },
-                { "op": "upsert", "in": "items", "value": { "id": "snd", "trackId": "a0", "from": 0,
-                  "durationInFrames": 60, "type": "audio", "compositionId": "inner" } }
-            ]),
-        );
-        assert_eq!(playing(&unlinked), ["other/leaf", "snd/leaf"]);
-        assert!(!unlinked.to_json().expect("save").contains("linkedGroupId"));
-
-        // Saved over the file that still holds the link (a save merges that file's editor-only keys, then the editor's
-        // own document, into what the engine writes), the clip and its sound stay unlinked and the sound plays after a
-        // reload. A link on an item the engine reads none for (here a picture) is still carried over from the file.
-        let with_picture = |doc: &str, link: bool| {
-            let mut v: serde_json::Value = serde_json::from_str(doc).expect("project json");
-            let mut picture = serde_json::json!({ "id": "pic", "trackId": "v0", "from": 60,
-                "durationInFrames": 30, "type": "image", "mediaId": "m1" });
-            if link {
-                picture["linkedGroupId"] = "g2".into();
-            }
-            v["timeline"]["items"]
-                .as_array_mut()
-                .expect("items")
-                .push(picture);
-            v
-        };
-        let file = with_picture(&remapped.to_json().expect("save"), true);
-        let editor = with_picture(&unlinked.to_json().expect("save"), false);
-        let mut written = editor.clone();
-        crate::project::merge_non_engine_metadata(&mut written, &file);
-        crate::project::merge_non_engine_metadata_overlay(&mut written, &editor);
-        let link = |id: &str| {
-            written["timeline"]["items"]
-                .as_array()
-                .expect("items")
-                .iter()
-                .find(|i| i["id"] == id)
-                .expect("the item")
-                .get("linkedGroupId")
-                .cloned()
-        };
-        assert_eq!((link("inst"), link("snd")), (None, None));
-        assert_eq!(link("pic"), Some("g2".into()));
-        let reloaded = Project::parse(&written.to_string()).expect("reload the saved file");
-        assert_eq!(playing(&reloaded), ["other/leaf", "snd/leaf"]);
     }
 
     #[test]

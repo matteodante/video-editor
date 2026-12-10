@@ -6451,3 +6451,6 @@ fn merge_keyed_array(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
