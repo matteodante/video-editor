@@ -286,6 +286,22 @@ describe('trim viewer seeks', () => {
     expect(t.calls.filter((call) => call.startsWith('seek'))).toEqual(['seek trim-out 5', 'seek trim-out 5'])
   })
 
+  it('starts no seek or warm for a frame the viewer of an earlier media presents after the media changed', async () => {
+    const t = setup()
+    t.controller.setFrame(10, 30)
+    await openOn(t, 'a', 1)
+    t.controller.setTarget(spec('b'))
+    t.controller.setFrame(11, 30)
+    t.controller.presented(10)
+    t.flushFrame()
+    expect(t.flushTimers()).toEqual([])
+    expect(t.calls.filter((call) => call.startsWith('seek') || call.startsWith('warm'))).toEqual(['seek trim-out 10'])
+    t.opens.at(-1)!.resolve(info('b', 2))
+    await settled()
+    t.controller.ready(2)
+    expect(t.calls.filter((call) => call.startsWith('seek'))).toEqual(['seek trim-out 10', 'seek trim-out 11'])
+  })
+
   it('converts the clip’s source rate to the file’s rate and clamps to the file', async () => {
     const t = setup()
     await openOn(t, 'a', 1)

@@ -21,8 +21,18 @@
 //   2. Source Monitor on the audio/video clip: open, play, L x3, K, J x3, K with per-step telemetry;
 //   3. source In/Out, play In->Out, insert (,) and a real click on the Overwrite button, which must
 //      sit inside the Source Monitor panel; undo/redo; linked audio stays in sync;
-//   4. roll with Alt+drag and the 2-up frame rate;
+//   4. a backward and a forward 2-up roll leg (below), then a held roll with Alt+drag that commits;
 //   5. Program L x3, K, J x3, K with per-step telemetry.
+//
+// A 2-up leg is one drag that moves the edit one frame per pointer move at 90 Hz from the press until 3 s after both
+// halves open, then returns to the press point and releases (the timeline must not change). Each half's
+// presented-frame count is read once a second; every second must reach 50 fps on both halves, and each half's source
+// frame must move the leg's way (backward: earlier frames). Fixture mode rolls, a sawtooth that steps the cut up to
+// 90 frames away and jumps back, since the fixture pair allows only a few frames each way; clip mode slips, a ramp of
+// up to 360 frames over fresh source on both halves (3 s of moves plus a second for the halves to open; a sawtooth
+// would revisit decoded frames and jump back every second, so it measures neither). Each leg opens its own viewers:
+// the summary counts, per leg and half, the frames the worker delivered and main forwarded (viewer.close in
+// live.jsonl) and the frames the preload dropped as stale.
 //
 // Clip mode (--clip-env NAME) reads the clip path only from the environment variable NAME and never
 // prints or saves it: the clip is seeded under a neutral file name, every path is scrubbed from the
@@ -40,8 +50,9 @@
 //      on its own cuts, and the summary says whether audio with the clip was verified;
 //   4. saves (Cmd+S) and checks every V1 item of the project.json on disk against the model;
 //   5. shuttles the Program over the sequence: L L (2x), K, J (-1x), K;
-//   6. rolls a cut point between two clip cuts with Alt+drag (2-up full-page capture with pixel
-//      check), saves again and re-checks the file.
+//   6. slips a clip cut with the trim edit tool: a backward and a forward 2-up leg (above);
+//   7. rolls a cut point between two clip cuts with Alt+drag (a full-page capture of the 2-up with
+//      pixel check), saves again and re-checks the file.
 // Both modes then close the Source Monitor and the project and compare the engine counts (threads,
 // decoders, leases from the worker heartbeat in live.jsonl) with those on the project list before
 // the project opened.
@@ -1101,50 +1112,180 @@ async function trimTour(ctx, { leftId, midId, rightId }) {
   }
 }
 
+/** Frames each 2-up half must present in every second of a drag. */
+const TWO_UP_MIN_FPS = 50
+const POINTER_HZ = 90
+/** Seconds each 2-up leg moves the edit once both halves are open. */
+const LEG_SECONDS = 3
+/** Frames a ramp leg may move: its measured seconds of pointer moves, plus a second for the halves to open. */
+const RAMP_FRAMES = (LEG_SECONDS + 1) * POINTER_HZ
+/** The longest one-way run of a sawtooth leg: one second of pointer moves. */
+const SAWTOOTH_FRAMES = POINTER_HZ
+const TWO_UP_SIDE_KEYS = { outgoing: 'trim-out', incoming: 'trim-in' }
+
+/** Whether both 2-up halves are open and, per half, the frames presented so far and the source frame it shows, at renderer time `t`. */
+const TWO_UP_STATE = `(() => {
+  const sides = [...document.querySelectorAll('[data-trim-preview-side]')];
+  const source = (el) => { const v = el.querySelector('[data-trim-preview-timecode]')?.dataset.sourceFrame; return v === undefined ? null : Number(v); };
+  return { t: performance.now(), open: sides.length === 2 && sides.every((el) => el.dataset.viewerState === 'open'),
+    presented: Object.fromEntries(sides.map((el) => [el.dataset.trimPreviewSide, Number(el.dataset.presentedCount ?? 0)])),
+    source: Object.fromEntries(sides.map((el) => [el.dataset.trimPreviewSide, source(el)])) };
+})()`
+
 /**
- * Alt+drags the cut between `left` and `right` `frames` frames left, captures the 2-up, sweeps it for
- * two seconds to measure both streams and releases. Returns the rolled pair or null.
+ * One 2-up leg, one drag: presses at (`x`, `y`) with `mods` and moves the edit one frame per pointer move at 90 Hz,
+ * `dir` (+1 right, -1 left) away from the press, until LEG_SECONDS after both halves open. The leg moves from the
+ * press on, so the viewers never sit still long enough to warm their caches. A ramp stops at `limit` frames and shows
+ * a fresh frame on every move; a sawtooth (`wrap`), for edits too short for a ramp, jumps back to the press point
+ * every `limit` frames and revisits frames. Moves are sent without waiting for the previous one, so the input rate
+ * does not cap the measured frame rate. Each half's presented count and source frame are read once a second from the
+ * moment both halves are open; `home` is the source frame at the press point, read once the pointer is back there.
+ * Releases at the press point.
  */
-async function rollWith2up(ctx, left, right, { shotName, framesLeft = 4 }) {
-  const { cdp, check, summary } = ctx
+async function leg2up(cdp, { x, y, mods, pxPerFrame, dir, limit, wrap }) {
+  const held = { button: 'left', buttons: 1, modifiers: mods }
+  const moveTo = (offset) => cdp.mouse('mouseMoved', x + dir * offset * pxPerFrame, y, held)
+  await cdp.mouse('mouseMoved', x, y, { modifiers: mods })
+  await sleep(150)
+  await cdp.mouse('mousePressed', x, y, { ...held, clickCount: 1 })
+  const t0 = Date.now()
+  const reads = []
+  const sent = []
+  let opened = false
+  let nextRead = t0
+  let offset = 0
+  let reached = 0
+  for (let tick = 1; ; tick++) {
+    const now = Date.now()
+    if (opened ? reads.length > LEG_SECONDS : now - t0 > 10000) break
+    offset = offset < limit ? offset + 1 : wrap ? 0 : limit
+    reached = Math.max(reached, offset)
+    sent.push(moveTo(offset))
+    if (now >= nextRead) {
+      const state = await cdp.eval(TWO_UP_STATE)
+      if (!opened && state.open) {
+        opened = true
+        nextRead = Date.now()
+      }
+      if (opened) {
+        reads.push(state)
+        nextRead += 1000
+      } else {
+        nextRead = Date.now() + 100
+      }
+    }
+    await sleep(Math.max(0, t0 + (tick * 1000) / POINTER_HZ - Date.now()))
+  }
+  const elapsed = (Date.now() - t0) / 1000
+  await Promise.all(sent)
+  await moveTo(0)
+  await sleep(200)
+  const home = (await cdp.eval(TWO_UP_STATE)).source
+  await sleep(150)
+  await cdp.mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1, modifiers: mods })
+  const intervals = reads.slice(0, -1).map((read, i) => {
+    const next = reads[i + 1]
+    const seconds = (next.t - read.t) / 1000
+    return Object.fromEntries(Object.keys(TWO_UP_SIDE_KEYS).map((side) => [side, Number(((next.presented[side] - read.presented[side]) / seconds).toFixed(1))]))
+  })
+  return { opened, reads, intervals, home, reached, limitReached: !wrap && reached >= limit, pointerMovesPerSecond: Number((sent.length / elapsed).toFixed(1)) }
+}
+
+/**
+ * Runs a 2-up leg (see leg2up) and checks it: every second presents >= TWO_UP_MIN_FPS on both halves, each half's
+ * source frame moves `direction` from the press point (backward: earlier frames), and the release leaves the
+ * timeline unchanged and closes the 2-up. Each leg opens its own viewers, so the frames their worker delivered and
+ * main forwarded (from the viewer.close events in live.jsonl) and the preload's stale drops count that leg alone.
+ */
+async function twoUpLeg(ctx, { edit, direction, ...leg }) {
+  const { cdp, check, summary, events, mark } = ctx
+  const timeline = async () => JSON.stringify((await sessionDoc(cdp)).timeline.items.map(itemSummary))
+  const before = await timeline()
+  const since = mark()
+  const run = await leg2up(cdp, leg)
+  await sleep(500)
+  const after = await timeline()
+  const closed = !(await cdp.eval(`Boolean(document.querySelector('[data-trim-preview]'))`))
+  const keys = Object.values(TWO_UP_SIDE_KEYS)
+  const closes = (await waitFor('2-up viewers closed', () => {
+    const found = events('viewer.close', since).filter((e) => keys.includes(e.d?.viewportKey))
+    return found.length >= keys.length ? found : null
+  }, 5000).catch(() => null)) ?? events('viewer.close', since).filter((e) => keys.includes(e.d?.viewportKey))
+  const stale = events('preload.viewer_stale_frame_drop', since)
+  const sessions = Object.fromEntries(Object.entries(TWO_UP_SIDE_KEYS).map(([side, key]) => {
+    const close = closes.filter((e) => e.d.viewportKey === key).at(-1)?.d
+    return [side, {
+      generation: close?.generation ?? null,
+      workerDelivered: close?.closedReport?.framesDelivered ?? null,
+      mainForwarded: close?.framesDelivered ?? null,
+      preloadDroppedStale: stale.filter((e) => e.d?.viewportKey === key).reduce((sum, e) => sum + Number(e.d?.count ?? 0), 0),
+    }]
+  }))
+  const sign = direction === 'backward' ? -1 : 1
+  const moved = Object.fromEntries(Object.keys(TWO_UP_SIDE_KEYS).map((side) => {
+    const home = run.home?.[side]
+    const seen = run.reads.map((r) => r.source?.[side])
+    return [side, home != null && seen.length > 0 && seen.every((s) => s != null && sign * (s - home) >= 0) && seen.some((s) => sign * (s - home) > 0)]
+  }))
+  const record = {
+    edit,
+    direction,
+    pointer: leg.dir > 0 ? 'right' : 'left',
+    shape: leg.wrap ? 'sawtooth' : 'ramp',
+    frames: leg.limit,
+    reached: run.reached,
+    limitReached: run.limitReached,
+    pxPerFrame: Number(leg.pxPerFrame.toFixed(2)),
+    pointerHz: POINTER_HZ,
+    pointerMovesPerSecond: run.pointerMovesPerSecond,
+    opened: run.opened,
+    perSecond: run.intervals,
+    home: run.home,
+    sourceFrames: run.reads.map((r) => r.source),
+    sessions,
+  }
+  ;(summary.measurements.twoUpLegs ??= []).push(record)
+  check(
+    `2-up ${edit} ${direction} drag: both halves present >= ${TWO_UP_MIN_FPS} fps in every second`,
+    run.opened && run.intervals.length === LEG_SECONDS && run.intervals.every((fps) => fps.outgoing >= TWO_UP_MIN_FPS && fps.incoming >= TWO_UP_MIN_FPS) && moved.outgoing && moved.incoming && !run.limitReached,
+    { shape: record.shape, frames: record.frames, perSecond: run.intervals, moved, limitReached: run.limitReached, sessions },
+  )
+  check(`2-up ${edit} ${direction} drag: released at the press point, the timeline is unchanged and the 2-up closes`, after === before && closed, after === before ? { closed } : { before: JSON.parse(before), after: JSON.parse(after) })
+  return record
+}
+
+/**
+ * With `legs`, a backward then a forward sawtooth roll leg on the cut between `left` and `right` (see twoUpLeg); then
+ * Alt+drags the cut `framesLeft` frames left, captures the 2-up and releases. Returns the rolled pair or null.
+ */
+async function rollWith2up(ctx, left, right, { shotName, framesLeft = 4, legs }) {
+  const { cdp, check } = ctx
   const leftRect = await rectOf(cdp, `[data-item-id="${left.id}"]`)
   const pxPerFrame = leftRect.width / left.durationInFrames
   const edgeX = leftRect.right - Math.min(2, pxPerFrame / 2)
   // Bottom edge: the top corners hold the fade handles.
   const y = leftRect.bottom - 4
   const stepPx = Math.max(1, Math.ceil(pxPerFrame))
-  await cdp.mouse('mouseMoved', edgeX, y)
+  if (legs) {
+    // How far the roll can go each way (a clip keeps one frame; the other needs the source handle), less a margin
+    // of at least 16 px so a leg never reaches a neighbouring cut it could snap to.
+    const margin = Math.max(6, Math.ceil(16 / pxPerFrame))
+    const back = Math.min(SAWTOOTH_FRAMES, left.durationInFrames - 1 - margin, (right.sourceStart ?? 0) - margin)
+    const tail = left.sourceDuration != null && left.sourceEnd != null ? left.sourceDuration - left.sourceEnd : Infinity
+    const forward = Math.min(SAWTOOTH_FRAMES, right.durationInFrames - 1 - margin, tail - margin)
+    const at = { x: edgeX, y, mods: MOD_ALT, pxPerFrame, wrap: true }
+    await twoUpLeg(ctx, { edit: 'roll', direction: 'backward', ...at, dir: -1, limit: back })
+    await twoUpLeg(ctx, { edit: 'roll', direction: 'forward', ...at, dir: 1, limit: forward })
+  }
+  await cdp.mouse('mouseMoved', edgeX, y, { modifiers: MOD_ALT })
   await sleep(150)
   await cdp.mouse('mousePressed', edgeX, y, { button: 'left', buttons: 1, clickCount: 1, modifiers: MOD_ALT })
-  let x = edgeX
-  for (let i = 0; i < 6; i++) {
-    x -= stepPx
-    await cdp.mouse('mouseMoved', x, y, { button: 'left', buttons: 1, modifiers: MOD_ALT })
-    await sleep(16)
+  for (let i = 1; i <= framesLeft; i++) {
+    await cdp.mouse('mouseMoved', edgeX - i * stepPx, y, { button: 'left', buttons: 1, modifiers: MOD_ALT })
+    await sleep(30)
   }
-  await cdp.mouse('mouseMoved', edgeX - framesLeft * stepPx, y, { button: 'left', buttons: 1, modifiers: MOD_ALT })
   const held = await capture2up(ctx, 'roll', shotName)
   check('roll 2-up: both canvases hold real frames in one full-page capture, trim-out | trim-in labelled', held.ok && held.overlay.sides.every((s) => s.label && s.timecode), { pixels: held.pixels, sides: held.overlay?.sides?.map((s) => `${s.side}:${s.label}@${s.sourceFrame}`) })
-  const counts = () => cdp.eval(`Object.fromEntries([...document.querySelectorAll('[data-trim-preview-side]')].map((el) => [el.dataset.trimPreviewSide, Number(el.dataset.presentedCount ?? 0)]))`)
-  // Pointer moves at 90 Hz, each one frame further along a +-6 frame sweep, sent without waiting for
-  // the previous one so the input rate does not cap the measured frame rate.
-  const startCounts = await counts()
-  const t0 = Date.now()
-  const sent = []
-  let direction = 1
-  let offset = -6
-  for (let tick = 1; Date.now() - t0 < 2000; tick++) {
-    offset += direction
-    if (offset >= 6 || offset <= -6) direction = -direction
-    sent.push(cdp.mouse('mouseMoved', edgeX + offset * stepPx, y, { button: 'left', buttons: 1, modifiers: MOD_ALT }))
-    await sleep(Math.max(0, t0 + (tick * 1000) / 90 - Date.now()))
-  }
-  await Promise.all(sent)
-  const elapsed = (Date.now() - t0) / 1000
-  const endCounts = await counts()
-  const fps = Object.fromEntries(Object.keys(endCounts).map((side) => [side, Number(((endCounts[side] - (startCounts[side] ?? 0)) / elapsed).toFixed(1))]))
-  summary.measurements.twoUpFps = { ...fps, pointerMovesPerSecond: Number((sent.length / elapsed).toFixed(1)) }
-  await cdp.mouse('mouseMoved', edgeX - framesLeft * stepPx, y, { button: 'left', buttons: 1, modifiers: MOD_ALT })
   await sleep(300)
   await cdp.mouse('mouseReleased', edgeX - framesLeft * stepPx, y, { button: 'left', buttons: 0, clickCount: 1, modifiers: MOD_ALT })
   const rolled = await waitFor('roll applied', async () => {
@@ -1166,6 +1307,62 @@ async function rollWith2up(ctx, left, right, { shotName, framesLeft = 4 }) {
   await sleep(400)
   check('2-up closes at drag end', !(await cdp.eval(`Boolean(document.querySelector('[data-trim-preview]'))`)))
   return rolled ? { cut, delta: rolled[1].from - cut, items: rolled } : null
+}
+
+/**
+ * A backward then a forward ramp slip leg (see twoUpLeg) with the trim edit tool on whichever of `items` sits nearest
+ * the middle of the timeline among those with RAMP_FRAMES of source handle at both ends. A slip moves both 2-up
+ * halves over fresh frames for as long as the handles last, so neither leg revisits a frame; dragging right shows
+ * earlier source frames, so the backward leg goes right.
+ */
+async function slipLegs(ctx, items) {
+  const { cdp, check, summary } = ctx
+  const view = await cdp.eval(`(() => {
+    const el = document.querySelector('[data-item-id]');
+    let sc = el?.parentElement;
+    while (sc && !(sc.scrollWidth > sc.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowX))) sc = sc.parentElement;
+    const box = (sc ?? document.documentElement).getBoundingClientRect();
+    return { left: Math.max(0, box.left), right: Math.min(window.innerWidth, box.right) };
+  })()`)
+  const handles = (item) => ({ head: item.sourceStart ?? 0, tail: item.sourceDuration != null && item.sourceEnd != null ? item.sourceDuration - item.sourceEnd : 0 })
+  const middle = (view.left + view.right) / 2
+  const placed = []
+  for (const item of items.filter((i) => Math.min(handles(i).head, handles(i).tail) > RAMP_FRAMES)) {
+    const rect = await rectHere(cdp, `[data-item-id="${item.id}"]`)
+    if (rect && rect.left > view.left && rect.right < view.right) placed.push({ item, rect })
+  }
+  placed.sort((a, b) => Math.abs(a.rect.x - middle) - Math.abs(b.rect.x - middle))
+  const pick = placed[0]
+  check(`found a clip cut with ${RAMP_FRAMES} frames of source handle at both ends to slip`, pick, pick ? { item: itemSummary(pick.item), handles: handles(pick.item) } : { items: items.map((i) => ({ ...itemSummary(i), handles: handles(i) })) })
+  if (!pick) return
+  const { item } = pick
+  // Scroll the clip to the middle of the timeline and press its body there, so both ramps get the same room.
+  await cdp.eval(`(() => {
+    const el = document.querySelector('[data-item-id="${item.id}"]');
+    let sc = el?.parentElement;
+    while (sc && !(sc.scrollWidth > sc.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowX))) sc = sc.parentElement;
+    if (!sc) return;
+    const r = el.getBoundingClientRect();
+    sc.scrollLeft += r.left + r.width / 2 - ${middle};
+  })()`)
+  await sleep(300)
+  const rect = await rectHere(cdp, `[data-item-id="${item.id}"]`)
+  const pxPerFrame = item.durationInFrames > 0 ? rect.width / item.durationInFrames : 1
+  const x = Math.min(Math.max(middle, rect.left + 4), rect.right - 4)
+  const y = rect.top + rect.height * 0.75
+  // Each ramp stops short of the source handle and 24 px short of the timeline's visible edge.
+  const room = { right: Math.floor((view.right - 24 - x) / pxPerFrame), left: Math.floor((x - view.left - 24) / pxPerFrame) }
+  const { head, tail } = handles(item)
+  summary.measurements.twoUpSlip = { item: itemSummary(item), handles: { head, tail }, room, pressX: Math.round(x), view, pxPerFrame: Number(pxPerFrame.toFixed(2)) }
+  await cdp.mouse('mouseMoved', x, rect.bottom + 20)
+  await cdp.key('t')
+  await sleep(150)
+  const at = { x, y, mods: 0, pxPerFrame, wrap: false }
+  await twoUpLeg(ctx, { edit: 'slip', direction: 'backward', ...at, dir: 1, limit: Math.min(RAMP_FRAMES, head - 1, room.right) })
+  await twoUpLeg(ctx, { edit: 'slip', direction: 'forward', ...at, dir: -1, limit: Math.min(RAMP_FRAMES, tail - 1, room.left) })
+  await cdp.mouse('mouseMoved', x, rect.bottom + 20)
+  await cdp.key('v')
+  await sleep(150)
 }
 
 /**
@@ -1329,9 +1526,7 @@ async function runFixtureFlow(ctx) {
   check('found two adjacent fixture clips to roll', pair, pair?.map(itemSummary))
   if (pair) {
     const [left, right] = pair
-    const rolled = await rollWith2up(ctx, left, right, { shotName: 'roll-2up' })
-    const fps = summary.measurements.twoUpFps
-    check('both 2-up streams present at >= 50 fps while dragging', fps.outgoing >= 50 && fps.incoming >= 50, fps)
+    const rolled = await rollWith2up(ctx, left, right, { shotName: 'roll-2up', legs: true })
     if (rolled) {
       await shot('roll-committed')
       // The session JSON has no labels: the projection must carry them over the roll. Zoom in first,
@@ -1479,11 +1674,15 @@ async function runClipFlow(ctx) {
   check('program J moves the playhead back with native reverse play', programReverse[0].moved < 0 && programReverse[0].commands.some((c) => c.channel === 'playReverse'), { moved: programReverse[0].moved, commands: programReverse[0].commands, telemetry: programReverse[0].telemetry })
   Object.assign(summary.shuttle, { programForward, programStop, programReverse, programEnd })
 
-  // 6. Roll a cut between two clip cuts with the 2-up, then save and re-check the file.
+  // 6. Slip a clip cut backward, then forward, with the 2-up.
   const anyItem = await rectHere(cdp, '[data-item-id]')
   await cdp.mouse('mouseMoved', anyItem.x, anyItem.bottom + 20)
   await cdp.key('backslash')
   await sleep(500)
+  const clipCuts = () => sessionDoc(cdp).then((doc) => doc.timeline.items.filter((i) => i.trackId === 'v1' && i.type === 'video' && i.mediaId === 'clip4k'))
+  await slipLegs(ctx, await clipCuts())
+
+  // 7. Roll a cut between two clip cuts with the 2-up, then save and re-check the file.
   const items = (await sessionDoc(cdp)).timeline.items
   const v1 = items.filter((i) => i.trackId === 'v1' && i.type === 'video').sort((a, b) => a.from - b.from)
   const pair = v1
@@ -1492,7 +1691,7 @@ async function runClipFlow(ctx) {
     .find(([left, right]) => left.from + left.durationInFrames === right.from && left.mediaId === 'clip4k' && right.mediaId === 'clip4k' && right.durationInFrames > 4 && left.durationInFrames > 4 && right.sourceStart >= 4)
   check('found two adjacent clip cuts to roll (the right one has a head handle)', pair, pair?.map(itemSummary))
   if (pair) {
-    const rolled = await rollWith2up(ctx, pair[0], pair[1], { shotName: 'clip-roll-2up', framesLeft: Math.min(4, pair[0].durationInFrames - 1) })
+    const rolled = await rollWith2up(ctx, pair[0], pair[1], { shotName: 'clip-roll-2up', framesLeft: Math.min(4, pair[0].durationInFrames - 1), legs: false })
     if (rolled) {
       model = modelRoll(model, rolled.cut, rolled.delta)
       summary.roll = { cut: rolled.cut, delta: rolled.delta }
