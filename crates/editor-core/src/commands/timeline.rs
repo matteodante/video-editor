@@ -969,6 +969,7 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 source_start: 0,
                 speed: 1.0,
                 source_fps: None,
+                linked_group: None,
             }));
         }
         NewLayerKind::Adjustment => {
@@ -1008,6 +1009,7 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 ducking: None,
                 metadata: None,
                 channel_map: None,
+                linked_group: None,
             });
         }
     }

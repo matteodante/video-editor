@@ -243,6 +243,10 @@ fn apply_inline_look(
 pub enum Source {
     Media(String),
     Drawn(Rc<Picture>),
+    /// A layer with layer styles, left for the compositor to style as it draws it ([`Picture::is_styled`]): only the
+    /// compositor reads it ([`FrameDrawer::resolve_source`] hands it to the compositor's passes, and the node cache
+    /// stores it drawn, [`FrameDrawer::styles_drawn`]).
+    Styled(Rc<Picture>),
 }
 
 pub type Place<'a> =
@@ -560,6 +564,40 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
+    /// A styled picture ([`Source::Styled`]) drawn with its layer styles onto a canvas-size picture of its own: what
+    /// the styles' composite pass gives for it, for a reader other than the compositor.
+    pub(crate) fn styles_drawn(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        styled: &Picture,
+        size: (u32, u32),
+    ) -> Picture {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let target =
+            self.compositor
+                .pool()
+                .take(self.device, "styled layer", size, self.format, usage);
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let whole = LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, w, h],
+            viewport: [0.0, 0.0, w, h],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 0,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        self.compositor.encode_placed(
+            self.device,
+            encoder,
+            target.texture(),
+            (&whole, styled, None),
+        );
+        Picture::from_pooled(target)
+    }
+
     /// The picture of `raw`'s one layer when it is drawn at the canvas's exact size and place, untouched.
     fn covering(raw: &[(LayerPlacement, Source)], size: (u32, u32)) -> Option<Rc<Picture>> {
         if raw.len() == 1
@@ -590,6 +628,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 .texture()
                 .is_some_and(|t| (t.width(), t.height()) == size)
                 .then(|| Picture::clone(picture)),
+            Source::Styled(_) => None,
         }
     }
 
@@ -722,7 +761,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             Source::Media(id) => Ok((self.pictures)(id)
                 .ok_or_else(|| format!("the media `{id}` is not loaded"))?
                 .0),
-            Source::Drawn(p) => Ok(p),
+            Source::Drawn(p) | Source::Styled(p) => Ok(p),
         }
     }
 
@@ -1330,7 +1369,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     .ok_or_else(|| format!("the media `{id}` is not loaded"))?
                     .0
             }
-            Source::Drawn(p) => p,
+            Source::Drawn(p) | Source::Styled(p) => p,
         };
         let mut before = placement;
         before.blend_mode = 0;

@@ -71,6 +71,8 @@ pub(crate) struct AudioItem {
     /// The source channels this item plays (0-based, in decoded order): one for a mono item, two for a
     /// stereo pair. `None` plays the source downmixed to stereo.
     pub channel_map: Option<Vec<u16>>,
+    /// `linkedGroupId`: for a composition's sound, its link to the composition clip it belongs to.
+    pub linked_group: Option<String>,
 }
 
 #[derive(Debug)]
@@ -132,6 +134,8 @@ pub enum Content {
         source_start: i64,
         speed: f64,
         source_fps: Option<f64>,
+        /// `linkedGroupId`: the clip's link to its sound, an audio item of the same composition in the same group.
+        linked_group: Option<String>,
     },
     Text(TextStyle),
     Lottie {
