@@ -568,6 +568,133 @@ fn golden_layer_styles_six_through_the_node_cache() {
     );
 }
 
+/// Styled layers away from the top of the frame: a transition's two clips, a layer in a nested composition, a layer
+/// with a cross-layer Displacement Map reading a styled layer on a hidden track, all under an adjustment layer.
+fn styled_everywhere_project(styled: bool) -> String {
+    let style = |kind: &str| {
+        if styled {
+            json!([{ "id": "s", "kind": kind, "color": "#ffff60", "opacity": 1.0, "size": 4, "distance": 4 }])
+        } else {
+            json!([])
+        }
+    };
+    let shape = |id: &str,
+                 track: &str,
+                 (from, frames): (i64, i64),
+                 (x, y, w, h): (i32, i32, i32, i32),
+                 fill: &str| {
+        json!({ "id": id, "type": "shape", "trackId": track, "from": from, "durationInFrames": frames,
+            "shapeType": "rectangle", "fillColor": fill,
+            "transform": { "x": x, "y": y, "width": w, "height": h, "rotation": 0, "opacity": 1 } })
+    };
+    let mut left = shape("left", "tr", (0, 15), (-70, 34, 60, 34), "#3366cc");
+    left["layerStyles"] = style("dropShadow");
+    let mut right = shape("right", "tr", (15, 15), (-70, 34, 60, 34), "#cc3366");
+    right["layerStyles"] = style("outerGlow");
+    let mut reader = shape("reader", "disp", (0, 30), (-64, -30, 70, 44), "#ffffff");
+    reader["layerStyles"] = style("innerGlow");
+    reader["effects"] = json!([{ "id": "dm", "enabled": true, "effect": { "type": "gpu-effect",
+        "gpuEffectType": "gpu-displacement-map",
+        "params": { "layer": "source", "horizontalSource": "luminance", "verticalSource": "luminance",
+            "maxHorizontal": 10, "maxVertical": 10 } } }]);
+    let mut source = shape("source", "hidden", (0, 30), (-64, -30, 40, 30), "#808080");
+    source["layerStyles"] = style("stroke");
+    let mut inner = shape("inner-card", "it", (0, 30), (0, 0, 50, 30), "#33cc66");
+    inner["layerStyles"] = style("bevel");
+    let adjust = json!({ "id": "adj", "type": "adjustment", "trackId": "adj", "from": 0, "durationInFrames": 30,
+        "effects": [{ "id": "fx", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-contrast",
+            "params": { "amount": 1.2 } } }] });
+    json!({
+        "schemaVersion": SCHEMA_VERSION, "id": "golden-styled-everywhere", "name": "Styled everywhere",
+        "metadata": { "width": W, "height": H, "fps": 30, "backgroundColor": "#707070" },
+        "timeline": {
+            "tracks": [track("adj", 0, true), track("disp", 1, true), track("nest", 2, true), track("tr", 3, true),
+                track("hidden", 4, false)],
+            "items": [adjust, reader, source, left, right,
+                { "id": "inst", "type": "composition", "trackId": "nest", "from": 0, "durationInFrames": 30,
+                  "compositionId": "inner", "compositionWidth": 100, "compositionHeight": 60,
+                  "transform": { "x": 64, "y": -30, "width": 100, "height": 60, "rotation": 0, "opacity": 1 } }],
+            "transitions": [{ "id": "tr0", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                "leftClipId": "left", "rightClipId": "right", "trackId": "tr", "durationInFrames": 10,
+                "alignment": 0.5 }],
+            "keyframes": [],
+            "compositions": [{ "id": "inner", "name": "Inner", "width": 100, "height": 60, "fps": 30,
+                "durationInFrames": 30, "tracks": [track("it", 0, true)], "items": [inner] }]
+        }
+    })
+    .to_string()
+}
+
+/// The compositor draws a styled layer from its styles wherever the frame composites it (in a nested composition, a
+/// transition, a cross-layer source and under an adjustment layer); the node cache stores it drawn. Both give the
+/// same frame, and each of those styles shows in it.
+#[test]
+fn styled_layers_draw_alike_through_the_node_cache_in_nested_comps_transitions_and_cross_layer_sources()
+ {
+    let frame = 15;
+    let project = styled_everywhere_project(true);
+    let uncached = render_frames(&project, HashMap::new(), &[frame]).remove(0);
+    let plain =
+        render_frames(&styled_everywhere_project(false), HashMap::new(), &[frame]).remove(0);
+    let dir = std::env::temp_dir().join(format!("golden-styled-everywhere-{}", std::process::id()));
+    let gpu = Gpu::new(true).expect("GPU");
+    let api = EngineApi::open(&project, HashMap::new())
+        .expect("open the project")
+        .with_disk_cache(editor_engine::disk_cache::DiskCacheConfig::with_dir(
+            &dir,
+            1 << 28,
+        ));
+    let (_, _, stored, first) = api
+        .render_frame_rgba_with_diagnostics(&gpu, frame, false)
+        .expect("render, storing the styled layers");
+    let (_, _, read, second) = api
+        .render_frame_rgba_with_diagnostics(&gpu, frame, false)
+        .expect("render, reading them back");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        first.vram_bytes > 0 && second.ssd_hits > 0,
+        "{first:?} {second:?}"
+    );
+    for (name, frame) in [("stored", &stored), ("read back", &read)] {
+        let worst = frame
+            .iter()
+            .zip(&uncached)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            worst <= 1,
+            "the {name} frame differs from the uncached one by {worst} codes"
+        );
+    }
+    // Where each styled layer is drawn (canvas pixels: the canvas is the composition's size), the styles change it.
+    let changed = |x0: u32, y0: u32, x1: u32, y1: u32| {
+        (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let (a, b) = (px(&uncached, x, y), px(&plain, x, y));
+                a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 8)
+            })
+            .count()
+    };
+    let at = |x: i32, y: i32| ((128 + x) as u32, (72 + y) as u32);
+    let (tx, ty) = at(-70, 34);
+    assert!(
+        changed(tx - 40, ty - 25, tx + 40, ty + 25) > 50,
+        "the transition's styles"
+    );
+    let (nx, ny) = at(64, -30);
+    assert!(
+        changed(nx - 25, ny - 15, nx + 25, ny + 15) > 50,
+        "the nested layer's bevel"
+    );
+    let (rx, ry) = at(-64, -30);
+    assert!(
+        changed(rx - 35, ry - 22, rx + 35, ry + 22) > 50,
+        "the reader's inner glow and its styled source"
+    );
+}
+
 /// A white disc on a hidden track displaces the left edge of a white bar by its luminance.
 #[test]
 fn golden_cross_layer_displacement_map() {

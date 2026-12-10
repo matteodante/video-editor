@@ -1,8 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-//! What Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame's GPU time. Run alone, with
-//! `--ignored --nocapture`, so the device is made without validation:
-//! `cargo test --release -p editor-engine --test layer_styles_perf -- --ignored --nocapture`.
+//! What Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame's GPU time. Run each test alone,
+//! with nothing else loading the machine (the device is made without validation), the gate first:
+//! `cargo test --release -p editor-engine --test layer_styles_perf -- --ignored --nocapture --exact
+//! drop_shadow_outer_glow_and_displacement_map_cost_at_4k`, then the same with
+//! `drop_shadow_and_outer_glow_by_placement_and_with_the_node_cache_at_4k`. Each prints one `RESULT` JSON line.
 //!
 //! The budgeted case is the hardest realistic one: the styles and the displacement on a full-frame 4K layer that
 //! holds footage-like content (per-pixel noise, which no framebuffer compression can shrink), displaced by a second
@@ -378,8 +380,8 @@ fn placed_project(
 }
 
 /// What Drop Shadow + Outer Glow (the defaults) add to the budgeted footage layer when it is not drawn untouched over
-/// the whole canvas, and with the node cache on, each case under its own key; not the gate. Run like the gate:
-/// `cargo test --release -p editor-engine --test layer_styles_perf -- --ignored --nocapture`.
+/// the whole canvas, and with the node cache on, each case under its own key; not the gate. Run alone, like the gate
+/// (see the top of this file).
 #[test]
 #[ignore]
 fn drop_shadow_and_outer_glow_by_placement_and_with_the_node_cache_at_4k() {
