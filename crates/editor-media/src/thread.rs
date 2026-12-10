@@ -404,19 +404,29 @@ mod tests {
         let t0 = super::thread_cpu_time().unwrap();
         std::thread::sleep(Duration::from_millis(30));
         let slept = super::thread_cpu_time().unwrap() - t0;
+        // Work until this thread has been charged 20 ms, however often the scheduler takes it off a core.
         let busy_from = Instant::now();
         let mut x = 1.0_f64;
-        while busy_from.elapsed() < Duration::from_millis(30) {
-            x = std::hint::black_box(x * 1.000_000_1);
+        let mut worked = Duration::ZERO;
+        while worked < Duration::from_millis(20) {
+            assert!(
+                busy_from.elapsed() < Duration::from_secs(30),
+                "{worked:?} of CPU after 30 s of work"
+            );
+            for _ in 0..10_000 {
+                x = std::hint::black_box(x * 1.000_000_1);
+            }
+            worked = super::thread_cpu_time().unwrap() - t0 - slept;
         }
-        let worked = super::thread_cpu_time().unwrap() - t0 - slept;
+        let wall = busy_from.elapsed();
         assert!(
             slept < Duration::from_millis(5),
             "{slept:?} of CPU while asleep"
         );
+        // One thread cannot be charged more CPU than the time that passed (1 ms for the clocks' granularity).
         assert!(
-            worked > Duration::from_millis(20),
-            "{worked:?} of CPU for 30 ms of work"
+            worked <= wall + Duration::from_millis(1),
+            "{worked:?} of CPU in {wall:?}"
         );
     }
 }
