@@ -10,6 +10,8 @@ export interface VideoMetadata {
   codec: string
   bitrate: number
   audioCodec?: string
+  /** Channels of the embedded audio stream, when it has one. */
+  audioChannels?: number
   audioCodecSupported: boolean
   videoCodecSupported: boolean
   keyframeTimestamps?: number[]
@@ -97,6 +99,7 @@ async function probeNative(
       codec: probed.codec ?? 'unknown',
       bitrate: probed.bitrate,
       audioCodec: probed.audioCodec ?? undefined,
+      audioChannels: probed.audioChannels ?? undefined,
       audioCodecSupported: probed.audioCodecSupported,
       videoCodecSupported: true,
       keyframeTimestamps: [...probed.keyframeTimestamps],

@@ -114,6 +114,25 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
 | `desktop/packages/editor-ui/src/features/export/utils/native-render-pipeline.ts` | `v2` | native pipelined multi-codec export runner over `HostBridge.export` |
+| `desktop/packages/editor-ui/src/features/audio-mixer/` | `v2` | Track Mixer panel (track and bus strips, sends, peak meters, master BS.1770-5 / R128 loudness), Read/Touch automation over `HostBridge.audio` live moves, timeline automation lanes, and the clip channel-mapping dialog, all through the Rust `Session` mixer commands |
+| `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-store.ts` | `v2` | timeline's dependency on the audio mixer store (bus hydration and snapshot) |
+| `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-store-contract.ts` | `v2` | |
+| `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-ui.ts` | `v2` | timeline's dependency on the automation lane overlay and toggle and the "Map channels…" menu item |
+| `desktop/packages/editor-ui/src/features/timeline/deps/audio-mixer-ui-contract.ts` | `v2` | |
+| `desktop/packages/editor-ui/src/features/editor/deps/audio-mixer.ts` | `v2` | editor's dependency on the lazy audio mixer host and its store |
+| `desktop/packages/editor-ui/src/features/editor/deps/audio-mixer-contract.ts` | `v2` | |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-buses.test.ts` | `v2` | Vitest spec: audio buses survive session projection, snapshots, rollback, save, and project load |
+| `desktop/packages/editor-ui/src/features/export/utils/smart-copy-mix-routing.test.ts` | `v2` | Vitest spec: smart copy re-encodes tracks the mixer pans, routes, sends or automates |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/audio-mixer.json` | `v2` | audio mixer strings |
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |

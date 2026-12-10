@@ -76,6 +76,7 @@ import {
 } from '@/features/editor/deps/media-library'
 import { IoDragReadout } from '@/shared/timeline/io-range'
 import { SessionRecoveryDialog } from './session-recovery-dialog'
+import { importAudioMixerHost, useMixerStore } from '@/features/editor/deps/audio-mixer'
 const logger = createLogger('Editor')
 const LazyTimeline = lazy(() => importTimeline().then(({ Timeline }) => ({ default: Timeline })))
 const LazyColorGradingDock = lazy(() =>
@@ -169,6 +170,11 @@ const LazySilenceRemovalDialog = lazy(() =>
 const LazyFillerRemovalDialog = lazy(() =>
   importFillerRemovalDialog().then((module) => ({
     default: module.FillerRemovalDialog,
+  })),
+)
+const LazyAudioMixerHost = lazy(() =>
+  importAudioMixerHost().then((module) => ({
+    default: module.AudioMixerHost,
   })),
 )
 function preloadExportDialog() {
@@ -323,6 +329,7 @@ const TimelineDialogHost = memo(function TimelineDialogHost() {
   const reverseConformOpen = useReverseConformDialogStore((s) => s.request !== null)
   const silenceRemovalOpen = useSilenceRemovalDialogStore((s) => s.isOpen)
   const fillerRemovalOpen = useFillerRemovalDialogStore((s) => s.isOpen)
+  const audioMixerOpen = useMixerStore((s) => s.panelOpen || s.channelMapItemId !== null)
 
   return (
     <>
@@ -344,6 +351,11 @@ const TimelineDialogHost = memo(function TimelineDialogHost() {
       {fillerRemovalOpen && (
         <Suspense fallback={null}>
           <LazyFillerRemovalDialog />
+        </Suspense>
+      )}
+      {audioMixerOpen && (
+        <Suspense fallback={null}>
+          <LazyAudioMixerHost />
         </Suspense>
       )}
     </>

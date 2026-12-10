@@ -170,5 +170,11 @@ export function buildTimelineItemContextMenuProps({
       onRippleDelete: handleRippleDelete,
       onDelete: handleDelete,
     },
+    channelMapItemId:
+      (item.type === 'audio' || (item.type === 'video' && !item.embeddedAudioMuted)) &&
+      !!item.mediaId &&
+      !isBroken
+        ? item.id
+        : undefined,
   }
 }

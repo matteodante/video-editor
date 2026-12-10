@@ -64,6 +64,7 @@ import { type AudioEqPatch } from './properties-sidebar/clip-panel/audio-eq-curv
 import { getSparseAudioEqSettings } from '@/shared/utils/audio-eq'
 import { type AudioEqSettings } from '@/types/audio'
 import { clearMixerLiveGainLayer, setMixerLiveGainLayer } from '@/shared/state/mixer-live-gain'
+import { useMixerStore } from '@/features/editor/deps/audio-mixer'
 
 type PanelMode = 'meter' | 'mixer'
 type EqPanelTarget = { kind: 'track'; trackId: string } | { kind: 'bus' }
@@ -638,6 +639,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       volume: track.volume || 0,
       eqEnabled: !!track.audioEq && track.audioEq.enabled !== false,
       itemIds: track.items.map((item) => item.id),
+      automated: (track.automation?.volume?.length ?? 0) > 0,
     }))
   }, [mixerSourceTracks])
 
@@ -944,6 +946,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     [setMasterBusDb],
   )
 
+  const trackMixerOpen = useMixerStore((s) => s.panelOpen)
   const modeDropdown = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -978,6 +981,12 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
             {mixerFloating && <Check className="h-3.5 w-3.5" />}
           </span>
           {t('editor.audioMeters.floatMixer')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => useMixerStore.getState().setPanelOpen(!trackMixerOpen)}>
+          <span className="w-4 inline-flex items-center justify-start">
+            {trackMixerOpen && <Check className="h-3.5 w-3.5" />}
+          </span>
+          {t('audioMixer.openTrackMixer')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

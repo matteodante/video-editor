@@ -30,6 +30,8 @@ export interface AudioMixerTrack {
   volume: number
   eqEnabled?: boolean
   itemIds: string[]
+  /** A volume lane drives the track, so its static fader takes no input. */
+  automated?: boolean
 }
 
 interface AudioMixerViewProps {
@@ -406,6 +408,7 @@ const ChannelStrip = memo(function ChannelStrip({
   onEqToggle,
   eqActive = false,
 }: ChannelStripProps) {
+  const { t } = useTranslation()
   const dbReadoutRef = useRef<HTMLDivElement | null>(null)
   const leftBarRef = useRef<HTMLDivElement | null>(null)
   const rightBarRef = useRef<HTMLDivElement | null>(null)
@@ -553,7 +556,10 @@ const ChannelStrip = memo(function ChannelStrip({
           </div>
 
           {/* Fader */}
-          <div className="flex-1 min-w-0">
+          <div
+            className={`flex-1 min-w-0${track.automated ? ' opacity-50 [&>*]:pointer-events-none' : ''}`}
+            data-tooltip={track.automated ? t('audioMixer.automation.volumeLocked') : undefined}
+          >
             <ChannelFader
               trackId={track.id}
               volumeDb={track.volume}
