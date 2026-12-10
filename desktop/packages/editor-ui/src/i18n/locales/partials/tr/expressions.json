@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "{{property}} ifade düzenleyicisi",
+      "title": "{{property}} ifadesi",
+      "language": "After Effects",
+      "enabled": "Etkin",
+      "disabled": "Devre dışı",
+      "remove": "Kaldır",
+      "cancel": "İptal",
+      "apply": "Uygula",
+      "preValue": "İfade öncesi",
+      "postValue": "İfade sonrası",
+      "sourceLabel": "{{property}} ifade kaynağı",
+      "applyHint": "Uygulamak için Ctrl/Cmd+Enter",
+      "checking": "Denetleniyor…",
+      "pickProperty": "Özellik seç",
+      "choosingProperty": "Bir özellik seçin…",
+      "pickHint": "Tıklayın, ardından vurgulanan bir özelliği seçin ya da doğrudan sürükleyin",
+      "pickLabel": "{{property}} için başvuru özelliği seç",
+      "pickStatus": "Vurgulanan bir satıra tıklayın · İptal için Esc",
+      "syntax": "Sözdizimi",
+      "openGuide": "İfade sözdizimi kılavuzunu aç",
+      "closeGuide": "İfade sözdizimi kılavuzunu kapat",
+      "guide": "İfade sözdizimi kılavuzu",
+      "presets": "Hazır ayarlar…",
+      "presetsLabel": "İfade hazır ayarları"
+    },
+    "diagnostic": {
+      "compile": "Sözdizimi hatası",
+      "runtime": "Çalışma hatası, anahtar kare değeri korunuyor",
+      "location": "satır {{line}}, sütun {{column}}"
+    },
+    "controls": {
+      "title": "İfade Denetimleri",
+      "empty": "Bu katmanda ifade denetimi yok.",
+      "add": "Denetim ekle",
+      "kindLabel": "Denetim türü",
+      "rename": "{{name}} adını değiştir",
+      "remove": "{{name}} öğesini kaldır",
+      "value": "{{name}} değeri",
+      "valueLabel": "Değer",
+      "noLayer": "Yok",
+      "missingLayer": "Eksik katman",
+      "kinds": {
+        "slider": "Kaydırıcı Denetimi",
+        "angle": "Açı Denetimi",
+        "point": "Nokta Denetimi",
+        "point3d": "3B Nokta Denetimi",
+        "checkbox": "Onay Kutusu Denetimi",
+        "color": "Renk Denetimi",
+        "layer": "Katman Denetimi"
+      },
+      "errors": {
+        "commandFailed": "İfade denetimi değiştirilemedi"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Ayarla",
+        "motion": "Hareket",
+        "timing": "Zamanlama"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Temeller",
+        "functions": "İşlevler",
+        "references": "Başvurular",
+        "errors": "Hatalar",
+        "recipes": "Tarifler"
+      }
+    }
+  }
+}

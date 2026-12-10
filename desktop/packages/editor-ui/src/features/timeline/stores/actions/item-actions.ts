@@ -577,6 +577,13 @@ function cloneItemKeyframes(
   if (source.vectorProperties?.length) {
     clone.vectorProperties = source.vectorProperties.map(cloneVectorPropertyKeyframes)
   }
+  if (source.controls?.length) {
+    clone.controls = source.controls.map((control) =>
+      control.kind === 'layer'
+        ? { ...control, value: duplicatedItemIdMap.get(control.value) ?? control.value }
+        : { ...control },
+    )
+  }
   cloneSeparatedVectorProperties(source, clone)
   return clone
 }

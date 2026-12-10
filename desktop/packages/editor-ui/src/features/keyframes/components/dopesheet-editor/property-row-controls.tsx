@@ -662,7 +662,6 @@ export interface PropertyRowExpressionButtonProps {
   rowLabel: string
   visible: boolean
   canEdit: boolean
-  expressionError: string | undefined
   disabled: boolean
   rowLocked: boolean
   propertyExpression: PropertyExpression | undefined
@@ -674,7 +673,6 @@ export function PropertyRowExpressionButton({
   rowLabel,
   visible,
   canEdit,
-  expressionError,
   disabled,
   rowLocked,
   propertyExpression,
@@ -691,26 +689,16 @@ export function PropertyRowExpressionButton({
       className={cn(
         MINI_ICON_BUTTON_CLASS,
         'self-center hover:bg-sky-500/10 hover:text-sky-300',
-        expressionError
-          ? 'text-red-400'
-          : expressionEnabled
-            ? 'text-sky-400'
-            : 'text-muted-foreground opacity-30 hover:opacity-70',
+        expressionEnabled ? 'text-sky-400' : 'text-muted-foreground opacity-30 hover:opacity-70',
       )}
       title={
-        expressionError
-          ? `${rowLabel} expression error: ${expressionError}`
-          : propertyExpression
-            ? `Edit ${rowLabel} expression (Advanced)`
-            : `Add ${rowLabel} expression (Advanced)`
+        propertyExpression
+          ? `Edit ${rowLabel} expression (Advanced)`
+          : `Add ${rowLabel} expression (Advanced)`
       }
-      aria-label={
-        expressionError
-          ? `Edit ${rowLabel} expression: ${expressionError}`
-          : propertyExpression
-            ? `Edit ${rowLabel} expression`
-            : `Add ${rowLabel} expression`
-      }
+      aria-label={propertyExpression ? `Edit ${rowLabel} expression` : `Add ${rowLabel} expression`}
+      data-testid="property-expression-button"
+      data-property={linkableProperty}
       onClick={() => onOpenExpression(linkableProperty, propertyExpression)}
     >
       <Braces className={MINI_ICON_CLASS} />

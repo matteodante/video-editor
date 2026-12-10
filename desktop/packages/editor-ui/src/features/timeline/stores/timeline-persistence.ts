@@ -838,6 +838,7 @@ function buildTimelineFromPersistenceSnapshot(
         ...(ik.separatedVectorProperties?.length && {
           separatedVectorProperties: [...ik.separatedVectorProperties],
         }),
+        ...(ik.controls?.length && { controls: ik.controls.map((control) => ({ ...control })) }),
       })),
     }),
     ...(() => {

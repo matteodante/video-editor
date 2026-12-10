@@ -37,19 +37,19 @@ const DEFAULT_SCALAR_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Gentle oscillation',
-    source: 'value + sin(time * 6.283) * 20',
+    source: 'value + Math.sin(time * 2 * Math.PI) * 20',
     group: 'Motion',
     description: 'Move smoothly around the authored value once per second.',
   },
   {
     label: 'Fast oscillation',
-    source: 'value + sin(time * 12.566) * 10',
+    source: 'value + Math.sin(time * 4 * Math.PI) * 10',
     group: 'Motion',
     description: 'A smaller two-cycle-per-second oscillation.',
   },
   {
     label: 'Positive bounce',
-    source: 'value + abs(sin(time * 6.283)) * 20',
+    source: 'value + Math.abs(Math.sin(time * 2 * Math.PI)) * 20',
     group: 'Motion',
     description: 'Bounce above the authored value.',
   },
@@ -61,13 +61,13 @@ const DEFAULT_SCALAR_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Increase by frame',
-    source: 'value + frame * 2',
+    source: 'value + timeToFrames(time) * 2',
     group: 'Timing',
     description: 'Add two units for each composition frame.',
   },
   {
     label: 'Blend toward 100',
-    source: 'lerp(value, 100, clamp(time / 2, 0, 1))',
+    source: 'linear(time, 0, 2, value, 100)',
     group: 'Timing',
     description: 'Blend toward 100 during the first two seconds.',
   },
@@ -88,39 +88,39 @@ const POSITION_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Horizontal drift',
-    source: 'value + [sin(time * 6.283) * 50, 0]',
+    source: 'value + [Math.sin(time * 2 * Math.PI) * 50, 0]',
     group: 'Motion',
     description: 'Drift left and right once per second.',
   },
   {
     label: 'Vertical bob',
-    source: 'value + [0, sin(time * 6.283) * 50]',
+    source: 'value + [0, Math.sin(time * 2 * Math.PI) * 50]',
     group: 'Motion',
     description: 'Bob vertically once per second.',
   },
   {
     label: 'Circular orbit',
-    source: 'value + [cos(time * 6.283) * 100, sin(time * 6.283) * 100]',
+    source: 'value + [Math.cos(time * 2 * Math.PI) * 100, Math.sin(time * 2 * Math.PI) * 100]',
     group: 'Motion',
     description: 'Orbit around the authored position.',
   },
   {
     label: 'Elliptical orbit',
-    source: 'value + [cos(time * 6.283) * 140, sin(time * 6.283) * 60]',
+    source: 'value + [Math.cos(time * 2 * Math.PI) * 140, Math.sin(time * 2 * Math.PI) * 60]',
     group: 'Motion',
     description: 'Follow a wide elliptical orbit.',
   },
   {
     label: 'Positive bounce',
-    source: 'value + [0, abs(sin(time * 6.283)) * 80]',
+    source: 'value + [0, Math.abs(Math.sin(time * 2 * Math.PI)) * 80]',
     group: 'Motion',
     description: 'Bounce downward from the authored position.',
   },
   {
     label: 'Glide toward origin',
-    source: 'lerp(value, [0, 0], clamp(time / 2, 0, 1))',
+    source: 'linear(time, 0, 2, value, [0, 0])',
     group: 'Timing',
-    description: 'Blend toward the composition origin over two seconds.',
+    description: 'Glide to the composition\'s top-left corner over two seconds.',
   },
 ]
 
@@ -151,25 +151,26 @@ const SCALE_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Gentle breathe',
-    source: 'value * (1 + sin(time * 6.283) * 0.05)',
+    source: 'value * (1 + Math.sin(time * 2 * Math.PI) * 0.05)',
     group: 'Motion',
     description: 'A subtle one-cycle-per-second scale pulse.',
   },
   {
     label: 'Strong pulse',
-    source: 'value * (1 + sin(time * 6.283) * 0.15)',
+    source: 'value * (1 + Math.sin(time * 2 * Math.PI) * 0.15)',
     group: 'Motion',
     description: 'A pronounced scale pulse.',
   },
   {
     label: 'Positive pulse',
-    source: 'value * (1 + abs(sin(time * 6.283)) * 0.15)',
+    source: 'value * (1 + Math.abs(Math.sin(time * 2 * Math.PI)) * 0.15)',
     group: 'Motion',
     description: 'Pulse above the authored scale without shrinking.',
   },
   {
     label: 'Alternating axes',
-    source: 'value * [1 + sin(time * 6.283) * 0.1, 1 + cos(time * 6.283) * 0.1]',
+    source:
+      '[value[0] * (1 + Math.sin(time * 2 * Math.PI) * 0.1), value[1] * (1 + Math.cos(time * 2 * Math.PI) * 0.1)]',
     group: 'Motion',
     description: 'Alternate the X and Y scale axes.',
   },
@@ -181,7 +182,7 @@ const SCALE_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Settle toward 100%',
-    source: 'lerp(value, [100, 100], clamp(time / 2, 0, 1))',
+    source: 'linear(time, 0, 2, value, [100, 100])',
     group: 'Timing',
     description: 'Blend both axes toward 100% over two seconds.',
   },
@@ -216,19 +217,19 @@ const ROTATION_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Gentle swing',
-    source: 'value + sin(time * 6.283) * 15',
+    source: 'value + Math.sin(time * 2 * Math.PI) * 15',
     group: 'Motion',
     description: 'Swing 15° around the authored angle.',
   },
   {
     label: 'Fast wobble',
-    source: 'value + sin(time * 18.849) * 6',
+    source: 'value + Math.sin(time * 6 * Math.PI) * 6',
     group: 'Motion',
     description: 'A small three-cycle-per-second wobble.',
   },
   {
     label: 'Rotate by frame',
-    source: 'value + frame * 2',
+    source: 'value + timeToFrames(time) * 2',
     group: 'Timing',
     description: 'Add two degrees per composition frame.',
   },
@@ -243,51 +244,51 @@ const OPACITY_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Invert opacity',
-    source: '1 - value',
+    source: '100 - value',
     group: 'Adjust',
-    description: 'Invert a normalized opacity value.',
+    description: 'Invert the opacity (0–100).',
   },
   {
     label: 'Clamp valid range',
-    source: 'clamp(value, 0, 1)',
+    source: 'clamp(value, 0, 100)',
     group: 'Adjust',
-    description: 'Keep opacity between 0 and 1.',
+    description: 'Keep opacity between 0 and 100.',
   },
   {
     label: 'Gentle pulse',
-    source: 'clamp(value + sin(time * 6.283) * 0.2, 0, 1)',
+    source: 'clamp(value + Math.sin(time * 2 * Math.PI) * 20, 0, 100)',
     group: 'Motion',
     description: 'Pulse opacity gently once per second.',
   },
   {
     label: 'Strong pulse',
-    source: 'clamp(value + sin(time * 6.283) * 0.4, 0, 1)',
+    source: 'clamp(value + Math.sin(time * 2 * Math.PI) * 40, 0, 100)',
     group: 'Motion',
     description: 'Pulse opacity strongly once per second.',
   },
   {
     label: 'Soft blink',
-    source: 'abs(sin(time * 3.142))',
+    source: 'Math.abs(Math.sin(time * Math.PI)) * 100',
     group: 'Motion',
     description: 'Fade between transparent and opaque every two seconds.',
   },
   {
     label: 'Rapid blink',
-    source: 'abs(sin(time * 12.566))',
+    source: 'Math.abs(Math.sin(time * 4 * Math.PI)) * 100',
     group: 'Motion',
     description: 'Fade rapidly between transparent and opaque.',
   },
   {
     label: 'Fade out',
-    source: 'clamp(value - time * 0.25, 0, 1)',
+    source: 'clamp(value - time * 25, 0, 100)',
     group: 'Timing',
-    description: 'Reduce opacity by 0.25 per second.',
+    description: 'Reduce opacity by 25 per second.',
   },
   {
     label: 'Fade in',
-    source: 'clamp(value + time * 0.25, 0, 1)',
+    source: 'clamp(value + time * 25, 0, 100)',
     group: 'Timing',
-    description: 'Increase opacity by 0.25 per second.',
+    description: 'Increase opacity by 25 per second.',
   },
 ]
 
@@ -306,13 +307,13 @@ const PERCENT_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Gentle pulse',
-    source: 'clamp(value + sin(time * 6.283) * 15, 0, 100)',
+    source: 'clamp(value + Math.sin(time * 2 * Math.PI) * 15, 0, 100)',
     group: 'Motion',
     description: 'Pulse within the 0–100 range.',
   },
   {
     label: 'Full ping-pong',
-    source: 'abs(sin(time * 3.142)) * 100',
+    source: 'Math.abs(Math.sin(time * Math.PI)) * 100',
     group: 'Motion',
     description: 'Travel smoothly between 0 and 100.',
   },
@@ -345,7 +346,7 @@ const OFFSET_PRESETS: readonly ExpressionPreset[] = [
   },
   {
     label: 'Gentle swing',
-    source: 'value + sin(time * 6.283) * 45',
+    source: 'value + Math.sin(time * 2 * Math.PI) * 45',
     group: 'Motion',
     description: 'Swing the path offset by 45°.',
   },
@@ -373,11 +374,11 @@ export function getExpressionPresets(
 }
 
 export const EXPRESSION_GUIDE_SECTIONS = [
-  { id: 'basics', label: 'Basics' },
-  { id: 'functions', label: 'Functions' },
-  { id: 'references', label: 'References' },
-  { id: 'errors', label: 'Errors' },
-  { id: 'recipes', label: 'Recipes' },
+  { id: 'basics' },
+  { id: 'functions' },
+  { id: 'references' },
+  { id: 'errors' },
+  { id: 'recipes' },
 ] as const
 
 export type ExpressionGuideSectionId = (typeof EXPRESSION_GUIDE_SECTIONS)[number]['id']
@@ -399,7 +400,7 @@ export const EXPRESSION_GUIDE_ITEMS: Record<
       description: 'The property value before this expression.',
     },
     { title: 'Seconds', syntax: 'time', description: 'Composition time in seconds.' },
-    { title: 'Frame', syntax: 'frame', description: 'The current composition frame.' },
+    { title: 'Frame', syntax: 'timeToFrames(time)', description: 'The current composition frame.' },
     {
       title: 'Arithmetic',
       syntax: '+  -  *  /',
@@ -408,30 +409,35 @@ export const EXPRESSION_GUIDE_ITEMS: Record<
     {
       title: 'Vector',
       syntax: '[x, y]',
-      description: 'A two-axis value for Position, Scale, or Anchor.',
+      description: 'A two-axis value for Position, Scale, or Anchor; read one axis with value[0].',
     },
   ],
   functions: [
     {
       title: 'Sine / cosine',
-      syntax: 'sin(x)  cos(x)',
-      description: 'Smooth repeating motion. One cycle is about 6.283 radians.',
+      syntax: 'Math.sin(x)  Math.cos(x)',
+      description: 'Smooth repeating motion. One cycle is 2 * Math.PI radians.',
     },
     {
       title: 'Absolute',
-      syntax: 'abs(x)',
+      syntax: 'Math.abs(x)',
       description: 'Turn negative values positive; useful for bounces.',
     },
     {
       title: 'Minimum / maximum',
-      syntax: 'min(a, b)  max(a, b)',
+      syntax: 'Math.min(a, b)  Math.max(a, b)',
       description: 'Choose the lower or higher value.',
     },
     { title: 'Clamp', syntax: 'clamp(x, min, max)', description: 'Keep a result inside a range.' },
     {
       title: 'Interpolate',
-      syntax: 'lerp(from, to, amount)',
-      description: 'Blend between values; amount 0–1 stays between them.',
+      syntax: 'linear(t, tMin, tMax, from, to)',
+      description: 'Map t from tMin–tMax onto from–to; ease() does the same with smoothing.',
+    },
+    {
+      title: 'Wiggle',
+      syntax: 'wiggle(freq, amp)',
+      description: 'Random motion around the value: freq wiggles per second, amp in property units.',
     },
   ],
   references: [
@@ -439,6 +445,16 @@ export const EXPRESSION_GUIDE_ITEMS: Record<
       title: 'Property reference',
       syntax: 'prop("layer-id", "property")',
       description: 'Read a compatible property from a layer.',
+    },
+    {
+      title: 'Layer by name',
+      syntax: 'thisComp.layer("Title").transform.position',
+      description: 'Read another layer\'s property the After Effects way.',
+    },
+    {
+      title: 'Expression Control',
+      syntax: 'effect("Accent")("Color")',
+      description: 'Read an Expression Control of this layer by name.',
     },
     {
       title: 'Pick property',
@@ -468,19 +484,19 @@ export const EXPRESSION_GUIDE_ITEMS: Record<
       description: 'The referenced layer or property no longer exists.',
     },
     {
-      title: 'Division by zero',
-      syntax: 'value / 0',
-      description: 'The previous value is kept and Apply stays disabled.',
+      title: 'Runtime error',
+      syntax: 'thisComp.layer("Gone")',
+      description: 'The property keeps its keyframed value; the error shows under the source.',
     },
     {
       title: 'Unknown name',
-      syntax: 'noise(time)',
-      description: 'Only the names and functions listed here are supported.',
+      syntax: 'sin(time)',
+      description: 'Math functions live on Math: write Math.sin(time).',
     },
     {
-      title: 'Invalid draft',
+      title: 'Syntax error',
       syntax: 'Apply disabled',
-      description: 'Fix the inline error or Cancel without changing the saved expression.',
+      description: 'The line, column and range of the error are marked; fix it or Cancel.',
     },
   ],
 }

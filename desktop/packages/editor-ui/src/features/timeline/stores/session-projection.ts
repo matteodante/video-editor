@@ -238,7 +238,6 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     compositionsById[c.id] = {
       name: c.name,
       editorKind: c.editorKind,
-      compositionControls: c.compositionControls,
       markers: c.markers,
       inPoint: c.inPoint,
       outPoint: c.outPoint,
@@ -366,7 +365,6 @@ export function projectSessionJsonToStores(
       items: compItems,
       transitions: (c.transitions ?? []) as Transition[],
       keyframes: mergeKeyframesWithMeta(c.keyframes ?? [], compItemIds),
-      ...(meta?.compositionControls ? { compositionControls: meta.compositionControls } : {}),
       ...(meta?.markers ? { markers: meta.markers } : {}),
       ...(meta?.inPoint !== undefined ? { inPoint: meta.inPoint } : {}),
       ...(meta?.outPoint !== undefined ? { outPoint: meta.outPoint } : {}),

@@ -79,7 +79,6 @@ export interface DopesheetEditorPropsInput {
   keyframesByProperty: DopesheetProps['keyframesByProperty']
   selectedItemKeyframes: ItemKeyframes | null
   propertyValues: DopesheetProps['propertyValues']
-  preExpressionPropertyValues: DopesheetProps['preExpressionPropertyValues']
   selectedKeyframeIds: DopesheetProps['selectedKeyframeIds']
   selectedEditorKeyframes: Array<{ ref: KeyframeRef; keyframe: Keyframe }>
   selectedEditorEasing: EasingType | undefined
@@ -92,7 +91,6 @@ export interface DopesheetEditorPropsInput {
   propertyLinkSourceLabels: DopesheetProps['propertyLinkSourceLabels']
   handlePropertyLinkPointerDown: DopesheetProps['onPropertyLinkPointerDown']
   handleRemovePropertyLink: DopesheetProps['onRemovePropertyLink']
-  resolveExpressionReference: DopesheetProps['resolveExpressionReference']
   handleSetPropertyExpression: DopesheetProps['onSetPropertyExpression']
   handleRemovePropertyExpression: DopesheetProps['onRemovePropertyExpression']
 
@@ -302,7 +300,6 @@ export function buildDopesheetEditorProps({
   keyframesByProperty,
   selectedItemKeyframes,
   propertyValues,
-  preExpressionPropertyValues,
   selectedKeyframeIds,
   selectedEditorKeyframes,
   selectedEditorEasing,
@@ -314,7 +311,6 @@ export function buildDopesheetEditorProps({
   propertyLinkSourceLabels,
   handlePropertyLinkPointerDown,
   handleRemovePropertyLink,
-  resolveExpressionReference,
   handleSetPropertyExpression,
   handleRemovePropertyExpression,
   hiddenVectorPropertyRows,
@@ -429,13 +425,11 @@ export function buildDopesheetEditorProps({
     frameViewport: editTimelineFrameViewport,
     keyframesByProperty,
     propertyValues,
-    preExpressionPropertyValues,
     propertyLinks: getDirectPropertyLinks(selectedItemKeyframes ?? undefined),
     propertyExpressions: buildPropertyExpressions(selectedItemKeyframes),
     propertyLinkSourceLabels,
     onPropertyLinkPointerDown: handlePropertyLinkPointerDown,
     onRemovePropertyLink: handleRemovePropertyLink,
-    resolveExpressionReference,
     onSetPropertyExpression: handleSetPropertyExpression,
     onRemovePropertyExpression: handleRemovePropertyExpression,
     hiddenPropertyRows: buildHiddenPropertyRows(

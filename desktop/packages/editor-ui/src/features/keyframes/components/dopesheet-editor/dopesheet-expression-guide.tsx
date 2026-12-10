@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/shared/ui/cn'
 import type { DirectLinkableProperty } from '@/types/keyframe'
@@ -21,6 +22,7 @@ export function DopesheetExpressionGuide({
   onApplyPreset,
   onClose,
 }: DopesheetExpressionGuideProps) {
+  const { t } = useTranslation()
   const [activeSection, setActiveSection] = useState<ExpressionGuideSectionId>('basics')
   const presets = getExpressionPresets(property)
 
@@ -28,7 +30,7 @@ export function DopesheetExpressionGuide({
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border/70 bg-background/60"
       role="region"
-      aria-label="Expression syntax guide"
+      aria-label={t('expressions.editor.guide')}
     >
       <div className="flex h-6 flex-shrink-0 items-center border-b border-border/60 px-1">
         <Button
@@ -37,10 +39,10 @@ export function DopesheetExpressionGuide({
           size="sm"
           className="h-5 gap-1 px-1.5 text-[9px]"
           onClick={onClose}
-          aria-label="Close expression syntax guide"
+          aria-label={t('expressions.editor.closeGuide')}
         >
           <ArrowLeft className="h-2.5 w-2.5" />
-          Syntax
+          {t('expressions.editor.syntax')}
         </Button>
         <div className="ml-1 flex min-w-0 flex-1 items-center gap-0.5" role="tablist">
           {EXPRESSION_GUIDE_SECTIONS.map((section) => (
@@ -55,7 +57,7 @@ export function DopesheetExpressionGuide({
               )}
               onClick={() => setActiveSection(section.id)}
             >
-              {section.label}
+              {t(`expressions.guide.sections.${section.id}`)}
             </button>
           ))}
         </div>

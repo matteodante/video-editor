@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Editor espressione di {{property}}",
+      "title": "Espressione di {{property}}",
+      "language": "After Effects",
+      "enabled": "Attiva",
+      "disabled": "Disattivata",
+      "remove": "Rimuovi",
+      "cancel": "Annulla",
+      "apply": "Applica",
+      "preValue": "Prima dell’espressione",
+      "postValue": "Dopo l’espressione",
+      "sourceLabel": "Codice dell’espressione di {{property}}",
+      "applyHint": "Ctrl/Cmd+Invio per applicare",
+      "checking": "Verifica in corso…",
+      "pickProperty": "Scegli proprietà",
+      "choosingProperty": "Scegli la proprietà…",
+      "pickHint": "Fai clic, poi scegli una proprietà evidenziata; oppure trascina direttamente",
+      "pickLabel": "Scegli una proprietà di riferimento per {{property}}",
+      "pickStatus": "Fai clic su una riga evidenziata · Esc per annullare",
+      "syntax": "Sintassi",
+      "openGuide": "Apri la guida alla sintassi delle espressioni",
+      "closeGuide": "Chiudi la guida alla sintassi delle espressioni",
+      "guide": "Guida alla sintassi delle espressioni",
+      "presets": "Preimpostazioni…",
+      "presetsLabel": "Preimpostazioni espressione"
+    },
+    "diagnostic": {
+      "compile": "Errore di sintassi",
+      "runtime": "Errore in esecuzione, resta il valore dei fotogrammi chiave",
+      "location": "riga {{line}}, colonna {{column}}"
+    },
+    "controls": {
+      "title": "Controlli espressione",
+      "empty": "Nessun controllo espressione su questo livello.",
+      "add": "Aggiungi controllo",
+      "kindLabel": "Tipo di controllo",
+      "rename": "Rinomina {{name}}",
+      "remove": "Rimuovi {{name}}",
+      "value": "Valore di {{name}}",
+      "valueLabel": "Valore",
+      "noLayer": "Nessuno",
+      "missingLayer": "Livello mancante",
+      "kinds": {
+        "slider": "Controllo cursore",
+        "angle": "Controllo angolo",
+        "point": "Controllo punto",
+        "point3d": "Controllo punto 3D",
+        "checkbox": "Controllo casella di controllo",
+        "color": "Controllo colore",
+        "layer": "Controllo livello"
+      },
+      "errors": {
+        "commandFailed": "Impossibile modificare il controllo espressione"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Regola",
+        "motion": "Movimento",
+        "timing": "Tempo"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Base",
+        "functions": "Funzioni",
+        "references": "Riferimenti",
+        "errors": "Errori",
+        "recipes": "Ricette"
+      }
+    }
+  }
+}

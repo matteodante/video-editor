@@ -199,6 +199,13 @@ async function importProjectFromSnapshot(
           ...link,
           sourceItemId: itemIdMap.get(link.sourceItemId) || link.sourceItemId,
         })),
+        ...(itemKeyframes.controls && {
+          controls: itemKeyframes.controls.map((control) =>
+            control.kind === 'layer'
+              ? { ...control, value: itemIdMap.get(control.value) || control.value }
+              : { ...control },
+          ),
+        }),
         properties: itemKeyframes.properties.map((prop) => ({
           ...prop,
           keyframes: prop.keyframes.map((kf) => ({

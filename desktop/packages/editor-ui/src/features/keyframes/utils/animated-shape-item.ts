@@ -2,10 +2,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { ShapeItem } from '@/types/timeline'
 import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
 import type { LinkedPropertyEvaluationContext } from './animated-transform-resolver'
-import {
-  resolveLinkedPropertyValue,
-  resolvePropertyExpressionValue,
-} from './animated-transform-resolver'
+import { resolveLinkedPropertyValue } from './animated-transform-resolver'
 import {
   getShapeAnimatableBaseValue,
   SHAPE_ANIMATABLE_PROPERTIES,
@@ -48,7 +45,7 @@ export function resolveAnimatedShapeItem(
   item: ShapeItem,
   itemKeyframes: ItemKeyframes | undefined,
   frame: number,
-  expressionContext?: LinkedPropertyEvaluationContext,
+  linkContext?: LinkedPropertyEvaluationContext,
 ): ShapeItem {
   if (!itemKeyframes) return item
 
@@ -56,23 +53,11 @@ export function resolveAnimatedShapeItem(
   for (const property of SHAPE_ANIMATABLE_PROPERTIES) {
     const keyframes = getPropertyKeyframes(itemKeyframes, property)
     const baseValue = getShapeAnimatableBaseValue(item, property)
-    const preExpressionValue = interpolatePropertyValue(keyframes, frame, baseValue)
-    if (expressionContext) {
-      const postLinkValue = resolveLinkedPropertyValue(
-        item.id,
-        property,
-        preExpressionValue,
-        expressionContext,
-      )
-      const expressionValue = resolvePropertyExpressionValue(
-        item.id,
-        property,
-        postLinkValue,
-        expressionContext,
-      ).value
-      resolved[property] = typeof expressionValue === 'number' ? expressionValue : postLinkValue
+    const keyframedValue = interpolatePropertyValue(keyframes, frame, baseValue)
+    if (linkContext) {
+      resolved[property] = resolveLinkedPropertyValue(item.id, property, keyframedValue, linkContext)
     } else if (keyframes.length > 0) {
-      resolved[property] = preExpressionValue
+      resolved[property] = keyframedValue
     }
   }
 

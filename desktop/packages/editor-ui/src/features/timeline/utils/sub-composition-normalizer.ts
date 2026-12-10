@@ -1,7 +1,7 @@
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { DEFAULT_TRACK_HEIGHT } from '../constants'
 import type { CompositionControlSchema } from '@/types/composition-controls'
-import { sanitizeCompositionControlSchema } from '@/shared/utils/composition-controls'
+import { parseCompositionControlSchema } from '@/shared/utils/composition-controls'
 
 type CompositionLike = {
   editorKind?: 'sequence' | 'composite-2d'
@@ -67,10 +67,7 @@ export function hydrateTracksFromItems(
 export function normalizeSubComposition<TComposition extends CompositionLike>(
   composition: TComposition,
 ): TComposition & { editorKind: 'sequence' | 'composite-2d' } {
-  const compositionControls = sanitizeCompositionControlSchema(
-    composition.compositionControls,
-    composition.items,
-  )
+  const compositionControls = parseCompositionControlSchema(composition.compositionControls)
   return {
     ...composition,
     editorKind: composition.editorKind === 'composite-2d' ? 'composite-2d' : 'sequence',

@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Şablonlar",
+    "projectSection": "Bu projede",
+    "packagesSection": "Kaydedilen paketler",
+    "projectEmpty": "Henüz şablon yok. Bir hareket kompozisyonu açın ve özelliklerini Yayınlanan denetimler altında açığa çıkarın.",
+    "packagesEmpty": "Çalışma alanının templates klasöründe henüz paket yok.",
+    "controlCount": "Denetimler: {{count}}",
+    "addToTimeline": "Zaman çizelgesine ekle",
+    "saveAsPackage": "Paket olarak kaydet",
+    "import": "İçe aktar",
+    "refresh": "Yenile",
+    "added": "{{name}} zaman çizelgesine eklendi",
+    "saved": "templates/{{file}} kaydedildi",
+    "imported": "{{name}} içe aktarıldı",
+    "errors": {
+      "commandFailed": "Şablon değişikliği uygulanmadı",
+      "addFailed": "Şablon zaman çizelgesine eklenemedi",
+      "saveFailed": "Paket kaydedilemedi",
+      "importFailed": "Paket içe aktarılamadı",
+      "listFailed": "templates klasörü okunamadı"
+    },
+    "controls": {
+      "authoringTitle": "Yayınlanan denetimler ({{count}})",
+      "authoringHint": "Bu kompozisyon yeniden kullanıldığında düzenlenebilir kalacak metinleri, renkleri ve Expression Control'leri seçin.",
+      "add": "Özelliği açığa çıkar",
+      "addAnother": "Başka bir özelliği açığa çıkar",
+      "allExposed": "Desteklenen tüm özellikler açığa çıkarıldı.",
+      "noCandidates": "Düzenlenebilir özellikleri açığa çıkarmak için bir metin ya da şekil katmanı veya bir Expression Control ekleyin.",
+      "rename": "{{name}} adını değiştir",
+      "remove": "{{name}} öğesini kaldır",
+      "instanceTitle": "Şablon denetimleri",
+      "instanceHint": "Değişiklikler yalnızca bu örneğe uygulanır. Nokta, şablondan farklı olan değerleri gösterir.",
+      "overridden": "{{name}} değiştirildi",
+      "reset": "{{name}} öğesini sıfırla",
+      "properties": {
+        "text": "Metin",
+        "textColor": "Metin rengi",
+        "fillColor": "Dolgu rengi",
+        "strokeColor": "Kontur rengi"
+      },
+      "kinds": {
+        "color": "Renk",
+        "slider": "Kaydırıcı",
+        "angle": "Açı",
+        "point": "Nokta",
+        "point3d": "3B Nokta",
+        "checkbox": "Onay kutusu"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

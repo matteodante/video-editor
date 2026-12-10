@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "{{property}} 表达式编辑器",
+      "title": "{{property}} 表达式",
+      "language": "After Effects",
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "remove": "移除",
+      "cancel": "取消",
+      "apply": "应用",
+      "preValue": "表达式之前",
+      "postValue": "表达式之后",
+      "sourceLabel": "{{property}} 表达式源代码",
+      "applyHint": "按 Ctrl/Cmd+Enter 应用",
+      "checking": "正在检查…",
+      "pickProperty": "选择属性",
+      "choosingProperty": "请选择属性…",
+      "pickHint": "点击后选择一个高亮的属性，或直接拖动",
+      "pickLabel": "为 {{property}} 选择参考属性",
+      "pickStatus": "点击高亮的行 · 按 Esc 取消",
+      "syntax": "语法",
+      "openGuide": "打开表达式语法指南",
+      "closeGuide": "关闭表达式语法指南",
+      "guide": "表达式语法指南",
+      "presets": "预设…",
+      "presetsLabel": "表达式预设"
+    },
+    "diagnostic": {
+      "compile": "语法错误",
+      "runtime": "运行时错误，保留关键帧值",
+      "location": "第 {{line}} 行，第 {{column}} 列"
+    },
+    "controls": {
+      "title": "表达式控制",
+      "empty": "此图层没有表达式控制。",
+      "add": "添加控制",
+      "kindLabel": "控制类型",
+      "rename": "重命名 {{name}}",
+      "remove": "移除 {{name}}",
+      "value": "{{name}} 的值",
+      "valueLabel": "值",
+      "noLayer": "无",
+      "missingLayer": "缺失的图层",
+      "kinds": {
+        "slider": "滑块控制",
+        "angle": "角度控制",
+        "point": "点控制",
+        "point3d": "3D 点控制",
+        "checkbox": "复选框控制",
+        "color": "颜色控制",
+        "layer": "图层控制"
+      },
+      "errors": {
+        "commandFailed": "无法更改表达式控制"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "调整",
+        "motion": "运动",
+        "timing": "时间"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "基础",
+        "functions": "函数",
+        "references": "引用",
+        "errors": "错误",
+        "recipes": "示例"
+      }
+    }
+  }
+}

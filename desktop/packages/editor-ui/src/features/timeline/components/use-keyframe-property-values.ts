@@ -1,10 +1,6 @@
 import { useCallback, useMemo, type RefObject } from 'react'
-import {
-  buildVectorPromotionPlan,
-  resolveExpressionReferenceValue,
-} from '@/features/timeline/deps/keyframes'
+import { buildVectorPromotionPlan } from '@/features/timeline/deps/keyframes'
 import { getEditorVectorKeyframeId } from '@/features/timeline/deps/keyframes-contract'
-import { isTransformAnimatableProperty } from '@/types/keyframe'
 import {
   buildEffectPropertyResetPlan,
   type EffectPropertyResetPlan,
@@ -41,14 +37,10 @@ interface UseKeyframePropertyValuesParams {
   availableProperties: AnimatableProperty[]
   vectorControlRows: VectorEditorRow[]
   vectorResolvedTransform: ResolvedTransform | null
-  vectorPreExpressionTransform: ResolvedTransform | null
   vectorBaseTransform: ResolvedTransform | null
   relativeFrame: number
-  currentFrame: number
   canvas: CanvasSettings
   surface: KeyframeEditorSurface
-  allItemsById: Record<string, TimelineItem>
-  allKeyframesByItemId: Record<string, ItemKeyframes>
   selectedKeyframes: KeyframeRef[]
   isVectorFrameBlocked: (frame?: number) => boolean
   ensureVectorKeyframeForLiveEdit: (ref: KeyframeRef) => {
@@ -115,14 +107,10 @@ export function useKeyframePropertyValues({
   availableProperties,
   vectorControlRows,
   vectorResolvedTransform,
-  vectorPreExpressionTransform,
   vectorBaseTransform,
   relativeFrame,
-  currentFrame,
   canvas,
   surface,
-  allItemsById,
-  allKeyframesByItemId,
   selectedKeyframes,
   isVectorFrameBlocked,
   ensureVectorKeyframeForLiveEdit,
@@ -164,57 +152,10 @@ export function useKeyframePropertyValues({
     vectorControlRows,
     vectorResolvedTransform,
   ])
-  const preExpressionPropertyValues = useMemo(() => {
-    if (!selectedItemForEditor) return {}
-    const values: Partial<Record<AnimatableProperty, number>> = {}
-    for (const property of availableProperties) {
-      const vectorRow =
-        surface === 'edit'
-          ? vectorControlRows.find(
-              (candidate) =>
-                candidate.proxyProperty === property ||
-                candidate.secondaryProxyProperty === property,
-            )
-          : undefined
-      if (vectorRow) {
-        values[property] =
-          vectorRow.proxyProperty === property
-            ? vectorRow.preExpressionValue.x
-            : vectorRow.preExpressionValue.y
-      } else if (vectorPreExpressionTransform && isTransformAnimatableProperty(property)) {
-        values[property] = vectorPreExpressionTransform[property]
-      } else {
-        values[property] = propertyValues[property]
-      }
-    }
-    return values
-  }, [
-    availableProperties,
-    propertyValues,
-    selectedItemForEditor,
-    surface,
-    vectorControlRows,
-    vectorPreExpressionTransform,
-  ])
-  const resolveExpressionReference = useCallback(
-    (itemId: string, property: DirectLinkableProperty) =>
-      resolveExpressionReferenceValue(itemId, property, {
-        globalFrame: currentFrame,
-        canvas,
-        getItem: (candidateId) => allItemsById[candidateId],
-        getKeyframes: (candidateId) => allKeyframesByItemId[candidateId],
-      }),
-    [allItemsById, allKeyframesByItemId, canvas, currentFrame],
-  )
   const handleSetPropertyExpression = useCallback(
     (property: DirectLinkableProperty, source: string, enabled: boolean) => {
       if (!selectedItemForEditor) return
-      timelineActions.setPropertyExpression(selectedItemForEditor.id, {
-        type: 'expression',
-        targetProperty: property,
-        source,
-        enabled,
-      })
+      timelineActions.setPropertyExpression(selectedItemForEditor.id, property, source, enabled)
     },
     [selectedItemForEditor],
   )
@@ -413,8 +354,6 @@ export function useKeyframePropertyValues({
 
   return {
     propertyValues,
-    preExpressionPropertyValues,
-    resolveExpressionReference,
     handleSetPropertyExpression,
     handleRemovePropertyExpression,
     handlePropertyValueCommit,

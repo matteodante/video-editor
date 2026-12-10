@@ -1,12 +1,19 @@
+import type { EditorCommand } from '@editor/host-bridge'
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
 import type {
   CompositionControlDefinition,
-  CompositionControlKind,
   CompositionControlProperty,
+  CompositionControlValue,
 } from '@/types/composition-controls'
-import { COMPOSITION_CONTROLS_VERSION } from '@/types/composition-controls'
+import {
+  buildCompositionControlOverrideCommand,
+  buildSetCompositionControlsCommand,
+  type CompositionControlPromotion,
+} from '@/shared/utils/composition-controls'
 import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { useCompositionsStore } from '../compositions-store'
-import { useItemsStore } from '../items-store'
+import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { execute } from './shared'
 
@@ -14,112 +21,166 @@ export interface AddCompositionControlInput {
   name: string
   targetItemId: string
   property: CompositionControlProperty
-  kind: CompositionControlKind
-  defaultValue: string
 }
-function getCompositionControlSource(compositionId: string) {
-  const composition = useCompositionsStore.getState().getComposition(compositionId)
-  if (!composition || composition.editorKind !== 'composite-2d') return null
-  const isActive = useCompositionNavigationStore.getState().activeCompositionId === compositionId
-  return {
-    composition,
-    items: isActive ? useItemsStore.getState().items : composition.items,
-    controls: composition.compositionControls?.controls ?? [],
+
+/**
+ * Applies a template command in the session (it re-projects the stores; undo comes with it). The
+ * session's refusal reaches the user as a toast; resolves whether the command applied.
+ */
+async function runTemplateCommand(command: EditorCommand, label: string): Promise<boolean> {
+  try {
+    await useSessionStore.getState().dispatchCommand(command, { type: label })
+    useTimelineSettingsStore.getState().markDirty()
+    return true
+  } catch (error) {
+    toast.error(i18n.t('templates.errors.commandFailed'), {
+      description: error instanceof Error ? error.message : String(error),
+    })
+    return false
   }
 }
 
-function commitControls(
-  compositionId: string,
-  controls: CompositionControlDefinition[],
-  items: ReturnType<typeof useItemsStore.getState>['items'],
-): void {
-  useCompositionsStore.getState().updateComposition(compositionId, {
-    items,
-    compositionControls:
-      controls.length > 0 ? { version: COMPOSITION_CONTROLS_VERSION, controls } : undefined,
-  })
-  useTimelineSettingsStore.getState().markDirty()
+function promotedControls(compositionId: string): CompositionControlDefinition[] {
+  const composition = useCompositionsStore.getState().getComposition(compositionId)
+  if (!composition || composition.editorKind !== 'composite-2d') return []
+  return composition.compositionControls?.controls ?? []
 }
 
-export function addCompositionControl(
+/** The current controls as promotions, defaults kept so the session does not read them again. */
+function asPromotions(controls: readonly CompositionControlDefinition[]): CompositionControlPromotion[] {
+  return controls.map(({ id, name, targetItemId, property, defaultValue }) => ({
+    id,
+    name,
+    targetItemId,
+    property,
+    defaultValue,
+  }))
+}
+
+/** Promotes a property of one of the composition's layers; resolves the new control's id. */
+export async function addCompositionControl(
   compositionId: string,
   input: AddCompositionControlInput,
-): string | null {
-  return execute(
+): Promise<string | null> {
+  const name = input.name.trim()
+  const controls = promotedControls(compositionId)
+  if (!name) return null
+  if (
+    controls.some(
+      (control) => control.targetItemId === input.targetItemId && control.property === input.property,
+    )
+  ) {
+    return null
+  }
+  const id = crypto.randomUUID()
+  const applied = await runTemplateCommand(
+    buildSetCompositionControlsCommand(compositionId, [
+      ...asPromotions(controls),
+      { id, name, targetItemId: input.targetItemId, property: input.property },
+    ]),
     'ADD_COMPOSITION_CONTROL',
-    () => {
-      const source = getCompositionControlSource(compositionId)
-      if (!source || !input.name.trim()) return null
-      if (
-        source.controls.some(
-          (control) =>
-            control.targetItemId === input.targetItemId && control.property === input.property,
-        )
-      ) {
-        return null
-      }
-
-      const id = crypto.randomUUID()
-      commitControls(
-        compositionId,
-        [
-          ...source.controls,
-          {
-            id,
-            name: input.name.trim(),
-            targetItemId: input.targetItemId,
-            property: input.property,
-            kind: input.kind,
-            defaultValue: input.defaultValue,
-          },
-        ],
-        source.items,
-      )
-      return id
-    },
-    { compositionId, property: input.property },
   )
+  return applied ? id : null
 }
 
-export function renameCompositionControl(
+export async function renameCompositionControl(
   compositionId: string,
   controlId: string,
   name: string,
-): boolean {
+): Promise<boolean> {
   const trimmedName = name.trim()
-  if (!trimmedName) return false
-  return execute(
+  const controls = promotedControls(compositionId)
+  const control = controls.find((candidate) => candidate.id === controlId)
+  if (!trimmedName || !control || control.name === trimmedName) return false
+  return runTemplateCommand(
+    buildSetCompositionControlsCommand(
+      compositionId,
+      asPromotions(controls).map((candidate) =>
+        candidate.id === controlId ? { ...candidate, name: trimmedName } : candidate,
+      ),
+    ),
     'RENAME_COMPOSITION_CONTROL',
-    () => {
-      const source = getCompositionControlSource(compositionId)
-      const control = source?.controls.find((candidate) => candidate.id === controlId)
-      if (!source || !control || control.name === trimmedName) return false
-      commitControls(
-        compositionId,
-        source.controls.map((candidate) =>
-          candidate.id === controlId ? { ...candidate, name: trimmedName } : candidate,
-        ),
-        source.items,
-      )
-      return true
-    },
-    { compositionId, controlId },
   )
 }
 
-export function removeCompositionControl(compositionId: string, controlId: string): boolean {
-  return execute(
+export async function removeCompositionControl(
+  compositionId: string,
+  controlId: string,
+): Promise<boolean> {
+  const controls = promotedControls(compositionId)
+  if (!controls.some((control) => control.id === controlId)) return false
+  return runTemplateCommand(
+    buildSetCompositionControlsCommand(
+      compositionId,
+      asPromotions(controls.filter((control) => control.id !== controlId)),
+    ),
     'REMOVE_COMPOSITION_CONTROL',
+  )
+}
+
+/**
+ * Imports a Motion Graphics Template package; resolves the template's composition id (renamed by
+ * the session when the project already uses it). The session keeps no editor kind or display
+ * name, so the imported compositions are marked as motion compositions and the template takes
+ * the package's name. The import runs on the root timeline, where the session records its undo.
+ */
+export async function importTemplatePackage(
+  packageJson: string,
+  name: string,
+): Promise<string | null> {
+  // The session keeps an import's undo on the root timeline: run it there so its history entry matches.
+  if (useCompositionNavigationStore.getState().activeCompositionId !== null) {
+    useCompositionNavigationStore.getState().switchToSequence(null)
+  }
+  let compositionIds: readonly string[]
+  try {
+    const delta = await useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'importTemplatePackage', package_json: packageJson }, { type: 'IMPORT_TEMPLATE_PACKAGE' })
+    compositionIds = delta?.affectedItemIds ?? []
+  } catch (error) {
+    toast.error(i18n.t('templates.errors.importFailed'), {
+      description: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  }
+  const rootId = compositionIds[0]
+  if (!rootId) return null
+  const displayName = name.trim()
+  execute(
+    'NAME_IMPORTED_TEMPLATE',
     () => {
-      const source = getCompositionControlSource(compositionId)
-      if (!source || !source.controls.some((control) => control.id === controlId)) return false
-      commitControls(
-        compositionId,
-        source.controls.filter((control) => control.id !== controlId),
-        source.items,
-      )
-      return true
+      const store = useCompositionsStore.getState()
+      for (const id of compositionIds) {
+        if (!store.getComposition(id)) continue
+        store.updateComposition(id, {
+          editorKind: 'composite-2d',
+          ...(id === rootId && displayName ? { name: displayName } : {}),
+        })
+      }
     },
-    { compositionId, controlId },
+    { compositionId: rootId },
+  )
+  useTimelineSettingsStore.getState().markDirty()
+  return rootId
+}
+
+/**
+ * Sets one template control's value on an instance (a composition layer in the open timeline);
+ * `null` clears it so the instance shows the template's own value.
+ */
+export function setCompositionControlOverride(
+  itemId: string,
+  controlId: string,
+  value: CompositionControlValue | null,
+): Promise<boolean> {
+  return runTemplateCommand(
+    buildCompositionControlOverrideCommand({
+      scopeCompositionId: useCompositionNavigationStore.getState().activeCompositionId,
+      itemId,
+      controlId,
+      value,
+    }),
+    value === null ? 'RESET_COMPOSITION_CONTROL_OVERRIDE' : 'SET_COMPOSITION_CONTROL_OVERRIDE',
   )
 }

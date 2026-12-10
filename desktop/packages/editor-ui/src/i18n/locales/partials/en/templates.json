@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Templates",
+    "projectSection": "In this project",
+    "packagesSection": "Saved packages",
+    "projectEmpty": "No templates yet. Open a motion composition and expose its properties under Published controls.",
+    "packagesEmpty": "No packages in the workspace templates folder yet.",
+    "controlCount": "Controls: {{count}}",
+    "addToTimeline": "Add to timeline",
+    "saveAsPackage": "Save as package",
+    "import": "Import",
+    "refresh": "Refresh",
+    "added": "Added {{name}} to the timeline",
+    "saved": "Saved templates/{{file}}",
+    "imported": "Imported {{name}}",
+    "errors": {
+      "commandFailed": "The template change was not applied",
+      "addFailed": "Could not add the template to the timeline",
+      "saveFailed": "Could not save the package",
+      "importFailed": "Could not import the package",
+      "listFailed": "Could not read the templates folder"
+    },
+    "controls": {
+      "authoringTitle": "Published controls ({{count}})",
+      "authoringHint": "Choose the text, colors and Expression Controls that stay editable when this composition is reused.",
+      "add": "Expose property",
+      "addAnother": "Expose another property",
+      "allExposed": "All supported properties are exposed.",
+      "noCandidates": "Add a text or shape layer, or an Expression Control, to expose editable properties.",
+      "rename": "Rename {{name}}",
+      "remove": "Remove {{name}}",
+      "instanceTitle": "Template controls",
+      "instanceHint": "Changes apply only to this instance. A dot marks values that differ from the template.",
+      "overridden": "{{name}} is overridden",
+      "reset": "Reset {{name}}",
+      "properties": {
+        "text": "Text",
+        "textColor": "Text color",
+        "fillColor": "Fill color",
+        "strokeColor": "Stroke color"
+      },
+      "kinds": {
+        "color": "Color",
+        "slider": "Slider",
+        "angle": "Angle",
+        "point": "Point",
+        "point3d": "3D Point",
+        "checkbox": "Checkbox"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

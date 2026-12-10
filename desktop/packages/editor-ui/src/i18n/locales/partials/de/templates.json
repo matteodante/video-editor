@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Vorlagen",
+    "projectSection": "In diesem Projekt",
+    "packagesSection": "Gespeicherte Pakete",
+    "projectEmpty": "Noch keine Vorlagen. Öffne eine Motion-Komposition und gib ihre Eigenschaften unter Veröffentlichte Steuerelemente frei.",
+    "packagesEmpty": "Noch keine Pakete im Ordner templates des Arbeitsbereichs.",
+    "controlCount": "Steuerelemente: {{count}}",
+    "addToTimeline": "Zur Timeline hinzufügen",
+    "saveAsPackage": "Als Paket speichern",
+    "import": "Importieren",
+    "refresh": "Aktualisieren",
+    "added": "{{name}} zur Timeline hinzugefügt",
+    "saved": "templates/{{file}} gespeichert",
+    "imported": "{{name}} importiert",
+    "errors": {
+      "commandFailed": "Die Änderung an der Vorlage wurde nicht übernommen",
+      "addFailed": "Die Vorlage konnte nicht zur Timeline hinzugefügt werden",
+      "saveFailed": "Das Paket konnte nicht gespeichert werden",
+      "importFailed": "Das Paket konnte nicht importiert werden",
+      "listFailed": "Der Ordner templates konnte nicht gelesen werden"
+    },
+    "controls": {
+      "authoringTitle": "Veröffentlichte Steuerelemente ({{count}})",
+      "authoringHint": "Wähle die Texte, Farben und Expression Controls, die bearbeitbar bleiben, wenn diese Komposition wiederverwendet wird.",
+      "add": "Eigenschaft freigeben",
+      "addAnother": "Weitere Eigenschaft freigeben",
+      "allExposed": "Alle unterstützten Eigenschaften sind freigegeben.",
+      "noCandidates": "Füge eine Text- oder Formebene oder ein Expression Control hinzu, um bearbeitbare Eigenschaften freizugeben.",
+      "rename": "{{name}} umbenennen",
+      "remove": "{{name}} entfernen",
+      "instanceTitle": "Vorlagen-Steuerelemente",
+      "instanceHint": "Änderungen gelten nur für diese Instanz. Ein Punkt markiert Werte, die von der Vorlage abweichen.",
+      "overridden": "{{name}} ist überschrieben",
+      "reset": "{{name}} zurücksetzen",
+      "properties": {
+        "text": "Text",
+        "textColor": "Textfarbe",
+        "fillColor": "Füllfarbe",
+        "strokeColor": "Konturfarbe"
+      },
+      "kinds": {
+        "color": "Farbe",
+        "slider": "Schieberegler",
+        "angle": "Winkel",
+        "point": "Punkt",
+        "point3d": "3D-Punkt",
+        "checkbox": "Kontrollkästchen"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

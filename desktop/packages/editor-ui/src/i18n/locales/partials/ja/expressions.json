@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "{{property}} のエクスプレッションエディター",
+      "title": "{{property}} のエクスプレッション",
+      "language": "After Effects",
+      "enabled": "有効",
+      "disabled": "無効",
+      "remove": "削除",
+      "cancel": "キャンセル",
+      "apply": "適用",
+      "preValue": "エクスプレッション適用前",
+      "postValue": "エクスプレッション適用後",
+      "sourceLabel": "{{property}} のエクスプレッションのソース",
+      "applyHint": "Ctrl/Cmd+Enter で適用",
+      "checking": "確認中…",
+      "pickProperty": "プロパティを選択",
+      "choosingProperty": "プロパティを選んでください…",
+      "pickHint": "クリックしてからハイライトされたプロパティを選択するか、直接ドラッグします",
+      "pickLabel": "{{property}} の参照プロパティを選択",
+      "pickStatus": "ハイライトされた行をクリック · Esc でキャンセル",
+      "syntax": "構文",
+      "openGuide": "エクスプレッション構文ガイドを開く",
+      "closeGuide": "エクスプレッション構文ガイドを閉じる",
+      "guide": "エクスプレッション構文ガイド",
+      "presets": "プリセット…",
+      "presetsLabel": "エクスプレッションのプリセット"
+    },
+    "diagnostic": {
+      "compile": "構文エラー",
+      "runtime": "実行時エラー（キーフレームの値を維持）",
+      "location": "{{line}} 行 {{column}} 列"
+    },
+    "controls": {
+      "title": "エクスプレッション制御",
+      "empty": "このレイヤーにはエクスプレッション制御がありません。",
+      "add": "制御を追加",
+      "kindLabel": "制御の種類",
+      "rename": "{{name}} の名前を変更",
+      "remove": "{{name}} を削除",
+      "value": "{{name}} の値",
+      "valueLabel": "値",
+      "noLayer": "なし",
+      "missingLayer": "見つからないレイヤー",
+      "kinds": {
+        "slider": "スライダー制御",
+        "angle": "角度制御",
+        "point": "ポイント制御",
+        "point3d": "3D ポイント制御",
+        "checkbox": "チェックボックス制御",
+        "color": "カラー制御",
+        "layer": "レイヤー制御"
+      },
+      "errors": {
+        "commandFailed": "エクスプレッション制御を変更できませんでした"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "調整",
+        "motion": "モーション",
+        "timing": "タイミング"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "基本",
+        "functions": "関数",
+        "references": "参照",
+        "errors": "エラー",
+        "recipes": "レシピ"
+      }
+    }
+  }
+}

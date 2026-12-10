@@ -12,7 +12,6 @@ import type {
 import {
   areDirectLinkPropertiesCompatible,
   getDirectPropertyLinks,
-  getPropertyExpressions,
   isShapeAnimatableProperty,
   isTransformAnimatableProperty,
   isVectorAnimatableProperty,
@@ -21,12 +20,6 @@ import { getSourceDimensions, resolveTransform } from '../deps/composition-runti
 import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
 import { getShapeAnimatableBaseValue } from './shape-animatable-properties'
 import { getVectorPropertyKeyframes, interpolateVectorPropertyValue } from './vector-interpolation'
-import {
-  evaluatePropertyExpression,
-  isExpressionValueCompatible,
-  type ExpressionValue,
-  type PropertyExpressionResult,
-} from './property-expression'
 
 const ANIMATABLE_TRANSFORM_PROPERTIES: TransformAnimatableProperty[] = [
   'x',
@@ -51,11 +44,10 @@ export interface LinkedPropertyEvaluationContext {
 interface LinkedTransformEvaluationState {
   cache: Map<string, number>
   vectorCache: Map<string, Vector2>
-  expressionCache: Map<string, ExpressionValue>
   active: Set<string>
 }
 
-function getPreExpressionValue(
+function getPreLinkValue(
   item: TimelineItem,
   property: LinkableAnimatableProperty,
   context: LinkedPropertyEvaluationContext,
@@ -81,12 +73,11 @@ function getPreExpressionValue(
 export function resolveLinkedPropertyValue(
   itemId: string,
   property: LinkableAnimatableProperty,
-  preExpressionValue: number,
+  preLinkValue: number,
   context: LinkedPropertyEvaluationContext,
   state: LinkedTransformEvaluationState = {
     cache: new Map(),
     vectorCache: new Map(),
-    expressionCache: new Map(),
     active: new Set(),
   },
 ): number {
@@ -95,20 +86,20 @@ export function resolveLinkedPropertyValue(
   const cached = state.cache.get(cacheKey)
   if (cached !== undefined) return cached
 
-  if (state.active.has(dependencyKey)) return preExpressionValue
+  if (state.active.has(dependencyKey)) return preLinkValue
 
   const link = getDirectPropertyLinks(context.getKeyframes(itemId)).find(
     (candidate) => candidate.targetProperty === property && candidate.enabled,
   )
   if (!link) {
-    state.cache.set(cacheKey, preExpressionValue)
-    return preExpressionValue
+    state.cache.set(cacheKey, preLinkValue)
+    return preLinkValue
   }
 
   const sourceItem = context.getItem(link.sourceItemId)
   if (!sourceItem) {
-    state.cache.set(cacheKey, preExpressionValue)
-    return preExpressionValue
+    state.cache.set(cacheKey, preLinkValue)
+    return preLinkValue
   }
 
   state.active.add(dependencyKey)
@@ -122,23 +113,23 @@ export function resolveLinkedPropertyValue(
         }
   if (isVectorAnimatableProperty(link.sourceProperty)) {
     state.active.delete(dependencyKey)
-    state.cache.set(cacheKey, preExpressionValue)
-    return preExpressionValue
+    state.cache.set(cacheKey, preLinkValue)
+    return preLinkValue
   }
-  const sourcePreExpressionValue = getPreExpressionValue(
+  const sourcePreLinkValue = getPreLinkValue(
     sourceItem,
     link.sourceProperty,
     sourceContext,
   )
-  if (sourcePreExpressionValue === null) {
+  if (sourcePreLinkValue === null) {
     state.active.delete(dependencyKey)
-    state.cache.set(cacheKey, preExpressionValue)
-    return preExpressionValue
+    state.cache.set(cacheKey, preLinkValue)
+    return preLinkValue
   }
   const linkedValue = resolveLinkedPropertyValue(
     sourceItem.id,
     link.sourceProperty,
-    sourcePreExpressionValue,
+    sourcePreLinkValue,
     sourceContext,
     state,
   )
@@ -292,99 +283,6 @@ function resolveLinkedVectorValue(
   return value
 }
 
-function resolveReferencedExpressionProperty(
-  itemId: string,
-  property: DirectLinkableProperty,
-  context: LinkedPropertyEvaluationContext,
-  state: LinkedTransformEvaluationState,
-): ExpressionValue | null {
-  const item = context.getItem(itemId)
-  if (!item) return null
-  if (isVectorAnimatableProperty(property)) {
-    const preLinkValue = getPreLinkVectorValue(item, property, context)
-    const postLinkValue = resolveLinkedVectorValue(item.id, property, preLinkValue, context, state)
-    return resolvePropertyExpressionValue(
-      item.id,
-      property,
-      postLinkValue,
-      context,
-      state,
-    ).value
-  }
-  const preLinkValue = getPreExpressionValue(item, property, context)
-  if (preLinkValue === null) return null
-  const postLinkValue = resolveLinkedPropertyValue(
-    item.id,
-    property,
-    preLinkValue,
-    context,
-    state,
-  )
-  return resolvePropertyExpressionValue(
-    item.id,
-    property,
-    postLinkValue,
-    context,
-    state,
-  ).value
-}
-
-export function resolveExpressionReferenceValue(
-  itemId: string,
-  property: DirectLinkableProperty,
-  context: LinkedPropertyEvaluationContext,
-): ExpressionValue | null {
-  return resolveReferencedExpressionProperty(itemId, property, context, {
-    cache: new Map(),
-    vectorCache: new Map(),
-    expressionCache: new Map(),
-    active: new Set(),
-  })
-}
-
-export function resolvePropertyExpressionValue(
-  itemId: string,
-  property: DirectLinkableProperty,
-  preExpressionValue: ExpressionValue,
-  context: LinkedPropertyEvaluationContext,
-  state: LinkedTransformEvaluationState = {
-    cache: new Map(),
-    vectorCache: new Map(),
-    expressionCache: new Map(),
-    active: new Set(),
-  },
-): PropertyExpressionResult {
-  const expression = getPropertyExpressions(context.getKeyframes(itemId)).find(
-    (candidate) => candidate.targetProperty === property && candidate.enabled,
-  )
-  if (!expression) return { value: preExpressionValue }
-  const dependencyKey = `expression:${itemId}:${property}`
-  const cacheKey = `${dependencyKey}@${context.globalFrame}`
-  const cached = state.expressionCache.get(cacheKey)
-  if (cached !== undefined) return { value: cached }
-  if (state.active.has(dependencyKey)) {
-    return { value: preExpressionValue, error: 'Expression dependency cycle' }
-  }
-
-  state.active.add(dependencyKey)
-  const result = evaluatePropertyExpression(expression.source, {
-    preValue: preExpressionValue,
-    globalFrame: context.globalFrame,
-    fps: context.canvas.fps,
-    resolveProperty: (sourceItemId, sourceProperty) =>
-      resolveReferencedExpressionProperty(sourceItemId, sourceProperty, context, state),
-  })
-  state.active.delete(dependencyKey)
-  if (result.error || !isExpressionValueCompatible(property, result.value)) {
-    return {
-      value: preExpressionValue,
-      error: result.error ?? 'Expression result has the wrong value type',
-    }
-  }
-  state.expressionCache.set(cacheKey, result.value)
-  return result
-}
-
 interface VectorTransformAnimation {
   result: ResolvedTransform
   hasPosition: boolean
@@ -524,82 +422,46 @@ function applyVectorPropertyLinks(params: {
   }
 }
 
-function applyVectorPropertyExpressions(params: {
-  baseResolved: ResolvedTransform
-  itemKeyframes: ItemKeyframes
-  vectorAnimation: VectorTransformAnimation
-  context: LinkedPropertyEvaluationContext
-  state: LinkedTransformEvaluationState
-}): void {
-  const { baseResolved, itemKeyframes, vectorAnimation, context, state } = params
-  for (const property of ['position', 'scale', 'anchor'] as const) {
-    const hasExpression = getPropertyExpressions(itemKeyframes).some(
-      (candidate) => candidate.targetProperty === property && candidate.enabled,
-    )
-    if (!hasExpression) continue
-    const preExpressionValue = getVectorTransformValue(property, baseResolved, vectorAnimation)
-    const result = resolvePropertyExpressionValue(
-      itemKeyframes.itemId,
-      property,
-      preExpressionValue,
-      context,
-      state,
-    ).value
-    if (typeof result === 'number') continue
-    applyVectorTransformValue(property, result, baseResolved, vectorAnimation)
-  }
-}
-
 function resolveScalarTransformProperty(params: {
   property: TransformAnimatableProperty
   baseResolved: ResolvedTransform
   vectorAnimation: VectorTransformAnimation
   itemKeyframes: ItemKeyframes
   frame: number
-  expressionContext: LinkedPropertyEvaluationContext | undefined
-  expressionState: LinkedTransformEvaluationState
+  linkContext: LinkedPropertyEvaluationContext | undefined
+  linkState: LinkedTransformEvaluationState
 }): number {
-  const {
-    property,
-    baseResolved,
-    vectorAnimation,
-    itemKeyframes,
-    frame,
-    expressionContext,
-    expressionState,
-  } = params
+  const { property, baseResolved, vectorAnimation, itemKeyframes, frame, linkContext, linkState } =
+    params
   const keyframes = getPropertyKeyframes(itemKeyframes, property)
   const controlledByVector = isControlledByVectorAnimation(property, vectorAnimation)
   const baseValue = controlledByVector ? vectorAnimation.result[property] : baseResolved[property]
-  const preExpressionValue = controlledByVector
+  const keyframedValue = controlledByVector
     ? baseValue
     : interpolatePropertyValue(keyframes, frame, baseValue)
 
-  if (expressionContext) {
-    const postLinkValue = resolveLinkedPropertyValue(
+  if (linkContext) {
+    return resolveLinkedPropertyValue(
       itemKeyframes.itemId,
       property,
-      preExpressionValue,
-      expressionContext,
-      expressionState,
+      keyframedValue,
+      linkContext,
+      linkState,
     )
-    const expressionResult = resolvePropertyExpressionValue(
-      itemKeyframes.itemId,
-      property,
-      postLinkValue,
-      expressionContext,
-      expressionState,
-    ).value
-    return typeof expressionResult === 'number' ? expressionResult : postLinkValue
   }
-  return keyframes.length > 0 ? preExpressionValue : vectorAnimation.result[property]
+  return keyframes.length > 0 ? keyframedValue : vectorAnimation.result[property]
 }
 
+/**
+ * The keyframed transform of a layer at `frame`, with property links applied when `linkContext` is
+ * given. Expressions are not applied: the Rust session alone evaluates them, so gizmos and panels
+ * work on the keyframed (pre-expression) value.
+ */
 export function resolveAnimatedTransform(
   baseResolved: ResolvedTransform,
   itemKeyframes: ItemKeyframes | undefined,
   frame: number,
-  expressionContext?: LinkedPropertyEvaluationContext,
+  linkContext?: LinkedPropertyEvaluationContext,
 ): ResolvedTransform {
   if (!itemKeyframes) {
     return baseResolved
@@ -609,30 +471,22 @@ export function resolveAnimatedTransform(
     baseResolved,
     itemKeyframes,
     frame,
-    expressionContext?.canvas.fps,
+    linkContext?.canvas.fps,
   )
 
-  const expressionState: LinkedTransformEvaluationState = {
+  const linkState: LinkedTransformEvaluationState = {
     cache: new Map(),
     vectorCache: new Map(),
-    expressionCache: new Map(),
     active: new Set(),
   }
 
-  if (expressionContext) {
+  if (linkContext) {
     applyVectorPropertyLinks({
       baseResolved,
       itemKeyframes,
       vectorAnimation,
-      context: expressionContext,
-      state: expressionState,
-    })
-    applyVectorPropertyExpressions({
-      baseResolved,
-      itemKeyframes,
-      vectorAnimation,
-      context: expressionContext,
-      state: expressionState,
+      context: linkContext,
+      state: linkState,
     })
   }
 
@@ -643,8 +497,8 @@ export function resolveAnimatedTransform(
       vectorAnimation,
       itemKeyframes,
       frame,
-      expressionContext,
-      expressionState,
+      linkContext,
+      linkState,
     })
   }
 

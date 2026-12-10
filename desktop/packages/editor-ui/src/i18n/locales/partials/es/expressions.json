@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Editor de expresión de {{property}}",
+      "title": "Expresión de {{property}}",
+      "language": "After Effects",
+      "enabled": "Activada",
+      "disabled": "Desactivada",
+      "remove": "Quitar",
+      "cancel": "Cancelar",
+      "apply": "Aplicar",
+      "preValue": "Antes de la expresión",
+      "postValue": "Después de la expresión",
+      "sourceLabel": "Código de la expresión de {{property}}",
+      "applyHint": "Ctrl/Cmd+Intro para aplicar",
+      "checking": "Comprobando…",
+      "pickProperty": "Elegir propiedad",
+      "choosingProperty": "Elige una propiedad…",
+      "pickHint": "Haz clic y elige una propiedad resaltada, o arrastra directamente",
+      "pickLabel": "Elegir una propiedad de referencia para {{property}}",
+      "pickStatus": "Haz clic en una fila resaltada · Esc para cancelar",
+      "syntax": "Sintaxis",
+      "openGuide": "Abrir la guía de sintaxis de expresiones",
+      "closeGuide": "Cerrar la guía de sintaxis de expresiones",
+      "guide": "Guía de sintaxis de expresiones",
+      "presets": "Ajustes preestablecidos…",
+      "presetsLabel": "Ajustes preestablecidos de expresión"
+    },
+    "diagnostic": {
+      "compile": "Error de sintaxis",
+      "runtime": "Error de ejecución, se mantiene el valor de los fotogramas clave",
+      "location": "línea {{line}}, columna {{column}}"
+    },
+    "controls": {
+      "title": "Controles de expresión",
+      "empty": "Esta capa no tiene controles de expresión.",
+      "add": "Añadir control",
+      "kindLabel": "Tipo de control",
+      "rename": "Cambiar nombre de {{name}}",
+      "remove": "Quitar {{name}}",
+      "value": "Valor de {{name}}",
+      "valueLabel": "Valor",
+      "noLayer": "Ninguna",
+      "missingLayer": "Capa no encontrada",
+      "kinds": {
+        "slider": "Control de deslizador",
+        "angle": "Control de ángulo",
+        "point": "Control de punto",
+        "point3d": "Control de punto 3D",
+        "checkbox": "Control de casilla",
+        "color": "Control de color",
+        "layer": "Control de capa"
+      },
+      "errors": {
+        "commandFailed": "No se pudo cambiar el control de expresión"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Ajustar",
+        "motion": "Movimiento",
+        "timing": "Tiempo"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Conceptos básicos",
+        "functions": "Funciones",
+        "references": "Referencias",
+        "errors": "Errores",
+        "recipes": "Recetas"
+      }
+    }
+  }
+}

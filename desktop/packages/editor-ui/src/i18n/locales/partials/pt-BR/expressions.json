@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Editor de expressão de {{property}}",
+      "title": "Expressão de {{property}}",
+      "language": "After Effects",
+      "enabled": "Ativada",
+      "disabled": "Desativada",
+      "remove": "Remover",
+      "cancel": "Cancelar",
+      "apply": "Aplicar",
+      "preValue": "Antes da expressão",
+      "postValue": "Depois da expressão",
+      "sourceLabel": "Código da expressão de {{property}}",
+      "applyHint": "Ctrl/Cmd+Enter para aplicar",
+      "checking": "Verificando…",
+      "pickProperty": "Escolher propriedade",
+      "choosingProperty": "Escolha uma propriedade…",
+      "pickHint": "Clique e escolha uma propriedade destacada, ou arraste diretamente",
+      "pickLabel": "Escolher uma propriedade de referência para {{property}}",
+      "pickStatus": "Clique em uma linha destacada · Esc para cancelar",
+      "syntax": "Sintaxe",
+      "openGuide": "Abrir o guia de sintaxe de expressões",
+      "closeGuide": "Fechar o guia de sintaxe de expressões",
+      "guide": "Guia de sintaxe de expressões",
+      "presets": "Predefinições…",
+      "presetsLabel": "Predefinições de expressão"
+    },
+    "diagnostic": {
+      "compile": "Erro de sintaxe",
+      "runtime": "Erro de execução, o valor dos quadros-chave é mantido",
+      "location": "linha {{line}}, coluna {{column}}"
+    },
+    "controls": {
+      "title": "Controles de expressão",
+      "empty": "Esta camada não tem controles de expressão.",
+      "add": "Adicionar controle",
+      "kindLabel": "Tipo de controle",
+      "rename": "Renomear {{name}}",
+      "remove": "Remover {{name}}",
+      "value": "Valor de {{name}}",
+      "valueLabel": "Valor",
+      "noLayer": "Nenhuma",
+      "missingLayer": "Camada ausente",
+      "kinds": {
+        "slider": "Controle deslizante",
+        "angle": "Controle de ângulo",
+        "point": "Controle de ponto",
+        "point3d": "Controle de ponto 3D",
+        "checkbox": "Controle de caixa de seleção",
+        "color": "Controle de cor",
+        "layer": "Controle de camada"
+      },
+      "errors": {
+        "commandFailed": "Não foi possível alterar o controle de expressão"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Ajustar",
+        "motion": "Movimento",
+        "timing": "Tempo"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Noções básicas",
+        "functions": "Funções",
+        "references": "Referências",
+        "errors": "Erros",
+        "recipes": "Receitas"
+      }
+    }
+  }
+}

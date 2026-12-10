@@ -190,6 +190,39 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/features/templates/` | `v2` | Motion Graphics Template browser: the project's templates and the workspace `templates/` packages, added to the timeline, saved and imported through the Rust `Session` |
+| `desktop/packages/editor-ui/src/features/editor/deps/templates.ts` | `v2` | editor's dependency on the template browser panel |
+| `desktop/packages/editor-ui/src/features/editor/deps/templates-contract.ts` | `v2` | |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/composition-control-labels.tsx` | `v2` | kind icons and property names of promoted template controls |
+| `desktop/packages/editor-ui/src/features/timeline/stores/composition-controls-session.test.ts` | `v2` | Vitest specs for template promotion, instance overrides and package import through the session |
+| `desktop/packages/editor-ui/src/shared/utils/composition-controls.test.ts` | `v2` | Vitest specs for template control schema parity with the Rust session and the template commands |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/templates.json` | `v2` | template browser and template control strings |
+| `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/expression-diagnostics.ts` | `v2` | diagnostic range slicing, reported value formatting, and which diagnostic the expression editor shows |
+| `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/expression-diagnostics.test.tsx` | `v2` | Vitest specs for diagnostic ranges, value formatting, and the expression editor's diagnostic and Apply states |
+| `desktop/packages/editor-ui/src/features/keyframes/components/dopesheet-editor/use-expression-session.ts` | `v2` | debounced `checkExpression` and playhead `expressionReport` queries to the Rust `Session` |
+| `desktop/packages/editor-ui/src/features/keyframes/components/expression-controls/` | `v2` | Expression Controls inspector (per-kind value editors, rename, remove, add) and its `setExpressionControl` / `removeExpressionControl` commands |
+| `desktop/packages/editor-ui/src/features/keyframes/deps/active-composition.ts` | `v2` | keyframes' dependency on the active composition id |
+| `desktop/packages/editor-ui/src/features/keyframes/deps/active-composition-contract.ts` | `v2` |  |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-expressions.test.ts` | `v2` | Vitest specs: After Effects expressions and Expression Controls survive session patches, project load and save |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |

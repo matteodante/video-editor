@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Éditeur d’expression de {{property}}",
+      "title": "Expression de {{property}}",
+      "language": "After Effects",
+      "enabled": "Activée",
+      "disabled": "Désactivée",
+      "remove": "Supprimer",
+      "cancel": "Annuler",
+      "apply": "Appliquer",
+      "preValue": "Avant l’expression",
+      "postValue": "Après l’expression",
+      "sourceLabel": "Source de l’expression de {{property}}",
+      "applyHint": "Ctrl/Cmd+Entrée pour appliquer",
+      "checking": "Vérification…",
+      "pickProperty": "Choisir une propriété",
+      "choosingProperty": "Choisissez une propriété…",
+      "pickHint": "Cliquez, puis choisissez une propriété en surbrillance, ou faites glisser directement",
+      "pickLabel": "Choisir une propriété de référence pour {{property}}",
+      "pickStatus": "Cliquez sur une ligne en surbrillance · Échap pour annuler",
+      "syntax": "Syntaxe",
+      "openGuide": "Ouvrir le guide de syntaxe des expressions",
+      "closeGuide": "Fermer le guide de syntaxe des expressions",
+      "guide": "Guide de syntaxe des expressions",
+      "presets": "Préréglages…",
+      "presetsLabel": "Préréglages d’expression"
+    },
+    "diagnostic": {
+      "compile": "Erreur de syntaxe",
+      "runtime": "Erreur d’exécution, la valeur des images clés est conservée",
+      "location": "ligne {{line}}, colonne {{column}}"
+    },
+    "controls": {
+      "title": "Paramètres pour expressions",
+      "empty": "Ce calque n’a aucun paramètre pour expressions.",
+      "add": "Ajouter un paramètre",
+      "kindLabel": "Type de paramètre",
+      "rename": "Renommer {{name}}",
+      "remove": "Supprimer {{name}}",
+      "value": "Valeur de {{name}}",
+      "valueLabel": "Valeur",
+      "noLayer": "Aucun",
+      "missingLayer": "Calque introuvable",
+      "kinds": {
+        "slider": "Paramètre glissière",
+        "angle": "Paramètre angle",
+        "point": "Paramètre point",
+        "point3d": "Paramètre point 3D",
+        "checkbox": "Paramètre case à cocher",
+        "color": "Paramètre couleur",
+        "layer": "Paramètre calque"
+      },
+      "errors": {
+        "commandFailed": "Impossible de modifier le paramètre pour expressions"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Ajuster",
+        "motion": "Mouvement",
+        "timing": "Minutage"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Notions de base",
+        "functions": "Fonctions",
+        "references": "Références",
+        "errors": "Erreurs",
+        "recipes": "Recettes"
+      }
+    }
+  }
+}

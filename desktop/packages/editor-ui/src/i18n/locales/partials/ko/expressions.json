@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "{{property}} 표현식 편집기",
+      "title": "{{property}} 표현식",
+      "language": "After Effects",
+      "enabled": "사용",
+      "disabled": "사용 안 함",
+      "remove": "제거",
+      "cancel": "취소",
+      "apply": "적용",
+      "preValue": "표현식 적용 전",
+      "postValue": "표현식 적용 후",
+      "sourceLabel": "{{property}} 표현식 소스",
+      "applyHint": "Ctrl/Cmd+Enter로 적용",
+      "checking": "확인 중…",
+      "pickProperty": "속성 선택",
+      "choosingProperty": "속성을 선택하세요…",
+      "pickHint": "클릭한 다음 강조 표시된 속성을 선택하거나 바로 드래그하세요",
+      "pickLabel": "{{property}}의 참조 속성 선택",
+      "pickStatus": "강조 표시된 행 클릭 · Esc로 취소",
+      "syntax": "구문",
+      "openGuide": "표현식 구문 가이드 열기",
+      "closeGuide": "표현식 구문 가이드 닫기",
+      "guide": "표현식 구문 가이드",
+      "presets": "사전 설정…",
+      "presetsLabel": "표현식 사전 설정"
+    },
+    "diagnostic": {
+      "compile": "구문 오류",
+      "runtime": "실행 오류, 키프레임 값 유지",
+      "location": "{{line}}행 {{column}}열"
+    },
+    "controls": {
+      "title": "표현식 컨트롤",
+      "empty": "이 레이어에는 표현식 컨트롤이 없습니다.",
+      "add": "컨트롤 추가",
+      "kindLabel": "컨트롤 유형",
+      "rename": "{{name}} 이름 바꾸기",
+      "remove": "{{name}} 제거",
+      "value": "{{name}} 값",
+      "valueLabel": "값",
+      "noLayer": "없음",
+      "missingLayer": "없는 레이어",
+      "kinds": {
+        "slider": "슬라이더 컨트롤",
+        "angle": "각도 컨트롤",
+        "point": "포인트 컨트롤",
+        "point3d": "3D 포인트 컨트롤",
+        "checkbox": "확인란 컨트롤",
+        "color": "색상 컨트롤",
+        "layer": "레이어 컨트롤"
+      },
+      "errors": {
+        "commandFailed": "표현식 컨트롤을 변경할 수 없습니다"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "조정",
+        "motion": "모션",
+        "timing": "타이밍"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "기본",
+        "functions": "함수",
+        "references": "참조",
+        "errors": "오류",
+        "recipes": "레시피"
+      }
+    }
+  }
+}

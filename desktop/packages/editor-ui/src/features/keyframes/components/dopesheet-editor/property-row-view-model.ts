@@ -11,13 +11,7 @@ import {
   isLinkableAnimatableProperty,
   type AnimatableProperty,
   type DirectLinkableProperty,
-  type PropertyExpression,
 } from '@/types/keyframe'
-import {
-  evaluatePropertyExpression,
-  isExpressionValueCompatible,
-  type ExpressionValue,
-} from '@/features/keyframes/utils/property-expression'
 import {
   getKeyframePropertyLabel,
   getKeyframePropertyShortLabel,
@@ -28,11 +22,6 @@ import {
 } from '@/features/keyframes/property-value-ranges'
 import { colorStringToKeyframeValue } from '@/features/keyframes/utils/color-keyframes'
 import type { CompoundPropertyInputConfig } from './compound-property-inputs'
-
-export interface PropertyRowExpressionEditor {
-  property: DirectLinkableProperty
-  source: string
-}
 
 export function resolveNumericInputRange(property: AnimatableProperty): {
   step: number | undefined
@@ -161,66 +150,6 @@ export function resolvePropertyRowLinkable(
   compoundRow: CompoundPropertyInputConfig | undefined,
 ): DirectLinkableProperty | null {
   return compoundRow?.linkProperty ?? (isLinkableAnimatableProperty(property) ? property : null)
-}
-
-export function resolvePropertyRowPreExpressionValue(
-  property: AnimatableProperty,
-  compoundRow: CompoundPropertyInputConfig | undefined,
-  preExpressionPropertyValues: Partial<Record<AnimatableProperty, number>>,
-  propertyValues: Partial<Record<AnimatableProperty, number>>,
-): ExpressionValue | undefined {
-  return compoundRow
-    ? (compoundRow.preExpressionValue ?? compoundRow.value)
-    : (preExpressionPropertyValues[property] ?? propertyValues[property])
-}
-
-export interface PropertyRowExpressionErrorArgs {
-  linkableProperty: DirectLinkableProperty | null
-  preExpressionValue: ExpressionValue | undefined
-  expressionEditor: PropertyRowExpressionEditor | null
-  propertyExpression: PropertyExpression | undefined
-  globalFrame: number | null | undefined
-  itemFrom: number
-  currentFrame: number
-  fps: number
-  resolveExpressionReference?: (
-    itemId: string,
-    property: DirectLinkableProperty,
-  ) => ExpressionValue | null
-}
-
-export function resolvePropertyRowExpressionError({
-  linkableProperty,
-  preExpressionValue,
-  expressionEditor,
-  propertyExpression,
-  globalFrame,
-  itemFrom,
-  currentFrame,
-  fps,
-  resolveExpressionReference,
-}: PropertyRowExpressionErrorArgs): string | undefined {
-  const editedExpression =
-    linkableProperty && expressionEditor?.property === linkableProperty ? expressionEditor : null
-  const preview =
-    linkableProperty && preExpressionValue !== undefined && (editedExpression || propertyExpression)
-      ? evaluatePropertyExpression(
-          editedExpression?.source ?? propertyExpression?.source ?? 'value',
-          {
-            preValue: preExpressionValue,
-            globalFrame: globalFrame ?? itemFrom + currentFrame,
-            fps,
-            resolveProperty: (sourceItemId, sourceProperty) =>
-              resolveExpressionReference?.(sourceItemId, sourceProperty) ?? null,
-          },
-        )
-      : undefined
-  return (
-    preview?.error ??
-    (linkableProperty && preview && !isExpressionValueCompatible(linkableProperty, preview.value)
-      ? 'Expression result has the wrong value type'
-      : undefined)
-  )
 }
 
 export interface PropertyRowResetStateArgs {

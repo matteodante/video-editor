@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "{{property}} expression editor",
+      "title": "{{property}} expression",
+      "language": "After Effects",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "remove": "Remove",
+      "cancel": "Cancel",
+      "apply": "Apply",
+      "preValue": "Pre-expression",
+      "postValue": "Post-expression",
+      "sourceLabel": "{{property}} expression source",
+      "applyHint": "Ctrl/Cmd+Enter to apply",
+      "checking": "Checking…",
+      "pickProperty": "Pick property",
+      "choosingProperty": "Choose property…",
+      "pickHint": "Click, then choose a highlighted property; or drag directly",
+      "pickLabel": "Pick a reference property for {{property}}",
+      "pickStatus": "Click a highlighted row · Esc to cancel",
+      "syntax": "Syntax",
+      "openGuide": "Open expression syntax guide",
+      "closeGuide": "Close expression syntax guide",
+      "guide": "Expression syntax guide",
+      "presets": "Presets…",
+      "presetsLabel": "Expression presets"
+    },
+    "diagnostic": {
+      "compile": "Syntax error",
+      "runtime": "Runtime error, keyframed value kept",
+      "location": "line {{line}}, column {{column}}"
+    },
+    "controls": {
+      "title": "Expression Controls",
+      "empty": "No Expression Controls on this layer.",
+      "add": "Add control",
+      "kindLabel": "Control type",
+      "rename": "Rename {{name}}",
+      "remove": "Remove {{name}}",
+      "value": "{{name}} value",
+      "valueLabel": "Value",
+      "noLayer": "None",
+      "missingLayer": "Missing layer",
+      "kinds": {
+        "slider": "Slider Control",
+        "angle": "Angle Control",
+        "point": "Point Control",
+        "point3d": "3D Point Control",
+        "checkbox": "Checkbox Control",
+        "color": "Color Control",
+        "layer": "Layer Control"
+      },
+      "errors": {
+        "commandFailed": "The Expression Control could not be changed"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Adjust",
+        "motion": "Motion",
+        "timing": "Timing"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Basics",
+        "functions": "Functions",
+        "references": "References",
+        "errors": "Errors",
+        "recipes": "Recipes"
+      }
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Ausdruckseditor für {{property}}",
+      "title": "Ausdruck für {{property}}",
+      "language": "After Effects",
+      "enabled": "Aktiviert",
+      "disabled": "Deaktiviert",
+      "remove": "Entfernen",
+      "cancel": "Abbrechen",
+      "apply": "Anwenden",
+      "preValue": "Vor dem Ausdruck",
+      "postValue": "Nach dem Ausdruck",
+      "sourceLabel": "Ausdrucksquelltext für {{property}}",
+      "applyHint": "Strg/Cmd+Eingabe zum Anwenden",
+      "checking": "Wird geprüft…",
+      "pickProperty": "Eigenschaft wählen",
+      "choosingProperty": "Eigenschaft auswählen…",
+      "pickHint": "Klicken und dann eine hervorgehobene Eigenschaft wählen oder direkt ziehen",
+      "pickLabel": "Referenzeigenschaft für {{property}} wählen",
+      "pickStatus": "Auf eine hervorgehobene Zeile klicken · Esc zum Abbrechen",
+      "syntax": "Syntax",
+      "openGuide": "Syntaxhilfe für Ausdrücke öffnen",
+      "closeGuide": "Syntaxhilfe für Ausdrücke schließen",
+      "guide": "Syntaxhilfe für Ausdrücke",
+      "presets": "Vorgaben…",
+      "presetsLabel": "Ausdrucksvorgaben"
+    },
+    "diagnostic": {
+      "compile": "Syntaxfehler",
+      "runtime": "Laufzeitfehler, Keyframe-Wert bleibt erhalten",
+      "location": "Zeile {{line}}, Spalte {{column}}"
+    },
+    "controls": {
+      "title": "Expressionssteuerungen",
+      "empty": "Diese Ebene hat keine Expressionssteuerungen.",
+      "add": "Steuerung hinzufügen",
+      "kindLabel": "Steuerungstyp",
+      "rename": "{{name}} umbenennen",
+      "remove": "{{name}} entfernen",
+      "value": "Wert von {{name}}",
+      "valueLabel": "Wert",
+      "noLayer": "Keine",
+      "missingLayer": "Fehlende Ebene",
+      "kinds": {
+        "slider": "Schieberegler",
+        "angle": "Winkelsteuerung",
+        "point": "Punktsteuerung",
+        "point3d": "3D-Punktsteuerung",
+        "checkbox": "Kontrollkästchen",
+        "color": "Farbsteuerung",
+        "layer": "Ebenensteuerung"
+      },
+      "errors": {
+        "commandFailed": "Die Expressionssteuerung konnte nicht geändert werden"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Anpassen",
+        "motion": "Bewegung",
+        "timing": "Timing"
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Grundlagen",
+        "functions": "Funktionen",
+        "references": "Verweise",
+        "errors": "Fehler",
+        "recipes": "Rezepte"
+      }
+    }
+  }
+}
