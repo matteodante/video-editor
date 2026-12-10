@@ -186,6 +186,32 @@ mod tests {
     use crate::project::Project;
 
     fn project(layer_extra: &str, keyframes: &str) -> Project {
+        project_with(
+            (128.0, 72.0),
+            &composition("sub", "", ""),
+            layer_extra,
+            keyframes,
+        )
+    }
+
+    /// The nested composition `id` (24 fps, 128x72, 48 frames) with its tracks and items as JSON.
+    fn composition(id: &str, tracks: &str, items: &str) -> String {
+        format!(
+            r#"{{
+              "id": "{id}", "name": "sub", "fps": 24, "width": 128, "height": 72, "durationInFrames": 48,
+              "tracks": [{tracks}], "items": [{items}], "transitions": [], "keyframes": []
+            }}"#
+        )
+    }
+
+    /// The test project: the composition layer `c` with its box at `box_size`, and `compositions` (JSON).
+    fn project_with(
+        box_size: (f64, f64),
+        compositions: &str,
+        layer_extra: &str,
+        keyframes: &str,
+    ) -> Project {
+        let (width, height) = box_size;
         let json = format!(
             r##"{{
               "schemaVersion": "{schema}",
@@ -196,15 +222,12 @@ mod tests {
                   "id": "c", "type": "composition", "trackId": "t", "compositionId": "sub",
                   "from": 10, "durationInFrames": 90, "compositionWidth": 128, "compositionHeight": 72,
                   "sourceStart": 4, "speed": 1,
-                  "transform": {{"x": 0, "y": 0, "width": 128, "height": 72, "rotation": 0, "opacity": 1}}
+                  "transform": {{"x": 0, "y": 0, "width": {width}, "height": {height}, "rotation": 0, "opacity": 1}}
                   {layer_extra}
                 }}],
                 "transitions": [],
                 "keyframes": [{keyframes}],
-                "compositions": [{{
-                  "id": "sub", "name": "sub", "fps": 24, "width": 128, "height": 72, "durationInFrames": 48,
-                  "tracks": [], "items": [], "transitions": [], "keyframes": []
-                }}]
+                "compositions": [{compositions}]
               }}
             }}"##,
             schema = crate::project::SCHEMA_VERSION
@@ -327,35 +350,25 @@ mod tests {
 
     /// The test project with its composition layer's box set to `box_size`, the nested composition holding `inside`.
     fn scaled(box_size: (f64, f64), inside: Inside) -> Project {
-        let p = project("", "");
-        let mut json: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
-        let item = &mut json["timeline"]["items"][0]["transform"];
-        item["width"] = box_size.0.into();
-        item["height"] = box_size.1.into();
-        let track = serde_json::json!([{"id": "st", "name": "st", "kind": "video", "order": 0, "items": []}]);
-        let shape = serde_json::json!({"id": "dot", "type": "shape", "trackId": "st", "from": 0,
+        let track = r#"{"id": "st", "name": "st", "kind": "video", "order": 0, "items": []}"#;
+        let shape = r##"{"id": "dot", "type": "shape", "trackId": "st", "from": 0,
             "durationInFrames": 48, "shapeType": "circle", "fillColor": "#ffffff",
-            "transform": {"x": 0, "y": 0, "width": 40, "height": 40, "rotation": 0, "opacity": 1}});
-        let comps = json["timeline"]["compositions"].as_array_mut().unwrap();
-        match inside {
-            Inside::Nothing => {}
-            Inside::Shape => {
-                comps[0]["tracks"] = track;
-                comps[0]["items"] = serde_json::json!([shape]);
-            }
+            "transform": {"x": 0, "y": 0, "width": 40, "height": 40, "rotation": 0, "opacity": 1}}"##;
+        let compositions = match inside {
+            Inside::Nothing => composition("sub", "", ""),
+            Inside::Shape => composition("sub", track, shape),
             Inside::NestedShape => {
-                comps[0]["tracks"] = track.clone();
-                comps[0]["items"] = serde_json::json!([{"id": "inner", "type": "composition",
+                let inner = r#"{"id": "inner", "type": "composition",
                     "trackId": "st", "compositionId": "leaf", "from": 0, "durationInFrames": 48,
                     "compositionWidth": 64, "compositionHeight": 36,
-                    "transform": {"x": 0, "y": 0, "width": 64, "height": 36, "rotation": 0, "opacity": 1}}]);
-                let mut leaf = comps[0].clone();
-                leaf["id"] = "leaf".into();
-                leaf["items"] = serde_json::json!([shape]);
-                leaf["tracks"] = track;
-                comps.push(leaf);
+                    "transform": {"x": 0, "y": 0, "width": 64, "height": 36, "rotation": 0, "opacity": 1}}"#;
+                let (sub, leaf) = (
+                    composition("sub", track, inner),
+                    composition("leaf", track, shape),
+                );
+                format!("{sub}, {leaf}")
             }
-        }
-        Project::parse(&json.to_string()).unwrap_or_else(|e| panic!("{}", e.0))
+        };
+        project_with(box_size, &compositions, "", "")
     }
 }

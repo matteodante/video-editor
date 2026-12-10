@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError};
 use crate::project::{Composition, Project, Timeline};
 
@@ -176,54 +174,19 @@ pub(super) fn exec(
             composition_id,
             patch_json,
         } => {
-            let mut touch_meta = false;
-            let mut touch_master = false;
-            let mut touch_eq = false;
-            let mut touch_root_tl = false;
-            let mut touched_comps = BTreeSet::new();
-            let parsed: serde_json::Value =
-                serde_json::from_str(patch_json).map_err(|e| SessionError::Parse {
-                    reason: format!("invalid patch JSON: {e}"),
-                })?;
-            if let Some(ops) = parsed.get("ops").and_then(serde_json::Value::as_array) {
-                for op in ops {
-                    let kind = op.get("op").and_then(serde_json::Value::as_str);
-                    if kind == Some("set") {
-                        match op.get("key").and_then(serde_json::Value::as_str) {
-                            Some("metadata") => touch_meta = true,
-                            Some("masterBusDb") => touch_master = true,
-                            Some("busAudioEq") => touch_eq = true,
-                            _ => touch_root_tl = true,
-                        }
-                    } else if let Some(cid) =
-                        op.get("composition").and_then(serde_json::Value::as_str)
-                    {
-                        touched_comps.insert(cid.to_owned());
-                    } else if op.get("in").and_then(serde_json::Value::as_str)
-                        == Some("compositions")
-                    {
-                        if let Some(cid) = op
-                            .get("id")
-                            .or_else(|| op.get("value").and_then(|v| v.get("id")))
-                            .and_then(serde_json::Value::as_str)
-                        {
-                            touched_comps.insert(cid.to_owned());
-                        }
-                    } else {
-                        touch_root_tl = true;
-                    }
-                }
-            }
-            let root_metadata = touch_meta.then_some((
+            let targets = crate::project::io::patch_targets(patch_json)
+                .map_err(|reason| SessionError::Parse { reason })?;
+            let root_metadata = targets.metadata.then_some((
                 project.width,
                 project.height,
                 project.fps,
                 project.background,
             ));
-            let root_master_bus_db = touch_master.then_some(project.master_bus_db);
-            let root_bus_audio_eq = touch_eq.then(|| project.bus_audio_eq.clone());
-            let root_timeline = touch_root_tl.then(|| project.timeline.clone());
-            let compositions = touched_comps
+            let root_master_bus_db = targets.master_bus_db.then_some(project.master_bus_db);
+            let root_bus_audio_eq = targets.bus_audio_eq.then(|| project.bus_audio_eq.clone());
+            let root_timeline = targets.root_timeline.then(|| project.timeline.clone());
+            let compositions = targets
+                .compositions
                 .into_iter()
                 .map(|cid| {
                     let prev = project.compositions.get(&cid).cloned();

@@ -382,6 +382,17 @@ const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
     ),
 ];
 
+/// The modules of `editor-core`, `editor-engine` and `editor-gpu` that may hold `serde_json::Value` (besides an
+/// `interchange` module): each decodes JSON that arrives from outside and hands typed values inward.
+const JSON_VALUE_BOUNDARIES: &[&str] = &[
+    // Reads and writes the project document and applies the editor's JSON patches to it.
+    "crates/editor-core/src/project/io.rs",
+    // That module's tests: they feed it documents and read back the JSON it writes.
+    "crates/editor-core/src/project/io/tests.rs",
+    // Command JSON from the CLI and the bridge, before it decodes into `Command`.
+    "crates/editor-core/src/commands/io.rs",
+];
+
 fn check_boundaries() -> ExitCode {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -543,13 +554,13 @@ fn check_boundaries() -> ExitCode {
                 }
             }
             if matches!(name, "editor-core" | "editor-engine" | "editor-gpu") {
-                let value_boundary_ok = rel_file == "crates/editor-core/src/project/io.rs"
+                let value_boundary_ok = JSON_VALUE_BOUNDARIES.contains(&rel_file.as_str())
                     || rel_file.contains("interchange");
                 let uses_json_value = code.contains("serde_json::Value")
                     || (code.contains("serde_json") && has_word(&code, "Value"));
                 if !value_boundary_ok && uses_json_value {
                     problems.push(format!(
-                        "{rel_file} uses serde_json::Value outside io/interchange boundary"
+                        "{rel_file} uses serde_json::Value outside the JSON boundary modules (JSON_VALUE_BOUNDARIES, interchange)"
                     ));
                 }
             }
