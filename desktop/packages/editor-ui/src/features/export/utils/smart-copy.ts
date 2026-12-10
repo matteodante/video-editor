@@ -36,6 +36,7 @@ export type SmartCopyReason =
   | 'audio-processing'
   | 'project-mismatch'
   | 'format-mismatch'
+  | 'color-managed'
 
 export interface SmartCopyAssessment {
   eligible: boolean
@@ -58,6 +59,8 @@ export interface SmartCopyContext {
   busAudioEq?: AudioEqSettings
   masterBusDb?: number
   source?: MediaMetadata
+  /** The project renders through its colour pipeline (view transform), which a copied stream lacks. */
+  colorManaged: boolean
 }
 
 function nearlyEqual(a: number | undefined, b: number, tolerance = 0.01): boolean {
@@ -213,10 +216,16 @@ interface SmartCopyCandidate {
   audio?: AudioItem
 }
 
-function getSmartCopyCandidate(items: TimelineItem[]): SmartCopyCandidate | null {
-  const videos = items.filter((item): item is VideoItem => item.type === 'video')
-  const audios = items.filter((item): item is AudioItem => item.type === 'audio')
-  if (videos.length !== 1 || items.length > 2 || audios.length > 1) return null
+function getSmartCopyCandidate(
+  items: TimelineItem[],
+  subtitleMode: ClientExportSettings['subtitleMode'],
+): SmartCopyCandidate | null {
+  // A copied stream has no captions, and only a render writes a sidecar: subtitle items are skipped only when the
+  // export neither burns nor writes them. Any other item is a layer the copy would drop.
+  const layers = subtitleMode === 'off' ? items.filter((item) => item.type !== 'subtitle') : items
+  const videos = layers.filter((item): item is VideoItem => item.type === 'video')
+  const audios = layers.filter((item): item is AudioItem => item.type === 'audio')
+  if (videos.length !== 1 || audios.length > 1 || layers.length !== 1 + audios.length) return null
   const video = videos[0]!
   const audio = audios[0]
   if (audio && !sameSourceTiming(video, audio)) return null
@@ -330,8 +339,9 @@ export function assessSmartCopyEligibility(context: SmartCopyContext): SmartCopy
   if (context.inPoint !== null || context.outPoint !== null) {
     return { eligible: false, reason: 'range' }
   }
+  if (context.colorManaged) return { eligible: false, reason: 'color-managed' }
 
-  const candidate = getSmartCopyCandidate(context.items)
+  const candidate = getSmartCopyCandidate(context.items, context.settings.subtitleMode)
   if (!candidate) {
     return { eligible: false, reason: 'timeline-layout' }
   }

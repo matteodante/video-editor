@@ -55,6 +55,7 @@ function captureTimeline(sequence?: ExportableSequence): TimelineCapture {
     backgroundColor: seq.backgroundColor,
     busAudioEq: seq.busAudioEq,
     masterBusDb: seq.masterBusDb,
+    colorManaged: Boolean(currentProject?.metadata?.colorManagement),
   }
 
   const baseName = currentProject?.name ?? 'export'
@@ -154,6 +155,7 @@ export async function buildRenderJob({
     outPoint,
     busAudioEq: cap.snapshot.busAudioEq,
     masterBusDb: cap.snapshot.masterBusDb,
+    colorManaged: cap.snapshot.colorManaged,
   })
   const { clientSettings, exportMode } = smartCopy.eligible
     ? requested

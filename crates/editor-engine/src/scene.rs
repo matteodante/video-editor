@@ -22,6 +22,7 @@ use editor_core::text::{Font, Measurer, TextStyle};
 use editor_core::time::{Rate, to_rate};
 use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::timeline::video::{frame_seconds, source_seconds};
+use editor_core::transitions::Property as TransitionProperty;
 use editor_gpu::compositing::pin::PinWarper;
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectChain};
@@ -32,8 +33,9 @@ use editor_gpu::text::TextPainter;
 use editor_gpu::transitions::TransitionPainter;
 use editor_types::property::PropertyId;
 use editor_types::text::TextPaint;
+use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
@@ -1602,6 +1604,29 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok((after, Source::Drawn(Rc::new(result))))
     }
 
+    /// A transition's properties with its picked `color` (display codes) in a colour-managed project's working
+    /// space; the properties as they are without colour management or without a colour.
+    fn transition_properties<'p>(
+        &self,
+        properties: &'p BTreeMap<String, TransitionProperty>,
+    ) -> Result<Cow<'p, BTreeMap<String, TransitionProperty>>, String> {
+        let (Some(kit), Some(TransitionProperty::List(list))) =
+            (self.color, properties.get("color"))
+        else {
+            return Ok(Cow::Borrowed(properties));
+        };
+        let channel = |i: usize| list.get(i).copied().flatten().unwrap_or(0.0) as f32;
+        let rgb = kit.picked([channel(0), channel(1), channel(2)])?;
+        let mut list = list.clone();
+        list.resize(list.len().max(3), None);
+        for (slot, value) in list.iter_mut().zip(rgb) {
+            *slot = Some(f64::from(value));
+        }
+        let mut converted = properties.clone();
+        converted.insert("color".to_owned(), TransitionProperty::List(list));
+        Ok(Cow::Owned(converted))
+    }
+
     pub(crate) fn transition(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1675,13 +1700,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         }
         let t = draw.transition;
         let progress = (kit.progress)(draw, frame);
+        let properties = self.transition_properties(&t.properties)?;
         let result = if let Some(uniforms) = editor_core::transitions::uniforms(
             &t.presentation,
             progress,
             scene.logical.0,
             scene.logical.1,
             t.direction,
-            &t.properties,
+            &properties,
         ) {
             kit.painter.paint(
                 self.device,

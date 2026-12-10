@@ -118,7 +118,8 @@
         "visual-processing": "Nicht verfügbar, weil visuelle Bearbeitungen, Untertitel, Übergänge oder Keyframes gerendert werden müssen.",
         "audio-processing": "Nicht verfügbar, weil Audio oder Spurmischung geändert wurde.",
         "project-mismatch": "Auflösung oder Bildrate des Projekts stimmt nicht mit der Quelle überein.",
-        "format-mismatch": "Das gewählte Format oder der Codec stimmt nicht mit der Quelle überein."
+        "format-mismatch": "Das gewählte Format oder der Codec stimmt nicht mit der Quelle überein.",
+        "color-managed": "Nicht verfügbar, weil das Farbmanagement das Projekt über seine Ansichtstransformation rendert."
       },
       "presetSameAsSource": "Wie Quelle",
       "presetYoutube4k": "YouTube 4K",

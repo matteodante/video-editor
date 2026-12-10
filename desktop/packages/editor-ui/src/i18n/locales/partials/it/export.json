@@ -108,7 +108,8 @@
         "visual-processing": "Non disponibile perché modifiche visive, didascalie, transizioni o fotogrammi chiave devono essere sottoposti a rendering.",
         "audio-processing": "Non disponibile perché l'audio o il mix delle tracce è stato modificato.",
         "project-mismatch": "La risoluzione o la frequenza fotogrammi del progetto non corrisponde alla sorgente.",
-        "format-mismatch": "Il formato o il codec selezionato non corrisponde alla sorgente."
+        "format-mismatch": "Il formato o il codec selezionato non corrisponde alla sorgente.",
+        "color-managed": "Non disponibile perché la gestione del colore elabora il progetto con la sua trasformazione di visualizzazione."
       },
       "subtitleMode": {
         "off": "Disattivati",

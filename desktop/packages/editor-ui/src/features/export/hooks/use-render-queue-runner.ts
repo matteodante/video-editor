@@ -62,6 +62,7 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
         outPoint: job.outPoint,
         busAudioEq: snapshot.busAudioEq,
         masterBusDb: snapshot.masterBusDb,
+        colorManaged: snapshot.colorManaged,
       },
       controller.signal,
       (progress) => useRenderQueueStore.getState().updateJobProgress(job.id, progress),

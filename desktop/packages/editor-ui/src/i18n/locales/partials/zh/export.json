@@ -118,7 +118,8 @@
         "visual-processing": "由于需要渲染视觉编辑、字幕、转场或关键帧，无法使用。",
         "audio-processing": "由于音频或轨道混音已更改，无法使用。",
         "project-mismatch": "项目分辨率或帧率与源文件不一致。",
-        "format-mismatch": "所选格式或编解码器与源文件不一致。"
+        "format-mismatch": "所选格式或编解码器与源文件不一致。",
+        "color-managed": "不可用，因为色彩管理会通过视图变换渲染项目。"
       },
       "presetSameAsSource": "与源相同",
       "presetYoutube4k": "YouTube 4K",

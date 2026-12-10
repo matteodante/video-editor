@@ -1,7 +1,8 @@
 //! Layer styles drawn from a layer's alpha: Drop Shadow, Inner Shadow, Outer Glow, Inner Glow, Bevel and Stroke.
 //!
-//! Every length is in canvas pixels and every colour is straight (not premultiplied) display-referred RGBA in 0..1,
-//! its alpha multiplying the style's `opacity`.
+//! Every length is in canvas pixels and every colour is straight (not premultiplied) RGBA in the pictures' colour
+//! space: display codes in 0..1, or a colour-managed project's working space, where the engine converts them. Its
+//! alpha multiplies the style's `opacity`.
 //!
 //! - **Size** is the blur's extent: a Gaussian of sigma `size / 3` (its falloff spans about `±size`). Size 0 is a hard
 //!   edge with no blur. Sizes are clamped to 0..[`MAX_SIZE`].

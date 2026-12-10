@@ -118,7 +118,8 @@
         "visual-processing": "Indisponible car des modifications visuelles, des sous-titres, des transitions ou des images clés doivent être rendus.",
         "audio-processing": "Indisponible car l’audio ou le mixage des pistes a été modifié.",
         "project-mismatch": "La résolution ou la cadence d’images du projet ne correspond pas à la source.",
-        "format-mismatch": "Le format ou le codec sélectionné ne correspond pas à la source."
+        "format-mismatch": "Le format ou le codec sélectionné ne correspond pas à la source.",
+        "color-managed": "Indisponible car la gestion des couleurs rend le projet avec sa transformation d'affichage."
       },
       "presetSameAsSource": "Identique à la source",
       "presetYoutube4k": "YouTube 4K",

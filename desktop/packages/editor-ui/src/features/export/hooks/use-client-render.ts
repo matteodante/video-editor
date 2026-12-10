@@ -213,6 +213,7 @@ export function useClientRender(): UseClientRenderReturn {
                   outPoint: effectiveOutPoint,
                   busAudioEq,
                   masterBusDb,
+                  colorManaged: Boolean(currentProject?.metadata?.colorManagement),
                 },
                 signal,
                 handleProgress,

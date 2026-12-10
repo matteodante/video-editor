@@ -118,7 +118,8 @@
         "visual-processing": "No disponible porque hay que renderizar ediciones visuales, subtítulos, transiciones o fotogramas clave.",
         "audio-processing": "No disponible porque se cambió el audio o la mezcla de pistas.",
         "project-mismatch": "La resolución o la velocidad de fotogramas del proyecto no coincide con el origen.",
-        "format-mismatch": "El formato o el códec seleccionado no coincide con el origen."
+        "format-mismatch": "El formato o el códec seleccionado no coincide con el origen.",
+        "color-managed": "No disponible porque la gestión del color renderiza el proyecto con su transformación de vista."
       },
       "presetSameAsSource": "Igual que el original",
       "presetYoutube4k": "YouTube 4K",

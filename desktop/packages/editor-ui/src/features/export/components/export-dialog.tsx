@@ -25,6 +25,7 @@ import {
   listExportableSequences,
   type ExportableSequence,
 } from '@/features/export/deps/timeline-compositions'
+import { useProjectStore } from '@/features/export/deps/projects'
 import { framesToSeconds } from '@/shared/utils/time-utils'
 import type { ExportPreflightResult } from '../utils/export-preflight'
 import { assessExportPreflight } from '../utils/export-preflight'
@@ -124,6 +125,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const keyframes = exportable.keyframes
   const inPoint = exportable.inPoint
   const outPoint = exportable.outPoint
+  const colorManaged = useProjectStore((s) => Boolean(s.currentProject?.metadata.colorManagement))
   const brokenMediaIds = useBrokenMediaIds()
   const enqueueJobs = useRenderQueueStore((s) => s.enqueueJobs)
 
@@ -210,8 +212,9 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const previewClientSettings = useMemo(() => {
     const mapped = mapToClientSettings({ ...settings, sourceVideo }, fps)
     mapped.container = videoContainer
+    mapped.subtitleMode = effectiveSubtitleMode
     return mapped
-  }, [fps, settings, sourceVideo, videoContainer])
+  }, [effectiveSubtitleMode, fps, settings, sourceVideo, videoContainer])
 
   const smartCopyAssessment = useMemo<SmartCopyAssessment>(() => {
     const assessment = assessSmartCopyEligibility({
@@ -226,12 +229,14 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       inPoint: renderWholeProject || !hasInOutPoints ? null : inPoint,
       outPoint: renderWholeProject || !hasInOutPoints ? null : outPoint,
       source: sourceMedia,
+      colorManaged,
     })
     // An HDR export renders the timeline through the project's HDR view: copying the source cannot produce it.
     return hdr && assessment.eligible
       ? { ...assessment, eligible: false, reason: 'format-mismatch' }
       : assessment
   }, [
+    colorManaged,
     fps,
     hdr,
     hasInOutPoints,
