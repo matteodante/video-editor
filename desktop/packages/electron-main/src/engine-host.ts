@@ -273,6 +273,8 @@ export class EngineHost {
   private lastRequest = 0
   private shuttingDown = false
   private recovering: Promise<void> | null = null
+  /** The viewers' reopen after the last recovery; nothing but `waitRecovery` waits for it. */
+  private reopeningViewers: Promise<void> | null = null
   private cancelBackoff: (() => void) | null = null
   private consecutiveCrashes = 0
   private workerReadyAt = 0
@@ -489,6 +491,15 @@ export class EngineHost {
             if (this.recovering === recovery) this.recovering = null
           })
           this.recovering = recovery
+          // The viewers reopen once the recovery is over, never inside it: a viewer open asked for meanwhile holds its
+          // key while it waits for the recovery, so a recovery waiting for that key would wait for ever.
+          void recovery.then(() => {
+            if (this.recovering !== null || this.shuttingDown) return
+            const reopen: Promise<void> = this.reopenViewers().finally(() => {
+              if (this.reopeningViewers === reopen) this.reopeningViewers = null
+            })
+            this.reopeningViewers = reopen
+          })
         }
       })
     })
@@ -579,7 +590,6 @@ export class EngineHost {
     } catch (error) {
       this.options.onCommandError?.('recover', error instanceof Error ? error.message : String(error))
     }
-    if (!this.shuttingDown && this.child) await this.reopenViewers()
   }
 
   private clearViewportTables(): void {
@@ -879,16 +889,19 @@ export class EngineHost {
     this.viewerSlotsOut.clear()
   }
 
+  /** Reopens, each after the open or close already queued on its key, the viewers the last crash retired. */
   private async reopenViewers(): Promise<void> {
     await Promise.all(
       [...this.viewers.keys()].map((key) =>
         this.serialViewer(key, async () => {
           const record = this.viewers.get(key)
-          if (!record || this.shuttingDown) return
+          // A viewer closed meanwhile has no record; one opened again meanwhile already draws under its own generation.
+          if (!record || record.generation > 0 || this.shuttingDown || !this.child || !this.workerReady) return
           try {
             await this.openViewerInternal(key, record.spec, record, true)
             this.viewerPost(key, { type: 'viewerSeek', frame: record.position, request: record.lastRequest || undefined }, 'seek')
           } catch (error) {
+            if (this.shuttingDown) return
             this.options.onCommandError?.('recover', `${key} viewer: ${error instanceof Error ? error.message : String(error)}`)
           }
         }),
@@ -919,7 +932,6 @@ export class EngineHost {
       const res = await this.request(
         { type: 'openViewer', viewportKey: key, viewerGeneration: generation, spec, ring: this.options.viewerRing ?? DEFAULT_VIEWER_RING },
         30000,
-        fromRecovery,
       )
       const native = res.info as EnginePlaybackInfo
       let table: NativeSurfaceTable
@@ -2039,7 +2051,7 @@ export class EngineHost {
   }
 
   async waitRecovery(): Promise<void> {
-    if (this.recovering) await this.recovering
+    while (this.recovering || this.reopeningViewers) await (this.recovering ?? this.reopeningViewers)
   }
 
   async closeAndShutdown(): Promise<EngineCounts> {
