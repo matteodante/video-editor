@@ -880,7 +880,8 @@ async function run() {
     if (clip) await runClipFlow(ctx)
     else await runFixtureFlow(ctx)
 
-    summary.exceptions = cdp.exceptions
+    summary.exceptions = [...cdp.exceptions]
+    const firstCheck = mark()
     summary.windowErrors = liveEvents(logPath).filter((e) => ['window.error', 'window.unhandledrejection', 'crash'].includes(e.ev)).map((e) => e.d)
     summary.commandErrors = liveEvents(logPath).filter((e) => String(e.ev).includes('commandError')).map((e) => e.d)
     check('no renderer exceptions or window errors', summary.exceptions.length === 0 && summary.windowErrors.length === 0, { exceptions: summary.exceptions, windowErrors: summary.windowErrors })
@@ -917,6 +918,11 @@ async function run() {
       backOnList && !countsListStart.missing && !countsListEnd.missing && JSON.stringify(counted(countsListStart)) === JSON.stringify(counted(countsListEnd)),
       { before: counted(countsListStart), after: counted(countsListEnd) },
     )
+    // The steps after the first check, and the saves of teardown, must not raise either: only the worker crash the
+    // driver causes is expected.
+    summary.lateExceptions = cdp.exceptions.slice(summary.exceptions.length)
+    summary.lateWindowErrors = liveEvents(logPath).slice(firstCheck).filter((e) => ['window.error', 'window.unhandledrejection'].includes(e.ev)).map((e) => e.d)
+    check('no renderer exceptions or window errors after the first check (worker crash, refused project, saves on reopen, teardown)', summary.lateExceptions.length === 0 && summary.lateWindowErrors.length === 0, { exceptions: summary.lateExceptions, windowErrors: summary.lateWindowErrors })
     await cdp.eval('window.close()').catch(() => {})
     await waitFor('electron exit', () => child.exitCode !== null, 20000).catch(() => null)
     check('the app quits cleanly (exit code 0)', child.exitCode === 0, { exitCode: child.exitCode, signal: child.signalCode })
