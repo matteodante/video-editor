@@ -502,3 +502,34 @@ fn decoders_opened_ahead_for_clips_never_reached_age_out_instead_of_evicting_pla
         "the playing clips keep their decoders"
     );
 }
+
+#[test]
+fn seeking_again_and_again_before_a_cut_asks_for_each_decoder_once() {
+    let m = media("reseek");
+    // Sixteen clips starting together at 1.5 s; the play head is parked 1 s before them and seeked
+    // there over and over, faster than files open (a scrub held near a cut).
+    let tracks: Vec<String> = (0..16)
+        .map(|k| format!(r#"{{"id": "t{k}", "order": {k}}}"#))
+        .collect();
+    let items: Vec<String> = (0..16)
+        .map(|k| format!(r#"{{"id": "c{k}", "trackId": "t{k}", "from": 45, "durationInFrames": 30, "type": "audio", "mediaId": "dc"}}"#))
+        .collect();
+    let p = project(&tracks.join(","), &items.join(","), "");
+    let mut mixer = mixer(&p, &m);
+    mixer.enable_open_ahead();
+    let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+    for _ in 0..200 {
+        mixer.seek(24_000);
+        mixer.mix_block(24_000, &mut block, 1.0, false);
+    }
+    assert_eq!(mixer.opens_requested(), 16, "one request per upcoming clip");
+    // They arrive, and playback reaches the cut without opening a file itself.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let mut at = 24_000_u64;
+    while at < 72_000 + 4_800 {
+        mixer.mix_block(at, &mut block, 1.0, false);
+        at += BLOCK_FRAMES as u64;
+    }
+    assert_eq!(mixer.inline_opens(), 0);
+    assert_eq!(mixer.opens_requested(), 16);
+}

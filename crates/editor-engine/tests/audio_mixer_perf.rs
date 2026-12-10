@@ -244,7 +244,7 @@ fn sixteen_tracks_and_four_buses_mix_within_budget_and_play_without_underruns() 
   "mix": {{ "measuredIn": "the audio worker during the device run (AudioClock::mix_timing, 50 us histogram)",
     "blockFrames": {BLOCK_FRAMES}, "blocks": {}, "blockBudgetMs": {block_budget_ms:.3},
     "p50Ms": {:.3}, "p95Ms": {:.3}, "p99Ms": {:.3}, "maxMs": {:.3}, "p99LimitMs": {P99_LIMIT_MS},
-    "decodersOpenedOnMixThread": {}, "note": "maxMs is the first block, which opens the 16 decoders under the play head before any audio plays" }},
+    "decodersOpenedOnMixThread": {}, "decodersOpenedAhead": {}, "note": "maxMs is the first block, which opens the 16 decoders under the play head before any audio plays" }},
   "device": {{ "headless": {}, "outputRate": {}, "outputChannels": {}, "playedSeconds": {SECONDS},
     "lastFrame": {max_frame}, "underruns": {}, "monitorMuted": true, "integratedLufs": {:.3} }}
 }}"#,
@@ -255,6 +255,7 @@ fn sixteen_tracks_and_four_buses_mix_within_budget_and_play_without_underruns() 
         timing.p99_ms,
         timing.max_ms,
         timing.inline_opens,
+        timing.ahead_opens,
         headless_seen || end.headless,
         first.output_rate,
         first.output_channels,
@@ -274,6 +275,10 @@ fn sixteen_tracks_and_four_buses_mix_within_budget_and_play_without_underruns() 
     assert_eq!(
         timing.inline_opens, 16,
         "only the 16 clips under the play head at 0 s open on the worker; the 32 at 20 s and 40 s open ahead"
+    );
+    assert_eq!(
+        timing.ahead_opens, 32,
+        "the opener is asked once for each clip at 20 s and 40 s"
     );
     assert!(
         timing.p99_ms <= P99_LIMIT_MS,

@@ -178,7 +178,8 @@ struct OpenedDecoder {
     path: usize,
     file: PathBuf,
     map: Option<Vec<u16>>,
-    decoder: AudioDecoder,
+    /// `None` when the file did not open.
+    decoder: Option<AudioDecoder>,
 }
 
 /// A thread that opens decoders before their clips start and closes the ones the mixer lets go, so file
@@ -209,18 +210,15 @@ impl Opener {
                         Some(m) => AudioDecoder::open_mapped(&file, m),
                         None => AudioDecoder::open(&file),
                     };
-                    // A file that does not open is left to the mixer, which marks it silent.
-                    if let Ok(decoder) = opened {
-                        let sent = done_tx.send(OpenedDecoder {
-                            clip_id,
-                            path,
-                            file,
-                            map,
-                            decoder,
-                        });
-                        if sent.is_err() {
-                            break;
-                        }
+                    let sent = done_tx.send(OpenedDecoder {
+                        clip_id,
+                        path,
+                        file,
+                        map,
+                        decoder: opened.ok(),
+                    });
+                    if sent.is_err() {
+                        break;
                     }
                 }
             })
@@ -294,6 +292,7 @@ pub struct AudioMixer {
     use_tick: u64,
     opener: Option<Opener>,
     inline_opens: u64,
+    opens_requested: u64,
     bus_eq: Option<(AudioEqSettings, EqProcessor)>,
     master_loudness: LoudnessMeter,
     ramp_pos: u32,
@@ -362,6 +361,7 @@ impl AudioMixer {
             use_tick: 0,
             opener: None,
             inline_opens: 0,
+            opens_requested: 0,
             bus_eq: None,
             master_loudness: LoudnessMeter::stereo(true),
             ramp_pos: 0,
@@ -395,6 +395,11 @@ impl AudioMixer {
     /// or when the opener was late. Steady playback with open-ahead adds none.
     pub fn inline_opens(&self) -> u64 {
         self.inline_opens
+    }
+
+    /// Decoders asked of the opener thread, at most one at a time per clip.
+    pub fn opens_requested(&self) -> u64 {
+        self.opens_requested
     }
 
     /// Takes a new plan. When only the strips changed (a fader, a send, an automation lane), playback
@@ -456,9 +461,9 @@ impl AudioMixer {
             .zip(&path_of)
             .map(|(c, path)| {
                 let old = old_clips.remove(&c.id);
-                let (old_eq, old_duck, old_stretch) = match old {
-                    Some(o) => (o.eq, o.duck, o.stretch),
-                    None => (None, None, None),
+                let (old_eq, old_duck, old_stretch, opening) = match old {
+                    Some(o) => (o.eq, o.duck, o.stretch, o.opening),
+                    None => (None, None, None, false),
                 };
                 let eq = c.eq.as_ref().map(|cfg| match old_eq {
                     Some((prev, proc_)) if &prev == cfg => (prev, proc_),
@@ -491,7 +496,8 @@ impl AudioMixer {
                     eq,
                     duck,
                     stretch: old_stretch,
-                    opening: false,
+                    // A request in flight still arrives (and clears it): asking again would queue a second open.
+                    opening,
                 }
             })
             .collect();
@@ -589,7 +595,6 @@ impl AudioMixer {
                 d.envelope.reset();
             }
             c.stretch = None;
-            c.opening = false;
         }
         if let Some((_, b)) = &mut self.bus_eq {
             b.reset();
@@ -1250,6 +1255,7 @@ impl AudioMixer {
             if opener.jobs.send(job).is_err() {
                 return;
             }
+            self.opens_requested += 1;
             self.clips[idx].opening = true;
         }
     }
@@ -1267,19 +1273,25 @@ impl AudioMixer {
             } else {
                 self.paths.iter().position(|p| *p == o.file)
             };
+            // The answer to this clip's request, whatever it holds: the clip may be asked for again.
+            if let Some(idx) = self.plan.clips.iter().position(|c| c.id == o.clip_id) {
+                self.clips[idx].opening = false;
+            }
+            let Some(decoder) = o.decoder else {
+                // As an inline open does: a file that does not open plays silence.
+                self.no_audio_paths.insert(o.file);
+                continue;
+            };
             let clip = self
                 .plan
                 .clips
                 .iter()
                 .position(|c| c.id == o.clip_id && c.channel_map == o.map);
-            if let Some(idx) = clip {
-                self.clips[idx].opening = false;
-            }
             let wanted = path.zip(clip).filter(|&(p, idx)| {
                 self.clips[idx].path == Some(p) && !self.has_decoder(&self.plan.clips[idx], p)
             });
             let Some((path, _)) = wanted else {
-                self.close_decoder(o.decoder);
+                self.close_decoder(decoder);
                 continue;
             };
             // Stamped as used now: the pool holds twice the clips that ever play together, so the
@@ -1290,7 +1302,7 @@ impl AudioMixer {
                 clip_id: o.clip_id,
                 path,
                 map: o.map,
-                decoder: o.decoder,
+                decoder,
                 last_used: self.use_tick,
             });
         }

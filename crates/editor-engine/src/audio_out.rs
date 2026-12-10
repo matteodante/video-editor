@@ -41,8 +41,9 @@ pub struct AudioTelemetry {
     pub output_channels: u16,
 }
 
-/// How long the audio worker's `mix_block` took per block while playing, and how many decoders it had to
-/// open itself (at the first block, after seeks and plan changes, or when open-ahead was late).
+/// How long the audio worker's `mix_block` took per block while playing, how many decoders it had to open
+/// itself (at the first block, after seeks and plan changes, or when open-ahead was late), and how many it
+/// asked the opener thread for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MixTiming {
     pub blocks: u64,
@@ -51,6 +52,7 @@ pub struct MixTiming {
     pub p99_ms: f64,
     pub max_ms: f64,
     pub inline_opens: u64,
+    pub ahead_opens: u64,
 }
 
 /// One mixer strip's level in [`AudioTelemetry`].
@@ -92,6 +94,7 @@ pub struct AudioClock {
     mix_time_hist: [AtomicU32; MIX_TIME_BUCKETS],
     mix_time_max_ns: AtomicU64,
     inline_opens: AtomicU64,
+    ahead_opens: AtomicU64,
     /// Written by the worker with `try_lock` (a reader holding it delays one publication), read by
     /// [`AudioClock::telemetry`].
     mix: Mutex<MixSnapshot>,
@@ -120,16 +123,18 @@ impl AudioClock {
             mix_time_hist: std::array::from_fn(|_| AtomicU32::new(0)),
             mix_time_max_ns: AtomicU64::new(0),
             inline_opens: AtomicU64::new(0),
+            ahead_opens: AtomicU64::new(0),
             mix: Mutex::new(MixSnapshot::default()),
         }
     }
 
-    fn record_mix_time(&self, took: Duration, inline_opens: u64) {
+    fn record_mix_time(&self, took: Duration, inline_opens: u64, ahead_opens: u64) {
         let ns = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
         let bucket = ((ns / MIX_TIME_BUCKET_NS) as usize).min(MIX_TIME_BUCKETS - 1);
         self.mix_time_hist[bucket].fetch_add(1, Ordering::Relaxed);
         self.mix_time_max_ns.fetch_max(ns, Ordering::Relaxed);
         self.inline_opens.store(inline_opens, Ordering::Relaxed);
+        self.ahead_opens.store(ahead_opens, Ordering::Relaxed);
     }
 
     /// The worker's mix time per block since the output started, from a 50 µs histogram (percentiles are
@@ -159,6 +164,7 @@ impl AudioClock {
             p99_ms: at(0.99),
             max_ms: self.mix_time_max_ns.load(Ordering::Relaxed) as f64 / 1e6,
             inline_opens: self.inline_opens.load(Ordering::Relaxed),
+            ahead_opens: self.ahead_opens.load(Ordering::Relaxed),
         }
     }
 
@@ -1162,7 +1168,11 @@ fn audio_thread(
             }
             (meter, src_frames, next_frac)
         };
-        clock.record_mix_time(mix_started.elapsed(), mixer.inline_opens());
+        clock.record_mix_time(
+            mix_started.elapsed(),
+            mixer.inline_opens(),
+            mixer.opens_requested(),
+        );
 
         store_meters(&clock, meter);
         publish_mix(&clock, &mixer);
