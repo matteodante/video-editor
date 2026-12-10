@@ -50,6 +50,17 @@ fn upload(
         format,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     );
+    // The tests describe layers premultiplied; the styler reads straight colour.
+    let pixels: Vec<[f32; 4]> = pixels
+        .iter()
+        .map(|&[r, g, b, a]| {
+            if a > 0.0 {
+                [r / a, g / a, b / a, a]
+            } else {
+                [0.0; 4]
+            }
+        })
+        .collect();
     let (bytes, texel): (Vec<u8>, u32) = match format {
         wgpu::TextureFormat::Rgba16Float => (
             pixels
@@ -209,7 +220,9 @@ fn read_back(
             let channel = |c: usize| {
                 f32::from_le_bytes(mapped[at + c * 4..at + c * 4 + 4].try_into().unwrap())
             };
-            pixels.push([channel(0), channel(1), channel(2), channel(3)]);
+            // The styler writes straight colour; the tests read it premultiplied.
+            let a = channel(3);
+            pixels.push([channel(0) * a, channel(1) * a, channel(2) * a, a]);
         }
     }
     pixels

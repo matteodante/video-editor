@@ -125,6 +125,7 @@ fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let x = at.xy;
     let p = vec2<i32>(x);
     // Every read is issued before any is used, so they are in flight together; a style that is off reads nothing.
+    // The layer comes in straight and the styled picture goes out straight; in between it is premultiplied.
     let source = textureLoad(layer, p, 0);
     var drop_shadow = 0.0;
     if (u.drop_shadow.color.a > 0.0) {
@@ -154,7 +155,7 @@ fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    var front = vec4<f32>(source.rgb, a);
+    var front = vec4<f32>(source.rgb * a, a);
     if (a > 1.0e-6 && inner_active()) {
         var glow = 1.0;
         if (u.inner_glow.color.a > 0.0) {
@@ -164,7 +165,7 @@ fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         if (u.inner_shadow.color.a > 0.0) {
             lit = mask_at(inner_shadow_mask, u.inner_shadow.shape.w, x - u.inner_shadow.shape.xy);
         }
-        var c = source.rgb / a;
+        var c = source.rgb;
         if (u.inner_glow.color.a > 0.0) {
             let m = spread(1.0 - glow, u.inner_glow.shape.z);
             c = mix(c, screen(c, u.inner_glow.color.rgb), m * u.inner_glow.color.a);
@@ -182,5 +183,6 @@ fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         }
         front = vec4<f32>(c * a, a);
     }
-    return (front + behind * (1.0 - a)) * u.canvas.w;
+    let styled = (front + behind * (1.0 - a)) * u.canvas.w;
+    return select(vec4<f32>(0.0), vec4<f32>(styled.rgb / styled.a, styled.a), styled.a > 1.0e-6);
 }

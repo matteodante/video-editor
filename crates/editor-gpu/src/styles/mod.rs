@@ -24,9 +24,10 @@
 //!   it. Inside: a band `size` wide inside the contour, normal-over on the layer, clipped to its alpha. Center: half of
 //!   each. The part behind reaches only about 1 px inside the contour, under the layer's antialiased edge, so a
 //!   translucent layer shows it no deeper than that.
-//! - Inner styles work on the layer's unpremultiplied colour and premultiply it again; where the layer's alpha is 0
-//!   the layer is left as it is. From the bottom up: Drop Shadow, Outer Glow, the Outside or Center stroke's part
-//!   behind, the layer, then on it Inner Glow, Inner Shadow, Bevel, the Inside or Center stroke's part on top.
+//! - The layer comes in with straight colour, as every picture does, and the styled picture goes out straight. Inner
+//!   styles work on that colour; where the layer's alpha is 0 the layer is left as it is. From the bottom up: Drop
+//!   Shadow, Outer Glow, the Outside or Center stroke's part behind, the layer, then on it Inner Glow, Inner Shadow,
+//!   Bevel, the Inside or Center stroke's part on top.
 //! - The canvas is surrounded by alpha 0.
 //! - The layer's own opacity scales the whole styled result, so a fading layer never shows its shadow through itself.
 //!
@@ -855,9 +856,9 @@ impl LayerStyler {
         })
     }
 
-    /// `layer`: a canvas-size premultiplied picture in the styler's format. Returns a new canvas-size premultiplied
-    /// picture in that format: the shadow, the glow and an Outside or Center stroke behind the layer, the inner styles
-    /// and an Inside or Center stroke on it, clipped to its alpha.
+    /// `layer`: a canvas-size picture (straight colour) in the styler's format. Returns a new canvas-size picture
+    /// (straight colour) in that format: the shadow, the glow and an Outside or Center stroke behind the layer, the
+    /// inner styles and an Inside or Center stroke on it, clipped to its alpha.
     /// `styles` holds at most one style of each kind; a second one, or none at all, is an error. `opacity` (0..1) is the
     /// layer's own opacity, applied to the styled result as a whole.
     pub fn apply(

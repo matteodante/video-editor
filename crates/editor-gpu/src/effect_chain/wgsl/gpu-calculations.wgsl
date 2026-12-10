@@ -31,12 +31,16 @@ fn luminance(c: vec3f) -> f32 {
   return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
-// The other layer, drawn on this layer's canvas (premultiplied, same size), read texel for texel: it may be a
-// non-filterable format, so it is never sampled.
+// The other layer, drawn on this layer's canvas (straight colour, as every picture, same size), read texel for texel:
+// it may be a non-filterable format, so it is never sampled.
 fn layer_at(position: vec4f) -> vec4f {
   let size = vec2<i32>(textureDimensions(layerTex));
   let p = clamp(vec2<i32>(position.xy), vec2<i32>(0), size - vec2<i32>(1));
   return textureLoad(layerTex, p, 0);
+}
+
+fn straight(p: vec4f) -> vec4f {
+  return select(vec4f(0.0), vec4f(p.rgb / p.a, p.a), p.a > 1.0e-6);
 }
 
 // Composites another layer over this one with a blending mode (W3C separable blend modes on straight colour).
@@ -67,18 +71,18 @@ fn blend(cb: vec3f, cs: vec3f, mode: i32) -> vec3f {
 @fragment
 fn calculationsFragment(input: VertexOutput) -> @location(0) vec4f {
   let b = textureSampleLevel(inputTex, texSampler, input.uv, 0.0);
-  let s = layer_at(input.position) * clamp(params.opacity, 0.0, 1.0);
+  let s = layer_at(input.position);
   let ab = clamp(b.a, 0.0, 1.0);
-  let as_ = clamp(s.a, 0.0, 1.0);
+  let as_ = clamp(s.a, 0.0, 1.0) * clamp(params.opacity, 0.0, 1.0);
   if (as_ <= 1.0e-6) {
     return b;
   }
-  let cb = select(vec3f(0.0), b.rgb / ab, ab > 1.0e-6);
-  let cs = s.rgb / as_;
+  let cb = b.rgb;
+  let cs = s.rgb;
   let mixed = blend(cb, cs, i32(round(params.mode)));
   let atop = as_ * ab * mixed + (1.0 - as_) * ab * cb;
   if (params.preserveTransparency > 0.5) {
-    return vec4f(atop, ab);
+    return straight(vec4f(atop, ab));
   }
-  return vec4f(atop + as_ * (1.0 - ab) * cs, as_ + ab * (1.0 - as_));
+  return straight(vec4f(atop + as_ * (1.0 - ab) * cs, as_ + ab * (1.0 - as_)));
 }

@@ -2890,7 +2890,78 @@ mod tests {
         assert!(near(inverted[0], [0.0; 4], 1e-6) && near(inverted[3], red[0], 2e-3));
         let grey = vec![[0.25, 0.25, 0.25, 1.0]; 4];
         let lum = cross_layer("gpu-set-matte", &[1.0, 0.0, 0.0, 0.0], (4, 1), &red, &grey);
-        assert!(near(lum[1], [0.25, 0.0, 0.0, 0.25], 2e-3), "{:?}", lum[1]);
+        assert!(near(lum[1], [1.0, 0.0, 0.0, 0.25], 2e-3), "{:?}", lum[1]);
+        // A translucent matte layer reads premultiplied: white at half alpha is a luminance of 0.5.
+        let veil = vec![[1.0, 1.0, 1.0, 0.5]; 4];
+        let lum = cross_layer("gpu-set-matte", &[1.0, 0.0, 0.0, 0.0], (4, 1), &red, &veil);
+        assert!(near(lum[1], [1.0, 0.0, 0.0, 0.5], 2e-3), "{:?}", lum[1]);
+    }
+
+    #[test]
+    fn cross_layer_passes_read_and_write_straight_colour() {
+        // White at half alpha over 50 % grey is 0.75: a shift of (0.75 - 0.5) * 2 * 2 = 1 px.
+        let ramp: Vec<[f32; 4]> = (0..16 * 2)
+            .map(|i| {
+                let v = (i % 16) as f32 / 16.0;
+                [v, v, v, 1.0]
+            })
+            .collect();
+        let veil = vec![[1.0, 1.0, 1.0, 0.5]; 32];
+        let params = [0.0, 5.0, 2.0, 2.0, 16.0, 2.0, 0.0, 0.0];
+        let shifted = cross_layer("gpu-displacement-map", &params, (16, 2), &ramp, &veil);
+        assert!(
+            (0..15).all(|x| near(shifted[x], ramp[x + 1], 2e-3)),
+            "{:?}",
+            &shifted[..4]
+        );
+        // A white edge on transparent blurs to translucent white, not to a dark fringe.
+        let (w, h) = (16, 4);
+        let edge: Vec<[f32; 4]> = (0..w * h)
+            .map(|i| if i % w < w / 2 { [1.0; 4] } else { [0.0; 4] })
+            .collect();
+        let bright = vec![[1.0; 4]; (w * h) as usize];
+        let blurred = cross_layer(
+            "gpu-compound-blur",
+            &[3.0, w as f32, h as f32, 0.0],
+            (w, h),
+            &edge,
+            &bright,
+        );
+        let partial: Vec<_> = blurred
+            .iter()
+            .filter(|p| p[3] > 0.05 && p[3] < 0.95)
+            .collect();
+        assert!(!partial.is_empty(), "the edge blurs");
+        assert!(
+            partial
+                .iter()
+                .all(|p| p[0] > 0.99 && p[1] > 0.99 && p[2] > 0.99),
+            "{partial:?}"
+        );
+        // Translucent red under translucent blue, Normal: alpha 0.75, colour a third red and two thirds blue.
+        let red = vec![[1.0, 0.0, 0.0, 0.5]; 2];
+        let blue = vec![[0.0, 0.0, 1.0, 0.5]; 2];
+        let over = cross_layer(
+            "gpu-calculations",
+            &[0.0, 1.0, 0.0, 0.0],
+            (2, 1),
+            &red,
+            &blue,
+        );
+        assert!(
+            near(over[0], [1.0 / 3.0, 0.0, 2.0 / 3.0, 0.75], 2e-3),
+            "{:?}",
+            over[0]
+        );
+        let clear = vec![[0.0; 4]; 2];
+        let kept = cross_layer(
+            "gpu-calculations",
+            &[0.0, 1.0, 0.0, 0.0],
+            (2, 1),
+            &red,
+            &clear,
+        );
+        assert_eq!(kept[0], red[0], "nothing over it leaves the layer as it is");
     }
 
     #[test]
