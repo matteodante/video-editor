@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "Remappage temporel",
+    "remap": "Remapper le temps",
+    "time": "Temps imbriqué"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "Remappage temporel"
+    }
+  }
+}

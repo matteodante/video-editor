@@ -37,6 +37,7 @@ import {
   useMediaLibraryStore,
 } from '@/features/timeline/deps/media-library'
 import { i18n } from '@/i18n'
+import { MapChannelsMenuItem } from '@/features/timeline/deps/audio-mixer-ui'
 
 type ItemContextMenuSectionProps = {
   t: ReturnType<typeof useTranslation>['t']
@@ -160,6 +161,8 @@ export interface ItemContextMenuProps {
   sceneDetectionActions?: SceneDetectionActionsConfig
   captionActions?: CaptionActionsConfig
   compositionActions?: CompositionActionsConfig
+  /** The clip whose audio channels "Map channels…" maps, when it can have more than one. */
+  channelMapItemId?: string
 }
 
 export const ItemContextMenu = memo(function ItemContextMenu({
@@ -174,6 +177,7 @@ export const ItemContextMenu = memo(function ItemContextMenu({
   sceneDetectionActions,
   captionActions,
   compositionActions,
+  channelMapItemId,
 }: ItemContextMenuProps) {
   const [hasActivated, setHasActivated] = useState(false)
   const [pendingActivation, setPendingActivation] = useState<LazyContextMenuEventInit | null>(null)
@@ -204,6 +208,7 @@ export const ItemContextMenu = memo(function ItemContextMenu({
       sceneDetectionActions={sceneDetectionActions}
       captionActions={captionActions}
       compositionActions={compositionActions}
+      channelMapItemId={channelMapItemId}
       pendingActivation={pendingActivation}
       onPendingActivationHandled={() => setPendingActivation(null)}
     >
@@ -249,6 +254,7 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
   sceneDetectionActions,
   captionActions,
   compositionActions,
+  channelMapItemId,
   pendingActivation,
   onPendingActivationHandled,
 }: Omit<ItemContextMenuProps, 'children'> & {
@@ -299,6 +305,7 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
           onBentoLayout={layoutActions?.onBentoLayout}
         />
         {mediaActions && <MediaActions t={t} hotkeys={hotkeys} {...mediaActions} />}
+        {channelMapItemId && <MapChannelsMenuItem itemId={channelMapItemId} />}
         {sceneDetectionActions && (
           <SceneDetectionActions
             t={t}

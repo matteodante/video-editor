@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Styles de calque",
+    "add": "Ajouter un style",
+    "empty": "Aucun style de calque sur ce clip",
+    "toggle": "Activer ou désactiver {{name}}",
+    "remove": "Supprimer {{name}}",
+    "kinds": {
+      "dropShadow": "Ombre portée",
+      "innerShadow": "Ombre interne",
+      "outerGlow": "Lueur externe",
+      "innerGlow": "Lueur interne",
+      "bevel": "Biseau",
+      "stroke": "Contour"
+    },
+    "fields": {
+      "color": "Couleur",
+      "opacity": "Opacité",
+      "angle": "Angle",
+      "distance": "Distance",
+      "spread": "Grossi",
+      "choke": "Maigri",
+      "size": "Taille",
+      "highlight": "Lumière",
+      "shadow": "Ombre",
+      "altitude": "Altitude",
+      "depth": "Profondeur",
+      "soften": "Flou",
+      "position": "Position"
+    },
+    "positions": {
+      "outside": "Extérieur",
+      "inside": "Intérieur",
+      "center": "Centre"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Styles de calque"
+    }
+  }
+}

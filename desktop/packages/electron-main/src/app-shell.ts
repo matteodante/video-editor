@@ -54,7 +54,10 @@ import {
   VIEWPORT_ATTACH_CHANNEL,
   VIEWPORT_DETACH_CHANNEL,
   VIEWPORT_LIST_CHANNEL,
+  AUDIO_RELEASE_MIXER_LIVE_CHANNEL,
+  AUDIO_SET_MIXER_LIVE_CHANNEL,
   type AudioMonitorCommand,
+  type MixerLiveCommand,
   type DocumentCommand,
   type EngineOpenRequest,
   type LiveLogEventPayload,
@@ -73,7 +76,12 @@ import {
   registerShellAndCloudAuthIpc,
   registerWorkspaceIpc,
 } from './workspace-ipc'
-import type { DesktopMicrophoneAccess, StreamInfo, ViewportKey } from '@editor/host-bridge'
+import {
+  EMPTY_AUDIO_TELEMETRY,
+  type DesktopMicrophoneAccess,
+  type StreamInfo,
+  type ViewportKey,
+} from '@editor/host-bridge'
 
 export interface DesktopShellOptions {
   readonly appTitle: string
@@ -560,19 +568,12 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     ipcMain.on(AUDIO_SET_MONITOR_CHANNEL, (_e, c: AudioMonitorCommand) =>
       host?.setMonitorAudio(c.volume, c.muted),
     )
-    ipcMain.handle(AUDIO_TELEMETRY_CHANNEL, () =>
-      host?.audioTelemetry() ?? {
-        samplePosition: 0,
-        timeSeconds: 0,
-        frame: 0,
-        playing: false,
-        peakL: 0,
-        peakR: 0,
-        rmsL: 0,
-        rmsR: 0,
-        underruns: 0,
-        headless: false,
-      },
+    ipcMain.handle(AUDIO_TELEMETRY_CHANNEL, () => host?.audioTelemetry() ?? EMPTY_AUDIO_TELEMETRY)
+    ipcMain.on(AUDIO_SET_MIXER_LIVE_CHANNEL, (_e, c: MixerLiveCommand) =>
+      host?.setMixerLive(String(c.stripId), c.volumeDb, c.pan),
+    )
+    ipcMain.on(AUDIO_RELEASE_MIXER_LIVE_CHANNEL, (_e, stripId: string) =>
+      host?.releaseMixerLive(String(stripId)),
     )
     ipcMain.handle(AUDIO_REQUEST_MICROPHONE_CHANNEL, async (): Promise<DesktopMicrophoneAccess> => {
       if (process.platform !== 'darwin') return 'granted'

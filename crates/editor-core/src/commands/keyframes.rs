@@ -280,7 +280,7 @@ pub(super) fn apply_inverse(
     })
 }
 
-fn parse_easing(name: &str) -> Result<Easing, SessionError> {
+pub(super) fn parse_easing(name: &str) -> Result<Easing, SessionError> {
     match name {
         "linear" => Ok(Easing::Linear),
         "ease-in" => Ok(Easing::EaseIn),

@@ -49,6 +49,7 @@ pub(super) fn exec(
                 solo: *solo,
                 muted: *muted,
                 volume: *volume,
+                routing: Default::default(),
             });
             delta.changes.push(ChangeKind::Tracks);
             delta.affected_item_ids.push(id.clone());
@@ -87,6 +88,7 @@ pub(super) fn exec(
                     solo: removed.solo,
                     muted: removed.muted,
                     volume: removed.volume,
+                    routing: removed.routing,
                 },
             })
         }
@@ -112,6 +114,7 @@ pub(super) fn exec(
                 solo: tr.solo,
                 muted: tr.muted,
                 volume: tr.volume,
+                routing: tr.routing.clone(),
             };
             if let Some(o) = order {
                 if !o.is_finite() {
@@ -505,6 +508,7 @@ pub(super) fn apply_inverse(
                     solo: track.solo,
                     muted: track.muted,
                     volume: track.volume,
+                    routing: track.routing.clone(),
                 },
             );
             Ok(make_delta(
@@ -943,6 +947,7 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                     source_fps: *source_fps,
                     eq: None,
                     ducking: None,
+                    channel_map: None,
                 }),
                 input_color: None,
                 look: None,
@@ -964,6 +969,7 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 source_start: 0,
                 speed: 1.0,
                 source_fps: None,
+                linked_group: None,
             }));
         }
         NewLayerKind::Adjustment => {
@@ -1002,6 +1008,8 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 eq: None,
                 ducking: None,
                 metadata: None,
+                channel_map: None,
+                linked_group: None,
             });
         }
     }

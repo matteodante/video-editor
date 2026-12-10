@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "Displacement Map",
+      "gpu-set-matte": "Set Matte",
+      "gpu-compound-blur": "Compound Blur",
+      "gpu-calculations": "Calculations"
+    },
+    "panel": {
+      "noLayer": "None"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "Displacement Map Layer",
+        "horizontalSource": "Use For Horizontal",
+        "verticalSource": "Use For Vertical",
+        "maxHorizontal": "Max Horizontal Displacement",
+        "maxVertical": "Max Vertical Displacement",
+        "wrap": "Wrap Pixels Around"
+      },
+      "gpu-set-matte": {
+        "layer": "Take Matte From Layer",
+        "channel": "Use For Matte",
+        "invert": "Invert Matte"
+      },
+      "gpu-compound-blur": {
+        "layer": "Blur Layer",
+        "maxBlur": "Maximum Blur",
+        "invert": "Invert Blur"
+      },
+      "gpu-calculations": {
+        "layer": "Second Layer",
+        "mode": "Blending Mode",
+        "opacity": "Second Layer Opacity",
+        "preserveTransparency": "Preserve Transparency"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "Luminance",
+        "red": "Red",
+        "green": "Green",
+        "blue": "Blue",
+        "alpha": "Alpha",
+        "off": "Off"
+      },
+      "gpu-set-matte": {
+        "alpha": "Alpha",
+        "luminance": "Luminance",
+        "red": "Red",
+        "green": "Green",
+        "blue": "Blue"
+      },
+      "gpu-calculations": {
+        "normal": "Normal",
+        "add": "Add",
+        "multiply": "Multiply",
+        "screen": "Screen",
+        "overlay": "Overlay",
+        "difference": "Difference",
+        "lighten": "Lighten",
+        "darken": "Darken",
+        "subtract": "Subtract"
+      }
+    }
+  }
+}

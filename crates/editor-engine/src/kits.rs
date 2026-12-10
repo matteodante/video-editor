@@ -6,6 +6,7 @@ use editor_core::project::{Layer, Timeline, TransitionDraw};
 use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::effect_chain::EffectChain;
 use editor_gpu::pool::TexturePool;
+use editor_gpu::styles::LayerStyler;
 use editor_gpu::text::TextPainter;
 use editor_gpu::transitions::TransitionPainter;
 use editor_types::text::TextPaint;
@@ -48,6 +49,8 @@ static TRANSITION_PROGRESS: &(dyn Fn(&TransitionDraw<'_>, i64) -> f64 + Sync) =
 
 pub struct Effects {
     chain: EffectChain,
+    styler: LayerStyler,
+    reading: RefCell<Vec<(usize, String)>>,
 }
 
 impl Effects {
@@ -61,7 +64,9 @@ impl Effects {
         pool: TexturePool,
     ) -> Result<Self, String> {
         Ok(Self {
+            styler: LayerStyler::new(device, format, pool.clone())?,
             chain: EffectChain::with_pool(device, format, pool)?,
+            reading: RefCell::default(),
         })
     }
 
@@ -72,7 +77,9 @@ impl Effects {
         color_spaces: Arc<ColorSpaceRegistry>,
     ) -> Result<Self, String> {
         Ok(Self {
+            styler: LayerStyler::new(device, format, pool.clone())?,
             chain: EffectChain::with_pool_and_color_spaces(device, format, pool, color_spaces)?,
+            reading: RefCell::default(),
         })
     }
 
@@ -94,6 +101,8 @@ impl Effects {
             effects_for: EFFECTS_FOR,
             plan: PLAN,
             masks_before: true,
+            styles: Some(&self.styler),
+            reading: &self.reading,
         }
     }
 }

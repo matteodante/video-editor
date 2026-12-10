@@ -109,6 +109,9 @@ fn main() -> ExitCode {
             waveform(Path::new(&args[1]), rate)
         })()
         .map_err(CliError::from),
+        Some("loudness") if args.len() >= 2 => {
+            loudness(Path::new(&args[1])).map_err(CliError::from)
+        }
         Some("audio-pcm") if args.len() >= 2 => match flag("--out") {
             Some(out) => {
                 audio_pcm(Path::new(&args[1]), &PathBuf::from(out)).map_err(CliError::from)
@@ -326,7 +329,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -426,8 +429,18 @@ fn export(
         |_| {},
     )?;
     let seconds = started.elapsed().as_secs_f64();
+    let loudness = done
+        .loudness
+        .map(|l| {
+            format!(
+                ", mix {} LUFS integrated, {} dBTP true-peak",
+                lufs_text(l.integrated),
+                lufs_text(l.true_peak_db)
+            )
+        })
+        .unwrap_or_default();
     println!(
-        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second)",
+        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second{loudness})",
         done.frames,
         project_file.display(),
         out.display(),
@@ -1013,6 +1026,59 @@ fn waveform(path: &Path, rate: u32) -> Result<(), String> {
     Ok(())
 }
 
+fn lufs_text(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v:.2}")
+    } else {
+        "-inf".to_owned()
+    }
+}
+
+/// The whole primary audio stream through a true-peak loudness meter, and the 48 kHz frames it held.
+fn measure_loudness(path: &Path) -> Result<(editor_core::loudness::LoudnessMeter, u64), String> {
+    let mut decoder = editor_media::audio::AudioDecoder::open(path).map_err(|e| e.to_string())?;
+    let mut meter = editor_core::loudness::LoudnessMeter::stereo(true);
+    let mut buf = vec![0.0_f32; 4_800 * 2];
+    let mut frames = 0_u64;
+    loop {
+        let got = decoder
+            .read_stereo_into(&mut buf)
+            .map_err(|e| e.to_string())?;
+        if got == 0 {
+            break;
+        }
+        meter.push_interleaved(&buf[..got * 2]);
+        frames += got as u64;
+    }
+    Ok((meter, frames))
+}
+
+/// Decodes a file's primary audio stream (downmixed to stereo at 48 kHz) and meters all of it after
+/// BS.1770-5 Annexes 1 and 2 (`editor_core::loudness`): integrated loudness, the momentary and
+/// short-term maxima (EBU Tech 3341), and true-peak. Prints one JSON object; unmeasurable values are null.
+fn loudness(path: &Path) -> Result<(), String> {
+    let (meter, frames) = measure_loudness(path)?;
+    let num = |v: f64| {
+        if v.is_finite() {
+            serde_json::json!((v * 1e4).round() / 1e4)
+        } else {
+            serde_json::Value::Null
+        }
+    };
+    let out = serde_json::json!({
+        "standard": "ITU-R BS.1770-5 Annexes 1 and 2, EBU Tech 3341",
+        "sampleRate": editor_core::loudness::LOUDNESS_RATE,
+        "frames": frames,
+        "seconds": frames as f64 / f64::from(editor_core::loudness::LOUDNESS_RATE),
+        "integrated": num(meter.integrated()),
+        "momentaryMax": num(meter.momentary_max()),
+        "shortTermMax": num(meter.short_term_max()),
+        "truePeakDb": num(meter.true_peak_db()),
+    });
+    println!("{out}");
+    Ok(())
+}
+
 fn audio_pcm(path: &Path, out: &Path) -> Result<(), String> {
     use std::io::Write;
 
@@ -1438,6 +1504,53 @@ mod tests {
   }
 }"##
         .to_owned()
+    }
+
+    /// A 997 Hz sine at -20 dBFS in both channels of a 48 kHz 24-bit WAV reads -20.0 LUFS (BS.1770-5:
+    /// 0 dBFS in one front channel is -3.01 LKFS, so two channels add 3.01 dB) and a -20 dBTP true-peak.
+    #[test]
+    fn loudness_reads_a_reference_tone_file_within_a_tenth_of_a_unit() {
+        let tmp = TempDir::new("loudness");
+        let path = tmp.0.join("tone.wav");
+        let rate = 48_000_u32;
+        let frames = rate as usize * 10;
+        let amp = 10f64.powf(-20.0 / 20.0);
+        let mut data = Vec::with_capacity(frames * 6);
+        for i in 0..frames {
+            let v = amp * (2.0 * std::f64::consts::PI * 997.0 * i as f64 / f64::from(rate)).sin();
+            let q = (v * 8_388_607.0).round() as i32;
+            for _ in 0..2 {
+                data.extend_from_slice(&q.to_le_bytes()[..3]);
+            }
+        }
+        let mut wav = Vec::with_capacity(44 + data.len());
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16_u32.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes());
+        wav.extend_from_slice(&2_u16.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * 6).to_le_bytes());
+        wav.extend_from_slice(&6_u16.to_le_bytes());
+        wav.extend_from_slice(&24_u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        std::fs::write(&path, wav).expect("write tone");
+
+        let (meter, read) = measure_loudness(&path).expect("measure");
+        assert_eq!(read, frames as u64);
+        assert!(
+            (meter.integrated() + 20.0).abs() < 0.1,
+            "integrated {}",
+            meter.integrated()
+        );
+        assert!(
+            (meter.true_peak_db() + 20.0).abs() < 0.1,
+            "true-peak {}",
+            meter.true_peak_db()
+        );
     }
 
     #[test]

@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "Reasignación de tiempo",
+    "remap": "Reasignar tiempo",
+    "time": "Tiempo anidado"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "Reasignación de tiempo"
+    }
+  }
+}

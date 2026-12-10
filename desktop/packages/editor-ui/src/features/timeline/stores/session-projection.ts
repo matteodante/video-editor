@@ -2,7 +2,7 @@ import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
-import type { AudioEqSettings } from '@/types/audio'
+import type { AudioBus, AudioEqSettings } from '@/types/audio'
 import type { CompositionEditorKind, ProjectResolution } from '@/types/project'
 import { useItemsStore } from './items-store'
 import { useTransitionsStore } from './transitions-store'
@@ -13,6 +13,7 @@ import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
@@ -43,6 +44,7 @@ export interface CanonicalTimelineSection {
   })[]
   masterBusDb?: number
   busAudioEq?: AudioEqSettings | null
+  audioBuses?: AudioBus[]
   [other: string]: unknown
 }
 
@@ -123,6 +125,11 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
       busAudioEq: rootHolder?.busAudioEq ?? null,
     }
   }
+
+  // Buses belong to the root timeline and change only through mixer commands; the snapshot carries them
+  // as the engine does (absent when empty) so a rollback to it keeps them.
+  const audioBuses = useMixerStore.getState().buses
+  if (audioBuses.length > 0) rootTimeline.audioBuses = audioBuses
 
   const compositions = compositionsState.compositions.map((comp) => {
     if (comp.id !== activeCompId) {
@@ -406,6 +413,7 @@ export function projectSessionJsonToStores(
   }
 
   usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
+  useMixerStore.getState().setBuses(raw.timeline?.audioBuses ?? [])
   usePlaybackStore
     .getState()
     .setBusAudioEq((activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined)

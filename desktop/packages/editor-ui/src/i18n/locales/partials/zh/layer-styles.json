@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "图层样式",
+    "add": "添加样式",
+    "empty": "此剪辑没有图层样式",
+    "toggle": "开启或关闭{{name}}",
+    "remove": "移除{{name}}",
+    "kinds": {
+      "dropShadow": "投影",
+      "innerShadow": "内阴影",
+      "outerGlow": "外发光",
+      "innerGlow": "内发光",
+      "bevel": "斜面",
+      "stroke": "描边"
+    },
+    "fields": {
+      "color": "颜色",
+      "opacity": "不透明度",
+      "angle": "角度",
+      "distance": "距离",
+      "spread": "扩展",
+      "choke": "阻塞",
+      "size": "大小",
+      "highlight": "高光",
+      "shadow": "阴影",
+      "altitude": "高度",
+      "depth": "深度",
+      "soften": "软化",
+      "position": "位置"
+    },
+    "positions": {
+      "outside": "外部",
+      "inside": "内部",
+      "center": "居中"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "图层样式"
+    }
+  }
+}

@@ -29,6 +29,8 @@ export interface MediaMetadata {
   codec: string
   bitrate: number
   audioCodec?: string
+  /** Channels of the audio stream (a video's embedded audio, or an audio file); absent on media imported before it was recorded. */
+  audioChannels?: number
   audioCodecSupported?: boolean
   videoCodecSupported?: boolean
   previewAudioOpfsPath?: string

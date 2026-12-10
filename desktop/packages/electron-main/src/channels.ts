@@ -25,6 +25,8 @@ export const VIEWPORT_LIST_CHANNEL = 'editor:viewport:list'
 export const SCOPES_CONFIGURE_CHANNEL = 'editor:scopes:configure'
 export const AUDIO_SET_MONITOR_CHANNEL = 'editor:audio:setMonitor'
 export const AUDIO_TELEMETRY_CHANNEL = 'editor:audio:telemetry'
+export const AUDIO_SET_MIXER_LIVE_CHANNEL = 'editor:audio:setMixerLive'
+export const AUDIO_RELEASE_MIXER_LIVE_CHANNEL = 'editor:audio:releaseMixerLive'
 export const AUDIO_REQUEST_MICROPHONE_CHANNEL = 'editor:audio:requestMicrophone'
 export const ENGINE_START_AUDIO_CHANNEL = 'editor:engine:startAudio'
 export const ENGINE_RAM_PREVIEW_CHANNEL = 'editor:engine:ramPreview'
@@ -91,6 +93,12 @@ export const MEDIA_RENDER_PROJECT_FRAME_CHANNEL = 'editor:media:renderProjectFra
 export interface AudioMonitorCommand {
   volume: number
   muted: boolean
+}
+
+export interface MixerLiveCommand {
+  stripId: string
+  volumeDb?: number
+  pan?: number
 }
 
 export interface ScopeConfigureCommand {

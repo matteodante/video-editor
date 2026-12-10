@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "변위 맵",
+      "gpu-set-matte": "매트 설정",
+      "gpu-compound-blur": "복합 흐림",
+      "gpu-calculations": "계산"
+    },
+    "panel": {
+      "noLayer": "없음"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "변위 맵 레이어",
+        "horizontalSource": "가로에 사용",
+        "verticalSource": "세로에 사용",
+        "maxHorizontal": "최대 가로 변위",
+        "maxVertical": "최대 세로 변위",
+        "wrap": "픽셀 둘러싸기"
+      },
+      "gpu-set-matte": {
+        "layer": "매트를 가져올 레이어",
+        "channel": "매트에 사용",
+        "invert": "매트 반전"
+      },
+      "gpu-compound-blur": {
+        "layer": "흐림 레이어",
+        "maxBlur": "최대 흐림",
+        "invert": "흐림 반전"
+      },
+      "gpu-calculations": {
+        "layer": "두 번째 레이어",
+        "mode": "혼합 모드",
+        "opacity": "두 번째 레이어 불투명도",
+        "preserveTransparency": "투명도 유지"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "광도",
+        "red": "빨강",
+        "green": "녹색",
+        "blue": "파랑",
+        "alpha": "알파",
+        "off": "끔"
+      },
+      "gpu-set-matte": {
+        "alpha": "알파",
+        "luminance": "광도",
+        "red": "빨강",
+        "green": "녹색",
+        "blue": "파랑"
+      },
+      "gpu-calculations": {
+        "normal": "표준",
+        "add": "추가",
+        "multiply": "곱하기",
+        "screen": "스크린",
+        "overlay": "오버레이",
+        "difference": "차이",
+        "lighten": "밝게 하기",
+        "darken": "어둡게 하기",
+        "subtract": "빼기"
+      }
+    }
+  }
+}

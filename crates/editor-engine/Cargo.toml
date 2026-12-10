@@ -21,11 +21,14 @@ zip = { version = "2.4", default-features = false, features = ["deflate"] }
 editor-ffmpeg-sys.workspace = true
 wgpu.workspace = true
 cpal.workspace = true
-ringbuf.workspace = true
+# Debug builds track allocator calls inside the device callback; release builds compile it to a plain call.
+assert_no_alloc.workspace = true
 
 [dev-dependencies]
 png = "0.18"
 proptest = "1"
+# Count, rather than abort on, allocator calls inside `assert_no_alloc` in the test binary (audio_out tests).
+assert_no_alloc = { workspace = true, features = ["warn_debug"] }
 
 [lints]
 workspace = true

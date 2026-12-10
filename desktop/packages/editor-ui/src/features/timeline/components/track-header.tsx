@@ -16,6 +16,7 @@ import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { useItemsStore } from '../stores/items-store'
 import { isTrackDisabled } from '@/features/timeline/utils/classic-tracks'
 import { isTrackSyncLockActive } from '../utils/track-sync-lock'
+import { AutomationLaneToggle } from '@/features/timeline/deps/audio-mixer-ui'
 
 interface TrackHeaderProps {
   track: TimelineTrack
@@ -189,6 +190,8 @@ export const TrackHeader = memo(function TrackHeader({
       >
         <FoldHorizontal className="w-3 h-3" />
       </Button>
+
+      <AutomationLaneToggle track={track} style={controlButtonStyle} />
     </>
   )
 

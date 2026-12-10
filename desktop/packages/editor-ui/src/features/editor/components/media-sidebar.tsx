@@ -63,7 +63,11 @@ import { useMaskEditorStore } from '@/features/editor/deps/preview'
 import type { VisualEffect, GpuEffect } from '@/types/effects'
 import { EFFECT_PRESETS } from '@/types/effects'
 import { getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
-import { EffectThumbnail, useGpuEffectPreviewData } from '@/features/editor/deps/effects-contract'
+import {
+  EffectThumbnail,
+  getEffectDefinitionName,
+  useGpuEffectPreviewData,
+} from '@/features/editor/deps/effects-contract'
 import { createLogger } from '@/shared/logging/logger'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { resolveGeneratedLayerCanvasSize } from '../utils/generated-layer-canvas-size'
@@ -368,6 +372,10 @@ const GPU_EFFECT_SEARCH_ALIASES: Record<string, readonly string[]> = {
   'gpu-crt': ['crt', 'retro', 'scanlines', 'vhs'],
   'gpu-vhs': ['vhs', 'retro', 'tape', 'glitch'],
   'gpu-chroma-key': ['chroma key', 'keying', 'green screen', 'matte'],
+  'gpu-displacement-map': ['displacement', 'displace', 'warp', 'layer', 'map'],
+  'gpu-set-matte': ['set matte', 'matte', 'track matte', 'alpha', 'layer'],
+  'gpu-compound-blur': ['compound blur', 'blur', 'depth of field', 'layer'],
+  'gpu-calculations': ['calculations', 'blend', 'channel', 'composite', 'layer'],
 }
 
 const GPU_CATEGORY_SEARCH_ALIASES: Record<string, readonly string[]> = {
@@ -1526,7 +1534,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                           draggable={true}
                           onDragStart={handleTemplateDragStart({
                             itemType: 'adjustment',
-                            label: def.name,
+                            label: getEffectDefinitionName(t, def),
                             effects: [
                               {
                                 type: 'gpu-effect',
@@ -1550,7 +1558,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                             className="w-full aspect-video rounded-sm"
                           />
                           <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight truncate w-full">
-                            {def.name}
+                            {getEffectDefinitionName(t, def)}
                           </span>
                         </button>
                       ))}

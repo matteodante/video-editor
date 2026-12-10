@@ -137,6 +137,7 @@ function applyVideoProbeFields(record: MediaMetadata, metadata: VideoMetadata): 
   record.codec = metadata.codec
   record.frameRateMetrics = metadata.frameRateMetrics
   record.audioCodec = metadata.audioCodec
+  record.audioChannels = metadata.audioChannels
   record.audioCodecSupported = metadata.audioCodecSupported
   record.videoCodecSupported = metadata.videoCodecSupported
   record.keyframeTimestamps = metadata.keyframeTimestamps
@@ -338,6 +339,7 @@ function buildGeneratedVideoMetadata(
     codec: metadata.codec,
     bitrate: metadata.bitrate ?? 0,
     audioCodec: metadata.audioCodec,
+    audioChannels: metadata.audioChannels,
     audioCodecSupported: metadata.audioCodecSupported,
     videoCodecSupported: metadata.videoCodecSupported,
     keyframeTimestamps: metadata.keyframeTimestamps,
@@ -733,6 +735,12 @@ class MediaLibraryService {
             : 'unknown',
       bitrate: 'bitrate' in metadata ? (metadata.bitrate ?? 0) : 0,
       audioCodec: metadata.type === 'video' ? metadata.audioCodec : undefined,
+      audioChannels:
+        metadata.type === 'video'
+          ? metadata.audioChannels
+          : metadata.type === 'audio'
+            ? metadata.channels
+            : undefined,
       audioCodecSupported: metadata.type === 'video' ? metadata.audioCodecSupported : true,
       videoCodecSupported: metadata.type === 'video' ? metadata.videoCodecSupported : true,
       keyframeTimestamps: metadata.type === 'video' ? metadata.keyframeTimestamps : undefined,
@@ -941,6 +949,7 @@ class MediaLibraryService {
     } else if (metadata.type === 'audio') {
       record.codec = metadata.codec || 'unknown'
       record.bitrate = metadata.bitrate ?? 0
+      record.audioChannels = metadata.channels
     }
     return record
   }

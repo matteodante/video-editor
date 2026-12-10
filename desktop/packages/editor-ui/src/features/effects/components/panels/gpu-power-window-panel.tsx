@@ -204,7 +204,7 @@ export const GpuPowerWindowPanel = memo(function GpuPowerWindowPanel({
   return (
     <div className="space-y-0">
       <EffectPanelHeaderRow
-        label={getEffectDefinitionName(definition)}
+        label={getEffectDefinitionName(t, definition)}
         effectId={effect.id}
         enabled={enabled}
         isDefault={isDefault}

@@ -47,7 +47,9 @@ import {
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
+  AUDIO_RELEASE_MIXER_LIVE_CHANNEL,
   AUDIO_REQUEST_MICROPHONE_CHANNEL,
+  AUDIO_SET_MIXER_LIVE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
   CLOUD_AUTH_REQUEST_CHANNEL,
@@ -55,6 +57,7 @@ import {
   CLOUD_AUTH_SIGN_OUT_CHANNEL,
   CLOUD_AUTH_STATUS_CHANNEL,
   type AudioMonitorCommand,
+  type MixerLiveCommand,
   DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
   DOCUMENT_PATCH_CHANNEL,
   DOCUMENT_SNAPSHOT_CHANNEL,
@@ -534,6 +537,13 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       telemetry: () => ipcRenderer.invoke(AUDIO_TELEMETRY_CHANNEL) as Promise<AudioTelemetry>,
       requestMicrophone: () =>
         ipcRenderer.invoke(AUDIO_REQUEST_MICROPHONE_CHANNEL) as Promise<DesktopMicrophoneAccess>,
+      setMixerLive: (stripId: string, volumeDb?: number, pan?: number) =>
+        ipcRenderer.send(AUDIO_SET_MIXER_LIVE_CHANNEL, {
+          stripId,
+          volumeDb,
+          pan,
+        } satisfies MixerLiveCommand),
+      releaseMixerLive: (stripId: string) => ipcRenderer.send(AUDIO_RELEASE_MIXER_LIVE_CHANNEL, stripId),
     },
     export: {
       capabilities: () =>

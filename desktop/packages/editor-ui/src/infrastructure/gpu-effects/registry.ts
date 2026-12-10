@@ -6,6 +6,7 @@ import * as blurEffects from './effects/blur'
 import * as distortEffects from './effects/distort'
 import * as stylizeEffects from './effects/stylize'
 import * as keyingEffects from './effects/keying'
+import * as crossLayerEffects from './effects/cross-layer'
 import * as skyEffects from '@/studio/color/sky/effect'
 
 export const GPU_EFFECT_REGISTRY = new Map<string, GpuEffectDefinition>()
@@ -46,6 +47,7 @@ registerEffects(blurEffects)
 registerEffects(distortEffects)
 registerEffects(stylizeEffects)
 registerEffects(keyingEffects)
+registerEffects(crossLayerEffects)
 registerEffects(skyEffects)
 
 export function getGpuEffect(id: string): GpuEffectDefinition | undefined {

@@ -3121,7 +3121,7 @@ One parameter of an effect type (`EffectParam` in `gpu-effects/types.ts`).
 
 ```ts
 export interface EffectParamInfo {
-    type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text';
+    type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text' | 'layer';
     label: string;
     default: EffectParamValue;
     min?: number;
@@ -3190,10 +3190,10 @@ export type PathVertexComponent = 'positionX' | 'positionY' | 'inX' | 'inY' | 'o
 
 ### `KeyframeProperty`
 
-A scalar property that can be animated (`AnimatableProperty` in `@/types/keyframe`). `effect:<gpuEffectType>:<effectId>:<paramKey>` addresses an effect parameter (`buildEffectAnimatableProperty`), `pathVertex:<index>:<component>` one vertex of a path shape. `framingX` and `framingY` (each -1..1) animate the stabilized window's framing of a video clip whose stabilization is on (`clips.setStabilization`'s `framingX` and `framingY`, which are the value where the lane has no keyframe).
+A scalar property that can be animated (`AnimatableProperty` in `@/types/keyframe`). `effect:<gpuEffectType>:<effectId>:<paramKey>` addresses an effect parameter (`buildEffectAnimatableProperty`), `pathVertex:<index>:<component>` one vertex of a path shape. `framingX` and `framingY` (each -1..1) animate the stabilized window's framing of a video clip whose stabilization is on (`clips.setStabilization`'s `framingX` and `framingY`, which are the value where the lane has no keyframe). `layerStyle:<kind>:<styleId>:<param>` animates a layer style number (`buildLayerStyleAnimatableProperty`), `timeRemap` a composition clip's nested time in seconds.
 
 ```ts
-export type KeyframeProperty = 'x' | 'y' | 'width' | 'height' | 'anchorX' | 'anchorY' | 'rotation' | 'opacity' | 'cornerRadius' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom' | 'cropSoftness' | 'volume' | 'textStyleScale' | 'fontSize' | 'lineHeight' | 'textPadding' | 'backgroundRadius' | 'textShadowOffsetX' | 'textShadowOffsetY' | 'textShadowBlur' | 'strokeWidth' | 'trimPathStart' | 'trimPathEnd' | 'trimPathOffset' | 'taperStartWidth' | 'taperEndWidth' | 'taperStartLength' | 'taperEndLength' | 'framingX' | 'framingY' | `effect:${string}:${string}:${string}` | `pathVertex:${number}:${PathVertexComponent}`;
+export type KeyframeProperty = 'x' | 'y' | 'width' | 'height' | 'anchorX' | 'anchorY' | 'rotation' | 'opacity' | 'cornerRadius' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom' | 'cropSoftness' | 'volume' | 'textStyleScale' | 'fontSize' | 'lineHeight' | 'textPadding' | 'backgroundRadius' | 'textShadowOffsetX' | 'textShadowOffsetY' | 'textShadowBlur' | 'strokeWidth' | 'trimPathStart' | 'trimPathEnd' | 'trimPathOffset' | 'taperStartWidth' | 'taperEndWidth' | 'taperStartLength' | 'taperEndLength' | 'framingX' | 'framingY' | `effect:${string}:${string}:${string}` | `pathVertex:${number}:${PathVertexComponent}` | `layerStyle:${string}:${string}:${string}` | 'timeRemap';
 ```
 
 ### `KeyframeInfo`

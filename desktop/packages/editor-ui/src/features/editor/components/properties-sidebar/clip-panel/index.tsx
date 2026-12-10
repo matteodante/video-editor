@@ -29,7 +29,11 @@ import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import { updateItemsTransform, useItemsStore } from '@/features/editor/deps/timeline-store'
 import { useProjectStore } from '@/features/editor/deps/projects'
-import { EffectsSection, prewarmEffectPreviews } from '@/features/editor/deps/effects-contract'
+import {
+  EffectsSection,
+  LayerStylesSection,
+  prewarmEffectPreviews,
+} from '@/features/editor/deps/effects-contract'
 import {
   DEFAULT_PROJECT_FPS,
   DEFAULT_PROJECT_HEIGHT,
@@ -45,6 +49,7 @@ import { useGizmoStore } from '@/features/editor/deps/preview'
 import { LayoutSection } from './layout-section'
 import { FillSection } from './fill-section'
 import { VideoSection } from './video-section'
+import { TimeRemapSection } from './time-remap-section'
 import { GifSection } from './gif-section'
 import { LottieSection } from './lottie-section'
 import { ShapeSection } from './shape-section'
@@ -667,6 +672,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
               )}
               <CompositionControlsSection items={selectedItems} />
               {(hasVideoItems || hasCompositionItems) && <VideoSection items={selectedItems} />}
+              {hasCompositionItems && <TimeRemapSection items={selectedItems} />}
               {extraClipSections.map((ExtraSection, index) => (
                 <ExtraSection key={index} items={selectedItems} />
               ))}
@@ -776,6 +782,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 </div>
               )}
               <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />
+              <LayerStylesSection items={selectedItems} />
               {/* Text style + animation only share the Effects tab for mixed
                   selections; a pure-text selection has dedicated Text /
                   Animation tabs. */}

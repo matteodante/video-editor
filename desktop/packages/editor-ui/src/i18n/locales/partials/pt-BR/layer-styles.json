@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Estilos de camada",
+    "add": "Adicionar estilo",
+    "empty": "Nenhum estilo de camada neste clipe",
+    "toggle": "Ativar ou desativar {{name}}",
+    "remove": "Remover {{name}}",
+    "kinds": {
+      "dropShadow": "Sombra projetada",
+      "innerShadow": "Sombra interna",
+      "outerGlow": "Brilho externo",
+      "innerGlow": "Brilho interno",
+      "bevel": "Chanfro",
+      "stroke": "Traçado"
+    },
+    "fields": {
+      "color": "Cor",
+      "opacity": "Opacidade",
+      "angle": "Ângulo",
+      "distance": "Distância",
+      "spread": "Espalhamento",
+      "choke": "Contração",
+      "size": "Tamanho",
+      "highlight": "Realce",
+      "shadow": "Sombra",
+      "altitude": "Altitude",
+      "depth": "Profundidade",
+      "soften": "Suavizar",
+      "position": "Posição"
+    },
+    "positions": {
+      "outside": "Fora",
+      "inside": "Dentro",
+      "center": "Centro"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Estilos de camada"
+    }
+  }
+}

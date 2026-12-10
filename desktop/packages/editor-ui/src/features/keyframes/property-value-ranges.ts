@@ -1,5 +1,6 @@
 import { getGpuEffect } from '@/infrastructure/gpu-effects'
 import { MAX_PACKED_RGB, MIN_PACKED_RGB } from '@/features/keyframes/utils/color-keyframes'
+import { LAYER_STYLE_NUMBER_RANGES, parseLayerStyleAnimatableProperty } from '@/types/layer-style'
 import {
   isBuiltInAnimatableProperty,
   parseEffectAnimatableProperty,
@@ -173,11 +174,34 @@ function getEffectPropertyValueRange(
   }
 }
 
+/** Graph and scrub bounds for `timeRemap`, in nested seconds; edits clamp to the composition. */
+const TIME_REMAP_RANGE_SECONDS = 3600
+
+function getLayerStylePropertyValueRange(property: AnimatableProperty): PropertyValueRange | null {
+  if (property === 'timeRemap') {
+    return { property, min: 0, max: TIME_REMAP_RANGE_SECONDS, unit: 's', decimals: 2 }
+  }
+  const parsed = parseLayerStyleAnimatableProperty(property)
+  if (!parsed) return null
+  const range = LAYER_STYLE_NUMBER_RANGES[parsed.param]
+  return {
+    property,
+    min: range.min,
+    max: range.max,
+    unit: range.displayScale === 1 ? range.unit : '',
+    decimals: getDecimalsFromStep(range.step),
+  }
+}
+
 function getPropertyValueRange(property: AnimatableProperty): PropertyValueRange | null {
   if (isBuiltInAnimatableProperty(property)) {
     return BUILT_IN_PROPERTY_VALUE_RANGES[property]
   }
-  return getPathPropertyValueRange(property) ?? getEffectPropertyValueRange(property)
+  return (
+    getPathPropertyValueRange(property) ??
+    getEffectPropertyValueRange(property) ??
+    getLayerStylePropertyValueRange(property)
+  )
 }
 
 export const PROPERTY_VALUE_RANGES = new Proxy<Record<string, PropertyValueRange>>(

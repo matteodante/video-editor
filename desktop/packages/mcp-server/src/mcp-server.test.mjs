@@ -285,6 +285,8 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.ok(audio.capabilities.every((c) => c.category === 'audio'))
   assert.ok(audio.capabilities.some((c) => c.tool === 'beats'))
   assert.ok(audio.sdkMethods.some((m) => m.fullName === 'studio.markers.addBeats'))
+  assert.ok(audio.capabilities.some((c) => c.id === 'audio-mixer-buses-automation'))
+  assert.ok(audio.commands.some((c) => c.name === 'mapClipChannels' && c.domain === 'mixer'))
 
   const librosaRes = await handleToolCall('catalog', { filter: 'librosa' })
   const librosa = JSON.parse(librosaRes.content[0].text)

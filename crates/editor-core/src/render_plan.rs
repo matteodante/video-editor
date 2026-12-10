@@ -1,3 +1,4 @@
+use crate::compose::Scene;
 use crate::effects::{Effect, Param};
 use crate::graph::{Binding, Reference};
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
@@ -266,6 +267,7 @@ pub fn compile_render_graph(
         media_fingerprints,
         nodes: Vec::new(),
         active_comps: HashSet::new(),
+        active_refs: HashSet::new(),
         memo: DependencyMemo::default(),
     };
     let logical = (f64::from(project.width), f64::from(project.height));
@@ -295,7 +297,18 @@ struct GraphBuilder<'a> {
     media_fingerprints: &'a HashMap<String, MediaFingerprint>,
     nodes: Vec<RenderNode>,
     active_comps: HashSet<String>,
+    /// Layers (by composition and id) whose cross-layer effect inputs are being resolved, so a layer reading itself,
+    /// or two layers reading each other, reads nothing instead of recursing (the drawer skips those passes too).
+    active_refs: HashSet<(Option<String>, String)>,
     memo: DependencyMemo,
+}
+
+struct LayerParts {
+    deps: Vec<RenderNodeId>,
+    subcomp_root: Option<RenderNodeId>,
+    has_effects: bool,
+    hash: ContentHash,
+    cacheable: bool,
 }
 
 /// Digests reused while one graph compiles: what every item of a timeline shows expressions,
@@ -483,6 +496,13 @@ impl<'a> GraphBuilder<'a> {
                         fps,
                         frame,
                     );
+                    let adj_hash = self.with_layer_inputs(
+                        adj_hash,
+                        (comp_id, &adj.id),
+                        timeline,
+                        &effects,
+                        (frame, canvas, logical, fps),
+                    )?;
                     let adj_id = self.push_node(
                         RenderNodeKind::Adjustment {
                             comp_id: comp_id.map(str::to_owned),
@@ -550,18 +570,48 @@ impl<'a> GraphBuilder<'a> {
         fps: f64,
         draw_index: usize,
     ) -> Result<Option<RenderNodeId>, RenderGraphError> {
+        let Some(parts) =
+            self.layer_parts(comp_id, timeline, layer, frame, canvas, logical, fps)?
+        else {
+            return Ok(None);
+        };
+        let node_id = self.push_node(
+            RenderNodeKind::Layer {
+                comp_id: comp_id.map(str::to_owned),
+                draw_index,
+                layer_id: layer.id.clone(),
+                frame,
+                omit_guide_layers: self.omit_guide_layers,
+                subcomp_root: parts.subcomp_root,
+                has_effects: parts.has_effects,
+            },
+            parts.deps,
+            parts.hash,
+            parts.cacheable,
+        );
+        Ok(Some(node_id))
+    }
+
+    /// Everything a layer's node needs but its place in the draw list: its nested composition (compiled), its hash
+    /// and whether it bakes onto an effect canvas. `None` when the layer draws nothing at `frame`.
+    #[allow(clippy::too_many_arguments)]
+    fn layer_parts(
+        &mut self,
+        comp_id: Option<&str>,
+        timeline: &Timeline,
+        layer: &Layer,
+        frame: i64,
+        canvas: (u32, u32),
+        logical: (f64, f64),
+        fps: f64,
+    ) -> Result<Option<LayerParts>, RenderGraphError> {
         if matches!(layer.content, Content::Null) {
             return Ok(None);
         }
         let mut deps = Vec::new();
         let mut subcomp_root = None;
         if let Content::Composition {
-            id,
-            width,
-            height,
-            source_start,
-            speed,
-            source_fps,
+            id, width, height, ..
         } = &layer.content
             && let Some(comp) = self.project.compositions.get(id)
         {
@@ -570,30 +620,21 @@ impl<'a> GraphBuilder<'a> {
                     composition_id: id.clone(),
                 });
             }
-            let local = crate::compose::composition_frame(
-                *source_start,
-                frame - layer.from,
-                *speed,
+            let scene = Scene {
+                timeline,
+                canvas: (f64::from(canvas.0), f64::from(canvas.1)),
+                logical,
                 fps,
-                source_fps.unwrap_or(comp.fps),
-            );
-            if local < 0 || local >= comp.duration_in_frames {
-                return Ok(None);
-            }
-            self.active_comps.insert(id.clone());
-            let sx = f64::from(canvas.0) / logical.0.max(1.0);
-            let sy = f64::from(canvas.1) / logical.1.max(1.0);
-            let comp_canvas = if (sx - 1.0).abs() < 1e-6 && (sy - 1.0).abs() < 1e-6 {
-                (
-                    width.round().max(2.0) as u32,
-                    height.round().max(2.0) as u32,
-                )
-            } else {
-                (
-                    (width * sx).round().max(2.0) as u32,
-                    (height * sy).round().max(2.0) as u32,
-                )
+                ..Scene::root(self.project)
             };
+            let Some((inner, local)) = scene.inside(self.project, layer, frame) else {
+                return Ok(None);
+            };
+            let comp_canvas = (
+                inner.canvas.0.round().max(2.0) as u32,
+                inner.canvas.1.round().max(2.0) as u32,
+            );
+            self.active_comps.insert(id.clone());
             let comp_res = self.compile_scene(
                 Some(id),
                 &comp.timeline,
@@ -610,32 +651,99 @@ impl<'a> GraphBuilder<'a> {
         }
 
         let effects = timeline.effects_for(layer, frame);
-        let has_effects = !effects.is_empty();
+        // Layer styles bake onto the same canvas as effects, after them.
+        let styled = crate::timeline::layer_styles::any_enabled(&layer.layer_styles);
+        let has_effects = !effects.is_empty() || styled;
         let sub_hash = subcomp_root.map(|r| self.node_hash(r));
         let hash = self.hash_layer(
-            comp_id, timeline, layer, &effects, frame, logical, fps, sub_hash,
+            comp_id, timeline, layer, &effects, frame, canvas, logical, fps, sub_hash,
         );
+        let hash = self.with_layer_inputs(
+            hash,
+            (comp_id, &layer.id),
+            timeline,
+            &effects,
+            (frame, canvas, logical, fps),
+        )?;
         let cacheable = has_effects
             || subcomp_root.is_some()
             || matches!(
                 layer.content,
                 Content::Text(_) | Content::Shape(_) | Content::Subtitle(_)
             );
-        let node_id = self.push_node(
-            RenderNodeKind::Layer {
-                comp_id: comp_id.map(str::to_owned),
-                draw_index,
-                layer_id: layer.id.clone(),
-                frame,
-                omit_guide_layers: self.omit_guide_layers,
-                subcomp_root,
-                has_effects,
-            },
+        Ok(Some(LayerParts {
             deps,
+            subcomp_root,
+            has_effects,
             hash,
             cacheable,
-        );
-        Ok(Some(node_id))
+        }))
+    }
+
+    /// Folds the layers that `owner`'s cross-layer effects read into `hash`, so the owner's cached picture changes when
+    /// they do, the way the drawer reads them: a source that is no layer of the composition, or that is already being
+    /// resolved (a layer reading itself, or two reading each other), is read as nothing and its pass skipped; a source
+    /// outside its time at `frame` is read as a transparent canvas. A composition source's nested scene is compiled for
+    /// its hash only and its nodes dropped again (the drawer draws the source itself), so the graph keeps no node that
+    /// nothing depends on. Returns `hash` unchanged when no effect reads another layer.
+    fn with_layer_inputs(
+        &mut self,
+        hash: ContentHash,
+        (comp_id, owner): (Option<&str>, &str),
+        timeline: &Timeline,
+        effects: &[Effect],
+        (frame, canvas, logical, fps): (i64, (u32, u32), (f64, f64), f64),
+    ) -> Result<ContentHash, RenderGraphError> {
+        let refs: Vec<&str> = effects
+            .iter()
+            .filter_map(crate::effects::layer_ref)
+            .collect();
+        if refs.is_empty() {
+            return Ok(hash);
+        }
+        let key = (comp_id.map(str::to_owned), owner.to_owned());
+        let fresh = self.active_refs.insert(key.clone());
+        let mut h = Sha256::new();
+        h.tag(b"layer_inputs");
+        h.bytes(&hash.0);
+        h.u64_le(refs.len() as u64);
+        let mut failed = None;
+        for id in refs {
+            h.str(id);
+            let source = timeline.layer(id).filter(|l| {
+                !self
+                    .active_refs
+                    .contains(&(comp_id.map(str::to_owned), l.id.clone()))
+            });
+            match source {
+                None => h.u8(0),
+                Some(l) if frame < l.from || frame >= l.from + l.duration_in_frames => h.u8(1),
+                Some(l) => {
+                    // Nodes are numbered by their place in `nodes` and none before `compiled` refers to one after it.
+                    let compiled = self.nodes.len();
+                    let parts = self.layer_parts(comp_id, timeline, l, frame, canvas, logical, fps);
+                    self.nodes.truncate(compiled);
+                    match parts {
+                        Ok(None) => h.u8(1),
+                        Ok(Some(parts)) => {
+                            h.u8(2);
+                            h.bytes(&parts.hash.0);
+                        }
+                        Err(e) => {
+                            failed = Some(e);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if fresh {
+            self.active_refs.remove(&key);
+        }
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(h.finish()),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -815,6 +923,7 @@ impl<'a> GraphBuilder<'a> {
         layer: &Layer,
         effects: &[Effect],
         frame: i64,
+        canvas: (u32, u32),
         logical: (f64, f64),
         fps: f64,
         subcomp_hash: Option<ContentHash>,
@@ -826,6 +935,8 @@ impl<'a> GraphBuilder<'a> {
         h.bool(self.omit_guide_layers);
         h.u32_le(self.project.width);
         h.u32_le(self.project.height);
+        h.u32_le(canvas.0);
+        h.u32_le(canvas.1);
         h.f64_le(logical.0);
         h.f64_le(logical.1);
         h.f64_le(fps);
@@ -899,6 +1010,7 @@ impl<'a> GraphBuilder<'a> {
                 source_start,
                 speed,
                 source_fps,
+                ..
             } => {
                 h.u8(2);
                 h.str(id);
@@ -2429,6 +2541,196 @@ mod tests {
             }
         });
         Project::parse(&json.to_string()).expect("valid nested project")
+    }
+
+    fn layer_hash(g: &RenderGraph, id: &str) -> ContentHash {
+        g.nodes
+            .iter()
+            .find(|n| matches!(&n.kind, RenderNodeKind::Layer { layer_id, .. } if layer_id == id))
+            .map(|n| n.hash)
+            .unwrap_or_else(|| panic!("no layer node for `{id}`"))
+    }
+
+    #[test]
+    fn a_layer_drawn_on_a_different_canvas_has_a_different_hash() {
+        // The node cache keeps one picture per hash, so a layer drawn at two sizes must not share one.
+        let p = five_layer_nested_project("T");
+        let fp = HashMap::new();
+        let full = compile_render_graph(&p, 5, (640, 360), 1, false, &fp).expect("full");
+        let half = compile_render_graph(&p, 5, (320, 180), 1, false, &fp).expect("half");
+        for id in ["top-title", "badge-star", "bg-comp", "sub-shape-1"] {
+            assert_ne!(layer_hash(&full, id), layer_hash(&half, id), "`{id}`");
+        }
+        let again = compile_render_graph(&p, 5, (640, 360), 1, false, &fp).expect("again");
+        assert_eq!(
+            layer_hash(&full, "top-title"),
+            layer_hash(&again, "top-title")
+        );
+    }
+
+    fn cross_layer_project(a_reads: &str, b_reads: &str, b_color: &str, b_from: i64) -> Project {
+        let displace = |reads: &str| {
+            json!([{"id": "fx", "enabled": true, "effect": {"type": "gpu-effect",
+                "gpuEffectType": "gpu-displacement-map", "params": {"layer": reads, "maxHorizontal": 12}}}])
+        };
+        let json = json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "metadata": {"width": 320, "height": 180, "fps": 30},
+            "timeline": {
+                "tracks": [
+                    {"id": "t2", "name": "T2", "kind": "video", "order": 0, "items": []},
+                    {"id": "t1", "name": "T1", "kind": "video", "order": 1, "items": []}
+                ],
+                "items": [
+                    {"id": "a", "type": "shape", "trackId": "t2", "from": 0, "durationInFrames": 30,
+                     "shapeType": "rectangle", "fillColor": "#ffffff", "effects": displace(a_reads),
+                     "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}},
+                    {"id": "b", "type": "shape", "trackId": "t1", "from": b_from, "durationInFrames": 30,
+                     "shapeType": "circle", "fillColor": b_color, "effects": displace(b_reads),
+                     "transform": {"x": 0, "y": 0, "width": 80, "height": 80, "rotation": 0, "opacity": 1}}
+                ],
+                "transitions": [], "keyframes": [], "compositions": []
+            }
+        });
+        Project::parse(&json.to_string()).expect("valid cross-layer project")
+    }
+
+    #[test]
+    fn a_cross_layer_effect_folds_its_source_into_the_owners_hash_and_reads_cycles_as_nothing() {
+        let fp = HashMap::new();
+        let graph =
+            |p: &Project| compile_render_graph(p, 5, (320, 180), 1, false, &fp).expect("graph");
+        let base = graph(&cross_layer_project("b", "", "#ff0000", 0));
+        let recolored = graph(&cross_layer_project("b", "", "#00ff00", 0));
+        assert_ne!(
+            layer_hash(&base, "a"),
+            layer_hash(&recolored, "a"),
+            "a reads b's pixels"
+        );
+        // A layer outside its time at the frame reads as a transparent canvas, so its colour no longer matters; a
+        // name that is no layer reads as nothing (the pass is skipped), which is not the same picture.
+        let later = graph(&cross_layer_project("b", "", "#ff0000", 20));
+        let later_recolored = graph(&cross_layer_project("b", "", "#00ff00", 20));
+        assert_eq!(layer_hash(&later, "a"), layer_hash(&later_recolored, "a"));
+        assert_ne!(layer_hash(&later, "a"), layer_hash(&base, "a"));
+        let missing = graph(&cross_layer_project("gone", "", "#ff0000", 0));
+        assert_ne!(layer_hash(&missing, "a"), layer_hash(&base, "a"));
+        assert_ne!(layer_hash(&missing, "a"), layer_hash(&later, "a"));
+        // A layer reading itself, or two reading each other, compiles (no recursion) and stays deterministic.
+        let mutual = graph(&cross_layer_project("b", "a", "#ff0000", 0));
+        let again = graph(&cross_layer_project("b", "a", "#ff0000", 0));
+        assert_eq!(layer_hash(&mutual, "a"), layer_hash(&again, "a"));
+        assert_ne!(
+            layer_hash(&mutual, "a"),
+            layer_hash(&base, "a"),
+            "b now reads a"
+        );
+        let selfish = graph(&cross_layer_project("a", "", "#ff0000", 0));
+        assert!(selfish.validate().is_ok());
+        // An effect with no layer chosen leaves the hash as plain effects make it.
+        let unset = graph(&cross_layer_project("", "", "#ff0000", 0));
+        let unset_recolored = graph(&cross_layer_project("", "", "#00ff00", 0));
+        assert_eq!(layer_hash(&unset, "a"), layer_hash(&unset_recolored, "a"));
+    }
+
+    #[test]
+    fn a_composition_read_only_as_a_cross_layer_source_leaves_no_node_that_nothing_depends_on() {
+        // `a` displaces by the composition layer `src`, which sits on a hidden track: it is drawn only as `a`'s input.
+        let project = |fill: &str| {
+            let json = json!({
+                "schemaVersion": SCHEMA_VERSION,
+                "metadata": {"width": 320, "height": 180, "fps": 30},
+                "timeline": {
+                    "tracks": [
+                        {"id": "hidden", "name": "H", "kind": "video", "order": 0, "visible": false, "items": []},
+                        {"id": "t1", "name": "T1", "kind": "video", "order": 1, "items": []}
+                    ],
+                    "items": [
+                        {"id": "src", "type": "composition", "trackId": "hidden", "from": 0, "durationInFrames": 30,
+                         "compositionId": "inner", "compositionWidth": 320, "compositionHeight": 180,
+                         "transform": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0, "opacity": 1}},
+                        {"id": "a", "type": "shape", "trackId": "t1", "from": 0, "durationInFrames": 30,
+                         "shapeType": "rectangle", "fillColor": "#ffffff",
+                         "effects": [{"id": "fx", "enabled": true, "effect": {"type": "gpu-effect",
+                            "gpuEffectType": "gpu-displacement-map", "params": {"layer": "src", "maxHorizontal": 12}}}],
+                         "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}
+                    ],
+                    "transitions": [], "keyframes": [],
+                    "compositions": [{
+                        "id": "inner", "name": "Inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 30,
+                        "tracks": [{"id": "it", "name": "IT", "kind": "video", "order": 0}],
+                        "items": [{"id": "disc", "type": "shape", "trackId": "it", "from": 0, "durationInFrames": 30,
+                            "shapeType": "circle", "fillColor": fill,
+                            "transform": {"x": 0, "y": 0, "width": 80, "height": 80, "rotation": 0, "opacity": 1}}]
+                    }]
+                }
+            });
+            Project::parse(&json.to_string()).expect("valid cross-layer composition project")
+        };
+        let fp = HashMap::new();
+        let graph = |fill: &str| {
+            compile_render_graph(&project(fill), 5, (320, 180), 1, false, &fp).expect("graph")
+        };
+        let white = graph("#ffffff");
+        let mut reached = vec![false; white.nodes.len()];
+        let mut stack = vec![white.root.expect("a root")];
+        while let Some(id) = stack.pop() {
+            if !std::mem::replace(&mut reached[id.0], true) {
+                stack.extend(white.nodes[id.0].deps.iter().copied());
+            }
+        }
+        let orphans: Vec<_> = white
+            .nodes
+            .iter()
+            .filter(|n| !reached[n.id.0])
+            .map(|n| &n.kind)
+            .collect();
+        assert!(orphans.is_empty(), "nodes nothing depends on: {orphans:?}");
+        assert!(
+            white
+                .nodes
+                .iter()
+                .all(|n| n.deps.iter().all(|d| d.0 < white.nodes.len()))
+        );
+        // The source's content still reaches the reader's hash.
+        assert_ne!(layer_hash(&white, "a"), layer_hash(&graph("#ff0000"), "a"));
+    }
+
+    #[test]
+    fn enabled_layer_styles_bake_the_layer_on_an_effect_canvas_and_disabled_ones_do_not() {
+        let fp = HashMap::new();
+        let mut json: serde_json::Value =
+            serde_json::from_str(&five_layer_nested_project("T").to_json().unwrap()).unwrap();
+        let items = json["timeline"]["items"].as_array_mut().unwrap();
+        let star = items.iter_mut().find(|i| i["id"] == "badge-star").unwrap();
+        star["layerStyles"] = json!([{"id": "ds", "kind": "dropShadow", "enabled": false}]);
+        let off = Project::parse(&json.to_string()).unwrap();
+        let star = json["timeline"]["items"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|i| i["id"] == "badge-star")
+            .unwrap();
+        star["layerStyles"] = json!([{"id": "ds", "kind": "dropShadow", "enabled": true}]);
+        let on = Project::parse(&json.to_string()).unwrap();
+        let effects_of = |p: &Project| {
+            let g = compile_render_graph(p, 5, (640, 360), 1, false, &fp).expect("graph");
+            g.nodes
+                .iter()
+                .find_map(|n| match &n.kind {
+                    RenderNodeKind::Layer {
+                        layer_id,
+                        has_effects,
+                        ..
+                    } if layer_id == "badge-star" => Some((*has_effects, n.cacheable, n.hash)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let (off_fx, _, off_hash) = effects_of(&off);
+        let (on_fx, on_cache, on_hash) = effects_of(&on);
+        assert!(!off_fx && on_fx && on_cache);
+        assert_ne!(off_hash, on_hash);
     }
 
     #[test]

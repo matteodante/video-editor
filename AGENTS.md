@@ -31,6 +31,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `desktop/packages/editor-ui/src/infrastructure/gpu-effects/` + `desktop/packages/editor-ui/src/features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
 - **New MCP tool or `SessionCommand`**: `crates/editor-cli/src/main.rs` (`apply`, `catalog`) + `desktop/packages/mcp-server/src/tools.mjs` + `desktop/packages/mcp-server/src/mcp-server.test.mjs` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `desktop/packages/editor-ui/src/config/hotkeys.ts` + `desktop/packages/editor-ui/src/features/settings/components/hotkey-editor-sections.ts` + all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/*.json` (enforced by `hotkey-editor-sections.test.ts`)
+- **Audio mixer (buses, sends, automation, channel maps)**: `crates/editor-core/src/{audio/mixer.rs,commands/audio.rs,loudness.rs}` + `crates/editor-engine/src/{audio_mixer.rs,audio_out.rs}` + `desktop/packages/editor-ui/src/features/audio-mixer/`. Track `pan`/`outputBusId`/`sends`/`automation`, item `audioChannelMap`, and `timeline.audioBuses` are engine-owned: only the `mixer` commands change them, and document patches keep the engine's copy. Never allocate, lock, or do I/O in the `cpal` callback (`audio_out.rs`; `assert_no_alloc` tests guard it)
 - **Keyframe & timing projection**: Rust `crates/editor-core/src/keyframes.rs` (and `timeline/`) is authoritative; keep UI curve/handle projection aligned in `desktop/packages/editor-ui/src/features/timeline/stores/keyframes-store.ts`
 - **Workspace verify & boundary guardrails**: Update `xtask/src/main.rs` together with the parent monorepo `xtask/src/main.rs` whenever changing `check-boundaries` or `verify` rules
 
@@ -42,6 +43,7 @@ npx --prefix desktop vitest run <path>                  # fast single-file UI it
 cargo xtask verify                                      # fmt, clippy -D warnings, tests (auto-wires Windows FFmpeg/DXC and serializes editor-gpu), check-boundaries, editor-cli build, TS check, Vitest, UI boundaries, MCP tests
 npm --prefix desktop run check                          # TypeScript + Vitest + UI boundary check
 npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test (requires `apps/standalone` build)
+node desktop/scripts/live-layer-styles.mjs --out-dir <dir> # CDP live check: nested title with layer styles, cross-layer Displacement Map, time remap, 4K export (standalone + `editor` CLI builds)
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
 sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs with libvpx/dav1d/SVT-AV1/Opus (macOS, needs cmake meson ninja pkg-config; *-win.sh + fetch-dxc.sh on Windows)
