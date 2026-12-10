@@ -146,6 +146,20 @@ function generateIcns(targetIcns) {
   }
 }
 
+const ONNXRUNTIME_FILES = ['libonnxruntime.dylib', 'LICENSE', 'ThirdPartyNotices.txt']
+const onnxRuntimeCandidates = [
+  path.join(repoRoot, 'vendor/onnxruntime/macos-arm64'),
+  path.resolve(repoRoot, '..', 'vendor/onnxruntime/macos-arm64'),
+]
+const onnxRuntimeDir = onnxRuntimeCandidates.find((dir) =>
+  ONNXRUNTIME_FILES.every((name) => existsSync(path.join(dir, name))),
+)
+if (!onnxRuntimeDir) {
+  throw new Error(
+    `Missing ONNX Runtime for local transcription (checked: ${onnxRuntimeCandidates.join(', ')}); run sh video-editor/scripts/fetch-onnxruntime.sh`,
+  )
+}
+
 console.log('1/6 Building release editor-addon and editor-cli...')
 run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
   cwd: repoRoot,
@@ -217,7 +231,7 @@ writeFileSync(
 
 writeBuildInfo(repoRoot, appDir, appVersion)
 
-for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.cjs']) {
+for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs']) {
   cpSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))
 }
 cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursive: true })
@@ -284,7 +298,7 @@ for (const [srcName, dstName] of [
   copyFileSync(srcPath, path.join(resourcesDir, dstName))
 }
 
-console.log('4/6 Bundling vendored LGPL FFmpeg dylibs & rewriting Mach-O rpaths...')
+console.log('4/6 Bundling vendored LGPL FFmpeg dylibs and ONNX Runtime & rewriting Mach-O rpaths...')
 const FFMPEG_DYLIBS = [
   'libavformat.63.dylib',
   'libavcodec.63.dylib',
@@ -310,6 +324,15 @@ assertSelfContainedMachO(packagedEditor, 'bin/editor')
 for (const dylib of FFMPEG_DYLIBS) {
   assertSelfContainedMachO(path.join(ffmpegBundleDir, dylib), dylib)
 }
+
+const onnxRuntimeBundleDir = path.join(resourcesDir, 'onnxruntime')
+mkdirSync(onnxRuntimeBundleDir, { recursive: true })
+for (const name of ONNXRUNTIME_FILES) {
+  copyFileSync(path.join(onnxRuntimeDir, name), path.join(onnxRuntimeBundleDir, name))
+}
+const packagedOnnxRuntime = path.join(onnxRuntimeBundleDir, 'libonnxruntime.dylib')
+execFileSync('codesign', ['--force', '--sign', '-', packagedOnnxRuntime], { stdio: 'inherit' })
+assertSelfContainedMachO(packagedOnnxRuntime, 'onnxruntime/libonnxruntime.dylib')
 
 const fixture = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
 const probeOut = execFileSync(packagedEditor, ['probe', fixture], { encoding: 'utf8' })

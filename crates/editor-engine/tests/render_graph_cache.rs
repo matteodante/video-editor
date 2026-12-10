@@ -305,6 +305,7 @@ fn top_title_edit_beats_cold_render_by_at_least_2x() {
                 video: None,
                 media_paths: None,
                 node_cache,
+                color: None,
             };
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             let (placed, diag) = drawer

@@ -426,6 +426,25 @@ impl DependencyMemo {
 }
 
 impl<'a> GraphBuilder<'a> {
+    /// What every node's hash starts from besides its content: the canvas format tag, and a colour-managed project's
+    /// pipeline (whose input transforms change every leaf layer's pixels). A project without colour management
+    /// hashes as it did before colour management existed.
+    fn salt(&self, h: &mut Sha256) {
+        h.u32_le(self.format_tag);
+        if let Some(color) = &self.project.color_management {
+            h.tag(b"color_management");
+            for part in [
+                &color.config,
+                &color.working_space,
+                &color.display,
+                &color.view,
+                &color.hdr_view,
+            ] {
+                h.str(part);
+            }
+        }
+    }
+
     fn push_node(
         &mut self,
         kind: RenderNodeKind,
@@ -641,7 +660,7 @@ impl<'a> GraphBuilder<'a> {
         let mut h = Sha256::new();
         h.tag(b"matte_source");
         h.opt_str(comp_id);
-        h.u32_le(self.format_tag);
+        self.salt(&mut h);
         h.str(&source.id);
         h.u32_le(canvas.0);
         h.u32_le(canvas.1);
@@ -862,7 +881,7 @@ impl<'a> GraphBuilder<'a> {
         let mut h = Sha256::new();
         h.tag(b"transition");
         h.opt_str(comp_id);
-        h.u32_le(self.format_tag);
+        self.salt(&mut h);
         h.bool(self.omit_guide_layers);
         h.i64_le(frame);
         h.f64_le(logical.0);
@@ -922,7 +941,7 @@ impl<'a> GraphBuilder<'a> {
         let mut h = Sha256::new();
         h.tag(b"composite_prefix");
         h.opt_str(comp_id);
-        h.u32_le(self.format_tag);
+        self.salt(&mut h);
         h.u32_le(canvas.0);
         h.u32_le(canvas.1);
         match background {
@@ -954,7 +973,7 @@ impl<'a> GraphBuilder<'a> {
         let mut h = Sha256::new();
         h.tag(b"adjustment");
         h.opt_str(comp_id);
-        h.u32_le(self.format_tag);
+        self.salt(&mut h);
         h.u32_le(canvas.0);
         h.u32_le(canvas.1);
         h.f64_le(logical.0);
@@ -977,7 +996,7 @@ impl<'a> GraphBuilder<'a> {
         let mut h = Sha256::new();
         h.tag(b"output");
         h.opt_str(comp_id);
-        h.u32_le(self.format_tag);
+        self.salt(&mut h);
         h.u32_le(canvas.0);
         h.u32_le(canvas.1);
         match background {
@@ -1010,7 +1029,7 @@ impl<'a> GraphBuilder<'a> {
         let mut h = Sha256::new();
         h.tag(b"layer");
         h.opt_str(comp_id);
-        h.u32_le(self.format_tag);
+        self.salt(&mut h);
         h.bool(self.omit_guide_layers);
         h.u32_le(self.project.width);
         h.u32_le(self.project.height);
@@ -1172,6 +1191,21 @@ impl<'a> GraphBuilder<'a> {
         } else {
             h.u8(0);
         }
+    }
+}
+
+/// An opaque box hashes as it did before backgrounds carried alpha, so opaque titles keep their cache keys.
+fn hash_text_background(h: &mut Sha256, background: Option<[u8; 4]>) {
+    match background {
+        Some([r, g, b, 255]) => {
+            h.u8(1);
+            h.bytes(&[r, g, b]);
+        }
+        Some(rgba) => {
+            h.u8(2);
+            h.bytes(&rgba);
+        }
+        None => h.u8(0),
     }
 }
 
@@ -1907,13 +1941,7 @@ fn hash_text_style(h: &mut Sha256, style: &TextStyle) {
     h.u8(style.align as u8);
     h.u8(style.vertical as u8);
     h.f64_le(style.padding);
-    match style.background {
-        Some(bg) => {
-            h.u8(1);
-            h.bytes(&bg);
-        }
-        None => h.u8(0),
-    }
+    hash_text_background(h, style.background);
     h.f64_le(style.background_radius);
     h.bool(style.underline);
     match style.stroke {
@@ -2039,13 +2067,7 @@ fn hash_subtitle(h: &mut Sha256, seg: &SubtitleSegment) {
     h.bool(seg.italic);
     h.bool(seg.underline);
     h.bytes(&seg.color);
-    match seg.background {
-        Some(bg) => {
-            h.u8(1);
-            h.bytes(&bg);
-        }
-        None => h.u8(0),
-    }
+    hash_text_background(h, seg.background);
     h.f64_le(seg.background_radius);
     h.u8(seg.align as u8);
     h.u8(seg.vertical as u8);

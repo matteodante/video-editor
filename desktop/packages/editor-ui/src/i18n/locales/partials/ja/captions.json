@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "字幕を読み込む…",
+    "exportCaptions": "字幕を書き出す…"
+  },
+  "captions": {
+    "format": "形式",
+    "cueCount_one": "{{count}}個の字幕",
+    "cueCount_other": "{{count}}個の字幕",
+    "export": {
+      "title": "字幕を書き出す",
+      "description": "タイムラインの再生どおりに字幕を書き出します。カットした部分は含みません。",
+      "source": "ソース",
+      "sources": {
+        "transcript": "文字起こしの単語",
+        "captions": "字幕アイテム"
+      },
+      "loading": "タイムラインのメディアの文字起こしを読み込んでいます…",
+      "nothing": "書き出すものがありません。タイムラインのメディアに文字起こしがなく、タイムラインに字幕アイテムもありません。",
+      "transcriptFailed": "文字起こしを読み込めませんでした: {{message}}",
+      "save": "保存…",
+      "saving": "保存中…",
+      "savedTo": "{{path}} に保存しました",
+      "saveFailed": "ファイルを保存できませんでした: {{message}}"
+    },
+    "import": {
+      "title": "字幕を読み込む",
+      "description": "SRT、WebVTT、ASS ファイルの字幕を新しい字幕トラックにそれぞれのタイミングで追加します。",
+      "chooseFile": "ファイルを選択…",
+      "reading": "ファイルを読み込んでいます…",
+      "empty": "ファイルに追加できる字幕がありません。",
+      "readFailed": "ファイルを読み込めませんでした: {{message}}",
+      "add": "タイムラインに追加",
+      "added_one": "新しい字幕トラックに{{count}}個の字幕を追加しました",
+      "added_other": "新しい字幕トラックに{{count}}個の字幕を追加しました"
+    }
+  }
+}

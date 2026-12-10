@@ -207,8 +207,10 @@ fn two_instances_draw_their_own_strings_and_colours() {
         report(&render, a, "bar", PropertyId::Opacity, 8.0)
     );
 
-    // Saving keeps the controls and the instances' values.
+    // Saving keeps the controls and the instances' values, and the nested compositions read back
+    // without a warning.
     let reread = Project::parse(&session.to_json().expect("json")).expect("reread");
+    assert!(reread.warnings.is_empty(), "{:?}", reread.warnings);
     assert_eq!(
         reread.compositions["lt"].controls,
         session.project().compositions["lt"].controls

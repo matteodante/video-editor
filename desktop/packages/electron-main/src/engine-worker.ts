@@ -205,7 +205,35 @@ interface EngineAddon {
     samplesPerSecond?: number,
   ): Promise<{ peaks: Float32Array; duration: number; samplesPerSecond: number }>
   decodeAudioMono16k(path: string): Promise<Float32Array>
+  transcribeMedia(req: {
+    jobId: string
+    path: string
+    modelsRoot: string
+    runtimePath: string
+    modelId: string
+    language?: string
+    allowOverBudget?: boolean
+  }): Promise<string>
+  transcribeProgress(jobId: string): { stage: string; progress: number } | null
+  transcribeCancel(jobId: string): boolean
+  transcribeReservation(modelId: string, seconds: number): { neededBytes: number; budgetBytes: number }
+  subtitlesParse(text: string, format: string): { start: number; end: number; text: string }[]
+  subtitlesWrite(cues: { start: number; end: number; text: string }[], format: string): string
+  captionsForProject(
+    projectJson: string,
+    transcripts: { mediaId: string; transcriptJson: string }[],
+  ): { start: number; end: number; text: string }[]
+  transcriptPauses(
+    transcriptJson: string,
+    minGap: number,
+    window?: { start: number; end: number },
+  ): { start: number; end: number }[]
+  visionModels(modelsRoot: string): unknown[]
+  visionInstallPart(modelsRoot: string, modelId: string, fileName: string): void
+  visionRemoveModel(modelsRoot: string, modelId: string): boolean
   exportCapabilities(): { codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }
+  builtinColorConfigs(): string[]
+  describeColorConfig(config: string): Record<string, unknown>
   startExport(req: Record<string, unknown>): string
   exportProgress(jobId: string): Record<string, unknown>
   cancelExport(jobId: string): boolean
@@ -418,6 +446,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
             ...(nextCompId ? { compositionId: nextCompId } : {}),
             media: msg.media,
+            ...(msg.hdr === true ? { hdr: true } : {}),
           })
         } else {
           p = addon.openProject({
@@ -430,6 +459,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             quality: msg.quality,
             ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
             ...(nextJournalPath ? { journalPath: nextJournalPath } : {}),
+            ...(msg.hdr === true ? { hdr: true } : {}),
           })
         }
         const madeAt = performance.now()
@@ -822,6 +852,79 @@ port.on('message', async (event: Electron.MessageEvent) => {
         reply({ type: 'decodeAudioMono16kResult', samples })
         break
       }
+      case 'transcribeMedia': {
+        const transcript = await addon.transcribeMedia({
+          jobId: String(msg.jobId ?? ''),
+          path: String(msg.path ?? ''),
+          modelsRoot: String(msg.modelsRoot ?? ''),
+          runtimePath: String(msg.runtimePath ?? ''),
+          modelId: String(msg.modelId ?? ''),
+          language: typeof msg.language === 'string' ? msg.language : undefined,
+          allowOverBudget: msg.allowOverBudget === true,
+        })
+        reply({ type: 'transcribeMediaResult', transcript })
+        break
+      }
+      case 'transcribeProgress': {
+        reply({ type: 'transcribeProgressResult', progress: addon.transcribeProgress(String(msg.jobId ?? '')) })
+        break
+      }
+      case 'transcribeCancel': {
+        reply({ type: 'transcribeCancelResult', cancelled: addon.transcribeCancel(String(msg.jobId ?? '')) })
+        break
+      }
+      case 'transcribeReservation': {
+        reply({
+          type: 'transcribeReservationResult',
+          reservation: addon.transcribeReservation(String(msg.modelId ?? ''), Number(msg.seconds ?? 0)),
+        })
+        break
+      }
+      case 'subtitlesParse': {
+        reply({
+          type: 'subtitlesParseResult',
+          cues: addon.subtitlesParse(String(msg.text ?? ''), String(msg.format ?? '')),
+        })
+        break
+      }
+      case 'subtitlesWrite': {
+        const cues = (msg.cues ?? []) as { start: number; end: number; text: string }[]
+        reply({ type: 'subtitlesWriteResult', text: addon.subtitlesWrite(cues, String(msg.format ?? '')) })
+        break
+      }
+      case 'transcriptPauses': {
+        const window = msg.window as { start: number; end: number } | undefined
+        reply({
+          type: 'transcriptPausesResult',
+          pauses: addon.transcriptPauses(String(msg.transcriptJson ?? ''), Number(msg.minGap ?? 0), window ?? undefined),
+        })
+        break
+      }
+      case 'captionsForProject': {
+        const projectJson = session?.projectJson() ?? playback?.projectJson?.()
+        if (projectJson === undefined) throw new Error('captionsForProject: the engine session is not open')
+        const transcripts = (msg.transcripts ?? []) as { mediaId: string; transcriptJson: string }[]
+        reply({ type: 'captionsForProjectResult', cues: addon.captionsForProject(projectJson, transcripts) })
+        break
+      }
+      case 'visionModels': {
+        reply({ type: 'visionModelsResult', models: addon.visionModels(String(msg.modelsRoot ?? '')) })
+        break
+      }
+      case 'visionInstallPart': {
+        addon.visionInstallPart(
+          String(msg.modelsRoot ?? ''),
+          String(msg.modelId ?? ''),
+          String(msg.fileName ?? ''),
+        )
+        reply({ type: 'visionInstallPartResult' })
+        break
+      }
+      case 'visionRemoveModel': {
+        const removed = addon.visionRemoveModel(String(msg.modelsRoot ?? ''), String(msg.modelId ?? ''))
+        reply({ type: 'visionRemoveModelResult', removed })
+        break
+      }
       case 'probeMedia': {
         const result = await addon.probeMediaFile(String(msg.path ?? ''))
         reply({ type: 'probeMediaResult', result })
@@ -877,6 +980,12 @@ port.on('message', async (event: Electron.MessageEvent) => {
         break
       case 'exportCapabilities':
         reply({ type: 'exportCapabilitiesResult', capabilities: addon.exportCapabilities() })
+        break
+      case 'builtinColorConfigs':
+        reply({ type: 'builtinColorConfigsResult', configs: addon.builtinColorConfigs() })
+        break
+      case 'describeColorConfig':
+        reply({ type: 'describeColorConfigResult', description: addon.describeColorConfig(String(msg.config ?? '')) })
         break
       case 'startExport': {
         const jobId = addon.startExport((msg.req as Record<string, unknown>) ?? {})

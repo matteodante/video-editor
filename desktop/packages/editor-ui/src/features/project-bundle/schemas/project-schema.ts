@@ -749,6 +749,16 @@ const projectResolutionSchema = z.object({
     .regex(/^#[0-9A-Fa-f]{6}$/)
     .optional(),
   workingFormat: z.enum(['float16', 'float32']).optional(),
+  colorManagement: z
+    .object({
+      config: z.string().min(1),
+      workingSpace: z.string().min(1),
+      display: z.string().min(1),
+      view: z.string().min(1),
+      hdrView: z.string().min(1),
+    })
+    .strict()
+    .optional(),
 })
 
 const projectSchema = z

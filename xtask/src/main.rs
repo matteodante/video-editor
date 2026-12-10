@@ -7,7 +7,8 @@
 //!   2. platform crates (`objc2*`, `windows*`, `wgpu-hal`, `core-foundation*`, `metal`) are direct dependencies
 //!      only of `editor-gpu`;
 //!   3. `unsafe` appears only in `editor-ffmpeg-sys`, `editor-media/src/{decode,encode,audio,probe,index,thread}*`,
-//!      `editor-gpu/src/{interop,viewport}/`, and `xtask`;
+//!      `editor-gpu/src/{interop,viewport}/`, `editor-color/src/ffi.rs` (the Rust side of its C++ OpenColorIO shim), and
+//!      `xtask`;
 //!   4. platform types are named only in `editor-gpu/src/{interop,viewport}/` and `xtask`; presentation handles
 //!      (`IOSurfaceRef`, `CreateSharedHandle`, `sharedTexture`, `ntHandle`) only in `editor-gpu/src/viewport/`
 //!      (with the `CreateSharedHandle` exception in `interop/d3d11.rs` for decoder-to-engine D3D11/D3D12 sharing);
@@ -17,7 +18,12 @@
 //!      approved origin (`v2`, `0.1.11`, `freecut`);
 //!   8. scripts under `scripts/`, `desktop/scripts/`, and `desktop/apps/standalone/scripts/` never dynamically `import(path.join(...))` (broken on Windows).
 //!   9. no LGPL notice and no downstream branding in the tracked files;
-//!   10. no private reference to the owner's machines, accounts or clips (`private_refs.rs`).
+//!   10. no private reference to the owner's machines, accounts or clips (`private_refs.rs`);
+//!   11. every package outside the workspace that its members reach (normal, build and dev dependencies, on every
+//!       platform) has a licence the permissive set satisfies (`PERMISSIVE_LICENCES`, read as an SPDX expression), or
+//!       an entry with its reason in `LICENCE_EXCEPTIONS`;
+//!   12. every `<NAME>_VERSION` and `<NAME>_SHA256` pin of `scripts/ocio-libs.sh` (C++ libraries cargo cannot see)
+//!       stands in `THIRD_PARTY_NOTICES.md`, each SHA-256 on the line of its version.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -292,6 +298,17 @@ fn search_path(root: &Path) -> std::ffi::OsString {
     std::env::join_paths(dirs).unwrap_or(path)
 }
 
+const NETWORK_CRATES: &[&str] = &[
+    "ureq",
+    "reqwest",
+    "hyper",
+    "curl",
+    "isahc",
+    "attohttpc",
+    "surf",
+    "native-tls",
+    "rustls",
+];
 const PLATFORM_CRATES: &[&str] = &[
     "objc2",
     "windows",
@@ -322,6 +339,8 @@ const PRESENTATION_TOKENS: &[&str] = &[
 ];
 
 const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
+    ("crates/editor-vision/src/runtime.rs", "static ENVIRONMENT:"),
+    ("crates/editor-vision/src/runtime.rs", "static INIT:"),
     ("crates/editor-bridge/src/lib.rs", "static REG:"),
     ("crates/editor-bridge/src/lib.rs", "static JOBS:"),
     (
@@ -329,6 +348,7 @@ const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "static NEXT_THUMB_TMP_SEQ: AtomicU64",
     ),
     ("crates/editor-bridge/src/lib.rs", "static EXPORT_JOBS:"),
+    ("crates/editor-bridge/src/transcribe.rs", "static JOBS:"),
     (
         "crates/editor-bridge/src/lib.rs",
         "static NEXT_EXPORT_ID: AtomicUsize",
@@ -458,6 +478,38 @@ fn check_boundaries() -> ExitCode {
                 ));
             }
         }
+        // Local inference: ONNX Runtime only in editor-vision, never with a build-time download feature (the runtime
+        // comes from scripts/fetch-onnxruntime.sh); no HTTP client crate in the engine (it opens no sockets).
+        {
+            for dep in p["dependencies"].as_array().unwrap() {
+                let d = dep["name"].as_str().unwrap();
+                if d == "ort" || d == "ort-sys" {
+                    if name != "editor-vision" {
+                        problems.push(format!(
+                            "{name} depends directly on {d} (allowed only in editor-vision)"
+                        ));
+                    }
+                    let features: Vec<&str> = dep["features"]
+                        .as_array()
+                        .map(|f| f.iter().filter_map(|x| x.as_str()).collect())
+                        .unwrap_or_default();
+                    if dep["uses_default_features"].as_bool().unwrap_or(true)
+                        || features.iter().any(|f| {
+                            matches!(*f, "download-binaries" | "fetch-models" | "copy-dylibs")
+                        })
+                    {
+                        problems.push(format!(
+                            "{name} enables a download feature of {d}: ONNX Runtime comes only from scripts/fetch-onnxruntime.sh"
+                        ));
+                    }
+                }
+                if NETWORK_CRATES.contains(&d) {
+                    problems.push(format!(
+                        "{name} depends directly on the network crate {d} (downloads run in the desktop shell after a user action)"
+                    ));
+                }
+            }
+        }
         if name == "editor-types" && !direct.is_empty() {
             problems.push(format!(
                 "editor-types must depend on nothing, it depends on {direct:?}"
@@ -511,6 +563,7 @@ fn check_boundaries() -> ExitCode {
                 || rel_file.starts_with("crates/editor-media/src/thread")
                 || rel_file.starts_with("crates/editor-gpu/src/interop/")
                 || rel_file.starts_with("crates/editor-gpu/src/viewport/")
+                || rel_file == "crates/editor-color/src/ffi.rs"
                 || name == "xtask";
             let unsafe_code = code.replace("unsafe trait", "trait");
             if !unsafe_ok && has_word(&unsafe_code, "unsafe") {
@@ -620,6 +673,17 @@ fn check_boundaries() -> ExitCode {
     problems.extend(leak_problems(&root));
     // 11. No private references
     problems.extend(private_refs::problems(&root, &[]));
+    // Rule 11 of the list at the top: the licences of every package the workspace reaches
+    problems.extend(licence_problems(&dependency_closure(&meta, &members)));
+    // Rule 12 of the list at the top: the pins of the C++ libraries cargo cannot see, in the notices
+    match (
+        std::fs::read_to_string(root.join("scripts/ocio-libs.sh")),
+        std::fs::read_to_string(root.join("THIRD_PARTY_NOTICES.md")),
+    ) {
+        (Ok(script), Ok(notices)) => problems.extend(pin_problems(&script, &notices)),
+        _ => problems
+            .push("scripts/ocio-libs.sh or THIRD_PARTY_NOTICES.md cannot be read (rule 12)".into()),
+    }
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS
@@ -1012,6 +1076,252 @@ fn create_texture_problems(ve_root: &Path) -> Vec<String> {
     problems
 }
 
+/// The licences a dependency may carry (rule 11): permissive ones, which the AGPL-3.0-or-later and the Commercial
+/// licence can both take in.
+const PERMISSIVE_LICENCES: &[&str] = &[
+    "MIT",
+    "MIT-0",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "Apache-2.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+];
+/// The SPDX `WITH` exceptions that only add permissions to the licence they qualify.
+const PERMISSIVE_EXCEPTIONS: &[&str] = &["LLVM-exception"];
+
+/// Dependencies kept on purpose although the permissive licences cannot satisfy theirs, each with the reason. An entry
+/// matches the crate name and its exact `license` field (`None`: the crate gives only a `license_file`), so a change of
+/// licence fails the check again.
+const LICENCE_EXCEPTIONS: &[(&str, Option<&str>, &str)] = &[
+    (
+        "cbindgen",
+        Some("MPL-2.0"),
+        "build-time header generator of dotlottie-rs, linked into no binary",
+    ),
+    (
+        "option-ext",
+        Some("MPL-2.0"),
+        "unmodified file-level weak copyleft crate linked through dirs-sys, listed in THIRD_PARTY_NOTICES.md",
+    ),
+];
+
+/// The `(name, version, license)` of every package outside the workspace that `roots` reach through cargo's resolve
+/// graph: normal, build and dev edges (cargo resolves dev ones only from workspace members), on every platform.
+fn dependency_closure<'a>(
+    meta: &'a Value,
+    roots: &[&'a str],
+) -> Vec<(&'a str, &'a str, Option<&'a str>)> {
+    let edges: std::collections::HashMap<&str, Vec<&str>> = meta["resolve"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| {
+            let deps = node["dependencies"].as_array().unwrap();
+            let deps = deps.iter().map(|d| d.as_str().unwrap()).collect();
+            (node["id"].as_str().unwrap(), deps)
+        })
+        .collect();
+    let members: Vec<&str> = meta["workspace_members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        if seen.insert(id) {
+            stack.extend(edges.get(id).into_iter().flatten());
+        }
+    }
+    meta["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            let id = p["id"].as_str().unwrap();
+            seen.contains(id) && !members.contains(&id)
+        })
+        .map(|p| {
+            let name = p["name"].as_str().unwrap();
+            (name, p["version"].as_str().unwrap(), p["license"].as_str())
+        })
+        .collect()
+}
+
+/// Rule 11: each package's licence is satisfiable with the permissive licences alone, or the package is excused by
+/// `LICENCE_EXCEPTIONS`.
+fn licence_problems(packages: &[(&str, &str, Option<&str>)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for &(name, version, licence) in packages {
+        if LICENCE_EXCEPTIONS
+            .iter()
+            .any(|&(n, l, _)| n == name && l == licence)
+        {
+            continue;
+        }
+        let problem = match licence {
+            None => "has no `license` field, only a licence file".to_string(),
+            Some(licence) => match permissive_licence(licence) {
+                Ok(true) => continue,
+                Ok(false) => {
+                    format!("has the licence `{licence}`, which no permissive licence satisfies")
+                }
+                Err(err) => format!("has the licence `{licence}`, which does not parse ({err})"),
+            },
+        };
+        problems.push(format!(
+            "{name} {version} {problem} (rule 11: replace it, or add it to LICENCE_EXCEPTIONS with the reason)"
+        ));
+    }
+    problems
+}
+
+/// Whether the SPDX expression `licence` is satisfied by the permissive licences alone: `OR` (and the legacy `/`)
+/// needs one side, `AND` both, and `<licence> WITH <exception>` a permissive licence and a permissive exception.
+/// `WITH` binds tighter than `AND`, and `AND` tighter than `OR`. An expression that does not parse is an error.
+fn permissive_licence(licence: &str) -> Result<bool, String> {
+    let spaced = licence
+        .replace('(', " ( ")
+        .replace(')', " ) ")
+        .replace('/', " OR ");
+    let mut parser = SpdxParser {
+        tokens: spaced.split_whitespace().collect(),
+        at: 0,
+    };
+    let satisfied = parser.any()?;
+    match parser.tokens.get(parser.at) {
+        Some(token) => Err(format!("unexpected `{token}`")),
+        None => Ok(satisfied),
+    }
+}
+
+/// A recursive-descent reader of one SPDX licence expression, which evaluates it as it reads.
+struct SpdxParser<'a> {
+    tokens: Vec<&'a str>,
+    at: usize,
+}
+
+impl<'a> SpdxParser<'a> {
+    fn eat(&mut self, token: &str) -> bool {
+        let hit = self.tokens.get(self.at) == Some(&token);
+        self.at += usize::from(hit);
+        hit
+    }
+
+    /// `a OR b OR ...`; both sides are always read, so a malformed right side is still an error.
+    fn any(&mut self) -> Result<bool, String> {
+        let mut satisfied = self.all()?;
+        while self.eat("OR") {
+            satisfied |= self.all()?;
+        }
+        Ok(satisfied)
+    }
+
+    /// `a AND b AND ...`.
+    fn all(&mut self) -> Result<bool, String> {
+        let mut satisfied = self.term()?;
+        while self.eat("AND") {
+            satisfied &= self.term()?;
+        }
+        Ok(satisfied)
+    }
+
+    /// `( expression )` or `licence [WITH exception]`.
+    fn term(&mut self) -> Result<bool, String> {
+        if self.eat("(") {
+            let satisfied = self.any()?;
+            return if self.eat(")") {
+                Ok(satisfied)
+            } else {
+                Err("a `(` is never closed".into())
+            };
+        }
+        let licence = self.identifier()?;
+        let mut satisfied = PERMISSIVE_LICENCES
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case(licence));
+        if self.eat("WITH") {
+            let exception = self.identifier()?;
+            satisfied &= PERMISSIVE_EXCEPTIONS
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(exception));
+        }
+        Ok(satisfied)
+    }
+
+    fn identifier(&mut self) -> Result<&'a str, String> {
+        match self.tokens.get(self.at) {
+            None => Err("it ends where a licence is expected".into()),
+            Some(&token) if matches!(token, "(" | ")" | "AND" | "OR" | "WITH") => {
+                Err(format!("`{token}` where a licence is expected"))
+            }
+            Some(&token) => {
+                self.at += 1;
+                Ok(token)
+            }
+        }
+    }
+}
+
+/// The `<NAME>_VERSION` and `<NAME>_SHA256` assignments of a sourced shell script, as `(variable, value)`.
+fn shell_pins(script: &str) -> Vec<(&str, &str)> {
+    script
+        .lines()
+        .filter_map(|line| {
+            let (var, value) = line.trim().split_once('=')?;
+            let pin = (var.ends_with("_VERSION") || var.ends_with("_SHA256"))
+                && var
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+            pin.then(|| (var, value.trim_matches('"')))
+        })
+        .collect()
+}
+
+/// Rule 12: every version and SHA-256 that `script` pins stands in `notices`, each SHA-256 on the line of its version,
+/// so a pin bumped without its notice fails.
+fn pin_problems(script: &str, notices: &str) -> Vec<String> {
+    let pins = shell_pins(script);
+    if pins.is_empty() {
+        return vec!["ocio-libs.sh pins no `<NAME>_VERSION` or `<NAME>_SHA256` (rule 12)".into()];
+    }
+    let mut problems = Vec::new();
+    for &(var, value) in &pins {
+        if !has_word(notices, value) {
+            problems.push(format!(
+                "THIRD_PARTY_NOTICES.md lacks {var}={value} of ocio-libs.sh (rule 12)"
+            ));
+        }
+    }
+    for &(var, sha) in &pins {
+        let Some(name) = var.strip_suffix("_SHA256") else {
+            continue;
+        };
+        let version_var = format!("{name}_VERSION");
+        if let Some(&(_, version)) = pins.iter().find(|(v, _)| *v == version_var)
+            && has_word(notices, sha)
+            && has_word(notices, version)
+            && !notices
+                .lines()
+                .any(|line| has_word(line, sha) && has_word(line, version))
+        {
+            problems.push(format!(
+                "THIRD_PARTY_NOTICES.md has {var} and {version_var} of ocio-libs.sh on different lines (rule 12)"
+            ));
+        }
+    }
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1041,5 +1351,123 @@ mod tests {
         ));
         assert!(has_word("unsafe { x }", "unsafe"));
         assert!(!has_word("unsafe_op", "unsafe"));
+    }
+
+    #[test]
+    fn spdx_expressions_pass_only_on_permissive_licences() {
+        // Every licence string in the dependency closure today, then the operators' edge cases.
+        for licence in [
+            "MIT OR Apache-2.0",
+            "MIT",
+            "Apache-2.0 OR MIT",
+            "MIT/Apache-2.0",
+            "Zlib OR Apache-2.0 OR MIT",
+            "Apache-2.0",
+            "Apache-2.0/MIT",
+            "Unicode-3.0",
+            "Unlicense OR MIT",
+            "BSD-3-Clause",
+            "ISC",
+            "Zlib",
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+            "BSD-2-Clause OR Apache-2.0 OR MIT",
+            "BSD-3-Clause OR MIT OR Apache-2.0",
+            "MIT OR Apache-2.0 OR Zlib",
+            "MIT OR Zlib OR Apache-2.0",
+            "Unlicense/MIT",
+            "(MIT OR Apache-2.0) AND Unicode-3.0",
+            "0BSD OR MIT OR Apache-2.0",
+            "Apache-2.0 / MIT",
+            "BSD-2-Clause OR MIT OR Apache-2.0",
+            "CC0-1.0",
+            "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+            "CC0-1.0 OR MIT-0 OR Apache-2.0",
+            "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+            "Apache-2.0 WITH LLVM-exception",
+            "mit OR apache-2.0",
+            "MIT OR MPL-2.0 AND GPL-3.0-only",
+            "((MIT))",
+        ] {
+            assert_eq!(permissive_licence(licence), Ok(true), "{licence}");
+        }
+        for licence in [
+            "MPL-2.0",
+            "BSD-4-Clause",
+            "GPL-3.0-or-later",
+            "LGPL-2.1-or-later",
+            "MIT AND MPL-2.0",
+            "(MIT OR Apache-2.0) AND (MPL-2.0 OR GPL-2.0-only)",
+            "GPL-2.0-only WITH Classpath-exception-2.0",
+            "Apache-2.0 WITH Classpath-exception-2.0",
+            "MIT+",
+            "MIT AND MPL-2.0 OR GPL-3.0-only",
+        ] {
+            assert_eq!(permissive_licence(licence), Ok(false), "{licence}");
+        }
+        for licence in [
+            "",
+            "MIT OR",
+            "OR MIT",
+            "(MIT",
+            "MIT)",
+            "MIT Apache-2.0",
+            "MIT WITH",
+            "(MIT) WITH LLVM-exception",
+            "MIT AND AND Apache-2.0",
+        ] {
+            assert!(permissive_licence(licence).is_err(), "{licence}");
+        }
+    }
+
+    #[test]
+    fn only_a_named_exception_excuses_a_refused_licence() {
+        let problems = licence_problems(&[
+            ("serde", "1.0.0", Some("MIT OR Apache-2.0")),
+            ("option-ext", "0.2.0", Some("MPL-2.0")),
+            ("option-ext", "0.3.0", Some("MPL-2.0 AND GPL-3.0-only")),
+            ("copyleft", "1.0.0", Some("GPL-3.0-only")),
+            ("licence-file", "1.0.0", None),
+            ("broken", "1.0.0", Some("MIT OR")),
+        ]);
+        let named: Vec<&str> = problems
+            .iter()
+            .map(|p| p.split(" (rule 11").next().unwrap())
+            .collect();
+        assert_eq!(
+            named,
+            [
+                "option-ext 0.3.0 has the licence `MPL-2.0 AND GPL-3.0-only`, which no permissive licence satisfies",
+                "copyleft 1.0.0 has the licence `GPL-3.0-only`, which no permissive licence satisfies",
+                "licence-file 1.0.0 has no `license` field, only a licence file",
+                "broken 1.0.0 has the licence `MIT OR`, which does not parse (it ends where a licence is expected)",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_pin_stands_in_the_notices_beside_its_version() {
+        let script = "# pins\nA_VERSION=1.3.1\nA_URL=\"https://example.org/a-$A_VERSION.tar.gz\"\n\
+            A_SHA256=ab12\nB_VERSION=\"2.0\"\nSTAMP=\"a-$A_VERSION\"\nfetch() {\n  actual=$(x)\n}\n";
+        assert_eq!(
+            shell_pins(script),
+            [
+                ("A_VERSION", "1.3.1"),
+                ("A_SHA256", "ab12"),
+                ("B_VERSION", "2.0")
+            ]
+        );
+        let row = "| a | `1.3.1`, a-1.3.1.tar.gz, SHA-256 `ab12` |\n| b | `2.0` |\n";
+        assert!(pin_problems(script, row).is_empty());
+        let bumped = pin_problems(script, &row.replace("1.3.1", "1.3.10"));
+        assert_eq!(
+            bumped.len(),
+            1,
+            "1.3.10 does not stand for 1.3.1: {bumped:?}"
+        );
+        assert!(bumped[0].contains("A_VERSION=1.3.1"));
+        let split = pin_problems(script, "| a | `1.3.1` |\n| | SHA-256 `ab12` |\n| b | 2.0 |");
+        assert_eq!(split.len(), 1, "{split:?}");
+        assert!(split[0].contains("different lines"));
+        assert_eq!(pin_problems("# renamed\n", row).len(), 1);
     }
 }

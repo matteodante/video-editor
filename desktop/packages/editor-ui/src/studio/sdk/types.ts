@@ -1278,7 +1278,7 @@ export type ExportVideoContainer = 'mp4' | 'mov' | 'webm' | 'mkv'
 export type ExportAudioContainer = 'mp3' | 'aac' | 'wav'
 
 /** What happens to transcript subtitles on export (`SubtitleExportMode`). */
-export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar' | 'embedded'
+export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar'
 
 /** Whether an export renders the picture, the sound, or both. */
 export type ExportMode = 'video' | 'audio'
@@ -1747,17 +1747,23 @@ export interface MediaApi {
   url(id: MediaId): Promise<string | null>
 
   /**
-   * Transcribe a file's speech on this machine: one Whisper or Parakeet pass
-   * over its audio, minutes for a long file. The transcript is stored with the
-   * media (the editor's Generate transcript) and returned. Library state. Not
-   * an undo step.
+   * Transcribe a file's speech on this machine with the native engine's Whisper
+   * model, minutes for a long file. The transcript, with every word's times and
+   * the measured silences, is stored with the media (the editor's Generate
+   * transcript) and returned. When the model is not downloaded yet, or the
+   * memory budget cannot cover the run, the editor asks the person first and
+   * the call waits for their answer; nothing downloads without their click.
+   * Library state. Not an undo step.
    * @mapsTo runMediaTranscriptionJob (media-transcription-runner.ts)
    * @throws NOT_FOUND when the id is not in the library
-   * @throws INVALID_ARGUMENT when `model` or `quantization` is not one of its values
-   * @throws CONFLICT when the transcription was cancelled before it finished
+   * @throws INVALID_ARGUMENT when `model` is not an id the engine offers
+   * @throws UNSUPPORTED when the editor runs without the desktop engine
+   * @throws CONFLICT when the transcription was cancelled, or the person declined
+   *   the model download or the over-budget run
    * @throws INTERNAL when the transcription fails, also when the file has no audio to
-   *   transcribe (the message carries the engine's own)
-   * @example const t = await studio.media.transcribe('m-1', { model: 'whisper-small' })
+   *   transcribe, the download fails, or no editor window is open to ask the person
+   *   (the message says which)
+   * @example const t = await studio.media.transcribe('m-1', { language: 'it' })
    */
   transcribe(id: MediaId, options?: MediaTranscribeOptions): Promise<MediaTranscriptInfo>
 
@@ -1770,13 +1776,11 @@ export interface MediaApi {
   cancelTranscription(id: MediaId): boolean
 }
 
-/** The options of `media.transcribe`: which model runs, and how. */
+/** The options of `media.transcribe`: which model runs, and in which language. */
 export interface MediaTranscribeOptions {
-  /** The transcription model. Defaults to the editor's own choice (`registry.ts`). */
-  model?: 'parakeet-tdt-v3' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'whisper-large'
-  /** The model's quantization. Defaults to the editor's own choice. */
-  quantization?: 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4'
-  /** The spoken language's code, e.g. `'it'`; auto-detected when absent. */
+  /** An id the native engine offers, e.g. `'whisper-base'`. Defaults to the editor's setting. */
+  model?: string
+  /** The spoken language's ISO 639-1 code, e.g. `'it'`; auto-detected when absent. */
   language?: string
 }
 
@@ -1784,12 +1788,14 @@ export interface MediaTranscribeOptions {
 export interface MediaTranscriptInfo {
   /** The media the transcript belongs to. */
   mediaId: string
-  /** The model that made the transcript. */
-  model: 'parakeet-tdt-v3' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'whisper-large'
+  /**
+   * The model that made the transcript: an id the native engine offers, or on a
+   * transcript from an earlier version one of `'parakeet-tdt-v3'`, `'whisper-tiny'`,
+   * `'whisper-small'`, `'whisper-large'`.
+   */
+  model: string
   /** The language the transcription ran in, when it was given or detected. */
   language?: string
-  /** The quantization the model ran with. */
-  quantization: 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4'
   /** The whole transcript as one text. */
   text: string
   /** The transcript in time order. */
@@ -1803,6 +1809,8 @@ export interface MediaTranscriptInfo {
     /** The segment's words with their own times, when the model reported them. */
     words?: Array<{ text: string; start: number; end: number; confidence?: number }>
   }>
+  /** The stretches without speech the engine measured, in seconds of the file. */
+  silences?: Array<{ start: number; end: number }>
   /** When the transcript was made. */
   createdAt: number
   /** When the transcript last changed. */

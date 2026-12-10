@@ -836,9 +836,9 @@ function refuseReversingCleanedClips(items: TimelineItem[]): boolean {
   return true
 }
 
-export function reverseItems(ids: string[]): void {
+/** The video and audio items reversing `ids` touches, their linked partners included. */
+function reverseTargets(ids: string[]): TimelineItem[] {
   const items = useItemsStore.getState().items
-  const timelineFps = useTimelineSettingsStore.getState().fps
   const expandedIds = new Set<string>()
   for (const id of ids) {
     const synchronizedItems = getSynchronizedLinkedItems(items, id)
@@ -851,15 +851,38 @@ export function reverseItems(ids: string[]): void {
     }
   }
 
-  const reversibleItems = Array.from(expandedIds)
+  return Array.from(expandedIds)
     .map((id) => items.find((item) => item.id === id))
     .filter(
       (item): item is TimelineItem =>
         item !== undefined && (item.type === 'video' || item.type === 'audio'),
     )
+}
+
+/**
+ * Whether reversing `ids` would reverse a video item where the engine draws the project: its
+ * project reader refuses a reversed video item, so the reverse could only be refused after its
+ * conform. Unreversing is never refused.
+ */
+export function isReversingVideoRefused(ids: string[]): boolean {
+  if (typeof window === 'undefined' || !window.editorHost?.session) return false
+  const targets = reverseTargets(ids)
+  return (
+    targets.some((item) => item.type === 'video') &&
+    !targets.every((item) => item.isReversed === true)
+  )
+}
+
+export function reverseItems(ids: string[]): void {
+  const timelineFps = useTimelineSettingsStore.getState().fps
+  const reversibleItems = reverseTargets(ids)
 
   if (reversibleItems.length === 0) return
   const shouldReverse = !reversibleItems.every((item) => item.isReversed === true)
+  if (shouldReverse && isReversingVideoRefused(ids)) {
+    toast.warning(i18n.t('sessionRefusal.reverseVideoUnavailable'))
+    return
+  }
   if (shouldReverse && refuseReversingCleanedClips(reversibleItems)) return
   if (shouldReverse) {
     const videoItems = reversibleItems.filter((item) => item.type === 'video')

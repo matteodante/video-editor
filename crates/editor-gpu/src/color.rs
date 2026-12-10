@@ -101,6 +101,9 @@ impl Conversion {
     }
 
     pub fn display_referred(format: PixelFormat, mut color: ColorInfo) -> Result<Self, ColorError> {
+        if matches!(color.transfer, Transfer::Pq | Transfer::Hlg) {
+            return Self::hdr_for_sdr_display(format, color);
+        }
         match color.transfer {
             Transfer::Bt709 | Transfer::Srgb | Transfer::Unspecified => {}
             other => {
@@ -131,6 +134,52 @@ impl Conversion {
         conv.clamp = true;
         Ok(conv)
     }
+
+    /// A PQ or HLG stream shown on the SDR display (`crate::hdr::hdr_to_sdr`): the BT.2390 tone map of its light,
+    /// converted to BT.709 and sRGB-encoded, the same display-referred code values as any SDR picture.
+    fn hdr_for_sdr_display(format: PixelFormat, mut color: ColorInfo) -> Result<Self, ColorError> {
+        let transfer = color.transfer;
+        let source = match color.primaries {
+            Primaries::Bt2020 | Primaries::Unspecified => BT2020,
+            Primaries::Bt709 => BT709,
+            Primaries::DisplayP3 => P3_D65,
+            other => return Err(ColorError(format!("primaries {other:?} are not handled"))),
+        };
+        if color.range == Range::Unspecified {
+            color.range = Range::Limited;
+        }
+        if color.matrix == Matrix::Unspecified {
+            color.matrix = Matrix::Bt2020Ncl;
+        }
+        (color.transfer, color.primaries) = (Transfer::Linear, Primaries::Bt709);
+        let mut conv = Self::for_frame(format, color)?.with_chroma(ChromaFilter::Bilinear);
+        conv.transfer = transfer;
+        conv.to_bt2020 = mul(&invert(&rgb_to_xyz(BT709)), &rgb_to_xyz(source));
+        conv.clamp = true;
+        Ok(conv)
+    }
+
+    /// The stream's own R'G'B' code values, its YCbCr matrix and range undone and nothing else: transfer and primaries
+    /// stay as the stream has them, for a colour-managed project's input transform to read. Unspecified tags read as
+    /// limited range and the matrix of the stream's primaries.
+    pub fn source_codes(format: PixelFormat, mut color: ColorInfo) -> Result<Self, ColorError> {
+        if color.range == Range::Unspecified {
+            color.range = Range::Limited;
+        }
+        if color.matrix == Matrix::Unspecified {
+            color.matrix = if color.primaries == Primaries::Bt2020
+                || matches!(color.transfer, Transfer::Pq | Transfer::Hlg)
+            {
+                Matrix::Bt2020Ncl
+            } else {
+                Matrix::Bt709
+            };
+        }
+        (color.transfer, color.primaries) = (Transfer::Linear, Primaries::Bt709);
+        let mut conv = Self::for_frame(format, color)?.with_chroma(ChromaFilter::Bilinear);
+        conv.to_bt2020 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        Ok(conv)
+    }
 }
 
 type Chromaticities = [[f64; 2]; 4];
@@ -138,6 +187,11 @@ const D65: [f64; 2] = [0.3127, 0.3290];
 const BT709: Chromaticities = [[0.640, 0.330], [0.300, 0.600], [0.150, 0.060], D65];
 const BT2020: Chromaticities = [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046], D65];
 const P3_D65: Chromaticities = [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060], D65];
+
+/// Linear BT.2020 to linear BT.709 (both D65).
+pub fn bt2020_to_bt709() -> [[f64; 3]; 3] {
+    mul(&invert(&rgb_to_xyz(BT709)), &rgb_to_xyz(BT2020))
+}
 
 fn rgb_to_xyz(c: Chromaticities) -> [[f64; 3]; 3] {
     let xyz = |[x, y]: [f64; 2]| [x / y, 1.0, (1.0 - x - y) / y];
@@ -220,6 +274,9 @@ pub fn reference_pixel(conv: &Conversion, y_word: u16, cb_word: u16, cr_word: u1
     let cb = (code(cb_word) - conv.c_offset) / conv.c_scale;
     let cr = (code(cr_word) - conv.c_offset) / conv.c_scale;
     let rgb_prime = apply(&conv.ycbcr_to_rgb, [y, cb, cr]);
+    if matches!(conv.transfer, Transfer::Pq | Transfer::Hlg) {
+        return crate::hdr::hdr_to_sdr(rgb_prime, conv.transfer == Transfer::Hlg, conv.to_bt2020);
+    }
     let linear = rgb_prime.map(|v| to_linear(conv.transfer, v));
     let out = apply(&conv.to_bt2020, linear);
     if conv.clamp {
@@ -352,25 +409,41 @@ fn reduced(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-fn yuv_to_linear_wgsl(uint16_inputs: bool) -> String {
+/// The line of `SHADER_BODY` the HDR variant replaces: PQ and HLG streams (transfer 3 and 4) go through
+/// `crate::hdr::hdr_to_sdr` with the gamut rows as its BT.2020 to BT.709 matrix. The SDR shader stays as it was.
+const GAMUT_LINE: &str =
+    "let out = vec3<f32>(dot(p.gamut0.xyz, lin), dot(p.gamut1.xyz, lin), dot(p.gamut2.xyz, lin));";
+const HDR_LINE: &str =
+    "let out = hdr_to_sdr(rgb_prime, p.code.z > 3.5, p.gamut0.xyz, p.gamut1.xyz, p.gamut2.xyz);";
+
+fn yuv_to_linear_wgsl(uint16_inputs: bool, hdr: bool) -> String {
     let inputs = if uint16_inputs {
         SHADER_UINT16_INPUTS
     } else {
         SHADER_FLOAT_INPUTS
     };
-    format!("{inputs}\n{SHADER_BODY}")
+    if hdr {
+        let body = SHADER_BODY.replace(GAMUT_LINE, HDR_LINE);
+        format!("{inputs}\n{}\n{body}", crate::hdr::HDR_WGSL)
+    } else {
+        format!("{inputs}\n{SHADER_BODY}")
+    }
 }
+
+type Variant = (
+    wgpu::ComputePipeline,
+    wgpu::ComputePipeline,
+    wgpu::BindGroupLayout,
+);
 
 pub struct YuvToLinear {
     working: WorkingFormat,
     pipeline: wgpu::ComputePipeline,
     reduced: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
-    uint_fallback: std::sync::OnceLock<(
-        wgpu::ComputePipeline,
-        wgpu::ComputePipeline,
-        wgpu::BindGroupLayout,
-    )>,
+    uint_fallback: std::sync::OnceLock<Variant>,
+    /// The PQ and HLG variants, float and uint16 inputs, built on the first HDR stream.
+    hdr: [std::sync::OnceLock<Variant>; 2],
 }
 
 impl YuvToLinear {
@@ -378,20 +451,18 @@ impl YuvToLinear {
         device: &wgpu::Device,
         working: WorkingFormat,
         uint16_inputs: bool,
-    ) -> (
-        wgpu::ComputePipeline,
-        wgpu::ComputePipeline,
-        wgpu::BindGroupLayout,
-    ) {
-        let label = if uint16_inputs {
-            "yuv to linear bt2020 (uint16)"
-        } else {
-            "yuv to linear bt2020"
+        hdr: bool,
+    ) -> Variant {
+        let label = match (uint16_inputs, hdr) {
+            (false, false) => "yuv to linear bt2020",
+            (true, false) => "yuv to linear bt2020 (uint16)",
+            (false, true) => "yuv hdr to sdr display",
+            (true, true) => "yuv hdr to sdr display (uint16)",
         };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(
-                working::shader_source(working, &yuv_to_linear_wgsl(uint16_inputs))
+                working::shader_source(working, &yuv_to_linear_wgsl(uint16_inputs, hdr))
                     .into_owned()
                     .into(),
             ),
@@ -459,13 +530,13 @@ impl YuvToLinear {
     /// Converts frames into pictures of the `working` format. A `Float32` converter keeps the values a display-referred
     /// conversion would clamp to 0..1 (super-whites and super-blacks), so they reach the effects.
     pub fn new(device: &wgpu::Device, working: WorkingFormat) -> Self {
-        let (pipeline, reduced, layout) = Self::build_variant(device, working, false);
+        let (pipeline, reduced, layout) = Self::build_variant(device, working, false, false);
         let uint_fallback = std::sync::OnceLock::new();
         if !device
             .features()
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
         {
-            let _ = uint_fallback.set(Self::build_variant(device, working, true));
+            let _ = uint_fallback.set(Self::build_variant(device, working, true, false));
         }
         Self {
             working,
@@ -473,6 +544,7 @@ impl YuvToLinear {
             reduced,
             layout,
             uint_fallback,
+            hdr: Default::default(),
         }
     }
 
@@ -574,8 +646,11 @@ impl YuvToLinear {
         let transfer = match conv.transfer {
             Transfer::Bt709 => 0.0,
             Transfer::Srgb => 1.0,
+            Transfer::Pq => 3.0,
+            Transfer::Hlg => 4.0,
             _ => 2.0,
         };
+        let hdr = matches!(conv.transfer, Transfer::Pq | Transfer::Hlg);
         let params: [[f32; 4]; 9] = [
             [
                 conv.y_offset as f32,
@@ -622,10 +697,14 @@ impl YuvToLinear {
         });
         let use_uint16 = matches!(planes.luma.format, wgpu::TextureFormat::R16Uint)
             || matches!(planes.chroma.format, wgpu::TextureFormat::Rg16Uint);
-        let (layout, pipeline, reduced) = if use_uint16 {
+        let (layout, pipeline, reduced) = if hdr {
+            let (hdr_pipeline, hdr_reduced, hdr_layout) = self.hdr[usize::from(use_uint16)]
+                .get_or_init(|| Self::build_variant(device, self.working, use_uint16, true));
+            (hdr_layout, hdr_pipeline, hdr_reduced)
+        } else if use_uint16 {
             let (uint_pipeline, uint_reduced, uint_layout) = self
                 .uint_fallback
-                .get_or_init(|| Self::build_variant(device, self.working, true));
+                .get_or_init(|| Self::build_variant(device, self.working, true, false));
             (uint_layout, uint_pipeline, uint_reduced)
         } else {
             (&self.layout, &self.pipeline, &self.reduced)
@@ -1078,6 +1157,287 @@ impl LinearToSrgb8 {
     }
 }
 
+/// How a LUT's input axis is laid out (the GPU side of `editor_color::Shaper`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LutShaper {
+    /// Input in [0, 1], evenly spaced.
+    Identity,
+    /// Scene-linear input from 0 to about `2^max`, laid out by `log2(x + 2^min)`.
+    Log2 { min: f32, max: f32 },
+}
+
+/// A colour transform baked into a 3D LUT (`editor_color::Processor::bake`), on the GPU as an `Rgba32Float` volume.
+pub struct Lut3dTexture {
+    view: wgpu::TextureView,
+    size: u32,
+    shaper: LutShaper,
+}
+
+impl Lut3dTexture {
+    /// `rgb[r + g * size + b * size * size]` is the output at lattice point `(r, g, b)`.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: u32,
+        shaper: LutShaper,
+        rgb: &[[f32; 3]],
+    ) -> Result<Self, ColorError> {
+        let n = size as usize;
+        if size < 2 || rgb.len() != n * n * n {
+            return Err(ColorError(format!(
+                "a {size}³ LUT needs {} entries, not {}",
+                n * n * n,
+                rgb.len()
+            )));
+        }
+        let extent = wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: size,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("colour lut"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let bytes: Vec<u8> = rgb
+            .iter()
+            .flat_map(|c| [c[0], c[1], c[2], 1.0])
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        queue.write_texture(
+            texture.as_image_copy(),
+            &bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size * 16),
+                rows_per_image: Some(size),
+            },
+            extent,
+        );
+        Ok(Self {
+            view: texture.create_view(&Default::default()),
+            size,
+            shaper,
+        })
+    }
+}
+
+const LUT_SHADER: &str = r#"
+struct Params {
+    // x: shaper (0 identity, 1 log2), y: log2 min, z: log2 max, w: lattice size
+    shaper: vec4<f32>,
+}
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var lut: texture_3d<f32>;
+@group(0) @binding(2) var<uniform> p: Params;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let c = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(c * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn shape(x: f32) -> f32 {
+    if p.shaper.x < 0.5 { return clamp(x, 0.0, 1.0); }
+    let lo = p.shaper.y;
+    return clamp((log2(max(x, 0.0) + exp2(lo)) - lo) / (p.shaper.z - lo), 0.0, 1.0);
+}
+
+fn at(i: vec3<i32>) -> vec3<f32> {
+    return textureLoad(lut, i, 0).rgb;
+}
+
+// Tetrahedral interpolation, as `editor_color::Lut3d::sample` computes it.
+fn lookup(c: vec3<f32>) -> vec3<f32> {
+    let last = p.shaper.w - 1.0;
+    let pos = vec3<f32>(shape(c.r), shape(c.g), shape(c.b)) * last;
+    let cell = min(floor(pos), vec3<f32>(last - 1.0));
+    let f = pos - cell;
+    let i0 = vec3<i32>(cell);
+    var w: vec4<f32>;
+    var o1: vec3<i32>;
+    var o2: vec3<i32>;
+    if f.r > f.g {
+        if f.g > f.b {
+            w = vec4<f32>(1.0 - f.r, f.r - f.g, f.g - f.b, f.b); o1 = vec3<i32>(1, 0, 0); o2 = vec3<i32>(1, 1, 0);
+        } else if f.r > f.b {
+            w = vec4<f32>(1.0 - f.r, f.r - f.b, f.b - f.g, f.g); o1 = vec3<i32>(1, 0, 0); o2 = vec3<i32>(1, 0, 1);
+        } else {
+            w = vec4<f32>(1.0 - f.b, f.b - f.r, f.r - f.g, f.g); o1 = vec3<i32>(0, 0, 1); o2 = vec3<i32>(1, 0, 1);
+        }
+    } else if f.b > f.g {
+        w = vec4<f32>(1.0 - f.b, f.b - f.g, f.g - f.r, f.r); o1 = vec3<i32>(0, 0, 1); o2 = vec3<i32>(0, 1, 1);
+    } else if f.b > f.r {
+        w = vec4<f32>(1.0 - f.g, f.g - f.b, f.b - f.r, f.r); o1 = vec3<i32>(0, 1, 0); o2 = vec3<i32>(0, 1, 1);
+    } else {
+        w = vec4<f32>(1.0 - f.g, f.g - f.r, f.r - f.b, f.b); o1 = vec3<i32>(0, 1, 0); o2 = vec3<i32>(1, 1, 0);
+    }
+    return w.x * at(i0) + w.y * at(i0 + o1) + w.z * at(i0 + o2) + w.w * at(i0 + vec3<i32>(1));
+}
+
+// Pictures hold straight colour: the transform reads it as it is and keeps the alpha.
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let c = textureLoad(src, vec2<i32>(pos.xy), 0);
+    return vec4<f32>(lookup(c.rgb), c.a);
+}
+"#;
+
+/// Renders a picture through a [`Lut3dTexture`] into a texture of the same size (any float render format).
+pub struct Lut3dPass {
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    module: wgpu::ShaderModule,
+    pipelines: std::sync::Mutex<Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>>,
+}
+
+impl Lut3dPass {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let texture = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("colour lut"),
+            entries: &[
+                texture(0, wgpu::TextureViewDimension::D2),
+                texture(1, wgpu::TextureViewDimension::D3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("colour lut"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("colour lut"),
+            source: wgpu::ShaderSource::Wgsl(LUT_SHADER.into()),
+        });
+        Self {
+            layout,
+            pipeline_layout,
+            module,
+            pipelines: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn pipeline(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        let mut pipelines = self.pipelines.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, p)) = pipelines.iter().find(|(f, _)| *f == format) {
+            return p.clone();
+        }
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("colour lut"),
+            layout: Some(&self.pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &self.module,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        pipelines.push((format, pipeline.clone()));
+        pipeline
+    }
+
+    pub fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        src: &wgpu::TextureView,
+        dst: &wgpu::Texture,
+        lut: &Lut3dTexture,
+    ) {
+        let (kind, lo, hi) = match lut.shaper {
+            LutShaper::Identity => (0.0, 0.0, 1.0),
+            LutShaper::Log2 { min, max } => (1.0, min, max),
+        };
+        let params = [kind, lo, hi, lut.size as f32];
+        let bytes: Vec<u8> = params.iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("colour lut params"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("colour lut"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(src),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&lut.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniforms.as_entire_binding(),
+                },
+            ],
+        });
+        let pipeline = self.pipeline(device, dst.format());
+        let view = dst.create_view(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("colour lut"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1109,9 +1469,12 @@ mod tests {
     #[test]
     fn yuv_to_linear_wgsl_float_and_uint16_shaders_parse_on_cpu() {
         for uint16_inputs in [false, true] {
-            let src = yuv_to_linear_wgsl(uint16_inputs);
-            wgpu::naga::front::wgsl::parse_str(&src)
-                .unwrap_or_else(|e| panic!("WGSL parse failed (uint16={uint16_inputs}): {e:?}"));
+            for hdr in [false, true] {
+                let src = yuv_to_linear_wgsl(uint16_inputs, hdr);
+                wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| {
+                    panic!("WGSL parse failed (uint16={uint16_inputs}, hdr={hdr}): {e:?}")
+                });
+            }
         }
     }
 
@@ -1146,7 +1509,7 @@ mod tests {
     }
 
     #[test]
-    fn display_referred_shows_an_untagged_stream_as_bt709_and_refuses_what_chrome_converts() {
+    fn display_referred_shows_an_untagged_stream_as_bt709_and_refuses_what_it_cannot_show() {
         let tagged = Conversion::display_referred(PixelFormat::Nv12, bt709_limited()).unwrap();
         let mut untagged = bt709_limited();
         untagged.transfer = Transfer::Unspecified;
@@ -1159,8 +1522,8 @@ mod tests {
             reference_pixel(&untagged, 180, 60, 200)
         );
         for (transfer, primaries) in [
-            (Transfer::Pq, Primaries::Bt709),
-            (Transfer::Hlg, Primaries::Bt709),
+            (Transfer::Pq, Primaries::Other(99)),
+            (Transfer::Hlg, Primaries::Other(99)),
             (Transfer::Linear, Primaries::Bt709),
             (Transfer::Bt709, Primaries::Bt2020),
             (Transfer::Bt709, Primaries::DisplayP3),
@@ -1326,5 +1689,315 @@ mod tests {
             (row1_out_cr as i32 - 260).abs() <= 2,
             "row1 Cr={row1_out_cr}"
         );
+    }
+
+    #[test]
+    fn the_hdr_variant_replaces_only_the_gamut_line() {
+        assert_eq!(SHADER_BODY.matches(GAMUT_LINE).count(), 1);
+        let sdr = yuv_to_linear_wgsl(false, false);
+        let hdr = yuv_to_linear_wgsl(false, true);
+        assert!(!sdr.contains("hdr_to_sdr"));
+        assert!(hdr.contains(HDR_LINE) && !hdr.contains(GAMUT_LINE));
+        assert_eq!(sdr, format!("{SHADER_FLOAT_INPUTS}\n{SHADER_BODY}"));
+    }
+
+    fn pq_bt2020() -> ColorInfo {
+        ColorInfo {
+            primaries: Primaries::Bt2020,
+            transfer: Transfer::Pq,
+            matrix: Matrix::Bt2020Ncl,
+            range: Range::Limited,
+        }
+    }
+
+    #[test]
+    fn source_codes_keep_the_signal_and_refuse_nothing_they_can_read() {
+        for transfer in [
+            Transfer::Pq,
+            Transfer::Hlg,
+            Transfer::Bt709,
+            Transfer::Linear,
+        ] {
+            let mut color = pq_bt2020();
+            color.transfer = transfer;
+            let conv = Conversion::source_codes(PixelFormat::P010, color).unwrap();
+            let white = reference_pixel(&conv, 940 << 6, 512 << 6, 512 << 6);
+            let black = reference_pixel(&conv, 64 << 6, 512 << 6, 512 << 6);
+            assert!(
+                white.iter().all(|c| (c - 1.0).abs() < 1e-12),
+                "{transfer:?} {white:?}"
+            );
+            assert!(
+                black.iter().all(|c| c.abs() < 1e-12),
+                "{transfer:?} {black:?}"
+            );
+        }
+        let mut untagged = pq_bt2020();
+        untagged.matrix = Matrix::Unspecified;
+        untagged.range = Range::Unspecified;
+        let a = Conversion::source_codes(PixelFormat::P010, untagged).unwrap();
+        let b = Conversion::source_codes(PixelFormat::P010, pq_bt2020()).unwrap();
+        assert_eq!(
+            reference_pixel(&a, 500 << 6, 300 << 6, 700 << 6),
+            reference_pixel(&b, 500 << 6, 300 << 6, 700 << 6)
+        );
+    }
+
+    #[test]
+    fn a_pq_stream_shows_tone_mapped_on_the_sdr_display() {
+        let conv = Conversion::display_referred(PixelFormat::P010, pq_bt2020()).unwrap();
+        let peak = (64.0 + 876.0 * crate::hdr::pq_inverse_eotf(0.1)).round() as u16;
+        let white = reference_pixel(&conv, peak << 6, 512 << 6, 512 << 6);
+        assert!(white.iter().all(|c| (c - 1.0).abs() < 2e-3), "{white:?}");
+        let hlg = ColorInfo {
+            transfer: Transfer::Hlg,
+            ..pq_bt2020()
+        };
+        let conv = Conversion::display_referred(PixelFormat::P010, hlg).unwrap();
+        let grey = reference_pixel(&conv, (64 + 657) << 6, 512 << 6, 512 << 6);
+        assert!(grey[0] > 0.85 && grey[0] < 0.95, "75% HLG {grey:?}");
+    }
+
+    /// Decodes a 10-bit frame with `conv` on the GPU into an `Rgba32Float` picture and reads it back.
+    fn decode_on_gpu(
+        gpu: &crate::device::Gpu,
+        conv: &Conversion,
+        color: ColorInfo,
+        words: &[(u16, u16, u16)],
+    ) -> Vec<[f32; 4]> {
+        let importer = crate::interop::Importer::new(gpu).unwrap();
+        let yuv = YuvToLinear::new(&gpu.device, WorkingFormat::Float32);
+        // Four luma columns and two equal chroma samples per colour, read at column 1: bilinear chroma there mixes
+        // two equal samples, so each read pixel is the colour its words give.
+        let (w, h) = (words.len() as u32 * 4, 2u32);
+        let info = FrameInfo {
+            pts: 0,
+            time_base: editor_types::Rational::new(1, 30).unwrap(),
+            width: w,
+            height: h,
+            format: PixelFormat::P010,
+            color,
+        };
+        let mut luma = Vec::new();
+        for _ in 0..h {
+            for (y, _, _) in words {
+                for _ in 0..4 {
+                    luma.extend_from_slice(&(y << 6).to_le_bytes());
+                }
+            }
+        }
+        let mut chroma = Vec::new();
+        for (_, cb, cr) in words {
+            for _ in 0..2 {
+                chroma.extend_from_slice(&(cb << 6).to_le_bytes());
+                chroma.extend_from_slice(&(cr << 6).to_le_bytes());
+            }
+        }
+        let lease = importer
+            .upload(&gpu.device, &gpu.queue, &[luma, chroma], info)
+            .unwrap();
+        let out = YuvToLinear::output_texture(
+            &gpu.device,
+            &info,
+            WorkingFormat::Float32,
+            wgpu::TextureUsages::COPY_SRC,
+        );
+        let bytes_per_row = (w * 16).div_ceil(256) * 256;
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("decode readback"),
+            size: u64::from(bytes_per_row * h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        yuv.encode(&gpu.device, &mut enc, &lease.planes, conv, &out);
+        enc.copy_texture_to_buffer(
+            out.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(h),
+                },
+            },
+            out.size(),
+        );
+        gpu.queue.submit([enc.finish()]);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let mapped = readback.slice(..).get_mapped_range().unwrap();
+        let px = (0..words.len())
+            .map(|i| {
+                let o = (i * 4 + 1) * 16;
+                [0, 1, 2, 3].map(|k| {
+                    f32::from_le_bytes(mapped[o + k * 4..o + k * 4 + 4].try_into().unwrap())
+                })
+            })
+            .collect();
+        drop(mapped);
+        lease.retire(&gpu.queue);
+        px
+    }
+
+    #[test]
+    fn the_gpu_renders_pq_and_hlg_for_the_sdr_display_as_the_f64_reference_does() {
+        let gpu = crate::device::Gpu::new(true).expect("the GPU");
+        let words: Vec<(u16, u16, u16)> = (0..24)
+            .map(|i| {
+                (
+                    64 + i * 38,
+                    512 + (i % 5) * 40 - 80,
+                    512 + (i % 7) * 30 - 90,
+                )
+            })
+            .collect();
+        for transfer in [Transfer::Pq, Transfer::Hlg] {
+            let color = ColorInfo {
+                transfer,
+                ..pq_bt2020()
+            };
+            let conv = Conversion::display_referred(PixelFormat::P010, color).unwrap();
+            let px = decode_on_gpu(&gpu, &conv, color, &words);
+            let mut worst: f64 = 0.0;
+            for (p, (y, cb, cr)) in px.iter().zip(&words) {
+                let r = reference_pixel(&conv, y << 6, cb << 6, cr << 6);
+                for k in 0..3 {
+                    worst = worst.max((f64::from(p[k]) - r[k]).abs());
+                }
+            }
+            assert!(worst < 1e-4, "{transfer:?}: worst error {worst}");
+            let codes = Conversion::source_codes(PixelFormat::P010, color).unwrap();
+            let px = decode_on_gpu(&gpu, &codes, color, &words);
+            for (p, (y, cb, cr)) in px.iter().zip(&words) {
+                let r = reference_pixel(&codes, y << 6, cb << 6, cr << 6);
+                for k in 0..3 {
+                    assert!(
+                        (f64::from(p[k]) - r[k]).abs() < 1e-5,
+                        "{transfer:?} codes {p:?} against {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lut_pass_interpolates_a_linear_lattice_exactly() {
+        let gpu = crate::device::Gpu::new(true).expect("the GPU");
+        let pass = Lut3dPass::new(&gpu.device);
+        for (shaper, values) in [
+            (LutShaper::Identity, [0.0f32, 0.25, 0.5, 0.75, 1.0, 0.1]),
+            (
+                LutShaper::Log2 {
+                    min: -8.0,
+                    max: 4.0,
+                },
+                [0.01f32, 0.18, 1.0, 4.0, 12.0, 0.5],
+            ),
+        ] {
+            // Each lattice point holds its own position along the shaped axes, a function tetrahedral interpolation
+            // reproduces exactly: the pass must return each input where its shaper places it.
+            let n = 9usize;
+            let mut rgb = Vec::new();
+            for b in 0..n {
+                for g in 0..n {
+                    for r in 0..n {
+                        rgb.push([r, g, b].map(|i| i as f32 / (n - 1) as f32));
+                    }
+                }
+            }
+            let shape = |x: f32| match shaper {
+                LutShaper::Identity => x.clamp(0.0, 1.0),
+                LutShaper::Log2 { min, max } => {
+                    (((x.max(0.0) + min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
+                }
+            };
+            let lut = Lut3dTexture::new(&gpu.device, &gpu.queue, n as u32, shaper, &rgb).unwrap();
+            let src = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("lut src"),
+                size: wgpu::Extent3d {
+                    width: 2,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let texels = [
+                values[0], values[1], values[2], 0.5, values[3], values[4], values[5], 1.0,
+            ];
+            let bytes: Vec<u8> = texels.iter().flat_map(|v| v.to_le_bytes()).collect();
+            gpu.queue.write_texture(
+                src.as_image_copy(),
+                &bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(32),
+                    rows_per_image: Some(1),
+                },
+                src.size(),
+            );
+            let dst = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("lut dst"),
+                size: src.size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("lut readback"),
+                size: 256,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            pass.encode(
+                &gpu.device,
+                &mut enc,
+                &src.create_view(&Default::default()),
+                &dst,
+                &lut,
+            );
+            enc.copy_texture_to_buffer(
+                dst.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: Some(1),
+                    },
+                },
+                dst.size(),
+            );
+            gpu.queue.submit([enc.finish()]);
+            readback
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            let mapped = readback.slice(..).get_mapped_range().unwrap();
+            let out: Vec<f32> = mapped[..32]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
+                .collect();
+            for (i, (got, input)) in out.iter().zip(texels).enumerate() {
+                let want = if i % 4 == 3 { input } else { shape(input) };
+                assert!(
+                    (got - want).abs() <= 1e-5,
+                    "{shaper:?} texel component {i}: {got} against {want}"
+                );
+            }
+        }
     }
 }

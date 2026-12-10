@@ -3,7 +3,10 @@ import { buildTimelineItemContextMenuProps, type TimelineItemContextMenuParams }
 import { startActivityHolds } from '@/infrastructure/side-work/activity-holds'
 import type { SideWorkScheduler } from '@/infrastructure/side-work/scheduler'
 import { usePreviewCacheStore } from '@/shared/state/preview-cache'
+import { useSelectionStore } from '@/shared/state/selection'
+import type { HostBridge } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
+import { useItemsStore } from '../../stores/items-store'
 
 function makeMenuParams(
   item: TimelineItem,
@@ -165,6 +168,31 @@ describe('buildTimelineItemContextMenuProps per-clip proxy target', () => {
     expect(channelMap(mutedVideo)).toBeUndefined()
     expect(channelMap(unlinked)).toBeUndefined()
     expect(channelMap(audioClip, true)).toBeUndefined()
+  })
+})
+
+describe('buildTimelineItemContextMenuProps reverse', () => {
+  const video = { id: 'v0', type: 'video', trackId: 't1', from: 0, durationInFrames: 60, label: 'Clip', mediaId: 'm' } as TimelineItem
+  const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+
+  it('shows Reverse refused on a video clip where the engine draws the project, and Unreverse as usual', () => {
+    useSelectionStore.getState().clearSelection()
+    g.window ??= {}
+    const host = g.window.editorHost
+    g.window.editorHost = { ...(host ?? {}), session: {} as HostBridge['session'] }
+    try {
+      useItemsStore.getState().setItems([video])
+      expect(buildTimelineItemContextMenuProps(makeMenuParams(video)).mediaActions?.reverseRefused).toBe(true)
+      const reversed = { ...video, isReversed: true } as TimelineItem
+      useItemsStore.getState().setItems([reversed])
+      expect(
+        buildTimelineItemContextMenuProps(makeMenuParams(reversed, { reverseMenuShowsUnreverse: true })).mediaActions
+          ?.reverseRefused,
+      ).toBe(false)
+    } finally {
+      g.window.editorHost = host
+      useItemsStore.getState().setItems([])
+    }
   })
 })
 

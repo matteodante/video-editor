@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Renk yönetimi",
+    "description": "Bu projeyi bir OpenColorIO yapılandırmasıyla seçilen sahne-doğrusal çalışma uzayında birleştirir ve projeyi 32 bit kayan noktaya geçirir.",
+    "hdrHint": "HDR görüntüleme ve HDR dışa aktarma, Rec.2100 PQ ekranı olan bir yapılandırma gerektirir.",
+    "config": {
+      "label": "Yapılandırma",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "Özel yapılandırma dosyası…",
+      "fileFilter": "OpenColorIO yapılandırması",
+      "file": "Dosya: {{path}}"
+    },
+    "workingSpace": "Çalışma uzayı",
+    "display": "Ekran",
+    "view": "Görünüm",
+    "hdrView": "HDR görünümü",
+    "noHdr": "Bu yapılandırma HDR görüntüleme veya HDR dışa aktarma sunmuyor.",
+    "loading": "Yapılandırma okunuyor…",
+    "errors": {
+      "describe": "Bu yapılandırma okunamadı: {{message}}",
+      "unusable": "Bu yapılandırmada sahne-doğrusal bir çalışma uzayı ya da görünümü olan bir ekran yok.",
+      "apply": "Renk yönetimi değiştirilmedi: {{message}}",
+      "builtins": "Yerleşik yapılandırmalar listelenemedi: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "HDR görünümünü göster (Rec.2100 PQ)",
+      "showSdr": "SDR görünümünü göster",
+      "noHeadroom": "Bu ekran HDR payı bildirmiyor: SDR beyazının üzerindeki değerler kırpılır, bu yüzden HDR görünümü burada daha parlak bir SDR görüntüsü gibi görünür.",
+      "needsConfig": "HDR görüntüleme, yapılandırmasında Rec.2100 PQ ekranı bulunan renk yönetimli bir proje gerektirir."
+    },
+    "export": {
+      "dynamicRange": "Dinamik aralık",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, 10 bit HEVC)",
+      "hlg": "HDR HLG (Rec.2100, 10 bit HEVC)",
+      "needsConfig": "HDR dışa aktarma, yapılandırmasında Rec.2100 ekranı bulunan renk yönetimli bir proje gerektirir."
+    }
+  }
+}

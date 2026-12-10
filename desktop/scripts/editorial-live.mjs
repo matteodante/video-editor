@@ -25,7 +25,13 @@
 //   5. Program L x3, K, J x3, K with per-step telemetry;
 //   6. an insert (,) at the cut of the crossfade between Clip D and Clip E (both clear of the earlier steps, with
 //      media on both sides of the cut) parts the two clips: the session removes the crossfade and the user is told
-//      with a toast.
+//      with a toast;
+//   7. after the error checks: the engine worker is killed (SIGKILL) with a clip in the Source Monitor and another
+//      clip is opened while it recovers; the Source Monitor must show that clip's frames and the program play (L)
+//      and seek (Home), and the app must quit with exit code 0 at the end;
+//   8. a second project holding a reversed video clip, which the engine refuses: the notice must give the reason, a
+//      ripple drag and an insert must be refused with it, deleting the clip (selected from the notice) must open
+//      the session and clear the notice, and a ripple then applies and survives save and reopen.
 //
 // A 2-up leg is one drag that moves the edit one frame per pointer move at 90 Hz from the press until 3 s after both
 // halves open, then returns to the press point and releases (the timeline must not change). Each half's presented-frame
@@ -290,17 +296,19 @@ const videoItem = (id, from, duration, sourceStart, label) => ({
 })
 
 /** Writes the media, the project index and one project; `media` is [{ id, metadata }]. */
-function writeWorkspace(workspace, { media, metadata, items, transitions = [] }) {
+function writeWorkspace(workspace, { id = 'editorial', name = 'Editorial live', media, metadata, items, transitions = [] }) {
   const now = Date.now()
   for (const entry of media) {
     fs.mkdirSync(path.join(workspace, 'media', entry.id), { recursive: true })
     fs.writeFileSync(path.join(workspace, 'media', entry.id, 'metadata.json'), JSON.stringify(entry.metadata, null, 2))
   }
+  const indexFile = path.join(workspace, 'index.json')
+  const listed = fs.existsSync(indexFile) ? JSON.parse(fs.readFileSync(indexFile, 'utf8')).projects : []
   fs.writeFileSync(
-    path.join(workspace, 'index.json'),
-    JSON.stringify({ version: '1.0', updatedAt: now, projects: [{ id: 'editorial', name: 'Editorial live', updatedAt: now }] }, null, 2),
+    indexFile,
+    JSON.stringify({ version: '1.0', updatedAt: now, projects: [...listed, { id, name, updatedAt: now }] }, null, 2),
   )
-  const projectDir = path.join(workspace, 'projects', 'editorial')
+  const projectDir = path.join(workspace, 'projects', id)
   fs.mkdirSync(projectDir, { recursive: true })
   fs.writeFileSync(
     path.join(projectDir, 'media-links.json'),
@@ -311,8 +319,8 @@ function writeWorkspace(workspace, { media, metadata, items, transitions = [] })
     JSON.stringify(
       {
         schemaVersion: '2.1',
-        id: 'editorial',
-        name: 'Editorial live',
+        id,
+        name,
         createdAt: now,
         updatedAt: now,
         duration: Math.max(1, items.reduce((end, item) => Math.max(end, item.from + item.durationInFrames), 0) / metadata.fps),
@@ -435,6 +443,7 @@ const KEYS = {
   period: { key: '.', code: 'Period', keyCode: 190 },
   backslash: { key: '\\', code: 'Backslash', keyCode: 220 },
   equal: { key: '=', code: 'Equal', keyCode: 187 },
+  delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
 }
 const MOD_ALT = 1
 const MOD_META = 4
@@ -752,6 +761,7 @@ async function run() {
   }
   let clip = null
   let projectFile
+  let refusedFile = null
   if (clipEnv) {
     const probe = probeMedia(clipPath)
     const rate = probeRate(probe)
@@ -797,6 +807,16 @@ async function run() {
       transitions: [
         { id: 'tr-de', type: 'crossfade', presentation: 'fade', timing: 'linear', leftClipId: 'clip-d', rightClipId: 'clip-e', trackId: 'v1', durationInFrames: 10 },
       ],
+    })
+    refusedFile = writeWorkspace(workspace, {
+      id: 'refused',
+      name: 'Refused live',
+      media: [
+        { id: 'clip0', metadata: mediaMetadata({ id: 'clip0', file: fixtureCopy, audio: false }) },
+        { id: 'clipav', metadata: mediaMetadata({ id: 'clipav', file: avClip, audio: true }) },
+      ],
+      metadata: { width: 640, height: 360, fps: FPS },
+      items: [{ ...videoItem('clip-r', 0, 30, 0, 'Clip R'), isReversed: true }, videoItem('clip-s', 30, 30, 20, 'Clip S')],
     })
   }
 
@@ -860,7 +880,8 @@ async function run() {
     if (clip) await runClipFlow(ctx)
     else await runFixtureFlow(ctx)
 
-    summary.exceptions = cdp.exceptions
+    summary.exceptions = [...cdp.exceptions]
+    const firstCheck = mark()
     summary.windowErrors = liveEvents(logPath).filter((e) => ['window.error', 'window.unhandledrejection', 'crash'].includes(e.ev)).map((e) => e.d)
     summary.commandErrors = liveEvents(logPath).filter((e) => String(e.ev).includes('commandError')).map((e) => e.d)
     check('no renderer exceptions or window errors', summary.exceptions.length === 0 && summary.windowErrors.length === 0, { exceptions: summary.exceptions, windowErrors: summary.windowErrors })
@@ -871,6 +892,11 @@ async function run() {
       .filter((e) => !/a project of no frames/.test(String(e.d?.message ?? '')))
       .map((e) => ({ src: e.src, ev: e.ev, d: e.d }))
     check('media decodes without engine errors (no offline slates)', summary.mediaErrors.length === 0, summary.mediaErrors.slice(0, 3))
+    // These two log engine errors on purpose (a killed worker, a refused project), so they run after the checks above.
+    if (!clip) {
+      await crashDuringRecovery(ctx)
+      await refusedProject(ctx, refusedFile)
+    }
 
     // Tear down to the matched state the run started from and compare the engine counts.
     const closeButton = await rectHere(cdp, 'button[aria-label="Close source monitor"]')
@@ -892,8 +918,14 @@ async function run() {
       backOnList && !countsListStart.missing && !countsListEnd.missing && JSON.stringify(counted(countsListStart)) === JSON.stringify(counted(countsListEnd)),
       { before: counted(countsListStart), after: counted(countsListEnd) },
     )
+    // The steps after the first check, and the saves of teardown, must not raise either: only the worker crash the
+    // driver causes is expected.
+    summary.lateExceptions = cdp.exceptions.slice(summary.exceptions.length)
+    summary.lateWindowErrors = liveEvents(logPath).slice(firstCheck).filter((e) => ['window.error', 'window.unhandledrejection'].includes(e.ev)).map((e) => e.d)
+    check('no renderer exceptions or window errors after the first check (worker crash, refused project, saves on reopen, teardown)', summary.lateExceptions.length === 0 && summary.lateWindowErrors.length === 0, { exceptions: summary.lateExceptions, windowErrors: summary.lateWindowErrors })
     await cdp.eval('window.close()').catch(() => {})
     await waitFor('electron exit', () => child.exitCode !== null, 20000).catch(() => null)
+    check('the app quits cleanly (exit code 0)', child.exitCode === 0, { exitCode: child.exitCode, signal: child.signalCode })
   } finally {
     cdp?.ws.close()
     if (child.exitCode === null) {
@@ -914,6 +946,159 @@ async function run() {
   const perf = summary.perfGates.length > 0 ? `; perf gates: ${verdicts('PASS')}/${summary.perfGates.length} PASS, ${verdicts('FAIL')} FAIL, ${verdicts('NOT MEASURED')} not measured (recorded, not failed)` : ''
   console.log(`${summary.checks.length - failed.length}/${summary.checks.length} checks passed${issues}${perf}; summary at ${path.join(outDir, 'summary.json')}`)
   if (failed.length > 0) process.exitCode = 1
+}
+
+/**
+ * Kills the engine worker while the Source Monitor shows a clip and opens another clip while it recovers; then the
+ * Source Monitor must show that clip's frames and the program play and seek.
+ */
+async function crashDuringRecovery(ctx) {
+  const { cdp, check, events, mark, shot } = ctx
+  await openInSource(ctx, 'clip0')
+  const since = mark()
+  const pid = events('worker.ready').at(-1)?.d?.pid
+  check('engine worker pid read from live.jsonl before the kill', Number.isInteger(pid), { pid })
+  if (!Number.isInteger(pid)) return
+  process.kill(pid, 'SIGKILL')
+  await openInSource(ctx, 'clipav')
+  const recovered = await waitFor('worker recovery', () => events('worker.recovered', since).at(-1), 30000).catch(() => null)
+  check('the engine worker recovers after a kill with a clip in the Source Monitor', recovered, recovered?.d ?? events('worker.', since).map((e) => e.ev))
+  await sleep(1500)
+  const png = await shot('crash-recovered')
+  const stats = await pixelStats(cdp, png, { source: await rectHere(cdp, '[data-testid="source-monitor-picture"] canvas', '[data-testid="source-monitor-picture"]') })
+  check('the clip opened during the recovery shows real frames in the Source Monitor', realFrame(stats.source), stats)
+  const preview = await rectHere(cdp, '[data-engine-preview]')
+  await cdp.mouse('mouseMoved', preview.x, preview.y)
+  await ensureFrameMode(cdp, 'program-time')
+  await cdp.key('home')
+  const start = await settledFrame(cdp, 'program-time')
+  await cdp.key('l')
+  await sleep(1500)
+  await cdp.key('k')
+  const played = await settledFrame(cdp, 'program-time')
+  await cdp.key('home')
+  const sought = await settledFrame(cdp, 'program-time')
+  check('after the recovery the program plays (L) and seeks (Home)', start === 0 && played > start && sought === 0, { start, played, sought })
+}
+
+/** A ripple of the end of `itemId` by `frames` with the trim edit tool; `durationFrames` sizes the zoom. */
+async function rippleEndDrag(cdp, itemId, durationFrames, frames) {
+  let rect = await rectOf(cdp, `[data-item-id="${itemId}"]`)
+  for (let i = 0; i < 6 && rect.width / durationFrames < 8 && rect.width < 500; i++) {
+    await cdp.mouse('mouseMoved', rect.x, rect.bottom + 20)
+    await cdp.key('equal', MOD_META)
+    await sleep(350)
+    rect = await rectOf(cdp, `[data-item-id="${itemId}"]`)
+  }
+  const step = Math.max(1, Math.ceil(rect.width / durationFrames))
+  const x = rect.right - 8
+  const y = rect.bottom - 4
+  await cdp.mouse('mouseMoved', x, rect.bottom + 20)
+  await cdp.key('t')
+  await sleep(150)
+  await cdp.mouse('mouseMoved', x, y)
+  await sleep(150)
+  await cdp.mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 })
+  const dir = Math.sign(frames)
+  for (let i = 1; i <= Math.abs(frames) * 2; i++) {
+    await cdp.mouse('mouseMoved', x + (dir * i * step) / 2, y, { button: 'left', buttons: 1 })
+    await sleep(30)
+  }
+  await sleep(150)
+  await cdp.mouse('mouseReleased', x + dir * Math.abs(frames) * step, y, { button: 'left', buttons: 0, clickCount: 1 })
+  await sleep(400)
+  await cdp.mouse('mouseMoved', x, rect.bottom + 20)
+  await cdp.key('v')
+  await sleep(150)
+  return rect
+}
+
+/** Saves, goes back to the project list and opens project `id` there. */
+async function switchProject(ctx, id) {
+  const { cdp } = ctx
+  const preview = await rectHere(cdp, '[data-engine-preview]')
+  if (preview) await cdp.mouse('mouseMoved', preview.x, preview.y)
+  await cdp.key('s', MOD_META)
+  await sleep(500)
+  const back = await rectHere(cdp, 'button:has(svg.lucide-arrow-left)')
+  if (back) await cdp.click(back.x, back.y)
+  const card = await waitFor(`project card ${id}`, () => rectHere(cdp, `[data-project-card][data-project-id="${id}"]`), 15000)
+  await cdp.click(card.x, card.y)
+  await sleep(70)
+  await cdp.click(card.x, card.y, 2)
+  await waitFor('editor ready', () => cdp.eval(`Boolean(document.querySelector('[data-engine-preview]') && document.querySelector('[data-testid="program-time"]'))`), 60000)
+  await sleep(1500)
+}
+
+/**
+ * The project with a reversed video clip, which the engine's project reader refuses: the notice, the refused ripple
+ * and insert, deleting the clip from the notice, then a ripple that survives save and reopen.
+ */
+async function refusedProject(ctx, refusedFile) {
+  const { cdp, check, events, mark, shot } = ctx
+  const notice = () => cdp.eval(`(() => {
+    const el = document.querySelector('[data-testid="session-refusal-notice"]');
+    return el ? { text: el.textContent, reason: el.querySelector('[data-testid="session-refusal-reason"]')?.textContent ?? null } : null;
+  })()`)
+  await switchProject(ctx, 'refused')
+  const shown = await waitFor('refusal notice', notice, 15000).catch(() => null)
+  await shot('refused-notice')
+  check('a refused project shows the notice with the reader\'s reason and the clip it names', shown && /reversed/.test(shown.reason ?? '') && /Clip R/.test(shown.reason ?? ''), shown)
+
+  // The UI may run in any locale: a refusal is the new toast that carries the reader's own (English) reason.
+  const refusalToast = async (label, action) => {
+    const before = new Set(await toasts(cdp))
+    const result = await action()
+    const toast = await waitFor(label, async () => (await toasts(cdp)).find((t) => !before.has(t) && /`clip-r` is reversed/.test(t)), 5000).catch(() => null)
+    return { result, toast }
+  }
+  const { result: clipS, toast: rippleToast } = await refusalToast('ripple refusal toast', () => rippleEndDrag(cdp, 'clip-s', 30, -4))
+  const clipSAfter = await rectOf(cdp, '[data-item-id="clip-s"]')
+  check('without a session a ripple drag is refused with the reason, and the clip is unchanged', rippleToast && Math.abs(clipSAfter.width - clipS.width) < 1, { toast: rippleToast, widthBefore: Math.round(clipS.width), widthAfter: Math.round(clipSAfter.width) })
+
+  const picture = await openInSource(ctx, 'clip0')
+  await cdp.click(picture.x, picture.y)
+  await sleep(200)
+  const { toast: insertToast } = await refusalToast('insert refusal toast', () => cdp.key('comma'))
+  check('without a session an insert (,) is refused with the reason', insertToast, { toast: insertToast })
+
+  const since = mark()
+  const select = await cdp.eval(`(() => {
+    // The notice's buttons: Select clip, and the dismiss X (the one with an aria-label).
+    const b = [...document.querySelectorAll('[data-testid="session-refusal-notice"] button')].find((el) => !el.hasAttribute('aria-label'));
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`)
+  if (select) await cdp.click(select.x, select.y)
+  await sleep(200)
+  const timeline = await rectOf(cdp, '[data-item-id="clip-s"]')
+  await cdp.mouse('mouseMoved', timeline.x, timeline.bottom + 20)
+  await cdp.key('delete')
+  const opened = await waitFor('session opens', async () => (!(await notice()) && events('open.ok', since).length > 0 ? true : null), 20000).catch(() => null)
+  const items = opened ? ((await sessionDoc(cdp).catch(() => null))?.timeline.items.map(itemSummary) ?? null) : null
+  check('deleting the reversed clip (selected from the notice) opens the session and clears the notice', select && opened && items && !items.some((i) => i.id === 'clip-r'), { selectButton: Boolean(select), opened: Boolean(opened), items })
+  if (!opened) return
+
+  const before = (await sessionDoc(cdp)).timeline.items.find((i) => i.id === 'clip-s')
+  await rippleEndDrag(cdp, 'clip-s', 30, -4)
+  const after = await waitFor('ripple applies', async () => {
+    const item = (await sessionDoc(cdp)).timeline.items.find((i) => i.id === 'clip-s')
+    return item && item.durationInFrames < before.durationInFrames ? item : null
+  }, 10000).catch(() => null)
+  check('once the session is open a ripple of Clip S applies', after, { before: before.durationInFrames, after: after?.durationInFrames ?? null })
+  if (!after) return
+  const saved = await saveAndRead(ctx, refusedFile)
+  const savedS = saved.timeline.items.find((i) => i.id === 'clip-s')
+  check('the ripple and the deletion are on disk after save', savedS?.durationInFrames === after.durationInFrames && !saved.timeline.items.some((i) => i.id === 'clip-r'), { saved: savedS?.durationInFrames ?? null, ids: saved.timeline.items.map((i) => i.id) })
+  await switchProject(ctx, 'editorial')
+  await switchProject(ctx, 'refused')
+  // Only the refused project holds Clip S, so its session is the one read.
+  const reopenedS = await waitFor('reopened session', async () => {
+    if (await notice()) return null
+    return (await sessionDoc(cdp).catch(() => null))?.timeline.items.find((i) => i.id === 'clip-s') ?? null
+  }, 20000).catch(() => null)
+  check('after reopening, the project opens with the ripple and no notice', reopenedS?.durationInFrames === after.durationInFrames && !(await notice()), { reopened: reopenedS?.durationInFrames ?? null })
 }
 
 /** Double-clicks a media card and waits for the native Source Monitor to attach to it. */

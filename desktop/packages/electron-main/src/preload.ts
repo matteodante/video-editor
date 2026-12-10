@@ -1,15 +1,12 @@
 import { contextBridge, ipcRenderer, sharedTexture, webUtils } from 'electron'
 import {
   isViewportKey,
-  type AiModelCacheEntry,
-  type AiTranscriptionOptions,
-  type AiTranscriptionProgress,
-  type AiTranscriptionResult,
   type AtomicWriteOptions,
   type AudioTelemetry,
   type CloudAuthRequestOptions,
   type CloudAuthResponse,
   type CloudAuthStatus,
+  type ColorConfigDescription,
   type DesktopMicrophoneAccess,
   type EditorCommand,
   type EngineFrame,
@@ -27,16 +24,25 @@ import {
   type MediaProbeResult,
   type MediaProxyResult,
   type MediaWaveformResult,
+  type MemoryReservation,
+  type ModelDownloadProgress,
   type NativeFileInfo,
   type NativeSaveFileFilter,
+  type NativeTranscript,
   type RamCacheStatus,
   type ScopeConfigureOptions,
+  type SourceSpan,
   type ScopeEngineFrame,
   type SessionDelta,
   type SessionRecoveredEvent,
   type SmoothingMethodSpec,
   type StabilizationProbeResult,
   type StreamInfo,
+  type SubtitleCue,
+  type SubtitleFileFormat,
+  type TranscribeProgress,
+  type TranscribeRequest,
+  type TranscriptionModel,
   type ViewportAttachment,
   type ViewportFrame,
   type ViewportKey,
@@ -45,9 +51,13 @@ import {
   type WorkspaceState,
 } from '@editor/host-bridge'
 import {
-  AI_MODELS_DELETE_CHANNEL,
-  AI_MODELS_DIR_CHANNEL,
-  AI_MODELS_LIST_CHANNEL,
+  AI_CANCEL_MODEL_DOWNLOAD_CHANNEL,
+  AI_DOWNLOAD_MODEL_CHANNEL,
+  AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL,
+  AI_MODELS_CHANNEL,
+  AI_REMOVE_MODEL_CHANNEL,
+  AI_PAUSES_CHANNEL,
+  AI_RESERVATION_CHANNEL,
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
@@ -60,7 +70,11 @@ import {
   CLOUD_AUTH_SET_TOKEN_CHANNEL,
   CLOUD_AUTH_SIGN_OUT_CHANNEL,
   CLOUD_AUTH_STATUS_CHANNEL,
+  CAPTIONS_FOR_TIMELINE_CHANNEL,
+  CAPTIONS_OPEN_FILE_CHANNEL,
+  CAPTIONS_SAVE_FILE_CHANNEL,
   type AudioMonitorCommand,
+  type KeyedProgressEvent,
   type MixerLiveCommand,
   DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
   DOCUMENT_PATCH_CHANNEL,
@@ -72,6 +86,8 @@ import {
   ENGINE_OPEN_CHANNEL,
   ENGINE_RAM_PREVIEW_CHANNEL,
   ENGINE_START_AUDIO_CHANNEL,
+  COLOR_BUILTIN_CONFIGS_CHANNEL,
+  COLOR_DESCRIBE_CONFIG_CHANNEL,
   EXPORT_CANCEL_CHANNEL,
   EXPORT_CAPABILITIES_CHANNEL,
   EXPORT_PROGRESS_CHANNEL,
@@ -79,6 +95,7 @@ import {
   FILES_MEDIA_URL_CHANNEL,
   FILES_PICK_DIR_CHANNEL,
   FILES_PICK_MEDIA_CHANNEL,
+  FILES_PICK_OPEN_CHANNEL,
   FILES_PICK_SAVE_CHANNEL,
   FILES_SCAN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
@@ -163,6 +180,26 @@ export interface ExposeHostBridgeOptions {
   }
 }
 
+/** Routes a channel's progress pushes to the callback of the request with the same key while that request runs. */
+function keyedProgress<T>(channel: string) {
+  const listeners = new Map<string, Set<(progress: T) => void>>()
+  ipcRenderer.on(channel, (_e, event: KeyedProgressEvent<T>) => {
+    for (const cb of listeners.get(String(event?.key)) ?? []) cb(event.progress)
+  })
+  return async <R>(key: string, onProgress: ((progress: T) => void) | undefined, run: () => Promise<R>): Promise<R> => {
+    if (!onProgress) return run()
+    const set = listeners.get(key) ?? new Set()
+    set.add(onProgress)
+    listeners.set(key, set)
+    try {
+      return await run()
+    } finally {
+      set.delete(onProgress)
+      if (set.size === 0) listeners.delete(key)
+    }
+  }
+}
+
 export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBridge {
   const subscribers = new Set<(frame: EngineFrame) => void>()
   const viewportSubscribers = new Map<ViewportKey, Set<(frame: ViewportFrame) => void>>()
@@ -190,17 +227,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     if (!listeners) return
     for (const cb of listeners) cb(progress)
   })
-  const aiProgressSubscribers = new Map<string, Set<(progress: AiTranscriptionProgress) => void>>()
-  ipcRenderer.on(
-    AI_TRANSCRIBE_PROGRESS_CHANNEL,
-    (_e, payload: { jobId?: unknown; progress?: AiTranscriptionProgress }) => {
-      const jobId = String(payload?.jobId ?? '')
-      if (!payload?.progress) return
-      const listeners = aiProgressSubscribers.get(jobId)
-      if (!listeners) return
-      for (const cb of listeners) cb(payload.progress)
-    },
-  )
+  const withTranscribeProgress = keyedProgress<TranscribeProgress>(AI_TRANSCRIBE_PROGRESS_CHANNEL)
+  const withDownloadProgress = keyedProgress<ModelDownloadProgress>(AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL)
   const emitLiveLog = (
     source: LiveLogEventPayload['source'],
     event: string,
@@ -492,7 +520,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       },
     },
     engine: {
-      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath, compositionId) =>
+      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath, compositionId, hdr) =>
         ipcRenderer.invoke(ENGINE_OPEN_CHANNEL, {
           text,
           revision,
@@ -503,6 +531,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           media,
           journalPath,
           compositionId,
+          hdr,
         } satisfies EngineOpenRequest) as Promise<StreamInfo & { generation: number }>,
       startAudio: (request: number, fromFrame?: number) =>
         ipcRenderer.invoke(ENGINE_START_AUDIO_CHANNEL, request, fromFrame) as Promise<void>,
@@ -565,6 +594,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       pickMediaFiles: (opts?: { readonly multiple?: boolean }) =>
         ipcRenderer.invoke(FILES_PICK_MEDIA_CHANNEL, opts) as Promise<readonly NativeFileInfo[]>,
       pickDirectory: () => ipcRenderer.invoke(FILES_PICK_DIR_CHANNEL) as Promise<string | null>,
+      pickOpenFile: (opts?: { readonly filters?: readonly NativeSaveFileFilter[] }) =>
+        ipcRenderer.invoke(FILES_PICK_OPEN_CHANNEL, opts) as Promise<string | null>,
       pickSavePath: (opts?: {
         readonly defaultPath?: string
         readonly filters?: readonly NativeSaveFileFilter[]
@@ -664,6 +695,11 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       cancel: (jobId: string) =>
         ipcRenderer.invoke(EXPORT_CANCEL_CHANNEL, jobId) as Promise<boolean>,
     },
+    color: {
+      builtinConfigs: () => ipcRenderer.invoke(COLOR_BUILTIN_CONFIGS_CHANNEL) as Promise<string[]>,
+      describeConfig: (config: string) =>
+        ipcRenderer.invoke(COLOR_DESCRIBE_CONFIG_CHANNEL, config) as Promise<ColorConfigDescription>,
+    },
     stabilization: {
       methods: () =>
         ipcRenderer.invoke(STABILIZATION_METHODS_CHANNEL) as Promise<readonly SmoothingMethodSpec[]>,
@@ -683,39 +719,40 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       signOut: () => ipcRenderer.invoke(CLOUD_AUTH_SIGN_OUT_CHANNEL) as Promise<void>,
     },
     ai: {
-      transcribe: async (
-        jobId: string,
-        absPath: string,
-        aiOptions?: AiTranscriptionOptions,
-        onProgress?: (progress: AiTranscriptionProgress) => void,
-      ) => {
-        let listeners: Set<(progress: AiTranscriptionProgress) => void> | undefined
-        if (onProgress) {
-          listeners = aiProgressSubscribers.get(jobId) ?? new Set()
-          listeners.add(onProgress)
-          aiProgressSubscribers.set(jobId, listeners)
-        }
-        try {
-          return (await ipcRenderer.invoke(
-            AI_TRANSCRIBE_CHANNEL,
-            jobId,
-            absPath,
-            aiOptions,
-          )) as AiTranscriptionResult
-        } finally {
-          if (onProgress && listeners) {
-            listeners.delete(onProgress)
-            if (listeners.size === 0) aiProgressSubscribers.delete(jobId)
-          }
-        }
-      },
+      models: () => ipcRenderer.invoke(AI_MODELS_CHANNEL) as Promise<readonly TranscriptionModel[]>,
+      downloadModel: (modelId: string, onProgress?: (progress: ModelDownloadProgress) => void) =>
+        withDownloadProgress(
+          modelId,
+          onProgress,
+          () => ipcRenderer.invoke(AI_DOWNLOAD_MODEL_CHANNEL, modelId) as Promise<void>,
+        ),
+      cancelModelDownload: (modelId: string) =>
+        ipcRenderer.invoke(AI_CANCEL_MODEL_DOWNLOAD_CHANNEL, modelId) as Promise<void>,
+      removeModel: (modelId: string) => ipcRenderer.invoke(AI_REMOVE_MODEL_CHANNEL, modelId) as Promise<boolean>,
+      reservation: (modelId: string, seconds: number) =>
+        ipcRenderer.invoke(AI_RESERVATION_CHANNEL, modelId, seconds) as Promise<MemoryReservation>,
+      transcribe: (request: TranscribeRequest, onProgress?: (progress: TranscribeProgress) => void) =>
+        withTranscribeProgress(
+          request.jobId,
+          onProgress,
+          () => ipcRenderer.invoke(AI_TRANSCRIBE_CHANNEL, request) as Promise<NativeTranscript>,
+        ),
       cancelTranscription: (jobId: string) =>
         ipcRenderer.invoke(AI_TRANSCRIBE_CANCEL_CHANNEL, jobId) as Promise<void>,
-      models: {
-        dir: () => ipcRenderer.invoke(AI_MODELS_DIR_CHANNEL) as Promise<string>,
-        list: () => ipcRenderer.invoke(AI_MODELS_LIST_CHANNEL) as Promise<readonly AiModelCacheEntry[]>,
-        delete: (id: string) => ipcRenderer.invoke(AI_MODELS_DELETE_CHANNEL, id) as Promise<boolean>,
-      },
+      pauses: (transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan) =>
+        ipcRenderer.invoke(AI_PAUSES_CHANNEL, transcript, minGapSeconds, window) as Promise<readonly SourceSpan[]>,
+    },
+    captions: {
+      openFile: () =>
+        ipcRenderer.invoke(CAPTIONS_OPEN_FILE_CHANNEL) as Promise<{
+          readonly path: string
+          readonly format: SubtitleFileFormat
+          readonly cues: readonly SubtitleCue[]
+        } | null>,
+      forTimeline: (transcripts: readonly { readonly mediaId: string; readonly transcript: NativeTranscript }[]) =>
+        ipcRenderer.invoke(CAPTIONS_FOR_TIMELINE_CHANNEL, transcripts) as Promise<readonly SubtitleCue[]>,
+      saveFile: (cues: readonly SubtitleCue[], format: SubtitleFileFormat, defaultName?: string) =>
+        ipcRenderer.invoke(CAPTIONS_SAVE_FILE_CHANNEL, cues, format, defaultName) as Promise<string | null>,
     },
     diagnostics: {
       record(kind, value) {

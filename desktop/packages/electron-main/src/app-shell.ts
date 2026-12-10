@@ -69,8 +69,8 @@ import {
   type ViewportAttachRequest,
 } from './channels'
 import { EngineHost } from './engine-host'
-import { registerViewerIpc } from './viewer-ipc'
-import { type AiHost, registerAiIpc } from './ai-host'
+import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
+import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveOnnxRuntimePath } from './ai-host'
 import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
 import {
@@ -92,8 +92,6 @@ export interface DesktopShellOptions {
   readonly uiDir: string
   readonly preloadPath: string
   readonly workerScript: string
-  readonly aiWorkerScript?: string
-  readonly aiServiceName?: string
   readonly cloudOrigin?: string
   readonly cloudForwardedHeaders?: readonly string[]
   readonly addonPath: string
@@ -220,7 +218,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   ])
 
   let host: EngineHost | null = null
-  let aiHost: AiHost | null = null
   let liveLog: LiveLog | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
   const stopWatchdog = () => {
@@ -239,7 +236,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   app.on('window-all-closed', () => {
     stopWatchdog()
     liveLog?.write('main', 'session.closing')
-    void Promise.all([host?.closeAndShutdown(), aiHost?.shutdown()]).finally(() => {
+    void Promise.resolve(host?.closeAndShutdown()).finally(() => {
       liveLog?.write('main', 'session.closed')
       liveLog?.close()
       app.quit()
@@ -353,12 +350,23 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       cloudOrigin: options.cloudOrigin,
       cloudForwardedHeaders: options.cloudForwardedHeaders,
     })
-    aiHost = registerAiIpc({
+    const modelsRoot = path.join(app.getPath('userData'), 'models')
+    removeEarlierWhisperCache(modelsRoot).catch((error: unknown) => {
+      console.error(`[ai] could not remove the earlier Whisper cache: ${String(error)}`)
+    })
+    registerAiIpc({
       ipcMain,
-      workerScript:
-        options.aiWorkerScript ?? path.join(path.dirname(options.workerScript), 'ai-worker.cjs'),
-      userDataDir: app.getPath('userData'),
-      serviceName: options.aiServiceName,
+      getHost: () => host,
+      modelsRoot,
+      runtimePath: resolveOnnxRuntimePath({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        shellDir: path.dirname(options.workerScript),
+      }),
+    })
+    registerCaptionsIpc({
+      ipcMain,
+      dialog,
       getHost: () => host,
       getWindow: () => (win.isDestroyed() ? null : win),
     })
@@ -438,6 +446,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         cacheDir,
         journalPath: safeJournalPath,
         compositionId: req.compositionId ?? null,
+        hdr: req.hdr === true,
       })
       generation += 1
       stream = {
@@ -446,6 +455,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         height: info.height,
         rate: { num: info.rateNum, den: info.rateDen },
         preroll: Math.min(info.ring, preroll),
+        hdr: info.pixelFormat === 'rgbaf16',
         generation,
       }
       opened?.()
@@ -611,6 +621,11 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (process.env.EDITOR_SMOKE === '1' && ev.level === 'error') {
         smokeErrors.push(ev.message)
       }
+    })
+    closeViewersWithRenderer({
+      webContents: win.webContents,
+      getHost: () => host,
+      onError: (message) => liveLog?.write('engine', 'viewer.close.err', { message }, 'warn'),
     })
     win.webContents.on('render-process-gone', (_e, details) => {
       liveLog?.write('renderer', 'render_process_gone', { reason: details.reason, exitCode: details.exitCode }, 'error')

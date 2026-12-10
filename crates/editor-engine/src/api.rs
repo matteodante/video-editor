@@ -338,6 +338,17 @@ impl EngineApi {
         cmd: Command,
         base_revision: Option<u64>,
     ) -> Result<SessionDelta, SessionError> {
+        // The config behind a colour management setting must load and hold its names before the project names it.
+        if let Command::SetProjectMetadata {
+            color_management: Some(Some(settings)),
+            ..
+        } = &cmd
+        {
+            settings
+                .check()
+                .and_then(|()| crate::color_kit::check_settings(settings))
+                .map_err(|reason| SessionError::Invalid { reason })?;
+        }
         let scope = cmd.composition_id().map(str::to_owned);
         let cmd_for_journal = cmd.clone();
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
@@ -704,6 +715,7 @@ impl EngineApi {
         let working = crate::kits::working_format_for(&gpu.device, project.working_format);
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used)
             .with_working_format(working);
+        let color = crate::color_kit::kit_for(&gpu.device, project, &videos)?;
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, s: f64| {
@@ -760,6 +772,7 @@ impl EngineApi {
             video: Some(&kit),
             media_paths: Some(&resolved_media),
             node_cache: node_cache.as_ref(),
+            color: color.as_ref(),
         };
 
         let (width, height) = (project.width, project.height);
@@ -792,13 +805,12 @@ impl EngineApi {
             view_formats: &[],
         });
         let resolved = drawer.resolve(&placed)?;
-        compositor.encode_layers(
-            &gpu.device,
+        drawer.composite_frame(
             &mut encoder,
             &canvas,
-            project.background,
             &resolved,
-        );
+            crate::color_kit::OutputTarget::Sdr,
+        )?;
         let row = (width * 16).next_multiple_of(256);
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("api render readback"),
@@ -995,6 +1007,7 @@ mod tests {
                 background: None,
                 master_bus_db: None,
                 working_format: None,
+                color_management: None,
             },
             None,
         )
@@ -1096,6 +1109,7 @@ mod tests {
                 background: None,
                 master_bus_db: None,
                 working_format: None,
+                color_management: None,
             },
             Some(1),
         )

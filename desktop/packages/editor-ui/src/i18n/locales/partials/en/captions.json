@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Import Captions…",
+    "exportCaptions": "Export Captions…"
+  },
+  "captions": {
+    "format": "Format",
+    "cueCount_one": "{{count}} cue",
+    "cueCount_other": "{{count}} cues",
+    "export": {
+      "title": "Export Captions",
+      "description": "Writes the captions as the timeline plays them, with cut parts left out.",
+      "source": "Source",
+      "sources": {
+        "transcript": "Transcript words",
+        "captions": "Caption items"
+      },
+      "loading": "Reading the transcripts of the timeline's media…",
+      "nothing": "Nothing to export: no media on the timeline has a transcript, and the timeline has no caption items.",
+      "transcriptFailed": "Could not read the transcripts: {{message}}",
+      "save": "Save…",
+      "saving": "Saving…",
+      "savedTo": "Saved to {{path}}",
+      "saveFailed": "Could not save the file: {{message}}"
+    },
+    "import": {
+      "title": "Import Captions",
+      "description": "Adds the cues of an SRT, WebVTT or ASS file to a new caption track, each at its time.",
+      "chooseFile": "Choose File…",
+      "reading": "Reading the file…",
+      "empty": "The file has no cues to add.",
+      "readFailed": "Could not read the file: {{message}}",
+      "add": "Add to Timeline",
+      "added_one": "Added {{count}} cue on a new caption track",
+      "added_other": "Added {{count}} cues on a new caption track"
+    }
+  }
+}

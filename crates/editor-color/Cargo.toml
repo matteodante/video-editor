@@ -1,0 +1,15 @@
+[package]
+name = "editor-color"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+description = "Colour management over the static OpenColorIO 2.5.2 that video-editor/scripts builds; refuses any other build"
+links = "editor_ocio"
+
+[build-dependencies]
+cc = "=1.12.0"
+
+[lints]
+workspace = true

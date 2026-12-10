@@ -37,9 +37,12 @@ import {
   Play,
   Bot,
   ShieldCheck,
+  Palette,
 } from 'lucide-react'
 import {
   AgentAccessPanel,
+  ColorManagementPanel,
+  hasColorManagementHost,
   LocalInferenceUnloadControl,
   LocalModelCacheControl,
   useSettingsStore,
@@ -81,6 +84,7 @@ const MAX_SECTION_HEIGHT_VH = 0.7
 const SETTINGS_SECTIONS = [
   { id: 'general', labelKey: 'settings.sections.general', icon: Settings2 },
   { id: 'timeline', labelKey: 'settings.sections.timeline', icon: Rows3 },
+  { id: 'colorManagement', labelKey: 'colorManagement.title', icon: Palette },
   { id: 'ai', labelKey: 'settings.sections.ai', icon: Sparkles },
   { id: 'storage', labelKey: 'settings.sections.storage', icon: HardDrive },
   { id: 'agentAccess', labelKey: 'settings.agentAccess.title', icon: Bot },
@@ -558,6 +562,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const PrivacyPanel = extensions.telemetry?.PrivacyPanel
   const sections = SETTINGS_SECTIONS.filter(
     (section) =>
+      (section.id !== 'colorManagement' || hasColorManagementHost()) &&
       (section.id !== 'agentAccess' || hasAgentAccess()) &&
       (section.id !== 'privacy' || (extensions.telemetry?.hasPrivacySettings === true && Boolean(PrivacyPanel))),
   )
@@ -585,6 +590,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 <button
                   key={section.id}
                   type="button"
+                  data-testid={`settings-section-${section.id}`}
                   onClick={() => setActiveSection(section.id)}
                   className={cn(
                     'flex items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors duration-150 ease-out motion-reduce:transition-none',
@@ -1090,6 +1096,8 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                         </div>
                       </div>
                     )}
+
+                    {activeSection === 'colorManagement' && <ColorManagementPanel />}
 
                     {activeSection === 'agentAccess' && <AgentAccessPanel />}
 

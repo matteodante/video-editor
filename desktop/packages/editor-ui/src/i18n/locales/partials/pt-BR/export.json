@@ -100,11 +100,9 @@
         "off": "Desativado",
         "burn": "Embutir",
         "sidecar": "Arquivo .srt",
-        "embedded": "Faixa incorporada",
         "offDescription": "Sem legendas no vídeo exportado.",
         "burnDescription": "As legendas são gravadas no vídeo — visíveis em qualquer player.",
-        "sidecarDescription": "Vídeo limpo mais um arquivo de legendas .srt separado.",
-        "embeddedDescription": "Uma faixa de legendas alternável (WebM/MKV)."
+        "sidecarDescription": "Vídeo limpo mais um arquivo de legendas .srt separado."
       },
       "subtitles": "Legendas",
       "video": "Vídeo",

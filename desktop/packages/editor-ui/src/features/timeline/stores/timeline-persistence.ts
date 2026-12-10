@@ -1249,6 +1249,14 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
   useTimelineSettingsStore.getState().setSnapEnabled(useSettingsStore.getState().snapEnabled)
   useTimelineSettingsStore.getState().markClean()
 
+  // The editor mounts the project without its stored revision. The session opens at the snapshot's revision, and the
+  // engine checks the first save against it, so it must be the file's own.
+  useProjectStore.setState((state) =>
+    state.currentProject?.id === project.id
+      ? { currentProject: { ...state.currentProject, revision: project.revision } }
+      : state,
+  )
+
   useSessionStore.getState().clearHistory()
 }
 

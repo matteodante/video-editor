@@ -4,6 +4,8 @@
 )]
 
 pub mod bridge_ops;
+pub mod captions;
+pub mod transcribe;
 
 use bridge_ops::{
     ViewportAttachment, ViewportKey, ViewportStreamRegistry, apply_command_json,
@@ -676,6 +678,9 @@ pub struct ViewportOpenOptions {
     pub cache_dir: Option<String>,
     pub composition_id: Option<String>,
     pub media: Option<HashMap<String, String>>,
+    /// Show the HDR view: an extended-range (`rgbaf16`) ring that a colour-managed project with a PQ display renders
+    /// PQ frames into, shown as extended sRGB.
+    pub hdr: Option<bool>,
 }
 
 #[napi(object)]
@@ -689,6 +694,8 @@ pub struct ProjectDescription {
     pub quality: Option<f64>,
     pub cache_dir: Option<String>,
     pub journal_path: Option<String>,
+    /// Show the HDR view (see [`ViewportOpenOptions::hdr`]).
+    pub hdr: Option<bool>,
 }
 
 #[napi]
@@ -802,6 +809,7 @@ pub fn open_viewport_for_session(
         setup,
         registered_color_spaces(),
         opts.ring,
+        opts.hdr.unwrap_or(false),
     )
     .map_err(reason)?;
     if rev > 1
@@ -858,6 +866,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         setup,
         registered_color_spaces(),
         description.ring,
+        description.hdr.unwrap_or(false),
     )
     .map_err(reason)?;
     if let Some(jpath) = description.journal_path {
@@ -1000,30 +1009,35 @@ impl EnginePlayback {
             setup,
             Arc::new(ColorSpaceRegistry::with_defaults()),
             ring,
+            false,
         )
     }
 
+    /// `hdr` opens an extended-range (`Rgba16Float`) ring for the HDR view.
     pub fn open_project_with_color_spaces(
         device: EngineDevice,
         setup: ProjectSetup,
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
+        hdr: bool,
     ) -> std::result::Result<Self, String> {
         let initial_api =
             EngineApi::from_session(Session::new(setup.project.clone(), 1), setup.files.clone())
                 .with_color_spaces(color_spaces.clone())
                 .with_stage_provider(setup.stage_provider.clone())
                 .with_stabilization_inspector(registered_stabilization_inspector());
-        Self::open_playback_internal(device, setup, color_spaces, ring, Some(initial_api))
+        Self::open_playback_internal(device, setup, color_spaces, ring, hdr, Some(initial_api))
     }
 
+    /// `hdr` opens an extended-range (`Rgba16Float`) ring for the HDR view.
     pub fn open_viewport_with_color_spaces(
         device: EngineDevice,
         setup: ProjectSetup,
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
+        hdr: bool,
     ) -> std::result::Result<Self, String> {
-        Self::open_playback_internal(device, setup, color_spaces, ring, None)
+        Self::open_playback_internal(device, setup, color_spaces, ring, hdr, None)
     }
 
     fn open_playback_internal(
@@ -1031,6 +1045,7 @@ impl EnginePlayback {
         setup: ProjectSetup,
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
+        hdr: bool,
         initial_api: Option<EngineApi>,
     ) -> std::result::Result<Self, String> {
         if ring == 0 {
@@ -1043,7 +1058,11 @@ impl EnginePlayback {
         let presenter = SharedTexturePresenter::new(
             &gpu.device,
             size,
-            wgpu::TextureFormat::Bgra8Unorm,
+            if hdr {
+                wgpu::TextureFormat::Rgba16Float
+            } else {
+                wgpu::TextureFormat::Bgra8Unorm
+            },
             ring as usize,
         )
         .map_err(|e| e.to_string())?;
@@ -1279,6 +1298,7 @@ impl EnginePlayback {
                 enabled,
                 mode: parsed_mode,
                 intensity: intensity.unwrap_or(1.0) as f32,
+                bt2020: false,
             });
         }
     }
@@ -2660,6 +2680,8 @@ pub struct ExportJobRequestJs {
     pub from_frame: Option<i64>,
     pub to_frame: Option<i64>,
     pub overwrite: Option<bool>,
+    /// `pq` or `hlg` for a 10-bit HDR HEVC export through a colour-managed project's HDR view.
+    pub hdr: Option<String>,
 }
 
 #[derive(Clone)]
@@ -2709,6 +2731,50 @@ fn export_jobs() -> &'static Mutex<HashMap<String, ExportJobState>> {
 }
 
 static NEXT_EXPORT_ID: AtomicUsize = AtomicUsize::new(1);
+
+#[napi(object)]
+pub struct ColorDisplayJs {
+    pub name: String,
+    pub views: Vec<String>,
+}
+
+#[napi(object)]
+pub struct ColorConfigJs {
+    /// The config's source as asked: a built-in's versioned `ocio://` URI or a `.ocio` file's absolute path.
+    pub config: String,
+    pub working_spaces: Vec<String>,
+    pub displays: Vec<ColorDisplayJs>,
+    /// Whether HDR viewing and PQ export can use the config (it has the `Rec.2100-PQ - Display` space and display).
+    pub pq: bool,
+    /// Whether HLG export can use the config (it has the `Rec.2100-HLG - Display` space and display).
+    pub hlg: bool,
+}
+
+/// The built-in OpenColorIO configs, by their versioned `ocio://` URIs.
+#[napi]
+pub fn builtin_color_configs() -> Vec<String> {
+    editor_engine::color_kit::builtin_configs()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What an OpenColorIO config offers a project's colour management settings.
+#[napi]
+pub fn describe_color_config(config: String) -> Result<ColorConfigJs> {
+    let described = editor_engine::color_kit::describe_config(&config).map_err(reason)?;
+    Ok(ColorConfigJs {
+        config,
+        working_spaces: described.working_spaces,
+        displays: described
+            .displays
+            .into_iter()
+            .map(|(name, views)| ColorDisplayJs { name, views })
+            .collect(),
+        pq: described.pq,
+        hlg: described.hlg,
+    })
+}
 
 #[napi]
 pub fn export_capabilities() -> ExportCapabilitiesJs {
@@ -2778,6 +2844,14 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
             .map(|v| v.round() as i64)
             .unwrap_or(192_000),
         size,
+        hdr: req
+            .hdr
+            .as_deref()
+            .map(|h| {
+                editor_engine::export::ExportHdr::from_str_id(h)
+                    .ok_or_else(|| reason(format!("unknown HDR export `{h}`")))
+            })
+            .transpose()?,
     };
     let job_id = format!("exp-{}", NEXT_EXPORT_ID.fetch_add(1, Ordering::Relaxed));
     let cancel = Arc::new(AtomicBool::new(false));
@@ -3123,6 +3197,8 @@ pub fn render_project_frame(
     let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
     let videos =
         Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
+    let color =
+        editor_engine::color_kit::kit_for(&gpu.device, &project, &videos).map_err(reason)?;
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
         videos.frame_from_path(e, l, k, p, t)
@@ -3179,6 +3255,7 @@ pub fn render_project_frame(
         video: Some(&kit),
         media_paths: None,
         node_cache: None,
+        color: color.as_ref(),
     };
 
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -3214,13 +3291,14 @@ pub fn render_project_frame(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    compositor.encode_layers(
-        &gpu.device,
-        &mut encoder,
-        &canvas,
-        project.background,
-        &resolved,
-    );
+    drawer
+        .composite_frame(
+            &mut encoder,
+            &canvas,
+            &resolved,
+            editor_engine::color_kit::OutputTarget::Sdr,
+        )
+        .map_err(reason)?;
     let (row, size) = readback_row_and_size(width, height);
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("mcp render readback"),

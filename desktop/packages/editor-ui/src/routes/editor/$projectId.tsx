@@ -25,6 +25,8 @@ export const Route = createFileRoute('/editor/$projectId')({
         height: project.metadata.height,
         fps: project.metadata.fps,
         backgroundColor: project.metadata.backgroundColor,
+        workingFormat: project.metadata.workingFormat,
+        colorManagement: project.metadata.colorManagement,
       },
       migration: {
         storedSchemaVersion,

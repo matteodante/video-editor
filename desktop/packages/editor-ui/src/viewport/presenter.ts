@@ -1,12 +1,18 @@
 export type ToPresenter =
-  | { type: 'init'; canvas: OffscreenCanvas; info: { frames: number; rate: { num: number; den: number }; preroll: number } }
+  | {
+      type: 'init'
+      canvas: OffscreenCanvas
+      info: { frames: number; rate: { num: number; den: number }; preroll: number }
+      /** Extended-range frames: an `rgba16float` canvas with extended tone mapping shows values above SDR white. */
+      hdr?: boolean
+    }
   | { type: 'frame'; n: number; tick: number; revision: number; request: number; picture: VideoFrame; arrivedAbs: number; fromCache?: boolean }
   | { type: 'playing'; value: boolean }
   | { type: 'rate'; rate: number }
   | { type: 'frames'; frames: number }
   | { type: 'audioClock'; frame: number; timeSeconds: number; playing: boolean; atAbs: number }
   | { type: 'size'; width: number; height: number }
-  | { type: 'capture'; id: number }
+  | { type: 'capture'; id: number; extended?: boolean }
   | { type: 'close' }
 
 export type FromPresenter =
@@ -18,7 +24,18 @@ export type FromPresenter =
   | { type: 'refit'; atAbs: number }
   | { type: 'error'; message: string }
   | { type: 'diag'; event: string; level?: 'info' | 'warn' | 'error'; data?: Record<string, unknown> }
-  | { type: 'captured'; id: number; image: { width: number; height: number; data: Uint8ClampedArray } | null }
+  | {
+      type: 'captured'
+      id: number
+      image: {
+        width: number
+        height: number
+        /** RGBA bytes; an extended-range canvas is clamped to SDR white. */
+        data: Uint8ClampedArray
+        /** RGB floats of an extended-range canvas (extended sRGB, SDR white at 1.0), when the capture asked for them. */
+        extended?: Float32Array
+      } | null
+    }
   | { type: 'closed' }
   | { type: 'lost'; reason: string }
 
@@ -154,7 +171,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     else early.push(message)
   }
 
-  async function init({ canvas, info }: Extract<ToPresenter, { type: 'init' }>) {
+  async function init({ canvas, info, hdr = false }: Extract<ToPresenter, { type: 'init' }>) {
     const adapter = await scope.navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
     if (!adapter) throw new Error('no WebGPU adapter in the viewport worker')
     const device = await adapter.requestDevice()
@@ -170,8 +187,14 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     })
     const context = canvas.getContext('webgpu')
     if (!context) throw new Error('no WebGPU context on the viewport canvas')
-    const format = scope.navigator.gpu.getPreferredCanvasFormat()
-    context.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST })
+    const format: GPUTextureFormat = hdr ? 'rgba16float' : scope.navigator.gpu.getPreferredCanvasFormat()
+    context.configure({
+      device,
+      format,
+      alphaMode: 'opaque',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
+      ...(hdr ? { colorSpace: 'srgb', toneMapping: { mode: 'extended' } } : {}),
+    })
     const module = device.createShaderModule({ code: SHADER })
     const pipeline = device.createRenderPipeline({
       layout: 'auto',
@@ -250,32 +273,63 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       device.queue.onSubmittedWorkDone().then(done, done)
       return true
     }
-    const capture = async (id: number) => {
+    const half = (bits: number) => {
+      const exponent = (bits >> 10) & 0x1f
+      const fraction = bits & 0x3ff
+      const magnitude =
+        exponent === 0 ? fraction * 2 ** -24 : exponent === 31 ? Infinity : (1 + fraction / 1024) * 2 ** (exponent - 15)
+      return bits & 0x8000 ? -magnitude : magnitude
+    }
+    const capture = async (id: number, wantExtended: boolean) => {
       const texture = shown
       if (!texture || closed) return post({ type: 'captured', id, image: null })
       const { width: w, height: h } = texture
-      const bytesPerRow = Math.ceil((w * 4) / 256) * 256
+      const texel = hdr ? 8 : 4
+      const bytesPerRow = Math.ceil((w * texel) / 256) * 256
       const buffer = device.createBuffer({ size: bytesPerRow * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
       const encoder = device.createCommandEncoder()
       encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [w, h])
       device.queue.submit([encoder.finish()])
       await buffer.mapAsync(GPUMapMode.READ)
-      const source = new Uint8Array(buffer.getMappedRange())
+      const mapped = buffer.getMappedRange()
       const data = new Uint8ClampedArray(w * h * 4)
-      const bgra = format === 'bgra8unorm'
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const i = y * bytesPerRow + x * 4
-          const o = (y * w + x) * 4
-          data[o] = source[i + (bgra ? 2 : 0)] ?? 0
-          data[o + 1] = source[i + 1] ?? 0
-          data[o + 2] = source[i + (bgra ? 0 : 2)] ?? 0
-          data[o + 3] = 255
+      let extended: Float32Array | undefined
+      if (hdr) {
+        const source = new Uint16Array(mapped)
+        const rowHalves = bytesPerRow / 2
+        if (wantExtended) extended = new Float32Array(w * h * 3)
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = y * rowHalves + x * 4
+            const o = y * w + x
+            for (let c = 0; c < 3; c++) {
+              const value = half(source[i + c] ?? 0)
+              data[o * 4 + c] = Math.round(Math.min(1, Math.max(0, value)) * 255)
+              if (extended) extended[o * 3 + c] = value
+            }
+            data[o * 4 + 3] = 255
+          }
+        }
+      } else {
+        const source = new Uint8Array(mapped)
+        const bgra = format === 'bgra8unorm'
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = y * bytesPerRow + x * 4
+            const o = (y * w + x) * 4
+            data[o] = source[i + (bgra ? 2 : 0)] ?? 0
+            data[o + 1] = source[i + 1] ?? 0
+            data[o + 2] = source[i + (bgra ? 0 : 2)] ?? 0
+            data[o + 3] = 255
+          }
         }
       }
       buffer.unmap()
       buffer.destroy()
-      post({ type: 'captured', id, image: { width: w, height: h, data } }, [data.buffer])
+      post(
+        { type: 'captured', id, image: { width: w, height: h, data, ...(extended ? { extended } : {}) } },
+        extended ? [data.buffer, extended.buffer] : [data.buffer],
+      )
     }
     const empty = (skipped: boolean) => {
       for (const passed of queue.splice(0)) {
@@ -590,7 +644,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         canvas.height = nextHeight
         blitShown()
       } else if (message.type === 'capture') {
-        void capture(message.id)
+        void capture(message.id, message.extended === true)
       } else if (message.type === 'close') {
         closed = true
         scope.cancelAnimationFrame(animation)

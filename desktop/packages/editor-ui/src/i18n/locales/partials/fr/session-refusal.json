@@ -1,0 +1,23 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "Le moteur ne peut pas ouvrir ce projet",
+      "reason": "Raison : {{reason}}",
+      "reasonWithClip": "Raison : {{reason}} (clip « {{clip}} »)",
+      "unavailable": "Tant qu'il n'est pas ouvert, il n'y a ni aperçu, ni lecture, ni export, ni annulation, et la propagation, le roll, le slip, le glissement, l'insertion et l'écrasement sont refusés. Les autres modifications et l'enregistrement fonctionnent toujours.",
+      "help": "Supprimez ou modifiez ce que la raison désigne : pour un clip inversé, choisissez Annuler l'inversion dans son menu ou supprimez-le. Le projet s'ouvre dès que le moteur l'accepte, et cette modification ne peut pas être annulée.",
+      "selectClip": "Sélectionner le clip",
+      "dismiss": "Fermer"
+    },
+    "edit": {
+      "ripple": "La modification par propagation a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
+      "roll": "Le découpage roll a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
+      "slip": "La modification slip a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
+      "slide": "Le glissement a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
+      "insert": "La modification d'insertion a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
+      "overwrite": "La modification d'écrasement a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}"
+    },
+    "changeRefused": "Le moteur a refusé cette modification, la timeline est revenue en arrière : {{reason}}",
+    "reverseVideoUnavailable": "La vidéo inversée ne peut pas encore être prévisualisée ni exportée"
+  }
+}

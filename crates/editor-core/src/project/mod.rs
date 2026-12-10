@@ -7,8 +7,8 @@ pub(crate) mod types;
 
 pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_overlay};
 pub use types::{
-    AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
-    EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
+    AdjustmentLayer, AutoOrientMode, ClipLook, ColorManagement, Composition, Content, Controller,
+    Draw, EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
     MetadataValue, MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings,
     Timeline, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection,
     WorkingFormat,
@@ -405,6 +405,9 @@ impl Project {
             self.background.hash(h);
             if self.working_format != WorkingFormat::Float16 {
                 self.working_format.hash(h);
+            }
+            if let Some(color) = &self.color_management {
+                color.hash(h);
             }
             comps_hash.hash(h);
             tracks_hash.hash(h);

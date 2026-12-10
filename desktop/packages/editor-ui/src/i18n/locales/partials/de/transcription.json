@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Sprachmodell herunterladen",
+      "body": "Die Transkription läuft auf diesem Computer mit {{model}}. Das Modell wird nur einmal heruntergeladen, erst nachdem du auf Herunterladen klickst, und bleibt auf diesem Computer.",
+      "modelLabel": "Modell",
+      "licenceLabel": "Lizenz",
+      "sizeLabel": "Downloadgröße",
+      "download": "Herunterladen",
+      "tryAgain": "Erneut versuchen",
+      "progressAria": "Fortschritt des Modell-Downloads",
+      "progress": "{{received}} von {{total}}"
+    },
+    "overBudget": {
+      "title": "Nicht genug freier Arbeitsspeicher",
+      "body": "Die Transkription von {{file}} braucht etwa {{needed}} GB Arbeitsspeicher, aber gerade lassen sich nur {{budget}} GB reservieren. Trotzdem zu transkribieren kann den Editor verlangsamen oder fehlschlagen. Schließe zuerst andere Apps oder Projekte oder transkribiere trotzdem.",
+      "transcribeAnyway": "Trotzdem transkribieren"
+    },
+    "errors": {
+      "cancelled": "Die Transkription wurde abgebrochen.",
+      "modelMissing": "Das Sprachmodell ist nicht heruntergeladen. Starte die Transkription erneut, um es herunterzuladen.",
+      "checksumMismatch": "Die heruntergeladenen Modelldateien passten nicht zu ihrer Prüfsumme und wurden verworfen. Prüfe deine Verbindung und versuche es erneut.",
+      "runtimeMissing": "In dieser Installation fehlt die Transkriptions-Laufzeit. Installiere die App neu, um sie wiederherzustellen.",
+      "overBudget": "Die Transkription braucht etwa {{needed}} GB Arbeitsspeicher, aber gerade lassen sich nur {{budget}} GB reservieren.",
+      "failed": "Transkription fehlgeschlagen: {{message}}",
+      "noEngine": "Die Transkription braucht die Engine der Desktop-App, die hier nicht verfügbar ist.",
+      "noPromptHost": "Die Transkription braucht ein geöffnetes Editorfenster, um nachzufragen, bevor sie das Modell herunterlädt oder das Speicherbudget überschreitet.",
+      "noModels": "Die Transkriptions-Engine bietet kein Sprachmodell an.",
+      "mediaNotFound": "Medium nicht gefunden.",
+      "notAudioVideo": "Nur Audio- und Videodateien können transkribiert werden.",
+      "noFilePath": "Die Datei von {{file}} wurde auf dem Datenträger nicht gefunden. Verknüpfe sie neu und versuche es erneut.",
+      "unreadable": "{{file}} konnte nicht gelesen werden. Verknüpfe sie neu und versuche es erneut.",
+      "tooLargeToCopy": "{{file}} ist im Projekt gespeichert statt vom Datenträger verknüpft und zu groß, um für die Transkription kopiert zu werden. Verknüpfe sie mit der Originaldatei und versuche es erneut.",
+      "captionsFailed": "Untertitel konnten nicht erstellt werden."
+    },
+    "progress": {
+      "queued": "In der Warteschlange",
+      "decoding": "Audio wird gelesen",
+      "loading": "Modell wird geladen",
+      "transcribing": "Transkription läuft"
+    },
+    "model": {
+      "installed": "Heruntergeladen und auf diesem Computer bereit.",
+      "notInstalled": "Noch nicht heruntergeladen ({{size}}). Du wirst vor dem Download gefragt."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (frühere Versionen)"
+    }
+  }
+}

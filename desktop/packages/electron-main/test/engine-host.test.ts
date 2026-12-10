@@ -1329,6 +1329,63 @@ describe('EngineHost media viewers', () => {
     await host.closeAndShutdown()
   })
 
+  it('a viewer opened again on its key while a crashed worker recovers lets the recovery finish and opens once', async () => {
+    const settles = (promise: Promise<unknown>) =>
+      Promise.race([
+        promise.then(
+          () => true,
+          () => true,
+        ),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1000)),
+      ])
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 10,
+    })
+    await host.open(baseOpenParams())
+    await host.openViewer('source', viewerSpec())
+    forkedChildren[0]!.emitExit(1)
+    const reopened = host.openViewer('source', viewerSpec({ mediaId: 'next' }))
+
+    expect(await settles(host.waitRecovery())).toBe(true)
+    expect((await reopened).mediaId).toBe('next')
+    const fresh = forkedChildren[1]!
+    expect(
+      fresh.posted
+        .filter((m) => m.type === 'openViewer')
+        .map((m) => [m.viewportKey, (m.spec as { mediaId: string }).mediaId]),
+    ).toEqual([['source', 'next']])
+    expect(host.viewerInfo('source')?.mediaId).toBe('next')
+
+    host.seek(5, 9)
+    host.documentPatch('{"ops":[]}', 2)
+    expect(fresh.posted).toContainEqual({ type: 'seek', frame: 5, request: 9 })
+    expect(fresh.posted.some((m) => m.type === 'patch' && m.revision === 2)).toBe(true)
+    expect(await settles(host.close())).toBe(true)
+    await host.closeAndShutdown()
+  })
+
+  it('a viewer closed while a crashed worker recovers stays closed, and the others reopen', async () => {
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 10,
+    })
+    await host.openViewer('source', viewerSpec())
+    await host.openViewer('trim-in', viewerSpec())
+    forkedChildren[0]!.emitExit(1)
+    await host.closeViewer('trim-in')
+    await host.waitRecovery()
+    const fresh = forkedChildren[1]!
+    expect(fresh.posted.filter((m) => m.type === 'openViewer').map((m) => m.viewportKey)).toEqual(['source'])
+    expect(host.viewerInfo('trim-in')).toBeNull()
+    expect(host.viewerInfo('source')?.generation).toBeGreaterThan(2)
+    await host.closeAndShutdown()
+  })
+
   it('runs one open or close per key at a time, so a quick reopen never builds a table from freed surfaces', async () => {
     const replies: Array<() => void> = []
     forkBehavior = (child, idx) => {
@@ -1363,6 +1420,55 @@ describe('EngineHost media viewers', () => {
     replies[1]!()
     expect((await other).viewportKey).toBe('trim-in')
     expect(host.viewerInfo('source')).toBeNull()
+    await host.closeAndShutdown()
+  })
+
+  it('a viewer opened again by a reloaded renderer, which numbers its requests from 1 again, shows its frames', async () => {
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+    await host.openViewer('source', viewerSpec())
+    const child = forkedChildren[0]!
+    host.viewerSeek('source', 30, 40)
+    child.emitMessage(viewerFrame('source', 1, 30, 40))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(1)
+
+    const reopened = await host.openViewer('source', viewerSpec())
+    host.viewerSeek('source', 5, 1)
+    child.emitMessage(viewerFrame('source', reopened.generation, 5, 1))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(2)
+    expect(sendFrameMock.mock.calls[1]![1]).toMatchObject({ viewportKey: 'source', n: 5, request: 1 })
+    const viewers = (await host.collectDiagnostics()).main as { viewers: Record<string, Record<string, unknown>> }
+    expect(viewers.viewers.source).toMatchObject({ framesDroppedStale: 0, position: 5 })
+    await host.closeAndShutdown()
+  })
+
+  it('closes every viewer for a renderer that went away, so the engine holds none of them', async () => {
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+    await host.openViewer('source', viewerSpec())
+    await host.openViewer('trim-in', viewerSpec())
+    const child = forkedChildren[0]!
+    await host.closeAllViewers()
+    expect(
+      child.posted
+        .filter((m) => m.type === 'closeViewer')
+        .map((m) => m.viewportKey)
+        .sort(),
+    ).toEqual(['source', 'trim-in'])
+    expect(surfaceTables.map((t) => t.cleared)).toEqual([true, true])
+    expect(host.viewerInfo('source')).toBeNull()
+    expect(host.viewerInfo('trim-in')).toBeNull()
+    expect(((await host.collectDiagnostics()).main as { viewers: Record<string, unknown> }).viewers).toEqual({})
+    await host.closeAllViewers()
+    expect(child.posted.filter((m) => m.type === 'closeViewer')).toHaveLength(2)
     await host.closeAndShutdown()
   })
 

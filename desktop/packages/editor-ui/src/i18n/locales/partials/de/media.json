@@ -298,21 +298,16 @@
     },
     "transcribe": {
       "autoDetect": "Automatisch erkennen",
-      "firstUseDownload": "Bei der ersten Verwendung werden ≈{{size}} heruntergeladen.",
       "generateTitle": "Transkript erstellen",
       "language": "Sprache",
       "model": "Modell",
       "noLanguages": "Keine Sprachen verfügbar.",
-      "parakeetAutoDetects": "Erkennt {{count}} europäische Sprachen automatisch.",
-      "parakeetChooseWhisper": "Wähle für Chinesisch, Japanisch, Koreanisch und andere Sprachen ein Whisper-Modell.",
       "progressAria": "Transkriptionsfortschritt",
-      "quantization": "Quantisierung",
       "refreshTitle": "Transkript aktualisieren",
       "searchLanguages": "Sprachen suchen",
       "start": "Starten",
       "stop": "Stoppen",
       "tryAgain": "Erneut versuchen",
-      "useWhisperInstead": "Stattdessen Whisper verwenden",
       "whisperLanguageHint": "Wähle für bessere Genauigkeit die gesprochene Sprache oder nutze die automatische Erkennung."
     },
     "type": {

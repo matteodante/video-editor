@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "색상 관리",
+    "description": "OpenColorIO 구성을 통해 이 프로젝트를 선택한 장면 선형 작업 색 공간에서 합성하고 프로젝트를 32비트 부동소수점으로 전환합니다.",
+    "hdrHint": "HDR 보기와 HDR 내보내기에는 Rec.2100 PQ 디스플레이가 있는 구성이 필요합니다.",
+    "config": {
+      "label": "구성",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "사용자 구성 파일…",
+      "fileFilter": "OpenColorIO 구성",
+      "file": "파일: {{path}}"
+    },
+    "workingSpace": "작업 색 공간",
+    "display": "디스플레이",
+    "view": "뷰",
+    "hdrView": "HDR 뷰",
+    "noHdr": "이 구성은 HDR 보기와 HDR 내보내기를 지원하지 않습니다.",
+    "loading": "구성을 읽는 중…",
+    "errors": {
+      "describe": "이 구성을 읽을 수 없습니다: {{message}}",
+      "unusable": "이 구성에는 장면 선형 작업 색 공간이나 뷰가 있는 디스플레이가 없습니다.",
+      "apply": "색상 관리가 변경되지 않았습니다: {{message}}",
+      "builtins": "기본 제공 구성 목록을 가져올 수 없습니다: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "HDR 뷰 표시 (Rec.2100 PQ)",
+      "showSdr": "SDR 뷰 표시",
+      "noHeadroom": "이 디스플레이는 HDR 헤드룸을 보고하지 않습니다. SDR 흰색보다 밝은 값은 잘리므로 여기서는 HDR 뷰가 더 밝은 SDR 화면처럼 보입니다.",
+      "needsConfig": "HDR 보기에는 구성에 Rec.2100 PQ 디스플레이가 있는 색상 관리 프로젝트가 필요합니다."
+    },
+    "export": {
+      "dynamicRange": "다이내믹 레인지",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, 10비트 HEVC)",
+      "hlg": "HDR HLG (Rec.2100, 10비트 HEVC)",
+      "needsConfig": "HDR 내보내기에는 구성에 Rec.2100 디스플레이가 있는 색상 관리 프로젝트가 필요합니다."
+    }
+  }
+}

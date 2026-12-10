@@ -99,6 +99,8 @@ type CompositionActionsProps = ItemContextMenuSectionProps & {
 type MediaActionsProps = ItemContextMenuSectionProps & {
   canReverse?: boolean
   isReversed?: boolean
+  /** The engine would refuse the reverse (it does not draw reversed video): shown disabled, with why. */
+  reverseRefused?: boolean
   isVideoItem?: boolean
   playheadInBounds?: boolean
   canRemoveSilence?: boolean
@@ -490,6 +492,7 @@ function MediaActions({
   t,
   canReverse,
   isReversed,
+  reverseRefused,
   isVideoItem,
   playheadInBounds,
   canRemoveSilence,
@@ -510,9 +513,18 @@ function MediaActions({
       {proxyMediaId && <ClipProxyActions t={t} mediaId={proxyMediaId} />}
       {canReverse && onReverse && (
         <>
-          <ContextMenuItem onClick={onReverse}>
-            {isReversed ? t('timeline.contextMenu.unreverse') : t('timeline.contextMenu.reverse')}
-          </ContextMenuItem>
+          {reverseRefused ? (
+            <ContextMenuItem disabled className="flex-col items-start gap-0.5">
+              <span>{t('timeline.contextMenu.reverse')}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t('sessionRefusal.reverseVideoUnavailable')}
+              </span>
+            </ContextMenuItem>
+          ) : (
+            <ContextMenuItem onClick={onReverse}>
+              {isReversed ? t('timeline.contextMenu.unreverse') : t('timeline.contextMenu.reverse')}
+            </ContextMenuItem>
+          )}
           <ContextMenuSeparator />
         </>
       )}

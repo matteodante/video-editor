@@ -18,13 +18,16 @@ export interface EngineFrameHandle {
 }
 
 const SRGB = { primaries: 'bt709', transfer: 'srgb', matrix: 'rgb', range: 'full' } as const
+/** Extended sRGB: BT.709 primaries, the sRGB curve mirrored below 0 and continued above 1 (SDR white at 1.0). */
+const EXTENDED_SRGB = { primaries: 'bt709', transfer: 'srgb-hdr', matrix: 'rgb', range: 'full' } as const
 
 export async function sendEngineFrame(target: WebFrameMain, frame: EngineFrameHandle, released: () => void): Promise<void> {
   const handle = Buffer.from(frame.handle)
+  const colorSpace = frame.pixelFormat === 'rgbaf16' ? EXTENDED_SRGB : SRGB
   const textureInfo =
     process.platform === 'darwin'
-      ? { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace: SRGB, handle: { ioSurface: handle } }
-      : { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace: SRGB, handle: { ntHandle: handle } }
+      ? { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace, handle: { ioSurface: handle } }
+      : { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace, handle: { ntHandle: handle } }
   const imported = sharedTexture.importSharedTexture({ textureInfo, allReferencesReleased: released })
   try {
     await sharedTexture.sendSharedTexture(

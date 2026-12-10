@@ -1,3 +1,4 @@
+use crate::color_kit::Signal;
 use crate::source::{
     Advance, Forward, Frame, Policy, backend_for, import, open_at_with_surface_cap,
 };
@@ -5,8 +6,8 @@ use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::Picture;
 use editor_gpu::interop::{FrameLease, Importer};
 use editor_gpu::working::{self, WorkingFormat};
-use editor_media::decode::Backend;
-use editor_types::{ColorInfo, PixelFormat};
+use editor_media::decode::{Backend, VideoDecoder};
+use editor_types::{ColorInfo, PixelFormat, Transfer};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -28,6 +29,9 @@ pub struct VideoFrame {
     pub size: (u32, u32),
     pub texture: Option<Rc<wgpu::Texture>>,
     pub offline: bool,
+    /// What the picture holds: display codes, or (only where [`Videos::set_hdr_signals`] asked for them) a PQ or
+    /// HLG stream's own BT.2020 codes for a colour-managed project's input transform.
+    pub signal: Signal,
 }
 
 struct Stream {
@@ -268,6 +272,11 @@ pub struct Videos<'a> {
     pool: RefCell<Vec<wgpu::Texture>>,
     returning: RefCell<Vec<wgpu::Texture>>,
     convert: Box<Convert<'a>>,
+    /// Whether PQ and HLG streams decode to their own codes (a colour-managed project whose config takes them)
+    /// rather than tone mapped for SDR.
+    hdr_signals: Cell<(bool, bool)>,
+    /// The transfer each original declares, probed once when a proxy stands in for it while HDR signals are on.
+    original_transfers: RefCell<HashMap<PathBuf, Transfer>>,
 }
 
 impl<'a> Videos<'a> {
@@ -310,6 +319,8 @@ impl<'a> Videos<'a> {
             convert: Box::new(|format, color| {
                 Conversion::display_referred(format, color).map_err(|e| e.to_string())
             }),
+            hdr_signals: Cell::new((false, false)),
+            original_transfers: RefCell::new(HashMap::new()),
         }
     }
 
@@ -430,6 +441,27 @@ impl<'a> Videos<'a> {
 
     pub fn working_format(&self) -> WorkingFormat {
         self.working.get()
+    }
+
+    /// Decodes PQ (`pq`) and HLG (`hlg`) streams to their own BT.2020 codes, tagged [`Signal::Pq`] and
+    /// [`Signal::Hlg`], rather than tone mapped for SDR; a proxy (always SDR) no longer stands in for such a stream.
+    /// Drops the cached frames when that changes.
+    pub fn set_hdr_signals(&self, pq: bool, hlg: bool) {
+        if (pq, hlg) == self.hdr_signals.get() {
+            return;
+        }
+        self.hdr_signals.set((pq, hlg));
+        self.decoders.borrow_mut().clear();
+        self.frame_cache.borrow_mut().clear();
+        self.cache_bytes.set(0);
+    }
+
+    fn signal_of(&self, transfer: Transfer) -> Signal {
+        match (transfer, self.hdr_signals.get()) {
+            (Transfer::Pq, (true, _)) => Signal::Pq,
+            (Transfer::Hlg, (_, true)) => Signal::Hlg,
+            _ => Signal::Sdr,
+        }
     }
 
     pub fn open_decoder_count(&self) -> usize {
@@ -584,11 +616,25 @@ impl<'a> Videos<'a> {
     }
 
     pub fn resolved_path(&self, media_id: &str) -> Option<PathBuf> {
-        self.proxies
-            .borrow()
-            .get(media_id)
-            .cloned()
-            .or_else(|| self.files.borrow().get(media_id).cloned())
+        let original = self.files.borrow().get(media_id).cloned();
+        let Some(proxy) = self.proxies.borrow().get(media_id).cloned() else {
+            return original;
+        };
+        if self.hdr_signals.get() != (false, false)
+            && let Some(original) = original
+        {
+            let transfer = *self
+                .original_transfers
+                .borrow_mut()
+                .entry(original.clone())
+                .or_insert_with(|| {
+                    VideoDecoder::probe(&original).map_or(Transfer::Unspecified, |i| i.transfer)
+                });
+            if self.signal_of(transfer) != Signal::Sdr {
+                return Some(original);
+            }
+        }
+        Some(proxy)
     }
 
     fn cache_lookup(&self, media_id: &str, seconds: f64) -> Option<VideoFrame> {
@@ -699,6 +745,7 @@ impl<'a> Videos<'a> {
                 size: *size,
                 texture: None,
                 offline: true,
+                signal: Signal::Sdr,
             }));
         }
         let path = self.resolved_path(media_id);
@@ -713,6 +760,7 @@ impl<'a> Videos<'a> {
                         size: *size,
                         texture: None,
                         offline: true,
+                        signal: Signal::Sdr,
                     }));
                 }
                 Err(err)
@@ -756,6 +804,7 @@ impl<'a> Videos<'a> {
                 size: *size,
                 texture: None,
                 offline: true,
+                signal: Signal::Sdr,
             }));
         }
 
@@ -884,8 +933,14 @@ impl<'a> Videos<'a> {
         let next_pts = stream.forward.ahead_pts_seconds();
         let info = *decoded.info();
         let from = info.pts as f64 * info.time_base.as_f64();
-        let conversion = (self.convert)(info.format, info.color)
-            .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
+        let signal = self.signal_of(info.color.transfer);
+        let conversion = match signal {
+            Signal::Sdr => (self.convert)(info.format, info.color),
+            Signal::Pq | Signal::Hlg => {
+                Conversion::source_codes(info.format, info.color).map_err(|e| e.to_string())
+            }
+        }
+        .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
         let lease = import(self.importer, self.device, self.queue, decoded)
             .map_err(|e| format!("the media `{cache_key}`: {e}"))?;
         let factor = self.preview_size.map_or(1, |p| {
@@ -978,6 +1033,7 @@ impl<'a> Videos<'a> {
             size: (out_w, out_h),
             texture: Some(texture.clone()),
             offline: false,
+            signal,
         };
         let until = match next_pts {
             Some(pts) if pts > from => pts,
@@ -1199,6 +1255,7 @@ mod tests {
             size,
             texture: Some(texture.clone()),
             offline: false,
+            signal: Signal::Sdr,
         };
         (frame, texture)
     }

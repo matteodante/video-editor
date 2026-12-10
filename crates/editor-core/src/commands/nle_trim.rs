@@ -3366,6 +3366,41 @@ fn repair_transitions(
     (before, breakages)
 }
 
+/// Repairs the transitions of a cut made from source ranges as an editorial edit would: `before`
+/// are the transitions as they were, `tails` maps each cut item to the piece that now ends where it
+/// ended, and `changed` names the items the cut moved, split or removed. Returns the transitions
+/// it removed.
+pub(super) fn repair_cut_transitions(
+    project: &mut Project,
+    composition_id: Option<&str>,
+    before: Vec<Transition>,
+    tails: &HashMap<String, String>,
+    changed: &HashSet<&str>,
+) -> Result<Vec<TransitionBreakage>, SessionError> {
+    let fps = match composition_id {
+        Some(cid) => project
+            .compositions
+            .get(cid)
+            .map(|c| c.fps)
+            .ok_or_else(|| not_found(format!("composition `{cid}`")))?,
+        None => project.fps,
+    };
+    let compositions: HashMap<String, (f64, i64)> = project
+        .compositions
+        .iter()
+        .map(|(id, c)| (id.clone(), (c.fps, c.duration_in_frames)))
+        .collect();
+    let ctx = Ctx {
+        rate: rate_of(fps, "the composition fps")?,
+        fps,
+        compositions: &compositions,
+    };
+    let tl = timeline_mut(project, composition_id)?;
+    tl.transitions = before;
+    let (_, breakages) = repair_transitions(tl, tails, changed, ctx);
+    Ok(breakages)
+}
+
 /// Applies a planned draft to the timeline and returns its exact inverse, with the transitions
 /// it removed.
 fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<TransitionBreakage>) {

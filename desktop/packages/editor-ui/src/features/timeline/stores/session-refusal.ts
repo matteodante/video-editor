@@ -1,0 +1,39 @@
+import { toast } from 'sonner'
+import { i18n } from '@/i18n'
+
+/** The edits only the engine session applies; without a session they cannot run at all. */
+export type SessionEditKind = 'ripple' | 'roll' | 'slip' | 'slide' | 'insert' | 'overwrite'
+
+/**
+ * The engine's own sentence from a session call it rejected. Electron wraps a rejected
+ * `ipcRenderer.invoke` as `Error invoking remote method '<channel>': Error: <sentence>`; the user
+ * needs only the sentence.
+ */
+export function sessionRefusalReason(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  return raw
+    .replace(/^(?:Error:\s*)+/, '')
+    .replace(/^Error invoking remote method '[^']*':\s*/, '')
+    .replace(/^(?:Error:\s*)+/, '')
+    .trim()
+}
+
+/** The timeline item a refusal names (`the item \`id\` ...`), when it names one. */
+export function refusedItemId(reason: string): string | null {
+  return /\bthe (?:item|layer|text) `([^`]+)`/.exec(reason)?.[1] ?? null
+}
+
+/**
+ * Refuses a session-only edit while the engine refuses the project (`refusal` is its reason, or
+ * null when it did not refuse), telling the user why. Returns true when the edit must not run.
+ */
+export function refuseSessionEdit(kind: SessionEditKind, refusal: string | null): boolean {
+  if (refusal === null) return false
+  toast.warning(i18n.t(`sessionRefusal.edit.${kind}`, { reason: refusal }))
+  return true
+}
+
+/** Tells the user the open session refused a change, which the timeline no longer shows. */
+export function notifyRefusedChange(error: unknown): void {
+  toast.warning(i18n.t('sessionRefusal.changeRefused', { reason: sessionRefusalReason(error) }))
+}

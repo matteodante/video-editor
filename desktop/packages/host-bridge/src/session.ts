@@ -14,6 +14,16 @@ export function isViewportKey(value: string): value is ViewportKey {
   return (VIEWPORT_KEYS as readonly string[]).includes(value)
 }
 
+/** A colour-managed project's OpenColorIO pipeline (`metadata.colorManagement`). Engine-owned: set by `setProjectMetadata`. */
+export interface ColorManagement {
+  /** A built-in config's versioned `ocio://` URI, or the absolute path of a `.ocio` file. */
+  readonly config: string
+  readonly workingSpace: string
+  readonly display: string
+  readonly view: string
+  readonly hdrView: string
+}
+
 export interface ViewportAttachment {
   readonly viewportKey: ViewportKey
   readonly width: number
@@ -433,6 +443,8 @@ export type EditorCommand =
       readonly background?: readonly [number, number, number] | null
       readonly master_bus_db?: number | null
       readonly working_format?: 'float16' | 'float32' | null
+      /** The OpenColorIO pipeline; `null` turns colour management off, absent leaves it. */
+      readonly color_management?: ColorManagement | null
     }
   | { readonly op: 'setMediaPath'; readonly media_id: string; readonly path: string }
   | { readonly op: 'removeMediaPath'; readonly media_id: string }
@@ -488,6 +500,14 @@ export type EditorCommand =
       readonly composition_id?: string | null
       readonly item_id: string
       readonly targets: readonly ChannelTargetCommand[]
+    }
+  | {
+      readonly op: 'deleteSourceRanges'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly ranges: readonly SourceRangeCommand[]
+      /** Other tracks that keep sync with the cut: each removed span is cut out of them and what follows moves left. */
+      readonly ripple_track_ids?: readonly string[]
     }
   | {
       /** Adds or replaces an Expression Control on a layer; `value` is a number, a point, a `#rrggbb` colour, a boolean or a layer id. */
@@ -578,6 +598,15 @@ export type EditorCommand =
     }
 
 export type AutomationLaneName = 'volume' | 'pan'
+
+/**
+ * A span of the clip's source media in seconds (a transcript's word times). `deleteSourceRanges` removes every
+ * part of the item, and of the clips linked to it, that plays these spans and closes the gaps on their tracks.
+ */
+export interface SourceRangeCommand {
+  readonly start: number
+  readonly end: number
+}
 
 /** Where an expression went wrong: 1-based line and column, and the UTF-16 range `[start, end)` of the source. */
 export interface ExpressionDiagnostic {

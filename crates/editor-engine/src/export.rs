@@ -1,4 +1,5 @@
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, LoudnessReading};
+use crate::color_kit::{ColorKit, OutputTarget, Signal};
 #[cfg(any(target_os = "macos", windows))]
 use crate::lottie::LottieKit;
 use crate::ram_cache::{MemoryBudget, PreviewRamCache};
@@ -125,6 +126,49 @@ pub struct ExportOptions {
     pub bit_rate: Option<i64>,
     pub audio_bit_rate: i64,
     pub size: Option<(u32, u32)>,
+    /// HDR output (10-bit HEVC tagged BT.2020 with the PQ or HLG transfer), rendered through a colour-managed
+    /// project's HDR view; `None` exports SDR BT.709.
+    pub hdr: Option<ExportHdr>,
+}
+
+/// The transfer of an HDR export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportHdr {
+    /// SMPTE ST 2084.
+    Pq,
+    /// ARIB STD-B67 (ITU-R BT.2100 HLG).
+    Hlg,
+}
+
+impl ExportHdr {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pq => "pq",
+            Self::Hlg => "hlg",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "pq" | "hdr10" | "smpte2084" | "st2084" => Some(Self::Pq),
+            "hlg" | "arib-std-b67" | "arib_std_b67" => Some(Self::Hlg),
+            _ => None,
+        }
+    }
+
+    pub fn target(self) -> OutputTarget {
+        match self {
+            Self::Pq => OutputTarget::Pq,
+            Self::Hlg => OutputTarget::Hlg,
+        }
+    }
+
+    pub fn transfer(self) -> Transfer {
+        match self {
+            Self::Pq => Transfer::Pq,
+            Self::Hlg => Transfer::Hlg,
+        }
+    }
 }
 
 impl Default for ExportOptions {
@@ -136,6 +180,7 @@ impl Default for ExportOptions {
             bit_rate: None,
             audio_bit_rate: 192_000,
             size: None,
+            hdr: None,
         }
     }
 }
@@ -272,6 +317,7 @@ pub fn export_project(
         bit_rate: None,
         audio_bit_rate: 192_000,
         size,
+        hdr: None,
     };
     let cancel = AtomicBool::new(false);
     let summary =
@@ -363,6 +409,32 @@ pub fn export_project_with_hooks(
             .memory_budget
             .unwrap_or_else(|| MemoryBudget::for_gpu(gpu));
 
+        let color = project
+            .color_management
+            .as_ref()
+            .map(|settings| ColorKit::new(&gpu.device, settings))
+            .transpose()?;
+        let target = options.hdr.map_or(OutputTarget::Sdr, ExportHdr::target);
+        if let Some(hdr) = options.hdr {
+            if options.codec != ExportCodec::HevcMain10 {
+                return Err(format!(
+                    "{} HDR export is 10-bit HEVC, not {}",
+                    hdr.as_str(),
+                    options.codec.as_str()
+                ));
+            }
+            if !color.as_ref().is_some_and(|kit| kit.renders(target)) {
+                return Err(format!(
+                    "{} HDR export renders through a colour-managed project's HDR view, and this project's colour \
+                     config has no {} display",
+                    hdr.as_str(),
+                    match hdr {
+                        ExportHdr::Pq => crate::color_kit::PQ_DISPLAY,
+                        ExportHdr::Hlg => crate::color_kit::HLG_DISPLAY,
+                    }
+                ));
+            }
+        }
         let encode_codec = options.codec.encode_codec();
         let pix_fmt = encode_codec.pixel_format();
         let rate = project_rate(project.fps)?;
@@ -373,15 +445,27 @@ pub fn export_project_with_hooks(
             width: size.0,
             height: size.1,
             format: pix_fmt,
-            color: ColorInfo {
-                primaries: Primaries::Bt709,
-                transfer: Transfer::Bt709,
-                matrix: Matrix::Bt709,
-                range: Range::Limited,
+            color: match options.hdr {
+                None => ColorInfo {
+                    primaries: Primaries::Bt709,
+                    transfer: Transfer::Bt709,
+                    matrix: Matrix::Bt709,
+                    range: Range::Limited,
+                },
+                Some(hdr) => ColorInfo {
+                    primaries: Primaries::Bt2020,
+                    transfer: hdr.transfer(),
+                    matrix: Matrix::Bt2020Ncl,
+                    range: Range::Limited,
+                },
             },
         };
-        let conv =
-            Conversion::display_referred(info.format, info.color).map_err(|e| e.to_string())?;
+        // The HDR frame already holds the PQ or HLG codes its output transform wrote: they go to YCbCr as they are.
+        let conv = match options.hdr {
+            None => Conversion::display_referred(info.format, info.color),
+            Some(_) => Conversion::source_codes(info.format, info.color),
+        }
+        .map_err(|e| e.to_string())?;
         let importer = Importer::new(gpu).map_err(|e| e.to_string())?;
         let mut pipeline = platform::Pipeline::new(gpu, &importer, info)?;
         let to_yuv = LinearToYuv::new(&gpu.device);
@@ -445,6 +529,9 @@ pub fn export_project_with_hooks(
             .with_retain_previous(has_retime)
             .with_idle_close(budget.export_idle_decoder_frames)
             .with_working_format(working);
+        if let Some(kit) = &color {
+            videos.set_hdr_signals(kit.accepts(Signal::Pq), kit.accepts(Signal::Hlg));
+        }
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
@@ -493,6 +580,7 @@ pub fn export_project_with_hooks(
             video: Some(&kit),
             media_paths: Some(&all_media_paths),
             node_cache: None,
+            color: color.as_ref(),
         };
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("export canvas"),
@@ -778,13 +866,19 @@ pub fn export_project_with_hooks(
                     ));
                 }
             };
-            compositor.encode_layers(
-                &gpu.device,
-                &mut commands,
-                &canvas,
-                project.background,
-                &layers,
-            );
+            if let Err(e) = drawer.composite_frame(&mut commands, &canvas, &layers, target) {
+                drop(layers);
+                drop(commands);
+                return Err(abort_cleanup(
+                    videos,
+                    in_flight,
+                    ready_tx,
+                    recycle_rx,
+                    &enc_cancel,
+                    enc_thread,
+                    format!("frame {n}: {e}"),
+                ));
+            }
             drop(layers);
             compositor.pool().trim_stale(2);
 

@@ -322,23 +322,52 @@ enum Dependency {
 }
 
 /// One evaluation's memo and guards. Expressions read through each other with one shared
-/// operation budget (reset when a top-level expression starts), a chain-depth limit and a cycle
-/// count: a value whose evaluation met a cycle is an error for the expression that read it.
+/// operation budget and one native stack (both reset when a top-level expression starts), a
+/// chain-depth limit and a cycle count: a value whose evaluation met a cycle is an error for the
+/// expression that read it.
 #[derive(Default)]
 struct State {
     scalars: HashMap<(Dependency, u64), f64>,
     vectors: HashMap<(Dependency, u64), [f64; 2]>,
     expressions: HashMap<(Dependency, u64), PropertyValue>,
+    failures: HashMap<(Dependency, u64), Failure>,
     active: HashSet<Dependency>,
     budget: u64,
     depth: usize,
     cycles: u64,
+    /// The evaluator's native depth at the read now running, plus [`NESTED_DEPTH`]: where an
+    /// expression that read runs starts.
+    native_depth: u32,
+    /// An expression this chain read hit the evaluator's recursion cap.
+    out_of_stack: bool,
 }
 
-/// How many expressions one expression may read through. It bounds the stack the evaluator can
-/// take (each nested evaluation is a fresh interpreter frame) and cuts cycles that cross
+impl State {
+    /// A top-level expression starts: the whole budget and stack are its own.
+    fn top(&mut self) {
+        self.budget = expression::MAX_OPERATIONS;
+        self.native_depth = 0;
+        self.out_of_stack = false;
+    }
+}
+
+/// An expression's error at one frame, kept for the rest of the resolution: a reader meets it
+/// again without running the expression again.
+struct Failure {
+    error: Diagnostic,
+    /// It met a cycle or the chain limit, as each of its readers does.
+    cycled: bool,
+}
+
+/// How many expressions one expression may read through. It cuts cycles that cross
 /// compositions, which the per-composition `active` set cannot see.
 const MAX_CHAIN: usize = 8;
+
+/// The graph's own frames between a host read and the expression it runs (the property lookup,
+/// links, transform and text resolution), counted in evaluator steps: a nested evaluation starts
+/// this much deeper than its reader, so [`MAX_CHAIN`] hops stay inside the stack the evaluator's
+/// recursion cap is sized for.
+const NESTED_DEPTH: u32 = 16;
 
 const CYCLE: &str = "ReferenceError: expressions read each other in a cycle";
 const TOO_DEEP: &str = "RangeError: expressions read through more than 8 other expressions";
@@ -728,6 +757,19 @@ fn expressed(
     if let Some(v) = s.expressions.get(&key) {
         return Outcome::ok(v.clone());
     }
+    if let Some(f) = s.failures.get(&key) {
+        // What running it again would do to the reader: spend the rest of the budget or stack,
+        // meet the cycle again.
+        if f.error.message == expression::BUDGET_MESSAGE {
+            s.budget = 0;
+        } else if f.error.message == expression::STACK_MESSAGE {
+            s.out_of_stack = true;
+        }
+        if f.cycled {
+            s.cycles += 1;
+        }
+        return Outcome::failed(pre, f.error.clone());
+    }
     if s.active.contains(&dependency) || s.depth >= MAX_CHAIN {
         s.cycles += 1;
         let message = if s.depth >= MAX_CHAIN {
@@ -738,9 +780,10 @@ fn expressed(
         return Outcome::failed(pre, Diagnostic::whole(message));
     }
     if s.depth == 0 {
-        s.budget = expression::MAX_OPERATIONS;
+        s.top();
     }
     let canvas = items.node(id).map_or((0.0, 0.0), |n| n.canvas);
+    let (cycles, native_depth) = (s.cycles, s.native_depth);
     s.active.insert(dependency.clone());
     s.depth += 1;
     let result = program.evaluate(
@@ -759,12 +802,32 @@ fn expressed(
     );
     s.depth -= 1;
     s.active.remove(&dependency);
+    s.native_depth = native_depth;
     match result {
         Ok(value) => {
             s.expressions.insert(key, value.clone());
             Outcome::ok(value)
         }
-        Err(error) => Outcome::failed(pre, error),
+        Err(error) => {
+            let cycled = s.cycles != cycles;
+            let ran_out = error.message == expression::BUDGET_MESSAGE
+                || error.message == expression::STACK_MESSAGE;
+            if error.message == expression::STACK_MESSAGE {
+                s.out_of_stack = true;
+            }
+            // From the top (the whole budget and stack, nothing above it) every error is the one
+            // a reader would meet; below it only one that met neither a limit nor a cycle is.
+            if s.depth == 0 || !(cycled || ran_out) {
+                s.failures.insert(
+                    key,
+                    Failure {
+                        error: error.clone(),
+                        cycled,
+                    },
+                );
+            }
+            Outcome::failed(pre, error)
+        }
     }
 }
 
@@ -799,6 +862,12 @@ fn expressed_legacy(
         s.cycles += 1;
         return Outcome::failed(pre, Diagnostic::whole("Expression dependency cycle"));
     }
+    if s.depth == 0 {
+        s.top();
+    }
+    // Its own recursion runs below the expressions it reads.
+    let native_depth = s.native_depth;
+    s.native_depth = native_depth + NESTED_DEPTH + legacy::MAX_DEPTH as u32;
     s.active.insert(dependency.clone());
     s.depth += 1;
     let (value, error) = {
@@ -823,6 +892,7 @@ fn expressed_legacy(
     };
     s.depth -= 1;
     s.active.remove(&dependency);
+    s.native_depth = native_depth;
     let value = match (value, target.kind()) {
         (Value::Scalar(v), PropertyKind::Scalar) => PropertyValue::Scalar(v),
         (Value::Vector(v), PropertyKind::Vec2) => PropertyValue::Vec2(v),
@@ -1201,11 +1271,14 @@ impl<'i> GraphHost<'i, '_> {
                 let mut sub = State {
                     budget: self.s.budget,
                     depth: self.s.depth,
+                    native_depth: self.s.native_depth,
+                    out_of_stack: self.s.out_of_stack,
                     ..State::default()
                 };
                 let out = f(&scene, &mut sub, scene.fps);
                 self.s.budget = sub.budget;
                 self.s.cycles += sub.cycles;
+                self.s.out_of_stack |= sub.out_of_stack;
                 Some(out)
             }
         }
@@ -1419,6 +1492,18 @@ impl expression::Host for GraphHost<'_, '_> {
             self.s.budget = 0;
             false
         }
+    }
+
+    fn native_depth(&mut self) -> u32 {
+        self.s.native_depth
+    }
+
+    fn reading_at(&mut self, native_depth: u32) {
+        self.s.native_depth = native_depth.saturating_add(NESTED_DEPTH);
+    }
+
+    fn out_of_stack(&mut self) -> bool {
+        self.s.out_of_stack
     }
 
     fn comp(&mut self, comp: Option<&str>) -> Option<CompInfo> {

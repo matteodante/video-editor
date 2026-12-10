@@ -508,6 +508,7 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
         enabled: true,
         mode: ScopeMode::Parade,
         intensity: 1.0,
+        bt2020: false,
     });
     let s = scopes.recv_timeout(WAIT).expect("scope frame after pause");
     playback.release_scope(s.frame.slot, s.frame.generation);

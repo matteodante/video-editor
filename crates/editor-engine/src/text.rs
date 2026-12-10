@@ -353,7 +353,8 @@ pub fn paint(
 ) -> Result<TextPaint, String> {
     let (left, top) = frame.origin;
     let mut draws = Vec::new();
-    if let (Some(c), Some(b)) = (style.background, frame.layout.background) {
+    if let (Some([r, g, bl, a]), Some(b)) = (style.background, frame.layout.background) {
+        let c = colour([r, g, bl], frame.opacity);
         draws.push(TextDraw {
             shape: TextShape::Rect {
                 rect: [
@@ -364,7 +365,7 @@ pub fn paint(
                 ],
                 radius: b.radius as f32,
             },
-            color: colour(c, frame.opacity),
+            color: [c[0], c[1], c[2], c[3] * f32::from(a) / 255.0],
             shadow: None,
         });
     }
@@ -1183,6 +1184,31 @@ mod tests {
             last_shadow < first_ink,
             "all shadow draws must precede all ink draws; last_shadow={last_shadow}, first_ink={first_ink}"
         );
+    }
+
+    #[test]
+    fn a_translucent_background_box_keeps_its_alpha_and_an_opaque_one_the_layer_opacity() {
+        let book = BundledFontBook::shared();
+        let faces = |f: &Font| face_for(book, f).ok();
+        let box_colour = |background: [u8; 4]| {
+            let mut style = base_text_style("Caption");
+            style.padding = 8.0;
+            style.background = Some(background);
+            let mut frame = make_frame(&style, (400.0, 200.0), 0.0, 90.0, &faces);
+            frame.opacity = 0.5;
+            let painted = paint(&frame, &style, &faces).expect("paint");
+            match &painted.draws[0] {
+                TextDraw {
+                    shape: TextShape::Rect { .. },
+                    color,
+                    ..
+                } => *color,
+                other => panic!("the box is drawn first, got {other:?}"),
+            }
+        };
+        assert_eq!(box_colour([0, 0, 0, 255]), [0.0, 0.0, 0.0, 0.5]);
+        let [_, _, _, a] = box_colour([0, 0, 0, 140]);
+        assert!((a - 0.5 * 140.0 / 255.0).abs() < 1e-6, "{a}");
     }
 
     #[test]

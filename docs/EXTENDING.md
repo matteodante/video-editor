@@ -46,6 +46,20 @@ pub fn init_addon() {
 
 `ColorSpaceRegistry` compiles your WGSL snippet directly into the staging shader and pairs it with `cpu_reference` for unit-test verification.
 
+`wgsl_transform_fn` returns `&str`, so a space may build its WGSL once and hold it (an implementation returning `&'static str`, as above, still fits). `target()` says what `transformInput` gives: `InputTarget::DisplayReferred` (the default, display codes such as sRGB, as above) or `InputTarget::SceneLinear`. In a colour-managed project (below), display-referred output enters the working space through the config's sRGB display space like every other SDR layer; scene-linear output is taken as already in the working space.
+
+### Colour-managed projects (OpenColorIO)
+
+A project's `metadata.colorManagement` (`config`, `workingSpace`, `display`, `view`, `hdrView`; set with the `setProjectMetadata` command) switches it to scene-linear compositing through `crates/editor-color` (static OpenColorIO) and `crates/editor-engine/src/color_kit.rs`. Every transform runs as a baked 65³ 3D LUT texture.
+
+- `config` is a built-in config pinned by its versioned URI (`ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5`, `ocio://cg-config-v4.0.0_aces-v2.0_ocio-v2.5`), never `ocio://default` or a `-latest` alias, or the absolute path of a `.ocio` file.
+- `workingSpace` must be a colour space of the config, and `view` a view of `display`.
+- SDR layers enter through the config's `sRGB - Display` space (or `sRGB Encoded Rec.709 (sRGB)`).
+- Where the config defines the `Rec.2100-PQ - Display` space and display, PQ video enters as its own BT.2020 codes, and the viewport's HDR mode and PQ export render through that display under `hdrView`. The HDR mode shows those codes as extended-range sRGB with SDR white at the level that keeps mid grey where the SDR view puts it. `Rec.2100-HLG - Display` does the same for HLG.
+- Without `colorManagement` nothing is baked and frames are byte-identical to an unmanaged build.
+
+The host bridge's `color.describeConfig(config)` lists a config's working spaces, displays and views, and whether it supports PQ and HLG.
+
 ## 2. Custom Pre-Composite GPU Video Stages (`ClipStageProvider`)
 
 Defined in `crates/editor-engine/src/scene.rs` and registered via `editor_bridge::register_clip_stage_provider`.
@@ -127,7 +141,7 @@ mountEditor(customExtensions)
 Downstream desktop shells call `launchDesktopShell` from `@editor/electron-main/app-shell` and supply host-level options without modifying core shell code:
 
 - `appTitle`, `scheme`, `addonPath`: application window title, custom URL scheme, and native `.node` addon path.
-- `cloudOrigin`, `cloudForwardedHeaders`, `aiServiceName`: optional remote API origin, forwarded headers, and service display name.
+- `cloudOrigin`, `cloudForwardedHeaders`: optional remote API origin and forwarded headers.
 - `enableAgentSetupMenu`: enables the native `AI Agents` top-level application menu (enabled in `apps/standalone/electron/main.ts`, omitted when a downstream shell manages agent setup inside the app).
 
 For headless agent integrations, `@editor/mcp-server` reads `MCP_SERVER_NAME` from the environment (direct server invocations default to `editor`, while the standalone launcher sets `video-editor`) alongside `EDITOR_*` binary, addon, media, and project paths.

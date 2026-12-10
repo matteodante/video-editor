@@ -51,6 +51,7 @@ fn render_frame_bytes_with_media(
         video: Some(&kit),
         media_paths: None,
         node_cache: None,
+        color: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shadow canvas"),

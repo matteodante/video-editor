@@ -352,11 +352,17 @@ mod tests {
             },
             picture.size(),
         );
-        let blit = Blit::new(&gpu.device, presenter.format());
+        let mut blit = Blit::new(&gpu.device, presenter.format());
         let target = presenter.acquire().expect("a free slot");
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        blit.encode(&gpu.device, &mut encoder, &picture, &target.texture)
-            .unwrap();
+        blit.encode(
+            &gpu.device,
+            &mut encoder,
+            &picture,
+            &target.texture,
+            crate::viewport::Presentation::Sdr,
+        )
+        .unwrap();
         let submission = gpu.queue.submit([encoder.finish()]);
         let frame = presenter
             .deliver(&gpu.device, target.slot, submission)

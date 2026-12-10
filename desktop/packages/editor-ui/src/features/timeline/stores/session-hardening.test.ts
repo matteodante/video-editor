@@ -29,6 +29,7 @@ import {
 import { getPropertyExpressions, type ItemKeyframes } from '@/types/keyframe'
 import { migrateProject, requiresLegacyUpgrade } from '@/shared/projects/migrations'
 import type { Project } from '@/types/project'
+import { hydrateTimelineStoresFromProject } from './timeline-persistence'
 
 function baseDoc(overrides: Partial<SessionPatchDocLike> = {}): SessionPatchDocLike {
   return {
@@ -339,6 +340,22 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(useSessionStore.getState().sessionOpen).toBe(true)
     expect(useSessionStore.getState().pendingRecovery).toBeNull()
     expect(openSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens the session at the revision of the stored project, which its first save is checked against', async () => {
+    installTestSessionBridge()
+    const openSpy = vi.spyOn(window.editorHost!.session!, 'openWithJournal')
+    // The editor mounts the project without its revision (beforeEach); loading the stored project brings it.
+    await hydrateTimelineStoresFromProject({
+      ...useProjectStore.getState().currentProject!,
+      revision: 7,
+      timeline: { tracks: [makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })], items: [] },
+    } as Project)
+
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', buildCanonicalProjectSnapshot()!, '/tmp/ws/projects/p1/session.journal.ndjson')
+    expect(JSON.parse(openSpy.mock.calls[0]![0]).revision).toBe(7)
   })
 
   it('undoes and redoes markers and in/out points in order without undoing earlier timeline edits', async () => {

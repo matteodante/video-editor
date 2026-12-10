@@ -1,4 +1,5 @@
 use crate::audio_out::{AudioOutput, AudioTelemetry};
+use crate::color_kit::{ColorKit, OutputTarget, Signal};
 use crate::disk_cache::DiskCacheConfig;
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lottie::LottieKit;
@@ -29,7 +30,7 @@ use editor_gpu::interop::Importer;
 use editor_gpu::reduce::Reduce;
 use editor_gpu::scopes::{ScopeConfig, ScopeMode, ScopeRenderer};
 use editor_gpu::stage::ClipStage;
-use editor_gpu::viewport::{Blit, FramePresenter, Target};
+use editor_gpu::viewport::{Blit, FramePresenter, Presentation, Target};
 use editor_gpu::working::{self, WorkingFormat};
 use editor_media::ahead::FrameSource;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -1548,6 +1549,10 @@ pub trait Maker {
     fn revision(&self) -> u64 {
         0
     }
+    /// What the pictures it renders hold, for the blit into an extended-range presenter.
+    fn presentation(&self) -> Presentation {
+        Presentation::Sdr
+    }
 }
 
 struct ClipMaker<'a> {
@@ -1604,6 +1609,43 @@ struct ProjectMaker<'a> {
     picture_paths: HashMap<String, PathBuf>,
     offline_slate: (Rc<Picture>, (u32, u32)),
     size: (u32, u32),
+    /// The project's colour management, rebuilt when its settings change.
+    color: Option<Arc<ColorKit>>,
+    /// What a colour-managed project's frames are rendered for: PQ when the viewport shows HDR and the config has a
+    /// PQ display, else the project's SDR display.
+    output: OutputTarget,
+    /// The viewport shows extended range (a `Rgba16Float` presenter), so a colour-managed project renders PQ for it.
+    hdr_view: bool,
+}
+
+impl ProjectMaker<'_> {
+    /// Keeps the colour kit in step with the project's colour management: a colour-managed project decodes PQ and
+    /// HLG video to its own codes where the config takes them, so the retimed frames it staged are dropped.
+    fn sync_color(&mut self) -> Result<(), EngineError> {
+        let wanted = self.project.color_management.as_ref();
+        if self.color.as_ref().map(|k| k.settings()) == wanted {
+            return Ok(());
+        }
+        let kit = match wanted {
+            None => None,
+            Some(settings) => Some(Arc::new(
+                ColorKit::new(self.device, settings).map_err(EngineError)?,
+            )),
+        };
+        let accepts = |signal| {
+            kit.as_ref()
+                .is_some_and(|k: &Arc<ColorKit>| k.accepts(signal))
+        };
+        self.videos
+            .set_hdr_signals(accepts(Signal::Pq), accepts(Signal::Hlg));
+        self.retime = crate::retime::RetimePasses::for_preview(self.kits().working);
+        self.output = match &kit {
+            Some(kit) if self.hdr_view && kit.renders(OutputTarget::Pq) => OutputTarget::Pq,
+            _ => OutputTarget::Sdr,
+        };
+        self.color = kit;
+        Ok(())
+    }
 }
 
 impl Maker for ProjectMaker<'_> {
@@ -1662,18 +1704,15 @@ impl Maker for ProjectMaker<'_> {
             video: Some(&kit),
             media_paths: Some(&media_paths),
             node_cache: Some(&self.node_cache),
+            color: self.color.as_deref(),
         };
         let placed = drawer
             .layers_at(encoder, n as i64, self.size)
             .map_err(EngineError)?;
         let layers = drawer.resolve(&placed).map_err(EngineError)?;
-        kits.compositor.encode_layers(
-            self.device,
-            encoder,
-            picture,
-            self.project.background,
-            &layers,
-        );
+        drawer
+            .composite_frame(encoder, picture, &layers, self.output)
+            .map_err(EngineError)?;
         self.prewarm_upcoming_clips(n as i64);
         Ok(())
     }
@@ -1718,6 +1757,7 @@ impl Maker for ProjectMaker<'_> {
         if project.working_format != self.project.working_format {
             self.switch_working_format(project.working_format)?;
         }
+
         let files_empty = files.is_empty();
         let mut video_files = HashMap::new();
         let mut seen_pictures = HashSet::new();
@@ -1770,7 +1810,7 @@ impl Maker for ProjectMaker<'_> {
         }
         self.project = project;
         self.revision = revision;
-        Ok(())
+        self.sync_color()
     }
 
     fn set_proxies(&mut self, proxies: HashMap<String, PathBuf>) {
@@ -1812,6 +1852,14 @@ impl Maker for ProjectMaker<'_> {
 
     fn revision(&self) -> u64 {
         self.revision
+    }
+    fn presentation(&self) -> Presentation {
+        match (&self.color, self.output) {
+            (Some(kit), OutputTarget::Pq) => Presentation::Pq {
+                white_nits: kit.hdr_white_nits(),
+            },
+            _ => Presentation::Sdr,
+        }
     }
 }
 
@@ -2277,7 +2325,16 @@ fn serve_project<P: FramePresenter>(
         picture_paths,
         offline_slate,
         size,
+        color: None,
+        output: OutputTarget::Sdr,
+        hdr_view: presenter.lock().unwrap_or_else(|e| e.into_inner()).format()
+            == wgpu::TextureFormat::Rgba16Float,
     };
+    let mut maker = maker;
+    if let Err(e) = maker.sync_color() {
+        let _ = ready.send(Err(e));
+        return;
+    }
     let mut producer = Producer::new(
         gpu,
         importer,
@@ -2824,13 +2881,18 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             .scope_renderer
             .get_or_insert_with(|| ScopeRenderer::new(&self.gpu.device, target.texture.format()));
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        // The HDR view's picture holds BT.2020 PQ codes: the scopes weigh them as BT.2020 and read code values.
+        let config = ScopeConfig {
+            bt2020: matches!(self.maker.presentation(), Presentation::Pq { .. }),
+            ..self.scope_config
+        };
         renderer.encode(
             &self.gpu.device,
             &mut encoder,
             source,
             self.staged_size,
             &target.texture,
-            self.scope_config,
+            config,
         );
         let submission = self.gpu.queue.submit([encoder.finish()]);
         self.last_scope_at = Some(Instant::now());
@@ -2936,10 +2998,13 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             },
         );
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        if let Err(e) = self
-            .blit
-            .encode(&self.gpu.device, &mut encoder, upload_tex, target_tex)
-        {
+        if let Err(e) = self.blit.encode(
+            &self.gpu.device,
+            &mut encoder,
+            upload_tex,
+            target_tex,
+            Presentation::Sdr,
+        ) {
             self.fail(format!("cached frame {n}: {e}"), Some(slot));
             return Ok(true);
         }
@@ -3036,7 +3101,13 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             .map_err(|e| e.to_string())
             .and_then(|_| {
                 self.blit
-                    .encode(device, &mut encoder, &self.picture, &target.texture)
+                    .encode(
+                        device,
+                        &mut encoder,
+                        &self.picture,
+                        &target.texture,
+                        self.maker.presentation(),
+                    )
                     .map_err(|e| e.to_string())
             });
         let render_ms = render_start.elapsed().as_millis();
@@ -3130,7 +3201,13 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             .map_err(|e| e.to_string())
             .and_then(|_| {
                 self.blit
-                    .encode(device, &mut encoder, &self.picture, &ram_tex)
+                    .encode(
+                        device,
+                        &mut encoder,
+                        &self.picture,
+                        &ram_tex,
+                        self.maker.presentation(),
+                    )
                     .map_err(|e| e.to_string())
             });
         let render_ms = render_start.elapsed().as_millis();
@@ -3236,10 +3313,13 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             },
         };
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        if let Err(e) = self
-            .blit
-            .encode(&self.gpu.device, &mut encoder, &still, &target.texture)
-        {
+        if let Err(e) = self.blit.encode(
+            &self.gpu.device,
+            &mut encoder,
+            &still,
+            &target.texture,
+            self.maker.presentation(),
+        ) {
             self.fail(format!("frame {n}: {e}"), Some(target.slot));
             return Ok(());
         }
@@ -3329,10 +3409,13 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             &conversion,
             &self.cached_picture,
         );
-        if let Err(e) =
-            self.blit
-                .encode(device, &mut encoder, &self.cached_picture, &target.texture)
-        {
+        if let Err(e) = self.blit.encode(
+            device,
+            &mut encoder,
+            &self.cached_picture,
+            &target.texture,
+            Presentation::Sdr,
+        ) {
             self.fail(format!("cached frame {n}: {e}"), Some(target.slot));
             return Ok(());
         }
@@ -3709,6 +3792,9 @@ mod tests {
             picture_paths: HashMap::new(),
             offline_slate,
             size: (16, 16),
+            color: None,
+            output: OutputTarget::Sdr,
+            hdr_view: false,
         };
 
         maker

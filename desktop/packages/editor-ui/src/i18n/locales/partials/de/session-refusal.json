@@ -1,0 +1,23 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "Die Engine kann dieses Projekt nicht öffnen",
+      "reason": "Grund: {{reason}}",
+      "reasonWithClip": "Grund: {{reason}} (Clip „{{clip}}“)",
+      "unavailable": "Bis es geöffnet ist, gibt es keine Vorschau, keine Wiedergabe, keinen Export und kein Rückgängig, und Ripple, Roll, Slip, Slide, Einfügen und Überschreiben werden abgelehnt. Andere Bearbeitungen und Speichern funktionieren weiterhin.",
+      "help": "Entferne oder ändere, was der Grund nennt: Wähle bei einem umgekehrten Clip „Umkehrung aufheben“ in seinem Menü oder lösche ihn. Das Projekt öffnet sich, sobald die Engine es annimmt; diese Bearbeitung lässt sich nicht rückgängig machen.",
+      "selectClip": "Clip auswählen",
+      "dismiss": "Schließen"
+    },
+    "edit": {
+      "ripple": "Die Ripple-Trimmung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
+      "roll": "Die Roll-Trimmung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
+      "slip": "Die Slip-Bearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
+      "slide": "Die Slide-Bearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
+      "insert": "Die Einfügebearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
+      "overwrite": "Die Überschreibbearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}"
+    },
+    "changeRefused": "Die Engine hat diese Änderung abgelehnt, die Timeline wurde zurückgesetzt: {{reason}}",
+    "reverseVideoUnavailable": "Umgekehrtes Video lässt sich noch nicht in der Vorschau zeigen oder exportieren"
+  }
+}

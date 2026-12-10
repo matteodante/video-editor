@@ -58,6 +58,14 @@ function dirSizeBytes(dir) {
   return total
 }
 
+const ONNXRUNTIME_FILES = ['onnxruntime.dll', 'LICENSE', 'ThirdPartyNotices.txt']
+const onnxRuntimeDir = resolveVendorDir('onnxruntime/windows-x64', 'onnxruntime.dll')
+if (!ONNXRUNTIME_FILES.every((name) => existsSync(path.join(onnxRuntimeDir, name)))) {
+  throw new Error(
+    `Missing ONNX Runtime for local transcription in ${onnxRuntimeDir}; run sh video-editor/scripts/fetch-onnxruntime.sh`,
+  )
+}
+
 console.log('1/6 Building release editor-addon and editor-cli...')
 run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
   cwd: repoRoot,
@@ -170,7 +178,7 @@ writeFileSync(
 
 writeBuildInfo(repoRoot, appDir, appVersion)
 
-for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.cjs']) {
+for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs']) {
   copyFileSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))
 }
 cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursive: true })
@@ -248,6 +256,11 @@ for (const targetDir of targetRuntimeDirs) {
     }
     copyFileSync(src, path.join(targetDir, notice))
   }
+}
+const onnxRuntimeBundleDir = path.join(resourcesDir, 'onnxruntime')
+mkdirSync(onnxRuntimeBundleDir, { recursive: true })
+for (const name of ONNXRUNTIME_FILES) {
+  copyFileSync(path.join(onnxRuntimeDir, name), path.join(onnxRuntimeBundleDir, name))
 }
 
 console.log('5/6 Verifying packaged editor.exe probe against vendored FFmpeg...')

@@ -184,6 +184,11 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
       ...(project.metadata.backgroundColor
         ? { backgroundColor: project.metadata.backgroundColor }
         : {}),
+      // Engine-owned: patches keep the engine's copy, but a session opened from this snapshot takes them from here.
+      ...(project.metadata.workingFormat ? { workingFormat: project.metadata.workingFormat } : {}),
+      ...(project.metadata.colorManagement
+        ? { colorManagement: project.metadata.colorManagement }
+        : {}),
     },
     ...(Object.keys(media).length > 0 ? { media } : {}),
     timeline: {
@@ -454,6 +459,7 @@ export function projectSessionJsonToStores(
       fps: raw.metadata.fps,
       backgroundColor: raw.metadata.backgroundColor ?? projectStore.currentProject.metadata.backgroundColor,
       ...(raw.metadata.workingFormat ? { workingFormat: raw.metadata.workingFormat } : {}),
+      ...(raw.metadata.colorManagement ? { colorManagement: raw.metadata.colorManagement } : {}),
     }
     const updatedProject = {
       ...projectStore.currentProject,

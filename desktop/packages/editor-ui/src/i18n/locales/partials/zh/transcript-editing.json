@@ -1,0 +1,23 @@
+{
+  "textCut": {
+    "engineMissing": "按文本剪切需要桌面引擎。",
+    "failed": "剪切在完成 {{count}} 个片段后停止：{{message}}",
+    "refusal": {
+      "keyframes": "{{names}}：剪切后的片段会丢失关键帧或表达式。请先移除它们。",
+      "linkedClips": "{{names}}：播放其他媒体或不同步的链接片段不会随之剪切。请先取消链接或关闭链接选择。",
+      "unmappedClips": "{{names}}：倒放、变速曲线或嵌套序列中的片段无法按源时间剪切。"
+    }
+  },
+  "transcriptPauses": {
+    "label": "移除长于以下时长的停顿：",
+    "unit": "秒",
+    "preview": "找到的停顿：{{count}} · {{seconds}} 秒",
+    "none": "没有这么长的停顿",
+    "computing": "正在查找停顿…",
+    "apply": "移除",
+    "needsTranscript": "请先转写该片段以查找停顿。",
+    "invalid": "请输入大于 0 秒的时长。",
+    "failed": "无法查找停顿：{{message}}",
+    "toastRemoved": "已移除的停顿：{{count}}"
+  }
+}

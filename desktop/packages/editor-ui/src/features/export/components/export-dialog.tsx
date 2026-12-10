@@ -42,9 +42,18 @@ import { ExportProgressView } from './export-progress-view'
 import { ExportCompleteView } from './export-complete-view'
 import { ExportNoticeView } from './export-notice-view'
 import { useBrokenMediaIds, useMediaMetadataById } from '../deps/media-library'
-import { assessSmartCopyEligibility } from '../utils/smart-copy'
+import { useHdrCapabilities } from '../deps/settings'
+import { assessSmartCopyEligibility, type SmartCopyAssessment } from '../utils/smart-copy'
+import {
+  HDR_CODEC,
+  HDR_CONTAINER,
+  carriesHdr,
+  dynamicRangeOptions,
+  onlyAvailable,
+  type ExportDynamicRange,
+} from '../utils/export-dynamic-range'
 import { resolveVideoBitrate } from '../deps/renderer'
-import { detectTranscriptSubtitles, getSubtitleModeOptions } from '../utils/export-subtitles'
+import { detectTranscriptSubtitles, SUBTITLE_EXPORT_MODES } from '../utils/export-subtitles'
 import {
   findDominantVideoMediaId,
   getExportRange,
@@ -131,7 +140,19 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const [audioContainer, setAudioContainer] = useState<ClientAudioContainer>('mp3')
   const [subtitleMode, setSubtitleMode] = useState<SubtitleExportMode>('burn')
   const [renderWholeProject, setRenderWholeProject] = useState(false)
+  const [dynamicRange, setDynamicRange] = useState<ExportDynamicRange>('sdr')
   const wasOpenRef = useRef(false)
+
+  const { capabilities: presetCapabilities, showWebLimits } = useNativePresetCapabilities()
+  const hdrCapabilities = useHdrCapabilities()
+  const rangeOptions = useMemo(
+    () => dynamicRangeOptions(hdrCapabilities, presetCapabilities),
+    [hdrCapabilities, presetCapabilities],
+  )
+  const hdr =
+    exportMode === 'video' && dynamicRange !== 'sdr' && rangeOptions.includes(dynamicRange)
+      ? dynamicRange
+      : undefined
 
   const dominantVideoMediaId = useMemo(() => findDominantVideoMediaId(items), [items])
   const sourceMedia = useMediaMetadataById(dominantVideoMediaId)
@@ -149,11 +170,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   const hasInOutPoints = hasInOutRange(inPoint, outPoint)
   const hasTranscriptSubtitles = useMemo(() => detectTranscriptSubtitles(items), [items])
-  const subtitleModeOptions = useMemo(
-    () => getSubtitleModeOptions(videoContainer),
-    [videoContainer],
-  )
-  const effectiveSubtitleMode = subtitleModeOptions.includes(subtitleMode) ? subtitleMode : 'burn'
+  const effectiveSubtitleMode = subtitleMode
 
   const exportRange = useMemo(
     () =>
@@ -196,37 +213,40 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     return mapped
   }, [fps, settings, sourceVideo, videoContainer])
 
-  const smartCopyAssessment = useMemo(
-    () =>
-      assessSmartCopyEligibility({
-        settings: previewClientSettings,
-        tracks,
-        items,
-        transitions,
-        keyframes,
-        fps,
-        width: projectWidth,
-        height: projectHeight,
-        inPoint: renderWholeProject || !hasInOutPoints ? null : inPoint,
-        outPoint: renderWholeProject || !hasInOutPoints ? null : outPoint,
-        source: sourceMedia,
-      }),
-    [
-      fps,
-      hasInOutPoints,
-      inPoint,
-      items,
-      keyframes,
-      outPoint,
-      previewClientSettings,
-      projectHeight,
-      projectWidth,
-      renderWholeProject,
-      sourceMedia,
+  const smartCopyAssessment = useMemo<SmartCopyAssessment>(() => {
+    const assessment = assessSmartCopyEligibility({
+      settings: previewClientSettings,
       tracks,
+      items,
       transitions,
-    ],
-  )
+      keyframes,
+      fps,
+      width: projectWidth,
+      height: projectHeight,
+      inPoint: renderWholeProject || !hasInOutPoints ? null : inPoint,
+      outPoint: renderWholeProject || !hasInOutPoints ? null : outPoint,
+      source: sourceMedia,
+    })
+    // An HDR export renders the timeline through the project's HDR view: copying the source cannot produce it.
+    return hdr && assessment.eligible
+      ? { ...assessment, eligible: false, reason: 'format-mismatch' }
+      : assessment
+  }, [
+    fps,
+    hdr,
+    hasInOutPoints,
+    inPoint,
+    items,
+    keyframes,
+    outPoint,
+    previewClientSettings,
+    projectHeight,
+    projectWidth,
+    renderWholeProject,
+    sourceMedia,
+    tracks,
+    transitions,
+  ])
 
   const smartCopyWillRun = settings.smartCopy !== false && smartCopyAssessment.eligible
   const estimatedFileSizeBytes = useMemo(
@@ -259,7 +279,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       : [...options, { value: current, label: `${width}x${height}` }]
   }, [projectWidth, projectHeight, settings.resolution, t])
 
-  const { capabilities: presetCapabilities, showWebLimits } = useNativePresetCapabilities()
   const presetContext = useMemo<PresetContext>(
     () => ({
       project: { width: projectWidth, height: projectHeight, fps },
@@ -293,18 +312,21 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     bitrate: resolvedVideoBitrate,
     bitDepth: 8,
   })
-  const presetNumbers = master.numbers
+  const presetNumbers = hdr ? { ...master.numbers, bitDepth: 10 as const } : master.numbers
 
+  // A preset whose codec or format cannot carry HDR switches the export back to SDR.
   const applyPreset = (choice: ExportPresetChoice) => {
     if (isPilotPresetId(choice.id)) {
       const resolved = resolvePilotPreset(choice.id, presetContext)
       if (!resolved) return
+      if (!carriesHdr(resolved.settings.codec, resolved.container)) setDynamicRange('sdr')
       setVideoContainer(resolved.container)
       setSettings((prev) => ({ ...prev, ...resolved.settings }))
       return
     }
     const preset = EXPORT_PRESETS.find((candidate) => candidate.id === choice.id)
     if (!preset) return
+    if (!carriesHdr(preset.codec, preset.container)) setDynamicRange('sdr')
     setVideoContainer(preset.container)
     setSettings((prev) => ({
       ...prev,
@@ -368,7 +390,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   const handleStartExport = async () => {
     setView('progress')
-    if ((await startExport(buildExtendedSettings(), master.startOptions)) === 'declined') {
+    const options = hdr ? { ...master.startOptions, hdr } : master.startOptions
+    if ((await startExport(buildExtendedSettings(), options)) === 'declined') {
       setView('settings')
     }
   }
@@ -446,6 +469,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       setAudioContainer('mp3')
       setSubtitleMode('burn')
       setRenderWholeProject(false)
+      setDynamicRange('sdr')
       setSettings({
         codec: getDefaultCodecForFormat('mp4'),
         quality: 'medium',
@@ -498,15 +522,15 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     }
   }, [exportMode, getSupportedCodecs, open, resolvedVideoBitrate, settings.resolution, view, t])
 
-  const videoContainerOptions = useMemo(
-    () => getVideoContainerOptions(supportedVideoCodecs, t),
-    [supportedVideoCodecs, t],
-  )
+  const videoContainerOptions = useMemo(() => {
+    const options = getVideoContainerOptions(supportedVideoCodecs, t)
+    return hdr ? onlyAvailable(options, HDR_CONTAINER) : options
+  }, [hdr, supportedVideoCodecs, t])
 
-  const codecOptions = useMemo(
-    () => getVideoCodecOptions(supportedVideoCodecs, videoContainer),
-    [supportedVideoCodecs, videoContainer],
-  )
+  const codecOptions = useMemo(() => {
+    const options = getVideoCodecOptions(supportedVideoCodecs, videoContainer)
+    return hdr ? onlyAvailable(options, HDR_CODEC) : options
+  }, [hdr, supportedVideoCodecs, videoContainer])
 
   const hasCapabilityData = supportedVideoCodecs !== null && !videoSupportError
   const hasWebCodecsData = hasCapabilityData && !master.isNative
@@ -530,6 +554,13 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
     setSettings((prev) => ({ ...prev, codec: fallbackCodec }))
   }, [fallbackCodec])
+
+  // An HDR export always encodes HEVC Main 10 into MP4, whatever set the codec or the format.
+  useEffect(() => {
+    if (!hdr) return
+    if (videoContainer !== HDR_CONTAINER) setVideoContainer(HDR_CONTAINER)
+    if (settings.codec !== HDR_CODEC) setSettings((prev) => ({ ...prev, codec: HDR_CODEC }))
+  }, [hdr, settings.codec, videoContainer])
 
   useEffect(() => {
     if (!open || view !== 'settings') {
@@ -592,7 +623,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const exportActionsDisabled = areExportActionsDisabled({
     exportMode,
     smartCopyWillRun,
-    nativeMaster: master.isNative,
+    nativeMaster: master.isNative || hdr !== undefined,
     hasSupportedVideoPath,
     isCheckingVideoSupport,
     preflightBlocksExport,
@@ -641,6 +672,11 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
                 numbers: presetNumbers,
                 limitNote: showWebLimits ? t('export.settings.webLimits') : undefined,
               },
+              dynamicRange: {
+                options: rangeOptions,
+                value: hdr ?? 'sdr',
+                onChange: setDynamicRange,
+              },
               alerts: {
                 isCheckingSupport: isCheckingVideoSupport,
                 supportError: videoSupportError,
@@ -677,7 +713,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
               subtitles: {
                 mode: effectiveSubtitleMode,
                 onModeChange: setSubtitleMode,
-                modeOptions: subtitleModeOptions,
+                modeOptions: SUBTITLE_EXPORT_MODES,
                 hasTranscriptSubtitles,
               },
             }}
@@ -690,7 +726,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
             footer={{
               mode: exportMode,
               actionsDisabled: exportActionsDisabled,
-              queueAvailable: !master.isNative,
+              queueAvailable: !master.isNative && hdr === undefined,
               onClose: handleClose,
               onExport: handleStartExport,
               onAddCurrentRange: handleAddCurrentRange,

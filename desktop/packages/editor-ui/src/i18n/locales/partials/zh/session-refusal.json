@@ -1,0 +1,23 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "引擎无法打开此项目",
+      "reason": "原因：{{reason}}",
+      "reasonWithClip": "原因：{{reason}}（片段“{{clip}}”）",
+      "unavailable": "在项目打开之前，预览、播放、导出和撤销都不可用，波纹、滚动、滑动、滑移、插入和覆盖编辑会被拒绝。其他编辑和保存仍可使用。",
+      "help": "请移除或更改原因中提到的内容：对于反向片段，在其菜单中选择“取消反向”或将其删除。引擎一接受，项目就会打开，且该编辑无法撤销。",
+      "selectClip": "选择片段",
+      "dismiss": "关闭"
+    },
+    "edit": {
+      "ripple": "波纹修剪需要引擎，但引擎无法打开此项目：{{reason}}",
+      "roll": "滚动修剪需要引擎，但引擎无法打开此项目：{{reason}}",
+      "slip": "滑动编辑需要引擎，但引擎无法打开此项目：{{reason}}",
+      "slide": "滑移编辑需要引擎，但引擎无法打开此项目：{{reason}}",
+      "insert": "插入编辑需要引擎，但引擎无法打开此项目：{{reason}}",
+      "overwrite": "覆盖编辑需要引擎，但引擎无法打开此项目：{{reason}}"
+    },
+    "changeRefused": "引擎拒绝了此更改，时间线已恢复：{{reason}}",
+    "reverseVideoUnavailable": "反向视频暂时无法预览或导出"
+  }
+}

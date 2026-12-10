@@ -6,6 +6,7 @@ function ensureWebGpuGlobals() {
   const g = globalThis as unknown as {
     GPUTextureUsage?: Record<string, number>
     GPUMapMode?: Record<string, number>
+    GPUBufferUsage?: Record<string, number>
   }
   g.GPUTextureUsage ??= {
     COPY_SRC: 1,
@@ -17,6 +18,10 @@ function ensureWebGpuGlobals() {
   g.GPUMapMode ??= {
     READ: 1,
     WRITE: 2,
+  }
+  g.GPUBufferUsage ??= {
+    MAP_READ: 1,
+    COPY_DST: 8,
   }
 }
 
@@ -46,6 +51,17 @@ function createMockPresenterHarness() {
     return tex
   }
 
+  let fillReadback: (bytes: ArrayBuffer) => void = () => {}
+  const makeBuffer = (size: number) => {
+    const bytes = new ArrayBuffer(size)
+    return {
+      mapAsync: vi.fn(async () => fillReadback(bytes)),
+      getMappedRange: () => bytes,
+      unmap: vi.fn(),
+      destroy: vi.fn(),
+    }
+  }
+
   let loseDevice: (info: { reason: string; message: string }) => void = () => {}
   const device = {
     lost: new Promise<{ reason: string; message: string }>((resolve) => {
@@ -58,7 +74,9 @@ function createMockPresenterHarness() {
     importExternalTexture: vi.fn(() => ({})),
     createBindGroup: vi.fn(() => ({})),
     createTexture: vi.fn((desc: { size: [number, number] }) => makeTexture(desc.size[0], desc.size[1])),
+    createBuffer: vi.fn((desc: { size: number }) => makeBuffer(desc.size)),
     createCommandEncoder: vi.fn(() => ({
+      copyTextureToBuffer: vi.fn(),
       beginRenderPass: () => ({
         setPipeline: vi.fn(),
         setBindGroup: vi.fn(),
@@ -171,12 +189,52 @@ function createMockPresenterHarness() {
     waitForReady,
     loseDevice: (info: { reason: string; message: string }) => loseDevice(info),
     importExternalTexture: device.importExternalTexture,
+    configure: context.configure,
+    createTexture: device.createTexture,
+    setReadback: (fill: (bytes: ArrayBuffer) => void) => {
+      fillReadback = fill
+    },
   }
 }
 
 describe('presenterMain', () => {
   beforeEach(() => {
     ensureWebGpuGlobals()
+  })
+
+  it('shows extended-range frames on an rgba16float canvas with extended tone mapping and captures their floats', async () => {
+    const h = createMockPresenterHarness()
+    h.send({
+      type: 'init',
+      canvas: h.canvas as unknown as OffscreenCanvas,
+      info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 },
+      hdr: true,
+    })
+    await h.waitForReady()
+    expect(h.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ format: 'rgba16float', colorSpace: 'srgb', toneMapping: { mode: 'extended' } }),
+    )
+    h.send({ type: 'frame', n: 0, tick: 0, revision: 1, request: 1, picture: h.makePicture(0), arrivedAbs: 1010 })
+    expect(h.createTexture).toHaveBeenCalledWith(expect.objectContaining({ format: 'rgba16float' }))
+
+    // The first texel holds half floats 2.0, 0.5 and -0.25: above SDR white, mid, and a negative (out of BT.709) red.
+    h.setReadback((bytes) => new Uint16Array(bytes).set([0x4000, 0x3800, 0xb400, 0x3c00]))
+    h.send({ type: 'capture', id: 7, extended: true })
+    for (let i = 0; i < 10 && !h.posted.some((m) => m.type === 'captured'); i += 1) await Promise.resolve()
+    const captured = h.posted.find((m) => m.type === 'captured')
+    if (captured?.type !== 'captured' || !captured.image) throw new Error('no capture')
+    expect(Array.from(captured.image.extended?.slice(0, 3) ?? [])).toEqual([2, 0.5, -0.25])
+    expect(Array.from(captured.image.data.slice(0, 4))).toEqual([255, 128, 0, 255])
+  })
+
+  it('keeps the preferred canvas format and default tone mapping for SDR frames', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
+    await h.waitForReady()
+    const configured = h.configure.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(configured.format).toBe('bgra8unorm')
+    expect(configured).not.toHaveProperty('toneMapping')
+    expect(configured).not.toHaveProperty('colorSpace')
   })
 
   it('draws still frames after synchronous playing=false without dropping them in empty(false)', async () => {

@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Konuşma modelini indir",
+      "body": "Transkripsiyon bu bilgisayarda {{model}} ile çalışır. Model yalnızca bir kez, siz İndir'e tıkladıktan sonra indirilir ve bu bilgisayarda kalır.",
+      "modelLabel": "Model",
+      "licenceLabel": "Lisans",
+      "sizeLabel": "İndirme boyutu",
+      "download": "İndir",
+      "tryAgain": "Tekrar dene",
+      "progressAria": "Model indirme ilerlemesi",
+      "progress": "{{received}} / {{total}}"
+    },
+    "overBudget": {
+      "title": "Yeterli boş bellek yok",
+      "body": "{{file}} dosyasını yazıya dökmek yaklaşık {{needed}} GB bellek gerektiriyor, ancak şu anda yalnızca {{budget}} GB ayrılabiliyor. Yine de yazıya dökmek düzenleyiciyi yavaşlatabilir veya başarısız olabilir. Önce diğer uygulamaları veya projeleri kapatın ya da yine de yazıya dökün.",
+      "transcribeAnyway": "Yine de yazıya dök"
+    },
+    "errors": {
+      "cancelled": "Transkripsiyon iptal edildi.",
+      "modelMissing": "Konuşma modeli indirilmemiş. İndirmek için transkripsiyonu yeniden başlatın.",
+      "checksumMismatch": "İndirilen model dosyaları sağlama toplamlarıyla eşleşmedi ve silindi. Bağlantınızı kontrol edip tekrar deneyin.",
+      "runtimeMissing": "Bu kurulumda transkripsiyon çalışma zamanı eksik. Geri yüklemek için uygulamayı yeniden yükleyin.",
+      "overBudget": "Transkripsiyon yaklaşık {{needed}} GB bellek gerektiriyor, ancak şu anda yalnızca {{budget}} GB ayrılabiliyor.",
+      "failed": "Transkripsiyon başarısız oldu: {{message}}",
+      "noEngine": "Transkripsiyon, burada bulunmayan masaüstü uygulamasının motorunu gerektirir.",
+      "noPromptHost": "Transkripsiyon, modeli indirmeden veya bellek sınırını aşmadan önce sormak için açık bir düzenleyici penceresi gerektirir.",
+      "noModels": "Transkripsiyon motoru hiçbir konuşma modeli sunmuyor.",
+      "mediaNotFound": "Medya bulunamadı.",
+      "notAudioVideo": "Yalnızca ses ve video dosyaları yazıya dökülebilir.",
+      "noFilePath": "{{file}} dosyası diskte bulunamadı. Yeniden bağlayıp tekrar deneyin.",
+      "unreadable": "{{file}} okunamadı. Yeniden bağlayıp tekrar deneyin.",
+      "tooLargeToCopy": "{{file}} diskten bağlanmak yerine projenin içinde saklanıyor ve transkripsiyon için kopyalanamayacak kadar büyük. Özgün dosyaya yeniden bağlayıp tekrar deneyin.",
+      "captionsFailed": "Altyazılar oluşturulamadı."
+    },
+    "progress": {
+      "queued": "Sırada",
+      "decoding": "Ses okunuyor",
+      "loading": "Model yükleniyor",
+      "transcribing": "Yazıya dökülüyor"
+    },
+    "model": {
+      "installed": "İndirildi ve bu bilgisayarda hazır.",
+      "notInstalled": "Henüz indirilmedi ({{size}}). İndirmeden önce size sorulacak."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (önceki sürümler)"
+    }
+  }
+}

@@ -2,9 +2,9 @@ use super::{
     ProjectError, SCHEMA_VERSION, refuse,
     timeline::validate_timeline,
     types::{
-        AdjustmentLayer, AudioItem, AutoOrientMode, ClipLook, Composition, Content, Controller,
-        EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode, MaskLayer,
-        MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
+        AdjustmentLayer, AudioItem, AutoOrientMode, ClipLook, ColorManagement, Composition,
+        Content, Controller, EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode,
+        MaskLayer, MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
         ShadowRange, StabilizationSettings, Timeline, Track, TrackMatte, TrackMatteMode,
         Transform3D, TriangleDirection, WorkingFormat,
     },
@@ -52,7 +52,18 @@ pub struct ReadMemo {
     pub(super) keyframes: HashMap<String, (Value, ItemKeyframes, Vec<String>)>,
 }
 
-const METADATA_KEYS: &[&str] = &["width", "height", "fps", "backgroundColor", "workingFormat"];
+const METADATA_KEYS: &[&str] = &[
+    "width",
+    "height",
+    "fps",
+    "backgroundColor",
+    "workingFormat",
+    "colorManagement",
+];
+
+/// Metadata keys only the engine changes (through `setProjectMetadata`) and writes only when they are not the
+/// default: a document patch keeps the engine's copy, and a key's absence is a value.
+const ENGINE_METADATA_KEYS: &[&str] = &["workingFormat", "colorManagement"];
 
 const TIMELINE_KEYS: &[&str] = &[
     "tracks",
@@ -486,7 +497,9 @@ pub fn apply_compat_json_patch(
     for op in ops {
         apply_json_op(&mut root, op)?;
     }
-    let next = from_value(&root)?;
+    let mut next = read_document(&root, None)?;
+    keep_engine_owned(project, &mut next);
+    next.warn_routing();
     let next_json =
         serde_json::to_string(&root).map_err(|e| refuse(format!("serialize patch result: {e}")))?;
     Ok((next, next_json))
@@ -574,6 +587,22 @@ pub fn parse_text_motion_json(json: &str, what: &str) -> Result<Option<TextMotio
 }
 
 fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, ProjectError> {
+    let mut project = read_document(root, memo)?;
+    project.warn_routing();
+    Ok(project)
+}
+
+impl Project {
+    /// Warns about routing that cannot be honoured (an unknown bus, a loop of buses).
+    fn warn_routing(&mut self) {
+        let mut routing_warnings = Vec::new();
+        self.mixer_strips(&mut routing_warnings);
+        self.warnings.extend(routing_warnings);
+    }
+}
+
+/// The project a document describes, before its routing is checked.
+fn read_document(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, ProjectError> {
     let mut warnings = Vec::new();
     let root = object(root, "the project")?;
     let schema_val = root
@@ -629,6 +658,18 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
             ))
         })?,
     };
+    let color_management = match metadata.get("colorManagement") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let color = <ColorManagement as serde::Deserialize>::deserialize(v).map_err(|e| {
+                refuse(format!(
+                    "the metadata's `colorManagement` {v} is not read: {e}"
+                ))
+            })?;
+            color.check().map_err(refuse)?;
+            Some(color)
+        }
+    };
     let timeline = object(
         root.get("timeline")
             .ok_or_else(|| refuse("the project has no timeline"))?,
@@ -651,7 +692,7 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
         }
     }
     let media = parse_native_media_map(root);
-    let mut project = Project {
+    let project = Project {
         width: size("width")?,
         height: size("height")?,
         fps: required_number(metadata, "fps", "the metadata")?,
@@ -659,15 +700,13 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
         bus_audio_eq,
         background,
         working_format,
+        color_management,
         timeline: body,
         compositions,
         media,
         warnings,
     };
     project.refuse_cycles()?;
-    let mut routing_warnings = Vec::new();
-    project.mixer_strips(&mut routing_warnings);
-    project.warnings.extend(routing_warnings);
     Ok(project)
 }
 
@@ -796,6 +835,43 @@ fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
         }
         _ => None,
     }
+}
+
+/// `#rrggbb`, `#rrggbbaa`, or the CSS `rgb(r, g, b)` / `rgba(r, g, b, a)` the editor's caption styles write
+/// (channels 0 to 255, alpha 0 to 1).
+fn css_colour_alpha(text: &str) -> Option<[u8; 4]> {
+    let text = text.trim();
+    if text.starts_with('#') {
+        return hex_colour_alpha(text);
+    }
+    let args = text
+        .strip_prefix("rgba(")
+        .or_else(|| text.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let parts: Vec<&str> = args.split(',').map(str::trim).collect();
+    let channel = |p: &str| -> Option<u8> {
+        let v: f64 = p.parse().ok()?;
+        (0.0..=255.0).contains(&v).then(|| v.round() as u8)
+    };
+    let alpha = match parts.get(3) {
+        None => 255,
+        Some(p) => {
+            let v: f64 = p.parse().ok()?;
+            if !(0.0..=1.0).contains(&v) {
+                return None;
+            }
+            (v * 255.0).round() as u8
+        }
+    };
+    if parts.len() > 4 {
+        return None;
+    }
+    Some([
+        channel(parts.first()?)?,
+        channel(parts.get(1)?)?,
+        channel(parts.get(2)?)?,
+        alpha,
+    ])
 }
 
 fn hex_colour(text: &str) -> Option<[u8; 3]> {
@@ -2722,10 +2798,10 @@ fn text_style(
             let color = s
                 .get("color")
                 .and_then(Value::as_str)
-                .and_then(hex_colour_alpha)
+                .and_then(css_colour_alpha)
                 .ok_or_else(|| {
                     refuse(format!(
-                        "{what}: the shadow's colour is not #rrggbb or #rrggbbaa, which v2 does not read yet"
+                        "{what}: the shadow's colour is not #rrggbb, #rrggbbaa, rgb() or rgba(), which v2 does not read yet"
                     ))
                 })?;
             Some(TextShadow {
@@ -2903,7 +2979,14 @@ fn text_style(
         "middle" => VAlign::Middle,
         other => return Err(unknown("verticalAlign", other)),
     };
-    let background = colour("backgroundColor", [0, 0, 0])?;
+    let background = match map.get("backgroundColor") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().and_then(css_colour_alpha).ok_or_else(|| {
+            refuse(format!(
+                "{what}: `backgroundColor` {v} is not #rrggbb, #rrggbbaa, rgb() or rgba(), which v2 does not read yet"
+            ))
+        })?),
+    };
     let background_radius = number(map, "backgroundRadius", what)?
         .unwrap_or(0.0)
         .max(0.0);
@@ -5499,7 +5582,7 @@ fn layer_to_value(l: &Layer) -> Value {
                 m.insert("textMotion".into(), text_motion_to_value(motion));
             }
             if let Some(bg) = ts.background {
-                m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+                m.insert("backgroundColor".into(), Value::String(hex_rgba(bg)));
             }
             m.insert(
                 "textAlign".into(),
@@ -5621,7 +5704,7 @@ fn layer_to_value(l: &Layer) -> Value {
             m.insert("textPadding".into(), json!(sub.padding));
             m.insert("backgroundRadius".into(), json!(sub.background_radius));
             if let Some(bg) = sub.background {
-                m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+                m.insert("backgroundColor".into(), Value::String(hex_rgba(bg)));
             }
             m.insert(
                 "textAlign".into(),
@@ -5909,6 +5992,8 @@ fn timeline_to_value(
 fn composition_to_value(id: &str, c: &Composition) -> Value {
     let mut tl_val = timeline_to_value(&c.timeline, 0.0, c.bus_audio_eq.as_ref(), None);
     if let Some(m) = tl_val.as_object_mut() {
+        // The master bus is the project's: a composition has none.
+        m.remove("masterBusDb");
         m.insert("id".into(), Value::String(id.to_string()));
         m.insert("name".into(), Value::String(id.to_string()));
         m.insert("fps".into(), json!(c.fps));
@@ -6045,6 +6130,15 @@ fn project_to_value(project: &Project) -> Value {
     if project.working_format != WorkingFormat::Float16 {
         metadata["workingFormat"] = Value::String(project.working_format.as_str().into());
     }
+    if let Some(color) = &project.color_management {
+        metadata["colorManagement"] = json!({
+            "config": color.config,
+            "workingSpace": color.working_space,
+            "display": color.display,
+            "view": color.view,
+            "hdrView": color.hdr_view,
+        });
+    }
     json!({
         "schemaVersion": SCHEMA_VERSION,
         "id": "p",
@@ -6072,36 +6166,20 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
             .get("value")
             .cloned()
             .ok_or_else(|| refuse("a `set` without `value`"))?;
-        let mut value = value;
-        if key == "tracks"
-            && let (Some(next), Some(current)) =
-                (value.as_array_mut(), root["timeline"]["tracks"].as_array())
-        {
-            for track in next {
-                if let Some(old) = current.iter().find(|t| t["id"] == track["id"]) {
-                    keep_engine_mix_keys(track, old, ENGINE_TRACK_MIX_KEYS);
-                }
-            }
-        }
-        // The working format is the engine's: only `setProjectMetadata` changes it, so a patch's metadata keeps the
-        // current one.
-        if key == "metadata"
-            && let Some(next) = value.as_object_mut()
-        {
-            next.remove("workingFormat");
-            if let Some(working) = root["metadata"].get("workingFormat").cloned() {
-                next.insert("workingFormat".into(), working);
-            }
-        }
         let slot = match key {
             "metadata" => &mut root["metadata"],
             "tracks" => &mut root["timeline"]["tracks"],
             "masterBusDb" => &mut root["timeline"]["masterBusDb"],
             "busAudioEq" => &mut root["timeline"]["busAudioEq"],
-            "audioBuses" => &mut root["timeline"]["audioBuses"],
+            "audioBuses" => {
+                return Err(refuse(
+                    "a `set` of `audioBuses`: buses change only through the mixer commands (addAudioBus, \
+                     removeAudioBus, updateMixerStrip, setAudioSend)",
+                ));
+            }
             other => {
                 return Err(refuse(format!(
-                    "a `set` of `{other}`: only metadata, tracks, masterBusDb, busAudioEq, and audioBuses are set whole"
+                    "a `set` of `{other}`: only metadata, tracks, masterBusDb, and busAudioEq are set whole"
                 )));
             }
         };
@@ -6148,7 +6226,7 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
     };
     match kind {
         "upsert" => {
-            let mut value = op
+            let value = op
                 .get("value")
                 .cloned()
                 .ok_or_else(|| refuse("an `upsert` without `value`"))?;
@@ -6157,11 +6235,6 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
                 .ok_or_else(|| refuse(format!("an `upsert` into `{collection}` without `{key}`")))?
                 .to_owned();
             if let Some(pos) = list.iter().position(|r| r[key] == id.as_str()) {
-                match collection {
-                    "tracks" => keep_engine_mix_keys(&mut value, &list[pos], ENGINE_TRACK_MIX_KEYS),
-                    "items" => keep_engine_mix_keys(&mut value, &list[pos], ENGINE_ITEM_MIX_KEYS),
-                    _ => {}
-                }
                 list[pos] = value;
             } else {
                 list.push(value);
@@ -6179,20 +6252,90 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
     }
 }
 
-/// The mixer state of a track or item that a patch replaces stays the engine's: it changes only through
-/// the mixer commands, so a document that is missing it or holds an older copy cannot undo them.
-fn keep_engine_mix_keys(next: &mut Value, current: &Value, keys: &[&str]) {
-    let Some(next) = next.as_object_mut() else {
-        return;
+/// What only the engine's commands change stays the engine's through a document patch, so a document that is missing
+/// it or holds an older copy cannot undo them: the working format and colour management (`setProjectMetadata`), and on the root timeline and
+/// each composition both projects have, the buses, each track's routing (pan, output bus, sends, automation), each
+/// clip's channel map (the mixer commands) and each item's Expression Controls (`setExpressionControl`), for the
+/// tracks and items both have. A track or item the patch adds keeps what the patch says.
+fn keep_engine_owned(old: &Project, next: &mut Project) {
+    next.working_format = old.working_format;
+    next.color_management.clone_from(&old.color_management);
+    keep_engine_owned_in(&old.timeline, &mut next.timeline);
+    for (id, composition) in &mut next.compositions {
+        if let Some(prev) = old.compositions.get(id) {
+            keep_engine_owned_in(&prev.timeline, &mut composition.timeline);
+        }
+    }
+}
+
+fn keep_engine_owned_in(old: &Timeline, next: &mut Timeline) {
+    next.audio_buses.clone_from(&old.audio_buses);
+    let routing: HashMap<&str, &Routing> = old
+        .tracks
+        .iter()
+        .map(|t| (t.id.as_str(), &t.routing))
+        .collect();
+    for track in &mut next.tracks {
+        if let Some(prev) = routing.get(track.id.as_str()) {
+            track.routing.clone_from(prev);
+        }
+    }
+    let maps: HashMap<&str, &Option<Vec<u16>>> = old
+        .audio
+        .iter()
+        .map(|a| (a.id.as_str(), &a.channel_map))
+        .chain(old.layers.iter().filter_map(|l| match &l.content {
+            Content::Video { embedded_audio, .. } => {
+                Some((l.id.as_str(), &embedded_audio.channel_map))
+            }
+            _ => None,
+        }))
+        .collect();
+    for clip in &mut next.audio {
+        if let Some(prev) = maps.get(clip.id.as_str()) {
+            clip.channel_map.clone_from(prev);
+        }
+    }
+    for layer in &mut next.layers {
+        if let Content::Video { embedded_audio, .. } = &mut layer.content
+            && let Some(prev) = maps.get(layer.id.as_str())
+        {
+            embedded_audio.channel_map.clone_from(prev);
+        }
+    }
+    let ids = |t: &Timeline| -> Vec<String> {
+        let layers = t.layers.iter().map(|l| &l.id);
+        let audio = t.audio.iter().map(|a| &a.id);
+        let masks = t.masks.iter().map(|m| &m.id);
+        let controllers = t.controllers.iter().map(|c| &c.id);
+        let adjustments = t.adjustments.iter().map(|a| &a.id);
+        layers
+            .chain(audio)
+            .chain(masks)
+            .chain(controllers)
+            .chain(adjustments)
+            .cloned()
+            .collect()
     };
-    for &k in keys {
-        match current.get(k) {
-            Some(v) => {
-                next.insert(k.to_owned(), v.clone());
+    let before: std::collections::HashSet<String> = ids(old).into_iter().collect();
+    for id in ids(next).into_iter().filter(|id| before.contains(id)) {
+        let controls = old
+            .keyframes
+            .get(&id)
+            .map(|k| k.controls.clone())
+            .unwrap_or_default();
+        match next.keyframes.get_mut(&id) {
+            Some(k) => k.controls = controls,
+            None if !controls.is_empty() => {
+                next.keyframes.insert(
+                    id,
+                    ItemKeyframes {
+                        controls,
+                        ..ItemKeyframes::default()
+                    },
+                );
             }
-            None => {
-                next.remove(k);
-            }
+            None => {}
         }
     }
 }
@@ -6278,8 +6421,8 @@ fn merge_metadata_with_mode(out: &mut Value, prior: &Value, overwrite_ui: bool) 
         prior_obj.get("metadata").and_then(Value::as_object),
     ) {
         for (key, val) in prior_meta {
-            // The engine writes `workingFormat` only when it is not the default, so its absence is a value.
-            if key != "workingFormat" && !out_meta.contains_key(key) {
+            // The engine writes its keys only when they are not the default, so their absence is a value.
+            if !ENGINE_METADATA_KEYS.contains(&key.as_str()) && !out_meta.contains_key(key) {
                 out_meta.insert(key.clone(), val.clone());
             }
         }

@@ -3,6 +3,8 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod captions;
+
 use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
@@ -125,6 +127,47 @@ fn main() -> ExitCode {
         Some("loudness") if args.len() >= 2 => {
             loudness(Path::new(&args[1])).map_err(CliError::from)
         }
+        Some("transcribe") if args.len() >= 2 => {
+            match (flag("--models"), flag("--runtime"), flag("--out")) {
+                (Some(models), Some(runtime), Some(out)) => captions::transcribe(
+                    Path::new(&args[1]),
+                    Path::new(&models),
+                    Path::new(&runtime),
+                    &flag("--model").unwrap_or_else(|| "whisper-base".into()),
+                    flag("--language"),
+                    args.iter().any(|a| a == "--allow-over-budget"),
+                    Path::new(&out),
+                )
+                .map_err(CliError::from),
+                _ => Err(CliError::from(
+                    "transcribe needs --models <dir> --runtime <onnxruntime library> --out <transcript.json>",
+                )),
+            }
+        }
+        Some("captions") if args.len() >= 2 => {
+            match (flag("--media-id"), flag("--transcript"), flag("--out")) {
+                (Some(media_id), Some(transcript), Some(out)) => captions::captions(
+                    Path::new(&args[1]),
+                    &media_id,
+                    Path::new(&transcript),
+                    flag("--format").as_deref(),
+                    Path::new(&out),
+                )
+                .map_err(CliError::from),
+                _ => Err(CliError::from(
+                    "captions needs --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>",
+                )),
+            }
+        }
+        Some("subtitles") if args.len() >= 2 => match flag("--out") {
+            Some(out) => captions::convert(
+                Path::new(&args[1]),
+                Path::new(&out),
+                flag("--format").as_deref(),
+            )
+            .map_err(CliError::from),
+            None => Err(CliError::from("subtitles needs --out <file.srt|.vtt|.ass>")),
+        },
         Some("audio-pcm") if args.len() >= 2 => match flag("--out") {
             Some(out) => {
                 audio_pcm(Path::new(&args[1]), &PathBuf::from(out)).map_err(CliError::from)
@@ -306,6 +349,7 @@ fn main() -> ExitCode {
                     let audio_bit_rate = number("--audio-bitrate", None)?.map(|v| v.round() as i64);
                     let codec = flag("--codec");
                     let audio_codec = flag("--audio-codec");
+                    let hdr = flag("--hdr");
                     let media = media_flags(&args)?;
                     export(
                         Path::new(&args[1]),
@@ -321,6 +365,7 @@ fn main() -> ExitCode {
                         audio_bit_rate,
                         codec.as_deref(),
                         audio_codec.as_deref(),
+                        hdr.as_deref(),
                     )
                 })()
                 .map_err(CliError::from)
@@ -342,7 +387,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -381,9 +426,10 @@ fn export(
     audio_bit_rate: Option<i64>,
     codec: Option<&str>,
     audio_codec: Option<&str>,
+    hdr: Option<&str>,
 ) -> Result<(), String> {
     use editor_engine::export::{
-        ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
+        ExportAudioCodec, ExportCodec, ExportHdr, ExportOptions, export_project_with_options,
     };
     let text = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
@@ -427,6 +473,9 @@ fn export(
         bit_rate,
         audio_bit_rate: audio_bit_rate.unwrap_or(192_000),
         size,
+        hdr: hdr
+            .map(|h| ExportHdr::from_str_id(h).ok_or_else(|| format!("unknown --hdr {h:?}")))
+            .transpose()?,
     };
     let gpu = Gpu::new(false)?;
     let cancel = std::sync::atomic::AtomicBool::new(false);
@@ -552,6 +601,7 @@ fn render(
     let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
     let videos =
         Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
+    let color = editor_engine::color_kit::kit_for(&gpu.device, &project, &videos)?;
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path =
         |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, s: f64| {
@@ -613,6 +663,7 @@ fn render(
         video: Some(&kit),
         media_paths: Some(&resolved_media),
         node_cache: node_cache.as_ref(),
+        color: color.as_ref(),
     };
     let (width, height) = (project.width, project.height);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -644,13 +695,12 @@ fn render(
         view_formats: &[],
     });
     let resolved = drawer.resolve(&placed)?;
-    compositor.encode_layers(
-        &gpu.device,
+    drawer.composite_frame(
         &mut encoder,
         &canvas,
-        project.background,
         &resolved,
-    );
+        editor_engine::color_kit::OutputTarget::Sdr,
+    )?;
     let row = (width * 16).next_multiple_of(256);
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("render readback"),

@@ -195,6 +195,7 @@ fn render_project_pixels(
         video: Some(&kit),
         media_paths: None,
         node_cache: None,
+        color: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("retime canvas"),

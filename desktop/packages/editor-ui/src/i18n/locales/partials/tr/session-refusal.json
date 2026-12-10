@@ -1,0 +1,23 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "Motor bu projeyi açamıyor",
+      "reason": "Neden: {{reason}}",
+      "reasonWithClip": "Neden: {{reason}} (\"{{clip}}\" klibi)",
+      "unavailable": "Açılana kadar önizleme, oynatma, dışa aktarma ve geri alma yoktur; ripple, roll, slip, slide, ekleme ve üzerine yazma reddedilir. Diğer düzenlemeler ve Kaydet çalışmaya devam eder.",
+      "help": "Nedende adı geçeni kaldırın veya değiştirin: ters çevrilmiş bir klipte menüsünden Tersi kaldır'ı seçin ya da klibi silin. Motor kabul eder etmez proje açılır ve bu düzenleme geri alınamaz.",
+      "selectClip": "Klibi seç",
+      "dismiss": "Kapat"
+    },
+    "edit": {
+      "ripple": "Ripple kırpma motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
+      "roll": "Roll kırpma motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
+      "slip": "Slip düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
+      "slide": "Slide düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
+      "insert": "Ekleme düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
+      "overwrite": "Üzerine yazma düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}"
+    },
+    "changeRefused": "Motor bu değişikliği reddetti, zaman çizelgesi geri alındı: {{reason}}",
+    "reverseVideoUnavailable": "Ters çevrilmiş video henüz önizlenemez veya dışa aktarılamaz"
+  }
+}

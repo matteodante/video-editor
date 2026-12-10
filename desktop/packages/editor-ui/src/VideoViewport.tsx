@@ -14,6 +14,15 @@ export interface Presented {
   arrived: number
 }
 
+/** A capture of an extended-range viewport: RGB floats in extended sRGB, SDR white at 1.0. */
+export interface ExtendedCapture {
+  width: number
+  height: number
+  rgb: Float32Array
+}
+
+type CapturedImage = Extract<FromPresenter, { type: 'captured' }>['image']
+
 export interface VideoViewportProps {
   host: HostBridge
   width: number
@@ -26,6 +35,8 @@ export interface VideoViewportProps {
   onReady?: () => void
   onError?: (message: string) => void
   captureRef?: { current: (() => Promise<ImageData | null>) | null }
+  /** Reads the extended-range picture as floats; resolves `null` while the viewport shows SDR frames. */
+  captureExtendedRef?: { current: (() => Promise<ExtendedCapture | null>) | null }
   playingControlRef?: { current: ((playing: boolean) => void) | null }
   onResized?: () => void
   onRealtimeFallbehind?: (info: { request: number; frame: number; audioFrame: number; errFrames: number }) => void
@@ -53,6 +64,7 @@ export function VideoViewport({
   onReady,
   onError,
   captureRef,
+  captureExtendedRef,
   playingControlRef,
   onResized,
   onRealtimeFallbehind,
@@ -168,7 +180,7 @@ export function VideoViewport({
     let terminateTimer: ReturnType<typeof setTimeout> | null = null
     let unsubscribe: (() => void) | null = null
     let info: StreamInfo | null = null
-    const captures = new Map<number, (image: ImageData | null) => void>()
+    const captures = new Map<number, (image: CapturedImage) => void>()
     let nextCapture = 1
     const page = (absolute: number) => absolute - performance.timeOrigin
     const fail = (message: string) => callbacks.current.onError?.(message)
@@ -241,7 +253,7 @@ export function VideoViewport({
         case 'captured': {
           const resolve = captures.get(m.id)
           captures.delete(m.id)
-          resolve?.(m.image ? new ImageData(new Uint8ClampedArray(m.image.data), m.image.width, m.image.height) : null)
+          resolve?.(m.image)
           break
         }
         case 'closed':
@@ -258,20 +270,38 @@ export function VideoViewport({
       }
     }
     worker.onerror = (event) => fail(`the viewport's presenter: ${event.message}`)
+    const capture = (extended: boolean) =>
+      new Promise<CapturedImage>((resolve) => {
+        const id = nextCapture++
+        captures.set(id, resolve)
+        worker.postMessage({ type: 'capture', id, extended } satisfies ToPresenter)
+      })
     if (captureRef) {
-      captureRef.current = () =>
-        new Promise<ImageData | null>((resolve) => {
-          const id = nextCapture++
-          captures.set(id, resolve)
-          worker.postMessage({ type: 'capture', id } satisfies ToPresenter)
-        })
+      captureRef.current = async () => {
+        const image = await capture(false)
+        return image ? new ImageData(new Uint8ClampedArray(image.data), image.width, image.height) : null
+      }
+    }
+    if (captureExtendedRef) {
+      captureExtendedRef.current = async () => {
+        const image = await capture(true)
+        return image?.extended ? { width: image.width, height: image.height, rgb: image.extended } : null
+      }
     }
     stream
       .info()
       .then((described) => {
         if (stopped) return
         info = described
-        worker.postMessage({ type: 'init', canvas: offscreen, info: { frames: described.frames, rate: described.rate, preroll: described.preroll } } satisfies ToPresenter, [offscreen])
+        worker.postMessage(
+          {
+            type: 'init',
+            canvas: offscreen,
+            info: { frames: described.frames, rate: described.rate, preroll: described.preroll },
+            hdr: described.hdr === true,
+          } satisfies ToPresenter,
+          [offscreen],
+        )
         lastSentPlayingRef.current = playingRef.current
         worker.postMessage({ type: 'playing', value: playingRef.current } satisfies ToPresenter)
         lastSentRateRef.current = rateRef.current
@@ -288,6 +318,7 @@ export function VideoViewport({
       emitPresenter('unmount')
       unsubscribe?.()
       if (captureRef) captureRef.current = null
+      if (captureExtendedRef) captureExtendedRef.current = null
       for (const resolve of captures.values()) resolve(null)
       captures.clear()
       presenter.current = null

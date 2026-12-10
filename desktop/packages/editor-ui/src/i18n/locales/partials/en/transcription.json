@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Download the speech model",
+      "body": "Transcription runs on this computer with {{model}}. The model downloads once, only after you click Download, and stays on this computer.",
+      "modelLabel": "Model",
+      "licenceLabel": "Licence",
+      "sizeLabel": "Download size",
+      "download": "Download",
+      "tryAgain": "Try again",
+      "progressAria": "Model download progress",
+      "progress": "{{received}} of {{total}}"
+    },
+    "overBudget": {
+      "title": "Not enough free memory",
+      "body": "Transcribing {{file}} needs about {{needed}} GB of memory, but only {{budget}} GB can be set aside right now. Transcribing anyway can slow the editor down or fail. Close other apps or projects first, or transcribe anyway.",
+      "transcribeAnyway": "Transcribe anyway"
+    },
+    "errors": {
+      "cancelled": "Transcription was cancelled.",
+      "modelMissing": "The speech model is not downloaded. Start the transcription again to download it.",
+      "checksumMismatch": "The downloaded model files did not match their checksum, so they were discarded. Check your connection and try again.",
+      "runtimeMissing": "The transcription runtime is missing from this installation. Reinstall the app to restore it.",
+      "overBudget": "Transcription needs about {{needed}} GB of memory, but only {{budget}} GB can be set aside right now.",
+      "failed": "Transcription failed: {{message}}",
+      "noEngine": "Transcription needs the desktop app's engine, which is not available here.",
+      "noPromptHost": "Transcription needs an open editor window to ask before it downloads the model or goes over the memory budget.",
+      "noModels": "The transcription engine offers no speech model.",
+      "mediaNotFound": "Media not found.",
+      "notAudioVideo": "Only audio and video files can be transcribed.",
+      "noFilePath": "Could not find the file of {{file}} on disk. Relink it, then try again.",
+      "unreadable": "Could not read {{file}}. Relink it, then try again.",
+      "tooLargeToCopy": "{{file}} is stored inside the project instead of linked from disk, and it is too large to copy for transcription. Relink it to the original file, then try again.",
+      "captionsFailed": "Failed to generate captions."
+    },
+    "progress": {
+      "queued": "Queued",
+      "decoding": "Reading audio",
+      "loading": "Loading model",
+      "transcribing": "Transcribing"
+    },
+    "model": {
+      "installed": "Downloaded and ready on this computer.",
+      "notInstalled": "Not downloaded yet ({{size}}). You will be asked before it downloads."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (earlier versions)"
+    }
+  }
+}

@@ -3,11 +3,13 @@ import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { i18n } from '@/i18n'
+import type { ProjectResolution } from '@/types/project'
 import type { ImperativePanelHandle } from 'react-resizable-panels'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Toolbar } from './toolbar'
 import { MediaSidebar } from './media-sidebar'
+import { TranscriptionPromptHost } from '@/features/editor/deps/transcription-prompt-host'
 import { PropertiesSidebar } from './properties-sidebar'
 import { PreviewArea } from './preview-area'
 import { MotionPreviewArea, MotionTimelineDock } from './compose-workspace/compose-layout'
@@ -76,6 +78,7 @@ import {
 } from '@/features/editor/deps/media-library'
 import { IoDragReadout } from '@/shared/timeline/io-range'
 import { SessionRecoveryDialog } from './session-recovery-dialog'
+import { SessionRefusalNotice } from './session-refusal-notice'
 import { importAudioMixerHost, useMixerStore } from '@/features/editor/deps/audio-mixer'
 const logger = createLogger('Editor')
 const LazyTimeline = lazy(() => importTimeline().then(({ Timeline }) => ({ default: Timeline })))
@@ -194,6 +197,8 @@ interface EditorProps {
     height: number
     fps: number
     backgroundColor?: string
+    workingFormat?: ProjectResolution['workingFormat']
+    colorManagement?: ProjectResolution['colorManagement']
   }
   migration: {
     storedSchemaVersion: number | '2.1'
@@ -465,6 +470,9 @@ export const LoadedEditor = memo(function LoadedEditor({
         height: project.height,
         fps: project.fps,
         backgroundColor: project.backgroundColor,
+        // Engine-owned, but the session opens from this metadata: a saved project keeps them.
+        ...(project.workingFormat ? { workingFormat: project.workingFormat } : {}),
+        ...(project.colorManagement ? { colorManagement: project.colorManagement } : {}),
       },
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -698,6 +706,8 @@ export const LoadedEditor = memo(function LoadedEditor({
         />
       </InteractionLockRegion>
 
+      <SessionRefusalNotice />
+
       {/* Main Layout: Full-height sidebar + vertical split */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Sidebar - Media Library (full column mode) */}
@@ -853,6 +863,7 @@ export const LoadedEditor = memo(function LoadedEditor({
 
       <EditorDialogHost projectId={projectId} />
       <TimelineDialogHost />
+      <TranscriptionPromptHost />
       <SessionRecoveryDialog />
 
       {/* Single global cursor-readout for IO (in/out) drags across all surfaces. */}

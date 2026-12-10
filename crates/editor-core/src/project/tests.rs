@@ -1168,6 +1168,62 @@ fn reads_a_text_s_shadow() {
 }
 
 #[test]
+fn reads_the_css_colours_caption_styles_write_and_writes_hex_back() {
+    // The caption presets give a translucent box and shadow as CSS `rgba()`.
+    let subtitle = r##"{"id": "cap", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "subtitle",
+        "cues": [{"id": "c0", "startSeconds": 0, "endSeconds": 1, "text": "Hello"}],
+        "fontFamily": "Inter", "fontSize": 32, "color": "#ffffff", "backgroundColor": "rgba(0, 0, 0, 0.55)",
+        "textShadow": {"offsetX": 0, "offsetY": 3, "blur": 10, "color": "rgba(0, 0, 0, 0.75)"},
+        "transform": {"x": 0, "y": 0, "width": 200, "height": 60}}"##;
+    let opaque = TEXT.replace(r##""track-0""##, r##""track-1""##).replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "backgroundColor": "rgb(17, 34, 51)""##,
+    );
+    let p = Project::parse(&project(&format!("{subtitle}, {opaque}"), "")).unwrap();
+    let layers = p.layers_at(0);
+    let Content::Subtitle(sub) = &layers.iter().find(|l| l.id == "cap").unwrap().content else {
+        panic!("a subtitle layer");
+    };
+    assert_eq!(sub.background, Some([0, 0, 0, 140]));
+    assert_eq!(sub.shadow.map(|s| s.color), Some([0, 0, 0, 191]));
+    let Content::Text(text) = &layers.iter().find(|l| l.id == "t").unwrap().content else {
+        panic!("a text layer");
+    };
+    assert_eq!(text.background, Some([17, 34, 51, 255]));
+
+    let json = p.to_json().unwrap();
+    for written in ["#0000008c", "#000000bf", "#112233"] {
+        assert!(json.contains(written), "{written}");
+    }
+    assert!(!json.contains("rgb"));
+    let reread = Project::parse(&json).unwrap();
+    assert_eq!(reread.layers_at(0).len(), 2);
+    assert!(reread.layers_at(0).iter().any(
+        |l| matches!(&l.content, Content::Subtitle(s) if s.background == Some([0, 0, 0, 140]))
+    ));
+
+    for bad in [
+        "rgba(0, 0, 0, 2)",
+        "rgb(300, 0, 0)",
+        "rgba(0, 0, 0, 0.5, 1)",
+        "rgb(0, 0)",
+        "black",
+    ] {
+        let item = TEXT.replace(
+            r##""text": "Hi""##,
+            &format!(r##""text": "Hi", "backgroundColor": "{bad}""##),
+        );
+        assert!(
+            Project::parse(&project(&item, ""))
+                .unwrap_err()
+                .0
+                .contains("backgroundColor"),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn refuses_the_text_it_does_not_draw() {
     let cases = [
         (r##""fontSize": 32"##, r##""fontSize": 0"##, "is 0 px"),
@@ -2151,4 +2207,59 @@ fn the_working_format_round_trips_and_stays_the_engines() {
     );
     assert_eq!(half_keys.len(), 48);
     assert!(half_keys.iter().zip(&float_keys).all(|(a, b)| a != b));
+}
+
+#[test]
+fn colour_management_round_trips_hashes_and_stays_the_engines() {
+    let managed = project("", "").replace(
+        r##""backgroundColor": "#202020""##,
+        r##""backgroundColor": "#202020", "workingFormat": "float32", "colorManagement": {
+            "config": "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5", "workingSpace": "ACEScg",
+            "display": "sRGB - Display", "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+            "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"}"##,
+    );
+    let p = Project::parse(&managed).unwrap();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert_eq!(p.color_management, Some(ColorManagement::aces()));
+    assert_eq!(Project::parse(&p.to_json().unwrap()).unwrap(), p);
+
+    // Absent, the project is not colour managed and the frame keys are those it had.
+    let plain = Project::parse(&project(IMAGE, "")).unwrap();
+    assert_eq!(plain.color_management, None);
+    let mut switched = plain.clone();
+    switched.working_format = WorkingFormat::Float32;
+    let float_keys = switched.visual_frame_hashes((64, 36), &HashMap::new());
+    switched.color_management = Some(ColorManagement::aces());
+    let managed_keys = switched.visual_frame_hashes((64, 36), &HashMap::new());
+    assert!(float_keys.iter().zip(&managed_keys).all(|(a, b)| a != b));
+
+    for (bad, why) in [
+        (r#""config": "ocio://default""#, "not pinned"),
+        (r#""config": "relative/config.ocio""#, "absolute"),
+        (r#""workingSpace": " ""#, "empty"),
+    ] {
+        let key = bad.split(':').next().unwrap();
+        let doc = managed.replace(
+            &managed[managed.find(key).unwrap()..]
+                .split([',', '}'])
+                .next()
+                .unwrap()
+                .to_string(),
+            bad,
+        );
+        let err = Project::parse(&doc).unwrap_err().0;
+        assert!(err.contains(why), "{bad}: {err}");
+    }
+
+    // A document patch keeps the engine's colour management and cannot set it.
+    let patch = r##"{"ops": [{"op": "set", "key": "metadata",
+        "value": {"width": 640, "height": 360, "fps": 24, "backgroundColor": "#202020"}}]}"##;
+    let (patched, _) = io::apply_compat_json_patch(&p, None, patch).unwrap();
+    assert_eq!(patched.color_management, Some(ColorManagement::aces()));
+    let default = Project::parse(&project("", "")).unwrap();
+    let sneaky = r##"{"ops": [{"op": "set", "key": "metadata", "value": {"width": 640, "height": 360,
+        "fps": 24, "colorManagement": {"config": "ocio://cg-config-v4.0.0_aces-v2.0_ocio-v2.5",
+        "workingSpace": "ACEScg", "display": "sRGB - Display", "view": "Raw", "hdrView": "Raw"}}}]}"##;
+    let (patched, _) = io::apply_compat_json_patch(&default, None, sneaky).unwrap();
+    assert_eq!(patched.color_management, None);
 }

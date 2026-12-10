@@ -3,6 +3,7 @@ import {
   EMPTY_AUDIO_TELEMETRY,
   isViewportKey,
   type AudioTelemetry,
+  type ColorConfigDescription,
   type EditorCommand,
   type JournalStatus,
   type MediaViewerInfo,
@@ -98,6 +99,8 @@ export interface EngineOpenParams {
   cacheDir?: string
   journalPath?: string
   compositionId?: string | null
+  /** An extended-range (`rgbaf16`) ring for the HDR view; kept here so crash recovery reopens it. */
+  hdr?: boolean
 }
 
 export interface EnginePlaybackInfo {
@@ -245,6 +248,30 @@ const DEFAULT_VIEWER_RING = 4
 const DEFAULT_VIEWER_PREROLL = 2
 const STABLE_WORKER_MS = 10_000
 
+/** One downloadable local-inference model, as the engine's model store reports it. */
+export interface SubtitleCueInfo {
+  readonly start: number
+  readonly end: number
+  readonly text: string
+}
+
+export interface VisionModelInfo {
+  readonly id: string
+  readonly label: string
+  readonly licence: string
+  readonly installed: boolean
+  readonly missing: readonly string[]
+  readonly downloadBytes: number
+  readonly installedBytes: number
+  readonly path: string
+  readonly files: ReadonlyArray<{
+    readonly name: string
+    readonly url: string
+    readonly sha256: string
+    readonly bytes: number
+  }>
+}
+
 export class EngineHost {
   private readonly options: EngineHostOptions
   private readonly SurfaceTableCtor: MainAddon['SurfaceTable']
@@ -273,6 +300,8 @@ export class EngineHost {
   private lastRequest = 0
   private shuttingDown = false
   private recovering: Promise<void> | null = null
+  /** The viewers' reopen after the last recovery; nothing but `waitRecovery` waits for it. */
+  private reopeningViewers: Promise<void> | null = null
   private cancelBackoff: (() => void) | null = null
   private consecutiveCrashes = 0
   private workerReadyAt = 0
@@ -489,6 +518,15 @@ export class EngineHost {
             if (this.recovering === recovery) this.recovering = null
           })
           this.recovering = recovery
+          // The viewers reopen once the recovery is over, never inside it: a viewer open asked for meanwhile holds its
+          // key while it waits for the recovery, so a recovery waiting for that key would wait for ever.
+          void recovery.then(() => {
+            if (this.recovering !== null || this.shuttingDown) return
+            const reopen: Promise<void> = this.reopenViewers().finally(() => {
+              if (this.reopeningViewers === reopen) this.reopeningViewers = null
+            })
+            this.reopeningViewers = reopen
+          })
         }
       })
     })
@@ -579,7 +617,6 @@ export class EngineHost {
     } catch (error) {
       this.options.onCommandError?.('recover', error instanceof Error ? error.message : String(error))
     }
-    if (!this.shuttingDown && this.child) await this.reopenViewers()
   }
 
   private clearViewportTables(): void {
@@ -879,16 +916,19 @@ export class EngineHost {
     this.viewerSlotsOut.clear()
   }
 
+  /** Reopens, each after the open or close already queued on its key, the viewers the last crash retired. */
   private async reopenViewers(): Promise<void> {
     await Promise.all(
       [...this.viewers.keys()].map((key) =>
         this.serialViewer(key, async () => {
           const record = this.viewers.get(key)
-          if (!record || this.shuttingDown) return
+          // A viewer closed meanwhile has no record; one opened again meanwhile already draws under its own generation.
+          if (!record || record.generation > 0 || this.shuttingDown || !this.child || !this.workerReady) return
           try {
             await this.openViewerInternal(key, record.spec, record, true)
             this.viewerPost(key, { type: 'viewerSeek', frame: record.position, request: record.lastRequest || undefined }, 'seek')
           } catch (error) {
+            if (this.shuttingDown) return
             this.options.onCommandError?.('recover', `${key} viewer: ${error instanceof Error ? error.message : String(error)}`)
           }
         }),
@@ -919,7 +959,6 @@ export class EngineHost {
       const res = await this.request(
         { type: 'openViewer', viewportKey: key, viewerGeneration: generation, spec, ring: this.options.viewerRing ?? DEFAULT_VIEWER_RING },
         30000,
-        fromRecovery,
       )
       const native = res.info as EnginePlaybackInfo
       let table: NativeSurfaceTable
@@ -957,7 +996,13 @@ export class EngineHost {
         framesDroppedStale: 0,
         framesDroppedStaleGen: 0,
       }
-      if (!fromRecovery) record.position = 0
+      if (!fromRecovery) {
+        // A fresh open takes the renderer's numbering as it comes: a reloaded renderer counts a key's requests from 1
+        // again, and the retired playback's frames are already dropped by generation.
+        record.position = 0
+        record.shownRequest = 0
+        record.lastRequest = 0
+      }
       record.spec = spec
       record.generation = generation
       record.table = table
@@ -1019,6 +1064,11 @@ export class EngineHost {
         counts: res.counts ?? null,
       })
     })
+  }
+
+  /** Closes every open viewer: the renderer that drove them is gone (it reloaded, navigated or crashed). */
+  closeAllViewers(): Promise<void> {
+    return Promise.all([...this.viewers.keys()].map((key) => this.closeViewer(key))).then(() => undefined)
   }
 
   viewerInfo(key: MediaViewerKey): MediaViewerInfo | null {
@@ -1476,6 +1526,84 @@ export class EngineHost {
     }
   }
 
+  /**
+   * Local transcription in the engine process; resolves to the transcript JSON (source seconds). Rejects with
+   * "cancelled" after `transcribeCancel(jobId)` and with "over budget: {neededBytes, budgetBytes}" when the memory
+   * budget cannot grant the reservation and `allowOverBudget` is not set.
+   */
+  async transcribeMedia(req: {
+    readonly jobId: string
+    readonly path: string
+    readonly modelsRoot: string
+    readonly runtimePath: string
+    readonly modelId: string
+    readonly language?: string
+    readonly allowOverBudget?: boolean
+  }): Promise<string> {
+    const res = await this.request({ type: 'transcribeMedia', ...req }, 6 * 60 * 60 * 1000)
+    return String(res.transcript ?? '')
+  }
+
+  async transcribeProgress(jobId: string): Promise<{ stage: string; progress: number } | null> {
+    const res = await this.request({ type: 'transcribeProgress', jobId }, 10000)
+    return (res.progress ?? null) as { stage: string; progress: number } | null
+  }
+
+  async transcribeCancel(jobId: string): Promise<boolean> {
+    const res = await this.request({ type: 'transcribeCancel', jobId }, 10000)
+    return res.cancelled === true
+  }
+
+  async transcribeReservation(
+    modelId: string,
+    seconds: number,
+  ): Promise<{ neededBytes: number; budgetBytes: number }> {
+    const res = await this.request({ type: 'transcribeReservation', modelId, seconds }, 10000)
+    return res.reservation as { neededBytes: number; budgetBytes: number }
+  }
+
+  async subtitlesParse(text: string, format: string): Promise<SubtitleCueInfo[]> {
+    const res = await this.request({ type: 'subtitlesParse', text, format }, 30000)
+    return (res.cues ?? []) as SubtitleCueInfo[]
+  }
+
+  async subtitlesWrite(cues: readonly SubtitleCueInfo[], format: string): Promise<string> {
+    const res = await this.request({ type: 'subtitlesWrite', cues, format }, 30000)
+    return String(res.text ?? '')
+  }
+
+  /** The transcript's pauses of at least `minGap` seconds (source seconds; `Transcript::pauses` in editor-core). */
+  async transcriptPauses(
+    transcriptJson: string,
+    minGap: number,
+    window?: { readonly start: number; readonly end: number },
+  ): Promise<{ start: number; end: number }[]> {
+    const res = await this.request({ type: 'transcriptPauses', transcriptJson, minGap, window }, 30000)
+    return (res.pauses ?? []) as { start: number; end: number }[]
+  }
+
+  /** Every transcript's words as the open session's main timeline plays them (timeline seconds, cut parts left out). */
+  async captionsForProject(
+    transcripts: readonly { readonly mediaId: string; readonly transcriptJson: string }[],
+  ): Promise<SubtitleCueInfo[]> {
+    const res = await this.request({ type: 'captionsForProject', transcripts }, 30000)
+    return (res.cues ?? []) as SubtitleCueInfo[]
+  }
+
+  async visionModels(modelsRoot: string): Promise<VisionModelInfo[]> {
+    const res = await this.request({ type: 'visionModels', modelsRoot }, 10000)
+    return (res.models ?? []) as VisionModelInfo[]
+  }
+
+  async visionInstallPart(modelsRoot: string, modelId: string, fileName: string): Promise<void> {
+    await this.request({ type: 'visionInstallPart', modelsRoot, modelId, fileName }, 120000)
+  }
+
+  async visionRemoveModel(modelsRoot: string, modelId: string): Promise<boolean> {
+    const res = await this.request({ type: 'visionRemoveModel', modelsRoot, modelId }, 30000)
+    return res.removed === true
+  }
+
   async decodeAudioMono16k(absPath: string): Promise<Float32Array> {
     const res = await this.request({ type: 'decodeAudioMono16k', path: absPath }, 120000)
     const samples = res.samples as Float32Array | number[] | Uint8Array | ArrayBuffer
@@ -1490,6 +1618,16 @@ export class EngineHost {
   async exportCapabilities(): Promise<{ codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }> {
     const res = await this.request({ type: 'exportCapabilities' }, 10000)
     return res.capabilities as { codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }
+  }
+
+  async builtinColorConfigs(): Promise<string[]> {
+    const res = await this.request({ type: 'builtinColorConfigs' }, 10000)
+    return (res.configs as string[]) ?? []
+  }
+
+  async describeColorConfig(config: string): Promise<ColorConfigDescription> {
+    const res = await this.request({ type: 'describeColorConfig', config }, 30000)
+    return res.description as ColorConfigDescription
   }
 
   async startExport(req: Record<string, unknown>): Promise<string> {
@@ -2039,7 +2177,7 @@ export class EngineHost {
   }
 
   async waitRecovery(): Promise<void> {
-    if (this.recovering) await this.recovering
+    while (this.recovering || this.reopeningViewers) await (this.recovering ?? this.reopeningViewers)
   }
 
   async closeAndShutdown(): Promise<EngineCounts> {

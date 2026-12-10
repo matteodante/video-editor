@@ -1,0 +1,23 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "O mecanismo não consegue abrir este projeto",
+      "reason": "Motivo: {{reason}}",
+      "reasonWithClip": "Motivo: {{reason}} (clipe \"{{clip}}\")",
+      "unavailable": "Até ele abrir, não há prévia, reprodução, exportação nem desfazer, e ripple, roll, slip, slide, inserção e sobrescrita são recusados. As outras edições e Salvar continuam funcionando.",
+      "help": "Remova ou altere o que o motivo indica: para um clipe revertido, escolha Desfazer reversão no menu dele ou exclua-o. O projeto abre assim que o mecanismo o aceita, e essa edição não pode ser desfeita.",
+      "selectClip": "Selecionar clipe",
+      "dismiss": "Fechar"
+    },
+    "edit": {
+      "ripple": "O corte ripple precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
+      "roll": "O corte roll precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
+      "slip": "A edição slip precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
+      "slide": "A edição slide precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
+      "insert": "A edição de inserção precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
+      "overwrite": "A edição de sobrescrita precisa do mecanismo, que não consegue abrir este projeto: {{reason}}"
+    },
+    "changeRefused": "O mecanismo recusou esta alteração, e a linha do tempo voltou atrás: {{reason}}",
+    "reverseVideoUnavailable": "Vídeo revertido ainda não pode ser visualizado nem exportado"
+  }
+}

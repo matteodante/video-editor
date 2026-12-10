@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "カラーマネジメント",
+    "description": "OpenColorIO のコンフィグを通じて、このプロジェクトを選んだシーンリニアの作業色空間で合成し、プロジェクトを 32 ビット浮動小数点に切り替えます。",
+    "hdrHint": "HDR 表示と HDR 書き出しには、Rec.2100 PQ ディスプレイを持つコンフィグが必要です。",
+    "config": {
+      "label": "コンフィグ",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "カスタムコンフィグファイル…",
+      "fileFilter": "OpenColorIO コンフィグ",
+      "file": "ファイル: {{path}}"
+    },
+    "workingSpace": "作業色空間",
+    "display": "ディスプレイ",
+    "view": "ビュー",
+    "hdrView": "HDR ビュー",
+    "noHdr": "このコンフィグでは HDR 表示も HDR 書き出しも使えません。",
+    "loading": "コンフィグを読み込んでいます…",
+    "errors": {
+      "describe": "このコンフィグを読み込めませんでした: {{message}}",
+      "unusable": "このコンフィグには、シーンリニアの作業色空間か、ビューを持つディスプレイがありません。",
+      "apply": "カラーマネジメントは変更されませんでした: {{message}}",
+      "builtins": "組み込みコンフィグを一覧できませんでした: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "HDR ビューを表示 (Rec.2100 PQ)",
+      "showSdr": "SDR ビューを表示",
+      "noHeadroom": "このディスプレイは HDR のヘッドルームを報告していません。SDR の白を超える値はクリップされるため、ここでは HDR ビューが明るい SDR 映像のように見えます。",
+      "needsConfig": "HDR 表示には、Rec.2100 PQ ディスプレイを持つコンフィグでカラーマネジメントされたプロジェクトが必要です。"
+    },
+    "export": {
+      "dynamicRange": "ダイナミックレンジ",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100、10 ビット HEVC)",
+      "hlg": "HDR HLG (Rec.2100、10 ビット HEVC)",
+      "needsConfig": "HDR 書き出しには、Rec.2100 ディスプレイを持つコンフィグでカラーマネジメントされたプロジェクトが必要です。"
+    }
+  }
+}

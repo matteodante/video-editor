@@ -1108,3 +1108,101 @@ fn hundred_active_expressions_add_at_most_one_millisecond_per_frame() {
         );
     }
 }
+
+/// Fifty shape layers on a grid, each with a rotation expression that never ends (it runs until
+/// the operation budget stops it); with `readers`, each also has an opacity expression that reads
+/// its own rotation.
+fn runaway_project(readers: bool, enabled: bool) -> Project {
+    let mut tracks = Vec::new();
+    let mut items = Vec::new();
+    let mut keyframes = Vec::new();
+    for i in 0..50 {
+        let id = format!("r{i}");
+        let (x, y) = (
+            (i % 10) as f64 * 160.0 - 720.0,
+            (i / 10) as f64 * 160.0 - 320.0,
+        );
+        tracks.push(json!({"id": format!("v{i}"), "kind": "video", "visible": true, "order": i, "items": []}));
+        items.push(
+            json!({"id": id, "trackId": format!("v{i}"), "from": 0, "durationInFrames": FRAMES,
+            "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff",
+            "transform": {"x": x, "y": y, "width": 80, "height": 80}}),
+        );
+        let mut expressions = vec![json!({"type": "expression", "targetProperty": "rotation",
+            "source": "while (true) {}", "enabled": enabled, "language": "ae"})];
+        if readers {
+            expressions.push(json!({"type": "expression", "targetProperty": "opacity",
+                "source": "transform.rotation / 360", "enabled": enabled, "language": "ae"}));
+        }
+        keyframes.push(json!({"itemId": id, "lanes": [], "links": [], "expressions": expressions}));
+    }
+    parse(
+        &json!({
+            "schemaVersion": "2.1", "id": "runaway", "name": "Runaway expressions",
+            "metadata": {"width": SIZE.0, "height": SIZE.1, "fps": FPS},
+            "timeline": {"tracks": tracks, "items": items, "transitions": [],
+                "keyframes": keyframes, "compositions": []}
+        })
+        .to_string(),
+    )
+}
+
+/// Median and 95th percentile of the time to draw each of `frames` frames (as the gate above
+/// draws one), after one untimed frame.
+fn frame_times(project: &Project, frames: i64) -> (f64, f64) {
+    let media = HashMap::new();
+    let mut out = Vec::new();
+    draw_frame(project, &Mono, &media, 0, &mut out);
+    let mut ms: Vec<f64> = (0..frames)
+        .map(|frame| {
+            out.clear();
+            let start = Instant::now();
+            draw_frame(project, &Mono, &media, frame, &mut out);
+            let took = start.elapsed().as_secs_f64() * 1e3;
+            black_box(&out);
+            took
+        })
+        .collect();
+    ms.sort_by(f64::total_cmp);
+    (percentile(&ms, 50), percentile(&ms, 95))
+}
+
+/// What fifty expressions that never end cost per frame: each runs until the operation budget
+/// stops it. Reported, not gated: the number is the cost of a broken project, which must stay
+/// bounded and should stay small.
+///
+/// ```sh
+/// cargo test --release -p editor-core --test expression_perf runaway -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "perf: run in release with --ignored"]
+fn fifty_runaway_expressions_cost_per_frame() {
+    const TIMED: i64 = 20;
+    let mut report = serde_json::Map::new();
+    for (key, readers) in [("independent", false), ("read_by_opacity", true)] {
+        let on = runaway_project(readers, true);
+        let off = runaway_project(readers, false);
+        // Every runaway expression fails with the budget error and draws its value before it.
+        let scene = Scene::root(&on).measured(Some(&Mono));
+        let rotation = editor_types::property::PropertyId::Rotation;
+        let r = expression_report(&scene, "r0", &rotation, 0.0, FPS).expect("an expression");
+        assert_eq!(
+            r.error.map(|e| e.message).as_deref(),
+            Some("RangeError: the expression ran past its operation budget")
+        );
+        let (on_median, on_p95) = frame_times(&on, TIMED);
+        let (off_median, _) = frame_times(&off, TIMED);
+        report.insert(
+            key.into(),
+            json!({"expressions": if readers { 100 } else { 50 }, "runaway": 50,
+                "frames": TIMED, "on_median_ms": on_median, "on_p95_ms": on_p95,
+                "off_median_ms": off_median, "added_median_ms": on_median - off_median}),
+        );
+    }
+    let report = json!({
+        "test": "expression_perf runaway",
+        "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+        "cases": report,
+    });
+    println!("{report}");
+}

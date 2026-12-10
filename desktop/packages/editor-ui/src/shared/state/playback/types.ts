@@ -36,6 +36,8 @@ export interface PlaybackState {
   previewItemId: string | null
   useProxy: boolean
   previewQuality: PreviewQuality
+  /** The viewer shows the project's HDR view (Rec.2100 PQ) instead of its SDR view. */
+  hdrView: boolean
   compositionVisualFrozen: boolean
 }
 
@@ -62,5 +64,6 @@ export interface PlaybackActions {
   setPreviewFrame: (frame: number | null, itemId?: string | null) => void
   toggleUseProxy: () => void
   setPreviewQuality: (quality: PreviewQuality) => void
+  toggleHdrView: () => void
   setCompositionVisualFrozen: (frozen: boolean) => void
 }

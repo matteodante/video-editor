@@ -1,0 +1,41 @@
+{
+  "colorManagement": {
+    "title": "Color management",
+    "description": "Composites this project in the chosen scene-linear working space through an OpenColorIO config, and turns the project to 32-bit float.",
+    "hdrHint": "HDR viewing and HDR export need a config with a Rec.2100 PQ display.",
+    "config": {
+      "label": "Config",
+      "studio": "ACES {{aces}} Studio (OCIO {{ocio}})",
+      "cg": "ACES {{aces}} CG (OCIO {{ocio}})",
+      "custom": "Custom config file…",
+      "fileFilter": "OpenColorIO config",
+      "file": "File: {{path}}"
+    },
+    "workingSpace": "Working space",
+    "display": "Display",
+    "view": "View",
+    "hdrView": "HDR view",
+    "noHdr": "This config offers no HDR viewing or HDR export.",
+    "loading": "Reading the config…",
+    "errors": {
+      "describe": "Could not read this config: {{message}}",
+      "unusable": "This config has no scene-linear working space or no display with a view.",
+      "apply": "Color management was not changed: {{message}}",
+      "builtins": "Could not list the built-in configs: {{message}}"
+    },
+    "viewer": {
+      "hdr": "HDR",
+      "showHdr": "Show the HDR view (Rec.2100 PQ)",
+      "showSdr": "Show the SDR view",
+      "noHeadroom": "This display reports no HDR headroom: values above SDR white are clipped, so the HDR view looks like a brighter SDR picture here.",
+      "needsConfig": "HDR viewing needs a color-managed project whose config has a Rec.2100 PQ display."
+    },
+    "export": {
+      "dynamicRange": "Dynamic range",
+      "sdr": "SDR (Rec.709)",
+      "pq": "HDR PQ (Rec.2100, 10-bit HEVC)",
+      "hlg": "HDR HLG (Rec.2100, 10-bit HEVC)",
+      "needsConfig": "HDR export needs a color-managed project whose config has a Rec.2100 display."
+    }
+  }
+}

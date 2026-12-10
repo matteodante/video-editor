@@ -8,6 +8,7 @@ pub mod compositing;
 pub mod device;
 pub mod effect_chain;
 pub mod effects;
+pub mod hdr;
 pub mod input_color;
 pub mod interop;
 pub mod pool;

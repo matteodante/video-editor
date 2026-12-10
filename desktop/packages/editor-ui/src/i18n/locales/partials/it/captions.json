@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Importa sottotitoli…",
+    "exportCaptions": "Esporta sottotitoli…"
+  },
+  "captions": {
+    "format": "Formato",
+    "cueCount_one": "{{count}} sottotitolo",
+    "cueCount_other": "{{count}} sottotitoli",
+    "export": {
+      "title": "Esporta sottotitoli",
+      "description": "Scrive i sottotitoli come li riproduce la timeline, senza le parti tagliate.",
+      "source": "Origine",
+      "sources": {
+        "transcript": "Parole della trascrizione",
+        "captions": "Elementi sottotitolo"
+      },
+      "loading": "Lettura delle trascrizioni dei media della timeline…",
+      "nothing": "Niente da esportare: nessun media della timeline ha una trascrizione e la timeline non ha elementi sottotitolo.",
+      "transcriptFailed": "Impossibile leggere le trascrizioni: {{message}}",
+      "save": "Salva…",
+      "saving": "Salvataggio…",
+      "savedTo": "Salvato in {{path}}",
+      "saveFailed": "Impossibile salvare il file: {{message}}"
+    },
+    "import": {
+      "title": "Importa sottotitoli",
+      "description": "Aggiunge i sottotitoli di un file SRT, WebVTT o ASS a una nuova traccia sottotitoli, ciascuno al suo tempo.",
+      "chooseFile": "Scegli file…",
+      "reading": "Lettura del file…",
+      "empty": "Il file non contiene sottotitoli da aggiungere.",
+      "readFailed": "Impossibile leggere il file: {{message}}",
+      "add": "Aggiungi alla timeline",
+      "added_one": "Aggiunto {{count}} sottotitolo su una nuova traccia sottotitoli",
+      "added_other": "Aggiunti {{count}} sottotitoli su una nuova traccia sottotitoli"
+    }
+  }
+}

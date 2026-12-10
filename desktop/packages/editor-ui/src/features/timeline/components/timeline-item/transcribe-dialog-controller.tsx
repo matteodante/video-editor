@@ -1,18 +1,14 @@
 import { memo } from 'react'
-import { cancelMediaTranscriptionJob } from '@/features/timeline/deps/media-transcription-service'
+import { i18n } from '@/i18n'
+import {
+  cancelMediaTranscriptionJob,
+  transcriptionProgressLabel,
+  transcriptionProgressPercent,
+} from '@/features/timeline/deps/media-transcription-service'
 import {
   TranscribeDialog,
   type TranscribeDialogValues,
 } from '@/features/timeline/deps/transcribe-dialog'
-import {
-  getTranscriptionProgressDetail,
-  getTranscriptionProgressLabel,
-  isIndeterminateTranscriptionProgress,
-} from '@/shared/utils/transcription-progress'
-import {
-  isTranscriptionOutOfMemoryError,
-  TRANSCRIPTION_OOM_HINT,
-} from '@/shared/utils/transcription-cancellation'
 import type { CaptionDialogState } from './use-caption-dialog-state'
 
 export interface CaptionGenerationCallbacks {
@@ -42,6 +38,7 @@ export const TranscribeDialogController = memo(function TranscribeDialogControll
   }
 
   const { dialogOpen, setDialogOpen, mediaFileName, mediaHasTranscript, transcriptStatus, transcriptProgress, dialogError, setDialogError } = caption
+  const progressPercent = transcriptionProgressPercent(transcriptProgress)
 
   return (
     <TranscribeDialog
@@ -53,23 +50,15 @@ export const TranscribeDialogController = memo(function TranscribeDialogControll
       fileName={mediaFileName}
       hasTranscript={mediaHasTranscript}
       isRunning={transcriptStatus === 'queued' || transcriptStatus === 'transcribing'}
-      progressPercent={transcriptProgress ? Math.round(transcriptProgress.progress * 100) : null}
-      progressIndeterminate={
-        transcriptProgress ? isIndeterminateTranscriptionProgress(transcriptProgress) : false
-      }
-      progressLabel={
-        transcriptProgress ? getTranscriptionProgressLabel(transcriptProgress) : 'Transcribing...'
-      }
-      progressDetail={
-        transcriptProgress ? getTranscriptionProgressDetail(transcriptProgress) : null
-      }
+      progressPercent={progressPercent}
+      progressIndeterminate={progressPercent === null}
+      progressLabel={transcriptionProgressLabel(transcriptProgress)}
       errorMessage={dialogError}
       onStart={(values: TranscribeDialogValues) => {
         setDialogError(null)
         const handleError = (error: unknown) => {
-          const baseMessage = error instanceof Error ? error.message : 'Failed to generate captions'
           setDialogError(
-            isTranscriptionOutOfMemoryError(error) ? TRANSCRIPTION_OOM_HINT : baseMessage,
+            error instanceof Error ? error.message : i18n.t('transcription.errors.captionsFailed'),
           )
         }
         try {

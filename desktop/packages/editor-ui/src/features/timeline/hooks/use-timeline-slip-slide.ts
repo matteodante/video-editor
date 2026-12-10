@@ -16,6 +16,8 @@ import { useLinkedEditPreviewStore } from '../stores/linked-edit-preview-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { slipItem, slideItem } from '../stores/actions/item-actions'
 import { beginEditPreviewDrag, clearEditPreviewsAfter } from '../stores/edit-preview-drag'
+import { useSessionStore } from '../stores/session-store'
+import { refuseSessionEdit } from '../stores/session-refusal'
 import {
   getSourceProperties,
   isMediaItem,
@@ -780,6 +782,9 @@ export function useTimelineSlipSlide(
 
   const beginSlipSlideGesture = useCallback(
     (startX: number, mode: 'slip' | 'slide') => {
+      // The session applies slip and slide; while the engine refuses the project, say why before
+      // a preview starts.
+      if (refuseSessionEdit(mode, useSessionStore.getState().sessionRefusal)) return
       commitPreviewFrameToCurrentFrame()
       dragGenerationRef.current = beginEditPreviewDrag()
 

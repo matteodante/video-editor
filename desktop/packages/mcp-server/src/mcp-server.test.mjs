@@ -287,6 +287,8 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.ok(audio.sdkMethods.some((m) => m.fullName === 'studio.markers.addBeats'))
   assert.ok(audio.capabilities.some((c) => c.id === 'audio-mixer-buses-automation'))
   assert.ok(audio.commands.some((c) => c.name === 'mapClipChannels' && c.domain === 'mixer'))
+  assert.ok(audio.capabilities.some((c) => c.id === 'transcript-text-cuts-captions'))
+  assert.ok(full.commands.some((c) => c.name === 'deleteSourceRanges'))
 
   const compositingRes = await handleToolCall('catalog', { category: 'compositing' })
   const compositing = JSON.parse(compositingRes.content[0].text)

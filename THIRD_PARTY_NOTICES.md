@@ -13,7 +13,9 @@
 | assert_no_alloc (`1.1.2`) | Allocation checks around the audio device callback (debug and test builds) | BSD-1-Clause | `LICENSE` in the crate (`Copyright (c) 2020 Florian Jung`) |
 | dotlottie-rs / vello / parley | Vector & text rendering | MIT OR Apache-2.0 | Build-time `cbindgen` (`MPL-2.0`, not linked) |
 | DirectX Shader Compiler (`dxcompiler.dll`, Windows only) | `v1.9.2609`, fetched by `scripts/fetch-dxc.sh` | Apache-2.0 WITH LLVM-exception / NCSA (LLVM Release License) and MIT | `LICENSE-LLVM.txt` and `LICENCE-MIT.txt` shipped beside `dxcompiler.dll` (`dxil.dll` is not bundled) |
-| onnxruntime-web / onnxruntime-node / `@huggingface/transformers` | Local ONNX AI runtimes | MIT / Apache-2.0 | Packaged headers; native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) excluded from app bundles |
+| ONNX Runtime (`libonnxruntime`, `1.31.1`) | Local inference in `editor-vision`, fetched by `scripts/fetch-onnxruntime.sh` (macOS arm64 `onnxruntime-osx-arm64-1.31.1.tgz` SHA-256 `2e1344a1926ee50eb25b38153cb6992c3567515aef0e677a1a520a1798896d6f`; Windows x64 `onnxruntime-win-x64-1.31.1.zip` SHA-256 `5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c`) from `github.com/microsoft/onnxruntime/releases`, loaded at run time | MIT (`Copyright (c) Microsoft Corporation`) | `LICENSE` and `ThirdPartyNotices.txt` copied beside the library in the app's `Resources/onnxruntime/` (`resources/onnxruntime/` on Windows) |
+| `ort` / `ort-sys` (`2.0.0-rc.15`) | Rust bindings to ONNX Runtime in `editor-vision`, built without download features (`load-dynamic`) | MIT OR Apache-2.0 | Standard Cargo dependency notices |
+| onnxruntime-web / `@huggingface/transformers` | In-browser ONNX inference in `editor-ui` | MIT / Apache-2.0 | Packaged headers; their Node-only `onnxruntime-node` and native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) are not in app bundles |
 
 ## Weak Copyleft / Shared Native Dependencies
 
@@ -47,9 +49,29 @@ Both FFmpeg builders fetch these exact releases over HTTPS from upstream, check 
 | Noto Sans SC 2.004 (`@fontsource/noto-sans-sc` `5.3.2`) | `noto-sans-cjk-400.ttf` | SIL OFL-1.1, Reserved Font Name `Source` (not used by the subset's names) | `OFL-noto-sans-cjk.txt`; the font's name ID 0 reads `(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.` |
 | Noto Color Emoji 2.055 (`@fontsource/noto-color-emoji` `5.3.4`) | `noto-color-emoji-colrv1.ttf` | SIL OFL-1.1 | `OFL-noto-color-emoji.txt` (`Copyright 2021 Google Inc.`) |
 
+## OpenColorIO and Its Libraries, Statically Linked into `editor-color`
+
+`scripts/build-ocio-static.sh` and `scripts/build-ocio-static-win.sh` fetch these exact releases over HTTPS from upstream, check the SHA-256 pinned in `scripts/ocio-libs.sh` and build them as static libraries, which the `editor-color` crate links; no system, Homebrew or `pkg-config` copy is used. The licence texts ship in `vendor/ocio/<platform>/LICENSES/`, which `scripts/build-ocio-static.sh` (macOS) and `scripts/build-ocio-static-win.sh` (Windows, MSVC) write from each source archive, beside a `NOTICE.txt` naming every release below. `cargo xtask check-boundaries` fails when a version or SHA-256 pinned in `scripts/ocio-libs.sh` is missing from this table.
+
+| Component | Version / Source | License | Notes |
+|---|---|---|---|
+| OpenColorIO (Academy Software Foundation) | `2.5.2`, `https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.2.tar.gz`, SHA-256 `722601e01b78b7a12da4829cb450674935f404b0e508f3f20046fa77570e3272` | BSD-3-Clause (`LICENSE`) | Built with `OCIO_USE_SIMD=OFF` and without its apps, Python and Java bindings, OpenFX and Nuke plugins, tests or docs. Compiles in from its own `ext/` folder xxHash `0.8.1` (BSD-2-Clause) and headers stripped from SampleICC `1.2.6` (ICC Software License, Version 0.2), whose texts `THIRD-PARTY.md` carries (shipped as `LICENSES/OpenColorIO-THIRD-PARTY.txt`); `src/OpenColorIO/fileformats/FileFormatCDL.cpp` keeps its own BSD-3-Clause notice (`Copyright (c) 2014 Cinesite VFX Ltd, et al.`), shipped as `LICENSES/OpenColorIO-FileFormatCDL.txt`. The argparse, strutil, UnitTest, `FindNuke.cmake` and OpenFX Support Library code that `THIRD-PARTY.md` also lists serves only the apps, tests, CMake modules and plugins this build leaves out |
+| expat | `2.11.0`, `https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz`, SHA-256 `61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa` | MIT (`COPYING`) | XML parser for the CLF and CTF LUT files of a config |
+| yaml-cpp | `0.8.0`, `https://github.com/jbeder/yaml-cpp/archive/refs/tags/0.8.0.tar.gz`, SHA-256 `fbe74bbdcee21d656715688706da3c8becfd946d92cd44705cc6098bb23b3a16` | MIT (`LICENSE`) | YAML parser for `config.ocio` |
+| pystring | `1.1.4`, `https://github.com/imageworks/pystring/archive/refs/tags/v1.1.4.tar.gz`, SHA-256 `49da0fe2a049340d3c45cce530df63a2278af936003642330287b68cefd788fb` | BSD-3-Clause (`LICENSE`) | String helpers; the builder compiles its one source file |
+| Imath (Academy Software Foundation) | `3.2.1`, `https://github.com/AcademySoftwareFoundation/Imath/releases/download/v3.2.1/Imath-3.2.1.tar.gz`, SHA-256 `8e016fd33f240acacd457fcf9a2a0473e68aed57897fa4e27bc02a278aab23f8` | BSD-3-Clause (`LICENSE.md`) | The `half` float type (`Imath/half.h`), built with `IMATH_HALF_USE_LOOKUP_TABLE=OFF` |
+| zlib | `1.3.1`, `https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.xz`, SHA-256 `38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32` | Zlib (`LICENSE`) | Deflate for minizip-ng; only the static archive is linked |
+| minizip-ng | `4.0.10`, `https://github.com/zlib-ng/minizip-ng/archive/refs/tags/4.0.10.tar.gz`, SHA-256 `c362e35ee973fa7be58cc5e38a4a6c23cc8f7e652555daf4f115a9eb2d3a6be7` | Zlib (`LICENSE`) | Reads `.ocioz` config archives; built with zlib only (no bzip2, LZMA, zstd, OpenSSL, iconv or encryption) |
+
 ## Models Downloaded on User Demand (Not Bundled)
 
-The editor makes no network request the user did not initiate. Optional AI models (Whisper / Parakeet ASR, RIFE interpolation, CLIP / MiniLM semantic search) are downloaded on demand from Hugging Face only when triggered by the user and stored locally under `<userData>/models/` or browser Cache Storage.
+The editor makes no network request the user did not initiate. Optional AI models (RIFE interpolation, CLIP / MiniLM semantic search and the other browser-run models) are downloaded on demand from Hugging Face only when triggered by the user and stored in browser Cache Storage. The Whisper base speech model below is downloaded by the desktop shell only after the user clicks Download, checked against its SHA-256 and stored under `<userData>/models/`.
+
+Local transcription (`editor-vision`) offers one model. Nothing in the editor downloads it on its own: the engine's model store installs a file the host has downloaded at the user's request (`visionInstallPart`), verified against the SHA-256 compiled into `crates/editor-vision/src/manifest.rs` before it is renamed into place:
+
+| Model | Files (revision `27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c`) | License |
+|---|---|---|
+| Whisper base, ONNX export `huggingface.co/onnx-community/whisper-base` | `onnx/encoder_model.onnx` (`a9f3b752833b49e880dec91ee5b6d936112be7c3ea07c221024ba493439f46fe`), `onnx/decoder_model_merged.onnx` (`514903744bb1b45803ec571af99b31110491c6f77b0a154825866995fb124b73`), `vocab.json` (`50d6a919f0a0601d56a04eb583c780d18553aa388254ba3158eb6a00f13e2c1a`), `generation_config.json` (`61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0`), `config.json` (`f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b`) | Weights MIT (`github.com/openai/whisper` `LICENSE`, `Copyright (c) 2022 OpenAI`); ONNX export Apache-2.0 (model card of `onnx-community/whisper-base`) |
 
 ## Showcase Media (`docs/media/`)
 

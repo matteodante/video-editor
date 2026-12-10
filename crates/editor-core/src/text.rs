@@ -204,7 +204,8 @@ pub struct TextStyle {
     pub align: HAlign,
     pub vertical: VAlign,
     pub padding: f64,
-    pub background: Option<[u8; 3]>,
+    /// RGBA; an alpha below 255 draws the box translucent.
+    pub background: Option<[u8; 4]>,
     pub background_radius: f64,
     pub underline: bool,
     pub stroke: Option<(f64, [u8; 3])>,

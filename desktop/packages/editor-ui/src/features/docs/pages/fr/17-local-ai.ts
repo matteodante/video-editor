@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'La transcription se trouve dans la médiathèque et dans le flux Transcription, séparément de l’onglet IA.',
-            '**Parakeet** est le moteur rapide par défaut et couvre de nombreuses langues européennes.',
-            'Les modèles Whisper (Tiny, Base, Small, Large v3 Turbo) sont aussi disponibles, et Editor se replie sur Whisper quand c’est nécessaire.',
+            'La transcription s’exécute sur cet ordinateur avec **Whisper Base** (environ 290 Mo) ; aucun son ne quitte votre machine.',
+            'Le modèle se télécharge une seule fois, uniquement après un clic sur **Télécharger** dans la fenêtre de confirmation, et son SHA-256 est vérifié avant utilisation. Si une transcription demande plus de mémoire qu’il n’est possible d’en réserver, une fenêtre l’indique et propose **Transcrire quand même**.',
           ],
         },
         {
