@@ -929,6 +929,37 @@ fn a_track_matte_cuts_the_layer_before_its_styles_and_reads_a_matted_precomp() {
 }
 
 #[test]
+fn a_matte_layer_with_styles_mattes_through_its_styles_too() {
+    // The matte layer (the left half) strokes its outside edge; the white layer shows through the half and, at the
+    // stroke's opacity (0.75), through the stroke. The matte layer itself, stroke included, does not draw.
+    let fill = white(
+        "fill",
+        "t0",
+        0,
+        64,
+        r#", "trackMatte": {"layerId": "half", "mode": "alpha"}"#,
+    );
+    let half = white(
+        "half",
+        "t1",
+        -16,
+        32,
+        r##", "layerStyles": [{"id": "s", "kind": "stroke", "color": "#ff0000", "size": 3, "position": "outside"}]"##,
+    );
+    let (px, errs) =
+        render_project_frame(&matte_project(&format!("{fill}, {half}"), ""), 0, (64, 64));
+    assert_eq!(errs, 0);
+    let at = |x: usize| &px[(32 * 64 + x) * 4..(32 * 64 + x) * 4 + 3];
+    assert_eq!(at(16), [255, 255, 255], "inside the matte");
+    assert!(
+        at(33).iter().all(|&c| (i32::from(c) - 191).abs() <= 2),
+        "through the matte's stroke, white at its opacity: {:?}",
+        at(33)
+    );
+    assert_eq!(at(48), [0, 0, 0], "outside the matte and its stroke");
+}
+
+#[test]
 fn stacked_mask_modes_cut_a_layer_by_their_boolean() {
     // Mask A covers x < 48 on the top track, mask B x >= 16 under it; the white layer is under both.
     let mask = |id: &str, track: &str, x: i32, mode: &str| {
