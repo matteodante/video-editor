@@ -67,7 +67,7 @@ import {
   type ViewportAttachRequest,
 } from './channels'
 import { EngineHost } from './engine-host'
-import { type AiHost, registerAiIpc } from './ai-host'
+import { registerAiIpc, registerCaptionsIpc, resolveOnnxRuntimePath } from './ai-host'
 import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
 import {
@@ -89,8 +89,6 @@ export interface DesktopShellOptions {
   readonly uiDir: string
   readonly preloadPath: string
   readonly workerScript: string
-  readonly aiWorkerScript?: string
-  readonly aiServiceName?: string
   readonly cloudOrigin?: string
   readonly cloudForwardedHeaders?: readonly string[]
   readonly addonPath: string
@@ -217,7 +215,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   ])
 
   let host: EngineHost | null = null
-  let aiHost: AiHost | null = null
   let liveLog: LiveLog | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
   const stopWatchdog = () => {
@@ -236,7 +233,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   app.on('window-all-closed', () => {
     stopWatchdog()
     liveLog?.write('main', 'session.closing')
-    void Promise.all([host?.closeAndShutdown(), aiHost?.shutdown()]).finally(() => {
+    void Promise.resolve(host?.closeAndShutdown()).finally(() => {
       liveLog?.write('main', 'session.closed')
       liveLog?.close()
       app.quit()
@@ -350,12 +347,19 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       cloudOrigin: options.cloudOrigin,
       cloudForwardedHeaders: options.cloudForwardedHeaders,
     })
-    aiHost = registerAiIpc({
+    registerAiIpc({
       ipcMain,
-      workerScript:
-        options.aiWorkerScript ?? path.join(path.dirname(options.workerScript), 'ai-worker.cjs'),
-      userDataDir: app.getPath('userData'),
-      serviceName: options.aiServiceName,
+      getHost: () => host,
+      modelsRoot: path.join(app.getPath('userData'), 'models'),
+      runtimePath: resolveOnnxRuntimePath({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        shellDir: path.dirname(options.workerScript),
+      }),
+    })
+    registerCaptionsIpc({
+      ipcMain,
+      dialog,
       getHost: () => host,
       getWindow: () => (win.isDestroyed() ? null : win),
     })

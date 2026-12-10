@@ -1,0 +1,427 @@
+import type { Dialog, IpcMain } from 'electron'
+import * as fs from 'node:fs/promises'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { ModelDownloadProgress } from '@editor/host-bridge'
+import {
+  DOWNLOAD_CANCELLED,
+  downloadModel,
+  downloadToPart,
+  registerAiIpc,
+  registerCaptionsIpc,
+  resolveOnnxRuntimePath,
+} from './ai-host'
+import {
+  AI_TRANSCRIBE_CHANNEL,
+  AI_TRANSCRIBE_PROGRESS_CHANNEL,
+  CAPTIONS_OPEN_FILE_CHANNEL,
+  CAPTIONS_SAVE_FILE_CHANNEL,
+} from './channels'
+import type { EngineHost, VisionModelInfo } from './engine-host'
+
+describe('resolveOnnxRuntimePath', () => {
+  const shellDir = path.resolve('/repo/video-editor/desktop/apps/standalone/dist')
+  const dylib = (root: string) => path.join(root, 'vendor/onnxruntime/macos-arm64/libonnxruntime.dylib')
+  const resolve = (existing: readonly string[], overrides: Partial<Parameters<typeof resolveOnnxRuntimePath>[0]> = {}) =>
+    resolveOnnxRuntimePath({
+      isPackaged: false,
+      resourcesPath: path.resolve('/App.app/Contents/Resources'),
+      shellDir,
+      env: {},
+      platform: 'darwin',
+      existsSync: (p) => existing.includes(p),
+      ...overrides,
+    })
+
+  it('prefers EDITOR_ONNXRUNTIME_PATH, even when missing', () => {
+    expect(resolve([], { env: { EDITOR_ONNXRUNTIME_PATH: '/opt/ort/lib.dylib' }, isPackaged: true })).toBe(
+      path.resolve('/opt/ort/lib.dylib'),
+    )
+  })
+
+  it('uses the copy in the packaged resources', () => {
+    expect(resolve([], { isPackaged: true })).toBe(
+      path.resolve('/App.app/Contents/Resources/onnxruntime/libonnxruntime.dylib'),
+    )
+    expect(resolve([], { isPackaged: true, platform: 'win32' })).toBe(
+      path.resolve('/App.app/Contents/Resources/onnxruntime/onnxruntime.dll'),
+    )
+  })
+
+  it('finds the vendored runtime at the monorepo root in development', () => {
+    expect(resolve([dylib(path.resolve('/repo'))])).toBe(dylib(path.resolve('/repo')))
+  })
+
+  it('names the vendored runtime beside vendor/ffmpeg when it was not fetched', () => {
+    const editorRoot = path.resolve('/repo/video-editor')
+    expect(resolve([path.join(editorRoot, 'vendor/ffmpeg')])).toBe(dylib(editorRoot))
+  })
+
+  it('falls back to a path under the shell when nothing is vendored', () => {
+    expect(resolve([])).toBe(dylib(shellDir))
+  })
+})
+
+type FakeRoute = (signal: AbortSignal) => Response
+
+function fakeFetch(routes: Record<string, FakeRoute>): { fetch: typeof fetch; requested: string[] } {
+  const requested: string[] = []
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = String(input instanceof Request ? input.url : input)
+    requested.push(url)
+    expect(init?.redirect).toBe('manual')
+    const route = routes[url]
+    if (!route) throw new Error(`unexpected request ${url}`)
+    return route(init!.signal!)
+  }
+  return { fetch: fetchImpl, requested }
+}
+
+const bytes = (...values: number[]) => new Uint8Array(values)
+const body = (...chunks: Uint8Array[]) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk)
+      controller.close()
+    },
+  })
+const redirect = (location: string): FakeRoute => () => new Response(null, { status: 302, headers: { location } })
+
+let tmp = ''
+beforeEach(async () => {
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-ai-host-'))
+})
+afterEach(async () => {
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+describe('downloadToPart', () => {
+  it('follows https redirects into the .part file and reports the bytes received', async () => {
+    const { fetch, requested } = fakeFetch({
+      'https://models.example/a.onnx': redirect('https://cdn.example/blob/a'),
+      'https://cdn.example/blob/a': () => new Response(body(bytes(1, 2), bytes(3)), { status: 200 }),
+    })
+    const partPath = path.join(tmp, 'm/a.onnx.part')
+    const received: number[] = []
+    await downloadToPart({
+      url: 'https://models.example/a.onnx',
+      partPath,
+      signal: new AbortController().signal,
+      fetch,
+      onBytes: (n) => received.push(n),
+    })
+    expect(requested).toEqual(['https://models.example/a.onnx', 'https://cdn.example/blob/a'])
+    expect([...(await fs.readFile(partPath))]).toEqual([1, 2, 3])
+    expect(received).toEqual([2, 3])
+  })
+
+  it('refuses a redirect to plain http and leaves no .part file', async () => {
+    const { fetch, requested } = fakeFetch({
+      'https://models.example/a.onnx': redirect('http://cdn.example/blob/a'),
+    })
+    const partPath = path.join(tmp, 'a.onnx.part')
+    await fs.writeFile(partPath, 'stale')
+    await expect(
+      downloadToPart({ url: 'https://models.example/a.onnx', partPath, signal: new AbortController().signal, fetch }),
+    ).rejects.toThrow(/not https/)
+    expect(requested).toEqual(['https://models.example/a.onnx'])
+    await expect(fs.stat(partPath)).rejects.toThrow()
+  })
+
+  it('rejects an HTTP error', async () => {
+    const { fetch } = fakeFetch({ 'https://models.example/a.onnx': () => new Response('gone', { status: 404 }) })
+    await expect(
+      downloadToPart({
+        url: 'https://models.example/a.onnx',
+        partPath: path.join(tmp, 'a.onnx.part'),
+        signal: new AbortController().signal,
+        fetch,
+      }),
+    ).rejects.toThrow(/HTTP 404/)
+  })
+
+  it('deletes the .part file when cancelled mid-stream', async () => {
+    const controller = new AbortController()
+    const { fetch } = fakeFetch({
+      'https://models.example/a.onnx': (signal) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(stream) {
+              stream.enqueue(bytes(1, 2, 3))
+              signal.addEventListener('abort', () => stream.error(signal.reason))
+            },
+          }),
+          { status: 200 },
+        ),
+    })
+    const partPath = path.join(tmp, 'a.onnx.part')
+    await expect(
+      downloadToPart({
+        url: 'https://models.example/a.onnx',
+        partPath,
+        signal: controller.signal,
+        fetch,
+        onBytes: () => controller.abort(),
+      }),
+    ).rejects.toThrow(DOWNLOAD_CANCELLED)
+    await expect(fs.stat(partPath)).rejects.toThrow()
+  })
+})
+
+describe('downloadToPart over Node fetch', () => {
+  let server: http.Server
+  let origin = ''
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      if (req.url === '/a.onnx') {
+        res.writeHead(302, { location: '/blob/a' }).end()
+      } else if (req.url === '/blob/a') {
+        res.writeHead(200)
+        res.write(Buffer.from([1, 2]))
+        setTimeout(() => res.end(Buffer.from([3])), 10)
+      } else if (req.url === '/slow') {
+        res.writeHead(200)
+        res.write(Buffer.from([1, 2, 3]))
+      } else {
+        res.writeHead(404).end()
+      }
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
+  })
+  afterAll(async () => {
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+  })
+  const localFetch: typeof fetch = (input, init) =>
+    fetch(String(input instanceof Request ? input.url : input).replace('https://models.test', origin), init)
+
+  it('reads a relative manual redirect and streams the body', async () => {
+    const partPath = path.join(tmp, 'a.onnx.part')
+    await downloadToPart({
+      url: 'https://models.test/a.onnx',
+      partPath,
+      signal: new AbortController().signal,
+      fetch: localFetch,
+    })
+    expect([...(await fs.readFile(partPath))]).toEqual([1, 2, 3])
+  })
+
+  it('aborts a body that is still arriving', async () => {
+    const controller = new AbortController()
+    const partPath = path.join(tmp, 'slow.part')
+    await expect(
+      downloadToPart({
+        url: 'https://models.test/slow',
+        partPath,
+        signal: controller.signal,
+        fetch: localFetch,
+        onBytes: () => controller.abort(),
+      }),
+    ).rejects.toThrow(DOWNLOAD_CANCELLED)
+    await expect(fs.stat(partPath)).rejects.toThrow()
+  })
+})
+
+describe('downloadModel', () => {
+  const model = (dir: string): VisionModelInfo => ({
+    id: 'whisper-test',
+    label: 'Whisper Test',
+    licence: 'MIT',
+    installed: false,
+    missing: ['b.onnx', 'c.json'],
+    downloadBytes: 6,
+    installedBytes: 1,
+    path: dir,
+    files: [
+      { name: 'a.onnx', url: 'https://models.example/a.onnx', sha256: 'aa', bytes: 1 },
+      { name: 'b.onnx', url: 'https://models.example/b.onnx', sha256: 'bb', bytes: 3 },
+      { name: 'c.json', url: 'https://models.example/c.json', sha256: 'cc', bytes: 2 },
+    ],
+  })
+
+  it('downloads only the missing files and installs each once its .part file is complete', async () => {
+    const modelDir = path.join(tmp, 'models/whisper-test')
+    const { fetch, requested } = fakeFetch({
+      'https://models.example/b.onnx': () => new Response(body(bytes(1, 2, 3)), { status: 200 }),
+      'https://models.example/c.json': () => new Response(body(bytes(4, 5)), { status: 200 }),
+    })
+    const installed: Array<{ name: string; part: number[] }> = []
+    const progress: ModelDownloadProgress[] = []
+    await downloadModel({
+      host: {
+        visionModels: async () => [model(modelDir)],
+        visionInstallPart: async (_root, modelId, fileName) => {
+          expect(modelId).toBe('whisper-test')
+          const part = path.join(modelDir, `${fileName}.part`)
+          installed.push({ name: fileName, part: [...(await fs.readFile(part))] })
+          await fs.rename(part, path.join(modelDir, fileName))
+        },
+      },
+      modelsRoot: path.join(tmp, 'models'),
+      modelId: 'whisper-test',
+      signal: new AbortController().signal,
+      fetch,
+      onProgress: (p) => progress.push(p),
+    })
+    expect(requested).toEqual(['https://models.example/b.onnx', 'https://models.example/c.json'])
+    expect(installed).toEqual([
+      { name: 'b.onnx', part: [1, 2, 3] },
+      { name: 'c.json', part: [4, 5] },
+    ])
+    expect(progress[0]).toEqual({ modelId: 'whisper-test', receivedBytes: 0, totalBytes: 5 })
+    expect(progress.at(-1)).toEqual({ modelId: 'whisper-test', receivedBytes: 5, totalBytes: 5 })
+  })
+
+  it('stops at a checksum mismatch the engine reports', async () => {
+    const modelDir = path.join(tmp, 'models/whisper-test')
+    const { fetch, requested } = fakeFetch({
+      'https://models.example/b.onnx': () => new Response(body(bytes(9, 9, 9)), { status: 200 }),
+    })
+    await expect(
+      downloadModel({
+        host: {
+          visionModels: async () => [model(modelDir)],
+          visionInstallPart: async (_root, _id, fileName) => {
+            await fs.rm(path.join(modelDir, `${fileName}.part`))
+            throw new Error(`checksum mismatch for ${fileName}`)
+          },
+        },
+        modelsRoot: path.join(tmp, 'models'),
+        modelId: 'whisper-test',
+        signal: new AbortController().signal,
+        fetch,
+        onProgress: () => {},
+      }),
+    ).rejects.toThrow('checksum mismatch for b.onnx')
+    expect(requested).toEqual(['https://models.example/b.onnx'])
+  })
+
+  it('rejects an unknown model before any request', async () => {
+    const { fetch, requested } = fakeFetch({})
+    await expect(
+      downloadModel({
+        host: { visionModels: async () => [model(tmp)], visionInstallPart: async () => {} },
+        modelsRoot: tmp,
+        modelId: '../escape',
+        signal: new AbortController().signal,
+        fetch,
+        onProgress: () => {},
+      }),
+    ).rejects.toThrow('unknown model')
+    expect(requested).toEqual([])
+  })
+})
+
+type Handler = (event: unknown, ...args: unknown[]) => unknown
+
+function fakeIpc() {
+  const handlers = new Map<string, Handler>()
+  const sent: Array<{ channel: string; payload: unknown }> = []
+  const event = { sender: { isDestroyed: () => false, send: (channel: string, payload: unknown) => sent.push({ channel, payload }) } }
+  return {
+    ipcMain: { handle: (channel: string, fn: Handler) => handlers.set(channel, fn) } as unknown as IpcMain,
+    sent,
+    invoke: (channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!(event, ...args)),
+  }
+}
+
+describe('registerAiIpc', () => {
+  it('transcribes in the engine with the models root and runtime path, pushing polled progress', async () => {
+    const ipc = fakeIpc()
+    const requests: unknown[] = []
+    let polled: () => void = () => {}
+    const firstPoll = new Promise<void>((resolve) => (polled = resolve))
+    const host = {
+      transcribeProgress: async () => {
+        polled()
+        return { stage: 'transcribing', progress: 0.5 }
+      },
+      transcribeMedia: async (req: unknown) => {
+        requests.push(req)
+        await firstPoll
+        return JSON.stringify({ language: 'en', segments: [{ text: 'hi', start: 0, end: 1, words: [] }] })
+      },
+    } as unknown as EngineHost
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/data/models', runtimePath: '/ort/lib.dylib' })
+
+    const transcript = await ipc.invoke(AI_TRANSCRIBE_CHANNEL, {
+      jobId: 'job-1',
+      absPath: '/media/clip.mp4',
+      modelId: 'whisper-base',
+      language: 'en',
+    })
+
+    expect(transcript).toEqual({ language: 'en', segments: [{ text: 'hi', start: 0, end: 1, words: [] }] })
+    expect(requests).toEqual([
+      {
+        jobId: 'job-1',
+        path: path.resolve('/media/clip.mp4'),
+        modelsRoot: '/data/models',
+        runtimePath: '/ort/lib.dylib',
+        modelId: 'whisper-base',
+        language: 'en',
+        allowOverBudget: undefined,
+      },
+    ])
+    expect(ipc.sent).toContainEqual({
+      channel: AI_TRANSCRIBE_PROGRESS_CHANNEL,
+      payload: { key: 'job-1', progress: { stage: 'transcribing', progress: 0.5 } },
+    })
+  })
+})
+
+describe('registerCaptionsIpc', () => {
+  const saved = { open: process.env.EDITOR_OPEN_DIALOG_PATH, save: process.env.EDITOR_SAVE_DIALOG_PATH }
+  afterEach(() => {
+    for (const [key, value] of [
+      ['EDITOR_OPEN_DIALOG_PATH', saved.open],
+      ['EDITOR_SAVE_DIALOG_PATH', saved.save],
+    ] as const) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  const register = (host: Partial<EngineHost>) => {
+    const ipc = fakeIpc()
+    registerCaptionsIpc({
+      ipcMain: ipc.ipcMain,
+      dialog: {} as Dialog,
+      getHost: () => host as EngineHost,
+      getWindow: () => null,
+    })
+    return ipc
+  }
+
+  it('opens a subtitle file, taking the format from its extension', async () => {
+    const file = path.join(tmp, 'Clip.VTT')
+    await fs.writeFile(file, 'WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n')
+    process.env.EDITOR_OPEN_DIALOG_PATH = file
+    const parsed: Array<{ text: string; format: string }> = []
+    const ipc = register({
+      subtitlesParse: async (text, format) => {
+        parsed.push({ text, format })
+        return [{ start: 0, end: 1, text: 'hello' }]
+      },
+    })
+    expect(await ipc.invoke(CAPTIONS_OPEN_FILE_CHANNEL)).toEqual({
+      path: file,
+      format: 'vtt',
+      cues: [{ start: 0, end: 1, text: 'hello' }],
+    })
+    expect(parsed).toEqual([{ text: 'WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n', format: 'vtt' }])
+  })
+
+  it('saves cues written by the engine to the chosen path', async () => {
+    const file = path.join(tmp, 'out/captions.srt')
+    process.env.EDITOR_SAVE_DIALOG_PATH = file
+    const ipc = register({ subtitlesWrite: async (cues, format) => `${format}:${cues.length}` })
+    expect(await ipc.invoke(CAPTIONS_SAVE_FILE_CHANNEL, [{ start: 0, end: 1, text: 'a' }], 'srt')).toBe(file)
+    expect(await fs.readFile(file, 'utf8')).toBe('srt:1')
+    await expect(ipc.invoke(CAPTIONS_SAVE_FILE_CHANNEL, [], 'txt')).rejects.toThrow('unsupported subtitle format')
+  })
+})

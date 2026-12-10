@@ -71,12 +71,19 @@ export const CLOUD_AUTH_REQUEST_CHANNEL = 'editor:cloudAuth:request'
 export const CLOUD_AUTH_SET_TOKEN_CHANNEL = 'editor:cloudAuth:setToken'
 export const CLOUD_AUTH_SIGN_OUT_CHANNEL = 'editor:cloudAuth:signOut'
 
+export const AI_MODELS_CHANNEL = 'editor:ai:models'
+export const AI_DOWNLOAD_MODEL_CHANNEL = 'editor:ai:downloadModel'
+export const AI_CANCEL_MODEL_DOWNLOAD_CHANNEL = 'editor:ai:cancelModelDownload'
+export const AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL = 'editor:ai:modelDownloadProgress'
+export const AI_REMOVE_MODEL_CHANNEL = 'editor:ai:removeModel'
+export const AI_RESERVATION_CHANNEL = 'editor:ai:reservation'
 export const AI_TRANSCRIBE_CHANNEL = 'editor:ai:transcribe'
 export const AI_TRANSCRIBE_CANCEL_CHANNEL = 'editor:ai:cancelTranscription'
 export const AI_TRANSCRIBE_PROGRESS_CHANNEL = 'editor:ai:transcribeProgress'
-export const AI_MODELS_DIR_CHANNEL = 'editor:ai:models:dir'
-export const AI_MODELS_LIST_CHANNEL = 'editor:ai:models:list'
-export const AI_MODELS_DELETE_CHANNEL = 'editor:ai:models:delete'
+
+export const CAPTIONS_OPEN_FILE_CHANNEL = 'editor:captions:openFile'
+export const CAPTIONS_FOR_TIMELINE_CHANNEL = 'editor:captions:forTimeline'
+export const CAPTIONS_SAVE_FILE_CHANNEL = 'editor:captions:saveFile'
 
 export const MEDIA_PROBE_CHANNEL = 'editor:media:probe'
 export const MEDIA_THUMBNAIL_CHANNEL = 'editor:media:extractThumbnail'
@@ -89,6 +96,12 @@ export const MEDIA_PROXY_SET_PREVIEW_CHANNEL = 'editor:media:setPreviewProxies'
 export const MEDIA_PROXY_PROGRESS_CHANNEL = 'editor:media:proxyProgress'
 export const MEDIA_WAVEFORM_CHANNEL = 'editor:media:extractWaveform'
 export const MEDIA_RENDER_PROJECT_FRAME_CHANNEL = 'editor:media:renderProjectFrame'
+
+/** A progress push for one job: the transcription `jobId` or the downloading `modelId`. */
+export interface KeyedProgressEvent<T> {
+  readonly key: string
+  readonly progress: T
+}
 
 export interface AudioMonitorCommand {
   volume: number
