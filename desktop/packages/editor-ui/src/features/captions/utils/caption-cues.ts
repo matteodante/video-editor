@@ -75,8 +75,7 @@ export function buildImportedCaptions({
   const source: SubtitleSegmentSource = {
     type: 'subtitle-import',
     fileName: name,
-    // The stored type names only 'srt' | 'vtt'; ASS files keep their format until it names 'ass' too.
-    format: file.format as Extract<SubtitleSegmentSource, { type: 'subtitle-import' }>['format'],
+    format: file.format,
     importedAt: Date.now(),
   }
   const item = buildSubtitleSegment({

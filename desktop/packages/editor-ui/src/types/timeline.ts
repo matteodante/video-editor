@@ -161,7 +161,7 @@ export interface GeneratedCaptionSource {
   clipId: string
   mediaId: string
   fileName?: string
-  format?: 'srt' | 'vtt'
+  format?: 'srt' | 'vtt' | 'ass'
   importedAt?: number
 }
 
@@ -349,7 +349,7 @@ export type SubtitleSegmentSource =
   | {
       type: 'subtitle-import'
       fileName: string
-      format: 'srt' | 'vtt'
+      format: 'srt' | 'vtt' | 'ass'
       importedAt: number
     }
 
