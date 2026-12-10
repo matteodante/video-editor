@@ -991,6 +991,7 @@ dependencies = [
  "editor-engine",
  "editor-gpu",
  "editor-media",
+ "editor-types",
  "napi",
  "napi-derive",
  "serde",

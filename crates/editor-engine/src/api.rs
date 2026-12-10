@@ -289,6 +289,25 @@ impl EngineApi {
         self.session.project()
     }
 
+    /// What the expression on `property` of `item` gives at `frame` of composition `comp` (the
+    /// root timeline for `None`), with text measured in the bundled fonts so `sourceRectAtTime()`
+    /// answers as it does when the frame draws. `None` when the item has no such expression.
+    pub fn expression_report(
+        &self,
+        comp: Option<&str>,
+        item: &str,
+        property: &editor_types::property::PropertyId,
+        frame: f64,
+    ) -> Option<editor_core::graph::ExpressionReport> {
+        let measurer = crate::scene::FontMeasurer(crate::fonts::BundledFontBook::shared());
+        let project = self.session.project();
+        let scene = match comp {
+            None => editor_core::compose::Scene::root(project).measured(Some(&measurer)),
+            Some(id) => editor_core::compose::Scene::composition(project, id, Some(&measurer))?,
+        };
+        editor_core::graph::expression_report(&scene, item, property, frame, scene.fps)
+    }
+
     /// The session's project as it draws: Motion Graphics Template instances expanded
     /// (`editor_core::template::expand`).
     fn render_project(&self) -> std::borrow::Cow<'_, Project> {

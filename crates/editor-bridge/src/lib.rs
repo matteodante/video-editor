@@ -336,6 +336,50 @@ pub fn engine_counts() -> EngineCounts {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+enum ExpressionQuery {
+    Check {
+        source: String,
+    },
+    Report {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        property: String,
+        frame: f64,
+    },
+    TemplatePackage {
+        composition_id: String,
+        name: String,
+    },
+}
+
+fn diagnostic_json(d: Option<&editor_core::expression::Diagnostic>) -> serde_json::Value {
+    d.map_or(serde_json::Value::Null, |d| {
+        serde_json::json!({
+            "message": d.message,
+            "line": d.line,
+            "column": d.column,
+            "start": d.start,
+            "end": d.end,
+        })
+    })
+}
+
+fn property_value_json(v: &editor_types::property::PropertyValue) -> serde_json::Value {
+    use editor_types::property::PropertyValue;
+    match v {
+        PropertyValue::Scalar(x) => serde_json::json!(x),
+        PropertyValue::Vec2(p) => serde_json::json!(p),
+        PropertyValue::Vec3(p) => serde_json::json!(p),
+        PropertyValue::ColorRgba(c) => serde_json::json!(c),
+        PropertyValue::Bool(b) => serde_json::json!(b),
+        PropertyValue::Enum(t) | PropertyValue::Text(t) => serde_json::json!(t),
+        PropertyValue::Path(_) => serde_json::Value::Null,
+    }
+}
+
 #[napi]
 pub struct EngineSession {
     api: Mutex<Option<EngineApi>>,
@@ -518,6 +562,70 @@ impl EngineSession {
             .as_ref()
             .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
         api.session().to_json().map_err(reason)
+    }
+
+    /// Answers a question about expressions or templates without changing the session (JSON in,
+    /// JSON out): `{ op: "check", source }` -> a diagnostic or `null`; `{ op: "report", itemId,
+    /// property, frame, compositionId? }` -> `{ pre, value, error }` or `null`; `{ op:
+    /// "templatePackage", compositionId, name }` -> the package as a JSON string.
+    #[napi]
+    pub fn query_expression(&self, request_json: String) -> Result<String> {
+        let request: ExpressionQuery = serde_json::from_str(&request_json)
+            .map_err(|e| Error::from_reason(format!("not an expression query: {e}")))?;
+        let answer = match request {
+            ExpressionQuery::Check { source } => diagnostic_json(
+                editor_core::expression::Program::compile(&source)
+                    .err()
+                    .as_ref(),
+            ),
+            ExpressionQuery::Report {
+                composition_id,
+                item_id,
+                property,
+                frame,
+            } => {
+                let property =
+                    editor_core::property_registry::PropertyRegistry::parse_id(&property)
+                        .ok_or_else(|| {
+                            Error::from_reason(format!("unknown property `{property}`"))
+                        })?;
+                let guard = self
+                    .api
+                    .lock()
+                    .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                let api = guard
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+                match api.expression_report(composition_id.as_deref(), &item_id, &property, frame) {
+                    Some(report) => serde_json::json!({
+                        "pre": property_value_json(&report.pre),
+                        "value": property_value_json(&report.value),
+                        "error": diagnostic_json(report.error.as_ref()),
+                    }),
+                    None => serde_json::Value::Null,
+                }
+            }
+            ExpressionQuery::TemplatePackage {
+                composition_id,
+                name,
+            } => {
+                let guard = self
+                    .api
+                    .lock()
+                    .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                let api = guard
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+                let package = editor_core::project::io::template_package_to_json(
+                    api.project(),
+                    &composition_id,
+                    &name,
+                )
+                .map_err(|e| reason(e.0))?;
+                serde_json::Value::String(package)
+            }
+        };
+        serde_json::to_string(&answer).map_err(reason)
     }
 
     #[napi]

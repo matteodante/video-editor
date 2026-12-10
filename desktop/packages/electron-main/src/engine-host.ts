@@ -1448,6 +1448,12 @@ export class EngineHost {
     return String(res.projectJson ?? '')
   }
 
+  /** An expression or template question for the session (JSON request, JSON answer). */
+  async queryExpression(request: string): Promise<string> {
+    const res = await this.request({ type: 'queryExpression', request }, 15000)
+    return String(res.answer ?? 'null')
+  }
+
   async saveProject(destination: string, uiMetadataJson?: string): Promise<number> {
     const res = await this.request({ type: 'saveProject', destination, uiMetadataJson }, 15000)
     return Number(res.revision ?? 0)

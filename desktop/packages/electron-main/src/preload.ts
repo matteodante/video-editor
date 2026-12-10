@@ -14,6 +14,8 @@ import {
   type EditorCommand,
   type EngineFrame,
   type ExportCapabilities,
+  type ExpressionDiagnostic,
+  type ExpressionReport,
   type ExportJobRequest,
   type ExportProgress,
   type HostBridge,
@@ -101,6 +103,7 @@ import {
   SESSION_DISCARD_JOURNAL_CHANNEL,
   SESSION_OPEN_WITH_JOURNAL_CHANNEL,
   SESSION_PROJECT_JSON_CHANNEL,
+  SESSION_QUERY_EXPRESSION_CHANNEL,
   SESSION_RECOVERED_EVENT_CHANNEL,
   SESSION_RECOVER_JOURNAL_CHANNEL,
   SESSION_REDO_CHANNEL,
@@ -337,6 +340,24 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(SESSION_REDO_CHANNEL, compositionId) as Promise<SessionDelta>,
       revision: () => ipcRenderer.invoke(SESSION_REVISION_CHANNEL) as Promise<number>,
       projectJson: () => ipcRenderer.invoke(SESSION_PROJECT_JSON_CHANNEL) as Promise<string>,
+      checkExpression: async (source: string) =>
+        JSON.parse(
+          (await ipcRenderer.invoke(SESSION_QUERY_EXPRESSION_CHANNEL, JSON.stringify({ op: 'check', source }))) as string,
+        ) as ExpressionDiagnostic | null,
+      expressionReport: async (itemId: string, property: string, frame: number, compositionId?: string | null) =>
+        JSON.parse(
+          (await ipcRenderer.invoke(
+            SESSION_QUERY_EXPRESSION_CHANNEL,
+            JSON.stringify({ op: 'report', itemId, property, frame, compositionId: compositionId ?? null }),
+          )) as string,
+        ) as ExpressionReport | null,
+      templatePackage: async (compositionId: string, name: string) =>
+        JSON.parse(
+          (await ipcRenderer.invoke(
+            SESSION_QUERY_EXPRESSION_CHANNEL,
+            JSON.stringify({ op: 'templatePackage', compositionId, name }),
+          )) as string,
+        ) as string,
       saveProject: (destination: string, uiMetadataJson?: string) =>
         ipcRenderer.invoke(SESSION_SAVE_PROJECT_CHANNEL, destination, uiMetadataJson) as Promise<number>,
       openWithJournal: (projectJson: string, journalPath: string, media?: Record<string, string>) =>

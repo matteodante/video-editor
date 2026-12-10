@@ -433,6 +433,22 @@ impl Measurer for TextKit<'_> {
     }
 }
 
+/// Text measured with a font book alone (no GPU), for evaluating expressions outside a frame
+/// draw: the session's expression reports.
+pub struct FontMeasurer<'a>(pub &'a dyn FontBook);
+
+impl Measurer for FontMeasurer<'_> {
+    fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
+        face_for(self.0, font).map_or(f64::NAN, |d| {
+            d.face.measure(text, font.size, letter_spacing)
+        })
+    }
+
+    fn metrics(&self, font: &Font) -> (f64, f64) {
+        face_for(self.0, font).map_or((f64::NAN, f64::NAN), |d| d.face.metrics(font.size))
+    }
+}
+
 /// A text layer's style at a frame: its keyframes and text expressions applied.
 pub type AnimateText<'a> =
     dyn Fn(&Scene, &Layer, &TextStyle, i64) -> Result<TextStyle, String> + 'a;

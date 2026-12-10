@@ -439,6 +439,24 @@ export type EditorCommand =
 
 export type AutomationLaneName = 'volume' | 'pan'
 
+/** Where an expression went wrong: 1-based line and column, and the UTF-16 range `[start, end)` of the source. */
+export interface ExpressionDiagnostic {
+  readonly message: string
+  readonly line: number
+  readonly column: number
+  readonly start: number
+  readonly end: number
+}
+
+/** A property value as the session reports it: a number, a point or colour list, a string or a boolean. */
+export type ExpressionReportValue = number | readonly number[] | string | boolean
+
+export interface ExpressionReport {
+  readonly pre: ExpressionReportValue
+  readonly value: ExpressionReportValue
+  readonly error: ExpressionDiagnostic | null
+}
+
 export type ExpressionControlKindName =
   | 'slider'
   | 'point'
@@ -507,6 +525,21 @@ export interface SessionBridge {
   recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number>
   discardJournal(journalPath: string): Promise<boolean>
   closeSession?(): Promise<void>
+  /** Compiles an After Effects expression without applying it: its syntax error, or `null`. */
+  checkExpression?(source: string): Promise<ExpressionDiagnostic | null>
+  /**
+   * What the expression on `property` of `itemId` gives at `frame` (the composition's own frames): the
+   * value before and after it and the error that made it fall back. `null` when the property has no
+   * expression. Expressions are evaluated only here, in the Rust session.
+   */
+  expressionReport?(
+    itemId: string,
+    property: string,
+    frame: number,
+    compositionId?: string | null,
+  ): Promise<ExpressionReport | null>
+  /** A Motion Graphics Template package of a composition, as `importTemplatePackage` reads it. */
+  templatePackage?(compositionId: string, name: string): Promise<string>
   onDelta(listener: (delta: SessionDelta) => void): () => void
   onRecovered?(listener: (event: SessionRecoveredEvent) => void): () => void
 }
