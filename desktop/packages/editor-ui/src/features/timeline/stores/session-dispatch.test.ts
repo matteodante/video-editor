@@ -118,6 +118,13 @@ describe('dispatchCommand', () => {
     expect((byId['c1a'] as AudioItem).sourceEnd).toBe(30)
     expect(byId['c1']).toMatchObject({ linkedGroupId: 'g1', durationInFrames: 30 })
     expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['INSERT_EDIT'])
+
+    // A later command projects the same session items again, without any seed.
+    await useSessionStore.getState().dispatchCommand({ op: 'setProjectMetadata', master_bus_db: -3 }, { type: 'SET_MASTER_BUS' })
+    const after = useItemsStore.getState().itemById
+    expect(after['n1a']).toMatchObject({ label: 'Clip two', linkedGroupId: 'g-new', sourceDuration: 300 })
+    expect(after['c1a-r']).toMatchObject({ label: 'Clip one', linkedGroupId: 'g-right', sourceDuration: 300 })
+    expect(after['c1-r']).toMatchObject({ label: 'Clip one', src: 'blob:one' })
   })
 
   it('removes the history entry of a command the session rejects', async () => {

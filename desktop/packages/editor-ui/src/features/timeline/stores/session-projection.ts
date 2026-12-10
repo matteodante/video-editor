@@ -220,6 +220,9 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     if ('originId' in item && item.originId) partial.originId = item.originId
     if ('linkedGroupId' in item && item.linkedGroupId) partial.linkedGroupId = item.linkedGroupId
     if ('thumbnailUrl' in item && item.thumbnailUrl) partial.thumbnailUrl = item.thumbnailUrl
+    // The session does not model an audio item's media length; edits write new audio items and
+    // right halves without it.
+    if (item.type === 'audio' && item.sourceDuration !== undefined) partial.sourceDuration = item.sourceDuration
     itemsById[item.id] = partial as Partial<TimelineItem>
   }
   for (const item of itemsState.items) recordItem(item)
