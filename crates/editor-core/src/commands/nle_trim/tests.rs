@@ -70,22 +70,33 @@ fn strings(values: &[&str]) -> Vec<String> {
 /// Applies `cmd`, then proves the edit survives a save, undoes to the exact
 /// previous document and redoes to the exact edited one.
 fn run(s: &mut Session, cmd: Command) -> SessionDelta {
+    let scope = cmd.composition_id().map(str::to_owned);
+    let scope = scope.as_deref();
     let before = s.to_json().expect("serialize before");
     let delta = s.apply(cmd, None).expect("command applies");
     let after = s.to_json().expect("serialize after");
+    let mut reread = Project::parse(&after).expect("edited document parses");
+    // Saved compositions already reread with a reader warning before any edit, so
+    // compare the warnings with those of the document before the command.
+    let warnings_before = Project::parse(&before).expect("parse before").warnings;
     assert_eq!(
-        &Project::parse(&after).expect("edited document parses"),
+        reread.warnings, warnings_before,
+        "the edit adds no reader warnings"
+    );
+    reread.warnings.clone_from(&s.project().warnings);
+    assert_eq!(
+        &reread,
         s.project(),
         "the edited project must read back unchanged"
     );
-    let undo = s.undo(None).expect("undo");
+    let undo = s.undo(scope).expect("undo");
     assert_eq!(
         s.to_json().expect("serialize undo"),
         before,
         "undo restores the document"
     );
     assert_eq!(undo.affected_item_ids, delta.affected_item_ids);
-    s.redo(None).expect("redo");
+    s.redo(scope).expect("redo");
     assert_eq!(
         s.to_json().expect("serialize redo"),
         after,
@@ -96,8 +107,9 @@ fn run(s: &mut Session, cmd: Command) -> SessionDelta {
 
 /// Applies `cmd`, expects a rejection, and proves nothing changed.
 fn refuse(s: &mut Session, cmd: Command) -> SessionError {
+    let scope = cmd.composition_id().map(str::to_owned);
     let before = s.to_json().expect("serialize before");
-    let depth = s.undo_depth(None);
+    let depth = s.undo_depth(scope.as_deref());
     let err = s.apply(cmd, None).expect_err("command must be rejected");
     assert_eq!(
         s.to_json().expect("serialize after"),
@@ -105,7 +117,7 @@ fn refuse(s: &mut Session, cmd: Command) -> SessionError {
         "a rejected command changes nothing"
     );
     assert_eq!(
-        s.undo_depth(None),
+        s.undo_depth(scope.as_deref()),
         depth,
         "a rejected command adds no undo step"
     );
@@ -113,7 +125,10 @@ fn refuse(s: &mut Session, cmd: Command) -> SessionError {
 }
 
 fn spans(s: &Session, track: &str) -> Vec<(String, i64, i64)> {
-    let tl = &s.project().timeline;
+    spans_of(&s.project().timeline, track)
+}
+
+fn spans_of(tl: &Timeline, track: &str) -> Vec<(String, i64, i64)> {
     let mut out: Vec<(String, i64, i64)> = Vec::new();
     let mut add = |id: &str, item_track: &str, from: i64, frames: i64| {
         if item_track == track {
@@ -814,14 +829,43 @@ fn ripple_end_growth_pushes_later_items_and_opens_sync_locked_tracks() {
 #[test]
 fn ripple_start_keeps_the_position_advances_the_source_and_closes_the_gap() {
     let mut s = session(&[
-        video("a", "v1", 0, 100, 200, 30.0, 1000),
-        image("b", "v1", 100, 50),
-        image("s", "v2", 50, 150),
+        video("a", "v1", 40, 100, 200, 30.0, 1000),
+        image("b", "v1", 140, 50),
+        image("p", "v2", 40, 20),
+        image("q", "v2", 60, 30),
+        image("u", "v2", 90, 20),
+        image("w", "v2", 150, 50),
     ]);
     run(&mut s, ripple("a", TrimEdge::Start, 30, &[], &["v2"]));
-    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 70), at("b", 70, 120)]);
-    assert_eq!(source_at(&s, "a", 0), 230);
-    assert_eq!(spans(&s, "v2"), vec![at("s", 50, 70), at("s-r", 70, 170)]);
+    assert_eq!(spans(&s, "v1"), vec![at("a", 40, 110), at("b", 110, 160)]);
+    assert_eq!(source_at(&s, "a", 40), 230);
+    // The head [40, 70) left the trimmed track, so it leaves the sync track too:
+    // what sat under source frame 250 (frame 90) still sits under it (frame 60).
+    assert_eq!(
+        spans(&s, "v2"),
+        vec![at("q", 40, 60), at("u", 60, 80), at("w", 120, 170)]
+    );
+}
+
+#[test]
+fn ripple_start_growth_opens_sync_locked_tracks_at_the_clip_start() {
+    let mut s = session(&[
+        video("a", "v1", 40, 100, 200, 30.0, 1000),
+        image("x", "v2", 0, 60),
+        image("u", "v2", 90, 20),
+    ]);
+    run(&mut s, ripple("a", TrimEdge::Start, -20, &[], &["v2"]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 40, 160)]);
+    assert_eq!(source_at(&s, "a", 40), 180);
+    assert_eq!(
+        source_at(&s, "a", 110),
+        250,
+        "source frame 250 moved 20 frames later"
+    );
+    assert_eq!(
+        spans(&s, "v2"),
+        vec![at("x", 0, 40), at("x-r", 60, 80), at("u", 110, 130)]
+    );
 }
 
 #[test]
@@ -889,6 +933,75 @@ fn ripple_shrink_on_a_sync_locked_track_removes_the_range_and_closes_it() {
         spans(&s, "v2"),
         vec![at("head", 50, 70), at("tail", 70, 120)]
     );
+}
+
+#[test]
+fn ripple_carries_a_transition_partner_and_keeps_attachments() {
+    let attachments = r#""transitions": [{"id": "tr", "type": "crossfade", "presentation": "fade",
+            "timing": "linear", "leftClipId": "a", "rightClipId": "b", "trackId": "v1",
+            "durationInFrames": 10}],
+        "keyframes": [{"itemId": "b", "lanes": [{"property": "opacity", "keyframes": [
+            {"id": "k0", "frame": 0, "value": 1, "easing": "linear"},
+            {"id": "k1", "frame": 30, "value": 0, "easing": "linear"}]}]}]"#;
+    // `b` overlaps the end of `a` under the crossfade.
+    let items = [
+        image("a", "v1", 0, 100),
+        image("b", "v1", 90, 60),
+        image("c", "v1", 150, 50),
+    ];
+    let mut s = Session::from_json(&doc(&items, attachments), 1).expect("parse");
+    let keyframes = s.project().timeline.keyframes.clone();
+    let transitions = s.project().timeline.transitions.clone();
+    let delta = run(&mut s, ripple("a", TrimEdge::End, -20, &[], &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("a", 0, 80), at("b", 70, 130), at("c", 130, 180)],
+        "the transition partner follows the edit even though it starts before the old end"
+    );
+    assert_eq!(s.project().timeline.keyframes, keyframes);
+    assert_eq!(s.project().timeline.transitions, transitions);
+    assert_eq!(delta.changes, vec![ChangeKind::Items]);
+}
+
+#[test]
+fn edits_inside_a_composition_count_frames_at_its_rate() {
+    let raw = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#101010"},
+        "timeline": {"tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0, "items": []}],
+            "items": [{"id": "root", "trackId": "v1", "from": 0, "durationInFrames": 90, "type": "image",
+                "mediaId": "mi", "sourceWidth": 1280, "sourceHeight": 720}],
+            "transitions": [], "keyframes": [],
+            "compositions": [{"id": "c", "fps": 24, "width": 640, "height": 360, "durationInFrames": 240,
+                "tracks": [{"id": "ct", "kind": "video", "visible": true, "order": 0, "items": []}],
+                "items": [{"id": "cv", "trackId": "ct", "from": 0, "durationInFrames": 48, "type": "video",
+                    "mediaId": "mv", "sourceWidth": 640, "sourceHeight": 360, "sourceStart": 0,
+                    "sourceFps": 24, "sourceDuration": 1000}],
+                "transitions": [], "keyframes": []}]}}"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let root = s.project().timeline.clone();
+    let mut edit = Edit::at(10)
+        .on_video("ct", "new")
+        .args(video_source(100, 124, 24.0));
+    edit.composition_id = Some("c".into());
+    run(&mut s, Command::InsertEdit(edit));
+    let comp = |s: &Session| s.project().compositions["c"].timeline.clone();
+    // 24 source frames at 24 fps fill 24 frames of the 24 fps composition (30 at the root rate).
+    assert_eq!(
+        spans_of(&comp(&s), "ct"),
+        vec![at("cv", 0, 10), at("new", 10, 34), at("cv-r", 34, 72)]
+    );
+    let mut trim = ripple("cv-r", TrimEdge::Start, 6, &[], &[]);
+    if let Command::RippleTrim { composition_id, .. } = &mut trim {
+        *composition_id = Some("c".into());
+    }
+    run(&mut s, trim);
+    assert_eq!(
+        spans_of(&comp(&s), "ct"),
+        vec![at("cv", 0, 10), at("new", 10, 34), at("cv-r", 34, 66)]
+    );
+    assert_eq!(s.project().timeline, root, "the root timeline stays");
+    assert_eq!(s.undo_depth(None), 0);
+    assert_eq!(s.undo_depth(Some("c")), 2);
 }
 
 // ---------------------------------------------------------------------------

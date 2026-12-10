@@ -43,8 +43,9 @@ fn base_project_json() -> String {
     .to_owned()
 }
 
-/// The base project plus a 24 fps video track `t2` (`r-a`, `r-b`, `r-c` back to back)
-/// and an audio track `t3` whose items `x-a`, `x-b`, `x-c` sit under them.
+/// The base project plus a 24 fps video track `t2` (`r-a`, `r-b`, `r-c` back to back),
+/// an audio track `t3` whose items `x-a`, `x-b`, `x-c` sit under them, crossfades
+/// `r-a`->`r-b` and `clip-0`->`clip-1`, and opacity keyframes on `r-b` and `clip-0`.
 fn editorial_project_json() -> String {
     let video = |id: &str, from: i64| {
         format!(
@@ -69,26 +70,55 @@ fn editorial_project_json() -> String {
         audio("x-c", 2000),
     ]
     .join(", ");
-    base_project_json()
-        .replacen(
-            r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] }"#,
-            r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] },
+    let transition = |id: &str, left: &str, right: &str, track: &str| {
+        format!(
+            r#"{{"id": "{id}", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                "leftClipId": "{left}", "rightClipId": "{right}", "trackId": "{track}",
+                "durationInFrames": 10, "alignment": 0.5}}"#
+        )
+    };
+    let fade = |item: &str| {
+        format!(
+            r#"{{"itemId": "{item}", "lanes": [{{"property": "opacity", "keyframes": [
+                {{"id": "{item}-k0", "frame": 0, "value": 1, "easing": "linear"}},
+                {{"id": "{item}-k1", "frame": 30, "value": 0.5, "easing": "linear"}}]}}]}}"#
+        )
+    };
+    let mut json = base_project_json();
+    let mut swap = |from: &str, to: &str| {
+        assert!(json.contains(from), "base project lacks {from}");
+        json = json.replacen(from, to, 1);
+    };
+    swap(
+        r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] }"#,
+        r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] },
                 { "id": "t2", "kind": "video", "visible": true, "solo": false, "order": 2, "items": [] },
                 { "id": "t3", "kind": "audio", "visible": true, "solo": false, "order": 3, "items": [] }"#,
-            1,
-        )
-        .replacen(
-            r#""items": [
+    );
+    swap(
+        r#""items": [
                 {
                     "id": "clip-0""#,
-            &format!(
-                r#""items": [
+        &format!(
+            r#""items": [
                 {items},
                 {{
                     "id": "clip-0""#
-            ),
-            1,
-        )
+        ),
+    );
+    swap(
+        r#""transitions": [],
+            "keyframes": [],"#,
+        &format!(
+            r#""transitions": [{}, {}],
+            "keyframes": [{}, {}],"#,
+            transition("tr-ab", "r-a", "r-b", "t2"),
+            transition("tr-01", "clip-0", "clip-1", "t0"),
+            fade("r-b"),
+            fade("clip-0"),
+        ),
+    );
+    json
 }
 
 fn sample_commands() -> impl Strategy<Value = usize> {

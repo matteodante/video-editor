@@ -1578,7 +1578,12 @@ fn plan_ripple<'a>(
         TrimEdge::Start => -applied,
         TrimEdge::End => applied,
     };
-    let anchor_end = draft.item(req.item_id)?.end();
+    // The edit point: material appears or disappears there on the trimmed track, so
+    // sync-locked tracks gain or lose the same range there to stay in sync.
+    let edit_point = match req.edge {
+        TrimEdge::Start => draft.item(req.item_id)?.start(),
+        TrimEdge::End => draft.item(req.item_id)?.end(),
+    };
     for (id, track) in members.iter().zip(&member_tracks) {
         let old_end = draft.item(id)?.end();
         // A clip joined to this one by a transition may overlap its old end; it
@@ -1608,10 +1613,10 @@ fn plan_ripple<'a>(
         }
     }
     for track in &sync {
-        if change < 0 {
-            draft.close_range(track, anchor_end + change, anchor_end)?;
-        } else {
-            draft.open_gap(track, anchor_end, change)?;
+        match (req.edge, change < 0) {
+            (TrimEdge::Start, true) => draft.close_range(track, edit_point, edit_point - change)?,
+            (TrimEdge::End, true) => draft.close_range(track, edit_point + change, edit_point)?,
+            (_, false) => draft.open_gap(track, edit_point, change)?,
         }
     }
     Ok(draft)
