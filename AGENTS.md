@@ -45,6 +45,7 @@ cargo xtask verify                                      # fmt, clippy -D warning
 npm --prefix desktop run check                          # TypeScript + Vitest + UI boundary check
 npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test (requires `apps/standalone` build)
 node desktop/scripts/live-layer-styles.mjs --out-dir <dir> # CDP live check: nested title with layer styles, cross-layer Displacement Map, time remap, 4K export (standalone + `editor` CLI builds)
+node desktop/scripts/live-templates.mjs --out-dir <dir>  # CDP live check: lower-third template (sourceRectAtTime, wiggle, loopOut pingpong, Color Control) promoted and instanced twice, preview against export, expression editor / Expression Control / template browser screenshots (standalone + `editor` CLI builds)
 node desktop/scripts/live-masks.mjs --out-dir <dir>      # CDP live check: luma track matte from a gradient + two intersecting masks with keyframed expansion, matte and mask mode set in the Properties panel, 59.94 fps playback, 60-frame export (standalone + `editor` CLI builds)
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
