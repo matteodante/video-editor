@@ -64,10 +64,13 @@ words.forEach((w, i) => {
     start = i + 1
   }
 })
-if (sentences.length < 5) throw new Error(`only ${sentences.length} sentences in the 60 s clip`)
+// Sentences of five words or more: a one-word sentence ("1.") cannot be told apart in the export's transcript.
+const long = sentences.filter(([a, b]) => b - a + 1 >= 5)
+if (long.length < 3) throw new Error(`only ${long.length} sentences of five words or more in the 60 s clip`)
 
-// 3. Two sentences (the 2nd and the 4th) and every pause over 0.5 s.
-const picked = [sentences[1], sentences[3]]
+// 3. Two sentences (the 1st and the 3rd long one) and every pause over 0.5 s.
+const picked = [long[0], long[2]]
+const keptSentences = long.filter((s) => !picked.includes(s))
 const ranges = picked.map(([a, b]) => ({ start: words[a].start, end: words[b].end }))
 const pauses = []
 for (let i = 1; i < words.length; i++) {
@@ -100,8 +103,17 @@ run(['transcribe', cutMp4, '--models', models, '--runtime', runtime, '--language
 const heard = JSON.parse(fs.readFileSync(out('cut-transcript.json'), 'utf8')).segments.flatMap((s) => s.words)
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim()
 const heardText = norm(heard.map((w) => w.text).join(' '))
-const deletedSentences = picked.map(([a, b]) => norm(words.slice(a, b + 1).map((w) => w.text).join(' ')))
-const deletedStillHeard = deletedSentences.filter((s) => heardText.includes(s))
+const sentenceText = ([a, b]) => norm(words.slice(a, b + 1).map((w) => w.text).join(' '))
+// A sentence counts as heard when any four of its words in a row appear in the export's transcript, so a word the
+// second pass hears differently neither hides a cut that failed nor flags one that worked.
+const heardIn = (text) => {
+  const w = text.split(' ')
+  for (let i = 0; i + 4 <= w.length; i++) if (` ${heardText} `.includes(` ${w.slice(i, i + 4).join(' ')} `)) return true
+  return false
+}
+const deletedSentences = picked.map(sentenceText)
+const deletedStillHeard = deletedSentences.filter(heardIn)
+const keptHeard = keptSentences.map(sentenceText).filter(heardIn)
 
 const srt = fs.readFileSync(out('cut.srt'), 'utf8')
 const cues = srt
@@ -144,6 +156,8 @@ const result = {
   kept_seconds: keptFrames / FPS,
   export_probe_duration: durationSeconds,
   deleted_sentences_still_heard: deletedStillHeard,
+  kept_sentences: keptSentences.length,
+  kept_sentences_heard: keptHeard.length,
   cues: cues.length,
   cues_matched_in_export: offsets.length,
   caption_offset_median_s: median,
@@ -152,6 +166,7 @@ const result = {
 }
 const ok =
   deletedStillHeard.length === 0 &&
+  keptHeard.length >= Math.ceil(keptSentences.length / 2) &&
   keptFrames < CLIP_FRAMES &&
   Number.isFinite(durationSeconds) &&
   Math.abs(durationSeconds - keptFrames / FPS) <= 0.1 &&
