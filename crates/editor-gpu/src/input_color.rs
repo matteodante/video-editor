@@ -2,7 +2,7 @@ use crate::compositing::Picture;
 use crate::pool::TexturePool;
 use crate::working::{self, WorkingFormat};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 /// What an input colour space's transform hands the pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +20,9 @@ pub trait InputColorSpace: Send + Sync {
 
     fn display_name(&self) -> &'static str;
 
-    fn wgsl_transform_fn(&self) -> &'static str;
+    /// WGSL defining `fn transformInput(c: vec3f) -> vec3f`, from the space's codes to the target of
+    /// [`InputColorSpace::target`].
+    fn wgsl_transform_fn(&self) -> &str;
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3];
 
@@ -32,8 +34,12 @@ pub trait InputColorSpace: Send + Sync {
 
 struct Rec709Space;
 struct SrgbSpace;
-struct Rec2020HlgSpace;
-struct Rec2020PqSpace;
+struct Rec2020HlgSpace {
+    wgsl: String,
+}
+struct Rec2020PqSpace {
+    wgsl: String,
+}
 
 #[inline]
 fn bt709_oetf(l: f64) -> f64 {
@@ -126,9 +132,6 @@ fn hdr_transform_wgsl(hlg: bool) -> String {
     )
 }
 
-static HLG_WGSL: LazyLock<String> = LazyLock::new(|| hdr_transform_wgsl(true));
-static PQ_WGSL: LazyLock<String> = LazyLock::new(|| hdr_transform_wgsl(false));
-
 impl InputColorSpace for Rec2020HlgSpace {
     fn id(&self) -> &'static str {
         "rec2020-hlg"
@@ -138,8 +141,8 @@ impl InputColorSpace for Rec2020HlgSpace {
         "Rec. 2020 HLG"
     }
 
-    fn wgsl_transform_fn(&self) -> &'static str {
-        HLG_WGSL.as_str()
+    fn wgsl_transform_fn(&self) -> &str {
+        &self.wgsl
     }
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
@@ -156,8 +159,8 @@ impl InputColorSpace for Rec2020PqSpace {
         "Rec. 2020 PQ"
     }
 
-    fn wgsl_transform_fn(&self) -> &'static str {
-        PQ_WGSL.as_str()
+    fn wgsl_transform_fn(&self) -> &str {
+        &self.wgsl
     }
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
@@ -180,8 +183,12 @@ impl ColorSpaceRegistry {
         let reg = Self::empty();
         reg.register(Arc::new(Rec709Space));
         reg.register(Arc::new(SrgbSpace));
-        reg.register(Arc::new(Rec2020HlgSpace));
-        reg.register(Arc::new(Rec2020PqSpace));
+        reg.register(Arc::new(Rec2020HlgSpace {
+            wgsl: hdr_transform_wgsl(true),
+        }));
+        reg.register(Arc::new(Rec2020PqSpace {
+            wgsl: hdr_transform_wgsl(false),
+        }));
         reg
     }
 
