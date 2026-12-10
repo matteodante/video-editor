@@ -578,9 +578,9 @@ impl<'a> GraphBuilder<'a> {
     /// Folds the layers that `owner`'s cross-layer effects read into `hash`, so the owner's cached picture changes when
     /// they do, the way the drawer reads them: a source that is no layer of the composition, or that is already being
     /// resolved (a layer reading itself, or two reading each other), is read as nothing and its pass skipped; a source
-    /// outside its time at `frame` is read as a transparent canvas. A composition source compiles its nested scene into
-    /// nodes no other node depends on (the drawer draws the source itself); only their hashes are used. Returns `hash`
-    /// unchanged when no effect reads another layer.
+    /// outside its time at `frame` is read as a transparent canvas. A composition source's nested scene is compiled for
+    /// its hash only and its nodes dropped again (the drawer draws the source itself), so the graph keeps no node that
+    /// nothing depends on. Returns `hash` unchanged when no effect reads another layer.
     fn with_layer_inputs(
         &mut self,
         hash: ContentHash,
@@ -614,7 +614,11 @@ impl<'a> GraphBuilder<'a> {
                 None => h.u8(0),
                 Some(l) if frame < l.from || frame >= l.from + l.duration_in_frames => h.u8(1),
                 Some(l) => {
-                    match self.layer_parts(comp_id, timeline, l, frame, canvas, logical, fps) {
+                    // Nodes are numbered by their place in `nodes` and none before `compiled` refers to one after it.
+                    let compiled = self.nodes.len();
+                    let parts = self.layer_parts(comp_id, timeline, l, frame, canvas, logical, fps);
+                    self.nodes.truncate(compiled);
+                    match parts {
                         Ok(None) => h.u8(1),
                         Ok(Some(parts)) => {
                             h.u8(2);
@@ -899,6 +903,7 @@ impl<'a> GraphBuilder<'a> {
                 source_start,
                 speed,
                 source_fps,
+                ..
             } => {
                 h.u8(2);
                 h.str(id);
@@ -2373,6 +2378,69 @@ mod tests {
         let unset = graph(&cross_layer_project("", "", "#ff0000", 0));
         let unset_recolored = graph(&cross_layer_project("", "", "#00ff00", 0));
         assert_eq!(layer_hash(&unset, "a"), layer_hash(&unset_recolored, "a"));
+    }
+
+    #[test]
+    fn a_composition_read_only_as_a_cross_layer_source_leaves_no_node_that_nothing_depends_on() {
+        // `a` displaces by the composition layer `src`, which sits on a hidden track: it is drawn only as `a`'s input.
+        let project = |fill: &str| {
+            let json = json!({
+                "schemaVersion": SCHEMA_VERSION,
+                "metadata": {"width": 320, "height": 180, "fps": 30},
+                "timeline": {
+                    "tracks": [
+                        {"id": "hidden", "name": "H", "kind": "video", "order": 0, "visible": false, "items": []},
+                        {"id": "t1", "name": "T1", "kind": "video", "order": 1, "items": []}
+                    ],
+                    "items": [
+                        {"id": "src", "type": "composition", "trackId": "hidden", "from": 0, "durationInFrames": 30,
+                         "compositionId": "inner", "compositionWidth": 320, "compositionHeight": 180,
+                         "transform": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0, "opacity": 1}},
+                        {"id": "a", "type": "shape", "trackId": "t1", "from": 0, "durationInFrames": 30,
+                         "shapeType": "rectangle", "fillColor": "#ffffff",
+                         "effects": [{"id": "fx", "enabled": true, "effect": {"type": "gpu-effect",
+                            "gpuEffectType": "gpu-displacement-map", "params": {"layer": "src", "maxHorizontal": 12}}}],
+                         "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}
+                    ],
+                    "transitions": [], "keyframes": [],
+                    "compositions": [{
+                        "id": "inner", "name": "Inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 30,
+                        "tracks": [{"id": "it", "name": "IT", "kind": "video", "order": 0}],
+                        "items": [{"id": "disc", "type": "shape", "trackId": "it", "from": 0, "durationInFrames": 30,
+                            "shapeType": "circle", "fillColor": fill,
+                            "transform": {"x": 0, "y": 0, "width": 80, "height": 80, "rotation": 0, "opacity": 1}}]
+                    }]
+                }
+            });
+            Project::parse(&json.to_string()).expect("valid cross-layer composition project")
+        };
+        let fp = HashMap::new();
+        let graph = |fill: &str| {
+            compile_render_graph(&project(fill), 5, (320, 180), 1, false, &fp).expect("graph")
+        };
+        let white = graph("#ffffff");
+        let mut reached = vec![false; white.nodes.len()];
+        let mut stack = vec![white.root.expect("a root")];
+        while let Some(id) = stack.pop() {
+            if !std::mem::replace(&mut reached[id.0], true) {
+                stack.extend(white.nodes[id.0].deps.iter().copied());
+            }
+        }
+        let orphans: Vec<_> = white
+            .nodes
+            .iter()
+            .filter(|n| !reached[n.id.0])
+            .map(|n| &n.kind)
+            .collect();
+        assert!(orphans.is_empty(), "nodes nothing depends on: {orphans:?}");
+        assert!(
+            white
+                .nodes
+                .iter()
+                .all(|n| n.deps.iter().all(|d| d.0 < white.nodes.len()))
+        );
+        // The source's content still reaches the reader's hash.
+        assert_ne!(layer_hash(&white, "a"), layer_hash(&graph("#ff0000"), "a"));
     }
 
     #[test]
