@@ -107,11 +107,9 @@ function collect(playback) {
   }
 }
 
-async function baselineAfter(baseline) {
-  await until(`counts back to ${JSON.stringify(baseline)}`, () => {
-    const now = addon.engineCounts()
-    return now.threads === baseline.threads && now.decoders === baseline.decoders && now.leases === baseline.leases
-  })
+/** close() joins the playback's threads and frees its decoders and leases before it returns. */
+function atBaseline(baseline) {
+  assert.deepEqual(addon.engineCounts(), baseline)
 }
 
 test('openMediaViewer refuses a key that is not a viewer and a malformed spec', () => {
@@ -159,8 +157,9 @@ test('a source viewer seeks, plays, plays backwards and closes back to the basel
 
   assert.equal(viewer.ramPreview(0, 20, 6), 6)
   await until('the warm to finish', () => viewer.cacheStatus().cachedFrames >= 20)
+  assert.deepEqual(sink.of(6), [], 'a warm fills the cache and presents nothing')
   viewer.close()
-  await baselineAfter(baseline)
+  atBaseline(baseline)
 })
 
 test('two trim viewers seek side by side and both close back to the baseline counts', async () => {
@@ -179,7 +178,7 @@ test('two trim viewers seek side by side and both close back to the baseline cou
   assert.equal((await b.first(30)).n, 39)
   trimIn.close()
   trimOut.close()
-  await baselineAfter(baseline)
+  atBaseline(baseline)
 })
 
 test('the program playback plays backwards too', async () => {
@@ -191,5 +190,5 @@ test('the program playback plays backwards too', async () => {
   await until('the reverse play to reach frame 0', () => sink.of(1).includes(0))
   await until('the reverse play to end', () => !program.audioTelemetry().reverse)
   program.close()
-  await baselineAfter(baseline)
+  atBaseline(baseline)
 })

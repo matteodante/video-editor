@@ -397,15 +397,8 @@ fn tone(dir: &std::path::Path) -> PathBuf {
     path
 }
 
-#[test]
-fn gpu_the_program_meters_its_reverse_audio_and_its_thread_ends_with_it() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    headless_audio();
-    let gpu = Gpu::new(false).expect("gpu");
-    let dir = std::env::temp_dir().join(format!("media-viewer-tone-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
-    let audio = tone(&dir);
-    let baseline = counts();
+/// The program project with the 440 Hz tone on an audio track under the testsrc2 picture.
+fn program_with_tone() -> Project {
     let mut json: serde_json::Value = serde_json::from_str(PROGRAM).expect("json");
     json["timeline"]["tracks"]
         .as_array_mut()
@@ -417,11 +410,84 @@ fn gpu_the_program_meters_its_reverse_audio_and_its_thread_ends_with_it() {
         .expect("items")
         .push(serde_json::json!({"id": "t", "trackId": "a", "from": 0, "durationInFrames": 60, "type": "audio",
             "mediaId": "tone", "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1, "volume": 0}));
+    Project::parse(&json.to_string()).expect("project")
+}
+
+/// A media viewer on a file that carries both picture and sound mixes the file's own audio stream when it plays
+/// backwards; the file is written by the engine's exporter from testsrc2 and the tone.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn gpu_a_viewer_with_audio_plays_its_file_backwards_with_sound_and_closes_to_baseline_at_once() {
+    use editor_engine::export::{
+        ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
+    };
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    headless_audio();
+    let gpu = Gpu::new(false).expect("gpu");
+    let dir = std::env::temp_dir().join(format!("media-viewer-av-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let audio = tone(&dir);
+    let av = dir.join("av.mp4");
+    let options = ExportOptions {
+        codec: ExportCodec::H264,
+        audio_codec: ExportAudioCodec::Aac,
+        bits_per_pixel: 0.25,
+        bit_rate: None,
+        audio_bit_rate: 192_000,
+        size: None,
+    };
+    export_project_with_options(
+        &gpu,
+        &program_with_tone(),
+        HashMap::from([("m".to_string(), clip()), ("tone".to_string(), audio)]),
+        0..FRAMES as i64,
+        &av,
+        &options,
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )
+    .expect("the exporter writes the picture and sound file");
+    let baseline = counts();
+    let rig = viewer(&gpu, &spec(true, av));
+    let request = rig
+        .playback
+        .request(Request::Reverse { from: 45, speed: 2 })
+        .expect("reverse");
+    assert_eq!(rig.next(request).n, 45);
+    let deadline = Instant::now() + WAIT;
+    let mut peak = 0.0_f32;
+    while rig.playback.reverse_active() {
+        peak = peak.max(rig.playback.audio_telemetry().peak_l);
+        assert!(Instant::now() < deadline, "the reverse play never ended");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        peak > 0.1,
+        "the viewer's reverse play mixed the file's own sound (peak {peak})"
+    );
+    drop(rig);
+    assert_eq!(
+        counts(),
+        baseline,
+        "closing a viewer joins its threads and frees its decoders before it returns"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn gpu_the_program_meters_its_reverse_audio_and_its_thread_ends_with_it() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    headless_audio();
+    let gpu = Gpu::new(false).expect("gpu");
+    let dir = std::env::temp_dir().join(format!("media-viewer-tone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let audio = tone(&dir);
+    let baseline = counts();
     let (tx, frames) = mpsc::channel();
     let playback = Playback::spawn_project(
         gpu.clone(),
         ProjectSetup {
-            project: Project::parse(&json.to_string()).expect("project"),
+            project: program_with_tone(),
             files: HashMap::from([("m".to_string(), clip()), ("tone".to_string(), audio)]),
             pictures: HashMap::new(),
             size: None,
