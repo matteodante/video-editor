@@ -755,9 +755,10 @@ fn device_callback_resampled(
 }
 
 /// The worker's budget for one block, as the mixer's perf gate states it (p99 per 512-frame block).
+#[cfg(target_os = "macos")]
 const MIX_BLOCK_BUDGET: Duration = Duration::from_micros(3_500);
 
-/// The worker's own audio work interval (macOS): each block is one cycle due within [`MIX_BLOCK_BUDGET`],
+/// The worker's own audio work interval (macOS): each block is one cycle due within `MIX_BLOCK_BUDGET`,
 /// and the scheduler picks cores and clocks to meet that deadline. Per-block traces on a quiet M4: without
 /// the interval about three blocks in four ran on efficiency cores at about 1.5 ms of CPU each (p99 3.5 to
 /// 4.0 ms); with it all but one block in 5,500 ran on performance cores (p99 0.83 to 0.99 ms). A deadline
