@@ -44,14 +44,48 @@ pub fn runtime_ready() -> bool {
     ENVIRONMENT.get().is_some()
 }
 
+/// How a session holds memory. The default keeps the process near the weights plus one run's working set: ONNX
+/// Runtime's CPU arena grows in powers of two and never hands memory back, and memory patterns pre-plan buffers for
+/// one input shape, while the decoder's inputs grow by a token every step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionMemory {
+    /// ONNX Runtime's CPU arena allocator.
+    pub arena: bool,
+    /// Buffers planned ahead from the first run's shapes.
+    pub memory_pattern: bool,
+    /// A packed copy of the weights for faster matrix products.
+    pub prepacking: bool,
+}
+
+impl Default for SessionMemory {
+    fn default() -> Self {
+        Self {
+            arena: false,
+            memory_pattern: false,
+            prepacking: true,
+        }
+    }
+}
+
 /// Opens a CPU session on `model`. The runtime must be initialised first.
-pub fn open_session(model: &Path, intra_threads: usize) -> Result<Session, VisionError> {
+pub fn open_session(
+    model: &Path,
+    intra_threads: usize,
+    memory: SessionMemory,
+) -> Result<Session, VisionError> {
     let env = ENVIRONMENT.get().ok_or_else(|| {
         VisionError::Runtime("ONNX Runtime is not initialised (call init_runtime first)".into())
     })?;
+    let cpu = ort::ep::CPU::default()
+        .with_arena_allocator(memory.arena)
+        .build()
+        .error_on_failure();
     let session = Session::builder(env)?
         .with_optimization_level(GraphOptimizationLevel::Level3)?
         .with_intra_threads(intra_threads.max(1))?
+        .with_memory_pattern(memory.memory_pattern)?
+        .with_prepacking(memory.prepacking)?
+        .with_execution_providers([cpu])?
         .commit_from_file(model)?;
     Ok(session)
 }

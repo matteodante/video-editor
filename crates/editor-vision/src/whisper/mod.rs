@@ -16,7 +16,7 @@ use crate::manifest::{ModelManifest, ModelStore};
 use crate::provider::{
     SpeechSegment, SpeechTranscript, SpeechWord, TranscribeOptions, TranscriptProvider,
 };
-use crate::runtime::open_session;
+use crate::runtime::{SessionMemory, open_session};
 use mel::{HOP, MelFrontEnd, N_MELS, WINDOW_FRAMES};
 use timing::{Voicing, place_words};
 use tokenizer::Tokenizer;
@@ -76,6 +76,7 @@ impl Whisper {
         store: &ModelStore,
         manifest: &'static ModelManifest,
         intra_threads: usize,
+        memory: SessionMemory,
     ) -> Result<Self, VisionError> {
         let dir = store.require(manifest)?;
         let read_json = |name: &str| -> Result<Vec<u8>, VisionError> {
@@ -95,8 +96,12 @@ impl Whisper {
             ));
         }
         let tokenizer = Tokenizer::load(&dir.join("vocab.json"))?;
-        let encoder = open_session(&dir.join("encoder_model.onnx"), intra_threads)?;
-        let decoder = open_session(&dir.join("decoder_model_merged.onnx"), intra_threads)?;
+        let encoder = open_session(&dir.join("encoder_model.onnx"), intra_threads, memory)?;
+        let decoder = open_session(
+            &dir.join("decoder_model_merged.onnx"),
+            intra_threads,
+            memory,
+        )?;
         Ok(Self {
             encoder,
             decoder,

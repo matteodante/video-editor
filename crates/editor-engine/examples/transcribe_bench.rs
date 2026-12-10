@@ -1,15 +1,16 @@
 //! One cold transcription sample for the local speech-to-text perf gate.
 //!
 //! `transcribe_bench --media <file> --models <root> --runtime <libonnxruntime> [--seconds N] [--language en]
-//! [--out transcript.json]` prints one JSON line: load, decode and transcribe wall times, real-time factor, and the
-//! inference ceiling of this host's `MemoryBudget`. Run it under `/usr/bin/time -l` for peak memory.
+//! [--out transcript.json] [--arena on|off] [--mem-pattern on|off] [--prepack on|off]` prints one JSON line: load,
+//! decode and transcribe wall times, real-time factor, the sessions' memory settings, and the inference ceiling of
+//! this host's `MemoryBudget`. Run it under `/usr/bin/time -l` for peak memory.
 
 use std::path::PathBuf;
 use std::time::Instant;
 
 use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::transcript::{
-    TranscriptionRequest, WHISPER_BASE, decode_speech, load_model, to_core,
+    SessionMemory, TranscriptionRequest, WHISPER_BASE, decode_speech, load_model_with, to_core,
 };
 use editor_vision::provider::{TranscribeOptions, TranscriptProvider};
 
@@ -18,6 +19,16 @@ fn arg(name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1).cloned())
+}
+
+/// `--name on|off`, or `default` when the flag is absent.
+fn switch(name: &str, default: bool) -> Result<bool, String> {
+    match arg(name).as_deref() {
+        None => Ok(default),
+        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => Err(format!("{name} wants on or off, got {other:?}")),
+    }
 }
 
 fn host_ram_bytes() -> Option<u64> {
@@ -40,7 +51,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let budget = MemoryBudget::for_host_bytes(host_ram_bytes(), None);
 
-    let mut model = load_model(&req, &budget)?;
+    let defaults = SessionMemory::default();
+    let memory = SessionMemory {
+        arena: switch("--arena", defaults.arena)?,
+        memory_pattern: switch("--mem-pattern", defaults.memory_pattern)?,
+        prepacking: switch("--prepack", defaults.prepacking)?,
+    };
+    let mut model = load_model_with(&req, &budget, memory)?;
     let t_loaded = t0.elapsed().as_secs_f64();
 
     let mut samples = decode_speech(&media)?;
@@ -82,6 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "inference_budget_bytes": budget.inference_bytes,
             "model_resident_estimate_bytes": WHISPER_BASE.resident_bytes(),
             "first_segment": first,
+            "arena": memory.arena,
+            "memory_pattern": memory.memory_pattern,
+            "prepacking": memory.prepacking,
         })
     );
     Ok(())

@@ -4,7 +4,7 @@
 )]
 
 pub mod bridge_ops;
-mod transcribe;
+pub mod transcribe;
 
 use bridge_ops::{
     ViewportAttachment, ViewportKey, ViewportStreamRegistry, apply_command_json,

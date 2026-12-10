@@ -18,6 +18,7 @@ use crate::ram_cache::MemoryBudget;
 pub use editor_vision::manifest::{
     MANIFESTS, ModelStatus, ModelStore, WHISPER_BASE, find_manifest,
 };
+pub use editor_vision::runtime::SessionMemory;
 
 #[derive(Clone, Debug)]
 pub struct TranscriptionRequest {
@@ -73,6 +74,15 @@ pub fn load_model(
     req: &TranscriptionRequest,
     budget: &MemoryBudget,
 ) -> Result<Whisper, VisionError> {
+    load_model_with(req, budget, SessionMemory::default())
+}
+
+/// [`load_model`] with the sessions' memory settings spelled out (the perf bench compares them).
+pub fn load_model_with(
+    req: &TranscriptionRequest,
+    budget: &MemoryBudget,
+    memory: SessionMemory,
+) -> Result<Whisper, VisionError> {
     let store = ModelStore::new(&req.models_root);
     store.require(req.model)?;
     check_budget(req.model, budget)?;
@@ -81,6 +91,7 @@ pub fn load_model(
         &store,
         req.model,
         editor_vision::runtime::default_intra_threads(),
+        memory,
     )
 }
 
