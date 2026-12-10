@@ -453,6 +453,48 @@ fn a_blurred_drop_shadow_rises_steadily_across_its_edge_and_moves_by_the_offset(
 }
 
 #[test]
+fn a_full_resolution_drop_shadow_is_its_gaussian() {
+    // Size 5, the default, is a sigma under 2: the mask stays at full resolution.
+    let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
+    let offset = [-3.5, 2.25];
+    let layer = square([0.5, 0.5, 0.5, 0.5]);
+    let image = bench
+        .style(
+            &layer,
+            &[CanvasStyle::DropShadow {
+                color: [0.0, 0.0, 0.0, 1.0],
+                opacity: 1.0,
+                offset,
+                spread: 0.0,
+                size: 5.0,
+            }],
+        )
+        .unwrap();
+    let (mut total, mut sx, mut sy, mut worst) = (0.0f64, 0.0f64, 0.0f64, 0.0f32);
+    for y in 0..CANVAS {
+        for x in 0..CANVAS {
+            let a = layer[(y * CANVAS + x) as usize][3];
+            let s = (image.alpha(x, y) - a) / (1.0 - a);
+            let want = 0.5 * blurred_square(x, y, 5.0 / 3.0, [offset[0].into(), offset[1].into()]);
+            worst = worst.max((s - want).abs());
+            total += f64::from(s);
+            sx += f64::from(s) * (f64::from(x) + 0.5);
+            sy += f64::from(s) * (f64::from(y) + 0.5);
+        }
+    }
+    let centre = (sx / total, sy / total);
+    let want = (80.0 + f64::from(offset[0]), 80.0 + f64::from(offset[1]));
+    assert!(
+        (centre.0 - want.0).abs() <= 0.5 && (centre.1 - want.1).abs() <= 0.5,
+        "the shadow's centroid is {centre:?}, not {want:?}"
+    );
+    assert!(
+        worst <= 0.02,
+        "the shadow is {worst} away from a Gaussian of sigma 5/3 somewhere"
+    );
+}
+
+#[test]
 fn an_outer_glow_reaches_its_size_outside_every_edge_and_stops_by_twice_its_size() {
     let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
     let size = 10.0;
