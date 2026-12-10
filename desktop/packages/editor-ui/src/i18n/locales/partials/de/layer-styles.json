@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Ebenenstile",
+    "add": "Stil hinzufügen",
+    "empty": "Keine Ebenenstile auf diesem Clip",
+    "toggle": "{{name}} ein- oder ausschalten",
+    "remove": "{{name}} entfernen",
+    "kinds": {
+      "dropShadow": "Schlagschatten",
+      "innerShadow": "Schatten nach innen",
+      "outerGlow": "Schein nach außen",
+      "innerGlow": "Schein nach innen",
+      "bevel": "Abgeflachte Kante",
+      "stroke": "Kontur"
+    },
+    "fields": {
+      "color": "Farbe",
+      "opacity": "Deckkraft",
+      "angle": "Winkel",
+      "distance": "Distanz",
+      "spread": "Überfüllen",
+      "choke": "Unterfüllen",
+      "size": "Größe",
+      "highlight": "Lichter",
+      "shadow": "Schatten",
+      "altitude": "Höhe",
+      "depth": "Tiefe",
+      "soften": "Weichzeichnen",
+      "position": "Position"
+    },
+    "positions": {
+      "outside": "Außen",
+      "inside": "Innen",
+      "center": "Mitte"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Ebenenstile"
+    }
+  }
+}

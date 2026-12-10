@@ -2,6 +2,10 @@ import type { AnimatableProperty } from '@/types/keyframe'
 import { getEditorExtensions } from '@/extensions'
 import type { TimelineItem } from '@/types/timeline'
 import { getAnimatableEffectPropertiesForItem } from './effect-animatable-properties'
+import {
+  getLayerStyleAnimatablePropertiesForItem,
+  getTimeRemapAnimatableProperties,
+} from './layer-style-animatable-properties'
 import { TEXT_ANIMATABLE_PROPERTIES } from './animated-text-item'
 import { getPathVertexAnimatableProperties } from './path-animatable-properties'
 
@@ -35,11 +39,14 @@ const CONTROLLER_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
 ]
 
 export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
-  const effectProperties = getAnimatableEffectPropertiesForItem(item)
+  const styleAndEffectProperties = [
+    ...getLayerStyleAnimatablePropertiesForItem(item),
+    ...getAnimatableEffectPropertiesForItem(item),
+  ]
 
   switch (item.type) {
     case 'audio':
-      return [...AUDIO_ANIMATABLE_PROPERTIES, ...effectProperties]
+      return [...AUDIO_ANIMATABLE_PROPERTIES, ...getAnimatableEffectPropertiesForItem(item)]
     case 'video': {
       const animExt = getEditorExtensions().animatableProperties
       const extraProps =
@@ -51,7 +58,7 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         ...VIDEO_ANIMATABLE_PROPERTIES,
         ...extraProps,
         ...AUDIO_ANIMATABLE_PROPERTIES,
-        ...effectProperties,
+        ...styleAndEffectProperties,
       ]
     }
     case 'composition':
@@ -59,10 +66,11 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         ...VISUAL_ANIMATABLE_PROPERTIES,
         ...VIDEO_ANIMATABLE_PROPERTIES,
         ...AUDIO_ANIMATABLE_PROPERTIES,
-        ...effectProperties,
+        ...getTimeRemapAnimatableProperties(item),
+        ...styleAndEffectProperties,
       ]
     case 'text':
-      return [...VISUAL_ANIMATABLE_PROPERTIES, ...TEXT_ANIMATABLE_PROPERTIES, ...effectProperties]
+      return [...VISUAL_ANIMATABLE_PROPERTIES, ...TEXT_ANIMATABLE_PROPERTIES, ...styleAndEffectProperties]
     case 'shape':
       return [
         ...VISUAL_ANIMATABLE_PROPERTIES,
@@ -76,11 +84,11 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         ...(item.shapeType === 'path'
           ? getPathVertexAnimatableProperties(item.pathVertices)
           : []),
-        ...effectProperties,
+        ...styleAndEffectProperties,
       ]
     case 'controller':
       return CONTROLLER_ANIMATABLE_PROPERTIES
     default:
-      return [...VISUAL_ANIMATABLE_PROPERTIES, ...effectProperties]
+      return [...VISUAL_ANIMATABLE_PROPERTIES, ...styleAndEffectProperties]
   }
 }

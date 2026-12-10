@@ -1,3 +1,9 @@
+import {
+  LAYER_STYLE_KIND_LABELS,
+  LAYER_STYLE_NUMBER_LABELS,
+  parseLayerStyleAnimatableProperty,
+} from './layer-style'
+
 export type BuiltInAnimatableProperty =
   | 'x'
   | 'y'
@@ -471,6 +477,12 @@ function getAnimatablePropertyLabel(property: AnimatableProperty): string {
       outY: 'Out Y',
     }
     return `Vertex ${pathVertex.vertexIndex + 1} ${componentLabels[pathVertex.component]}`
+  }
+
+  if (property === 'timeRemap') return 'Time Remap'
+  const layerStyle = parseLayerStyleAnimatableProperty(property)
+  if (layerStyle) {
+    return `${LAYER_STYLE_KIND_LABELS[layerStyle.kind]} ${LAYER_STYLE_NUMBER_LABELS[layerStyle.param]}`
   }
 
   const parsed = parseEffectAnimatableProperty(property)

@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "Time Remap",
+    "remap": "Remap Time",
+    "time": "Nested Time"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "Time Remap"
+    }
+  }
+}

@@ -123,6 +123,29 @@ export const LAYER_STYLE_FIELDS: Record<LayerStyleKind, readonly LayerStyleField
   ],
 }
 
+/** English names; the UI reads `layerStyles.kinds.<kind>` and falls back to these. */
+export const LAYER_STYLE_KIND_LABELS: Record<LayerStyleKind, string> = {
+  dropShadow: 'Drop Shadow',
+  innerShadow: 'Inner Shadow',
+  outerGlow: 'Outer Glow',
+  innerGlow: 'Inner Glow',
+  bevel: 'Bevel',
+  stroke: 'Stroke',
+}
+
+/** English names; the UI reads `layerStyles.fields.<param>` and falls back to these. */
+export const LAYER_STYLE_NUMBER_LABELS: Record<LayerStyleNumberParam, string> = {
+  opacity: 'Opacity',
+  angle: 'Angle',
+  distance: 'Distance',
+  spread: 'Spread',
+  choke: 'Choke',
+  size: 'Size',
+  soften: 'Soften',
+  depth: 'Depth',
+  altitude: 'Altitude',
+}
+
 const DEFAULT_COLORS: Record<LayerStyleKind, string> = {
   dropShadow: '#000000',
   innerShadow: '#000000',

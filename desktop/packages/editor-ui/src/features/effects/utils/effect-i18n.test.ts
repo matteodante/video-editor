@@ -1,52 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import i18next, { type TFunction } from 'i18next'
 import { getGpuEffect } from '@/infrastructure/gpu-effects'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
+import { localeTranslator as translator } from '@/i18n/test-locale-trees'
 import { getEffectDefinitionName, getEffectOptionLabel, getEffectParamLabel } from './effect-i18n'
-
-type Tree = Record<string, unknown>
-
-const baseLocales = import.meta.glob<{ default: Tree }>('../../../i18n/locales/*.json', { eager: true })
-const partialLocales = import.meta.glob<{ default: Tree }>('../../../i18n/locales/partials/*/*.json', {
-  eager: true,
-})
-
-function deepMerge(target: Tree, source: Tree): void {
-  for (const [key, value] of Object.entries(source)) {
-    const existing = target[key]
-    if (isTree(existing) && isTree(value)) deepMerge(existing, value)
-    else target[key] = value
-  }
-}
-
-function isTree(value: unknown): value is Tree {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** The same merge `i18n/index.ts` runs: base file, then partials in path order. */
-function localeTree(lang: string): Tree {
-  const tree: Tree = structuredClone(baseLocales[`../../../i18n/locales/${lang}.json`]?.default ?? {})
-  const prefix = `../../../i18n/locales/partials/${lang}/`
-  for (const [path, mod] of Object.entries(partialLocales)
-    .filter(([path]) => path.startsWith(prefix))
-    .sort(([a], [b]) => a.localeCompare(b))) {
-    const slice = mod.default
-    deepMerge(tree, path.endsWith('/effects.json') && !isTree(slice.effects) ? { effects: slice } : slice)
-  }
-  return tree
-}
-
-function translator(lang: string): TFunction {
-  const instance = i18next.createInstance()
-  void instance.init({
-    lng: lang,
-    fallbackLng: false,
-    initAsync: false,
-    resources: { [lang]: { translation: localeTree(lang) } },
-    interpolation: { escapeValue: false },
-  })
-  return instance.t
-}
 
 const CROSS_LAYER_EFFECTS = [
   'gpu-displacement-map',

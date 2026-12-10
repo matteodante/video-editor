@@ -18,6 +18,9 @@ import {
   setTimeRemap,
   updateLayerStyle,
 } from './actions/layer-style-actions'
+import { addKeyframes } from './actions/keyframe-actions'
+import { commitLayerStyleNumber } from '@/features/effects/utils/layer-style-edits'
+import { commitTimeRemapSeconds } from '@/features/editor/components/properties-sidebar/clip-panel/time-remap-utils'
 
 type PatchOp = { op: string; in?: string; value?: Record<string, unknown> }
 
@@ -283,5 +286,120 @@ describe('layer styles and time remap through the session', () => {
     expect(
       buildTypedCommandFromDiff('PASTE', doc(), doc([{ ...glow, size: 20 }]), 'comp-1')?.op,
     ).toBe('applyJsonPatch')
+  })
+})
+
+describe('layer style and time remap keyframe lanes', () => {
+  beforeEach(() => {
+    useSessionStore.getState().resetSession()
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })])
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-lanes',
+      name: 'Lanes',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1920, height: 1080, fps: 30 },
+    })
+  })
+
+  const DISTANCE = 'layerStyle:dropShadow:ds-1:distance'
+
+  function keyframeLanes(command: EditorCommand | undefined): Array<{ property: string; keyframes: Array<{ frame: number; value: number }> }> {
+    return patchOps(command)
+      .filter((o) => o.in === 'keyframes')
+      .flatMap((o) => (o.value?.lanes ?? []) as Array<{ property: string; keyframes: Array<{ frame: number; value: number }> }>)
+  }
+
+  it('sends the lane keys verbatim and projects them back to the same properties', async () => {
+    const { sent } = await openSession([
+      makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [createLayerStyle('ds-1', 'dropShadow')] }),
+      compositionItem({ trackId: 't1', from: 60, timeRemap: 0.5 }),
+    ])
+
+    addKeyframes([
+      { itemId: 'v1', property: DISTANCE, frame: 4, value: 9 },
+      { itemId: 'comp-item', property: 'timeRemap', frame: 2, value: 1.5 },
+    ])
+    await useSessionStore.getState().flush()
+
+    const lanes = sent.flatMap((command) => keyframeLanes(command))
+    expect(lanes.map((entry) => entry.property).sort()).toEqual([DISTANCE, 'timeRemap'])
+
+    projectSessionJsonToStores(
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [{ id: 't1', order: 0 }],
+          items: [{ ...compositionItem({ timeRemap: 0.5 }), trackId: 't1' }],
+          keyframes: [
+            { itemId: 'comp-item', lanes: [{ property: 'timeRemap', keyframes: [{ frame: 2, value: 1.5 }] }] },
+          ],
+        },
+      }),
+      useSessionStore.getState().displayMeta,
+    )
+    const projected = useKeyframesStore.getState().keyframesByItemId['comp-item']
+    expect(projected?.properties.map((entry) => [entry.property, entry.keyframes.map((k) => k.value)])).toEqual([
+      ['timeRemap', [1.5]],
+    ])
+  })
+
+  it('keyframes a style edit at the playhead when its lane has keys, and stores it otherwise', async () => {
+    const style = createLayerStyle('ds-1', 'dropShadow')
+    await openSession([makeTimelineVideoItem({ id: 'v1', trackId: 't1', from: 10, layerStyles: [style] })], [
+      lane('v1', DISTANCE),
+    ])
+    const item = useItemsStore.getState().itemById.v1!
+
+    commitLayerStyleNumber(item, style, 'distance', 700, useKeyframesStore.getState().keyframesByItemId.v1, 30)
+    commitLayerStyleNumber(item, style, 'size', 40, useKeyframesStore.getState().keyframesByItemId.v1, 30)
+
+    const distanceLane = useKeyframesStore
+      .getState()
+      .keyframesByItemId.v1?.properties.find((entry) => entry.property === DISTANCE)
+    expect(distanceLane?.keyframes.map((k) => [k.frame, k.value])).toEqual([
+      [0, 3],
+      [20, 700],
+    ])
+    expect(useItemsStore.getState().itemById.v1?.layerStyles).toEqual([{ ...style, size: 40 }])
+  })
+
+  it('writes the clamped value a style lane will hold', async () => {
+    const style = createLayerStyle('ig-1', 'innerGlow')
+    await openSession([makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [style] })], [
+      lane('v1', 'layerStyle:innerGlow:ig-1:choke'),
+    ])
+    const item = useItemsStore.getState().itemById.v1!
+
+    commitLayerStyleNumber(item, style, 'choke', 250, useKeyframesStore.getState().keyframesByItemId.v1, 5)
+
+    const chokeLane = useKeyframesStore
+      .getState()
+      .keyframesByItemId.v1?.properties.find((entry) => entry.property === 'layerStyle:innerGlow:ig-1:choke')
+    expect(chokeLane?.keyframes.at(-1)).toMatchObject({ frame: 5, value: 100 })
+  })
+
+  it('keyframes a nested time edit when the timeRemap lane has keys, clamped to the composition', async () => {
+    await openSession([compositionItem({ timeRemap: 0.5 })], [lane('comp-item', 'timeRemap')])
+    const item = useItemsStore.getState().itemById['comp-item'] as CompositionItem
+    const composition = { fps: 30, durationInFrames: 61 }
+
+    commitTimeRemapSeconds(item, composition, 9, useKeyframesStore.getState().keyframesByItemId['comp-item'], 12)
+
+    const remapLane = useKeyframesStore.getState().keyframesByItemId['comp-item']?.properties[0]
+    expect(remapLane?.keyframes.at(-1)).toMatchObject({ frame: 12, value: 2 })
+    expect((useItemsStore.getState().itemById['comp-item'] as CompositionItem).timeRemap).toBe(0.5)
+  })
+
+  it('stores a nested time edit when the timeRemap lane is empty', async () => {
+    await openSession([compositionItem({ timeRemap: 0.5 })])
+    const item = useItemsStore.getState().itemById['comp-item'] as CompositionItem
+
+    commitTimeRemapSeconds(item, { fps: 30, durationInFrames: 300 }, 3.2, undefined, 12)
+
+    expect((useItemsStore.getState().itemById['comp-item'] as CompositionItem).timeRemap).toBe(3.2)
   })
 })

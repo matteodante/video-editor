@@ -108,6 +108,16 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.ts` | `v2` | options and select-value mapping for the `layer` effect param |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.test.ts` | `v2` | Vitest specs for the `layer` param picker |
 | `desktop/packages/editor-ui/src/features/effects/utils/effect-i18n.test.ts` | `v2` | Vitest specs for scoped effect labels and cross-layer effect locale completeness |
+| `desktop/packages/editor-ui/src/features/effects/components/layer-styles/` | `v2` | Layer Styles section: add menu of absent kinds, per-style switch, remove, colour, position and keyframable number rows, with render and locale specs |
+| `desktop/packages/editor-ui/src/features/effects/utils/layer-style-target.ts` | `v2` | which selected clip the Layer Styles section edits: a single visual layer |
+| `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.ts` | `v2` | `layerStyle:` and `timeRemap` lanes, base values, and playhead display values |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.test.ts` | `v2` | Vitest specs for layer style and time remap lanes, ranges, labels, dopesheet groups, and cross-layer effect lanes |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.tsx` | `v2` | Time Remap switch and nested-time field with keyframe toggle for a composition clip |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.test.tsx` | `v2` | Vitest render specs for the Time Remap section |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-utils.ts` | `v2` | nested time at the playhead, clamping, and time remap commits |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-utils.test.ts` | `v2` | Vitest specs for nested time with speed, source start, and differing frame rates |
+| `desktop/packages/editor-ui/src/i18n/test-locale-trees.ts` | `v2` | merged locale trees and no-fallback translators for per-language test checks |
 | `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/index.ts` | `v2` | |
