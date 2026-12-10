@@ -14,6 +14,7 @@ pub mod graph;
 pub mod journal;
 pub mod keyframes;
 pub mod lottie;
+pub mod loudness;
 pub mod motion;
 pub mod outline;
 pub mod pin;

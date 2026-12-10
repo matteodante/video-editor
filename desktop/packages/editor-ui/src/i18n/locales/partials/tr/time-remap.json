@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "Zaman Yeniden Eşleme",
+    "remap": "Zamanı yeniden eşle",
+    "time": "İç içe zaman"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "Zaman Yeniden Eşleme"
+    }
+  }
+}

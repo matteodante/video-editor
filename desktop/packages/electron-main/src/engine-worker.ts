@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import type { AudioTelemetry } from '@editor/host-bridge'
 
 interface NativeFrame {
   n: number
@@ -136,23 +137,14 @@ interface NativePlayback {
   releaseViewport?(viewportKey: string, slot: number, generation: number): void
   setProxies(proxies: Record<string, string>): void
   setMonitorAudio(volume: number, muted: boolean): void
+  setMixerLive(stripId: string, volumeDb?: number, pan?: number): void
+  releaseMixerLive(stripId: string): void
   startAudio(request: number, fromFrame?: number): void
   ramPreview(from: number, end: number | undefined, request?: number): number
   cacheStatus(): NativeRamCacheStatus
   clearRamCache(): void
-  audioTelemetry(): {
-    samplePosition: number
-    timeSeconds: number
-    frame: number
-    playing: boolean
-    peakL: number
-    peakR: number
-    rmsL: number
-    rmsR: number
-    underruns: number
-    headless: boolean
-    reverse?: boolean
-  }
+  /** The native telemetry also says whether the clock is a reverse play's. */
+  audioTelemetry(): AudioTelemetry & { readonly reverse: boolean }
 }
 
 interface NativeMediaViewerDescription {
@@ -369,7 +361,7 @@ function closeViewer(key: string) {
   }
 }
 
-function silentTelemetry() {
+function silentTelemetry(): AudioTelemetry & { readonly reverse: boolean } {
   return {
     samplePosition: 0,
     timeSeconds: 0,
@@ -381,6 +373,10 @@ function silentTelemetry() {
     rmsR: 0,
     underruns: 0,
     headless: false,
+    strips: [],
+    loudness: {},
+    outputRate: 0,
+    outputChannels: 0,
     reverse: false,
   }
 }
@@ -775,25 +771,36 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'setMonitorAudio':
         playback?.setMonitorAudio(Number(msg.volume ?? 1), Boolean(msg.muted))
         break
-      case 'audioTelemetry':
-        reply({
-          type: 'audioTelemetryResult',
-          telemetry: playback
-            ? playback.audioTelemetry()
-            : {
-                samplePosition: 0,
-                timeSeconds: 0,
-                frame: 0,
-                playing: false,
-                peakL: 0,
-                peakR: 0,
-                rmsL: 0,
-                rmsR: 0,
-                underruns: 0,
-                headless: false,
-              },
-        })
+      case 'setMixerLive':
+        playback?.setMixerLive(
+          String(msg.stripId ?? ''),
+          typeof msg.volumeDb === 'number' ? msg.volumeDb : undefined,
+          typeof msg.pan === 'number' ? msg.pan : undefined,
+        )
         break
+      case 'releaseMixerLive':
+        playback?.releaseMixerLive(String(msg.stripId ?? ''))
+        break
+      case 'audioTelemetry': {
+        const idle: AudioTelemetry = {
+          samplePosition: 0,
+          timeSeconds: 0,
+          frame: 0,
+          playing: false,
+          peakL: 0,
+          peakR: 0,
+          rmsL: 0,
+          rmsR: 0,
+          underruns: 0,
+          headless: false,
+          strips: [],
+          loudness: {},
+          outputRate: 0,
+          outputChannels: 0,
+        }
+        reply({ type: 'audioTelemetryResult', telemetry: playback ? playback.audioTelemetry() : idle })
+        break
+      }
       case 'extractWaveform': {
         const waveform = await addon.extractWaveformFile(
           String(msg.path ?? ''),

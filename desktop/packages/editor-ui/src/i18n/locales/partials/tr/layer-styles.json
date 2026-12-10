@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Katman Stilleri",
+    "add": "Stil ekle",
+    "empty": "Bu klipte katman stili yok",
+    "toggle": "{{name}} aç veya kapat",
+    "remove": "{{name}} kaldır",
+    "kinds": {
+      "dropShadow": "Alt Gölge",
+      "innerShadow": "İç Gölge",
+      "outerGlow": "Dış Işıma",
+      "innerGlow": "İç Işıma",
+      "bevel": "Eğim",
+      "stroke": "Kontur"
+    },
+    "fields": {
+      "color": "Renk",
+      "opacity": "Opaklık",
+      "angle": "Açı",
+      "distance": "Mesafe",
+      "spread": "Yayılma",
+      "choke": "Daralma",
+      "size": "Boyut",
+      "highlight": "Vurgu",
+      "shadow": "Gölge",
+      "altitude": "Yükseklik",
+      "depth": "Derinlik",
+      "soften": "Yumuşatma",
+      "position": "Konum"
+    },
+    "positions": {
+      "outside": "Dışarıda",
+      "inside": "İçeride",
+      "center": "Ortada"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Katman Stilleri"
+    }
+  }
+}

@@ -1,7 +1,8 @@
 const PRECISE_RENDER_FORMAT = 'rgba16float' as const
 
 export interface EffectParam {
-  type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text'
+  /** `layer` holds the id of another item in the same composition, `''` for none. */
+  type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text' | 'layer'
   label: string
   default: number | boolean | string
   min?: number

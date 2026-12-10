@@ -75,6 +75,17 @@ function hasEnabledField<T extends object>(value: T, fields: Array<keyof T>): bo
   return fields.some((field) => value[field] === true)
 }
 
+/** Pan, a submix route, a send or an automation lane: the mixer changes the track's sound. */
+export function hasTrackMixRouting(track: TimelineTrack): boolean {
+  return (
+    (track.pan ?? 0) !== 0 ||
+    track.outputBusId !== undefined ||
+    (track.sends?.length ?? 0) > 0 ||
+    (track.automation?.volume?.length ?? 0) > 0 ||
+    (track.automation?.pan?.length ?? 0) > 0
+  )
+}
+
 function hasEqProcessing(eq: AudioEqSettings | undefined): boolean {
   if (!eq) return false
   return (
@@ -116,7 +127,8 @@ function hasItemAudioProcessing(item: VideoItem | AudioItem): boolean {
       'audioEqHighEnabled',
       'audioEqBand6Enabled',
       'audioEqHighCutEnabled',
-    ])
+    ]) ||
+    (item.audioChannelMap?.length ?? 0) > 0
   )
 }
 
@@ -277,7 +289,9 @@ function hasTimelineAudioProcessing(
     .some(hasItemAudioProcessing)
   const trackProcessing = [tracks.video, tracks.audio]
     .filter((track): track is TimelineTrack => track !== undefined)
-    .some((track) => (track.volume ?? 0) !== 0 || hasEqProcessing(track.audioEq))
+    .some(
+      (track) => (track.volume ?? 0) !== 0 || hasEqProcessing(track.audioEq) || hasTrackMixRouting(track),
+    )
   return (
     candidate.video.embeddedAudioMuted === true ||
     itemProcessing ||

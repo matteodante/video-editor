@@ -205,6 +205,7 @@ fn silent_plan(project: &Project) -> AudioPlan {
         bus_audio_eq: None,
         clips: Vec::new(),
         transitions: Vec::new(),
+        strips: Vec::new(),
     }
 }
 
@@ -1264,6 +1265,7 @@ where
                 bus_audio_eq: None,
                 clips: Vec::new(),
                 transitions: Vec::new(),
+                strips: Vec::new(),
             }),
         };
         {
@@ -1350,6 +1352,30 @@ where
             .as_ref()
         {
             audio.set_monitor(volume, muted);
+        }
+    }
+
+    /// Plays a fader or pan move on a mixer strip before the command that commits it.
+    pub fn set_mixer_live(&self, strip_id: &str, volume_db: Option<f64>, pan: Option<f64>) {
+        if let Some(audio) = self
+            .audio
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            audio.set_live(strip_id, volume_db, pan);
+        }
+    }
+
+    /// Lets go of a live mixer move.
+    pub fn release_mixer_live(&self, strip_id: &str) {
+        if let Some(audio) = self
+            .audio
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            audio.release_live(strip_id);
         }
     }
 

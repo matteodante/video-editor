@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Stili livello",
+    "add": "Aggiungi stile",
+    "empty": "Nessuno stile livello su questa clip",
+    "toggle": "Attiva o disattiva {{name}}",
+    "remove": "Rimuovi {{name}}",
+    "kinds": {
+      "dropShadow": "Ombra esterna",
+      "innerShadow": "Ombra interna",
+      "outerGlow": "Bagliore esterno",
+      "innerGlow": "Bagliore interno",
+      "bevel": "Smusso",
+      "stroke": "Traccia"
+    },
+    "fields": {
+      "color": "Colore",
+      "opacity": "Opacità",
+      "angle": "Angolo",
+      "distance": "Distanza",
+      "spread": "Estensione",
+      "choke": "Riduzione",
+      "size": "Dimensione",
+      "highlight": "Luce",
+      "shadow": "Ombra",
+      "altitude": "Altitudine",
+      "depth": "Profondità",
+      "soften": "Attenua",
+      "position": "Posizione"
+    },
+    "positions": {
+      "outside": "Esterno",
+      "inside": "Interno",
+      "center": "Centro"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Stili livello"
+    }
+  }
+}

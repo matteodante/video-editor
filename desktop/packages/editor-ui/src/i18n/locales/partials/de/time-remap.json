@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "Zeitverzerrung",
+    "remap": "Zeit verzerren",
+    "time": "Verschachtelte Zeit"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "Zeitverzerrung"
+    }
+  }
+}

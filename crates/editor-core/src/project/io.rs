@@ -8,6 +8,7 @@ use super::{
         ShadowRange, StabilizationSettings, Timeline, Track, Transform3D, TriangleDirection,
     },
 };
+use crate::audio::mixer::{AudioBus, AudioSend, Automation, Routing};
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings, EqBandType};
 use crate::effects::{EFFECTS, Effect, Param};
 use crate::graph::{Binding, Expression, Link, Reference};
@@ -64,15 +65,46 @@ const TIMELINE_KEYS: &[&str] = &[
     "outPoint",
     "masterBusDb",
     "busAudioEq",
+    "audioBuses",
     "currentFrame",
     "zoomLevel",
     "scrollPosition",
 ];
 
 const TRACK_KEYS: &[&str] = &[
-    "id", "name", "kind", "height", "locked", "syncLock", "visible", "muted", "solo", "order",
-    "items", "volume",
+    "id",
+    "name",
+    "kind",
+    "height",
+    "locked",
+    "syncLock",
+    "visible",
+    "muted",
+    "solo",
+    "order",
+    "items",
+    "volume",
+    "pan",
+    "outputBusId",
+    "sends",
+    "automation",
 ];
+
+const AUDIO_BUS_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "volume",
+    "pan",
+    "muted",
+    "outputBusId",
+    "sends",
+    "automation",
+];
+
+/// Mixer fields the engine owns on tracks and items; a prior document's copy never overrides the engine's
+/// (an absent key means "default", so merging an old value back would undo a reset).
+const ENGINE_TRACK_MIX_KEYS: &[&str] = &["pan", "outputBusId", "sends", "automation"];
+const ENGINE_ITEM_MIX_KEYS: &[&str] = &["audioChannelMap"];
 
 const COMPOSITION_KEYS: &[&str] = &[
     "id",
@@ -162,6 +194,7 @@ const AUDIO_ITEM_KEYS: &[&str] = &[
     "linkedGroupId",
     "compositionId",
     "metadata",
+    "audioChannelMap",
 ];
 
 const ITEM_KEYS: &[&str] = &[
@@ -246,6 +279,7 @@ const VIDEO_ITEM_KEYS: &[&str] = &[
     "look",
     "motionBlur",
     "shadowRemoval",
+    "audioChannelMap",
 ];
 
 const LOTTIE_ITEM_KEYS: &[&str] = &[
@@ -563,7 +597,7 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
         }
     }
     let media = parse_native_media_map(root);
-    let project = Project {
+    let mut project = Project {
         width: size("width")?,
         height: size("height")?,
         fps: required_number(metadata, "fps", "the metadata")?,
@@ -576,6 +610,9 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
         warnings,
     };
     project.refuse_cycles()?;
+    let mut routing_warnings = Vec::new();
+    project.mixer_strips(&mut routing_warnings);
+    project.warnings.extend(routing_warnings);
     Ok(project)
 }
 
@@ -1246,6 +1283,20 @@ fn effects(
                     }
                 };
                 let fits = match (&param, key.as_str()) {
+                    (Param::Bool(_), "wrap" | "preserveTransparency") => true,
+                    (
+                        Param::Text(_),
+                        "layer" | "horizontalSource" | "verticalSource" | "channel",
+                    ) => true,
+                    (
+                        Param::Number(_),
+                        "wrap"
+                        | "preserveTransparency"
+                        | "layer"
+                        | "horizontalSource"
+                        | "verticalSource"
+                        | "channel",
+                    ) => false,
                     (
                         Param::Bool(_),
                         "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
@@ -1683,58 +1734,7 @@ fn parse_item_keyframes_with_warnings(
         let kind = prop_id.kind();
         let mut keyframes = Vec::new();
         for k in kf_list(lane, "keyframes", &what)? {
-            let ko = kf_object(k, &what)?;
-            kf_warn_unknown(
-                ko,
-                &[
-                    "id",
-                    "frame",
-                    "value",
-                    "easing",
-                    "easingConfig",
-                    "temporalEase",
-                    "spatial",
-                    "source",
-                ],
-                &what,
-                warnings,
-            );
-            let ease = match ko.get("temporalEase").filter(|v| !v.is_null()) {
-                Some(t) => {
-                    let t = kf_object(t, &what)?;
-                    kf_warn_unknown(t, &["in", "out"], &what, warnings);
-                    (
-                        kf_temporal(t.get("in"), &what, warnings)?,
-                        kf_temporal(t.get("out"), &what, warnings)?,
-                    )
-                }
-                None => (None, None),
-            };
-            let spatial = match ko.get("spatial").filter(|v| !v.is_null()) {
-                Some(s) => {
-                    let s = kf_object(s, &what)?;
-                    kf_warn_unknown(
-                        s,
-                        &["inTangent", "outTangent", "continuous"],
-                        &what,
-                        warnings,
-                    );
-                    Some(Spatial {
-                        in_tangent: kf_pair(s.get("inTangent"), &what)?,
-                        out_tangent: kf_pair(s.get("outTangent"), &what)?,
-                    })
-                }
-                None => None,
-            };
-            keyframes.push(UnifiedKeyframe {
-                frame: kf_required(ko, "frame", &what)?,
-                value: parse_property_value(kind, ko.get("value"), &what, warnings)?,
-                easing: kf_easing(ko.get("easing"), &what)?,
-                config: kf_easing_config(ko.get("easingConfig"), &what, warnings)?,
-                ease_in: ease.0,
-                ease_out: ease.1,
-                spatial,
-            });
+            keyframes.push(parse_keyframe(k, kind, &what, warnings)?);
         }
         out.lanes.push(KeyframeLane {
             property: prop_id,
@@ -1742,6 +1742,206 @@ fn parse_item_keyframes_with_warnings(
         });
     }
     Ok((id, out))
+}
+
+fn parse_keyframe(
+    k: &Value,
+    kind: PropertyKind,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<UnifiedKeyframe, String> {
+    let ko = kf_object(k, what)?;
+    kf_warn_unknown(
+        ko,
+        &[
+            "id",
+            "frame",
+            "value",
+            "easing",
+            "easingConfig",
+            "temporalEase",
+            "spatial",
+            "source",
+        ],
+        what,
+        warnings,
+    );
+    let ease = match ko.get("temporalEase").filter(|v| !v.is_null()) {
+        Some(t) => {
+            let t = kf_object(t, what)?;
+            kf_warn_unknown(t, &["in", "out"], what, warnings);
+            (
+                kf_temporal(t.get("in"), what, warnings)?,
+                kf_temporal(t.get("out"), what, warnings)?,
+            )
+        }
+        None => (None, None),
+    };
+    let spatial = match ko.get("spatial").filter(|v| !v.is_null()) {
+        Some(s) => {
+            let s = kf_object(s, what)?;
+            kf_warn_unknown(
+                s,
+                &["inTangent", "outTangent", "continuous"],
+                what,
+                warnings,
+            );
+            Some(Spatial {
+                in_tangent: kf_pair(s.get("inTangent"), what)?,
+                out_tangent: kf_pair(s.get("outTangent"), what)?,
+            })
+        }
+        None => None,
+    };
+    Ok(UnifiedKeyframe {
+        frame: kf_required(ko, "frame", what)?,
+        value: parse_property_value(kind, ko.get("value"), what, warnings)?,
+        easing: kf_easing(ko.get("easing"), what)?,
+        config: kf_easing_config(ko.get("easingConfig"), what, warnings)?,
+        ease_in: ease.0,
+        ease_out: ease.1,
+        spatial,
+    })
+}
+
+/// A strip's `pan`, `outputBusId`, `sends` and `automation` (the mixer fields of tracks and buses).
+fn routing(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Routing, ProjectError> {
+    let pan = number(map, "pan", what)?.unwrap_or(0.0);
+    if !pan.is_finite() {
+        return Err(refuse(format!("{what} has pan {pan}")));
+    }
+    let output = match map.get("outputBusId") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(id.clone()),
+        Some(v) => return Err(refuse(format!("{what} has `outputBusId: {v}`"))),
+    };
+    let mut sends = Vec::new();
+    if let Some(list) = map.get("sends").filter(|v| !v.is_null()) {
+        let list = list
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `sends` is not a list")))?;
+        for entry in list {
+            let send = object(entry, what)?;
+            warn_unknown_keys(send, &["busId", "levelDb", "preFader"], what, warnings);
+            let level_db = number(send, "levelDb", what)?.unwrap_or(0.0);
+            if !level_db.is_finite() {
+                return Err(refuse(format!("{what} has a send at {level_db} dB")));
+            }
+            sends.push(AudioSend {
+                bus_id: string(send, "busId", what)?.to_string(),
+                level_db,
+                pre_fader: flag(send, "preFader", what)?.unwrap_or(false),
+            });
+        }
+    }
+    let mut automation = Automation::default();
+    if let Some(lanes) = map.get("automation").filter(|v| !v.is_null()) {
+        let lanes = object(lanes, what)?;
+        warn_unknown_keys(lanes, &["volume", "pan"], what, warnings);
+        for (key, lane) in [
+            ("volume", &mut automation.volume),
+            ("pan", &mut automation.pan),
+        ] {
+            let lane_what = format!("{what}'s {key} automation");
+            for k in kf_list(lanes, key, &lane_what).map_err(refuse)? {
+                lane.push(
+                    parse_keyframe(k, PropertyKind::Scalar, &lane_what, warnings)
+                        .map_err(refuse)?,
+                );
+            }
+            lane.sort_by(|a, b| a.frame.total_cmp(&b.frame));
+        }
+    }
+    Ok(Routing {
+        pan,
+        output,
+        sends,
+        automation,
+    })
+}
+
+fn audio_bus(value: &Value, warnings: &mut Vec<String>) -> Result<AudioBus, ProjectError> {
+    let map = object(value, "an audio bus")?;
+    let id = string(map, "id", "an audio bus")?.to_string();
+    let what = format!("the audio bus `{id}`");
+    warn_unknown_keys(map, AUDIO_BUS_KEYS, &what, warnings);
+    let volume = number(map, "volume", &what)?.unwrap_or(0.0);
+    if !volume.is_finite() {
+        return Err(refuse(format!("{what} has volume {volume}")));
+    }
+    Ok(AudioBus {
+        name: map
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(&id)
+            .to_string(),
+        volume,
+        muted: flag(map, "muted", &what)?.unwrap_or(false),
+        routing: routing(map, &what, warnings)?,
+        id,
+    })
+}
+
+/// `audioChannelMap`: the one (mono) or two (stereo) source channels an item plays, 0-based.
+fn channel_map(map: &Map<String, Value>, what: &str) -> Result<Option<Vec<u16>>, ProjectError> {
+    let Some(v) = map.get("audioChannelMap").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let list = v
+        .as_array()
+        .filter(|l| matches!(l.len(), 1 | 2))
+        .ok_or_else(|| {
+            refuse(format!(
+                "{what}'s `audioChannelMap` is not a list of one or two channels"
+            ))
+        })?;
+    list.iter()
+        .map(|c| {
+            c.as_u64()
+                .filter(|&c| c < 64)
+                .map(|c| c as u16)
+                .ok_or_else(|| refuse(format!("{what} maps the channel {c}, not one of 0 to 63")))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+fn routing_into(m: &mut Map<String, Value>, r: &Routing) {
+    if r.pan != 0.0 {
+        m.insert("pan".into(), json!(r.pan));
+    }
+    if let Some(out) = &r.output {
+        m.insert("outputBusId".into(), Value::String(out.clone()));
+    }
+    if !r.sends.is_empty() {
+        let sends: Vec<Value> = r
+            .sends
+            .iter()
+            .map(|s| json!({ "busId": s.bus_id, "levelDb": s.level_db, "preFader": s.pre_fader }))
+            .collect();
+        m.insert("sends".into(), Value::Array(sends));
+    }
+    if !r.automation.is_empty() {
+        let lane = |l: &[UnifiedKeyframe]| Value::Array(l.iter().map(keyframe_to_value).collect());
+        m.insert(
+            "automation".into(),
+            json!({ "volume": lane(&r.automation.volume), "pan": lane(&r.automation.pan) }),
+        );
+    }
+}
+
+fn audio_bus_to_value(b: &AudioBus) -> Value {
+    let mut m = Map::new();
+    m.insert("id".into(), Value::String(b.id.clone()));
+    m.insert("name".into(), Value::String(b.name.clone()));
+    m.insert("volume".into(), json!(b.volume));
+    m.insert("muted".into(), Value::Bool(b.muted));
+    routing_into(&mut m, &b.routing);
+    Value::Object(m)
 }
 
 fn motion_transform_property(name: &str) -> Option<PropertyId> {
@@ -2708,6 +2908,8 @@ fn audio_item(
         eq,
         ducking,
         metadata: opt_metadata(map),
+        channel_map: channel_map(map, what)?,
+        linked_group: linked_group(map),
         id,
     })
 }
@@ -3205,6 +3407,7 @@ fn video_content(
             .get("audioDucking")
             .filter(|v| !v.is_null())
             .and_then(audio_ducking_from_value),
+        channel_map: channel_map(map, what)?,
     };
     Ok(Content::Video {
         media_id: string(map, "mediaId", what)?.to_string(),
@@ -3300,7 +3503,15 @@ fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, 
         source_start: start as i64,
         speed: number(map, "speed", what)?.unwrap_or(1.0),
         source_fps: number(map, "sourceFps", what)?,
+        linked_group: linked_group(map),
     })
+}
+
+/// The item's `linkedGroupId`, which ties a composition clip to its sound.
+fn linked_group(map: &Map<String, Value>) -> Option<String> {
+    map.get("linkedGroupId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 fn mask(
@@ -3647,6 +3858,7 @@ fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectErro
         solo: flag(map, "solo", &what)?.unwrap_or(false),
         muted: flag(map, "muted", &what)?.unwrap_or(false),
         volume: number(map, "volume", &what)?.unwrap_or(0.0),
+        routing: routing(map, &what, warnings)?,
         id,
     })
 }
@@ -3908,6 +4120,15 @@ fn timeline_body(
                     .map(|a| (a.from as f64, a.duration_in_frames as f64))
             })
     });
+    let mut audio_buses = Vec::new();
+    if !nested && let Some(entries) = map.get("audioBuses").filter(|v| !v.is_null()) {
+        for v in entries
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `audioBuses` is not a list")))?
+        {
+            audio_buses.push(audio_bus(v, warnings)?);
+        }
+    }
     let timeline = Timeline {
         tracks,
         layers,
@@ -3919,6 +4140,7 @@ fn timeline_body(
         adjustments,
         audio,
         last_end,
+        audio_buses,
     };
     validate_timeline(&timeline, what)?;
     Ok(timeline)
@@ -4678,7 +4900,11 @@ fn layer_to_value(l: &Layer) -> Value {
             source_start,
             speed,
             source_fps,
+            linked_group,
         } => {
+            if let Some(group) = linked_group {
+                m.insert("linkedGroupId".into(), Value::String(group.clone()));
+            }
             m.insert("type".into(), Value::String("composition".into()));
             m.insert("compositionId".into(), Value::String(id.clone()));
             m.insert("compositionWidth".into(), json!(*width));
@@ -4771,6 +4997,9 @@ fn layer_to_value(l: &Layer) -> Value {
             }
             if let Some(ducking) = &embedded_audio.ducking {
                 m.insert("audioDucking".into(), audio_ducking_to_value(ducking));
+            }
+            if let Some(map) = &embedded_audio.channel_map {
+                m.insert("audioChannelMap".into(), json!(map));
             }
             if let Some(ic) = input_color {
                 m.insert("inputColor".into(), Value::String(ic.clone()));
@@ -5101,7 +5330,7 @@ fn timeline_to_value(
         .tracks
         .iter()
         .map(|t| {
-            json!({
+            let mut track = json!({
                 "id": t.id,
                 "kind": "video",
                 "order": t.order,
@@ -5110,7 +5339,11 @@ fn timeline_to_value(
                 "muted": t.muted,
                 "volume": t.volume,
                 "items": [],
-            })
+            });
+            if let Some(m) = track.as_object_mut() {
+                routing_into(m, &t.routing);
+            }
+            track
         })
         .collect();
     let mut items: Vec<Value> = tl.layers.iter().map(layer_to_value).collect();
@@ -5216,6 +5449,9 @@ fn timeline_to_value(
         if let Some(cid) = &aud.composition_id {
             am.insert("compositionId".into(), Value::String(cid.clone()));
         }
+        if let Some(group) = &aud.linked_group {
+            am.insert("linkedGroupId".into(), Value::String(group.clone()));
+        }
         am.insert("sourceStart".into(), json!(aud.source_start_exact));
         if let Some(fps) = aud.source_fps {
             am.insert("sourceFps".into(), json!(fps));
@@ -5237,6 +5473,9 @@ fn timeline_to_value(
         }
         if let Some(meta) = &aud.metadata {
             am.insert("metadata".into(), metadata_to_value(meta));
+        }
+        if let Some(map) = &aud.channel_map {
+            am.insert("audioChannelMap".into(), json!(map));
         }
         items.push(Value::Object(am));
     }
@@ -5297,6 +5536,12 @@ fn timeline_to_value(
         let mut eqm = Map::new();
         insert_eq_fields(&mut eqm, eq, "audioEq");
         out.insert("busAudioEq".into(), Value::Object(eqm));
+    }
+    if !tl.audio_buses.is_empty() {
+        out.insert(
+            "audioBuses".into(),
+            Value::Array(tl.audio_buses.iter().map(audio_bus_to_value).collect()),
+        );
     }
     out.insert("tracks".into(), Value::Array(tracks));
     out.insert("items".into(), Value::Array(items));
@@ -5374,14 +5619,26 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
             .get("value")
             .cloned()
             .ok_or_else(|| refuse("a `set` without `value`"))?;
+        let mut value = value;
+        if key == "tracks"
+            && let (Some(next), Some(current)) =
+                (value.as_array_mut(), root["timeline"]["tracks"].as_array())
+        {
+            for track in next {
+                if let Some(old) = current.iter().find(|t| t["id"] == track["id"]) {
+                    keep_engine_mix_keys(track, old, ENGINE_TRACK_MIX_KEYS);
+                }
+            }
+        }
         let slot = match key {
             "metadata" => &mut root["metadata"],
             "tracks" => &mut root["timeline"]["tracks"],
             "masterBusDb" => &mut root["timeline"]["masterBusDb"],
             "busAudioEq" => &mut root["timeline"]["busAudioEq"],
+            "audioBuses" => &mut root["timeline"]["audioBuses"],
             other => {
                 return Err(refuse(format!(
-                    "a `set` of `{other}`: only metadata, tracks, masterBusDb, and busAudioEq are set whole"
+                    "a `set` of `{other}`: only metadata, tracks, masterBusDb, busAudioEq, and audioBuses are set whole"
                 )));
             }
         };
@@ -5428,7 +5685,7 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
     };
     match kind {
         "upsert" => {
-            let value = op
+            let mut value = op
                 .get("value")
                 .cloned()
                 .ok_or_else(|| refuse("an `upsert` without `value`"))?;
@@ -5437,6 +5694,11 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
                 .ok_or_else(|| refuse(format!("an `upsert` into `{collection}` without `{key}`")))?
                 .to_owned();
             if let Some(pos) = list.iter().position(|r| r[key] == id.as_str()) {
+                match collection {
+                    "tracks" => keep_engine_mix_keys(&mut value, &list[pos], ENGINE_TRACK_MIX_KEYS),
+                    "items" => keep_engine_mix_keys(&mut value, &list[pos], ENGINE_ITEM_MIX_KEYS),
+                    _ => {}
+                }
                 list[pos] = value;
             } else {
                 list.push(value);
@@ -5451,6 +5713,24 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
             Ok(())
         }
         other => Err(refuse(format!("the operation `{other}`"))),
+    }
+}
+
+/// The mixer state of a track or item that a patch replaces stays the engine's: it changes only through
+/// the mixer commands, so a document that is missing it or holds an older copy cannot undo them.
+fn keep_engine_mix_keys(next: &mut Value, current: &Value, keys: &[&str]) {
+    let Some(next) = next.as_object_mut() else {
+        return;
+    };
+    for &k in keys {
+        match current.get(k) {
+            Some(v) => {
+                next.insert(k.to_owned(), v.clone());
+            }
+            None => {
+                next.remove(k);
+            }
+        }
     }
 }
 
@@ -5526,6 +5806,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
                 | "compositions"
                 | "masterBusDb"
                 | "busAudioEq"
+                | "audioBuses"
                 | "id"
                 | "fps"
                 | "durationInFrames"
@@ -5604,6 +5885,14 @@ fn is_ui_display_key(key: &str, is_track: bool) -> bool {
     }
 }
 
+/// Whether the engine reads an item's `linkedGroupId` ([`linked_group`]): a composition clip's and an audio item's.
+fn engine_reads_link(item: &Map<String, Value>) -> bool {
+    matches!(
+        item.get("type").and_then(Value::as_str),
+        Some("composition" | "audio")
+    )
+}
+
 fn merge_keyed_array(
     out_list: &mut [Value],
     prior_list: &[Value],
@@ -5635,6 +5924,19 @@ fn merge_keyed_array(
             }
             if preserve_track_kind && key == "kind" && val.is_string() {
                 out_obj.insert(key.clone(), val.clone());
+                continue;
+            }
+            let engine_mix_keys = if preserve_track_kind {
+                ENGINE_TRACK_MIX_KEYS
+            } else {
+                ENGINE_ITEM_MIX_KEYS
+            };
+            if engine_mix_keys.contains(&key.as_str()) {
+                continue;
+            }
+            // The engine's link stays, set or not, on an item it reads `linkedGroupId` for: the editor changes it
+            // through patches, and the file being overwritten can still hold a link the editor removed.
+            if !preserve_track_kind && key == "linkedGroupId" && engine_reads_link(out_obj) {
                 continue;
             }
             if overwrite_ui && is_ui_display_key(key, preserve_track_kind) {

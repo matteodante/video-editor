@@ -1,8 +1,9 @@
 import type { CropSettings, TransformParentBinding, TransformProperties } from './transform'
 import type { ItemEffect } from './effects'
+import type { LayerStyle } from './layer-style'
 import type { MotionAnimationLayer, MotionModifier } from './motion'
 import type { BlendMode } from './blend-modes'
-import type { AudioEqSettings } from './audio'
+import type { AudioEqSettings, AudioRouting } from './audio'
 import type { TextStylePresetId } from '@/shared/typography/text-style-preset-ids'
 import type { TextMotionSpec } from './text-motion'
 import type { TextLayoutDrafts, TextSpan, TextStyleFields } from './text'
@@ -141,6 +142,7 @@ type BaseTimelineItem = {
   fadeIn?: number
   fadeOut?: number
   effects?: ItemEffect[]
+  layerStyles?: LayerStyle[]
   motionModifiers?: MotionModifier[]
   motionLayers?: MotionAnimationLayer[]
   blendMode?: BlendMode
@@ -164,6 +166,8 @@ export type VideoItem = BaseTimelineItem & {
   thumbnailUrl?: string
   offset?: number
   embeddedAudioMuted?: boolean
+  /** 0-based source channels the embedded audio plays: one (mono) or two (left, right). */
+  audioChannelMap?: number[]
   sourceWidth?: number
   sourceHeight?: number
   stabilization?: StabilizationSettings
@@ -177,6 +181,8 @@ export type AudioItem = BaseTimelineItem & {
   src: string
   waveformData?: number[]
   offset?: number
+  /** 0-based source channels the clip plays: one (mono) or two (left, right). */
+  audioChannelMap?: number[]
 }
 
 export type { TextLayoutDrafts, TextSingleLayoutDraft, TextSpan } from './text'
@@ -291,6 +297,8 @@ export type CompositionItem = BaseTimelineItem & {
   compositionControlOverrides?: CompositionControlOverrides
   compositionWidth: number
   compositionHeight: number
+  /** Seconds of the nested composition's own time; overrides `sourceStart`/`speed` when set. */
+  timeRemap?: number
 }
 
 export interface SubtitleSegmentCue {
@@ -344,7 +352,7 @@ export type TimelineItem =
   | CompositionItem
   | SubtitleSegmentItem
 
-export interface TimelineTrack {
+export interface TimelineTrack extends AudioRouting {
   id: string
   name: string
   kind?: 'video' | 'audio'

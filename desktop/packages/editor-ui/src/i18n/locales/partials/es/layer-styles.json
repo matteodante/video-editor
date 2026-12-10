@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Estilos de capa",
+    "add": "Añadir estilo",
+    "empty": "Este clip no tiene estilos de capa",
+    "toggle": "Activar o desactivar {{name}}",
+    "remove": "Quitar {{name}}",
+    "kinds": {
+      "dropShadow": "Sombra paralela",
+      "innerShadow": "Sombra interior",
+      "outerGlow": "Resplandor exterior",
+      "innerGlow": "Resplandor interior",
+      "bevel": "Bisel",
+      "stroke": "Trazo"
+    },
+    "fields": {
+      "color": "Color",
+      "opacity": "Opacidad",
+      "angle": "Ángulo",
+      "distance": "Distancia",
+      "spread": "Extensión",
+      "choke": "Contraer",
+      "size": "Tamaño",
+      "highlight": "Iluminación",
+      "shadow": "Sombra",
+      "altitude": "Altitud",
+      "depth": "Profundidad",
+      "soften": "Suavizar",
+      "position": "Posición"
+    },
+    "positions": {
+      "outside": "Fuera",
+      "inside": "Dentro",
+      "center": "Centro"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Estilos de capa"
+    }
+  }
+}

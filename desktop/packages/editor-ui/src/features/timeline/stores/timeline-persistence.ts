@@ -12,7 +12,7 @@ import type {
   TimelineItem,
   TimelineTrack,
 } from '@/types/timeline'
-import type { AudioEqSettings } from '@/types/audio'
+import type { AudioBus, AudioEqSettings } from '@/types/audio'
 import type { Transition } from '@/types/transition'
 import type { CompositionEditorKind, ProjectTimeline, Project } from '@/types/project'
 
@@ -53,6 +53,7 @@ import { resolveMediaUrls } from '@/features/timeline/deps/media-library-resolve
 import { importMediaLibraryService } from '@/features/timeline/deps/media-library-service'
 import { validateProjectMediaReferences } from '@/features/timeline/utils/media-validation'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { useSettingsStore } from '@/features/timeline/deps/settings-contract'
 import {
   CANONICAL_SCHEMA_VERSION,
@@ -713,6 +714,7 @@ interface TimelinePersistenceSnapshot {
   scrollPosition: number
   busAudioEq?: AudioEqSettings
   masterBusDb: number
+  audioBuses: AudioBus[]
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
@@ -772,6 +774,7 @@ function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
     scrollPosition: heldRoot?.scrollPosition ?? rootView?.scrollPosition ?? settings.scrollPosition,
     busAudioEq: heldRoot ? heldRoot.busAudioEq : playback.busAudioEq,
     masterBusDb: playback.masterBusDb,
+    audioBuses: useMixerStore.getState().buses,
     markers: heldRoot ? heldRoot.markers : markers.markers,
     inPoint: heldRoot ? heldRoot.inPoint : markers.inPoint,
     outPoint: heldRoot ? heldRoot.outPoint : markers.outPoint,
@@ -788,6 +791,7 @@ function buildTimelineFromPersistenceSnapshot(
     items: rootTimeline.items as ProjectTimeline['items'],
     ...(snapshot.busAudioEq && { busAudioEq: snapshot.busAudioEq }),
     masterBusDb: snapshot.masterBusDb,
+    ...(snapshot.audioBuses.length > 0 && { audioBuses: snapshot.audioBuses }),
     currentFrame: snapshot.currentFrame,
     zoomLevel: snapshot.zoomLevel,
     scrollPosition: snapshot.scrollPosition,
@@ -1102,6 +1106,7 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
   useCompositionNavigationStore.getState().resetToRoot()
 
   loadTrackHeightOverrides(project.id)
+  useMixerStore.getState().resetForProject(project.timeline?.audioBuses ?? [])
 
   if (project.timeline && project.timeline.tracks?.length > 0) {
     const t = project.timeline

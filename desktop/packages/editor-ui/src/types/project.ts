@@ -1,5 +1,5 @@
 import type { ItemKeyframes } from './keyframe'
-import type { AudioEqSettings } from './audio'
+import type { AudioBus, AudioEqSettings, AudioRouting } from './audio'
 import type { Transition } from './transition'
 import type { CropSettings } from './transform'
 import type { TextStylePresetId } from '@/shared/typography/text-style-preset-ids'
@@ -33,7 +33,9 @@ export interface Project {
 
 export interface ProjectTimeline {
   masterBusDb?: number
-  tracks: Array<{
+  /** Submix buses, in any order; a route that would loop falls back to the master, with a warning. */
+  audioBuses?: AudioBus[]
+  tracks: Array<AudioRouting & {
     id: string
     name: string
     kind?: 'video' | 'audio'
@@ -159,6 +161,8 @@ export interface ProjectTimeline {
       audioFadeOutCurveX?: number
       audioPitchSemitones?: number
       audioPitchCents?: number
+      /** 0-based source channels the clip plays: one (mono) or two (left, right). */
+      audioChannelMap?: number[]
       audioEqOutputGainDb?: number
       audioEqBand1Enabled?: boolean
       audioEqBand1Type?: import('./audio').AudioEqBand1Type

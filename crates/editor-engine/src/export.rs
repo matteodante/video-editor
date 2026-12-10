@@ -1,4 +1,4 @@
-use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
+use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, LoudnessReading};
 #[cfg(any(target_os = "macos", windows))]
 use crate::lottie::LottieKit;
 use crate::ram_cache::{MemoryBudget, PreviewRamCache};
@@ -187,6 +187,9 @@ pub struct ExportSummary {
     pub elapsed_ms: u64,
     pub codec: ExportCodec,
     pub audio_codec: ExportAudioCodec,
+    /// The exported mix's BS.1770 loudness and true-peak, measured on the master as it was mixed (before
+    /// encoding); `None` without audio.
+    pub loudness: Option<LoudnessReading>,
 }
 
 #[derive(Debug)]
@@ -908,6 +911,7 @@ pub fn export_project_with_hooks(
             elapsed_ms,
             codec: options.codec,
             audio_codec: options.audio_codec,
+            loudness: audio_mixer.as_ref().map(AudioMixer::loudness),
         })
     }
 }

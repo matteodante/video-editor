@@ -1123,7 +1123,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       {picking && <AppEyedropperOverlay onResolve={handlePicked} previewOnly />}
       <EffectPanelHeaderRow
         label={
-          isDock ? t('effects.wheels.primariesColorWheels') : getEffectDefinitionName(definition)
+          isDock ? t('effects.wheels.primariesColorWheels') : getEffectDefinitionName(t, definition)
         }
         effectId={effect.id}
         enabled={effect.enabled}

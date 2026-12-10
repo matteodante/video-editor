@@ -110,6 +110,8 @@ enum DataKind {
     GradientMap,
     Lut3d,
     AsciiAtlas,
+    /// Another layer of the same composition, named by the `layer` param (see [`Pass::Layer`]).
+    Layer,
 }
 
 const SKY_DEFAULT_COLOR: [f32; 4] = [
@@ -173,6 +175,45 @@ const ASCII_CHARSET: &[(&str, f64)] = &[
     ("minimal", 4.0),
 ];
 const POWER_WINDOW_SHAPE: &[(&str, f64)] = &[("ellipse", 0.0), ("rectangle", 1.0)];
+const DISPLACE_SOURCE: &[(&str, f64)] = &[
+    ("luminance", 0.0),
+    ("red", 1.0),
+    ("green", 2.0),
+    ("blue", 3.0),
+    ("alpha", 4.0),
+    ("off", 5.0),
+];
+const MATTE_CHANNEL: &[(&str, f64)] = &[
+    ("alpha", 0.0),
+    ("luminance", 1.0),
+    ("red", 2.0),
+    ("green", 3.0),
+    ("blue", 4.0),
+];
+const CALCULATIONS_MODE: &[(&str, f64)] = &[
+    ("normal", 0.0),
+    ("add", 1.0),
+    ("multiply", 2.0),
+    ("screen", 3.0),
+    ("overlay", 4.0),
+    ("difference", 5.0),
+    ("lighten", 6.0),
+    ("darken", 7.0),
+    ("subtract", 8.0),
+];
+
+/// The param of a cross-layer effect that names the other layer (an item id of the same composition).
+pub const LAYER_PARAM: &str = "layer";
+
+const fn layer_input(id: &'static str, slots: &'static [Slot]) -> Def {
+    Def {
+        id,
+        batch_kind: 0,
+        slots: Some(slots),
+        data: Some(DataKind::Layer),
+        compute: false,
+    }
+}
 
 struct Def {
     id: &'static str,
@@ -862,6 +903,41 @@ const DEFS: &[Def] = &[
         data: None,
         compute: true,
     },
+    layer_input(
+        "gpu-displacement-map",
+        &[
+            Mapped("horizontalSource", DISPLACE_SOURCE, 0.0),
+            Mapped("verticalSource", DISPLACE_SOURCE, 0.0),
+            Num("maxHorizontal", 20.0),
+            Num("maxVertical", 20.0),
+            Width,
+            Height,
+            IsTrue("wrap"),
+            Zero,
+        ],
+    ),
+    layer_input(
+        "gpu-set-matte",
+        &[
+            Mapped("channel", MATTE_CHANNEL, 0.0),
+            IsTrue("invert"),
+            Zero,
+            Zero,
+        ],
+    ),
+    layer_input(
+        "gpu-compound-blur",
+        &[Num("maxBlur", 20.0), Width, Height, IsTrue("invert")],
+    ),
+    layer_input(
+        "gpu-calculations",
+        &[
+            Mapped("mode", CALCULATIONS_MODE, 0.0),
+            Num("opacity", 1.0),
+            IsTrue("preserveTransparency"),
+            Zero,
+        ],
+    ),
 ];
 
 pub const EFFECTS: &[&str] = &[
@@ -920,6 +996,10 @@ pub const EFFECTS: &[&str] = &[
     "gpu-ink",
     "gpu-pixel-sort",
     "gpu-pixel-sort-hq",
+    "gpu-displacement-map",
+    "gpu-set-matte",
+    "gpu-compound-blur",
+    "gpu-calculations",
 ];
 
 fn def(kind: &str) -> Option<&'static Def> {
@@ -1141,6 +1221,15 @@ fn build_data_texture(kind: DataKind, effect: &Effect) -> DataTexture {
                 rgba16f,
             }
         }
+        // `passes` turns a layer input into `Pass::Layer` before it reaches here; no texture is built for it.
+        DataKind::Layer => DataTexture {
+            kind: DataTextureKind::Tex2dRgba16F,
+            key: String::new(),
+            width: 0,
+            height: 0,
+            depth: 0,
+            rgba16f: Vec::new(),
+        },
     }
 }
 
@@ -1161,6 +1250,13 @@ pub enum Pass {
     Compute {
         kind: String,
         uniforms: Vec<u8>,
+    },
+    /// An effect that reads another layer of the same composition, `layer_id`, as it appears on the canvas at the
+    /// same frame (its transform, masks, effects and styles applied, at full opacity of its own).
+    Layer {
+        kind: String,
+        uniforms: Vec<u8>,
+        layer_id: String,
     },
 }
 
@@ -1184,6 +1280,15 @@ pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<
                     kind: effects[i].kind.clone(),
                     uniforms: uniform_bytes,
                 });
+            } else if matches!(d.data, Some(DataKind::Layer)) {
+                // No layer chosen yet: the effect leaves the picture as it is.
+                if let Some(layer_id) = layer_ref(&effects[i]) {
+                    out.push(Pass::Layer {
+                        kind: effects[i].kind.clone(),
+                        uniforms: uniform_bytes,
+                        layer_id: layer_id.to_owned(),
+                    });
+                }
             } else if let Some(data_kind) = d.data {
                 out.push(Pass::Data {
                     kind: effects[i].kind.clone(),
@@ -1229,6 +1334,17 @@ pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<
         out.push(Pass::Batch { uniforms: bytes });
     }
     Some(out)
+}
+
+/// The other layer a cross-layer effect reads (its `layer` param), when it is one and names a layer.
+pub fn layer_ref(effect: &Effect) -> Option<&str> {
+    if !matches!(def(&effect.kind)?.data, Some(DataKind::Layer)) {
+        return None;
+    }
+    match effect.params.get(LAYER_PARAM) {
+        Some(Param::Text(id)) if !id.is_empty() => Some(id),
+        _ => None,
+    }
 }
 
 /// Returns `true` for effects whose WGSL shader indexes directly into actual canvas
@@ -1378,6 +1494,7 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
                 DataKind::GradientMap => push_unique(d.id, "stops", PropertyKind::Enum),
                 DataKind::Lut3d => push_unique(d.id, "cube", PropertyKind::Enum),
                 DataKind::AsciiAtlas => push_unique(d.id, "font", PropertyKind::Enum),
+                DataKind::Layer => push_unique(d.id, LAYER_PARAM, PropertyKind::Enum),
             }
         }
     }

@@ -1451,6 +1451,7 @@ fn fresh_visual(
                 source_fps: src.source_fps,
                 eq: None,
                 ducking: None,
+                channel_map: None,
             };
             let window = video_window(&clip, ctx.rate, id)?;
             write_video_start(&mut clip, &mut embedded, &resolved.source_start)?;
@@ -1517,6 +1518,8 @@ fn fresh_audio(id: &str, track: &str, src: &EditSource, resolved: &ResolvedEdit)
         pitch_semitones: 0.0,
         eq: None,
         ducking: None,
+        channel_map: None,
+        linked_group: None,
         metadata: None,
     })
 }

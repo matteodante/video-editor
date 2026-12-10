@@ -1,6 +1,8 @@
 import { utilityProcess, type UtilityProcess, type WebFrameMain } from 'electron'
 import {
+  EMPTY_AUDIO_TELEMETRY,
   isViewportKey,
+  type AudioTelemetry,
   type EditorCommand,
   type JournalStatus,
   type MediaViewerInfo,
@@ -229,6 +231,10 @@ function silentViewerTelemetry(): MediaViewerTelemetry {
     rmsR: 0,
     underruns: 0,
     headless: false,
+    strips: [],
+    loudness: {},
+    outputRate: 0,
+    outputChannels: 0,
     reverse: false,
   }
 }
@@ -1436,45 +1442,25 @@ export class EngineHost {
     }
   }
 
-  async audioTelemetry(): Promise<{
-    samplePosition: number
-    timeSeconds: number
-    frame: number
-    playing: boolean
-    peakL: number
-    peakR: number
-    rmsL: number
-    rmsR: number
-    underruns: number
-    headless: boolean
-  }> {
+  /** Plays a mixer fader or pan move before its command commits; dropped when no engine is open. */
+  setMixerLive(stripId: string, volumeDb?: number, pan?: number): void {
+    if (this.activeOpenGeneration > 0 && !this.openInFlight && this.child && this.workerReady) {
+      this.post({ type: 'setMixerLive', stripId, volumeDb, pan })
+    }
+  }
+
+  releaseMixerLive(stripId: string): void {
+    if (this.activeOpenGeneration > 0 && !this.openInFlight && this.child && this.workerReady) {
+      this.post({ type: 'releaseMixerLive', stripId })
+    }
+  }
+
+  async audioTelemetry(): Promise<AudioTelemetry> {
     if (this.activeOpenGeneration === 0) {
-      return {
-        samplePosition: 0,
-        timeSeconds: 0,
-        frame: 0,
-        playing: false,
-        peakL: 0,
-        peakR: 0,
-        rmsL: 0,
-        rmsR: 0,
-        underruns: 0,
-        headless: false,
-      }
+      return EMPTY_AUDIO_TELEMETRY
     }
     const res = await this.request({ type: 'audioTelemetry' }, 5000)
-    return res.telemetry as {
-      samplePosition: number
-      timeSeconds: number
-      frame: number
-      playing: boolean
-      peakL: number
-      peakR: number
-      rmsL: number
-      rmsR: number
-      underruns: number
-      headless: boolean
-    }
+    return res.telemetry as AudioTelemetry
   }
 
   async extractWaveform(

@@ -11,9 +11,9 @@
 
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES};
 use crate::audio_out::AudioTelemetry;
+use crate::audio_ring::{RingConsumer, RingFrame, RingProducer, frame_ring};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use editor_core::audio::AudioPlan;
-use ringbuf::{HeapRb, traits::*};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -401,6 +401,7 @@ impl ReverseClock {
             rms_r: meter(&self.rms_r_bits),
             underruns: self.underruns.load(Ordering::Relaxed),
             headless: self.headless.load(Ordering::Relaxed),
+            ..AudioTelemetry::default()
         }
     }
 }
@@ -591,17 +592,9 @@ fn run(
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct RingFrame {
-    l: f32,
-    r: f32,
-    epoch: u64,
-    index: u64,
-}
-
 struct Output {
     _stream: cpal::Stream,
-    prod: ringbuf::HeapProd<RingFrame>,
+    prod: RingProducer,
     lost: Arc<AtomicBool>,
 }
 
@@ -617,7 +610,7 @@ impl Output {
             buffer_size: cpal::BufferSize::Default,
         };
         let attempt = |config: cpal::StreamConfig| -> Option<Self> {
-            let (prod, cons) = HeapRb::<RingFrame>::new(RING_FRAMES).split();
+            let (prod, cons) = frame_ring(RING_FRAMES);
             let lost = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&lost);
             let mut feed = Feed::new(cons, Arc::clone(&clock), &config);
@@ -652,9 +645,9 @@ impl Output {
                 l: f[0],
                 r: f[1],
                 epoch,
-                index: first_index + i as u64 + 1,
+                next_sample: first_index + i as u64 + 1,
             };
-            if self.prod.try_push(frame).is_err() {
+            if self.prod.push_slice(&[frame]) == 0 {
                 break;
             }
         }
@@ -664,7 +657,7 @@ impl Output {
 /// The output callback's state: pops 48 kHz stereo frames, fades across stops, resamples when the device will not
 /// open at 48 kHz stereo.
 struct Feed {
-    cons: ringbuf::HeapCons<RingFrame>,
+    cons: RingConsumer,
     clock: Arc<ReverseClock>,
     channels: usize,
     step: f64,
@@ -677,11 +670,7 @@ struct Feed {
 }
 
 impl Feed {
-    fn new(
-        cons: ringbuf::HeapCons<RingFrame>,
-        clock: Arc<ReverseClock>,
-        config: &cpal::StreamConfig,
-    ) -> Self {
+    fn new(cons: RingConsumer, clock: Arc<ReverseClock>, config: &cpal::StreamConfig) -> Self {
         Self {
             cons,
             clock,
@@ -711,7 +700,7 @@ impl Feed {
             if running && f.epoch == epoch {
                 self.level = (self.level + DECLICK_STEP).min(1.0);
                 self.heard_epoch = Some(epoch);
-                *last = Some((f.epoch, f.index));
+                *last = Some((f.epoch, f.next_sample));
                 return (f.l * self.level, f.r * self.level);
             }
             if self.level > 0.0 {

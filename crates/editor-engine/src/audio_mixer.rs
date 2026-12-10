@@ -1,19 +1,55 @@
-use editor_core::audio::{AudioClip, AudioPlan, MIX_RATE, db_to_gain, fade_in_gain, fade_out_gain};
+//! The engine's mixer. It decodes the plan's clips block by block and runs them through the strip graph
+//! of [`editor_core::audio::mixer`]: every root track and submix bus is a strip, run once each in the
+//! plan's signal order, then the master.
+//!
+//! A strip, in order: the sum of its input (a track's clips; a bus's incoming outputs and sends), the
+//! insert slot (where effect inserts and their latency compensation belong; empty today), the pre-fader
+//! sends, the fader and pan (the static values, the automation lanes evaluated at every sample, or a live
+//! fader move from the UI, smoothed), the post-fader sends, the meters, and the output. The master: the
+//! bus EQ, the soft clip, the master level, the meters (peak, RMS, BS.1770 loudness and true-peak), then
+//! the monitor level and the start ramp.
+//!
+//! Every buffer is sized when the plan arrives; mixing a block allocates nothing unless a clip opens a
+//! decoder for the first time. Calls of any length work: longer than [`MIX_CHUNK_FRAMES`] are mixed in
+//! chunks, with identical results for any split (every stage keeps its state from sample to sample).
+
+use editor_core::audio::mixer::{LaneCursor, MixStrip, pan_gains};
+use editor_core::audio::{
+    AudioClip, AudioPlan, MIX_RATE, db_to_gain, fade_in_gain, fade_out_gain, sample_at,
+};
 use editor_core::audio_dsp::{
-    DSP_SAMPLE_RATE, DuckingEnvelope, EqProcessor, StreamingTimePitch, equal_power_gains,
-    reverse_stereo,
+    AudioDuckingSettings, AudioEqSettings, DSP_SAMPLE_RATE, DuckingEnvelope, EqProcessor,
+    StreamingTimePitch, equal_power_gains, reverse_stereo,
 };
 use editor_core::keyframes::interpolate;
+use editor_core::loudness::LoudnessMeter;
 use editor_media::audio::AudioDecoder;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc;
 
 pub const BLOCK_FRAMES: usize = 512;
 pub const AUDIO_MIX_RATE: u32 = 48_000;
-const MAX_DECODERS: usize = 12;
+/// The most frames mixed in one pass; a longer call is mixed in chunks of this size.
+pub const MIX_CHUNK_FRAMES: usize = 2048;
+/// The decoder cache never holds fewer than this many decoders, and grows to the plan's largest number
+/// of clips playing at once.
+const MIN_DECODERS: usize = 12;
+/// How far ahead of the mix the opener prepares decoders for clips about to start (2 s). Opening a file
+/// costs tens of milliseconds (about 50 ms for a WAV on an M4), several times what the output ring holds,
+/// so sixteen clips starting together would stall the mixing thread for most of a second.
+const OPEN_AHEAD_SAMPLES: i64 = 2 * AUDIO_MIX_RATE as i64;
 const RAMP_SAMPLES: u32 = 240;
+const STRETCH_CHUNK_FRAMES: usize = 2048;
+/// How fast a live fader move is followed: a one-pole smoother with a 5 ms time constant.
+const LIVE_SMOOTHING: f64 = 1.0 / (0.005 * AUDIO_MIX_RATE as f64);
+/// How long a live fader takes to hand over to (or take over from) the plan: 10 ms.
+const LIVE_HANDOVER_SAMPLES: f64 = 480.0;
+/// A released live fader waits this long for the plan that commits its value before it lets go anyway.
+const LIVE_LATCH_SAMPLES: u64 = AUDIO_MIX_RATE as u64 / 2;
 
+/// The master's level over one `mix_block` call, after the master level and before the monitor level.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MixMeter {
     pub peak_l: f32,
@@ -22,16 +58,71 @@ pub struct MixMeter {
     pub rms_r: f32,
 }
 
-struct CachedDecoder {
-    clip_id: String,
-    path: PathBuf,
-    decoder: AudioDecoder,
-    last_used: u64,
+/// A strip's level over the last `mix_block` call (after its fader and pan), its loudness since the
+/// last [`AudioMixer::reset_loudness`] (LUFS; `-inf` until there is something to measure), and the fader
+/// (dB) and pan it played at the block's last sample, automation and live moves included, so a fader
+/// can follow its lane without evaluating it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StripMeter {
+    pub peak_l: f32,
+    pub peak_r: f32,
+    pub rms_l: f32,
+    pub rms_r: f32,
+    pub momentary: f64,
+    pub short_term: f64,
+    pub integrated: f64,
+    pub volume_db: f64,
+    pub pan: f64,
 }
 
-struct CachedDuck {
-    settings: editor_core::audio_dsp::AudioDuckingSettings,
-    envelope: DuckingEnvelope,
+impl Default for StripMeter {
+    fn default() -> Self {
+        Self {
+            peak_l: 0.0,
+            peak_r: 0.0,
+            rms_l: 0.0,
+            rms_r: 0.0,
+            momentary: f64::NEG_INFINITY,
+            short_term: f64::NEG_INFINITY,
+            integrated: f64::NEG_INFINITY,
+            volume_db: 0.0,
+            pan: 0.0,
+        }
+    }
+}
+
+/// The master's loudness (LUFS) and maximum true-peak (dB TP) since the last
+/// [`AudioMixer::reset_loudness`], after BS.1770-5 Annexes 1 and 2 with the EBU Tech 3341 time scales.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LoudnessReading {
+    pub momentary: f64,
+    pub short_term: f64,
+    pub integrated: f64,
+    pub momentary_max: f64,
+    pub short_term_max: f64,
+    pub true_peak_db: f64,
+}
+
+impl Default for LoudnessReading {
+    /// Nothing measured yet.
+    fn default() -> Self {
+        Self {
+            momentary: f64::NEG_INFINITY,
+            short_term: f64::NEG_INFINITY,
+            integrated: f64::NEG_INFINITY,
+            momentary_max: f64::NEG_INFINITY,
+            short_term_max: f64::NEG_INFINITY,
+            true_peak_db: f64::NEG_INFINITY,
+        }
+    }
+}
+
+struct CachedDecoder {
+    clip_id: String,
+    path: usize,
+    map: Option<Vec<u16>>,
+    decoder: AudioDecoder,
+    last_used: u64,
 }
 
 struct CachedStretch {
@@ -47,44 +138,248 @@ struct CachedStretch {
     processor: StreamingTimePitch,
 }
 
-const STRETCH_CHUNK_FRAMES: usize = 2048;
+enum Triggers {
+    /// Every track but the clip's own.
+    Others,
+    /// These track slots.
+    Tracks(Vec<usize>),
+}
+
+struct Duck {
+    settings: AudioDuckingSettings,
+    envelope: DuckingEnvelope,
+    triggers: Triggers,
+}
+
+/// Per-clip state, aligned with the plan's clips.
+struct ClipState {
+    path: Option<usize>,
+    track_slot: usize,
+    eq: Option<(AudioEqSettings, EqProcessor)>,
+    duck: Option<Duck>,
+    stretch: Option<CachedStretch>,
+    /// The opener was asked for this clip's decoder.
+    opening: bool,
+    /// The clip's first and end sample on the mix timeline (`AudioClip::span`, computed once per plan:
+    /// every block asks it of every clip).
+    span: (i64, i64),
+}
+
+/// Work for the opener thread: open a clip's decoder, or close one the mixer evicted.
+enum OpenerJob {
+    Open {
+        clip_id: String,
+        path: usize,
+        file: PathBuf,
+        map: Option<Vec<u16>>,
+    },
+    Close(AudioDecoder),
+}
+
+struct OpenedDecoder {
+    clip_id: String,
+    path: usize,
+    file: PathBuf,
+    map: Option<Vec<u16>>,
+    /// `None` when the file did not open.
+    decoder: Option<AudioDecoder>,
+}
+
+/// A thread that opens decoders before their clips start and closes the ones the mixer lets go, so file
+/// opens and closes stay off the mixing thread during playback. It ends when the mixer drops it.
+struct Opener {
+    jobs: mpsc::Sender<OpenerJob>,
+    opened: mpsc::Receiver<OpenedDecoder>,
+}
+
+impl Opener {
+    fn spawn() -> Option<Self> {
+        let (jobs, job_rx) = mpsc::channel::<OpenerJob>();
+        let (done_tx, opened) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("audio decoder opener".into())
+            .spawn(move || {
+                while let Ok(job) = job_rx.recv() {
+                    let OpenerJob::Open {
+                        clip_id,
+                        path,
+                        file,
+                        map,
+                    } = job
+                    else {
+                        continue;
+                    };
+                    let opened = match &map {
+                        Some(m) => AudioDecoder::open_mapped(&file, m),
+                        None => AudioDecoder::open(&file),
+                    };
+                    let sent = done_tx.send(OpenedDecoder {
+                        clip_id,
+                        path,
+                        file,
+                        map,
+                        decoder: opened.ok(),
+                    });
+                    if sent.is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self { jobs, opened })
+    }
+}
+
+/// A live fader move on one strip, from the UI, ahead of the command that commits it.
+#[derive(Clone, Debug)]
+struct Live {
+    strip_id: String,
+    volume_db: Option<f64>,
+    pan: Option<f64>,
+    current_db: Option<f64>,
+    current_pan: Option<f64>,
+    /// 0 plays the plan, 1 plays the live value.
+    blend: f64,
+    /// Set when the UI let go: the live value holds until the next plan (which carries the committed
+    /// value) or until the latch runs out, then hands back to the plan.
+    released_at: Option<u64>,
+    handing_back: bool,
+}
+
+/// Per-strip state, aligned with the plan's strips.
+struct StripState {
+    input: Vec<f64>,
+    gain: Vec<f64>,
+    gain_l: Vec<f64>,
+    gain_r: Vec<f64>,
+    volume_cursor: LaneCursor,
+    pan_cursor: LaneCursor,
+    live: Option<usize>,
+    loudness: LoudnessMeter,
+    peak: [f32; 2],
+    sum_sq: [f64; 2],
+    /// The fader (dB) and pan at the last sample mixed.
+    played: (f64, f64),
+}
+
+impl StripState {
+    fn new() -> Self {
+        Self {
+            input: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            gain: vec![0.0; MIX_CHUNK_FRAMES],
+            gain_l: vec![0.0; MIX_CHUNK_FRAMES],
+            gain_r: vec![0.0; MIX_CHUNK_FRAMES],
+            volume_cursor: LaneCursor::default(),
+            pan_cursor: LaneCursor::default(),
+            live: None,
+            loudness: LoudnessMeter::stereo(false),
+            peak: [0.0; 2],
+            sum_sq: [0.0; 2],
+            played: (0.0, 0.0),
+        }
+    }
+}
 
 pub struct AudioMixer {
     plan: Arc<AudioPlan>,
     files: HashMap<String, PathBuf>,
+    paths: Vec<PathBuf>,
+    clips: Vec<ClipState>,
+    track_slots: usize,
+    /// Some clip ducks under the others, so the tracks' levels are worth keeping.
+    ducking: bool,
+    strips: Vec<StripState>,
+    meters: Vec<StripMeter>,
+    live: Vec<Live>,
     decoders: Vec<CachedDecoder>,
+    max_decoders: usize,
     no_audio_paths: HashSet<PathBuf>,
     use_tick: u64,
-    clip_eq: HashMap<String, (editor_core::audio_dsp::AudioEqSettings, EqProcessor)>,
-    clip_duck: HashMap<String, CachedDuck>,
-    clip_stretch: HashMap<String, CachedStretch>,
-    bus_eq: Option<(editor_core::audio_dsp::AudioEqSettings, EqProcessor)>,
+    opener: Option<Opener>,
+    inline_opens: u64,
+    opens_requested: u64,
+    bus_eq: Option<(AudioEqSettings, EqProcessor)>,
+    master_loudness: LoudnessMeter,
     ramp_pos: u32,
     last_end_sample: Option<u64>,
+    mixed_samples: u64,
     scratch_raw: Vec<f32>,
-    scratch_mix: Vec<f64>,
-    clip_buffers: Vec<(usize, Vec<f32>)>,
+    clip_buf: Vec<f32>,
+    master: Vec<f64>,
+    master32: Vec<f32>,
+    levels: Vec<f64>,
+}
+
+fn resolve_paths(
+    files: &HashMap<String, PathBuf>,
+    plan: &AudioPlan,
+) -> (Vec<PathBuf>, Vec<Option<usize>>) {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    let of = plan
+        .clips
+        .iter()
+        .map(|c| {
+            let p = files.get(&c.media_id)?;
+            Some(match paths.iter().position(|q| q == p) {
+                Some(i) => i,
+                None => {
+                    paths.push(p.clone());
+                    paths.len() - 1
+                }
+            })
+        })
+        .collect();
+    (paths, of)
+}
+
+/// The most clips of the plan that play at the same time.
+fn peak_overlap(plan: &AudioPlan) -> usize {
+    let mut edges: Vec<(i64, i32)> = Vec::with_capacity(plan.clips.len() * 2);
+    for c in plan.clips.iter().filter(|c| !c.muted) {
+        let (a, b) = c.span(plan.rate);
+        edges.push((a, 1));
+        edges.push((b, -1));
+    }
+    edges.sort_unstable();
+    let (mut now, mut peak) = (0i32, 0i32);
+    for (_, d) in edges {
+        now += d;
+        peak = peak.max(now);
+    }
+    peak.max(0) as usize
 }
 
 impl AudioMixer {
     pub fn new(plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) -> Self {
         let mut mixer = Self {
-            plan,
-            files,
-            decoders: Vec::with_capacity(MAX_DECODERS),
+            plan: Arc::clone(&plan),
+            files: HashMap::new(),
+            paths: Vec::new(),
+            clips: Vec::new(),
+            track_slots: 0,
+            ducking: false,
+            strips: Vec::new(),
+            meters: Vec::new(),
+            live: Vec::new(),
+            decoders: Vec::new(),
+            max_decoders: MIN_DECODERS,
             no_audio_paths: HashSet::new(),
             use_tick: 0,
-            clip_eq: HashMap::new(),
-            clip_duck: HashMap::new(),
-            clip_stretch: HashMap::new(),
+            opener: None,
+            inline_opens: 0,
+            opens_requested: 0,
             bus_eq: None,
+            master_loudness: LoudnessMeter::stereo(true),
             ramp_pos: 0,
             last_end_sample: None,
-            scratch_raw: Vec::with_capacity(BLOCK_FRAMES * 8),
-            scratch_mix: Vec::with_capacity(BLOCK_FRAMES * 2),
-            clip_buffers: Vec::new(),
+            mixed_samples: 0,
+            scratch_raw: Vec::with_capacity(STRETCH_CHUNK_FRAMES * 2),
+            clip_buf: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            master: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            master32: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            levels: Vec::new(),
         };
-        mixer.rebuild_dsp_states();
+        mixer.install(plan, files);
         mixer
     }
 
@@ -92,84 +387,259 @@ impl AudioMixer {
         &self.plan
     }
 
+    /// Opens the decoders of clips that start within the next 2 s on a helper thread, and closes evicted
+    /// ones there, so that playback reaching a clip never waits for its file to open (real-time playback
+    /// turns this on; an offline export mixes faster than real time and opens inline). Without the
+    /// thread, decoders open on the mixing thread as before.
+    pub fn enable_open_ahead(&mut self) {
+        if self.opener.is_none() {
+            self.opener = Opener::spawn();
+        }
+    }
+
+    /// Decoders opened on the mixing thread itself: at the first block, after a seek or a plan change,
+    /// or when the opener was late. Steady playback with open-ahead adds none.
+    pub fn inline_opens(&self) -> u64 {
+        self.inline_opens
+    }
+
+    /// Decoders asked of the opener thread, at most one at a time per clip.
+    pub fn opens_requested(&self) -> u64 {
+        self.opens_requested
+    }
+
+    /// Takes a new plan. When only the strips changed (a fader, a send, an automation lane), playback
+    /// carries on untouched; when clips or transitions changed, time-stretch state restarts and the
+    /// output ramps in again.
     pub fn update(&mut self, plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) {
-        self.plan = plan;
-        self.files = files;
+        let sound_changed = plan.clips != self.plan.clips
+            || plan.transitions != self.plan.transitions
+            || plan.rate != self.plan.rate
+            || files != self.files;
+        self.install(plan, files);
+        if sound_changed {
+            for c in &mut self.clips {
+                c.stretch = None;
+            }
+            self.arm_ramp();
+        }
+        for live in &mut self.live {
+            if live.released_at.is_some() {
+                live.handing_back = true;
+            }
+        }
+    }
+
+    fn install(&mut self, plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) {
+        let (paths, path_of) = resolve_paths(&files, &plan);
         self.no_audio_paths.clear();
-        let valid: HashMap<&str, &PathBuf> = self
-            .plan
+        // Decoders stay with their clip while its file and channel map stay the same.
+        let keep: HashSet<(&str, &PathBuf, Option<&Vec<u16>>)> = plan
             .clips
             .iter()
-            .filter_map(|c| self.files.get(&c.media_id).map(|p| (c.id.as_str(), p)))
+            .zip(&path_of)
+            .filter_map(|(c, p)| p.map(|p| (c.id.as_str(), &paths[p], c.channel_map.as_ref())))
             .collect();
+        let old_paths = std::mem::take(&mut self.paths);
         self.decoders
-            .retain(|d| valid.get(d.clip_id.as_str()) == Some(&&d.path));
-        self.clip_stretch.clear();
-        self.rebuild_dsp_states();
-        self.arm_ramp();
+            .retain(|d| keep.contains(&(d.clip_id.as_str(), &old_paths[d.path], d.map.as_ref())));
+        for d in &mut self.decoders {
+            if let Some(i) = paths.iter().position(|p| *p == old_paths[d.path]) {
+                d.path = i;
+            }
+        }
+        // Room for the clips playing now and for the ones the opener prepares next to them.
+        self.max_decoders = 2 * peak_overlap(&plan).max(MIN_DECODERS);
+
+        let mut slot_of: HashMap<&str, usize> = HashMap::new();
+        for c in &plan.clips {
+            let next = slot_of.len();
+            slot_of.entry(c.track_id.as_str()).or_insert(next);
+        }
+        let mut old_clips: HashMap<String, ClipState> = std::mem::take(&mut self.clips)
+            .into_iter()
+            .zip(self.plan.clips.iter().map(|c| c.id.clone()))
+            .map(|(s, id)| (id, s))
+            .collect();
+        self.clips = plan
+            .clips
+            .iter()
+            .zip(&path_of)
+            .map(|(c, path)| {
+                let old = old_clips.remove(&c.id);
+                let (old_eq, old_duck, old_stretch, opening) = match old {
+                    Some(o) => (o.eq, o.duck, o.stretch, o.opening),
+                    None => (None, None, None, false),
+                };
+                let eq = c.eq.as_ref().map(|cfg| match old_eq {
+                    Some((prev, proc_)) if &prev == cfg => (prev, proc_),
+                    _ => (cfg.clone(), EqProcessor::new(cfg, DSP_SAMPLE_RATE)),
+                });
+                let duck = c.ducking.as_ref().filter(|d| d.enabled).map(|d| {
+                    let envelope = match old_duck {
+                        Some(prev) if &prev.settings == d => prev.envelope,
+                        _ => DuckingEnvelope::new(d, DSP_SAMPLE_RATE),
+                    };
+                    let triggers = if d.trigger_track_ids.is_empty() {
+                        Triggers::Others
+                    } else {
+                        Triggers::Tracks(
+                            d.trigger_track_ids
+                                .iter()
+                                .filter_map(|t| slot_of.get(t.as_str()).copied())
+                                .collect(),
+                        )
+                    };
+                    Duck {
+                        settings: d.clone(),
+                        envelope,
+                        triggers,
+                    }
+                });
+                ClipState {
+                    path: *path,
+                    track_slot: slot_of.get(c.track_id.as_str()).copied().unwrap_or(0),
+                    eq,
+                    duck,
+                    stretch: old_stretch,
+                    // A request in flight still arrives (and clears it): asking again would queue a second open.
+                    opening,
+                    span: c.span(plan.rate),
+                }
+            })
+            .collect();
+        self.track_slots = slot_of.len();
+        self.ducking = self.clips.iter().any(|c| c.duck.is_some());
+        self.levels.resize(self.track_slots * MIX_CHUNK_FRAMES, 0.0);
+
+        // Strips keep their meters and smoothing when their id stays.
+        let mut old_strips: HashMap<String, StripState> = std::mem::take(&mut self.strips)
+            .into_iter()
+            .zip(self.plan.strips.iter().map(|s| s.id.clone()))
+            .map(|(s, id)| (id, s))
+            .collect();
+        self.strips = plan
+            .strips
+            .iter()
+            .map(|s| {
+                let mut st = old_strips.remove(&s.id).unwrap_or_else(StripState::new);
+                st.live = None;
+                st
+            })
+            .collect();
+        self.meters.resize(plan.strips.len(), StripMeter::default());
+
+        self.bus_eq = plan
+            .bus_audio_eq
+            .as_ref()
+            .map(|cfg| match self.bus_eq.take() {
+                Some((prev, proc_)) if &prev == cfg => (prev, proc_),
+                _ => (cfg.clone(), EqProcessor::new(cfg, DSP_SAMPLE_RATE)),
+            });
+        self.paths = paths;
+        self.files = files;
+        self.plan = plan;
+        self.link_live();
+    }
+
+    fn link_live(&mut self) {
+        for st in &mut self.strips {
+            st.live = None;
+        }
+        for (i, live) in self.live.iter().enumerate() {
+            if let Some(s) = self.plan.strips.iter().position(|s| s.id == live.strip_id) {
+                self.strips[s].live = Some(i);
+            }
+        }
+    }
+
+    /// Plays a fader or pan move on a strip before it is committed: the strip follows `volume_db`
+    /// and `pan` (smoothed) instead of its static values and lanes, until [`AudioMixer::release_live`].
+    pub fn set_live(&mut self, strip_id: &str, volume_db: Option<f64>, pan: Option<f64>) {
+        let volume_db = volume_db.filter(|v| v.is_finite());
+        let pan = pan.filter(|p| p.is_finite()).map(|p| p.clamp(-1.0, 1.0));
+        match self.live.iter_mut().find(|l| l.strip_id == strip_id) {
+            Some(l) => {
+                if volume_db.is_some() {
+                    l.volume_db = volume_db;
+                }
+                if pan.is_some() {
+                    l.pan = pan;
+                }
+                l.released_at = None;
+                l.handing_back = false;
+            }
+            None => {
+                self.live.push(Live {
+                    strip_id: strip_id.to_owned(),
+                    volume_db,
+                    pan,
+                    current_db: volume_db,
+                    current_pan: pan,
+                    blend: 0.0,
+                    released_at: None,
+                    handing_back: false,
+                });
+                self.link_live();
+            }
+        }
+    }
+
+    /// Lets go of a live move. The live value holds until the next plan arrives (it carries the committed
+    /// value), then hands back to the plan over 10 ms; without a new plan it hands back after 0.5 s.
+    pub fn release_live(&mut self, strip_id: &str) {
+        let now = self.mixed_samples;
+        if let Some(l) = self.live.iter_mut().find(|l| l.strip_id == strip_id) {
+            l.released_at.get_or_insert(now);
+        }
     }
 
     pub fn seek(&mut self, _sample_pos: u64) {
-        for (_, proc) in self.clip_eq.values_mut() {
-            proc.reset();
+        for c in &mut self.clips {
+            if let Some((_, eq)) = &mut c.eq {
+                eq.reset();
+            }
+            if let Some(d) = &mut c.duck {
+                d.envelope.reset();
+            }
+            c.stretch = None;
         }
-        for d in self.clip_duck.values_mut() {
-            d.envelope.reset();
-        }
-        self.clip_stretch.clear();
-        if let Some((_, ref mut b)) = self.bus_eq {
+        if let Some((_, b)) = &mut self.bus_eq {
             b.reset();
         }
+        self.reset_loudness();
         self.last_end_sample = None;
         self.arm_ramp();
+    }
+
+    /// Starts every loudness measurement over (strips and master): playback from a new position, or the
+    /// start of an export.
+    pub fn reset_loudness(&mut self) {
+        self.master_loudness.reset();
+        for s in &mut self.strips {
+            s.loudness.reset();
+        }
     }
 
     pub fn arm_ramp(&mut self) {
         self.ramp_pos = 0;
     }
 
-    fn rebuild_dsp_states(&mut self) {
-        let mut next_eq = HashMap::new();
-        let mut next_duck = HashMap::new();
-        for c in &self.plan.clips {
-            if let Some(eq) = &c.eq {
-                if let Some((prev_cfg, mut prev_proc)) = self.clip_eq.remove(&c.id) {
-                    if &prev_cfg == eq {
-                        next_eq.insert(c.id.clone(), (prev_cfg, prev_proc));
-                        continue;
-                    }
-                    prev_proc.reset();
-                }
-                next_eq.insert(
-                    c.id.clone(),
-                    (eq.clone(), EqProcessor::new(eq, DSP_SAMPLE_RATE)),
-                );
-            }
-            if let Some(duck) = &c.ducking
-                && duck.enabled
-            {
-                let reused = self
-                    .clip_duck
-                    .remove(&c.id)
-                    .filter(|old| &old.settings == duck);
-                let entry = reused.unwrap_or_else(|| CachedDuck {
-                    settings: duck.clone(),
-                    envelope: DuckingEnvelope::new(duck, DSP_SAMPLE_RATE),
-                });
-                next_duck.insert(c.id.clone(), entry);
-            }
-        }
-        self.clip_eq = next_eq;
-        self.clip_duck = next_duck;
+    /// The strips' meters after the last `mix_block`, aligned with the plan's strips.
+    pub fn strip_meters(&self) -> &[StripMeter] {
+        &self.meters
+    }
 
-        self.bus_eq = self.plan.bus_audio_eq.as_ref().map(|cfg| {
-            if let Some((prev_cfg, prev_proc)) = self.bus_eq.take()
-                && &prev_cfg == cfg
-            {
-                return (prev_cfg, prev_proc);
-            }
-            (cfg.clone(), EqProcessor::new(cfg, DSP_SAMPLE_RATE))
-        });
+    pub fn loudness(&self) -> LoudnessReading {
+        let m = &self.master_loudness;
+        LoudnessReading {
+            momentary: m.momentary(),
+            short_term: m.short_term(),
+            integrated: m.integrated(),
+            momentary_max: m.momentary_max(),
+            short_term_max: m.short_term_max(),
+            true_peak_db: m.true_peak_db(),
+        }
     }
 
     pub fn mix_block(
@@ -180,231 +650,351 @@ impl AudioMixer {
         monitor_muted: bool,
     ) -> MixMeter {
         let frames = out_interleaved.len() / 2;
+        for s in &mut self.strips {
+            s.peak = [0.0; 2];
+            s.sum_sq = [0.0; 2];
+        }
         if frames == 0 {
             return MixMeter::default();
         }
-        out_interleaved.fill(0.0);
-
         if self.last_end_sample != Some(start_sample) {
             self.arm_ramp();
         }
         self.last_end_sample = Some(start_sample + frames as u64);
+        if self.opener.is_some() {
+            self.take_opened();
+            self.open_ahead(start_sample + frames as u64);
+        }
+        let mon_g = if monitor_muted {
+            0.0
+        } else {
+            f64::from(monitor_gain).clamp(0.0, 2.0)
+        };
 
-        let block_start = start_sample as i64;
-        let block_end = block_start + frames as i64;
-        let plan = Arc::clone(&self.plan);
-
-        self.scratch_mix.resize(frames * 2, 0.0);
-        self.scratch_mix.fill(0.0);
-        self.clip_buffers.clear();
-
-        let mut track_levels: HashMap<&str, Vec<f64>> = HashMap::new();
-
-        for (idx, clip) in plan.clips.iter().enumerate() {
-            if clip.muted {
-                continue;
-            }
-            let (clip_start, clip_end) = clip.span(plan.rate);
-            if clip_end <= block_start || clip_start >= block_end {
-                continue;
-            }
-            let Some(path) = self.files.get(&clip.media_id).cloned() else {
-                continue;
-            };
-            if self.no_audio_paths.contains(&path) {
-                continue;
-            }
-
-            let ov_start = clip_start.max(block_start);
-            let ov_end = clip_end.min(block_end);
-            let ov_len = (ov_end - ov_start) as usize;
-            let dst_off = (ov_start - block_start) as usize;
-            let rel_in_clip = (ov_start - clip_start) as usize;
-
-            let mut buf = vec![0.0_f32; frames * 2];
-            let decoded_ok = self.decode_clip_window(
-                clip,
-                &path,
-                &plan,
-                rel_in_clip,
-                ov_len,
-                &mut buf[dst_off * 2..(dst_off + ov_len) * 2],
+        let mut peak = [0.0_f32; 2];
+        let mut sum_sq = [0.0_f64; 2];
+        let mut done = 0;
+        while done < frames {
+            let n = (frames - done).min(MIX_CHUNK_FRAMES);
+            let out = &mut out_interleaved[done * 2..(done + n) * 2];
+            self.mix_chunk(
+                start_sample + done as u64,
+                n,
+                out,
+                mon_g,
+                &mut peak,
+                &mut sum_sq,
             );
-            if !decoded_ok {
+            done += n;
+        }
+
+        let rms = |sq: f64| ((sq / frames as f64).sqrt() as f32).min(1.0);
+        for (s, m) in self.strips.iter().zip(self.meters.iter_mut()) {
+            *m = StripMeter {
+                peak_l: s.peak[0],
+                peak_r: s.peak[1],
+                rms_l: rms(s.sum_sq[0]),
+                rms_r: rms(s.sum_sq[1]),
+                momentary: s.loudness.momentary(),
+                short_term: s.loudness.short_term(),
+                integrated: s.loudness.integrated(),
+                volume_db: s.played.0,
+                pan: s.played.1,
+            };
+        }
+        MixMeter {
+            peak_l: peak[0].min(1.0),
+            peak_r: peak[1].min(1.0),
+            rms_l: rms(sum_sq[0]),
+            rms_r: rms(sum_sq[1]),
+        }
+    }
+
+    fn mix_chunk(
+        &mut self,
+        start_sample: u64,
+        frames: usize,
+        out: &mut [f32],
+        mon_g: f64,
+        peak: &mut [f32; 2],
+        sum_sq: &mut [f64; 2],
+    ) {
+        let plan = Arc::clone(&self.plan);
+        self.master[..frames * 2].fill(0.0);
+        if self.ducking {
+            for slot in 0..self.track_slots {
+                self.levels[slot * MIX_CHUNK_FRAMES..slot * MIX_CHUNK_FRAMES + frames].fill(0.0);
+            }
+        }
+        for s in &mut self.strips {
+            s.input[..frames * 2].fill(0.0);
+        }
+        for (i, strip) in plan.strips.iter().enumerate() {
+            self.fill_gains(i, strip, start_sample, frames, plan.fps);
+        }
+        self.advance_live(frames);
+
+        // Clips that duck listen to the others, so the others go first.
+        for ducked_pass in [false, true] {
+            for (idx, clip) in plan.clips.iter().enumerate() {
+                if self.clips[idx].duck.is_some() == ducked_pass {
+                    self.mix_clip(&plan, idx, clip, start_sample, frames);
+                }
+            }
+        }
+
+        // Strips run in signal order: everything a strip feeds comes later in the list.
+        for i in 0..plan.strips.len() {
+            let strip = &plan.strips[i];
+            let (head, tail) = self.strips.split_at_mut(i + 1);
+            let s = &mut head[i];
+            if strip.muted {
+                // Silent, sends included; the loudness windows see the silence.
+                self.master32[..frames * 2].fill(0.0);
+                s.loudness.push_interleaved(&self.master32[..frames * 2]);
                 continue;
             }
-
-            let clip_total = (clip_end - clip_start).max(1) as usize;
-            for i in 0..ov_len {
-                let sample_in_clip = rel_in_clip + i;
-                let global_sample = ov_start + i as i64;
-                let time_in_clip_frames = (sample_in_clip as f64) * (plan.fps / MIX_RATE as f64);
-                let db = if clip.volume_keyframes.is_empty() {
-                    clip.volume_db
-                } else {
-                    interpolate(&clip.volume_keyframes, time_in_clip_frames, clip.volume_db)
-                };
-                let mut gain = db_to_gain(db);
-
-                if clip.fade_in.frames > 0 {
-                    let f_end =
-                        editor_core::audio::sample_at(clip.fade_in.frames, plan.rate, MIX_RATE)
-                            .max(1);
-                    if (sample_in_clip as i64) < f_end {
-                        gain *= fade_in_gain(
-                            sample_in_clip as f64 / f_end as f64,
-                            clip.fade_in.curve,
-                            clip.fade_in.curve_x,
-                        );
-                    }
-                }
-                if clip.fade_out.frames > 0 {
-                    let f_len =
-                        editor_core::audio::sample_at(clip.fade_out.frames, plan.rate, MIX_RATE)
-                            .max(0);
-                    if f_len > 0 {
-                        let rem = clip_total.saturating_sub(1 + sample_in_clip) as i64;
-                        if rem < f_len {
-                            gain *= fade_out_gain(
-                                (f_len - rem) as f64 / f_len as f64,
-                                clip.fade_out.curve,
-                                clip.fade_out.curve_x,
-                            );
-                        }
-                    }
-                }
-
-                for tr in &plan.transitions {
-                    if tr.left_clip_id == clip.id || tr.right_clip_id == clip.id {
-                        let tr_start =
-                            (tr.start_frame * (MIX_RATE as f64 / plan.fps)).round() as i64;
-                        let tr_dur = (tr.duration_frames * (MIX_RATE as f64 / plan.fps)).max(1.0);
-                        if global_sample >= tr_start
-                            && (global_sample as f64) < tr_start as f64 + tr_dur
-                        {
-                            let t = ((global_sample - tr_start) as f64 / tr_dur).clamp(0.0, 1.0);
-                            let (out_g, in_g) = equal_power_gains(t);
-                            gain *= if tr.left_clip_id == clip.id {
-                                out_g
-                            } else {
-                                in_g
-                            };
-                        }
-                    }
-                }
-
-                let p = (dst_off + i) * 2;
-                buf[p] = (buf[p] as f64 * gain) as f32;
-                buf[p + 1] = (buf[p + 1] as f64 * gain) as f32;
-            }
-
-            if let Some((_, eq_proc)) = self.clip_eq.get_mut(&clip.id) {
-                eq_proc.process_interleaved(&mut buf[dst_off * 2..(dst_off + ov_len) * 2]);
-            }
-
-            if clip.ducking.as_ref().is_none_or(|d| !d.enabled) {
-                let entry = track_levels
-                    .entry(clip.track_id.as_str())
-                    .or_insert_with(|| vec![0.0_f64; frames]);
-                for i in dst_off..(dst_off + ov_len) {
-                    let level = (buf[i * 2].abs().max(buf[i * 2 + 1].abs())) as f64;
-                    entry[i] = entry[i].max(level);
+            for send in strip.sends.iter().filter(|x| x.pre_fader) {
+                let target = &mut tail[send.target - i - 1].input;
+                for (t, x) in target[..frames * 2].iter_mut().zip(&s.input[..frames * 2]) {
+                    *t += x * send.gain;
                 }
             }
-
-            self.clip_buffers.push((idx, buf));
+            for f in 0..frames {
+                s.input[f * 2] *= s.gain_l[f];
+                s.input[f * 2 + 1] *= s.gain_r[f];
+            }
+            for send in strip.sends.iter().filter(|x| !x.pre_fader) {
+                let target = &mut tail[send.target - i - 1].input;
+                for (t, x) in target[..frames * 2].iter_mut().zip(&s.input[..frames * 2]) {
+                    *t += x * send.gain;
+                }
+            }
+            let dest = match strip.output {
+                Some(o) => &mut tail[o - i - 1].input,
+                None => &mut self.master,
+            };
+            for (d, x) in dest[..frames * 2].iter_mut().zip(&s.input[..frames * 2]) {
+                *d += x;
+            }
+            for f in 0..frames {
+                let (l, r) = (s.input[f * 2] as f32, s.input[f * 2 + 1] as f32);
+                s.peak[0] = s.peak[0].max(l.abs());
+                s.peak[1] = s.peak[1].max(r.abs());
+                s.sum_sq[0] += f64::from(l) * f64::from(l);
+                s.sum_sq[1] += f64::from(r) * f64::from(r);
+                self.master32[f * 2] = l;
+                self.master32[f * 2 + 1] = r;
+            }
+            s.loudness.push_interleaved(&self.master32[..frames * 2]);
         }
 
-        for (clip_idx, buf) in self.clip_buffers.drain(..) {
-            let clip = &plan.clips[clip_idx];
-            if let Some(ref mut duck_state) = self.clip_duck.get_mut(&clip.id) {
-                let triggers = &duck_state.settings.trigger_track_ids;
-                for i in 0..frames {
-                    let mut trig = 0.0_f64;
-                    if triggers.is_empty() {
-                        for (tid, lvls) in &track_levels {
-                            if *tid != clip.track_id.as_str() {
-                                trig = trig.max(lvls[i]);
-                            }
-                        }
-                    } else {
-                        for tid in triggers {
-                            if let Some(lvls) = track_levels.get(tid.as_str()) {
-                                trig = trig.max(lvls[i]);
-                            }
-                        }
-                    }
-                    let g = duck_state.envelope.step(trig);
-                    self.scratch_mix[i * 2] += buf[i * 2] as f64 * g;
-                    self.scratch_mix[i * 2 + 1] += buf[i * 2 + 1] as f64 * g;
-                }
-            } else {
-                for i in 0..frames {
-                    self.scratch_mix[i * 2] += buf[i * 2] as f64;
-                    self.scratch_mix[i * 2 + 1] += buf[i * 2 + 1] as f64;
-                }
-            }
-        }
-
-        if let Some((_, ref mut b_eq)) = self.bus_eq
+        if let Some((_, b_eq)) = &mut self.bus_eq
             && b_eq.is_active()
         {
-            self.scratch_raw.resize(frames * 2, 0.0);
-            for i in 0..(frames * 2) {
-                self.scratch_raw[i] = self.scratch_mix[i] as f32;
+            for i in 0..frames * 2 {
+                self.master32[i] = self.master[i] as f32;
             }
-            b_eq.process_interleaved(&mut self.scratch_raw[..frames * 2]);
-            for i in 0..(frames * 2) {
-                self.scratch_mix[i] = self.scratch_raw[i] as f64;
+            b_eq.process_interleaved(&mut self.master32[..frames * 2]);
+            for i in 0..frames * 2 {
+                self.master[i] = f64::from(self.master32[i]);
             }
         }
 
         let master_gain = db_to_gain(plan.master_db);
-        let mon_g = if monitor_muted {
-            0.0_f64
-        } else {
-            (monitor_gain as f64).clamp(0.0, 2.0)
-        };
-
-        let mut peak_l = 0.0_f32;
-        let mut peak_r = 0.0_f32;
-        let mut sum_sq_l = 0.0_f64;
-        let mut sum_sq_r = 0.0_f64;
-
-        let soft = |x: f64| -> f64 { if x.abs() > 1.0 { x.tanh() } else { x } };
+        let soft = |x: f64| if x.abs() > 1.0 { x.tanh() } else { x };
         for i in 0..frames {
-            let l_bus = (soft(self.scratch_mix[i * 2]) * master_gain) as f32;
-            let r_bus = (soft(self.scratch_mix[i * 2 + 1]) * master_gain) as f32;
-
-            peak_l = peak_l.max(l_bus.abs());
-            peak_r = peak_r.max(r_bus.abs());
-            sum_sq_l += (l_bus as f64) * (l_bus as f64);
-            sum_sq_r += (r_bus as f64) * (r_bus as f64);
-
+            let l_bus = (soft(self.master[i * 2]) * master_gain) as f32;
+            let r_bus = (soft(self.master[i * 2 + 1]) * master_gain) as f32;
+            peak[0] = peak[0].max(l_bus.abs());
+            peak[1] = peak[1].max(r_bus.abs());
+            sum_sq[0] += f64::from(l_bus) * f64::from(l_bus);
+            sum_sq[1] += f64::from(r_bus) * f64::from(r_bus);
+            self.master32[i * 2] = l_bus;
+            self.master32[i * 2 + 1] = r_bus;
             let ramp = if self.ramp_pos < RAMP_SAMPLES {
-                let k = (self.ramp_pos as f64 + 1.0) / (RAMP_SAMPLES as f64);
                 self.ramp_pos += 1;
-                k
+                f64::from(self.ramp_pos) / f64::from(RAMP_SAMPLES)
             } else {
                 1.0
             };
-
-            out_interleaved[i * 2] = (l_bus as f64 * mon_g * ramp) as f32;
-            out_interleaved[i * 2 + 1] = (r_bus as f64 * mon_g * ramp) as f32;
+            out[i * 2] = (f64::from(l_bus) * mon_g * ramp) as f32;
+            out[i * 2 + 1] = (f64::from(r_bus) * mon_g * ramp) as f32;
         }
+        self.master_loudness
+            .push_interleaved(&self.master32[..frames * 2]);
+        self.mixed_samples += frames as u64;
+    }
 
-        MixMeter {
-            peak_l: peak_l.min(1.0),
-            peak_r: peak_r.min(1.0),
-            rms_l: ((sum_sq_l / frames as f64).sqrt() as f32).min(1.0),
-            rms_r: ((sum_sq_r / frames as f64).sqrt() as f32).min(1.0),
+    /// The strip's fader gain and its left and right gains (fader times pan) for every sample of the
+    /// chunk: constant for a strip with static values, per sample for lanes and live moves.
+    fn fill_gains(&mut self, i: usize, strip: &MixStrip, start: u64, frames: usize, fps: f64) {
+        let Self { strips, live, .. } = self;
+        let st = &mut strips[i];
+        let mut live = st.live.and_then(|l| live.get_mut(l));
+        if strip.volume_lane.is_empty() && strip.pan_lane.is_empty() && live.is_none() {
+            let g = db_to_gain(strip.volume_db);
+            let (pl, pr) = pan_gains(strip.pan);
+            st.gain[..frames].fill(g);
+            st.gain_l[..frames].fill(g * pl);
+            st.gain_r[..frames].fill(g * pr);
+            st.played = (strip.volume_db, strip.pan);
+            return;
+        }
+        let frames_per_sample = fps / AUDIO_MIX_RATE as f64;
+        for f in 0..frames {
+            let frame = (start + f as u64) as f64 * frames_per_sample;
+            let mut db = if strip.volume_lane.is_empty() {
+                strip.volume_db
+            } else {
+                st.volume_cursor
+                    .value(&strip.volume_lane, frame, strip.volume_db)
+            };
+            let mut pan = if strip.pan_lane.is_empty() {
+                strip.pan
+            } else {
+                st.pan_cursor.value(&strip.pan_lane, frame, strip.pan)
+            };
+            if let Some(l) = live.as_deref_mut() {
+                step_live(l);
+                if let Some(v) = l.current_db {
+                    db += (v - db) * l.blend;
+                }
+                if let Some(p) = l.current_pan {
+                    pan += (p - pan) * l.blend;
+                }
+            }
+            let g = db_to_gain(db);
+            let (pl, pr) = pan_gains(pan);
+            st.gain[f] = g;
+            st.gain_l[f] = g * pl;
+            st.gain_r[f] = g * pr;
+            st.played = (db, pan);
         }
     }
 
+    /// Lets released live faders whose latch ran out hand back, and drops the ones that have (their
+    /// values and blends move sample by sample in `fill_gains`).
+    fn advance_live(&mut self, frames: usize) {
+        if self.live.is_empty() {
+            return;
+        }
+        let now = self.mixed_samples + frames as u64;
+        for l in &mut self.live {
+            if l.released_at
+                .is_some_and(|t| now.saturating_sub(t) > LIVE_LATCH_SAMPLES)
+            {
+                l.handing_back = true;
+            }
+        }
+        let before = self.live.len();
+        let strips = &self.plan.strips;
+        self.live.retain(|l| {
+            strips.iter().any(|s| s.id == l.strip_id) && !(l.handing_back && l.blend <= 0.0)
+        });
+        if self.live.len() != before {
+            self.link_live();
+        }
+    }
+
+    fn mix_clip(
+        &mut self,
+        plan: &AudioPlan,
+        idx: usize,
+        clip: &AudioClip,
+        start_sample: u64,
+        frames: usize,
+    ) {
+        if clip.muted {
+            return;
+        }
+        let block_start = start_sample as i64;
+        let block_end = block_start + frames as i64;
+        let (clip_start, clip_end) = self.clips[idx].span;
+        if clip_end <= block_start || clip_start >= block_end {
+            return;
+        }
+        let Some(path) = self.clips[idx].path else {
+            return;
+        };
+        if self.no_audio_paths.contains(&self.paths[path]) {
+            return;
+        }
+        let ov_start = clip_start.max(block_start);
+        let ov_end = clip_end.min(block_end);
+        let ov_len = (ov_end - ov_start) as usize;
+        let dst_off = (ov_start - block_start) as usize;
+        let rel_in_clip = (ov_start - clip_start) as usize;
+
+        let mut buf = std::mem::take(&mut self.clip_buf);
+        let window = &mut buf[..ov_len * 2];
+        window.fill(0.0);
+        let decoded = self.decode_clip_window(idx, clip, path, plan, rel_in_clip, ov_len, window);
+        if decoded {
+            apply_clip_gain(
+                plan,
+                clip,
+                rel_in_clip,
+                ov_start,
+                clip_end - clip_start,
+                window,
+            );
+            let state = &mut self.clips[idx];
+            if let Some((_, eq)) = &mut state.eq {
+                eq.process_interleaved(window);
+            }
+            let strip = (clip.strip < self.strips.len()).then_some(clip.strip);
+            let slot = state.track_slot;
+            match &mut state.duck {
+                None if !self.ducking => {}
+                None => {
+                    // What ducking listens to: the clip after its track's fader, before pan.
+                    let levels = &mut self.levels[slot * MIX_CHUNK_FRAMES..];
+                    for i in 0..ov_len {
+                        let g = strip.map_or(1.0, |s| self.strips[s].gain[dst_off + i]);
+                        let level = f64::from(window[i * 2].abs().max(window[i * 2 + 1].abs())) * g;
+                        levels[dst_off + i] = levels[dst_off + i].max(level);
+                    }
+                }
+                Some(duck) => {
+                    for i in 0..ov_len {
+                        let at = dst_off + i;
+                        let trigger = match &duck.triggers {
+                            Triggers::Others => (0..self.track_slots)
+                                .filter(|&t| t != slot)
+                                .map(|t| self.levels[t * MIX_CHUNK_FRAMES + at])
+                                .fold(0.0, f64::max),
+                            Triggers::Tracks(list) => list
+                                .iter()
+                                .map(|&t| self.levels[t * MIX_CHUNK_FRAMES + at])
+                                .fold(0.0, f64::max),
+                        };
+                        let g = duck.envelope.step(trigger);
+                        window[i * 2] = (f64::from(window[i * 2]) * g) as f32;
+                        window[i * 2 + 1] = (f64::from(window[i * 2 + 1]) * g) as f32;
+                    }
+                }
+            }
+            let dest = match strip {
+                Some(s) => &mut self.strips[s].input,
+                None => &mut self.master,
+            };
+            for (d, x) in dest[dst_off * 2..(dst_off + ov_len) * 2]
+                .iter_mut()
+                .zip(window.iter())
+            {
+                *d += f64::from(*x);
+            }
+        }
+        self.clip_buf = buf;
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn decode_clip_window(
         &mut self,
+        idx: usize,
         clip: &AudioClip,
-        path: &PathBuf,
+        path: usize,
         plan: &AudioPlan,
         rel_out_sample: usize,
         out_len: usize,
@@ -418,7 +1008,7 @@ impl AudioMixer {
         let mut raw = std::mem::take(&mut self.scratch_raw);
 
         if !complex {
-            let Some(decoder) = self.acquire_decoder(&clip.id, path) else {
+            let Some(decoder) = self.acquire_decoder(clip, path) else {
                 self.scratch_raw = raw;
                 return false;
             };
@@ -432,7 +1022,7 @@ impl AudioMixer {
         }
 
         if clip.is_reversed && (speed - 1.0).abs() < 1e-4 && pitch.abs() < 1e-4 {
-            let Some(decoder) = self.acquire_decoder(&clip.id, path) else {
+            let Some(decoder) = self.acquire_decoder(clip, path) else {
                 self.scratch_raw = raw;
                 return false;
             };
@@ -467,7 +1057,7 @@ impl AudioMixer {
             return true;
         }
 
-        let stretch = self.clip_stretch.remove(&clip.id).filter(|s| {
+        let stretch = self.clips[idx].stretch.take().filter(|s| {
             (s.speed - speed).abs() < 1e-6
                 && (s.pitch_semitones - pitch).abs() < 1e-6
                 && s.is_reversed == clip.is_reversed
@@ -497,13 +1087,17 @@ impl AudioMixer {
                     base_src_sample,
                     fed_src_frames: 0,
                     eof: false,
-                    processor: StreamingTimePitch::new(speed, pitch),
+                    processor: {
+                        let mut p = StreamingTimePitch::new(speed, pitch);
+                        p.reserve(STRETCH_CHUNK_FRAMES.max(MIX_CHUNK_FRAMES));
+                        p
+                    },
                 }
             }
         };
 
         let mut ok = true;
-        if let Some(decoder) = self.acquire_decoder(&clip.id, path) {
+        if let Some(decoder) = self.acquire_decoder(clip, path) {
             while stretch.processor.available_frames() < out_len && !stretch.eof {
                 if clip.is_reversed {
                     let rem = stretch
@@ -563,49 +1157,254 @@ impl AudioMixer {
                 .processor
                 .pop_output(&mut dst_interleaved[..out_len * 2]);
             stretch.expected_rel_out = rel_out_sample + out_len;
-            self.clip_stretch.insert(clip.id.clone(), stretch);
+            self.clips[idx].stretch = Some(stretch);
         }
         self.scratch_raw = raw;
         ok
     }
 
-    fn acquire_decoder(&mut self, clip_id: &str, path: &PathBuf) -> Option<&mut AudioDecoder> {
+    fn acquire_decoder(&mut self, clip: &AudioClip, path: usize) -> Option<&mut AudioDecoder> {
         self.use_tick += 1;
         let tick = self.use_tick;
-        if let Some(pos) = self
-            .decoders
-            .iter()
-            .position(|d| d.clip_id == clip_id && &d.path == path)
-        {
+        if let Some(pos) = self.decoders.iter().position(|d| {
+            d.clip_id == clip.id && d.path == path && d.map.as_ref() == clip.channel_map.as_ref()
+        }) {
             self.decoders[pos].last_used = tick;
             return Some(&mut self.decoders[pos].decoder);
         }
 
-        let decoder = match AudioDecoder::open(path) {
+        let file = &self.paths[path];
+        self.inline_opens += 1;
+        let opened = match &clip.channel_map {
+            Some(map) => AudioDecoder::open_mapped(file, map),
+            None => AudioDecoder::open(file),
+        };
+        let decoder = match opened {
             Ok(d) => d,
             Err(_) => {
-                self.no_audio_paths.insert(path.clone());
+                self.no_audio_paths.insert(file.clone());
                 return None;
             }
         };
 
-        if self.decoders.len() >= MAX_DECODERS
-            && let Some((evict_idx, _)) = self
-                .decoders
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, d)| d.last_used)
-        {
-            self.decoders.swap_remove(evict_idx);
-        }
+        self.make_room_for_decoder();
         self.decoders.push(CachedDecoder {
-            clip_id: clip_id.to_string(),
-            path: path.clone(),
+            clip_id: clip.id.clone(),
+            path,
+            map: clip.channel_map.clone(),
             decoder,
             last_used: tick,
         });
         let idx = self.decoders.len() - 1;
         Some(&mut self.decoders[idx].decoder)
+    }
+}
+
+impl AudioMixer {
+    /// Evicts the least recently used decoder when the pool is full, closing it on the opener when there
+    /// is one.
+    fn make_room_for_decoder(&mut self) {
+        if self.decoders.len() < self.max_decoders {
+            return;
+        }
+        let Some((evict_idx, _)) = self
+            .decoders
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, d)| d.last_used)
+        else {
+            return;
+        };
+        let evicted = self.decoders.swap_remove(evict_idx);
+        self.close_decoder(evicted.decoder);
+    }
+
+    fn close_decoder(&self, decoder: AudioDecoder) {
+        if let Some(o) = &self.opener
+            && let Err(mpsc::SendError(OpenerJob::Close(d))) =
+                o.jobs.send(OpenerJob::Close(decoder))
+        {
+            drop(d);
+        }
+    }
+
+    fn has_decoder(&self, clip: &AudioClip, path: usize) -> bool {
+        self.decoders.iter().any(|d| {
+            d.clip_id == clip.id && d.path == path && d.map.as_ref() == clip.channel_map.as_ref()
+        })
+    }
+
+    /// Asks the opener for the decoders of clips that start within [`OPEN_AHEAD_SAMPLES`] after `from`.
+    /// Allocates only for a clip it asks for.
+    fn open_ahead(&mut self, from: u64) {
+        let Some(opener) = &self.opener else {
+            return;
+        };
+        let from = from as i64;
+        let plan = Arc::clone(&self.plan);
+        for (idx, clip) in plan.clips.iter().enumerate() {
+            let state = &self.clips[idx];
+            if clip.muted || state.opening {
+                continue;
+            }
+            let (start, _) = state.span;
+            if start < from || start >= from + OPEN_AHEAD_SAMPLES {
+                continue;
+            }
+            let Some(path) = state.path else {
+                continue;
+            };
+            if self.no_audio_paths.contains(&self.paths[path]) || self.has_decoder(clip, path) {
+                continue;
+            }
+            let job = OpenerJob::Open {
+                clip_id: clip.id.clone(),
+                path,
+                file: self.paths[path].clone(),
+                map: clip.channel_map.clone(),
+            };
+            if opener.jobs.send(job).is_err() {
+                return;
+            }
+            self.opens_requested += 1;
+            self.clips[idx].opening = true;
+        }
+    }
+
+    /// Adds the decoders the opener finished to the pool; one whose clip changed or already has a
+    /// decoder goes back to be closed.
+    fn take_opened(&mut self) {
+        while let Some(o) = self
+            .opener
+            .as_ref()
+            .and_then(|op| op.opened.try_recv().ok())
+        {
+            let path = if self.paths.get(o.path) == Some(&o.file) {
+                Some(o.path)
+            } else {
+                self.paths.iter().position(|p| *p == o.file)
+            };
+            // The answer to this clip's request, whatever it holds: the clip may be asked for again.
+            if let Some(idx) = self.plan.clips.iter().position(|c| c.id == o.clip_id) {
+                self.clips[idx].opening = false;
+            }
+            let Some(decoder) = o.decoder else {
+                // As an inline open does: a file that does not open plays silence.
+                self.no_audio_paths.insert(o.file);
+                continue;
+            };
+            let clip = self
+                .plan
+                .clips
+                .iter()
+                .position(|c| c.id == o.clip_id && c.channel_map == o.map);
+            let wanted = path.zip(clip).filter(|&(p, idx)| {
+                self.clips[idx].path == Some(p) && !self.has_decoder(&self.plan.clips[idx], p)
+            });
+            let Some((path, _)) = wanted else {
+                self.close_decoder(decoder);
+                continue;
+            };
+            // Stamped as used now: the pool holds twice the clips that ever play together, so the
+            // decoders of clips that ended (older) go before it, and one whose clip playback never reaches
+            // ages out like any other.
+            self.make_room_for_decoder();
+            self.decoders.push(CachedDecoder {
+                clip_id: o.clip_id,
+                path,
+                map: o.map,
+                decoder,
+                last_used: self.use_tick,
+            });
+        }
+    }
+}
+
+/// Moves a live fader one sample: its values follow their targets, and its blend moves toward the live
+/// value (or back toward the plan once released and handing back).
+fn step_live(l: &mut Live) {
+    if let (Some(t), Some(c)) = (l.volume_db, l.current_db.as_mut()) {
+        *c += (t - *c) * LIVE_SMOOTHING;
+    }
+    if let (Some(t), Some(c)) = (l.pan, l.current_pan.as_mut()) {
+        *c += (t - *c) * LIVE_SMOOTHING;
+    }
+    if l.current_db.is_none() {
+        l.current_db = l.volume_db;
+    }
+    if l.current_pan.is_none() {
+        l.current_pan = l.pan;
+    }
+    let step = 1.0 / LIVE_HANDOVER_SAMPLES;
+    l.blend = if l.handing_back {
+        (l.blend - step).max(0.0)
+    } else {
+        (l.blend + step).min(1.0)
+    };
+}
+
+/// The clip's own gain at every sample of the window: its volume (or volume keyframes), fades and
+/// crossfades. The track's fader comes later, at the strip.
+fn apply_clip_gain(
+    plan: &AudioPlan,
+    clip: &AudioClip,
+    rel_in_clip: usize,
+    ov_start: i64,
+    clip_len: i64,
+    window: &mut [f32],
+) {
+    let clip_total = clip_len.max(1) as usize;
+    let fade_in_end = (clip.fade_in.frames > 0)
+        .then(|| sample_at(clip.fade_in.frames, plan.rate, MIX_RATE).max(1));
+    let fade_out_len = (clip.fade_out.frames > 0)
+        .then(|| sample_at(clip.fade_out.frames, plan.rate, MIX_RATE).max(0))
+        .filter(|&l| l > 0);
+    let static_gain = db_to_gain(clip.volume_db);
+    for (i, frame) in window.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let sample_in_clip = rel_in_clip + i;
+        let global_sample = ov_start + i as i64;
+        let mut gain = if clip.volume_keyframes.is_empty() {
+            static_gain
+        } else {
+            let t = (sample_in_clip as f64) * (plan.fps / MIX_RATE as f64);
+            db_to_gain(interpolate(&clip.volume_keyframes, t, clip.volume_db))
+        };
+        if let Some(f_end) = fade_in_end
+            && (sample_in_clip as i64) < f_end
+        {
+            gain *= fade_in_gain(
+                sample_in_clip as f64 / f_end as f64,
+                clip.fade_in.curve,
+                clip.fade_in.curve_x,
+            );
+        }
+        if let Some(f_len) = fade_out_len {
+            let rem = clip_total.saturating_sub(1 + sample_in_clip) as i64;
+            if rem < f_len {
+                gain *= fade_out_gain(
+                    (f_len - rem) as f64 / f_len as f64,
+                    clip.fade_out.curve,
+                    clip.fade_out.curve_x,
+                );
+            }
+        }
+        for tr in &plan.transitions {
+            if tr.left_clip_id == clip.id || tr.right_clip_id == clip.id {
+                let tr_start = (tr.start_frame * (MIX_RATE as f64 / plan.fps)).round() as i64;
+                let tr_dur = (tr.duration_frames * (MIX_RATE as f64 / plan.fps)).max(1.0);
+                if global_sample >= tr_start && (global_sample as f64) < tr_start as f64 + tr_dur {
+                    let t = ((global_sample - tr_start) as f64 / tr_dur).clamp(0.0, 1.0);
+                    let (out_g, in_g) = equal_power_gains(t);
+                    gain *= if tr.left_clip_id == clip.id {
+                        out_g
+                    } else {
+                        in_g
+                    };
+                }
+            }
+        }
+        frame[0] = (f64::from(frame[0]) * gain) as f32;
+        frame[1] = (f64::from(frame[1]) * gain) as f32;
     }
 }
 
@@ -687,8 +1486,11 @@ mod tests {
                 pitch_semitones: 0.0,
                 eq: None,
                 ducking: None,
+                strip: 0,
+                channel_map: None,
             }],
             transitions: Vec::new(),
+            strips: Vec::new(),
         };
         let files = HashMap::from([("m0".into(), wav_path.clone())]);
         let mut mixer = AudioMixer::new(Arc::new(plan), files);
@@ -757,8 +1559,11 @@ mod tests {
                 pitch_semitones: 0.0,
                 eq: None,
                 ducking: None,
+                strip: 0,
+                channel_map: None,
             }],
             transitions: Vec::new(),
+            strips: Vec::new(),
         };
         let files = HashMap::from([("m0".into(), wav_path.clone())]);
         let mut mixer = AudioMixer::new(Arc::new(plan), files);

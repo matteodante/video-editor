@@ -9,7 +9,7 @@ use editor_core::compose::{
 use editor_core::cube::{
     LOOK_SHAPER_SIZE, encode_look_grid_rgba16f, encode_look_shaper_rgba16f, parse_cube,
 };
-use editor_core::effects::{DataTextureKind, Effect, Pass};
+use editor_core::effects::{DataTextureKind, Effect, Pass, layer_ref};
 use editor_core::keyframes::{ItemKeyframes, interpolate};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{
@@ -19,11 +19,13 @@ use editor_core::project::{
 use editor_core::subtitle::resolve_subtitle_text;
 use editor_core::text::{Font, Measurer, TextStyle};
 use editor_core::time::{Rate, to_rate};
+use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::timeline::video::{frame_seconds, source_seconds};
 use editor_gpu::compositing::pin::PinWarper;
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectChain};
 use editor_gpu::pool::TexturePool;
+use editor_gpu::styles::LayerStyler;
 use editor_gpu::text::TextPainter;
 use editor_gpu::transitions::TransitionPainter;
 use editor_types::property::PropertyId;
@@ -241,6 +243,10 @@ fn apply_inline_look(
 pub enum Source {
     Media(String),
     Drawn(Rc<Picture>),
+    /// A layer with layer styles, left for the compositor to style as it draws it ([`Picture::is_styled`]): only the
+    /// compositor reads it ([`FrameDrawer::resolve_source`] hands it to the compositor's passes, and the node cache
+    /// stores it drawn, [`FrameDrawer::styles_drawn`]).
+    Styled(Rc<Picture>),
 }
 
 pub type Place<'a> =
@@ -398,6 +404,11 @@ pub struct EffectKit<'a> {
     pub effects_for: &'a dyn Fn(&Timeline, &Layer, i64) -> Vec<Effect>,
     pub plan: &'a PlanEffects<'a>,
     pub masks_before: bool,
+    /// Draws layer styles; a layer with styles and no styler is an error.
+    pub styles: Option<&'a LayerStyler>,
+    /// The layers (by their timeline's address and id) whose cross-layer effect inputs are being drawn, so a layer
+    /// reading itself, or two layers reading each other, read nothing instead of recursing.
+    pub reading: &'a RefCell<Vec<(usize, String)>>,
 }
 
 pub struct TextKit<'a> {
@@ -523,24 +534,112 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(pic.map(Rc::new))
     }
 
+    /// One drawn layer alone on a canvas-size picture, straight colour, in one pass (its blend mode not applied); a
+    /// layer that already covers the canvas exactly is that picture.
+    pub(crate) fn place_on_canvas(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        drawn: &(LayerPlacement, Source),
+        size: (u32, u32),
+    ) -> Result<Rc<Picture>, String> {
+        if let Some(picture) = Self::covering(std::slice::from_ref(drawn), size) {
+            return Ok(picture);
+        }
+        let (placement, source) = drawn;
+        if let Some(picture) = self.covering_picture((placement, source), size) {
+            return Ok(Rc::new(picture));
+        }
+        let mask = self.rasterize_mask(&placement.masks, size)?;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let target =
+            self.compositor
+                .pool()
+                .take(self.device, "placed layer", size, self.format, usage);
+        self.compositor.encode_placed(
+            self.device,
+            encoder,
+            target.texture(),
+            (placement, self.resolve_source(source)?, mask.as_deref()),
+        );
+        Ok(Rc::new(Picture::from_pooled(target)))
+    }
+
+    /// A styled picture ([`Source::Styled`]) drawn with its layer styles onto a canvas-size picture of its own: what
+    /// the styles' composite pass gives for it, for a reader other than the compositor.
+    pub(crate) fn styles_drawn(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        styled: &Picture,
+        size: (u32, u32),
+    ) -> Picture {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let target =
+            self.compositor
+                .pool()
+                .take(self.device, "styled layer", size, self.format, usage);
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let whole = LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, w, h],
+            viewport: [0.0, 0.0, w, h],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 0,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        self.compositor.encode_placed(
+            self.device,
+            encoder,
+            target.texture(),
+            (&whole, styled, None),
+        );
+        Picture::from_pooled(target)
+    }
+
+    /// The picture of `raw`'s one layer when it is drawn at the canvas's exact size and place, untouched.
+    fn covering(raw: &[(LayerPlacement, Source)], size: (u32, u32)) -> Option<Rc<Picture>> {
+        if raw.len() == 1
+            && let (p, Source::Drawn(pic)) = &raw[0]
+            && untouched(p, size)
+        {
+            return Some(Rc::clone(pic));
+        }
+        None
+    }
+
+    /// The picture of a layer drawn untouched at the canvas's exact size and place from a picture of exactly the
+    /// canvas's size: the same pixels a placement pass would write, without the pass.
+    fn covering_picture(
+        &self,
+        (placement, source): (&LayerPlacement, &Source),
+        size: (u32, u32),
+    ) -> Option<Picture> {
+        if !untouched(placement, size) || placement.mip_level != 0 {
+            return None;
+        }
+        match source {
+            Source::Media(id) => {
+                let (picture, dims) = (self.pictures)(id)?;
+                (dims == size).then(|| picture.clone())
+            }
+            Source::Drawn(picture) => picture
+                .texture()
+                .is_some_and(|t| (t.width(), t.height()) == size)
+                .then(|| Picture::clone(picture)),
+            Source::Styled(_) => None,
+        }
+    }
+
     pub(crate) fn flush_layers_to_picture(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         raw: &[(LayerPlacement, Source)],
         size: (u32, u32),
     ) -> Result<Rc<Picture>, String> {
-        if raw.len() == 1
-            && let (p, Source::Drawn(pic)) = &raw[0]
-            && p.to_layer == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
-            && p.media == [0.0, 0.0, size.0 as f32, size.1 as f32]
-            && p.viewport == [0.0, 0.0, size.0 as f32, size.1 as f32]
-            && p.opacity == 1.0
-            && p.blend_mode == 0
-            && p.rounded.is_none()
-            && p.feather == [0.0; 4]
-            && p.masks.count == 0
-        {
-            return Ok(Rc::clone(pic));
+        if let Some(picture) = Self::covering(raw, size) {
+            return Ok(picture);
         }
         let mut prepared = Vec::with_capacity(raw.len());
         for (placement, source) in raw {
@@ -588,10 +687,18 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
                             None => scene.timeline.effects_for(layer, frame),
                         };
-                        if !effects.is_empty()
+                        if (!effects.is_empty() || any_enabled(&layer.layer_styles))
                             && let Some(drawn) = raw.pop()
                         {
-                            raw.push(self.effected(encoder, scene, layer, drawn, &effects, frame)?);
+                            raw.push(self.finished(
+                                encoder,
+                                scene,
+                                layer,
+                                drawn,
+                                &effects,
+                                frame,
+                                omit_guide_layers,
+                            )?);
                         }
                     }
                 }
@@ -605,8 +712,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     }
                     let below_pic = self.flush_layers_to_picture(encoder, &raw, size)?;
                     raw.clear();
-                    let result = self
-                        .run_effect_chain(encoder, scene, &adj.id, &below_pic, &effects, frame)?;
+                    let result = self.run_effect_chain(
+                        encoder,
+                        scene,
+                        &adj.id,
+                        &below_pic,
+                        &effects,
+                        (frame, omit_guide_layers),
+                    )?;
                     let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
                     let placement = LayerPlacement {
                         to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
@@ -640,7 +753,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             Source::Media(id) => Ok((self.pictures)(id)
                 .ok_or_else(|| format!("the media `{id}` is not loaded"))?
                 .0),
-            Source::Drawn(p) => Ok(p),
+            Source::Drawn(p) | Source::Styled(p) => Ok(p),
         }
     }
 
@@ -1164,6 +1277,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(out)
     }
 
+    /// Runs `effects` (`owner_id`'s, on `scene` at `frame`) over the canvas-size `input`. A cross-layer effect's pass
+    /// reads its source layer as [`FrameDrawer::layer_input`] draws it, and is skipped when that reads nothing.
     pub(crate) fn run_effect_chain(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1171,7 +1286,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         owner_id: &str,
         input: &Picture,
         effects: &[Effect],
-        frame: i64,
+        (frame, omit_guide_layers): (i64, bool),
     ) -> Result<Picture, String> {
         let kit = self
             .effects
@@ -1181,45 +1296,58 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             return Err("effects on a canvas under two pixels, which v2 does not draw yet".into());
         }
         let passes = Self::plan_effect_passes(scene, kit, effects, frame, owner_id)?;
+        let sources =
+            self.layer_inputs(encoder, scene, owner_id, &passes, frame, omit_guide_layers)?;
         let chain: Vec<ChainPass<'_>> = passes
             .iter()
-            .map(|p| match p {
-                Pass::Single { kind, uniforms } => ChainPass::Single { kind, uniforms },
-                Pass::Batch { uniforms } => ChainPass::Batch { uniforms },
-                Pass::Data {
-                    kind,
-                    uniforms,
-                    data,
-                } => ChainPass::Data {
-                    kind,
-                    uniforms,
-                    data: ChainDataTexture {
-                        dimension: match data.kind {
-                            DataTextureKind::Tex2dRgba16F => DataBinding::D2,
-                            DataTextureKind::Tex3dRgba16F => DataBinding::D3,
+            .zip(&sources)
+            .filter_map(|(p, source)| {
+                Some(match p {
+                    Pass::Single { kind, uniforms } => ChainPass::Single { kind, uniforms },
+                    Pass::Batch { uniforms } => ChainPass::Batch { uniforms },
+                    Pass::Data {
+                        kind,
+                        uniforms,
+                        data,
+                    } => ChainPass::Data {
+                        kind,
+                        uniforms,
+                        data: ChainDataTexture {
+                            dimension: match data.kind {
+                                DataTextureKind::Tex2dRgba16F => DataBinding::D2,
+                                DataTextureKind::Tex3dRgba16F => DataBinding::D3,
+                            },
+                            key: &data.key,
+                            width: data.width,
+                            height: data.height,
+                            depth: data.depth,
+                            rgba16f: &data.rgba16f,
                         },
-                        key: &data.key,
-                        width: data.width,
-                        height: data.height,
-                        depth: data.depth,
-                        rgba16f: &data.rgba16f,
                     },
-                },
-                Pass::Compute { kind, uniforms } => ChainPass::Compute { kind, uniforms },
+                    Pass::Compute { kind, uniforms } => ChainPass::Compute { kind, uniforms },
+                    Pass::Layer { kind, uniforms, .. } => ChainPass::Layer {
+                        kind,
+                        uniforms,
+                        layer: source.as_deref()?,
+                    },
+                })
             })
             .collect();
         kit.chain.paint(self.device, encoder, input, size, &chain)
     }
 
-    pub(crate) fn effected(
+    /// `drawn` (what `layer` drew last) baked at full canvas size with its placement, masks included, but no blend
+    /// mode; returns the placement that draws the baked picture back where it belongs. `one_pass` bakes it with
+    /// [`Compositor::encode_placed`]; layers with no layer style and no cross-layer effect keep the accumulated bake,
+    /// so they draw exactly as they did before those existed.
+    pub(crate) fn on_effect_canvas(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         layer: &Layer,
         (placement, source): (LayerPlacement, Source),
-        effects: &[Effect],
-        frame: i64,
-    ) -> Result<(LayerPlacement, Source), String> {
+        (frame, one_pass): (i64, bool),
+    ) -> Result<(LayerPlacement, Picture), String> {
         let kit = self
             .effects
             .ok_or("a layer with effects, with no effect shaders loaded")?;
@@ -1233,12 +1361,23 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     .ok_or_else(|| format!("the media `{id}` is not loaded"))?
                     .0
             }
-            Source::Drawn(p) => p,
+            Source::Drawn(p) | Source::Styled(p) => p,
         };
         let mut before = placement;
         before.blend_mode = 0;
         if !kit.masks_before {
             before.masks = Default::default();
+        }
+        let after = |scene: &Scene| -> Result<LayerPlacement, String> {
+            let mut after = canvas_placement(scene, layer, frame).map_err(|e| e.0)?;
+            if kit.masks_before {
+                after.masks = Default::default();
+            }
+            after.blend_mode = layer.blend_mode;
+            Ok(after)
+        };
+        if one_pass && let Some(picture) = self.covering_picture((&before, &source), size) {
+            return Ok((after(scene)?, picture));
         }
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let canvas =
@@ -1246,20 +1385,44 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 .pool()
                 .take(self.device, "effect canvas", size, self.format, usage);
         let before_mask = self.rasterize_mask(&before.masks, size)?;
-        self.compositor.encode_picture_layers(
-            self.device,
-            encoder,
-            canvas.texture(),
-            &[(before, picture, before_mask.as_deref())],
-        );
-        let canvas_pic = Picture::from_pooled(canvas);
-        let result =
-            self.run_effect_chain(encoder, scene, &layer.id, &canvas_pic, effects, frame)?;
-        let mut after = canvas_placement(scene, layer, frame).map_err(|e| e.0)?;
-        if kit.masks_before {
-            after.masks = Default::default();
+        if one_pass {
+            self.compositor.encode_placed(
+                self.device,
+                encoder,
+                canvas.texture(),
+                (&before, picture, before_mask.as_deref()),
+            );
+        } else {
+            self.compositor.encode_picture_layers(
+                self.device,
+                encoder,
+                canvas.texture(),
+                &[(before, picture, before_mask.as_deref())],
+            );
         }
-        after.blend_mode = layer.blend_mode;
+        Ok((after(scene)?, Picture::from_pooled(canvas)))
+    }
+
+    pub(crate) fn effected(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        drawn: (LayerPlacement, Source),
+        effects: &[Effect],
+        (frame, omit_guide_layers): (i64, bool),
+    ) -> Result<(LayerPlacement, Source), String> {
+        let one_pass = effects.iter().any(|e| layer_ref(e).is_some());
+        let (after, canvas_pic) =
+            self.on_effect_canvas(encoder, scene, layer, drawn, (frame, one_pass))?;
+        let result = self.run_effect_chain(
+            encoder,
+            scene,
+            &layer.id,
+            &canvas_pic,
+            effects,
+            (frame, omit_guide_layers),
+        )?;
         Ok((after, Source::Drawn(Rc::new(result))))
     }
 
@@ -1298,11 +1461,18 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 Some(kit) => (kit.effects_for)(scene.timeline, participant, frame),
                 None => scene.timeline.effects_for(participant, frame),
             };
-            if !effects.is_empty()
+            if (!effects.is_empty() || any_enabled(&participant.layer_styles))
                 && let Some(drawn) = part_layers.pop()
             {
-                let mut effected =
-                    self.effected(encoder, scene, participant, drawn, &effects, frame)?;
+                let mut effected = self.finished(
+                    encoder,
+                    scene,
+                    participant,
+                    drawn,
+                    &effects,
+                    frame,
+                    omit_guide_layers,
+                )?;
                 effected.0.masks = Default::default();
                 effected.0.blend_mode = 0;
                 part_layers.push(effected);
@@ -1498,6 +1668,19 @@ pub fn offline_slate_picture(
         Rc::new(Picture::upload(device, queue, &rgba, (W, H))),
         (W, H),
     )
+}
+
+/// A placement that draws its picture at the canvas's exact size and place with nothing applied: no turn, scale,
+/// crop, opacity, blend mode, rounding, feather or mask.
+fn untouched(p: &LayerPlacement, size: (u32, u32)) -> bool {
+    p.to_layer == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        && p.media == [0.0, 0.0, size.0 as f32, size.1 as f32]
+        && p.viewport == [0.0, 0.0, size.0 as f32, size.1 as f32]
+        && p.opacity == 1.0
+        && p.blend_mode == 0
+        && p.rounded.is_none()
+        && p.feather == [0.0; 4]
+        && p.masks.count == 0
 }
 
 #[cfg(test)]

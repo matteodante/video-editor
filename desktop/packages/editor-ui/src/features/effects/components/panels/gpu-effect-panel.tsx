@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
+import { useItemsStore } from '@/features/effects/deps/timeline-contract'
 import { ColorPicker, PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import {
   getEffectDefinitionName,
@@ -18,6 +19,12 @@ import {
   getEffectParamLabel,
 } from '@/features/effects/utils/effect-i18n'
 import { getGpuEffectKeyframeValue } from '@/features/effects/utils/effect-keyframes'
+import {
+  fromLayerSelectValue,
+  getLayerPickerOptions,
+  NO_LAYER_VALUE,
+  toLayerSelectValue,
+} from '@/features/effects/utils/layer-picker'
 import {
   useGizmoStore,
   usePowerWindowEditorStore,
@@ -91,6 +98,59 @@ const TextParamRow = memo(function TextParamRow({
   )
 })
 
+interface LayerParamRowProps {
+  itemIds: string[]
+  effectId: string
+  paramKey: string
+  label: string
+  value: string
+  disabled: boolean
+  onParamChange: (effectId: string, paramKey: string, value: GpuParamValue) => void
+}
+
+const LayerParamRow = memo(function LayerParamRow({
+  itemIds,
+  effectId,
+  paramKey,
+  label,
+  value,
+  disabled,
+  onParamChange,
+}: LayerParamRowProps) {
+  const { t } = useTranslation()
+  const items = useItemsStore((s) => s.items)
+  const options = useMemo(() => getLayerPickerOptions(items, itemIds), [items, itemIds])
+  return (
+    <PropertyRow label={label} className={disabled ? 'opacity-50' : undefined}>
+      <Select
+        value={toLayerSelectValue(value, options)}
+        onValueChange={(v) => onParamChange(effectId, paramKey, fromLayerSelectValue(v))}
+        disabled={disabled}
+      >
+        <SelectTrigger className="h-6 text-xs flex-1 min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_LAYER_VALUE}>{t('effects.panel.noLayer')}</SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <ParamResetButton
+        effectId={effectId}
+        paramKey={paramKey}
+        label={label}
+        value={value}
+        defaultValue=""
+        onParamChange={onParamChange}
+      />
+    </PropertyRow>
+  )
+})
+
 export const GpuEffectPanel = memo(function GpuEffectPanel({
   itemIds,
   effect,
@@ -108,7 +168,7 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
 }: GpuEffectPanelProps) {
   const { t } = useTranslation()
   const paramEntries = Object.entries(definition.params)
-  const effectName = getEffectDefinitionName(definition)
+  const effectName = getEffectDefinitionName(t, definition)
   const [collapsed, setCollapsed] = useState(false)
   const spatialConfig = getSpatialPointEffectConfig(definition.id)
   const editableItemId = itemIds.length === 1 ? itemIds[0] : null
@@ -366,6 +426,21 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
                     onParamChange={onParamChange}
                   />
                 </PropertyRow>
+              )
+            }
+
+            if (param.type === 'layer') {
+              return (
+                <LayerParamRow
+                  key={key}
+                  itemIds={itemIds}
+                  effectId={effect.id}
+                  paramKey={key}
+                  label={paramLabel}
+                  value={typeof currentValue === 'string' ? currentValue : ''}
+                  disabled={!paramEnabled}
+                  onParamChange={onParamChange}
+                />
               )
             }
 

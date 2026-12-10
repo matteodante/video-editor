@@ -15,6 +15,7 @@ import { useProjectStore } from '@/features/timeline/deps/projects'
 import { setActiveCompositionId } from './stores/composition-navigation-active'
 import { getActiveInOutMaxFrame } from './stores/in-out-bound'
 import { sanitizeInOutPoints } from './utils/in-out-points'
+import { createLayerStyle, isLayerStyleKind } from '@/types/layer-style'
 
 type TimelineTrackOverrides = Partial<TimelineTrack> & Pick<TimelineTrack, 'id' | 'name' | 'order'>
 
@@ -244,6 +245,20 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
         const target = list?.find((item) => item.id === cmd.item_id)
         if (target) {
           target.transform = { ...(target.transform as Record<string, unknown> | undefined), ...cmd.transform }
+        }
+      } else if (cmd.op === 'addLayerStyle' || cmd.op === 'removeLayerStyle') {
+        // Mirrors Rust `commands/effects.rs`: append at `with_defaults`, or drop by id.
+        const list = (compKey === '__root__'
+          ? after.timeline.items
+          : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as Array<Record<string, unknown>> | undefined
+        const target = list?.find((item) => item.id === cmd.item_id)
+        if (target) {
+          const styles = (target.layerStyles as Array<{ id: string }> | undefined) ?? []
+          const next =
+            cmd.op === 'addLayerStyle' && isLayerStyleKind(cmd.kind)
+              ? [...styles, createLayerStyle(cmd.style_id, cmd.kind)]
+              : styles.filter((style) => style.id !== cmd.style_id)
+          target.layerStyles = next.length > 0 ? next : undefined
         }
       } else if (cmd.op === 'setProjectMetadata') {
         after.metadata = {

@@ -2,12 +2,14 @@ use crate::disk_cache::format_tag;
 use crate::render_graph::cache::{
     RenderGraphDiagnostics, TwoTierNodeCache, read_media_fingerprint,
 };
+use crate::render_graph::precomp::NestedScenes;
 use crate::scene::{FrameDrawer, PlacedLayer, ResolvedLayer, Source};
 use editor_core::compose::{Scene, canvas_placement};
 use editor_core::project::{AdjustmentLayer, Content, Draw, Layer, TransitionDraw};
 use editor_core::render_plan::{
     ContentHash, MediaFingerprint, RenderGraph, RenderNodeId, RenderNodeKind, compile_render_graph,
 };
+use editor_core::timeline::layer_styles::any_enabled;
 use editor_gpu::compositing::{LayerPlacement, Picture};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -63,6 +65,7 @@ pub fn execute_scene<'d, 'a, 'k>(
         diag: &mut diag,
         memo: HashMap::new(),
         draws_cache: HashMap::new(),
+        nested: NestedScenes::default(),
     };
     let placed = ctx.eval_output(encoder, root_id)?;
     if let Some(cache) = drawer.node_cache {
@@ -118,6 +121,7 @@ struct ExecContext<'d, 'a, 'k, 'g> {
     diag: &'g mut RenderGraphDiagnostics,
     memo: HashMap<RenderNodeId, Vec<(LayerPlacement, Source)>>,
     draws_cache: HashMap<(Option<String>, i64), Vec<Draw<'a>>>,
+    nested: NestedScenes<'a>,
 }
 
 fn ensure_draws<'m, 'a>(
@@ -182,28 +186,9 @@ fn store_cached_node(
 }
 
 impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
-    fn scene_for_comp(
-        &self,
-        comp_id: Option<&str>,
-        canvas: (u32, u32),
-    ) -> Result<Scene<'a>, String> {
-        match comp_id {
-            None => Ok(Scene::root_at(self.drawer.project, self.root_size)),
-            Some(id) => {
-                let comp = self
-                    .drawer
-                    .project
-                    .compositions
-                    .get(id)
-                    .ok_or_else(|| format!("missing composition `{id}` in render graph"))?;
-                Ok(Scene {
-                    timeline: &comp.timeline,
-                    canvas: (f64::from(canvas.0), f64::from(canvas.1)),
-                    logical: (comp.width, comp.height),
-                    fps: comp.fps,
-                })
-            }
-        }
+    fn scene_for_comp(&self, comp_id: Option<&str>) -> Result<Scene<'a>, String> {
+        self.nested
+            .scene(self.drawer.project, comp_id, self.root_size)
     }
 
     fn lookup_cached(&mut self, hash: ContentHash) -> Option<Picture> {
@@ -411,10 +396,11 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         input: RenderNodeId,
         frame: i64,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
-        let scene_canvas = comp_canvas_for(self.drawer, comp_id, self.root_size)?;
+        let scene = self.scene_for_comp(comp_id)?;
+        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         if let Some(cached) = self.lookup_cached(hash) {
             return Ok(vec![(
-                full_canvas_placement(scene_canvas, 0),
+                full_canvas_placement(size, 0),
                 Source::Drawn(Rc::new(cached)),
             )]);
         }
@@ -424,8 +410,6 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         if below_raw.is_empty() {
             return Ok(Vec::new());
         }
-        let scene = self.scene_for_comp(comp_id, scene_canvas)?;
-        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         let below_pic = self
             .drawer
             .flush_layers_to_picture(encoder, &below_raw, size)?;
@@ -444,9 +428,14 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             })
             .ok_or_else(|| format!("missing adjustment `{adjustment_id}` at draw {draw_index}"))?;
         let effects = scene.timeline.adjustment_effects(adj, frame);
-        let result = self
-            .drawer
-            .run_effect_chain(encoder, &scene, &adj.id, &below_pic, &effects, frame)?;
+        let result = self.drawer.run_effect_chain(
+            encoder,
+            &scene,
+            &adj.id,
+            &below_pic,
+            &effects,
+            (frame, self.omit_guide_layers),
+        )?;
         self.store_cached(encoder, hash, &result, size);
         Ok(vec![(
             full_canvas_placement(size, 0),
@@ -466,8 +455,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         subcomp_root: Option<RenderNodeId>,
         has_effects: bool,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
-        let comp_canvas = comp_canvas_for(self.drawer, comp_id, self.root_size)?;
-        let scene = self.scene_for_comp(comp_id, comp_canvas)?;
+        let scene = self.scene_for_comp(comp_id)?;
         let layer: &'a Layer = {
             let draws = ensure_draws(
                 &mut self.draws_cache,
@@ -500,8 +488,10 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
 
         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
         let mut raw = Vec::new();
-        if let (Content::Composition { .. }, Some(sub_id)) = (&layer.content, subcomp_root) {
-            if let Some((inner, local)) = scene.inside(self.drawer.project, layer, frame) {
+        if let (Content::Composition { id: sub_comp, .. }, Some(sub_id)) =
+            (&layer.content, subcomp_root)
+        {
+            if let Some((inner, _)) = scene.inside(self.drawer.project, layer, frame) {
                 let inner_size = (inner.canvas.0 as u32, inner.canvas.1 as u32);
                 let place_ok = layer.pin.is_some()
                     || (self.drawer.place)(&scene, layer, inner_size, frame)
@@ -524,10 +514,26 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         let RenderNodeKind::Output { inputs, canvas, .. } = &sub_node.kind else {
                             return Err("subcomp root must be Output".into());
                         };
-                        let mut children_raw = Vec::new();
-                        for &inp in inputs {
-                            children_raw.extend(self.eval_raw(encoder, inp)?);
+                        if *canvas != inner_size {
+                            return Err(format!(
+                                "the composition `{sub_comp}` was compiled at {canvas:?} but is drawn at \
+                                 {inner_size:?}"
+                            ));
                         }
+                        self.nested.enter(sub_comp, inner, *canvas);
+                        let mut children_raw = Vec::new();
+                        let mut evaluated = Ok(());
+                        for &inp in inputs {
+                            match self.eval_raw(encoder, inp) {
+                                Ok(raw) => children_raw.extend(raw),
+                                Err(e) => {
+                                    evaluated = Err(e);
+                                    break;
+                                }
+                            }
+                        }
+                        self.nested.leave();
+                        evaluated?;
                         let mut prepared = Vec::with_capacity(children_raw.len());
                         for (p, s) in children_raw {
                             let m = self.drawer.rasterize_mask(&p.masks, *canvas)?;
@@ -554,7 +560,6 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                         );
                         let sub_pic = Picture::from_pooled(target);
                         self.store_cached(encoder, sub_hash, &sub_pic, inner_size);
-                        let _ = local;
                         sub_pic
                     };
                     self.drawer.finish_media_layer(
@@ -584,14 +589,27 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                 Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
                 None => scene.timeline.effects_for(layer, frame),
             };
-            if !effects.is_empty()
+            if (!effects.is_empty() || any_enabled(&layer.layer_styles))
                 && let Some(drawn) = raw.pop()
             {
-                let effected = self
-                    .drawer
-                    .effected(encoder, &scene, layer, drawn, &effects, frame)?;
-                if cacheable && let Source::Drawn(pic) = &effected.1 {
-                    self.store_cached(encoder, hash, pic, size);
+                let mut effected = self.drawer.finished(
+                    encoder,
+                    &scene,
+                    layer,
+                    drawn,
+                    &effects,
+                    frame,
+                    self.omit_guide_layers,
+                )?;
+                if cacheable && self.drawer.node_cache.is_some() {
+                    // The cache keeps pictures that any reader can sample: a styled layer is stored drawn.
+                    if let Source::Styled(pic) = &effected.1 {
+                        effected.1 =
+                            Source::Drawn(Rc::new(self.drawer.styles_drawn(encoder, pic, size)));
+                    }
+                    if let Source::Drawn(pic) = &effected.1 {
+                        self.store_cached(encoder, hash, pic, size);
+                    }
                 }
                 raw.push(effected);
             }
@@ -607,8 +625,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         draw_index: usize,
         frame: i64,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
-        let comp_canvas = comp_canvas_for(self.drawer, comp_id, self.root_size)?;
-        let scene = self.scene_for_comp(comp_id, comp_canvas)?;
+        let scene = self.scene_for_comp(comp_id)?;
         let omit_guide_layers = self.omit_guide_layers;
         let draws = ensure_draws(
             &mut self.draws_cache,
@@ -639,34 +656,6 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         }
         Ok(vec![item])
     }
-}
-
-fn comp_canvas_for(
-    drawer: &FrameDrawer<'_, '_>,
-    comp_id: Option<&str>,
-    root_size: (u32, u32),
-) -> Result<(u32, u32), String> {
-    let Some(id) = comp_id else {
-        return Ok(root_size);
-    };
-    let comp = drawer
-        .project
-        .compositions
-        .get(id)
-        .ok_or_else(|| format!("missing composition `{id}` in render graph"))?;
-    let sx = f64::from(root_size.0) / f64::from(drawer.project.width).max(1.0);
-    let sy = f64::from(root_size.1) / f64::from(drawer.project.height).max(1.0);
-    Ok(if (sx - 1.0).abs() < 1e-6 && (sy - 1.0).abs() < 1e-6 {
-        (
-            comp.width.round().max(2.0) as u32,
-            comp.height.round().max(2.0) as u32,
-        )
-    } else {
-        (
-            (comp.width * sx).round().max(2.0) as u32,
-            (comp.height * sy).round().max(2.0) as u32,
-        )
-    })
 }
 
 fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> LayerPlacement {

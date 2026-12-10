@@ -5,6 +5,7 @@ import type { CanvasSettings } from '@/types/transform'
 import { getSourceDimensions, resolveTransform } from '../deps/composition-runtime-contract'
 import { getCropPropertyValue } from './animated-crop-resolver'
 import { getEffectPropertyBaseValue } from './effect-animatable-properties'
+import { getLayerStylePropertyBaseValue } from './layer-style-animatable-properties'
 import {
   getShapeAnimatableBaseValue,
   isShapeAnimatableProperty,
@@ -49,6 +50,9 @@ export function getAnimatablePropertyBaseValue(
 ): number {
   if (property.startsWith('effect:')) {
     return getEffectPropertyBaseValue(item, property) ?? 0
+  }
+  if (property === 'timeRemap' || property.startsWith('layerStyle:')) {
+    return getLayerStylePropertyBaseValue(item, property) ?? 0
   }
   const animExt = getEditorExtensions().animatableProperties
   if (animExt?.isExtraProperty?.(property)) {
