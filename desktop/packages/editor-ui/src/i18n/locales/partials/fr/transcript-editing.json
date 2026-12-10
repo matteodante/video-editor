@@ -1,0 +1,25 @@
+{
+  "textCut": {
+    "engineMissing": "Les coupes depuis le texte nécessitent le moteur de bureau.",
+    "failed": "La coupe s’est arrêtée après {{count}} clip(s) : {{message}}",
+    "refusal": {
+      "syncLockedTracks": "Cette coupe désynchroniserait {{names}} : les coupes depuis le texte ne referment le vide que sur les pistes des clips coupés. Verrouillez ces pistes ou désactivez leur verrouillage de synchro, puis réessayez.",
+      "keyframes": "{{names}} : les images clés ou les expressions seraient perdues sur les morceaux après la coupe. Supprimez-les d’abord.",
+      "transitions": "{{names}} : la coupe laisserait une transition détachée. Supprimez-la d’abord.",
+      "linkedClips": "{{names}} : un clip lié qui lit un autre média ou n’est pas synchronisé ne serait pas coupé avec lui. Déliez-le ou désactivez la sélection liée d’abord.",
+      "unmappedClips": "{{names}} : les clips inversés, avec rampe de vitesse ou dans une séquence imbriquée ne peuvent pas être coupés selon le temps source."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Supprimer les pauses de plus de",
+    "unit": "s",
+    "preview": "Pauses trouvées : {{count}} · {{seconds}} s",
+    "none": "Aucune pause aussi longue",
+    "computing": "Recherche des pauses…",
+    "apply": "Supprimer",
+    "needsTranscript": "Transcrivez le clip pour trouver ses pauses.",
+    "invalid": "Saisissez une durée supérieure à 0 s.",
+    "failed": "Impossible de trouver les pauses : {{message}}",
+    "toastRemoved": "Pauses supprimées : {{count}}"
+  }
+}

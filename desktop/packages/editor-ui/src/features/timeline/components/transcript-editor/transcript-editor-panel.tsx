@@ -26,6 +26,7 @@ import {
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   TranscribeDialog,
   type TranscribeDialogValues,
@@ -44,7 +45,13 @@ import { useEditorStore } from '@/shared/state/editor'
 import type { MediaTranscript } from '@/types/storage'
 import { useItemsStore } from '../../stores/items-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { removeTranscriptRangesFromItems } from '../../stores/actions'
+import {
+  cutSourceRanges,
+  planSourceRangeCut,
+  sourceRangeCutRefusalMessage,
+  type SourceRangeCutRefusal,
+  type SourceRangeCutResult,
+} from '../../stores/actions/item-edit-actions'
 import {
   countIgnoredSpans,
   totalIgnoredSeconds,
@@ -60,11 +67,13 @@ import {
 import {
   buildRemovalRangesByMediaId,
   buildTranscriptTokens,
+  collectTranscriptPauses,
   findActiveTokenIndex,
   getSelectedTokenSlice,
   isTranscriptableItem,
   type TranscriptToken,
 } from '../../utils/transcript-edit-model'
+import type { SourceRange } from '../../utils/source-range-intervals'
 import { isSpanIgnored } from '../../utils/source-range-intervals'
 import { findTranscriptWordMatches } from '../../utils/transcript-fuzzy'
 
@@ -74,6 +83,24 @@ type MediaStatus = 'loading' | 'ready' | 'needs' | 'error' | 'transcribing'
 type TranscriptScope = 'selection' | 'project'
 
 const PARAGRAPH_GAP_SECONDS = 0.6
+const DEFAULT_PAUSE_SECONDS = '0.5'
+const PAUSE_PREVIEW_DEBOUNCE_MS = 250
+
+type PausePreview =
+  | { status: 'idle' }
+  | { status: 'computing' }
+  | {
+      status: 'ready'
+      ranges: Record<string, SourceRange[]>
+      count: number
+      seconds: number
+      refusals: SourceRangeCutRefusal[]
+    }
+  | { status: 'error'; message: string }
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 const SEGMENT_SOFT_MAX_WORDS = 28
 const SEGMENT_HARD_MAX_WORDS = 40
 
@@ -149,6 +176,19 @@ function buildSegments(
   return segments
 }
 
+/** The segment's token indices split where the sentence changes. */
+function sentenceRuns(segment: TranscriptSegment, tokens: readonly TranscriptToken[]): number[][] {
+  const runs: number[][] = []
+  for (const index of segment.indices) {
+    const token = tokens[index]
+    if (!token) continue
+    const run = runs[runs.length - 1]
+    if (run && tokens[run[0]!]?.sentenceIndex === token.sentenceIndex) run.push(index)
+    else runs.push([index])
+  }
+  return runs
+}
+
 interface TranscriptSegmentRowProps {
   segment: TranscriptSegment
   tokens: readonly TranscriptToken[]
@@ -198,36 +238,54 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
           {formatTimecode(segment.startSeconds)}
         </button>
         <p className="min-w-0 break-words text-[13px] leading-7">
-          {segment.indices.map((index) => {
-            const token = tokens[index]
-            if (!token) return null
-            const nextToken = index < segment.lastIndex ? tokens[index + 1] : undefined
-            const isActive = index === activeIndex
-            const isSelected = selectedKeys.has(token.key)
-            const isMatch = matchKeys.has(token.key)
-            const isIgnored = ignoredKeys.has(token.key)
+          {sentenceRuns(segment, tokens).map((run) => {
+            const first = tokens[run[0]!]!
+            const last = tokens[run[run.length - 1]!]!
             return (
               <span
-                key={token.key}
-                data-token-key={token.key}
-                data-token-index={index}
-                onPointerDown={(event) => onPointerDown(index, event)}
-                className={cn(
-                  'cursor-text rounded px-0.5',
-                  isSelected
-                    ? 'bg-primary text-primary-foreground'
-                    : isActive
-                      ? 'bg-yellow-300 text-neutral-900 shadow-sm'
-                      : isMatch
-                        ? matchesApproximate
-                          ? 'text-foreground ring-1 ring-inset ring-amber-500/40'
-                          : 'text-foreground ring-1 ring-inset ring-amber-500/70'
-                        : 'text-foreground/85 hover:bg-secondary/60 hover:text-foreground',
-                  isIgnored && 'line-through decoration-from-font opacity-45',
-                )}
+                key={first.key}
+                data-testid="transcript-sentence"
+                data-sentence-index={first.sentenceIndex}
+                data-start={first.sourceStart}
+                data-end={last.sourceEnd}
               >
-                {token.text}
-                {nextToken && needsTranscriptWordSeparator(token.text, nextToken.text) ? ' ' : ''}
+                {run.map((index) => {
+                  const token = tokens[index]!
+                  const nextToken = index < segment.lastIndex ? tokens[index + 1] : undefined
+                  const isActive = index === activeIndex
+                  const isSelected = selectedKeys.has(token.key)
+                  const isMatch = matchKeys.has(token.key)
+                  const isIgnored = ignoredKeys.has(token.key)
+                  return (
+                    <span
+                      key={token.key}
+                      data-testid="transcript-word"
+                      data-token-key={token.key}
+                      data-token-index={index}
+                      data-item-id={token.itemId}
+                      data-sentence-index={token.sentenceIndex}
+                      data-start={token.sourceStart}
+                      data-end={token.sourceEnd}
+                      onPointerDown={(event) => onPointerDown(index, event)}
+                      className={cn(
+                        'cursor-text rounded px-0.5',
+                        isSelected
+                          ? 'bg-primary text-primary-foreground'
+                          : isActive
+                            ? 'bg-yellow-300 text-neutral-900 shadow-sm'
+                            : isMatch
+                              ? matchesApproximate
+                                ? 'text-foreground ring-1 ring-inset ring-amber-500/40'
+                                : 'text-foreground ring-1 ring-inset ring-amber-500/70'
+                              : 'text-foreground/85 hover:bg-secondary/60 hover:text-foreground',
+                        isIgnored && 'line-through decoration-from-font opacity-45',
+                      )}
+                    >
+                      {token.text}
+                      {nextToken && needsTranscriptWordSeparator(token.text, nextToken.text) ? ' ' : ''}
+                    </span>
+                  )
+                })}
               </span>
             )
           })}
@@ -241,6 +299,14 @@ export interface TranscriptEditorPanelProps {
   active: boolean
 }
 
+/**
+ * Selectors for scripts, times in source seconds: `transcript-word` and `transcript-sentence` carry `data-start`,
+ * `data-end` and `data-sentence-index` (a sentence split by a paragraph break has one wrapper per part). To delete
+ * sentences i and i+1: `pointerdown` on the first `transcript-word` of i, `pointerup` on `window`, `pointerdown`
+ * with `shiftKey` on the last word of i+1, `pointerup`; then click `transcript-mark-delete` and
+ * `transcript-delete-marked` (or `transcript-cut` to cut and copy at once). Pauses: `transcript-pause-threshold`,
+ * `transcript-pause-preview` (`data-status`, `data-count`, `data-seconds`), `transcript-pause-apply`.
+ */
 export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const { t } = useTranslation()
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
@@ -260,6 +326,9 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const [transcribeDialogOpen, setTranscribeDialogOpen] = useState(false)
   const [matchCursor, setMatchCursor] = useState(-1)
   const [refreshNonce, setRefreshNonce] = useState(0)
+  const [isCutting, setIsCutting] = useState(false)
+  const [pauseInput, setPauseInput] = useState(DEFAULT_PAUSE_SECONDS)
+  const [pausePreview, setPausePreview] = useState<PausePreview>({ status: 'idle' })
 
   const [pointerWithin, setPointerWithin] = useState(false)
   const [focusWithin, setFocusWithin] = useState(false)
@@ -467,7 +536,8 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
         setFocusIndex(index)
       }
       rootRef.current?.focus({ preventScroll: true })
-      scrollRef.current?.setPointerCapture(event.pointerId)
+      // A scripted pointer event has no active pointer to capture.
+      if (event.isTrusted) scrollRef.current?.setPointerCapture?.(event.pointerId)
       seekToToken(token.startFrame)
     },
     [tokens, seekToToken],
@@ -494,20 +564,77 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     }
   }, [selectedSlice, ignoredKeys])
 
+  /** Reports a finished cut and, in selection scope, selects what is left of the cut clips. */
+  const finishCut = useCallback(
+    (
+      result: SourceRangeCutResult,
+      mediaIds: ReadonlySet<string>,
+      successMessage: string,
+    ): boolean => {
+      if (result.refusals.length > 0) {
+        toast.error(sourceRangeCutRefusalMessage(result.refusals))
+        return false
+      }
+      if (result.cutClipCount > 0 && scope === 'selection') {
+        const { itemById: live } = useItemsStore.getState()
+        const kept = useSelectionStore.getState().selectedItemIds.filter((id) => live[id])
+        const pieces = result.newItemIds.filter((id) => {
+          const item = live[id]
+          return isTranscriptableItem(item) && mediaIds.has(item.mediaId)
+        })
+        const survivors = Array.from(new Set([...kept, ...pieces]))
+        if (survivors.length > 0) useSelectionStore.getState().selectItems(survivors)
+      }
+      if (result.error) {
+        logger.warn('Transcript cut stopped', result.error)
+        toast.error(t('textCut.failed', { count: result.cutClipCount, message: result.error }))
+        return result.cutClipCount > 0
+      }
+      if (result.cutClipCount === 0) {
+        toast.info(t('transcript.toastNothingRemoved'))
+        return false
+      }
+      toast.success(successMessage)
+      return true
+    },
+    [scope, t],
+  )
+
+  const runCut = useCallback(
+    async (
+      itemIds: readonly string[],
+      rangesByMediaId: Record<string, SourceRange[]>,
+      label: 'REMOVE_TRANSCRIPT_SELECTION' | 'REMOVE_TRANSCRIPT_PAUSES',
+    ): Promise<SourceRangeCutResult | null> => {
+      setIsCutting(true)
+      try {
+        return await cutSourceRanges(itemIds, rangesByMediaId, label)
+      } catch (error) {
+        logger.warn('Transcript cut failed', error)
+        toast.error(t('transcript.toastRemoveFailed'))
+        return null
+      } finally {
+        if (mountedRef.current) setIsCutting(false)
+      }
+    },
+    [t],
+  )
+
   const handleCopyWords = useCallback(
-    (cut: boolean) => {
-      if (selectedSlice.length === 0) return
+    async (cut: boolean) => {
+      if (selectedSlice.length === 0 || isCutting) return
       const clones = buildTranscriptClipboardItems(selectedSlice, itemById, timelineFps)
       if (clones.length === 0) return
-
-      const currentFrame = usePlaybackStore.getState().currentFrame
-      useClipboardStore.getState().copyItems(clones, currentFrame, cut ? 'cut' : 'copy')
-      void navigator.clipboard
-        ?.writeText(selectedSlice.map((token) => token.text).join(' '))
-        .catch(() => {})
-
+      const text = selectedSlice.map((token) => token.text).join(' ')
       const count = selectedSlice.length
+      const copy = (copyType: 'cut' | 'copy') => {
+        const currentFrame = usePlaybackStore.getState().currentFrame
+        useClipboardStore.getState().copyItems(clones, currentFrame, copyType)
+        void navigator.clipboard?.writeText(text).catch(() => {})
+      }
+
       if (!cut) {
+        copy('copy')
         toast.success(
           t('transcript.toastCopied', { defaultValue: 'Copied {{count}} words', count }),
         )
@@ -516,18 +643,19 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
 
       const rangesByMediaId = buildRemovalRangesByMediaId(selectedSlice)
       const itemIds = Array.from(new Set(selectedSlice.map((token) => token.itemId)))
-      try {
-        removeTranscriptRangesFromItems(itemIds, rangesByMediaId)
-      } catch (error) {
-        logger.warn('Transcript cut failed', error)
-        toast.error(t('transcript.toastRemoveFailed'))
-        return
-      }
+      const result = await runCut(itemIds, rangesByMediaId, 'REMOVE_TRANSCRIPT_SELECTION')
+      if (!result) return
+      const cutDone = finishCut(
+        result,
+        new Set(Object.keys(rangesByMediaId)),
+        t('transcript.toastCut', { defaultValue: 'Cut {{count}} words', count }),
+      )
+      if (!cutDone) return
+      copy('cut')
       setAnchorIndex(-1)
       setFocusIndex(-1)
-      toast.success(t('transcript.toastCut', { defaultValue: 'Cut {{count}} words', count }))
     },
-    [selectedSlice, itemById, timelineFps, t],
+    [selectedSlice, isCutting, itemById, timelineFps, t, runCut, finishCut],
   )
 
   const handleCopyWordsRef = useRef(handleCopyWords)
@@ -537,56 +665,125 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   useEffect(() => {
     return registerTranscriptCopyHandler({
       isActive: () => copyActiveRef.current,
-      copy: (cut) => handleCopyWordsRef.current(cut),
+      copy: (cut) => void handleCopyWordsRef.current(cut),
     })
   }, [])
 
   const selectionAllIgnored =
     selectedSlice.length > 0 && selectedSlice.every((token) => ignoredKeys.has(token.key))
 
-  const handleApply = useCallback(() => {
-    const ignoredMediaIds = Object.keys(useTranscriptIgnoreStore.getState().ranges)
-    if (ignoredMediaIds.length === 0) return
-
-    const ignoredSet = new Set(ignoredMediaIds)
-    const affectedOrigins = new Set(
-      useItemsStore
-        .getState()
-        .items.filter((item) => isTranscriptableItem(item) && ignoredSet.has(item.mediaId))
-        .map((item) => item.originId ?? item.id),
-    )
-
-    let result: { removedItemCount: number } | null = null
+  const handleApply = useCallback(async () => {
+    const marked = useTranscriptIgnoreStore.getState().ranges
+    if (Object.keys(marked).length === 0 || isCutting) return
+    setIsCutting(true)
+    let result: SourceRangeCutResult | null = null
     try {
-      result = useTranscriptIgnoreStore.getState().commit()
+      result = await useTranscriptIgnoreStore.getState().commit()
     } catch (error) {
       logger.warn('Transcript apply failed', error)
       toast.error(t('transcript.toastRemoveFailed'))
       return
+    } finally {
+      if (mountedRef.current) setIsCutting(false)
     }
-
-    setAnchorIndex(-1)
-    setFocusIndex(-1)
-
-    if (!result || result.removedItemCount === 0) {
+    if (!result) {
       toast.info(t('transcript.toastNothingRemoved'))
       return
     }
-
-    if (scope === 'selection') {
-      const survivors = useItemsStore
-        .getState()
-        .items.filter((item) => affectedOrigins.has(item.originId ?? item.id))
-        .map((item) => item.id)
-      if (survivors.length > 0) useSelectionStore.getState().selectItems(survivors)
+    const cutDone = finishCut(
+      result,
+      new Set(Object.keys(marked)),
+      t('transcript.toastRemoved', { count: result.removedRangeCount }),
+    )
+    if (cutDone || result.refusals.length === 0) {
+      setAnchorIndex(-1)
+      setFocusIndex(-1)
     }
-
-    toast.success(t('transcript.toastRemoved', { count: result.removedItemCount }))
-  }, [scope, t])
+  }, [isCutting, t, finishCut])
 
   const handleRestoreAll = useCallback(() => {
     useTranscriptIgnoreStore.getState().clear()
   }, [])
+
+  const pauseSeconds = Number(pauseInput)
+  const pauseValid = pauseInput.trim() !== '' && Number.isFinite(pauseSeconds) && pauseSeconds > 0
+  const pauseItems = useMemo(
+    () => transcriptableItems.filter((item) => mediaState[item.mediaId]?.status === 'ready'),
+    [transcriptableItems, mediaState],
+  )
+
+  useEffect(() => {
+    if (!active || !pauseValid || pauseItems.length === 0) {
+      setPausePreview({ status: 'idle' })
+      return
+    }
+    let stale = false
+    setPausePreview({ status: 'computing' })
+    const timer = window.setTimeout(() => {
+      collectTranscriptPauses(pauseItems, transcriptsByMediaId, pauseSeconds, timelineFps)
+        .then((ranges) => {
+          if (stale) return
+          const plan = planSourceRangeCut(
+            pauseItems.map((item) => item.id),
+            ranges,
+          )
+          setPausePreview({
+            status: 'ready',
+            ranges,
+            count: plan.rangeCount,
+            seconds: plan.seconds,
+            refusals: plan.refusals,
+          })
+        })
+        .catch((error: unknown) => {
+          if (!stale) setPausePreview({ status: 'error', message: errorText(error) })
+        })
+    }, PAUSE_PREVIEW_DEBOUNCE_MS)
+    return () => {
+      stale = true
+      window.clearTimeout(timer)
+    }
+  }, [active, pauseValid, pauseSeconds, pauseItems, transcriptsByMediaId, timelineFps])
+
+  const canRemovePauses =
+    !isCutting &&
+    pausePreview.status === 'ready' &&
+    pausePreview.count > 0 &&
+    pausePreview.refusals.length === 0
+
+  const handleRemovePauses = useCallback(async () => {
+    if (!canRemovePauses || pausePreview.status !== 'ready') return
+    const result = await runCut(
+      pauseItems.map((item) => item.id),
+      pausePreview.ranges,
+      'REMOVE_TRANSCRIPT_PAUSES',
+    )
+    if (!result) return
+    finishCut(
+      result,
+      new Set(Object.keys(pausePreview.ranges)),
+      t('transcriptPauses.toastRemoved', { count: result.removedRangeCount }),
+    )
+  }, [canRemovePauses, pausePreview, pauseItems, runCut, finishCut, t])
+
+  const pauseStatusText = (() => {
+    if (pauseItems.length === 0) return t('transcriptPauses.needsTranscript')
+    if (!pauseValid) return t('transcriptPauses.invalid')
+    switch (pausePreview.status) {
+      case 'idle':
+      case 'computing':
+        return t('transcriptPauses.computing')
+      case 'error':
+        return t('transcriptPauses.failed', { message: pausePreview.message })
+      case 'ready':
+        if (pausePreview.count === 0) return t('transcriptPauses.none')
+        if (pausePreview.refusals.length > 0) return sourceRangeCutRefusalMessage(pausePreview.refusals)
+        return t('transcriptPauses.preview', {
+          count: pausePreview.count,
+          seconds: pausePreview.seconds.toFixed(1),
+        })
+    }
+  })()
 
   const goToMatch = useCallback(
     (target: number) => {
@@ -623,7 +820,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
         if (ignoredSpanCount === 0) return
         event.preventDefault()
         event.stopPropagation()
-        handleApply()
+        void handleApply()
       } else if (event.key === 'Escape') {
         setAnchorIndex(-1)
         setFocusIndex(-1)
@@ -736,6 +933,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
       }}
       role="region"
       aria-label={t('transcript.title')}
+      data-testid="transcript-panel"
     >
       {/* Scope toggle */}
       <div className="flex items-center gap-1 border-b border-border p-2">
@@ -814,6 +1012,61 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
         )}
       </div>
 
+      {transcriptableItems.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-2 py-1.5"
+          data-testid="transcript-pauses"
+        >
+          <Label htmlFor="transcript-pause-threshold" className="text-xs text-muted-foreground">
+            {t('transcriptPauses.label')}
+          </Label>
+          <div className="flex items-center gap-1">
+            <Input
+              id="transcript-pause-threshold"
+              data-testid="transcript-pause-threshold"
+              type="number"
+              inputMode="decimal"
+              min={0.1}
+              step={0.1}
+              value={pauseInput}
+              onChange={(event) => setPauseInput(event.target.value)}
+              disabled={pauseItems.length === 0}
+              className="h-7 w-16 px-2 text-right text-xs"
+            />
+            <span className="text-xs text-muted-foreground">{t('transcriptPauses.unit')}</span>
+          </div>
+          <span
+            id="transcript-pause-status"
+            data-testid="transcript-pause-preview"
+            data-status={pauseItems.length === 0 ? 'needs-transcript' : pausePreview.status}
+            data-count={pausePreview.status === 'ready' ? pausePreview.count : undefined}
+            data-seconds={pausePreview.status === 'ready' ? pausePreview.seconds : undefined}
+            className={cn(
+              'min-w-0 flex-1 text-xs',
+              pausePreview.status === 'error' ||
+                (pausePreview.status === 'ready' && pausePreview.refusals.length > 0)
+                ? 'text-amber-500'
+                : 'text-muted-foreground',
+            )}
+          >
+            {pauseStatusText}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 gap-1.5"
+            data-testid="transcript-pause-apply"
+            disabled={!canRemovePauses}
+            data-tooltip={canRemovePauses ? undefined : pauseStatusText}
+            aria-describedby="transcript-pause-status"
+            onClick={() => void handleRemovePauses()}
+          >
+            {isCutting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {t('transcriptPauses.apply')}
+          </Button>
+        </div>
+      )}
+
       {/* Transcript body */}
       <div
         ref={scrollRef}
@@ -846,7 +1099,12 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
                 </p>
               )}
             </div>
-            <Button size="sm" onClick={() => setTranscribeDialogOpen(true)} disabled={isBusy}>
+            <Button
+              size="sm"
+              data-testid="transcript-transcribe"
+              onClick={() => setTranscribeDialogOpen(true)}
+              disabled={isBusy}
+            >
               {isBusy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
               {isBusy
                 ? t('transcript.transcribing')
@@ -919,7 +1177,9 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
               size="sm"
               variant="ghost"
               className="h-7 gap-1.5 text-muted-foreground"
+              data-testid="transcript-restore-all"
               onClick={handleRestoreAll}
+              disabled={isCutting}
               aria-label={t('transcript.restoreAll', { defaultValue: 'Restore all' })}
               data-tooltip={t('transcript.restoreAll', { defaultValue: 'Restore all' })}
             >
@@ -931,11 +1191,17 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
             <Button
               size="sm"
               className="h-7 gap-1.5"
-              onClick={handleApply}
+              data-testid="transcript-delete-marked"
+              onClick={() => void handleApply()}
+              disabled={isCutting}
               aria-label={t('transcript.applyEdits', { defaultValue: 'Delete marked' })}
               data-tooltip={t('transcript.applyEdits', { defaultValue: 'Delete marked' })}
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              {isCutting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
               <span className="hidden @[340px]:inline">
                 {t('transcript.applyEdits', { defaultValue: 'Delete marked' })}
               </span>
@@ -958,7 +1224,8 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
             size="sm"
             variant="ghost"
             className="h-7 gap-1.5 px-2 text-muted-foreground"
-            onClick={() => handleCopyWords(false)}
+            data-testid="transcript-copy"
+            onClick={() => void handleCopyWords(false)}
             disabled={selectionCount === 0}
             aria-label={t('transcript.copy', { defaultValue: 'Copy' })}
             data-tooltip={t('transcript.copyHint', {
@@ -974,8 +1241,9 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
             size="sm"
             variant="ghost"
             className="h-7 gap-1.5 px-2 text-muted-foreground"
-            onClick={() => handleCopyWords(true)}
-            disabled={selectionCount === 0}
+            data-testid="transcript-cut"
+            onClick={() => void handleCopyWords(true)}
+            disabled={selectionCount === 0 || isCutting}
             aria-label={t('transcript.cut', { defaultValue: 'Cut' })}
             data-tooltip={t('transcript.cut', { defaultValue: 'Cut' })}
           >
@@ -988,6 +1256,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
             size="sm"
             variant="secondary"
             className="gap-1.5"
+            data-testid="transcript-mark-delete"
             onClick={handleIgnoreToggle}
             disabled={selectionCount === 0}
             aria-label={

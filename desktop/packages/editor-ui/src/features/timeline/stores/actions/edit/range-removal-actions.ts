@@ -1,340 +1,349 @@
+import type { EditorCommand } from '@editor/host-bridge'
+import { i18n } from '@/i18n'
 import type { TimelineItem } from '@/types/timeline'
+import type { ItemKeyframes } from '@/types/keyframe'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
-import { execute, applyTransitionRepairs } from '../shared'
-import { expandIdsWithLinkedItems, getLinkedItemsForEdit } from '../linked-edit'
-import {
-  sourceSecondsToTimelineFrame,
-  getItemSourceSpanSeconds,
-} from '../../../utils/media-item-frames'
-import { getUniqueLinkedItemAnchorIds } from '../../../utils/linked-items'
+import { useSessionStore } from '../../session-store'
+import { useCompositionNavigationStore } from '../../composition-navigation-store'
+import { getItemSourceSpanSeconds } from '../../../utils/media-item-frames'
+import { getLinkedItemIds } from '../../../utils/linked-items'
 import { isTrackSyncLockEnabled } from '../../../utils/track-sync-lock'
-import { propagateRemovedIntervalsToSyncLockedTracks } from '../sync-lock-ripple'
-import { applySplitBookkeeping, type SplitResultEntry } from '../split-bookkeeping'
-import {
-  isLinkedSelectionEnabled,
-  isInTransitionOverlap,
-  requestPostEditWarmForItems,
-} from './shared'
+import { normalizeRanges, type SourceRange } from '../../../utils/source-range-intervals'
+import { isLinkedSelectionEnabled } from './shared'
 
-export interface RemoveSilenceRange {
-  start: number
-  end: number
+export type SourceRangesByMediaId = Readonly<Record<string, readonly SourceRange[]>>
+
+export type SourceRangeCutLabel =
+  | 'REMOVE_SILENCE'
+  | 'REMOVE_FILLER_WORDS'
+  | 'REMOVE_TRANSCRIPT_SELECTION'
+  | 'REMOVE_TRANSCRIPT_PAUSES'
+
+/**
+ * A case the engine's `deleteSourceRanges` would get wrong, so the cut is refused before anything changes:
+ * it ripples only the tracks of the clips it cuts, drops keyframes and leaves transitions on the piece before
+ * a cut, follows a link only from an audio clip, and maps only forward constant-speed clips.
+ */
+export type SourceRangeCutRefusal =
+  | { kind: 'syncLockedTracks'; names: string[] }
+  | { kind: 'keyframes'; names: string[] }
+  | { kind: 'transitions'; names: string[] }
+  | { kind: 'linkedClips'; names: string[] }
+  | { kind: 'unmappedClips'; names: string[] }
+
+interface IndexedRange extends SourceRange {
+  index: number
 }
 
-export interface RemoveSilenceResult {
-  analyzedItemCount: number
+export interface SourceRangeCut {
+  itemId: string
+  mediaId: string
+  /** The requested ranges of the clip's media that it plays, by their index in the request. */
+  ranges: IndexedRange[]
+}
+
+export interface SourceRangeCutPlan {
+  /** One `deleteSourceRanges` per clip, audio clips first so a link to other audio is followed. */
+  cuts: SourceRangeCut[]
+  refusals: SourceRangeCutRefusal[]
+  /** Requested ranges some clip plays. */
+  rangeCount: number
+  /** Source seconds of those ranges inside the clips, overlaps counted once per media. */
+  seconds: number
+}
+
+export interface SourceRangeCutResult {
+  /** Clips the session cut, one undo step each. */
+  cutClipCount: number
+  /** Requested ranges those cuts removed. */
   removedRangeCount: number
-  removedItemCount: number
-  splitCount: number
+  /** The pieces the cuts left after each removed range, still on the timeline. */
+  newItemIds: string[]
+  refusals: SourceRangeCutRefusal[]
+  /** Why the run stopped; the clips cut before it stay cut. */
+  error: string | null
 }
 
-const SILENCE_COVERAGE_REMOVAL_THRESHOLD = 0.75
-
-function isMostlyInsideRanges(
-  span: { start: number; end: number },
-  ranges: readonly RemoveSilenceRange[],
-): boolean {
-  const duration = span.end - span.start
-  if (duration <= 0) return false
-
-  const covered = ranges.reduce((sum, range) => {
-    const overlapStart = Math.max(span.start, range.start)
-    const overlapEnd = Math.min(span.end, range.end)
-    return sum + Math.max(0, overlapEnd - overlapStart)
-  }, 0)
-
-  return covered / duration >= SILENCE_COVERAGE_REMOVAL_THRESHOLD
+/** How an item plays its media, as the engine's `media_window` reads it; `null` for what it cannot map. */
+interface SourceWindow {
+  from: number
+  duration: number
+  sourceStart: number
+  speed: number
+  fps: number
 }
 
-function applyRippleRemoval(ids: string[]): { removedIds: string[]; affectedIds: string[] } {
-  const items = useItemsStore.getState().items
-  const linkedSelectionEnabled = isLinkedSelectionEnabled()
-  const expandedIds = expandIdsWithLinkedItems(items, ids, linkedSelectionEnabled)
-  if (expandedIds.length === 0) return { removedIds: [], affectedIds: [] }
+function sourceWindow(item: TimelineItem, fps: number): SourceWindow | null {
+  if (item.type !== 'video' && item.type !== 'audio') return null
+  if (!item.mediaId || item.isReversed || item.speedCurve) return null
+  if (item.type === 'audio' && item.compositionId) return null
+  const speed = item.speed ?? 1
+  if (!Number.isFinite(speed) || speed <= 0) return null
+  const span = getItemSourceSpanSeconds(item, fps)
+  if (!span) return null
+  return { from: item.from, duration: item.durationInFrames, sourceStart: span.start, speed, fps }
+}
 
-  const idsToDelete = new Set(expandedIds)
-  const remainingItems = items.filter((item) => !idsToDelete.has(item.id))
-  const baseShiftByItemId = new Map<string, number>()
-  const editedTrackIds = new Set(
-    items.filter((item) => idsToDelete.has(item.id)).map((item) => item.trackId),
+/** The record frames that play any part of `range`, rounded outward and clipped to the item (`record_frames`). */
+function recordFrames(window: SourceWindow, range: SourceRange): [number, number] | null {
+  const EPS = 1e-6
+  const local = (seconds: number) => ((seconds - window.sourceStart) * window.fps) / window.speed
+  const k0 = Math.max(0, Math.floor(local(range.start) + EPS))
+  const k1 = Math.min(window.duration, Math.ceil(local(range.end) - EPS))
+  return k1 > k0 ? [window.from + k0, window.from + k1] : null
+}
+
+function syncOffset(window: SourceWindow): number {
+  return window.from / window.fps - window.sourceStart / window.speed
+}
+
+/** What one dispatch on `anchor` cuts (`synced_items`): its audio link group and the clips playing its media in sync. */
+function engineCutGroup(
+  items: readonly TimelineItem[],
+  anchor: TimelineItem,
+  window: SourceWindow,
+): TimelineItem[] {
+  const link = anchor.type === 'audio' ? anchor.linkedGroupId : undefined
+  return items.filter((other) => {
+    if (other.id === anchor.id) return true
+    if (link && other.type === 'audio' && other.linkedGroupId === link) return true
+    const w = sourceWindow(other, window.fps)
+    return (
+      w !== null &&
+      other.mediaId === anchor.mediaId &&
+      w.from < window.from + window.duration &&
+      w.from + w.duration > window.from &&
+      Math.abs(w.speed - window.speed) < 1e-9 &&
+      Math.abs(syncOffset(w) - syncOffset(window)) < 0.5 / window.fps
+    )
+  })
+}
+
+function isAnimated(entry: ItemKeyframes | undefined): boolean {
+  if (!entry) return false
+  return (
+    entry.properties.some((property) => property.keyframes.length > 0) ||
+    (entry.vectorProperties ?? []).some((property) => property.keyframes.length > 0) ||
+    (entry.expressions?.length ?? 0) > 0
   )
-  const removedIntervals = items
-    .filter((item) => idsToDelete.has(item.id))
-    .map((item) => ({
-      start: item.from,
-      end: item.from + item.durationInFrames,
-    }))
+}
 
-  for (const item of remainingItems) {
-    const shiftAmount = items
-      .filter((candidate) => idsToDelete.has(candidate.id))
-      .filter(
-        (deletedItem) =>
-          deletedItem.trackId === item.trackId &&
-          deletedItem.from + deletedItem.durationInFrames <= item.from,
+function uniqueNames(values: Iterable<string>): string[] {
+  return Array.from(new Set(values))
+}
+
+function overlapsSpan(range: SourceRange, span: { start: number; end: number } | null): boolean {
+  return span !== null && range.end > span.start && range.start < span.end
+}
+
+/** The cuts `cutSourceRanges` would dispatch for `rangesByMediaId` (source seconds) on `itemIds`, and what blocks them. */
+export function planSourceRangeCut(
+  itemIds: readonly string[],
+  rangesByMediaId: SourceRangesByMediaId,
+): SourceRangeCutPlan {
+  const { items, itemById, tracks } = useItemsStore.getState()
+  const fps = useTimelineSettingsStore.getState().fps
+  const linkedSelection = isLinkedSelectionEnabled()
+
+  const targets = Array.from(new Set(itemIds))
+    .flatMap((id) => itemById[id] ?? [])
+    .filter((item) => item.type === 'video' || item.type === 'audio')
+    .toSorted((a, b) => Number(a.type !== 'audio') - Number(b.type !== 'audio'))
+
+  const cuts: SourceRangeCut[] = []
+  const framesByItemId = new Map<string, Array<[number, number]>>()
+  const covered = new Map<string, TimelineItem>()
+  const unmapped: string[] = []
+  let firstCutFrame = Number.POSITIVE_INFINITY
+
+  for (const item of targets) {
+    const ranges = (item.mediaId ? rangesByMediaId[item.mediaId] : undefined) ?? []
+    if (ranges.length === 0 || !item.mediaId) continue
+    const window = sourceWindow(item, fps)
+    if (!window) {
+      const span = getItemSourceSpanSeconds(item, fps)
+      if (ranges.some((range) => overlapsSpan(range, span))) unmapped.push(item.label)
+      continue
+    }
+    const hits: IndexedRange[] = []
+    const frames: Array<[number, number]> = []
+    ranges.forEach((range, index) => {
+      const span = recordFrames(window, range)
+      if (!span) return
+      hits.push({ start: range.start, end: range.end, index })
+      frames.push(span)
+      firstCutFrame = Math.min(firstCutFrame, span[0])
+    })
+    if (hits.length === 0) continue
+    cuts.push({ itemId: item.id, mediaId: item.mediaId, ranges: hits })
+    framesByItemId.set(item.id, frames)
+    for (const member of engineCutGroup(items, item, window)) covered.set(member.id, member)
+  }
+
+  // With linked selection on, a linked clip over the cut frames has to go with the cut; one dispatch takes only
+  // what `engineCutGroup` names.
+  const linkedLeftBehind = linkedSelection
+    ? cuts.flatMap((cut) =>
+        getLinkedItemIds(items, cut.itemId)
+          .flatMap((id) => itemById[id] ?? [])
+          .filter(
+            (partner) =>
+              !covered.has(partner.id) &&
+              !framesByItemId.has(partner.id) &&
+              framesByItemId
+                .get(cut.itemId)!
+                .some(([f0, f1]) => partner.from < f1 && partner.from + partner.durationInFrames > f0),
+          )
+          .map((partner) => partner.label),
       )
-      .reduce((sum, deletedItem) => sum + deletedItem.durationInFrames, 0)
+    : []
 
-    if (shiftAmount > 0) {
-      baseShiftByItemId.set(item.id, shiftAmount)
-    }
+  const members = Array.from(covered.values())
+  const withTransitions = members.filter((member) =>
+    useTransitionsStore
+      .getState()
+      .transitions.some((t) => t.leftClipId === member.id || t.rightClipId === member.id),
+  )
+  const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+  const animated = members.filter((member) => isAnimated(keyframesByItemId[member.id]))
+
+  const memberTrackIds = new Set(members.map((member) => member.trackId))
+  const outOfSyncTracks = tracks.filter(
+    (track) =>
+      !memberTrackIds.has(track.id) &&
+      isTrackSyncLockEnabled(track) &&
+      items.some((item) => item.trackId === track.id && item.from + item.durationInFrames > firstCutFrame),
+  )
+
+  const refusals: SourceRangeCutRefusal[] = []
+  if (unmapped.length > 0) refusals.push({ kind: 'unmappedClips', names: uniqueNames(unmapped) })
+  if (linkedLeftBehind.length > 0) refusals.push({ kind: 'linkedClips', names: uniqueNames(linkedLeftBehind) })
+  if (withTransitions.length > 0) {
+    refusals.push({ kind: 'transitions', names: uniqueNames(withTransitions.map((m) => m.label)) })
+  }
+  if (animated.length > 0) refusals.push({ kind: 'keyframes', names: uniqueNames(animated.map((m) => m.label)) })
+  if (cuts.length > 0 && outOfSyncTracks.length > 0) {
+    refusals.push({ kind: 'syncLockedTracks', names: uniqueNames(outOfSyncTracks.map((t) => t.name)) })
   }
 
-  const trackById = new Map(useItemsStore.getState().tracks.map((track) => [track.id, track]))
-  const itemById = new Map(remainingItems.map((item) => [item.id, item]))
-  const shiftByItemId = new Map<string, number>()
-
-  for (const [itemId, shiftAmount] of baseShiftByItemId) {
-    if (shiftAmount <= 0) continue
-
-    const relatedIds = expandIdsWithLinkedItems(remainingItems, [itemId], linkedSelectionEnabled)
-    for (const relatedId of relatedIds) {
-      const relatedItem = itemById.get(relatedId)
-      if (!relatedItem) continue
-
-      const handledBySyncLock =
-        !editedTrackIds.has(relatedItem.trackId) &&
-        isTrackSyncLockEnabled(trackById.get(relatedItem.trackId))
-      if (handledBySyncLock) continue
-
-      shiftByItemId.set(relatedId, Math.max(shiftByItemId.get(relatedId) ?? 0, shiftAmount))
+  const hitKeys = new Set<string>()
+  const insideByMedia = new Map<string, SourceRange[]>()
+  for (const cut of cuts) {
+    const span = getItemSourceSpanSeconds(itemById[cut.itemId]!, fps)!
+    const inside = insideByMedia.get(cut.mediaId) ?? []
+    for (const range of cut.ranges) {
+      hitKeys.add(`${cut.mediaId}:${range.index}`)
+      inside.push({ start: Math.max(range.start, span.start), end: Math.min(range.end, span.end) })
     }
+    insideByMedia.set(cut.mediaId, inside)
   }
+  const seconds = Array.from(insideByMedia.values()).reduce(
+    (sum, ranges) => sum + normalizeRanges(ranges).reduce((s, r) => s + (r.end - r.start), 0),
+    0,
+  )
 
-  const updates = remainingItems.flatMap((item) => {
-    const shiftAmount = shiftByItemId.get(item.id) ?? 0
-    return shiftAmount > 0 ? [{ id: item.id, from: item.from - shiftAmount }] : []
+  return { cuts, refusals, rangeCount: hitKeys.size, seconds }
+}
+
+const UI_DISPLAY_KEYS = ['label', 'src', 'audioSrc', 'thumbnailUrl'] as const
+
+/**
+ * The engine names a piece it splits off `<parent id>~cut<n>` but keeps an item's display keys only under its id,
+ * so a new piece arrives without label, sources, origin or (on video) link. Copy them from the parent, as a split
+ * in the editor does, into the items and the session's display metadata: display keys add no undo step.
+ */
+function carryDisplayKeys(before: ReadonlyMap<string, TimelineItem>): void {
+  const { items, setItems } = useItemsStore.getState()
+  const repairs = new Map<string, Record<string, unknown>>()
+  for (const item of items) {
+    if (before.has(item.id)) continue
+    const parent = before.get(item.id.replace(/~cut\d+$/, ''))
+    if (!parent) continue
+    const repair: Record<string, unknown> = { originId: parent.originId ?? parent.id }
+    for (const key of UI_DISPLAY_KEYS) {
+      const value = (parent as Record<string, unknown>)[key]
+      if (value) repair[key] = value
+    }
+    if (parent.linkedGroupId && !item.linkedGroupId) repair.linkedGroupId = parent.linkedGroupId
+    repairs.set(item.id, repair)
+    if (!parent.originId) repairs.set(parent.id, { originId: parent.id })
+  }
+  if (repairs.size === 0) return
+  setItems(items.map((item) => (repairs.has(item.id) ? ({ ...item, ...repairs.get(item.id) } as TimelineItem) : item)))
+  useSessionStore.setState((state) => {
+    if (!state.displayMeta) return {}
+    const itemsById = { ...state.displayMeta.itemsById }
+    for (const [id, repair] of repairs) itemsById[id] = { ...itemsById[id], ...repair } as Partial<TimelineItem>
+    return { displayMeta: { ...state.displayMeta, itemsById } }
   })
+}
 
-  const shiftedById = new Map(updates.map((update) => [update.id, update.from]))
-  const coveredIds: string[] = []
-  for (const item of remainingItems) {
-    if (shiftedById.has(item.id)) continue
-    const itemEnd = item.from + item.durationInFrames
-    for (const other of remainingItems) {
-      const newFrom = shiftedById.get(other.id)
-      if (newFrom === undefined || other.trackId !== item.trackId) continue
-      const newEnd = newFrom + other.durationInFrames
-      if (newFrom < itemEnd && newEnd > item.from) {
-        coveredIds.push(item.id)
-        break
+function hasSessionBridge(): boolean {
+  return typeof window !== 'undefined' && !!window.editorHost?.session
+}
+
+/**
+ * Removes `rangesByMediaId` (source seconds) from `itemIds` through the session's `deleteSourceRanges`: one
+ * dispatch per clip that still plays a range when its turn comes (a dispatch also cuts the clips linked or synced
+ * to it), awaited in order. A refusal changes nothing; an engine error stops the run.
+ */
+export async function cutSourceRanges(
+  itemIds: readonly string[],
+  rangesByMediaId: SourceRangesByMediaId,
+  label: SourceRangeCutLabel,
+): Promise<SourceRangeCutResult> {
+  const plan = planSourceRangeCut(itemIds, rangesByMediaId)
+  const result: SourceRangeCutResult = {
+    cutClipCount: 0,
+    removedRangeCount: 0,
+    newItemIds: [],
+    refusals: plan.refusals,
+    error: null,
+  }
+  if (plan.refusals.length > 0 || plan.cuts.length === 0) return result
+  if (!hasSessionBridge()) return { ...result, error: i18n.t('textCut.engineMissing') }
+
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const removed = new Set<string>()
+  const added = new Set<string>()
+  try {
+    for (const cut of plan.cuts) {
+      const live = useItemsStore.getState().itemById[cut.itemId]
+      const window = live ? sourceWindow(live, useTimelineSettingsStore.getState().fps) : null
+      const ranges = window ? cut.ranges.filter((range) => recordFrames(window, range) !== null) : []
+      if (ranges.length === 0) continue
+      const command: EditorCommand = {
+        op: 'deleteSourceRanges',
+        ...(compositionId ? { composition_id: compositionId } : {}),
+        item_id: cut.itemId,
+        ranges: ranges.map(({ start, end }) => ({ start, end })),
       }
+      const before = new Map(useItemsStore.getState().items.map((item) => [item.id, item]))
+      const delta = await useSessionStore
+        .getState()
+        .dispatchCommand(command, { type: label, payload: { id: cut.itemId } })
+      if (!delta) throw new Error(i18n.t('textCut.engineMissing'))
+      result.cutClipCount += 1
+      for (const range of ranges) removed.add(`${cut.mediaId}:${range.index}`)
+      carryDisplayKeys(before)
+      for (const item of useItemsStore.getState().items) if (!before.has(item.id)) added.add(item.id)
     }
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error)
   }
-
-  const expandedCoveredIds = expandIdsWithLinkedItems(
-    remainingItems,
-    coveredIds,
-    linkedSelectionEnabled,
-  )
-  const allRemoveIds = [...expandedIds, ...expandedCoveredIds]
-  const coveredSet = new Set(expandedCoveredIds)
-  const filteredUpdates =
-    coveredSet.size > 0 ? updates.filter((update) => !coveredSet.has(update.id)) : updates
-
-  const store = useItemsStore.getState()
-  store._removeItems(allRemoveIds)
-  if (filteredUpdates.length > 0) {
-    store._moveItems(filteredUpdates)
-  }
-
-  const syncLockResult = propagateRemovedIntervalsToSyncLockedTracks({
-    editedTrackIds,
-    intervals: removedIntervals,
-  })
-
-  const cascadedRemoveIds = Array.from(new Set([...allRemoveIds, ...syncLockResult.removedIds]))
-  useTransitionsStore.getState()._removeTransitionsForItems(cascadedRemoveIds)
-  useKeyframesStore.getState()._removeKeyframesForItems(cascadedRemoveIds)
-
-  if (filteredUpdates.length > 0) {
-    applyTransitionRepairs(filteredUpdates.map((update) => update.id))
-  }
-
-  const repairedClipIds = Array.from(
-    new Set([...updates.map((update) => update.id), ...syncLockResult.affectedIds]),
-  )
-  if (repairedClipIds.length > 0) {
-    applyTransitionRepairs(repairedClipIds, new Set(cascadedRemoveIds))
-  }
-
-  return {
-    removedIds: cascadedRemoveIds,
-    affectedIds: Array.from(new Set([...repairedClipIds, ...filteredUpdates.map((u) => u.id)])),
-  }
+  if (result.cutClipCount > 0) useTimelineSettingsStore.getState().markDirty()
+  result.removedRangeCount = removed.size
+  const { itemById } = useItemsStore.getState()
+  result.newItemIds = Array.from(added).filter((id) => itemById[id])
+  return result
 }
 
-export function removeSilenceFromItems(
-  itemIds: string[],
-  silenceRangesByMediaId: Record<string, RemoveSilenceRange[]>,
-): RemoveSilenceResult {
-  return removeTimelineRangesFromItems('REMOVE_SILENCE', itemIds, silenceRangesByMediaId)
-}
-
-export function removeFillerWordsFromItems(
-  itemIds: string[],
-  fillerRangesByMediaId: Record<string, RemoveSilenceRange[]>,
-): RemoveSilenceResult {
-  return removeTimelineRangesFromItems('REMOVE_FILLER_WORDS', itemIds, fillerRangesByMediaId)
-}
-
-export function removeTranscriptRangesFromItems(
-  itemIds: string[],
-  rangesByMediaId: Record<string, RemoveSilenceRange[]>,
-): RemoveSilenceResult {
-  return removeTimelineRangesFromItems('REMOVE_TRANSCRIPT_SELECTION', itemIds, rangesByMediaId)
-}
-
-function removeTimelineRangesFromItems(
-  commandType: 'REMOVE_SILENCE' | 'REMOVE_FILLER_WORDS' | 'REMOVE_TRANSCRIPT_SELECTION',
-  itemIds: string[],
-  rangesByMediaId: Record<string, RemoveSilenceRange[]>,
-): RemoveSilenceResult {
-  if (itemIds.length === 0) {
-    return { analyzedItemCount: 0, removedRangeCount: 0, removedItemCount: 0, splitCount: 0 }
-  }
-
-  return execute(
-    commandType,
-    () => {
-      const timelineFps = useTimelineSettingsStore.getState().fps
-      const initialItems = useItemsStore.getState().items
-      const anchorIds = getUniqueLinkedItemAnchorIds(initialItems, itemIds)
-      const anchors = anchorIds
-        .map((id) => initialItems.find((item) => item.id === id))
-        .filter(
-          (item): item is TimelineItem =>
-            item !== undefined &&
-            (item.type === 'video' || item.type === 'audio') &&
-            !!item.mediaId &&
-            (rangesByMediaId[item.mediaId]?.length ?? 0) > 0,
-        )
-
-      if (anchors.length === 0) {
-        return { analyzedItemCount: 0, removedRangeCount: 0, removedItemCount: 0, splitCount: 0 }
-      }
-
-      const anchorDescriptors = anchors.map((item) => ({
-        id: item.id,
-        mediaId: item.mediaId!,
-        originId: item.originId ?? item.id,
-      }))
-
-      let splitCount = 0
-      for (const anchor of anchors) {
-        const ranges = rangesByMediaId[anchor.mediaId!]
-        if (!ranges || ranges.length === 0) continue
-
-        const splitFrames = Array.from(
-          new Set(
-            ranges.flatMap((range) => [
-              sourceSecondsToTimelineFrame(anchor, range.start, timelineFps),
-              sourceSecondsToTimelineFrame(anchor, range.end, timelineFps),
-            ]),
-          ),
-        )
-          .filter((frame) => frame > anchor.from && frame < anchor.from + anchor.durationInFrames)
-          .sort((left, right) => right - left)
-
-        if (splitFrames.length === 0) continue
-
-        const itemsToSplit = getLinkedItemsForEdit(
-          useItemsStore.getState().items,
-          anchor.id,
-          isLinkedSelectionEnabled(),
-        )
-        if (itemsToSplit.length === 0) continue
-
-        for (const frame of splitFrames) {
-          const currentItemsById = useItemsStore.getState().itemById
-          const canSplitFrame = itemsToSplit.every((item) => {
-            const currentItem = currentItemsById[item.id]
-            if (!currentItem) return false
-            if (
-              frame <= currentItem.from ||
-              frame >= currentItem.from + currentItem.durationInFrames
-            ) {
-              return false
-            }
-
-            const relativeFrame = frame - currentItem.from
-            return !isInTransitionOverlap(
-              currentItem.id,
-              relativeFrame,
-              currentItem.durationInFrames,
-            )
-          })
-
-          if (!canSplitFrame) continue
-
-          const frameSplitResults = itemsToSplit
-            .map((item) => ({
-              originalId: item.id,
-              originalLinkedGroupId: item.linkedGroupId,
-              result: useItemsStore.getState()._splitItem(item.id, frame),
-            }))
-            .filter((entry): entry is SplitResultEntry => entry.result !== null)
-
-          if (frameSplitResults.length !== itemsToSplit.length) continue
-
-          applySplitBookkeeping(frameSplitResults)
-          splitCount += 1
-
-          for (const entry of frameSplitResults) {
-            applyTransitionRepairs([entry.result.leftItem.id, entry.result.rightItem.id])
-          }
-        }
-      }
-
-      const currentItems = useItemsStore.getState().items
-      const idsToRemove = new Set<string>()
-      const removedRangeKeys = new Set<string>()
-
-      for (const descriptor of anchorDescriptors) {
-        const ranges = rangesByMediaId[descriptor.mediaId]
-        if (!ranges || ranges.length === 0) continue
-
-        for (const candidate of currentItems) {
-          if (candidate.type !== 'video' && candidate.type !== 'audio') continue
-          if (candidate.mediaId !== descriptor.mediaId) continue
-          if ((candidate.originId ?? candidate.id) !== descriptor.originId) continue
-
-          const span = getItemSourceSpanSeconds(candidate, timelineFps)
-          if (span !== null && isMostlyInsideRanges(span, ranges)) {
-            idsToRemove.add(candidate.id)
-            ranges.forEach((range, rangeIndex) => {
-              if (range.end > span.start && range.start < span.end) {
-                removedRangeKeys.add(`${descriptor.originId}:${rangeIndex}`)
-              }
-            })
-          }
-        }
-      }
-
-      if (idsToRemove.size === 0) {
-        return {
-          analyzedItemCount: anchors.length,
-          removedRangeCount: 0,
-          removedItemCount: 0,
-          splitCount,
-        }
-      }
-
-      const removalResult = applyRippleRemoval(Array.from(idsToRemove))
-      const affectedIds = Array.from(new Set([...idsToRemove, ...removalResult.affectedIds]))
-      requestPostEditWarmForItems(affectedIds)
-      useTimelineSettingsStore.getState().markDirty()
-
-      return {
-        analyzedItemCount: anchors.length,
-        removedRangeCount: removedRangeKeys.size,
-        removedItemCount: removalResult.removedIds.length,
-        splitCount,
-      }
-    },
-    { itemIds, mediaCount: Object.keys(rangesByMediaId).length },
-  )
+/** The refusals as one message for a toast. */
+export function sourceRangeCutRefusalMessage(refusals: readonly SourceRangeCutRefusal[]): string {
+  return refusals
+    .map((refusal) => i18n.t(`textCut.refusal.${refusal.kind}`, { names: refusal.names.join(', ') }))
+    .join(' ')
 }

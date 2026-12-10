@@ -20,7 +20,7 @@
     "wordsSelected_other": "{{count}} kelime seçildi",
     "selectHint": "Bir kelimeye gitmek için tıklayın; seçmek için sürükleyin.",
     "deleteSelection": "Sil",
-    "toastRemoved": "{{count}} klip kaldırıldı",
+    "toastRemoved": "Silinen işaretli bölüm: {{count}}",
     "toastNothingRemoved": "Hiçbir şey kaldırılmadı",
     "toastRemoveFailed": "Seçili kelimeler kaldırılamadı",
     "toastTranscribeFailed": "Yazıya dökme başarısız oldu"

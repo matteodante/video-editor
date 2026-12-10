@@ -20,7 +20,7 @@
     "wordsSelected_other": "{{count}} palabras seleccionadas",
     "selectHint": "Haz clic en una palabra para saltar ahí; arrastra para seleccionar.",
     "deleteSelection": "Eliminar",
-    "toastRemoved": "Se eliminaron {{count}} clip(s)",
+    "toastRemoved": "Pasajes marcados eliminados: {{count}}",
     "toastNothingRemoved": "No se eliminó nada",
     "toastRemoveFailed": "No se pudieron eliminar las palabras seleccionadas",
     "toastTranscribeFailed": "La transcripción falló"

@@ -164,6 +164,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-locales.test.ts` | `v2` | Vitest locale completeness for the transcription strings |
 | `desktop/packages/editor-ui/src/features/media-library/services/media-transcription-service.test.ts` | `v2` | Vitest specs for native transcription: words and silences kept, download and over-budget prompts, cancel |
 | `desktop/packages/editor-ui/src/features/editor/deps/transcription-prompt-host.ts` | `v2` | editor-side import of the transcription prompt host |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/range-removal-actions.test.ts` | `v2` | Vitest specs for cutting source ranges through the engine's `deleteSourceRanges` (one dispatch per clip, refusals, partial results) |
+| `desktop/packages/editor-ui/src/features/timeline/utils/silence-removal-preview.test.ts` | `v2` | Vitest specs for the silence dialog's speech mode on engine pauses |
+| `desktop/packages/editor-ui/src/features/timeline/utils/transcript-edit-model.test.ts` | `v2` | Vitest specs for transcript pause collection and sentence indexing |
+| `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-editing-locales.test.ts` | `v2` | Vitest locale completeness for the text-based editing strings |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-target.ts` | `v2` | which selected clip the Layer Styles section edits: a single visual layer |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.ts` | `v2` | `layerStyle:` and `timeRemap` lanes, base values, and playhead display values |

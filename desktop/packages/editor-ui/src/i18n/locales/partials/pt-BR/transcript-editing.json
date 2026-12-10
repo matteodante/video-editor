@@ -1,0 +1,25 @@
+{
+  "textCut": {
+    "engineMissing": "Os cortes pelo texto precisam do mecanismo para desktop.",
+    "failed": "O corte parou após {{count}} clipe(s): {{message}}",
+    "refusal": {
+      "syncLockedTracks": "Este corte deixaria {{names}} fora de sincronia: os cortes pelo texto fecham o espaço só nas faixas dos clipes cortados. Bloqueie essas faixas ou desative o bloqueio de sincronia delas e tente de novo.",
+      "keyframes": "{{names}}: os quadros-chave ou as expressões se perderiam nos trechos depois do corte. Remova-os antes.",
+      "transitions": "{{names}}: o corte deixaria uma transição solta. Remova-a antes.",
+      "linkedClips": "{{names}}: um clipe vinculado que toca outra mídia ou está fora de sincronia não seria cortado junto. Desvincule-o ou desative a seleção vinculada antes.",
+      "unmappedClips": "{{names}}: clipes invertidos, com rampa de velocidade ou dentro de uma sequência aninhada não podem ser cortados pelo tempo da origem."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Remover pausas maiores que",
+    "unit": "s",
+    "preview": "Pausas encontradas: {{count}} · {{seconds}} s",
+    "none": "Nenhuma pausa tão longa",
+    "computing": "Procurando pausas…",
+    "apply": "Remover",
+    "needsTranscript": "Transcreva o clipe para encontrar as pausas.",
+    "invalid": "Digite uma duração maior que 0 s.",
+    "failed": "Não foi possível encontrar as pausas: {{message}}",
+    "toastRemoved": "Pausas removidas: {{count}}"
+  }
+}

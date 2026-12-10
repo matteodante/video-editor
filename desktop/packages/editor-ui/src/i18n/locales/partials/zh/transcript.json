@@ -20,7 +20,7 @@
     "wordsSelected_other": "已选择 {{count}} 个词",
     "selectHint": "点击词语跳转到该处；拖动以选择。",
     "deleteSelection": "删除",
-    "toastRemoved": "已移除 {{count}} 个片段",
+    "toastRemoved": "已删除的标记片段：{{count}}",
     "toastNothingRemoved": "未移除任何内容",
     "toastRemoveFailed": "无法移除所选词语",
     "toastTranscribeFailed": "转写失败"

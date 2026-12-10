@@ -1,0 +1,25 @@
+{
+  "textCut": {
+    "engineMissing": "Schnitte aus dem Text brauchen die Desktop-Engine.",
+    "failed": "Der Schnitt wurde nach {{count}} Clip(s) abgebrochen: {{message}}",
+    "refusal": {
+      "syncLockedTracks": "Dieser Schnitt würde {{names}} aus dem Takt bringen: Schnitte aus dem Text schließen die Lücke nur auf den Spuren der geschnittenen Clips. Sperre diese Spuren oder schalte ihre Synchronsperre aus und versuche es erneut.",
+      "keyframes": "{{names}}: Keyframes oder Ausdrücke gingen in den Teilen nach dem Schnitt verloren. Entferne sie zuerst.",
+      "transitions": "{{names}}: Der Schnitt würde einen Übergang abtrennen. Entferne ihn zuerst.",
+      "linkedClips": "{{names}}: Ein verknüpfter Clip, der andere Medien oder nicht synchron abspielt, würde nicht mitgeschnitten. Hebe die Verknüpfung auf oder schalte die verknüpfte Auswahl zuerst aus.",
+      "unmappedClips": "{{names}}: Umgekehrte Clips, Clips mit Tempoverlauf oder in einer verschachtelten Sequenz lassen sich nicht nach Quellzeit schneiden."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Pausen entfernen, die länger sind als",
+    "unit": "s",
+    "preview": "Gefundene Pausen: {{count}} · {{seconds}} s",
+    "none": "Keine so langen Pausen",
+    "computing": "Pausen werden gesucht…",
+    "apply": "Entfernen",
+    "needsTranscript": "Transkribiere den Clip, um seine Pausen zu finden.",
+    "invalid": "Gib eine Länge über 0 s ein.",
+    "failed": "Pausen konnten nicht gefunden werden: {{message}}",
+    "toastRemoved": "Entfernte Pausen: {{count}}"
+  }
+}

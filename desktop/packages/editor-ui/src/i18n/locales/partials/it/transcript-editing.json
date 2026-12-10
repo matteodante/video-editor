@@ -1,0 +1,25 @@
+{
+  "textCut": {
+    "engineMissing": "I tagli dal testo richiedono il motore desktop.",
+    "failed": "Il taglio si è fermato dopo {{count}} clip: {{message}}",
+    "refusal": {
+      "syncLockedTracks": "Questo taglio lascerebbe fuori sincrono {{names}}: i tagli dal testo chiudono il vuoto solo sulle tracce delle clip tagliate. Blocca quelle tracce o disattiva il loro blocco di sincronia, poi riprova.",
+      "keyframes": "{{names}}: i keyframe o le espressioni andrebbero persi nei pezzi dopo il taglio. Rimuovili prima.",
+      "transitions": "{{names}}: il taglio lascerebbe staccata una transizione. Rimuovila prima.",
+      "linkedClips": "{{names}}: una clip collegata che riproduce altri media o non è in sincrono non verrebbe tagliata insieme. Scollegala o disattiva la selezione collegata prima.",
+      "unmappedClips": "{{names}}: le clip invertite, con rampa di velocità o in una sequenza annidata non si possono tagliare per tempo sorgente."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Rimuovi le pause più lunghe di",
+    "unit": "s",
+    "preview": "Pause trovate: {{count}} · {{seconds}} s",
+    "none": "Nessuna pausa così lunga",
+    "computing": "Ricerca delle pause…",
+    "apply": "Rimuovi",
+    "needsTranscript": "Trascrivi la clip per trovarne le pause.",
+    "invalid": "Inserisci una durata maggiore di 0 s.",
+    "failed": "Impossibile trovare le pause: {{message}}",
+    "toastRemoved": "Pause rimosse: {{count}}"
+  }
+}

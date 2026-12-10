@@ -20,7 +20,7 @@
     "wordsSelected_other": "{{count}} 語を選択中",
     "selectHint": "単語をクリックするとその位置へ移動し、ドラッグで選択します。",
     "deleteSelection": "削除",
-    "toastRemoved": "{{count}} 個のクリップを削除しました",
+    "toastRemoved": "削除したマーク済み箇所: {{count}}",
     "toastNothingRemoved": "削除されたものはありません",
     "toastRemoveFailed": "選択した単語を削除できませんでした",
     "toastTranscribeFailed": "文字起こしに失敗しました"

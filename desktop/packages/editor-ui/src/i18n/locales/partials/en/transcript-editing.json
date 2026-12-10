@@ -1,0 +1,25 @@
+{
+  "textCut": {
+    "engineMissing": "Text-based cuts need the desktop engine.",
+    "failed": "The cut stopped after {{count}} clip(s): {{message}}",
+    "refusal": {
+      "syncLockedTracks": "This cut would leave {{names}} out of sync: text-based cuts close the gap only on the tracks of the clips they cut. Lock those tracks or turn off their sync lock, then try again.",
+      "keyframes": "{{names}}: keyframes or expressions would be lost on the pieces after the cut. Remove them first.",
+      "transitions": "{{names}}: a transition would be left detached by the cut. Remove it first.",
+      "linkedClips": "{{names}}: a linked clip that plays other media or plays out of sync would not be cut with it. Unlink it or turn off linked selection first.",
+      "unmappedClips": "{{names}}: reversed, speed-ramped or nested-sequence clips cannot be cut by source time."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Remove pauses longer than",
+    "unit": "s",
+    "preview": "Pauses found: {{count}} · {{seconds}} s",
+    "none": "No pauses that long",
+    "computing": "Finding pauses…",
+    "apply": "Remove",
+    "needsTranscript": "Transcribe the clip to find its pauses.",
+    "invalid": "Enter a length above 0 s.",
+    "failed": "Could not find pauses: {{message}}",
+    "toastRemoved": "Pauses removed: {{count}}"
+  }
+}

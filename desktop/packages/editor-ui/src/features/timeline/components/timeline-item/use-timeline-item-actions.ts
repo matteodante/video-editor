@@ -479,7 +479,7 @@ export function useTimelineItemActions({
       )
 
     if (targetItems.length === 0) {
-      toast.info('Select an audio or video clip first')
+      toast.info(i18n.t('timeline.itemActions.selectAvClipFirst'))
       return
     }
 

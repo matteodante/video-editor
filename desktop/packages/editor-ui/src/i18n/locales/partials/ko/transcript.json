@@ -20,7 +20,7 @@
     "wordsSelected_other": "{{count}}개 단어 선택됨",
     "selectHint": "단어를 클릭하면 해당 위치로 이동하고, 드래그하면 선택됩니다.",
     "deleteSelection": "삭제",
-    "toastRemoved": "클립 {{count}}개를 제거했습니다",
+    "toastRemoved": "삭제한 표시 구간: {{count}}",
     "toastNothingRemoved": "제거된 항목이 없습니다",
     "toastRemoveFailed": "선택한 단어를 제거할 수 없습니다",
     "toastTranscribeFailed": "전사에 실패했습니다"
