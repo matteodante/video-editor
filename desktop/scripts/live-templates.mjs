@@ -26,6 +26,7 @@ import {
 } from './e2e-smoke.mjs'
 
 const PROJECT_ID = 'live-templates'
+const PARTIALS = path.join(path.dirname(new URL(import.meta.url).pathname), '../packages/editor-ui/src/i18n/locales/partials')
 const FPS = 30
 const FRAMES = 90
 const [W, H] = [1920, 1080]
@@ -323,6 +324,16 @@ function colourRegion(img, rgb, tolerance = 28) {
   }
 }
 
+// The most common exact colours of a PNG (background first), to show what a box was drawn in.
+function dominantColours(img, n = 4) {
+  const counts = new Map()
+  for (let p = 0; p < img.w * img.h * img.channels; p += img.channels) {
+    const key = `${img.px[p]},${img.px[p + 1]},${img.px[p + 2]}`
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, n)
+}
+
 // Luma PSNR of two same-size PNGs, plus the share of pixels more than 24 codes apart.
 function compare(fileA, fileB) {
   const a = readPng(fileA)
@@ -376,8 +387,23 @@ async function screenshots(cdp, outDir) {
   await cdp.capturePng('expression-control-inspector.png')
   // The expression editor with a syntax error: the Motion workspace's dopesheet, the box's opacity row.
   shots.motionWorkspace = await click(cdp, '[data-testid="workspace-tab-motion"]')
-  await sleep(800)
+  await sleep(1000)
   await cdp.evalValue(`window.__m3Select(['box'])`)
+  await sleep(500)
+  // Twirl the layers open (shift-click on a layer's expand button expands them all); its label is localized.
+  const expandLabels = fs
+    .readdirSync(PARTIALS)
+    .map((lang) => JSON.parse(fs.readFileSync(path.join(PARTIALS, lang, 'editor.json'), 'utf8')).editor?.compose?.expandLayerProperties)
+    .filter(Boolean)
+  shots.layersExpanded = await cdp.evalValue(`(() => {
+    const labels = new Set(${JSON.stringify(expandLabels)});
+    const button = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => labels.has(b.getAttribute('aria-label')));
+    if (!button) return false;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+    return true;
+  })()`)
+  await sleep(800)
+  await cdp.capturePng('motion-workspace.png')
   // The box's opacity row, or its width row (which carries the sourceRectAtTime() expression) when the sheet lists
   // only animated properties.
   shots.expressionRows = await present(cdp, '[data-testid="property-expression-button"]')
@@ -389,6 +415,7 @@ async function screenshots(cdp, outDir) {
     return pick.dataset.property;
   })()`)
   shots.expressionDock = await present(cdp, '[data-testid="expression-editor-input"]')
+  if (!shots.expressionDock) return shots
   await cdp.evalValue(`(() => {
     const el = document.querySelector('[data-testid="expression-editor-input"]');
     el.focus();
@@ -489,13 +516,15 @@ async function main() {
       execFileSync(cli, ['frame', exportMp4, '--at', String((frame + 0.5) / FPS), '--out', exp], { env })
       execFileSync(cli, ['render', projectFile, '--frame', String(frame), '--out', ref], { env })
       const preview = probes.find((p) => p.frame === frame)
-      const [pImg, eImg] = [readPng(preview.file), readPng(exp)]
+      const [pImg, eImg, rImg] = [readPng(preview.file), readPng(exp), readPng(ref)]
       return {
         frame,
         exportVsRender: compare(exp, ref),
         previewVsExportLuma: Number(meanAbs(lumaGrid(pImg), lumaGrid(eImg)).toFixed(3)),
         export: { a: colourRegion(eImg, ACCENT_A), b: colourRegion(eImg, ACCENT_B) },
         preview: { a: colourRegion(pImg, ACCENT_A), b: colourRegion(pImg, ACCENT_B) },
+        render: { a: colourRegion(rImg, ACCENT_A), b: colourRegion(rImg, ACCENT_B) },
+        colours: { preview: dominantColours(pImg), export: dominantColours(eImg), render: dominantColours(rImg) },
       }
     })
     const near = (x, y, tol) => Math.abs(x - y) <= tol
