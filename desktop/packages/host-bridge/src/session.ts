@@ -411,6 +411,8 @@ export type EditorCommand =
       readonly composition_id?: string | null
       readonly item_id: string
       readonly ranges: readonly SourceRangeCommand[]
+      /** Other tracks that keep sync with the cut: each removed span is cut out of them and what follows moves left. */
+      readonly ripple_track_ids?: readonly string[]
     }
   | {
       /** Adds or replaces an Expression Control on a layer; `value` is a number, a point, a `#rrggbb` colour, a boolean or a layer id. */

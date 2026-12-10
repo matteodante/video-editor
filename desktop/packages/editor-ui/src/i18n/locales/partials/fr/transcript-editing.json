@@ -3,7 +3,6 @@
     "engineMissing": "Les coupes depuis le texte nécessitent le moteur de bureau.",
     "failed": "La coupe s’est arrêtée après {{count}} clip(s) : {{message}}",
     "refusal": {
-      "syncLockedTracks": "Cette coupe désynchroniserait {{names}} : les coupes depuis le texte ne referment le vide que sur les pistes des clips coupés. Verrouillez ces pistes ou désactivez leur verrouillage de synchro, puis réessayez.",
       "keyframes": "{{names}} : les images clés ou les expressions seraient perdues sur les morceaux après la coupe. Supprimez-les d’abord.",
       "transitions": "{{names}} : la coupe laisserait une transition détachée. Supprimez-la d’abord.",
       "linkedClips": "{{names}} : un clip lié qui lit un autre média ou n’est pas synchronisé ne serait pas coupé avec lui. Déliez-le ou désactivez la sélection liée d’abord.",

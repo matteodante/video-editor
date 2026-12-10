@@ -1216,7 +1216,7 @@ fn set_item_from_only(tl: &mut Timeline, item_id: &str, new_from: i64) -> bool {
     false
 }
 
-fn shift_track_items_after(
+pub(super) fn shift_track_items_after(
     tl: &mut Timeline,
     track_id: &str,
     from_threshold: i64,

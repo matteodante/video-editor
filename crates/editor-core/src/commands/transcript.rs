@@ -1,6 +1,7 @@
 //! Text-based editing: delete spans of source media time (words, sentences, pauses) from a clip and the
 //! items that play the same media in sync with it, closing each gap with a ripple.
 
+use super::timeline::recompute_timeline_derived;
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, execute, timeline_mut};
 use crate::project::{Project, Timeline};
 use crate::transcript::{SourceRange, SourceWindow, media_window};
@@ -14,6 +15,7 @@ pub(super) fn exec(
         composition_id,
         item_id,
         ranges,
+        ripple_track_ids,
     } = cmd
     else {
         return Err(SessionError::Invalid {
@@ -52,7 +54,8 @@ pub(super) fn exec(
         });
     }
     let group = synced_items(tl, item_id, media_id.to_owned(), &primary, fps);
-    if let Err(e) = cut(project, composition_id, &frames, group, delta) {
+    let ripple = ripple_tracks(tl, &group, ripple_track_ids)?;
+    if let Err(e) = cut(project, composition_id, &frames, group, &ripple, delta) {
         // A failed step must not leave half a cut behind: the session records nothing for an error.
         let _ = super::apply_inverse(project, &undo, "deleteSourceRanges");
         return Err(e);
@@ -66,14 +69,49 @@ pub(super) fn exec(
     Ok(undo)
 }
 
+/// The named tracks that hold none of `group`'s items (those close their gaps themselves), each once.
+fn ripple_tracks(
+    tl: &Timeline,
+    group: &[String],
+    named: &[String],
+) -> Result<Vec<String>, SessionError> {
+    let own: Vec<&str> = group.iter().filter_map(|id| track_of(tl, id)).collect();
+    let mut out: Vec<String> = Vec::new();
+    for track in named {
+        if !tl.tracks.iter().any(|t| t.id == *track) {
+            return Err(SessionError::Invalid {
+                reason: format!("unknown ripple track `{track}`"),
+            });
+        }
+        if !own.contains(&track.as_str()) && !out.contains(track) {
+            out.push(track.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn track_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
+    tl.layers
+        .iter()
+        .find(|l| l.id == id)
+        .map(|l| l.track_id.as_str())
+        .or_else(|| {
+            tl.audio
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.track_id.as_str())
+        })
+}
+
 /// Removes `frames` from every item of `group`, last span first: a ripple only moves what lies after it,
 /// so the earlier spans keep their frames. Each removal splits the piece at the span's edges and ripple
-/// deletes the middle, so the item's own track closes the gap.
+/// deletes the middle, so the item's own track closes the gap; each of `ripple` loses the same span.
 fn cut(
     project: &mut Project,
     composition_id: &Option<String>,
     frames: &[(i64, i64)],
     mut group: Vec<String>,
+    ripple: &[String],
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
     let comp = composition_id.as_deref();
@@ -124,7 +162,140 @@ fn cut(
             )?;
             group.retain(|id| *id != target);
         }
+        for track in ripple {
+            close_span(project, composition_id, track, (r0, r1), delta)?;
+        }
     }
+    Ok(())
+}
+
+/// Cuts the frames `r0..r1` out of `track`: what lies inside goes, a clip across an edge is split there, a
+/// mask, controller or adjustment layer across the span is shortened by the frames it shares with it, and
+/// everything after `r1` moves left by the span's length.
+fn close_span(
+    project: &mut Project,
+    composition_id: &Option<String>,
+    track: &str,
+    (r0, r1): (i64, i64),
+    delta: &mut SessionDelta,
+) -> Result<(), SessionError> {
+    let comp = composition_id.as_deref();
+    let tl = timeline_mut(project, comp)?;
+    let across =
+        |track_id: &str, from: i64, len: i64| track_id == track && from < r1 && from + len > r0;
+    // (from, duration) of a span-less item after the cut: the frames before r0 and after r1 stay, joined.
+    let shrink = |from: &mut i64, len: &mut i64| {
+        let end = *from + *len;
+        let kept = (r0 - *from).max(0) + (end - r1).max(0);
+        *from = (*from).min(r0);
+        *len = kept;
+    };
+    let mut emptied: Vec<String> = Vec::new();
+    let mut shrunk: Vec<String> = Vec::new();
+    for m in tl
+        .masks
+        .iter_mut()
+        .filter(|m| across(&m.track_id, m.from, m.duration_in_frames))
+    {
+        shrink(&mut m.from, &mut m.duration_in_frames);
+        if m.duration_in_frames > 0 {
+            shrunk.push(m.id.clone())
+        } else {
+            emptied.push(m.id.clone())
+        }
+    }
+    for c in tl
+        .controllers
+        .iter_mut()
+        .filter(|c| across(&c.track_id, c.from, c.duration_in_frames))
+    {
+        shrink(&mut c.from, &mut c.duration_in_frames);
+        if c.duration_in_frames > 0 {
+            shrunk.push(c.id.clone())
+        } else {
+            emptied.push(c.id.clone())
+        }
+    }
+    for a in tl
+        .adjustments
+        .iter_mut()
+        .filter(|a| across(&a.track_id, a.from, a.duration_in_frames))
+    {
+        shrink(&mut a.from, &mut a.duration_in_frames);
+        if a.duration_in_frames > 0 {
+            shrunk.push(a.id.clone())
+        } else {
+            emptied.push(a.id.clone())
+        }
+    }
+    delta.affected_item_ids.extend(shrunk);
+    for id in emptied {
+        run(
+            project,
+            delta,
+            Command::RemoveItem {
+                composition_id: composition_id.clone(),
+                item_id: id,
+            },
+        )?;
+    }
+    let tl = project_timeline(project, comp);
+    let pieces: Vec<(String, i64, i64)> = tl
+        .layers
+        .iter()
+        .filter(|l| across(&l.track_id, l.from, l.duration_in_frames))
+        .map(|l| (l.id.clone(), l.from, l.from + l.duration_in_frames))
+        .chain(
+            tl.audio
+                .iter()
+                .filter(|a| across(&a.track_id, a.from, a.duration_in_frames))
+                .map(|a| (a.id.clone(), a.from, a.from + a.duration_in_frames)),
+        )
+        .collect();
+    for (piece, from, end) in pieces {
+        let mut target = piece.clone();
+        if r1 < end {
+            let right = fresh_id(project_timeline(project, comp), &piece);
+            run(
+                project,
+                delta,
+                Command::SplitClip {
+                    composition_id: composition_id.clone(),
+                    item_id: piece.clone(),
+                    split_frame: r1,
+                    new_item_id: right,
+                },
+            )?;
+        }
+        if r0 > from {
+            let middle = fresh_id(project_timeline(project, comp), &piece);
+            run(
+                project,
+                delta,
+                Command::SplitClip {
+                    composition_id: composition_id.clone(),
+                    item_id: piece.clone(),
+                    split_frame: r0,
+                    new_item_id: middle.clone(),
+                },
+            )?;
+            target = middle;
+        }
+        run(
+            project,
+            delta,
+            Command::RemoveItem {
+                composition_id: composition_id.clone(),
+                item_id: target,
+            },
+        )?;
+    }
+    let tl = timeline_mut(project, comp)?;
+    let shifted = super::timeline::shift_track_items_after(tl, track, r1, r0 - r1);
+    recompute_timeline_derived(tl);
+    delta
+        .affected_item_ids
+        .extend(shifted.into_iter().map(|(id, _)| id));
     Ok(())
 }
 
@@ -311,6 +482,7 @@ mod tests {
             composition_id: None,
             item_id: "cam".into(),
             ranges: ranges.to_vec(),
+            ripple_track_ids: Vec::new(),
         }
     }
 
@@ -507,9 +679,136 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
             }],
+            ripple_track_ids: Vec::new(),
         };
         assert!(s.apply(card, None).is_err());
         assert_eq!(s.to_json().unwrap(), before);
         assert_eq!(s.undo_depth(None), 0);
+    }
+
+    /// `session()`'s clip and sound, plus a caption track `t1` (a caption across the first pause and a logo
+    /// after the clip's middle), a track `t2` that does not keep sync, and adjustment layers on `t3`: one over
+    /// the whole clip and one inside the first pause.
+    fn session_with_other_tracks() -> Session {
+        Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 },
+                            { "id": "t1", "order": 2 }, { "id": "t2", "order": 3 },
+                            { "id": "t3", "order": 4 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "audioSrc": "embedded", "sourceStart": 30,
+                      "sourceFps": 30 },
+                    { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 300, "type": "audio",
+                      "mediaId": "m", "sourceStart": 30, "sourceFps": 30 },
+                    { "id": "cap", "trackId": "t1", "from": 30, "durationInFrames": 90, "type": "text",
+                      "text": "Caption" },
+                    { "id": "logo", "trackId": "t1", "from": 200, "durationInFrames": 60, "type": "text",
+                      "text": "Logo" },
+                    { "id": "keep", "trackId": "t2", "from": 200, "durationInFrames": 60, "type": "text",
+                      "text": "Keep" },
+                    { "id": "grade", "trackId": "t3", "from": 0, "durationInFrames": 300,
+                      "type": "adjustment" },
+                    { "id": "flash", "trackId": "t3", "from": 50, "durationInFrames": 10,
+                      "type": "adjustment" }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap()
+    }
+
+    fn text_spans(p: &Project) -> Vec<(String, i64, i64)> {
+        let mut v: Vec<_> = p
+            .timeline
+            .layers
+            .iter()
+            .filter(|l| matches!(l.content, Content::Text { .. }))
+            .map(|l| (l.id.clone(), l.from, l.duration_in_frames))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn ripple_tracks_lose_the_same_span_and_others_stay() {
+        let mut s = session_with_other_tracks();
+        let before = s.to_json().unwrap();
+        // The first pause, 2.5-3.5 s of source, plays at frames 45-75.
+        let pause = Command::DeleteSourceRanges {
+            composition_id: None,
+            item_id: "cam".into(),
+            ranges: vec![SourceRange {
+                start: 2.5,
+                end: 3.5,
+            }],
+            ripple_track_ids: vec!["t1".into(), "v0".into(), "t3".into()],
+        };
+        s.apply(pause, None).unwrap();
+        let adjustments: Vec<_> = s
+            .project()
+            .timeline
+            .adjustments
+            .iter()
+            .map(|a| (a.id.clone(), a.from, a.duration_in_frames))
+            .collect();
+        assert_eq!(adjustments, vec![("grade".into(), 0, 270)]);
+        assert_eq!(
+            text_spans(s.project()),
+            vec![
+                ("cap".into(), 30, 15),
+                ("cap~cut1".into(), 45, 45),
+                ("keep".into(), 200, 60),
+                ("logo".into(), 170, 60),
+            ]
+        );
+        let cam: Vec<_> = spans(s.project())
+            .into_iter()
+            .filter(|(id, ..)| id.starts_with("cam"))
+            .collect();
+        assert_eq!(
+            cam,
+            vec![
+                ("cam".into(), 0, 45, 30.0),
+                ("cam~cut1".into(), 45, 225, 105.0)
+            ]
+        );
+        s.undo(None).unwrap();
+        assert_eq!(s.to_json().unwrap(), before);
+    }
+
+    #[test]
+    fn json_names_ripple_tracks_and_an_unknown_one_changes_nothing() {
+        let mut s = session_with_other_tracks();
+        let before = s.to_json().unwrap();
+        assert!(
+            s.apply(
+                cmd(
+                    r#"{ "op": "deleteSourceRanges", "itemId": "cam", "rippleTrackIds": ["nope"],
+                    "ranges": [ { "start": 2.5, "end": 3.5 } ] }"#
+                ),
+                None,
+            )
+            .is_err()
+        );
+        assert_eq!(s.to_json().unwrap(), before);
+        s.apply(
+            cmd(
+                r#"{ "op": "deleteSourceRanges", "itemId": "cam", "rippleTrackIds": ["t1"],
+                "ranges": [ { "start": 2.5, "end": 3.5 } ] }"#,
+            ),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            text_spans(s.project())
+                .into_iter()
+                .find(|(id, ..)| id == "logo"),
+            Some(("logo".into(), 170, 60))
+        );
     }
 }

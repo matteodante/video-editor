@@ -24,11 +24,10 @@ export type SourceRangeCutLabel =
 
 /**
  * A case the engine's `deleteSourceRanges` would get wrong, so the cut is refused before anything changes:
- * it ripples only the tracks of the clips it cuts, drops keyframes and leaves transitions on the piece before
- * a cut, follows a link only from an audio clip, and maps only forward constant-speed clips.
+ * it drops keyframes and leaves transitions on the piece before a cut (on the clips it cuts and on what it splits
+ * on the sync-locked tracks), follows a link only from an audio clip, and maps only forward constant-speed clips.
  */
 export type SourceRangeCutRefusal =
-  | { kind: 'syncLockedTracks'; names: string[] }
   | { kind: 'keyframes'; names: string[] }
   | { kind: 'transitions'; names: string[] }
   | { kind: 'linkedClips'; names: string[] }
@@ -48,6 +47,8 @@ export interface SourceRangeCut {
 export interface SourceRangeCutPlan {
   /** One `deleteSourceRanges` per clip, audio clips first so a link to other audio is followed. */
   cuts: SourceRangeCut[]
+  /** The sync-locked tracks every dispatch names, so each removed span closes on them too. */
+  rippleTrackIds: string[]
   refusals: SourceRangeCutRefusal[]
   /** Requested ranges some clip plays. */
   rangeCount: number
@@ -157,7 +158,6 @@ export function planSourceRangeCut(
   const framesByItemId = new Map<string, Array<[number, number]>>()
   const covered = new Map<string, TimelineItem>()
   const unmapped: string[] = []
-  let firstCutFrame = Number.POSITIVE_INFINITY
 
   for (const item of targets) {
     const ranges = (item.mediaId ? rangesByMediaId[item.mediaId] : undefined) ?? []
@@ -175,7 +175,6 @@ export function planSourceRangeCut(
       if (!span) return
       hits.push({ start: range.start, end: range.end, index })
       frames.push(span)
-      firstCutFrame = Math.min(firstCutFrame, span[0])
     })
     if (hits.length === 0) continue
     cuts.push({ itemId: item.id, mediaId: item.mediaId, ranges: hits })
@@ -202,32 +201,34 @@ export function planSourceRangeCut(
     : []
 
   const members = Array.from(covered.values())
-  const withTransitions = members.filter((member) =>
-    useTransitionsStore
-      .getState()
-      .transitions.some((t) => t.leftClipId === member.id || t.rightClipId === member.id),
-  )
-  const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
-  const animated = members.filter((member) => isAnimated(keyframesByItemId[member.id]))
 
+  // The other sync-locked tracks lose the same frames: what lies across a cut edge there is split (or, for an
+  // adjustment layer, shortened), so it must not carry keyframes or transitions either.
   const memberTrackIds = new Set(members.map((member) => member.trackId))
-  const outOfSyncTracks = tracks.filter(
-    (track) =>
-      !memberTrackIds.has(track.id) &&
-      isTrackSyncLockEnabled(track) &&
-      items.some((item) => item.trackId === track.id && item.from + item.durationInFrames > firstCutFrame),
+  const rippleTrackIds = tracks.filter((track) => isTrackSyncLockEnabled(track)).map((track) => track.id)
+  const cutFrames = Array.from(framesByItemId.values()).flat()
+  const crossesEdge = (item: TimelineItem) =>
+    cutFrames.some(([f0, f1]) => {
+      const end = item.from + item.durationInFrames
+      return (item.from < f0 && end > f0) || (item.from < f1 && end > f1)
+    })
+  const rippleSplits = items.filter(
+    (item) => !memberTrackIds.has(item.trackId) && rippleTrackIds.includes(item.trackId) && crossesEdge(item),
   )
+  const touched = [...members, ...rippleSplits]
 
   const refusals: SourceRangeCutRefusal[] = []
   if (unmapped.length > 0) refusals.push({ kind: 'unmappedClips', names: uniqueNames(unmapped) })
   if (linkedLeftBehind.length > 0) refusals.push({ kind: 'linkedClips', names: uniqueNames(linkedLeftBehind) })
+  const withTransitions = touched.filter((item) =>
+    useTransitionsStore.getState().transitions.some((t) => t.leftClipId === item.id || t.rightClipId === item.id),
+  )
+  const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+  const animated = touched.filter((item) => isAnimated(keyframesByItemId[item.id]))
   if (withTransitions.length > 0) {
     refusals.push({ kind: 'transitions', names: uniqueNames(withTransitions.map((m) => m.label)) })
   }
   if (animated.length > 0) refusals.push({ kind: 'keyframes', names: uniqueNames(animated.map((m) => m.label)) })
-  if (cuts.length > 0 && outOfSyncTracks.length > 0) {
-    refusals.push({ kind: 'syncLockedTracks', names: uniqueNames(outOfSyncTracks.map((t) => t.name)) })
-  }
 
   const hitKeys = new Set<string>()
   const insideByMedia = new Map<string, SourceRange[]>()
@@ -245,7 +246,7 @@ export function planSourceRangeCut(
     0,
   )
 
-  return { cuts, refusals, rangeCount: hitKeys.size, seconds }
+  return { cuts, rippleTrackIds, refusals, rangeCount: hitKeys.size, seconds }
 }
 
 const UI_DISPLAY_KEYS = ['label', 'src', 'audioSrc', 'thumbnailUrl'] as const
@@ -320,6 +321,7 @@ export async function cutSourceRanges(
         ...(compositionId ? { composition_id: compositionId } : {}),
         item_id: cut.itemId,
         ranges: ranges.map(({ start, end }) => ({ start, end })),
+        ripple_track_ids: plan.rippleTrackIds,
       }
       const before = new Map(useItemsStore.getState().items.map((item) => [item.id, item]))
       const delta = await useSessionStore

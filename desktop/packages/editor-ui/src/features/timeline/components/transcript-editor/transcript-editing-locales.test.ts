@@ -24,7 +24,6 @@ function partial(lang: string): Record<string, unknown> | undefined {
 const KEYS = [
   'textCut.engineMissing',
   'textCut.failed',
-  'textCut.refusal.syncLockedTracks',
   'textCut.refusal.keyframes',
   'textCut.refusal.transitions',
   'textCut.refusal.linkedClips',

@@ -301,7 +301,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "deleteSourceRanges",
         domain: "timeline",
-        description: "Cut source-time ranges (transcript words, sentences or pauses) from a clip and its synced sound, rippling each track",
+        description: "Cut source-time ranges (transcript words, sentences or pauses) from a clip and its synced sound, rippling each track and the tracks named in rippleTrackIds",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -731,6 +731,10 @@ pub enum Command {
         composition_id: Option<String>,
         item_id: String,
         ranges: Vec<crate::transcript::SourceRange>,
+        /// Other tracks that keep sync with the cut (the editor's sync-locked tracks): each removed span is
+        /// cut out of them too and what follows moves left with it.
+        #[serde(default)]
+        ripple_track_ids: Vec<String>,
     },
     SetExpressionControl {
         #[serde(default)]
@@ -1250,6 +1254,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("guardFrames", "guard_frames"),
         ("controlId", "control_id"),
         ("packageJson", "package_json"),
+        ("rippleTrackIds", "ripple_track_ids"),
         ("workingFormat", "working_format"),
     ];
     FIELD_ALIASES

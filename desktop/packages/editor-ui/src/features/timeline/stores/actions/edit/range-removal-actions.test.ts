@@ -21,6 +21,8 @@ import { buildCanonicalProjectSnapshot } from '../../session-projection'
 import { cutSourceRanges, planSourceRangeCut } from './range-removal-actions'
 
 const FPS = 30
+/** The tracks `seed` creates, both sync-locked by default. */
+const SYNC_TRACKS = ['track-v1', 'track-a1']
 
 type DocItem = Record<string, unknown> & {
   id: string
@@ -36,7 +38,8 @@ type DocItem = Record<string, unknown> & {
  * The engine's `deleteSourceRanges` (`commands/transcript.rs`) for forward 1x clips whose media runs at the timeline
  * rate: the named clip and the clips playing its media in sync are split around each range, last range first, and
  * the middle is ripple-deleted on its own track. A new piece carries what the engine keeps on the item: no display
- * keys (they live under the parent's id) and a link only on audio.
+ * keys (they live under the parent's id) and a link only on audio. Each other track in `ripple_track_ids` loses the
+ * same frames: what lies inside goes, a piece across an edge is split there, and what follows moves left.
  */
 function engineDeleteSourceRanges(items: DocItem[], cmd: Extract<EditorCommand, { op: 'deleteSourceRanges' }>) {
   const anchor = items.find((item) => item.id === cmd.item_id)
@@ -49,6 +52,17 @@ function engineDeleteSourceRanges(items: DocItem[], cmd: Extract<EditorCommand, 
       item.from < anchor.from + anchor.durationInFrames &&
       item.from + item.durationInFrames > anchor.from,
   )
+  const anchorSpans = cmd.ranges
+    .map((range) => {
+      const local = (seconds: number) => seconds * FPS - (anchor.sourceStart ?? 0)
+      const k0 = Math.max(0, Math.floor(local(range.start) + 1e-6))
+      const k1 = Math.min(anchor.durationInFrames, Math.ceil(local(range.end) - 1e-6))
+      return [anchor.from + k0, anchor.from + k1] as const
+    })
+    .filter(([r0, r1]) => r1 > r0)
+    .toSorted((a, b) => b[0] - a[0])
+  const groupTracks = new Set(group.map((item) => item.trackId))
+  const rippleTracks = (cmd.ripple_track_ids ?? []).filter((id) => !groupTracks.has(id))
   const affected: string[] = []
   const freshId = (base: string) => {
     let n = 1
@@ -89,6 +103,19 @@ function engineDeleteSourceRanges(items: DocItem[], cmd: Extract<EditorCommand, 
         affected.push(right.id)
       }
       affected.push(member.id)
+    }
+  }
+  for (const [r0, r1] of anchorSpans) {
+    for (const item of items.filter((other) => rippleTracks.includes(other.trackId))) {
+      const end = item.from + item.durationInFrames
+      if (item.from >= r1) {
+        item.from -= r1 - r0
+      } else if (end > r0) {
+        if (end > r1) items.push({ ...item, id: freshId(item.id), from: r0, durationInFrames: end - r1 })
+        if (item.from < r0) item.durationInFrames = r0 - item.from
+        else items.splice(items.indexOf(item), 1)
+      }
+      affected.push(item.id)
     }
   }
   return affected
@@ -171,8 +198,8 @@ describe('cutSourceRanges', () => {
     )
 
     expect(sent).toEqual([
-      { op: 'deleteSourceRanges', item_id: 'a', ranges: [{ start: 0.5, end: 1 }] },
-      { op: 'deleteSourceRanges', item_id: 'b', ranges: [{ start: 4.5, end: 5 }] },
+      { op: 'deleteSourceRanges', item_id: 'a', ranges: [{ start: 0.5, end: 1 }], ripple_track_ids: SYNC_TRACKS },
+      { op: 'deleteSourceRanges', item_id: 'b', ranges: [{ start: 4.5, end: 5 }], ripple_track_ids: SYNC_TRACKS },
     ])
     expect(result).toMatchObject({ cutClipCount: 2, removedRangeCount: 2, refusals: [], error: null })
     expect(result.newItemIds.toSorted()).toEqual(['a~cut1', 'b~cut1'])
@@ -212,27 +239,42 @@ describe('cutSourceRanges', () => {
     expect(itemById['au~cut1']).toMatchObject({ label: 'clip.wav', src: 'blob:audio', linkedGroupId: 'g' })
   })
 
-  it('refuses a cut that would leave a sync-locked track behind, until its sync lock is off', async () => {
+  it('closes the cut on the other sync-locked tracks, and leaves a track whose sync lock is off', async () => {
     const title = { id: 't', type: 'text', trackId: 'track-v2', from: 60, durationInFrames: 30, label: 'Title', text: 'Hi' }
     seed([makeTimelineVideoItem({ id: 'v', durationInFrames: 90, sourceEnd: 90 }), title as TimelineItem])
     const v2 = makeTimelineTrack({ id: 'track-v2', name: 'V2', kind: 'video', order: 2 })
     useItemsStore.getState().setTracks([...useItemsStore.getState().tracks, v2])
     const sent = mirrorDeleteSourceRanges()
-    const before = timeline()
 
-    const refused = await cutSourceRanges(['v'], { 'media-1': [{ start: 0.5, end: 1 }] }, 'REMOVE_FILLER_WORDS')
+    const cut = await cutSourceRanges(['v'], { 'media-1': [{ start: 0.5, end: 1 }] }, 'REMOVE_FILLER_WORDS')
 
-    const titleTrack = useItemsStore.getState().tracks.find((track) => track.id === 'track-v2')!
-    expect(refused.refusals).toEqual([{ kind: 'syncLockedTracks', names: [titleTrack.name] }])
-    expect(refused.cutClipCount).toBe(0)
-    expect(sent).toEqual([])
-    expect(timeline()).toEqual(before)
+    expect(cut).toMatchObject({ cutClipCount: 1, refusals: [], error: null })
+    expect((sent[0] as { ripple_track_ids?: string[] }).ripple_track_ids).toEqual(['track-v1', 'track-a1', 'track-v2'])
+    expect(timeline('track-v2')).toEqual([{ from: 45, duration: 30 }])
 
     useItemsStore.getState().setTracks(
       useItemsStore.getState().tracks.map((track) => (track.id === 'track-v2' ? { ...track, syncLock: false } : track)),
     )
-    const cut = await cutSourceRanges(['v'], { 'media-1': [{ start: 0.5, end: 1 }] }, 'REMOVE_FILLER_WORDS')
-    expect(cut).toMatchObject({ cutClipCount: 1, refusals: [] })
+    await cutSourceRanges(['v'], { 'media-1': [{ start: 0.2, end: 0.4 }] }, 'REMOVE_FILLER_WORDS')
+    expect((sent[1] as { ripple_track_ids?: string[] }).ripple_track_ids).toEqual(['track-v1', 'track-a1'])
+    expect(timeline('track-v2')).toEqual([{ from: 45, duration: 30 }])
+  })
+
+  it('refuses a cut that would split a keyframed item on another sync-locked track', async () => {
+    const title = { id: 't', type: 'text', trackId: 'track-v2', from: 0, durationInFrames: 90, label: 'Title', text: 'Hi' }
+    seed([makeTimelineVideoItem({ id: 'v', durationInFrames: 90, sourceEnd: 90 }), title as TimelineItem])
+    useItemsStore
+      .getState()
+      .setTracks([...useItemsStore.getState().tracks, makeTimelineTrack({ id: 'track-v2', name: 'V2', kind: 'video', order: 2 })])
+    useKeyframesStore.getState().setKeyframes([
+      { itemId: 't', properties: [{ property: 'opacity', keyframes: [{ id: 'k', frame: 0, value: 1 }] }] } as unknown as ItemKeyframes,
+    ])
+    const sent = mirrorDeleteSourceRanges()
+
+    const refused = await cutSourceRanges(['v'], { 'media-1': [{ start: 0.5, end: 1 }] }, 'REMOVE_FILLER_WORDS')
+
+    expect(refused.refusals).toEqual([{ kind: 'keyframes', names: ['Title'] }])
+    expect(sent).toEqual([])
   })
 
   it('refuses a linked clip of other media that the cut would leave in place', async () => {
@@ -334,7 +376,13 @@ describe('cutSourceRanges', () => {
     await cutSourceRanges(['a'], { 'media-1': [{ start: 0.5, end: 1 }] }, 'REMOVE_SILENCE')
 
     expect(dispatch).toHaveBeenCalledWith(
-      { op: 'deleteSourceRanges', composition_id: 'comp-1', item_id: 'a', ranges: [{ start: 0.5, end: 1 }] },
+      {
+        op: 'deleteSourceRanges',
+        composition_id: 'comp-1',
+        item_id: 'a',
+        ranges: [{ start: 0.5, end: 1 }],
+        ripple_track_ids: SYNC_TRACKS,
+      },
       { type: 'REMOVE_SILENCE', payload: { id: 'a' } },
     )
   })

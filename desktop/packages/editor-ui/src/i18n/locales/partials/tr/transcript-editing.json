@@ -3,7 +3,6 @@
     "engineMissing": "Metinden kesme masaüstü motorunu gerektirir.",
     "failed": "Kesme {{count}} klipten sonra durdu: {{message}}",
     "refusal": {
-      "syncLockedTracks": "Bu kesme {{names}} için senkronu bozar: metinden kesmeler boşluğu yalnızca kesilen kliplerin izlerinde kapatır. Bu izleri kilitleyin veya senkron kilitlerini kapatın, sonra yeniden deneyin.",
       "keyframes": "{{names}}: anahtar kareler veya ifadeler kesmeden sonraki parçalarda kaybolur. Önce bunları kaldırın.",
       "transitions": "{{names}}: kesme bir geçişi kopuk bırakır. Önce geçişi kaldırın.",
       "linkedClips": "{{names}}: başka bir medyayı oynatan veya senkron dışı oynayan bağlı bir klip onunla birlikte kesilmez. Önce bağlantıyı kaldırın veya bağlı seçimi kapatın.",

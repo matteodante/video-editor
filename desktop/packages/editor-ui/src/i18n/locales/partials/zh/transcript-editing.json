@@ -3,7 +3,6 @@
     "engineMissing": "按文本剪切需要桌面引擎。",
     "failed": "剪切在完成 {{count}} 个片段后停止：{{message}}",
     "refusal": {
-      "syncLockedTracks": "此次剪切会让 {{names}} 失去同步：按文本剪切只会在被剪片段所在的轨道上合拢空隙。请锁定这些轨道或关闭它们的同步锁定，然后重试。",
       "keyframes": "{{names}}：剪切后的片段会丢失关键帧或表达式。请先移除它们。",
       "transitions": "{{names}}：剪切会让转场脱离。请先移除转场。",
       "linkedClips": "{{names}}：播放其他媒体或不同步的链接片段不会随之剪切。请先取消链接或关闭链接选择。",

@@ -3,7 +3,6 @@
     "engineMissing": "Los cortes desde el texto necesitan el motor de escritorio.",
     "failed": "El corte se detuvo tras {{count}} clip(s): {{message}}",
     "refusal": {
-      "syncLockedTracks": "Este corte dejaría {{names}} fuera de sincronía: los cortes desde el texto solo cierran el hueco en las pistas de los clips que cortan. Bloquea esas pistas o desactiva su bloqueo de sincronía y vuelve a intentarlo.",
       "keyframes": "{{names}}: los fotogramas clave o las expresiones se perderían en los trozos posteriores al corte. Elimínalos antes.",
       "transitions": "{{names}}: el corte dejaría una transición suelta. Elimínala antes.",
       "linkedClips": "{{names}}: un clip vinculado que reproduce otro medio o va fuera de sincronía no se cortaría con él. Desvincúlalo o desactiva la selección vinculada antes.",

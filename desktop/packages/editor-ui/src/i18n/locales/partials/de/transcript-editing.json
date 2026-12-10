@@ -3,7 +3,6 @@
     "engineMissing": "Schnitte aus dem Text brauchen die Desktop-Engine.",
     "failed": "Der Schnitt wurde nach {{count}} Clip(s) abgebrochen: {{message}}",
     "refusal": {
-      "syncLockedTracks": "Dieser Schnitt würde {{names}} aus dem Takt bringen: Schnitte aus dem Text schließen die Lücke nur auf den Spuren der geschnittenen Clips. Sperre diese Spuren oder schalte ihre Synchronsperre aus und versuche es erneut.",
       "keyframes": "{{names}}: Keyframes oder Ausdrücke gingen in den Teilen nach dem Schnitt verloren. Entferne sie zuerst.",
       "transitions": "{{names}}: Der Schnitt würde einen Übergang abtrennen. Entferne ihn zuerst.",
       "linkedClips": "{{names}}: Ein verknüpfter Clip, der andere Medien oder nicht synchron abspielt, würde nicht mitgeschnitten. Hebe die Verknüpfung auf oder schalte die verknüpfte Auswahl zuerst aus.",
