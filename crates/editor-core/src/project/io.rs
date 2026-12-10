@@ -5885,6 +5885,14 @@ fn is_ui_display_key(key: &str, is_track: bool) -> bool {
     }
 }
 
+/// Whether the engine reads an item's `linkedGroupId` ([`linked_group`]): a composition clip's and an audio item's.
+fn engine_reads_link(item: &Map<String, Value>) -> bool {
+    matches!(
+        item.get("type").and_then(Value::as_str),
+        Some("composition" | "audio")
+    )
+}
+
 fn merge_keyed_array(
     out_list: &mut [Value],
     prior_list: &[Value],
@@ -5924,6 +5932,11 @@ fn merge_keyed_array(
                 ENGINE_ITEM_MIX_KEYS
             };
             if engine_mix_keys.contains(&key.as_str()) {
+                continue;
+            }
+            // The engine's link stays, set or not, on an item it reads `linkedGroupId` for: the editor changes it
+            // through patches, and the file being overwritten can still hold a link the editor removed.
+            if !preserve_track_kind && key == "linkedGroupId" && engine_reads_link(out_obj) {
                 continue;
             }
             if overwrite_ui && is_ui_display_key(key, preserve_track_kind) {

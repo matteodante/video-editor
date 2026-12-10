@@ -736,6 +736,42 @@ mod tests {
         );
         assert_eq!(playing(&unlinked), ["other/leaf", "snd/leaf"]);
         assert!(!unlinked.to_json().expect("save").contains("linkedGroupId"));
+
+        // Saved over the file that still holds the link (a save merges that file's editor-only keys, then the editor's
+        // own document, into what the engine writes), the clip and its sound stay unlinked and the sound plays after a
+        // reload. A link on an item the engine reads none for (here a picture) is still carried over from the file.
+        let with_picture = |doc: &str, link: bool| {
+            let mut v: serde_json::Value = serde_json::from_str(doc).expect("project json");
+            let mut picture = serde_json::json!({ "id": "pic", "trackId": "v0", "from": 60,
+                "durationInFrames": 30, "type": "image", "mediaId": "m1" });
+            if link {
+                picture["linkedGroupId"] = "g2".into();
+            }
+            v["timeline"]["items"]
+                .as_array_mut()
+                .expect("items")
+                .push(picture);
+            v
+        };
+        let file = with_picture(&remapped.to_json().expect("save"), true);
+        let editor = with_picture(&unlinked.to_json().expect("save"), false);
+        let mut written = editor.clone();
+        crate::project::merge_non_engine_metadata(&mut written, &file);
+        crate::project::merge_non_engine_metadata_overlay(&mut written, &editor);
+        let link = |id: &str| {
+            written["timeline"]["items"]
+                .as_array()
+                .expect("items")
+                .iter()
+                .find(|i| i["id"] == id)
+                .expect("the item")
+                .get("linkedGroupId")
+                .cloned()
+        };
+        assert_eq!((link("inst"), link("snd")), (None, None));
+        assert_eq!(link("pic"), Some("g2".into()));
+        let reloaded = Project::parse(&written.to_string()).expect("reload the saved file");
+        assert_eq!(playing(&reloaded), ["other/leaf", "snd/leaf"]);
     }
 
     #[test]
