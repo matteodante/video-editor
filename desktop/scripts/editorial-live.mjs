@@ -1039,21 +1039,27 @@ async function refusedProject(ctx, refusedFile) {
   await shot('refused-notice')
   check('a refused project shows the notice with the reader\'s reason and the clip it names', shown && /reversed/.test(shown.reason ?? '') && /Clip R/.test(shown.reason ?? ''), shown)
 
-  const clipS = await rippleEndDrag(cdp, 'clip-s', 30, -4)
-  const rippleToast = await waitFor('ripple refusal toast', async () => (await toasts(cdp)).find((t) => /Ripple trim needs the engine/.test(t)), 5000).catch(() => null)
+  // The UI may run in any locale: a refusal is the new toast that carries the reader's own (English) reason.
+  const refusalToast = async (label, action) => {
+    const before = new Set(await toasts(cdp))
+    const result = await action()
+    const toast = await waitFor(label, async () => (await toasts(cdp)).find((t) => !before.has(t) && /`clip-r` is reversed/.test(t)), 5000).catch(() => null)
+    return { result, toast }
+  }
+  const { result: clipS, toast: rippleToast } = await refusalToast('ripple refusal toast', () => rippleEndDrag(cdp, 'clip-s', 30, -4))
   const clipSAfter = await rectOf(cdp, '[data-item-id="clip-s"]')
-  check('without a session a ripple drag is refused with the reason, and the clip is unchanged', rippleToast && /reversed/.test(rippleToast) && Math.abs(clipSAfter.width - clipS.width) < 1, { toast: rippleToast, widthBefore: Math.round(clipS.width), widthAfter: Math.round(clipSAfter.width) })
+  check('without a session a ripple drag is refused with the reason, and the clip is unchanged', rippleToast && Math.abs(clipSAfter.width - clipS.width) < 1, { toast: rippleToast, widthBefore: Math.round(clipS.width), widthAfter: Math.round(clipSAfter.width) })
 
   const picture = await openInSource(ctx, 'clip0')
   await cdp.click(picture.x, picture.y)
   await sleep(200)
-  await cdp.key('comma')
-  const insertToast = await waitFor('insert refusal toast', async () => (await toasts(cdp)).find((t) => /Insert needs the engine/.test(t)), 5000).catch(() => null)
-  check('without a session an insert (,) is refused with the reason', insertToast && /reversed/.test(insertToast), { toast: insertToast })
+  const { toast: insertToast } = await refusalToast('insert refusal toast', () => cdp.key('comma'))
+  check('without a session an insert (,) is refused with the reason', insertToast, { toast: insertToast })
 
   const since = mark()
   const select = await cdp.eval(`(() => {
-    const b = [...document.querySelectorAll('[data-testid="session-refusal-notice"] button')].find((el) => el.textContent?.trim() === 'Select clip');
+    // The notice's buttons: Select clip, and the dismiss X (the one with an aria-label).
+    const b = [...document.querySelectorAll('[data-testid="session-refusal-notice"] button')].find((el) => !el.hasAttribute('aria-label'));
     if (!b) return null;
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
