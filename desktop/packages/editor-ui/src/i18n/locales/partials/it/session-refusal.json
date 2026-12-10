@@ -1,0 +1,21 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "Il motore non può aprire questo progetto",
+      "reason": "Motivo: {{reason}}",
+      "reasonWithClip": "Motivo: {{reason}} (clip «{{clip}}»)",
+      "unavailable": "Finché non si apre non ci sono anteprima, riproduzione, esportazione né annulla, e ripple, roll, slip, slide, inserimento e sovrascrittura vengono rifiutati. Le altre modifiche e il salvataggio funzionano ancora.",
+      "help": "Rimuovi o cambia ciò che il motivo indica: per una clip invertita scegli Ripristina direzione nel suo menu oppure eliminala. Il progetto si apre appena il motore lo accetta, e quella modifica non si può annullare.",
+      "selectClip": "Seleziona clip",
+      "dismiss": "Chiudi"
+    },
+    "edit": {
+      "ripple": "Il taglio ripple richiede il motore, che non può aprire questo progetto: {{reason}}",
+      "roll": "Il taglio roll richiede il motore, che non può aprire questo progetto: {{reason}}",
+      "slip": "La modifica slip richiede il motore, che non può aprire questo progetto: {{reason}}",
+      "slide": "La modifica slide richiede il motore, che non può aprire questo progetto: {{reason}}",
+      "insert": "La modifica con inserimento richiede il motore, che non può aprire questo progetto: {{reason}}",
+      "overwrite": "La modifica con sovrascrittura richiede il motore, che non può aprire questo progetto: {{reason}}"
+    }
+  }
+}

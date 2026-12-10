@@ -152,6 +152,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-hardening.test.ts` | `v2` | Vitest specs for `session-patch` metadata/keyframes and `session-store` race/history invariants |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-refusal.ts` | `v2` | the engine's reason for refusing a project out of the IPC error, the item it names, and the refusal of session-only edits |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-refusal.test.tsx` | `v2` | a refused project: the recorded reason, refused trims, drags and source edits, and the session opening once the offending clip goes |
 | `desktop/packages/editor-ui/src/types/layer-style.ts` | `v2` | layer style model mirroring Rust `LayerStyle` defaults, clamps, colour form, and `layerStyle:` lane keys |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/layer-style-actions.ts` | `v2` | layer style add/edit/remove and composition time remap actions over the item update path |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/source-edit-command.ts` | `v2` | builds `insertEdit` / `overwriteEdit` session commands from Source Monitor marks, timeline marks, targets, sync-lock and track locks |
@@ -186,6 +188,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/keyframes/utils/mask-expansion-property.test.ts` | `v2` | Vitest specs for the mask-only Mask Expansion lane: base value, range, dopesheet group and label |
 | `desktop/packages/editor-ui/src/i18n/test-locale-trees.ts` | `v2` | merged locale trees and no-fallback translators for per-language test checks |
 | `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
+| `desktop/packages/editor-ui/src/features/editor/components/session-refusal-notice.tsx` | `v2` | dismissible editor notice with the engine's reason for refusing the project, the clip it names and what to do |
+| `desktop/packages/editor-ui/src/features/editor/components/session-refusal-notice.test.tsx` | `v2` | render specs for the refused-project notice |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/index.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/main.tsx` | `v2` | |
@@ -282,6 +286,16 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/trim-commands.json` | `v2` | editorial trim command strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/trim-commands.json` | `v2` | editorial trim command strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/trim-commands.json` | `v2` | editorial trim command strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/session-refusal.json` | `v2` | refused-project notice and edit refusal strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/trim-preview.json` | `v2` | 2-up trim preview strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/trim-preview.json` | `v2` | 2-up trim preview strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/trim-preview.json` | `v2` | 2-up trim preview strings |

@@ -1,0 +1,21 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "The engine can't open this project",
+      "reason": "Reason: {{reason}}",
+      "reasonWithClip": "Reason: {{reason}} (clip \"{{clip}}\")",
+      "unavailable": "Until it opens there is no preview, playback, export or undo, and ripple, roll, slip, slide, insert and overwrite are refused. Other edits and Save still work.",
+      "help": "Remove or change what the reason names: for a reversed clip, choose Unreverse in its menu or delete it. The project opens as soon as the engine accepts it, and that edit can't be undone.",
+      "selectClip": "Select clip",
+      "dismiss": "Dismiss"
+    },
+    "edit": {
+      "ripple": "Ripple trim needs the engine, which can't open this project: {{reason}}",
+      "roll": "Roll trim needs the engine, which can't open this project: {{reason}}",
+      "slip": "Slip edit needs the engine, which can't open this project: {{reason}}",
+      "slide": "Slide edit needs the engine, which can't open this project: {{reason}}",
+      "insert": "Insert edit needs the engine, which can't open this project: {{reason}}",
+      "overwrite": "Overwrite edit needs the engine, which can't open this project: {{reason}}"
+    }
+  }
+}

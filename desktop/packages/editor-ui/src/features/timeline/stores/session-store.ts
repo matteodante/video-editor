@@ -22,6 +22,7 @@ import {
   type CanonicalProjectDoc,
   type UiDisplayMeta,
 } from './session-projection'
+import { sessionRefusalReason } from './session-refusal'
 
 export const ROOT_HISTORY_CONTEXT = '__root__'
 
@@ -83,6 +84,11 @@ interface SessionStoreState {
   pendingRecovery: PendingJournalRecovery | null
   activeJournalPath: string | null
   sessionOpen: boolean
+  /**
+   * The engine's own reason for refusing to open the project, or null. While it is set there is
+   * no session, and the latest edit the stores commit tries the open again with its timeline.
+   */
+  sessionRefusal: string | null
   transactionDepth: number
   lastCommittedDoc: CanonicalProjectDoc | null
   displayMeta: UiDisplayMeta | null
@@ -154,6 +160,10 @@ let pendingBridgeTasks = 0
  * because a newer mutation had started. The task that drains the bridge queue re-projects.
  */
 let projectionStale = false
+/** Where, and with which media, the project the engine refused opens again; null otherwise. */
+let refusedOpen: { journalPath: string; media?: Record<string, string> } | null = null
+/** Edits committed without a session; only the latest of them tries the refused open again. */
+let editsWithoutSession = 0
 
 function ensureRecoveryListener(bridge: SessionBridge | undefined): void {
   if (!bridge?.onRecovered || subscribedRecoveryBridge === bridge) return
@@ -363,6 +373,75 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     })
   }
 
+  /**
+   * Opens the session on `doc`. When the engine refuses, its reason is recorded for the user, with
+   * where to open from so the next edit can try again, and the error is rethrown.
+   */
+  const openSession = async (
+    bridge: SessionBridge,
+    doc: CanonicalProjectDoc,
+    journalPath: string,
+    media: Record<string, string> | undefined,
+  ): Promise<number> => {
+    try {
+      const rev = await bridge.openWithJournal(JSON.stringify(doc), journalPath, media)
+      refusedOpen = null
+      if (get().sessionRefusal !== null) set({ sessionRefusal: null })
+      return rev
+    } catch (err) {
+      refusedOpen = { journalPath, media }
+      set({ sessionOpen: false, sessionRefusal: sessionRefusalReason(err) })
+      throw err
+    }
+  }
+
+  /**
+   * Opens the refused project again on `doc`, the timeline of the latest edit made without a
+   * session. Once it opens, the undo steps of the edits made without it go: the new session cannot
+   * undo them. Another refusal only updates the reason.
+   */
+  const reopenRefusedSession = async (bridge: SessionBridge, doc: CanonicalProjectDoc) => {
+    const target = refusedOpen
+    if (!target) return
+    const stale = new Set([...get().undoEntries, ...get().redoEntries])
+    let rev: number
+    try {
+      rev = await openSession(bridge, doc, target.journalPath, { ...doc.media, ...target.media })
+    } catch {
+      return
+    }
+    const engineFree = (entries: SessionHistoryEntry[]) =>
+      entries.filter((entry) => entry.uiOnly !== undefined || !stale.has(entry))
+    set((state) => {
+      const undoEntries = engineFree(state.undoEntries)
+      const redoEntries = engineFree(state.redoEntries)
+      const topUndo = undoEntries[undoEntries.length - 1]
+      const topRedo = redoEntries[redoEntries.length - 1]
+      return {
+        sessionOpen: true,
+        revision: rev,
+        historyByContext: Object.fromEntries(
+          Object.entries(state.historyByContext).map(([key, history]) => [
+            key,
+            {
+              undoEntries: history.undoEntries.filter((entry) => entry.uiOnly !== undefined),
+              redoEntries: history.redoEntries.filter((entry) => entry.uiOnly !== undefined),
+            },
+          ]),
+        ),
+        undoEntries,
+        redoEntries,
+        undoDepth: undoEntries.length,
+        redoDepth: redoEntries.length,
+        canUndo: undoEntries.length > 0,
+        canRedo: redoEntries.length > 0,
+        lastCommandType: topUndo?.command.type ?? null,
+        undoLabel: topUndo ? formatTimelineCommandLabel(topUndo.command) : null,
+        redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+      }
+    })
+  }
+
   const commitDocDiff = (
     command: TimelineCommand,
     beforeDoc: CanonicalProjectDoc | null,
@@ -414,8 +493,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     const bridge = getSessionBridge()
     if (bridge) {
       const media = afterDoc.media
+      const ticket = get().sessionOpen ? 0 : ++editsWithoutSession
       void enqueueBridgeTask(async () => {
-        if (!get().sessionOpen) return
+        if (!get().sessionOpen) {
+          // The latest edit made without a session opens it from its own timeline, so the edits
+          // committed after it apply to that session as usual and none applies twice.
+          if (refusedOpen && ticket === editsWithoutSession) await reopenRefusedSession(bridge, afterDoc)
+          return
+        }
         const delta = await bridge.applyCommand(typedCmd, undefined, media)
         if ((raced || racedEditDuringUndoRedo) && mutationEpoch === cmdEpoch) {
           const json = await bridge.projectJson()
@@ -452,13 +537,16 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     pendingRecovery: null,
     activeJournalPath: null,
     sessionOpen: false,
+    sessionRefusal: null,
     transactionDepth: 0,
     lastCommittedDoc: null,
     displayMeta: null,
 
     markSessionOpened: (doc, revision) => {
+      refusedOpen = null
       set((state) => ({
         sessionOpen: true,
+        sessionRefusal: null,
         revision: state.sessionOpen ? Math.max(state.revision, revision) : revision,
         lastCommittedDoc: doc,
         displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
@@ -481,6 +569,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const topRedo = redoEntries[redoEntries.length - 1]
         return {
           sessionOpen: true,
+          sessionRefusal: null,
           pendingRecovery: null,
           revision: event.revision,
           lastCommittedDoc: projected,
@@ -783,21 +872,19 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
       const status = await bridge.checkJournal(journalPath)
       const hasPending = status.exists && status.recoverable && status.entryCount > 0
+      refusedOpen = null
       set({
         activeJournalPath: journalPath,
         pendingRecovery: hasPending ? { projectId, journalPath, status, media } : null,
         sessionOpen: false,
+        sessionRefusal: null,
         lastCommittedDoc: doc,
         displayMeta: mergeDisplayMeta(get().displayMeta, currentMeta),
       })
       if (!hasPending) {
         await enqueueBridgeTask(async () => {
           if (get().pendingRecovery) return
-          const rev = await bridge.openWithJournal(
-            JSON.stringify(doc),
-            journalPath,
-            media ?? doc.media,
-          )
+          const rev = await openSession(bridge, doc, journalPath, media ?? doc.media)
           set({
             sessionOpen: true,
             revision: rev,
@@ -874,11 +961,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           await bridge.discardJournal(pending.journalPath)
           const doc = get().lastCommittedDoc
           if (doc) {
-            const rev = await bridge.openWithJournal(
-              JSON.stringify(doc),
-              pending.journalPath,
-              pending.media ?? doc.media,
-            )
+            const rev = await openSession(bridge, doc, pending.journalPath, pending.media ?? doc.media)
             set({ sessionOpen: true, revision: rev })
           }
         })
@@ -897,6 +980,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       transactionStartUi = null
       transactionRecordedCommands = []
       projectionStale = false
+      refusedOpen = null
+      editsWithoutSession = 0
       set({
         revision: 0,
         canUndo: false,
@@ -913,6 +998,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         pendingRecovery: null,
         activeJournalPath: null,
         sessionOpen: false,
+        sessionRefusal: null,
         transactionDepth: 0,
         lastCommittedDoc: null,
         displayMeta: null,

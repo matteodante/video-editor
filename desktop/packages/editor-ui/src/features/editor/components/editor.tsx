@@ -76,6 +76,7 @@ import {
 } from '@/features/editor/deps/media-library'
 import { IoDragReadout } from '@/shared/timeline/io-range'
 import { SessionRecoveryDialog } from './session-recovery-dialog'
+import { SessionRefusalNotice } from './session-refusal-notice'
 import { importAudioMixerHost, useMixerStore } from '@/features/editor/deps/audio-mixer'
 const logger = createLogger('Editor')
 const LazyTimeline = lazy(() => importTimeline().then(({ Timeline }) => ({ default: Timeline })))
@@ -697,6 +698,8 @@ export const LoadedEditor = memo(function LoadedEditor({
           renderQueueCount={renderQueueActiveCount}
         />
       </InteractionLockRegion>
+
+      <SessionRefusalNotice />
 
       {/* Main Layout: Full-height sidebar + vertical split */}
       <div className="flex-1 flex overflow-hidden">

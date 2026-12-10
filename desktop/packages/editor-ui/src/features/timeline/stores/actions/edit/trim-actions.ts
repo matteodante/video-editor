@@ -7,6 +7,7 @@ import { useTransitionsStore } from '../../transitions-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
+import { refuseSessionEdit } from '../../session-refusal'
 import { useMediaLibraryStore } from '../../../deps/media-library-store'
 import { execute, applyTransitionRepairs, reportSessionTransitionBreakages } from '../shared'
 import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
@@ -291,6 +292,7 @@ async function dispatchTrim(
   payload: Record<string, unknown>,
 ): Promise<void> {
   if (!built) return
+  if (refuseSessionEdit(kind, useSessionStore.getState().sessionRefusal)) return
   const transitionsBefore = useTransitionsStore.getState().transitions
   try {
     const delta = await useSessionStore
