@@ -503,8 +503,12 @@ async function exportCut(cdp, clip, outPath, frames) {
 }
 
 async function saveCaptions(cdp, source, savedFile, keepAs, screenshot) {
+  await clickOn(cdp, '[data-testid="captions-format-select"]')
+  await clickOn(cdp, '[data-testid="captions-format-option-srt"]')
   await clickOn(cdp, `[data-testid="captions-source-select"]`)
   await clickOn(cdp, `[data-testid="captions-source-option-${source}"]`)
+  // The transcript source asks the engine for its cues; give the count time to follow the choice.
+  await sleep(800)
   const count = await waitFor('cue count', () =>
     cdp.evalValue(
       `(() => { const el = document.querySelector('[data-testid="captions-cue-count"]'); return el ? Number(el.dataset.count) : null; })()`,
@@ -857,7 +861,7 @@ async function main() {
       videoAndAudioStayInSync: Boolean(r.timeline?.videoTiles && r.timeline?.audioMatchesVideo),
       syncLockedTitleFollowsTheCuts: Boolean(r.timeline?.titleFollowsTheCuts),
       captionsCutWithTheClip: Boolean(r.timeline?.captionsInside && r.timeline.captionPieces > 0),
-      srtWritten: (r.srt ?? []).length === 2 && r.srt.every((s) => s.cues > 0 && s.format === 'SRT'),
+      srtWritten: (r.srt ?? []).length === 2 && r.srt.every((s) => s.cues > 0 && s.format?.includes('.srt')),
       captionsShownInPlayback: ink.length > 0 && shown.length >= Math.ceil(ink.length * 0.8),
       playbackOverACut: Boolean(
         r.playback &&
