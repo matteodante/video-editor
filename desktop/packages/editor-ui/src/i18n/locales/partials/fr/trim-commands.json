@@ -3,6 +3,7 @@
     "rippleRefused": "Impossible d'appliquer la modification par propagation",
     "rollRefused": "Impossible d'appliquer la modification compensée",
     "slipRefused": "Impossible d'appliquer le décalage",
-    "slideRefused": "Impossible d'appliquer le glissement"
+    "slideRefused": "Impossible d'appliquer le glissement",
+    "speedCurveRefused": "Les modifications par propagation ou compensées, les décalages et les glissements ne peuvent pas modifier un clip avec une courbe de vitesse"
   }
 }

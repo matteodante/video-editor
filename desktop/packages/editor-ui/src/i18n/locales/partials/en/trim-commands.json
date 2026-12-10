@@ -3,6 +3,7 @@
     "rippleRefused": "Couldn't apply the ripple trim",
     "rollRefused": "Couldn't apply the roll trim",
     "slipRefused": "Couldn't apply the slip edit",
-    "slideRefused": "Couldn't apply the slide edit"
+    "slideRefused": "Couldn't apply the slide edit",
+    "speedCurveRefused": "Ripple, roll, slip and slide edits can't change a clip with a speed curve"
   }
 }

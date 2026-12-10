@@ -40,7 +40,11 @@ function lockedTrackIds(tracks: readonly TimelineTrack[]): string[] {
  * resolved them (only when linked selection is on). Partners on locked tracks stay where they
  * are, as a plain trim leaves them; the session would refuse the whole edit otherwise.
  */
-function linkedPartners(ctx: TrimCommandContext, anchorId: string, locked: readonly string[]): TimelineItem[] {
+function linkedPartners(
+  ctx: Pick<TrimCommandContext, 'items' | 'linkedSelectionEnabled'>,
+  anchorId: string,
+  locked: readonly string[],
+): TimelineItem[] {
   return getSynchronizedLinkedItemsForEdit(ctx.items, anchorId, ctx.linkedSelectionEnabled).filter(
     (item) => item.id !== anchorId && !locked.includes(item.trackId),
   )
@@ -75,6 +79,71 @@ function abuttingItems(items: readonly TimelineItem[], item: TimelineItem): Time
       other.trackId === item.trackId &&
       (other.from + other.durationInFrames === item.from || other.from === end),
   )
+}
+
+/** A trim gesture before its delta is known, as a drag starts it. */
+export type TrimGesture =
+  | { kind: 'ripple'; itemId: string; edge: 'start' | 'end' }
+  | { kind: 'roll'; leftId: string; rightId: string }
+  | { kind: 'slip'; itemId: string }
+  | { kind: 'slide'; itemId: string }
+
+/**
+ * The first item with a speed curve that `gesture` would re-time, or undefined. The session
+ * refuses to re-time such a clip (`video_window` in `nle_trim.rs`), so the drag should not start.
+ * The items are the ones the session re-times for any delta:
+ * - ripple: the anchor, its linked partners, and on each sync-locked track the items at the edit
+ *   point a gap splits or a removed range trims (larger shrinks can reach further items; the
+ *   session still refuses those);
+ * - roll: both clips and the linked counterpart pair;
+ * - slip: the anchor and its linked partners;
+ * - slide: the clips abutting each slid clip. The slid clips themselves only move.
+ */
+export function findSpeedCurveTrimBlocker(
+  ctx: Pick<TrimCommandContext, 'items' | 'tracks' | 'linkedSelectionEnabled'>,
+  gesture: TrimGesture,
+): TimelineItem | undefined {
+  const locked = lockedTrackIds(ctx.tracks)
+  const retimed: TimelineItem[] = []
+  if (gesture.kind === 'roll') {
+    const left = findItem(ctx.items, gesture.leftId)
+    const right = findItem(ctx.items, gesture.rightId)
+    const pair = getSynchronizedLinkedCounterpartPairForEdit(
+      ctx.items,
+      gesture.leftId,
+      gesture.rightId,
+      ctx.linkedSelectionEnabled,
+    )
+    if (left) retimed.push(left)
+    if (right) retimed.push(right)
+    if (pair && !locked.includes(pair.leftCounterpart.trackId)) {
+      retimed.push(pair.leftCounterpart, pair.rightCounterpart)
+    }
+  } else {
+    const anchor = findItem(ctx.items, gesture.itemId)
+    if (!anchor) return undefined
+    const members = [anchor, ...linkedPartners(ctx, gesture.itemId, locked)]
+    if (gesture.kind === 'slide') {
+      retimed.push(...members.flatMap((member) => abuttingItems(ctx.items, member)))
+    } else {
+      retimed.push(...members)
+    }
+    if (gesture.kind === 'ripple') {
+      const memberTracks = new Set(members.map((item) => item.trackId))
+      const editPoint = gesture.edge === 'start' ? anchor.from : anchor.from + anchor.durationInFrames
+      for (const item of ctx.items) {
+        const track = ctx.tracks.find((candidate) => candidate.id === item.trackId)
+        if (!track || !isTrackSyncLockEnabled(track) || track.locked || memberTracks.has(track.id)) continue
+        const end = item.from + item.durationInFrames
+        const atEditPoint =
+          gesture.edge === 'start'
+            ? item.from <= editPoint && editPoint < end
+            : item.from < editPoint && editPoint <= end
+        if (atEditPoint) retimed.push(item)
+      }
+    }
+  }
+  return retimed.find((item) => item.speedCurve !== undefined)
 }
 
 /**

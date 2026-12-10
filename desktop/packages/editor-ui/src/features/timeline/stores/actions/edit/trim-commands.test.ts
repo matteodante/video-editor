@@ -10,6 +10,7 @@ import {
   buildRollTrimCommand,
   buildSlideTrimCommand,
   buildSlipTrimCommand,
+  findSpeedCurveTrimBlocker,
   type TrimCommandContext,
 } from './trim-commands'
 
@@ -166,5 +167,65 @@ describe('buildSlideTrimCommand', () => {
       locked_track_ids: ['v3'],
       media_durations: { m1: 300, m2: 240 },
     })
+  })
+})
+
+describe('findSpeedCurveTrimBlocker', () => {
+  const ramp = { keys: [{ frame: 0, speed: 1 }, { frame: 30, speed: 2 }] }
+
+  /** The shared timeline with a speed curve on the items named. */
+  function withRamps(ids: string[], overrides: Partial<TrimCommandContext> = {}) {
+    const ctx = context(overrides)
+    return {
+      ...ctx,
+      items: ctx.items.map((item) => (ids.includes(item.id) ? ({ ...item, speedCurve: ramp } as TimelineItem) : item)),
+    }
+  }
+
+  const blockerId = (ctx: TrimCommandContext, gesture: Parameters<typeof findSpeedCurveTrimBlocker>[1]) =>
+    findSpeedCurveTrimBlocker(ctx, gesture)?.id
+
+  it('lets every gesture start when no item it re-times has a speed curve', () => {
+    const ctx = withRamps(['logo'])
+    expect(blockerId(ctx, { kind: 'ripple', itemId: 'c1', edge: 'end' })).toBeUndefined()
+    expect(blockerId(ctx, { kind: 'roll', leftId: 'c1', rightId: 'c2' })).toBeUndefined()
+    expect(blockerId(ctx, { kind: 'slip', itemId: 'c2' })).toBeUndefined()
+    expect(blockerId(ctx, { kind: 'slide', itemId: 'c2' })).toBeUndefined()
+  })
+
+  it('blocks a ripple, roll or slip of the dragged clip when it has a speed curve', () => {
+    const ctx = withRamps(['c1'])
+    expect(blockerId(ctx, { kind: 'ripple', itemId: 'c1', edge: 'end' })).toBe('c1')
+    expect(blockerId(ctx, { kind: 'slip', itemId: 'c1' })).toBe('c1')
+    expect(blockerId(ctx, { kind: 'roll', leftId: 'c1', rightId: 'c2' })).toBe('c1')
+    expect(blockerId(withRamps(['c2']), { kind: 'roll', leftId: 'c1', rightId: 'c2' })).toBe('c2')
+  })
+
+  it('blocks the gesture when a linked partner or roll counterpart it carries has a speed curve', () => {
+    const ctx = withRamps(['c2a'])
+    expect(blockerId(ctx, { kind: 'ripple', itemId: 'c2', edge: 'start' })).toBe('c2a')
+    expect(blockerId(ctx, { kind: 'slip', itemId: 'c2' })).toBe('c2a')
+    expect(blockerId(ctx, { kind: 'roll', leftId: 'c1', rightId: 'c2' })).toBe('c2a')
+
+    const unlinked = withRamps(['c2a'], { linkedSelectionEnabled: false })
+    expect(blockerId(unlinked, { kind: 'slip', itemId: 'c2' })).toBeUndefined()
+    expect(blockerId(unlinked, { kind: 'roll', leftId: 'c1', rightId: 'c2' })).toBeUndefined()
+  })
+
+  it('blocks a ripple that cuts or trims a speed-ramped item at the edit point on a sync-locked track', () => {
+    // t1 on sync-locked V2 straddles c1's end at 90; nothing on V2 touches c1's start at 0 but t1.
+    const ctx = withRamps(['t1'])
+    expect(blockerId(ctx, { kind: 'ripple', itemId: 'c1', edge: 'end' })).toBe('t1')
+    expect(blockerId(ctx, { kind: 'ripple', itemId: 'c1', edge: 'start' })).toBe('t1')
+    // A shrink of c2's start removes from 90 on; t2, which starts at 100, is out of reach at once.
+    expect(blockerId(withRamps(['t2']), { kind: 'ripple', itemId: 'c2', edge: 'start' })).toBeUndefined()
+    // Tracks without sync lock and locked tracks are not touched.
+    expect(blockerId(withRamps(['bed', 'logo']), { kind: 'ripple', itemId: 'c1', edge: 'end' })).toBeUndefined()
+  })
+
+  it('blocks a slide by the neighbours it re-times, not by the slid clip that only moves', () => {
+    expect(blockerId(withRamps(['c1']), { kind: 'slide', itemId: 'c2' })).toBe('c1')
+    expect(blockerId(withRamps(['c1a']), { kind: 'slide', itemId: 'c2' })).toBe('c1a')
+    expect(blockerId(withRamps(['c2']), { kind: 'slide', itemId: 'c2' })).toBeUndefined()
   })
 })

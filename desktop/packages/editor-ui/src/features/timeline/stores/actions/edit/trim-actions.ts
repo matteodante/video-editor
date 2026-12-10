@@ -19,8 +19,10 @@ import {
   buildRollTrimCommand,
   buildSlideTrimCommand,
   buildSlipTrimCommand,
+  findSpeedCurveTrimBlocker,
   type TrimCommand,
   type TrimCommandContext,
+  type TrimGesture,
 } from './trim-commands'
 import type { TimelineItem } from '@/types/timeline'
 
@@ -269,6 +271,25 @@ function readTrimCommandContext(): TrimCommandContext {
     compositionId: getActiveSessionCompositionId(),
     newId: () => crypto.randomUUID(),
   }
+}
+
+/**
+ * Whether the session would refuse `gesture` because it re-times a clip with a speed curve
+ * (`findSpeedCurveTrimBlocker`). A drag checks this before it starts its live preview.
+ */
+export function isSpeedCurveTrimBlocked(gesture: TrimGesture): boolean {
+  const { items, tracks } = useItemsStore.getState()
+  return (
+    findSpeedCurveTrimBlocker(
+      { items, tracks, linkedSelectionEnabled: isLinkedSelectionEnabled() },
+      gesture,
+    ) !== undefined
+  )
+}
+
+/** Tells the user why a ripple, roll, slip or slide did not start on a speed-ramped clip. */
+export function warnSpeedCurveTrimRefused(): void {
+  toast.warning(i18n.t('trimCommands.speedCurveRefused'))
 }
 
 type TrimKind = 'ripple' | 'roll' | 'slip' | 'slide'

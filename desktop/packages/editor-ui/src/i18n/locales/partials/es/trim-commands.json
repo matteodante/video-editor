@@ -3,6 +3,7 @@
     "rippleRefused": "No se pudo aplicar la edición de rizo",
     "rollRefused": "No se pudo aplicar la edición de rotación",
     "slipRefused": "No se pudo aplicar el desplazamiento",
-    "slideRefused": "No se pudo aplicar el deslizamiento"
+    "slideRefused": "No se pudo aplicar el deslizamiento",
+    "speedCurveRefused": "Las ediciones de rizo, rotación, desplazamiento y deslizamiento no pueden cambiar un clip con curva de velocidad"
   }
 }
