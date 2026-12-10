@@ -163,6 +163,24 @@ export async function downloadModel(options: {
   }
 }
 
+/**
+ * Deletes the Whisper files the Node transcription worker of earlier versions cached under
+ * `<modelsRoot>/onnx-community/` (nothing reads them since the engine transcribes), then that
+ * folder if it is left empty. Returns the names of the folders removed.
+ */
+export async function removeEarlierWhisperCache(modelsRoot: string): Promise<string[]> {
+  const cacheRoot = path.join(modelsRoot, 'onnx-community')
+  const entries = await fs.readdir(cacheRoot, { withFileTypes: true }).catch(() => [])
+  const removed: string[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith('whisper-')) continue
+    await fs.rm(path.join(cacheRoot, entry.name), { recursive: true, force: true })
+    removed.push(entry.name)
+  }
+  if (removed.length > 0) await fs.rmdir(cacheRoot).catch(() => {})
+  return removed
+}
+
 function requireHost(getHost: () => EngineHost | null): EngineHost {
   const host = getHost()
   if (!host) throw new Error('EngineHost is not initialized')

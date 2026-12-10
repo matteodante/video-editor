@@ -70,7 +70,7 @@ import {
 } from './channels'
 import { EngineHost } from './engine-host'
 import { registerViewerIpc } from './viewer-ipc'
-import { registerAiIpc, registerCaptionsIpc, resolveOnnxRuntimePath } from './ai-host'
+import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveOnnxRuntimePath } from './ai-host'
 import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
 import {
@@ -350,10 +350,14 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       cloudOrigin: options.cloudOrigin,
       cloudForwardedHeaders: options.cloudForwardedHeaders,
     })
+    const modelsRoot = path.join(app.getPath('userData'), 'models')
+    removeEarlierWhisperCache(modelsRoot).catch((error: unknown) => {
+      console.error(`[ai] could not remove the earlier Whisper cache: ${String(error)}`)
+    })
     registerAiIpc({
       ipcMain,
       getHost: () => host,
-      modelsRoot: path.join(app.getPath('userData'), 'models'),
+      modelsRoot,
       runtimePath: resolveOnnxRuntimePath({
         isPackaged: app.isPackaged,
         resourcesPath: process.resourcesPath,

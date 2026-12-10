@@ -11,6 +11,7 @@ import {
   downloadToPart,
   registerAiIpc,
   registerCaptionsIpc,
+  removeEarlierWhisperCache,
   resolveOnnxRuntimePath,
 } from './ai-host'
 import {
@@ -329,6 +330,31 @@ function fakeIpc() {
     invoke: (channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!(event, ...args)),
   }
 }
+
+describe('removeEarlierWhisperCache', () => {
+  it('deletes the Whisper folders of the earlier Node worker and leaves the engine models', async () => {
+    const write = async (rel: string) => {
+      await fs.mkdir(path.dirname(path.join(tmp, rel)), { recursive: true })
+      await fs.writeFile(path.join(tmp, rel), 'x')
+    }
+    await write('onnx-community/whisper-base_timestamped/onnx/encoder_model.onnx')
+    await write('onnx-community/whisper-large-v3-turbo/config.json')
+    await write('whisper-base/onnx/encoder_model.onnx')
+
+    expect((await removeEarlierWhisperCache(tmp)).sort()).toEqual(['whisper-base_timestamped', 'whisper-large-v3-turbo'])
+    expect((await fs.readdir(tmp)).sort()).toEqual(['whisper-base'])
+    expect(await fs.readdir(path.join(tmp, 'whisper-base/onnx'))).toEqual(['encoder_model.onnx'])
+  })
+
+  it('keeps other files in the folder and does nothing without one', async () => {
+    await fs.mkdir(path.join(tmp, 'onnx-community/whisper-tiny'), { recursive: true })
+    await fs.writeFile(path.join(tmp, 'onnx-community/notes.txt'), 'x')
+
+    expect(await removeEarlierWhisperCache(tmp)).toEqual(['whisper-tiny'])
+    expect(await fs.readdir(path.join(tmp, 'onnx-community'))).toEqual(['notes.txt'])
+    expect(await removeEarlierWhisperCache(path.join(tmp, 'missing'))).toEqual([])
+  })
+})
 
 describe('registerAiIpc', () => {
   it('transcribes in the engine with the models root and runtime path, pushing polled progress', async () => {
