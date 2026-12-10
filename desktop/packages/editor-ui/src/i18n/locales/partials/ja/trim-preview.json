@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "トリムプレビュー",
+    "outgoing": "アウトゴーイング",
+    "incoming": "インカミング",
+    "firstFrame": "最初のフレーム",
+    "lastFrame": "最後のフレーム",
+    "noClipBefore": "この編集点の前にクリップがありません",
+    "noClipAfter": "この編集点の後にクリップがありません",
+    "noVideo": "表示するビデオがありません"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "Kırpma önizlemesi",
+    "outgoing": "Giden",
+    "incoming": "Gelen",
+    "firstFrame": "İlk kare",
+    "lastFrame": "Son kare",
+    "noClipBefore": "Bu kesimden önce klip yok",
+    "noClipAfter": "Bu kesimden sonra klip yok",
+    "noVideo": "Gösterilecek video yok"
+  }
+}

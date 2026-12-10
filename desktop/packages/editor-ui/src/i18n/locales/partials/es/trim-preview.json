@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "Vista previa del recorte",
+    "outgoing": "Saliente",
+    "incoming": "Entrante",
+    "firstFrame": "Primer fotograma",
+    "lastFrame": "Último fotograma",
+    "noClipBefore": "No hay ningún clip antes de esta edición",
+    "noClipAfter": "No hay ningún clip después de esta edición",
+    "noVideo": "No hay vídeo que mostrar"
+  }
+}

@@ -3,6 +3,7 @@ export { PlaybackControls } from '@/features/preview/components/playback-control
 export { AlignmentToolbar } from '@/features/preview/components/alignment-hud'
 export { TimecodeDisplay } from '@/features/preview/components/timecode-display'
 export { PreviewZoomControls } from '@/features/preview/components/preview-zoom-controls'
+export { TrimPreviewOverlay } from '@/features/preview/components/trim-preview-overlay'
 
 export const importSourceMonitor = () => import('@/features/preview/components/source-monitor')
 export const importInlineSourcePreview = () =>

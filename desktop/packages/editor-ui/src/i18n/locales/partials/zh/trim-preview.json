@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "修剪预览",
+    "outgoing": "传出",
+    "incoming": "传入",
+    "firstFrame": "第一帧",
+    "lastFrame": "最后一帧",
+    "noClipBefore": "此编辑点之前没有片段",
+    "noClipAfter": "此编辑点之后没有片段",
+    "noVideo": "没有可显示的视频"
+  }
+}
