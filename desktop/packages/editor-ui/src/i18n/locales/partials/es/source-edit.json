@@ -1,0 +1,17 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "Abre primero una fuente en el monitor de origen",
+      "loadFailed": "No se pudo cargar el medio de origen",
+      "patchDisabled": "Activa primero las pistas de destino V y/o A de la fuente",
+      "audioPatchDisabled": "Activa la pista de destino A de la fuente para editar audio",
+      "videoPatchDisabled": "Activa la pista de destino V de la fuente para editar esta fuente",
+      "noTargets": "No se pudieron determinar las pistas de destino de la fuente",
+      "lockedTarget": "La pista de destino {{name}} está bloqueada",
+      "fitToFillNeedsRecordRange": "Ajustar para rellenar necesita un punto de entrada y uno de salida en la línea de tiempo",
+      "insertApplied": "Edición de inserción aplicada",
+      "overwriteApplied": "Edición de sobrescritura aplicada",
+      "failed": "No se pudo aplicar la edición"
+    }
+  }
+}

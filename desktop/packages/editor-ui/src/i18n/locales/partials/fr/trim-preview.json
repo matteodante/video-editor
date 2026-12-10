@@ -1,0 +1,12 @@
+{
+  "trimPreview": {
+    "title": "Aperçu du découpage",
+    "outgoing": "Sortant",
+    "incoming": "Entrant",
+    "firstFrame": "Première image",
+    "lastFrame": "Dernière image",
+    "noClipBefore": "Aucun clip avant cette coupe",
+    "noClipAfter": "Aucun clip après cette coupe",
+    "noVideo": "Aucune vidéo à afficher"
+  }
+}

@@ -20,8 +20,13 @@ pub mod composition;
 pub mod effects;
 mod io;
 pub mod keyframes;
+pub mod nle_trim;
 pub mod templates;
 pub mod timeline;
+
+pub use nle_trim::{
+    EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -325,6 +330,42 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "importTemplatePackage",
         domain: "composition",
         description: "Add a Motion Graphics Template package's compositions and media to the project",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "insertEdit",
+        domain: "timeline",
+        description: "Three/four-point insert: split and push later items on targets and sync-locked tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "overwriteEdit",
+        domain: "timeline",
+        description: "Three/four-point overwrite: replace the record range on the target tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rippleTrim",
+        domain: "timeline",
+        description: "Move a clip edge and shift later items on its track and sync-locked tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rollTrim",
+        domain: "timeline",
+        description: "Move the edit point between two adjacent clips without shifting",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "slipTrim",
+        domain: "timeline",
+        description: "Shift a clip's source window, keeping its position and length",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "slideTrim",
+        domain: "timeline",
+        description: "Move a clip between its neighbours, which absorb the move",
         mutates_timeline: true,
     },
 ];
@@ -759,6 +800,72 @@ pub enum Command {
     ImportTemplatePackage {
         package_json: String,
     },
+    /// Fields: [`EditArgs`].
+    InsertEdit(Box<EditArgs>),
+    /// Fields: [`EditArgs`].
+    OverwriteEdit(Box<EditArgs>),
+    RippleTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        edge: TrimEdge,
+        delta: i64,
+        #[serde(default)]
+        linked_item_ids: Vec<String>,
+        #[serde(default)]
+        sync_locked_track_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        split_ids: BTreeMap<String, String>,
+        /// See [`SplitGroups`].
+        #[serde(default)]
+        split_group_ids: SplitGroups,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
+    RollTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        left_item_id: String,
+        right_item_id: String,
+        delta: i64,
+        #[serde(default)]
+        linked_edits: Vec<RollPair>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
+    SlipTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        delta: i64,
+        #[serde(default)]
+        linked_item_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
+    SlideTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        delta: i64,
+        #[serde(default)]
+        linked_item_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+        /// The `originId` of the slid clips and their neighbours, by item id: display data the
+        /// session does not keep. Pieces of one clip share it, and only a slide between pieces of
+        /// one origin keeps the picture continuous. An item left out has none.
+        #[serde(default)]
+        origin_ids: BTreeMap<String, String>,
+    },
 }
 
 impl Command {
@@ -813,6 +920,12 @@ impl Command {
             Self::SetCompositionControls { .. } => "setCompositionControls",
             Self::SetCompositionControlOverride { .. } => "setCompositionControlOverride",
             Self::ImportTemplatePackage { .. } => "importTemplatePackage",
+            Self::InsertEdit(_) => "insertEdit",
+            Self::OverwriteEdit(_) => "overwriteEdit",
+            Self::RippleTrim { .. } => "rippleTrim",
+            Self::RollTrim { .. } => "rollTrim",
+            Self::SlipTrim { .. } => "slipTrim",
+            Self::SlideTrim { .. } => "slideTrim",
         }
     }
 
@@ -870,6 +983,11 @@ impl Command {
             }
             Self::SetCompositionControls { composition_id, .. } => Some(composition_id.as_str()),
             Self::ImportTemplatePackage { .. } => None,
+            Self::InsertEdit(args) | Self::OverwriteEdit(args) => args.composition_id.as_deref(),
+            Self::RippleTrim { composition_id, .. }
+            | Self::RollTrim { composition_id, .. }
+            | Self::SlipTrim { composition_id, .. }
+            | Self::SlideTrim { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -897,6 +1015,40 @@ pub struct SessionDelta {
     pub changes: Vec<ChangeKind>,
     pub affected_item_ids: Vec<String>,
     pub affected_frame_ranges: Vec<(i64, i64)>,
+    /// The transitions an editorial command removed because their clips can no longer hold
+    /// them, in timeline order. Empty for every other command and for an undo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transition_breakages: Vec<TransitionBreakage>,
+}
+
+/// Why an edit removed a transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionBreakageReason {
+    /// A clip of the transition is gone and no clip next to the other one can take its place.
+    ClipDeleted,
+    /// Its clips are on different tracks.
+    CrossTrack,
+    /// Its clips no longer meet or overlap at the cut.
+    NotAdjacent,
+    /// A clip of the transition is not a video, a still or a composition.
+    InvalidType,
+    /// Its clips have no media past the cut for a transition of any length.
+    InsufficientHandle,
+    /// The overlap under it, or a clip, is too short for any length.
+    InvalidDuration,
+}
+
+/// A transition an edit removed, with the message the editor shows for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionBreakage {
+    pub transition_id: String,
+    pub reason: TransitionBreakageReason,
+    pub message: String,
+    /// The clips that broke it: the deleted ones for [`TransitionBreakageReason::ClipDeleted`],
+    /// else both of its clips.
+    pub affected_clip_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1090,6 +1242,10 @@ pub(crate) enum InverseOp {
         compositions: Vec<String>,
         media: Vec<String>,
     },
+    RestoreNleEdit {
+        composition_id: Option<String>,
+        undo: Box<nle_trim::NleUndo>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1154,6 +1310,7 @@ pub(crate) fn execute(
         changes: Vec::new(),
         affected_item_ids: Vec::new(),
         affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
     };
     let inv = match cmd {
         Command::AddTrack { .. }
@@ -1205,6 +1362,12 @@ pub(crate) fn execute(
         | Command::SetCompositionControls { .. }
         | Command::SetCompositionControlOverride { .. }
         | Command::ImportTemplatePackage { .. } => templates::exec(project, cmd, &mut delta)?,
+        Command::InsertEdit(_)
+        | Command::OverwriteEdit(_)
+        | Command::RippleTrim { .. }
+        | Command::RollTrim { .. }
+        | Command::SlipTrim { .. }
+        | Command::SlideTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1253,6 +1416,23 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("packageJson", "package_json"),
         ("workingFormat", "working_format"),
         ("colorManagement", "color_management"),
+        ("recordIn", "record_in"),
+        ("recordOut", "record_out"),
+        ("videoTrackId", "video_track_id"),
+        ("audioTrackId", "audio_track_id"),
+        ("videoItemId", "video_item_id"),
+        ("audioItemId", "audio_item_id"),
+        ("syncLockedTrackIds", "sync_locked_track_ids"),
+        ("lockedTrackIds", "locked_track_ids"),
+        ("splitIds", "split_ids"),
+        ("splitGroupIds", "split_group_ids"),
+        ("linkedGroupId", "linked_group_id"),
+        ("linkedItemIds", "linked_item_ids"),
+        ("leftItemId", "left_item_id"),
+        ("rightItemId", "right_item_id"),
+        ("linkedEdits", "linked_edits"),
+        ("mediaDurations", "media_durations"),
+        ("originIds", "origin_ids"),
     ];
     FIELD_ALIASES
 }
@@ -1310,5 +1490,6 @@ pub(crate) fn apply_inverse(
         InverseOp::RestoreControlOverride { .. } | InverseOp::RemoveImportedTemplate { .. } => {
             templates::apply_inverse(project, inv, delta_command)
         }
+        InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
     }
 }

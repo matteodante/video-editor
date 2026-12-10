@@ -1,4 +1,11 @@
-import { useRef, useEffect, useMemo, useCallback } from 'react'
+import {
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 import { AbsoluteFill } from '@/features/preview/deps/player-core'
 import {
   useClock,
@@ -22,6 +29,8 @@ interface SourceCompositionProps {
   mediaType: 'video' | 'audio' | 'image' | 'lottie'
   pausedFrameSource?: 'clock' | 'source-player'
   forceFastScrub?: boolean
+  /** Where a click on the audio waveform seeks; without it the waveform seeks the source clock directly. */
+  onSeekFrame?: (frame: number) => void
 }
 
 function useSourceMonitorVideoSrc(mediaId: string | undefined, src: string): string {
@@ -46,6 +55,7 @@ export function SourceComposition({
   mediaType,
   pausedFrameSource = 'source-player',
   forceFastScrub = false,
+  onSeekFrame,
 }: SourceCompositionProps) {
   if (mediaType === 'video') {
     return (
@@ -63,7 +73,7 @@ export function SourceComposition({
   if (mediaType === 'lottie') {
     return <LottieSource src={src} />
   }
-  return <AudioSource mediaId={mediaId} src={src} />
+  return <AudioSource mediaId={mediaId} src={src} onSeekFrame={onSeekFrame} />
 }
 
 function LottieSource({ src }: { src: string }) {
@@ -309,7 +319,15 @@ function ImageSource({ src }: { src: string }) {
   )
 }
 
-function AudioSource({ mediaId, src }: { mediaId?: string; src: string }) {
+function AudioSource({
+  mediaId,
+  src,
+  onSeekFrame,
+}: {
+  mediaId?: string
+  src: string
+  onSeekFrame?: (frame: number) => void
+}) {
   const audioRef = useRef<HTMLAudioElement>(null)
   const clock = useClock()
   const playing = useClockIsPlaying()
@@ -383,12 +401,34 @@ function AudioSource({ mediaId, src }: { mediaId?: string; src: string }) {
         Math.min(durationInFrames - 1, Math.round(timeSeconds * Math.max(1, fps))),
       )
       lastFrameRef.current = frame
+      if (onSeekFrame) {
+        onSeekFrame(frame)
+        return
+      }
       useSourcePlayerStore.getState().setCurrentSourceFrame(frame)
       player.seek(frame)
     },
-    [durationInFrames, fps, player],
+    [durationInFrames, fps, onSeekFrame, player],
   )
 
+  return (
+    <SourceAudioPicture
+      mediaId={mediaId}
+      src={src}
+      durationSeconds={durationInFrames / Math.max(1, fps)}
+      currentTimeSeconds={clock.currentFrame / Math.max(1, fps)}
+      onSeekSeconds={handleSeekSeconds}
+    >
+      <audio ref={audioRef} src={src} preload="auto" />
+    </SourceAudioPicture>
+  )
+}
+
+/** An audio file's picture in the Source Monitor: its waveform with the playhead, whichever engine plays the sound. */
+export function SourceAudioPicture({
+  children,
+  ...waveform
+}: ComponentProps<typeof SourceAudioWaveform> & { children?: ReactNode }) {
   return (
     <AbsoluteFill
       style={{
@@ -410,15 +450,9 @@ function AudioSource({ mediaId, src }: { mediaId?: string; src: string }) {
           justifyContent: 'center',
         }}
       >
-        <SourceAudioWaveform
-          mediaId={mediaId}
-          src={src}
-          durationSeconds={durationInFrames / Math.max(1, fps)}
-          currentTimeSeconds={clock.currentFrame / Math.max(1, fps)}
-          onSeekSeconds={handleSeekSeconds}
-        />
+        <SourceAudioWaveform {...waveform} />
       </div>
-      <audio ref={audioRef} src={src} preload="auto" />
+      {children}
     </AbsoluteFill>
   )
 }

@@ -432,6 +432,8 @@
           "clearInOut": "Limpar pontos de entrada/saída",
           "insertEdit": "Edição de inserção",
           "overwriteEdit": "Edição de sobrescrita",
+          "insertEditFitToFill": "Edição de inserção (ajustar para preencher)",
+          "overwriteEditFitToFill": "Edição de sobrescrita (ajustar para preencher)",
           "saveProject": "Salvar projeto",
           "exportVideo": "Exportar vídeo",
           "openSceneBrowser": "Abrir o navegador de cenas (pesquisar legendas de IA)",

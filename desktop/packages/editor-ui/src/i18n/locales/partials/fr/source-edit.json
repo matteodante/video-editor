@@ -1,0 +1,17 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "Ouvrez d'abord une source dans le moniteur source",
+      "loadFailed": "Impossible de charger le média source",
+      "patchDisabled": "Activez d'abord les pistes cibles V et/ou A de la source",
+      "audioPatchDisabled": "Activez la piste cible A de la source pour modifier l'audio",
+      "videoPatchDisabled": "Activez la piste cible V de la source pour modifier cette source",
+      "noTargets": "Impossible de déterminer les pistes cibles de la source",
+      "lockedTarget": "La piste cible {{name}} est verrouillée",
+      "fitToFillNeedsRecordRange": "Adapter à la durée nécessite un point d'entrée et un point de sortie sur la timeline",
+      "insertApplied": "Modification d'insertion appliquée",
+      "overwriteApplied": "Modification d'écrasement appliquée",
+      "failed": "Impossible d'appliquer la modification"
+    }
+  }
+}

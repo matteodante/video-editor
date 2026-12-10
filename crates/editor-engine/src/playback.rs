@@ -11,10 +11,12 @@ use crate::ram_cache::{
     encode_bgra_to_ycbcr420,
 };
 use crate::render_graph::TwoTierNodeCache;
+use crate::reverse_audio::{ReverseAudio, ReverseClock, is_reverse_speed};
 use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place};
 use crate::schedule::{Action, Request, Scheduler, Span};
 use crate::source::backend_for;
 use crate::video::Videos;
+use editor_core::audio::AudioPlan;
 use editor_core::lottie::LottieTiming;
 use editor_core::project::Project;
 use editor_core::time::Rate;
@@ -39,6 +41,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 const GRACE: Duration = Duration::from_millis(5);
+/// How long a reverse play waits for its clock to reach the next frame before it looks at its messages again.
+const REVERSE_POLL: Duration = Duration::from_millis(2);
 
 const STILLS: usize = 4;
 
@@ -110,6 +114,7 @@ struct Shared {
     delivery_dead: AtomicBool,
     ram_readbacks_in_flight: AtomicUsize,
     failure: Mutex<Option<String>>,
+    reverse: Arc<ReverseClock>,
 }
 
 impl Shared {
@@ -178,6 +183,32 @@ pub struct Playback<P: FramePresenter> {
     ram_state: Arc<Mutex<RamPreviewTracker>>,
     frames: AtomicUsize,
     size: (u32, u32),
+    sink: AudioSink,
+    /// The audio plan and files reverse play mixes from; `None` for a clip playback (no reverse play).
+    audio_doc: Mutex<Option<AudioDoc>>,
+    reverse_audio: Mutex<Option<ReverseAudio>>,
+}
+
+type AudioDoc = (Arc<AudioPlan>, HashMap<String, PathBuf>);
+
+#[derive(Clone, Copy)]
+enum AudioSink {
+    Device,
+    Headless,
+}
+
+/// The plan of a project without audio: reverse play still needs its frame rate and length for the playhead.
+fn silent_plan(project: &Project) -> AudioPlan {
+    AudioPlan {
+        fps: project.fps,
+        rate: editor_core::time::to_rate(project.fps),
+        duration_in_frames: project.length_in_frames(),
+        master_db: 0.0,
+        bus_audio_eq: None,
+        clips: Vec::new(),
+        transitions: Vec::new(),
+        strips: Vec::new(),
+    }
 }
 
 static LIVE_THREADS: AtomicUsize = AtomicUsize::new(0);
@@ -186,10 +217,10 @@ pub fn live_threads() -> usize {
     LIVE_THREADS.load(Ordering::Relaxed)
 }
 
-struct Running;
+pub(crate) struct Running;
 
 impl Running {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         LIVE_THREADS.fetch_add(1, Ordering::Relaxed);
         Running
     }
@@ -216,6 +247,12 @@ impl<P: FramePresenter> Drop for Playback<P> {
         }
         drop(
             self.audio
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .take(),
+        );
+        drop(
+            self.reverse_audio
                 .get_mut()
                 .unwrap_or_else(|e| e.into_inner())
                 .take(),
@@ -606,6 +643,60 @@ where
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
+        Self::spawn_project_inner(
+            gpu,
+            setup,
+            presenter,
+            color_spaces,
+            scope_presenter,
+            budget,
+            AudioSink::Device,
+            on_frame,
+            on_scope,
+        )
+    }
+
+    /// A media viewer's playback: a project with no scopes, on the viewer's own budget. A viewer of a file without
+    /// audio keeps a headless clock instead of opening an output stream of silence.
+    pub fn spawn_media_viewer(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        budget: MemoryBudget,
+        has_audio: bool,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
+        let sink = if has_audio {
+            AudioSink::Device
+        } else {
+            AudioSink::Headless
+        };
+        Self::spawn_project_inner(
+            gpu,
+            setup,
+            presenter,
+            color_spaces,
+            None,
+            budget,
+            sink,
+            on_frame,
+            |_| {},
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_project_inner(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        scope_presenter: Option<P>,
+        budget: MemoryBudget,
+        sink: AudioSink,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+        on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
         // Playback draws Motion Graphics Template instances as their own compositions.
         let setup = ProjectSetup {
             project: setup.project.for_render(),
@@ -628,11 +719,15 @@ where
                 crate::kits::working_format_for(&gpu.device, setup.project.working_format);
             provider.prewarm_gpu_stages(&gpu.device, working::texture_format(working), PICTURE);
         }
-        let audio = setup
-            .project
-            .audio()
-            .ok()
-            .map(|plan| AudioOutput::spawn(Arc::new(plan), setup.files.clone()));
+        let plan = setup.project.audio().ok().map(Arc::new);
+        let audio = plan.clone().map(|plan| match sink {
+            AudioSink::Device => AudioOutput::spawn(plan, setup.files.clone()),
+            AudioSink::Headless => AudioOutput::spawn_headless(plan, setup.files.clone()),
+        });
+        let audio_doc = (
+            plan.unwrap_or_else(|| Arc::new(silent_plan(&setup.project))),
+            setup.files.clone(),
+        );
         let ram_cache = (presenter.format() == wgpu::TextureFormat::Bgra8Unorm).then(|| {
             let mut cache = PreviewRamCache::new(budget.ram_cache_bytes);
             cache.configure(
@@ -642,7 +737,7 @@ where
             );
             Arc::new(Mutex::new(cache))
         });
-        Self::start_with_scopes_and_audio(
+        let mut playback = Self::start_with_scopes_and_audio(
             gpu,
             size,
             frames as usize,
@@ -678,7 +773,13 @@ where
                     readback_pool,
                 )
             },
-        )
+        )?;
+        playback.sink = sink;
+        *playback
+            .audio_doc
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner()) = Some(audio_doc);
+        Ok(playback)
     }
 
     fn start(
@@ -857,6 +958,9 @@ where
                     ram_state,
                     frames: AtomicUsize::new(frames),
                     size,
+                    sink: AudioSink::Device,
+                    audio_doc: Mutex::new(None),
+                    reverse_audio: Mutex::new(None),
                 });
             }
             Ok(Err(e)) => e,
@@ -981,6 +1085,30 @@ where
                 eprintln!("[rust-diag] send_err msg={msg}");
                 return Err(EngineError(msg));
             }
+            Request::Reverse { from, speed } => {
+                let reason = if *from >= total_frames {
+                    Some(format!(
+                        "the clip has {} frames, not {}",
+                        total_frames,
+                        from + 1
+                    ))
+                } else if !is_reverse_speed(*speed) {
+                    Some(format!("a reverse speed of {speed}: 1, 2 or 4"))
+                } else if self
+                    .audio_doc
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_none()
+                {
+                    Some("reverse play needs a project playback".to_string())
+                } else {
+                    None
+                };
+                if let Some(msg) = reason {
+                    eprintln!("[rust-diag] send_err msg={msg}");
+                    return Err(EngineError(msg));
+                }
+            }
             _ => {}
         }
         enum AudioAction {
@@ -1007,7 +1135,10 @@ where
                 }
             }
             Request::Seek(n) => AudioAction::Seek(*n),
-            Request::Stop | Request::Cached(_) | Request::RamPreview { .. } => AudioAction::Pause,
+            Request::Stop
+            | Request::Cached(_)
+            | Request::RamPreview { .. }
+            | Request::Reverse { .. } => AudioAction::Pause,
         };
         let ram_info = match &request {
             Request::RamPreview { from, end } => {
@@ -1028,7 +1159,18 @@ where
                 return Err(EngineError(msg));
             }
         };
+        // The reverse clock starts before the producer hears of the request, so its first look finds it running; any
+        // other request ends a reverse play first.
+        let reverse = match &request {
+            Request::Reverse { from, speed } => Some((*from, *speed)),
+            _ => None,
+        };
+        match reverse {
+            Some((from, speed)) => self.start_reverse(from, speed)?,
+            None => self.stop_reverse(),
+        }
         if requests.1.send(Message::Request(number, request)).is_err() {
+            self.stop_reverse();
             eprintln!("[rust-diag] send_err msg=the producer has stopped");
             return Err(EngineError("the producer has stopped".into()));
         }
@@ -1111,6 +1253,7 @@ where
             self.frames.store(len as usize, Ordering::Relaxed);
         }
         let audio_plan = project.audio();
+        let silent = audio_plan.is_err().then(|| silent_plan(&project));
         self.requests
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1121,13 +1264,44 @@ where
                 files.clone(),
             ))
             .map_err(|_| EngineError("the playback has stopped".into()))?;
+        let doc_plan = match (&audio_plan, silent) {
+            (Ok(plan), _) => Arc::new(plan.clone()),
+            (Err(_), Some(silent)) => Arc::new(silent),
+            (Err(_), None) => Arc::new(AudioPlan {
+                fps: 30.0,
+                rate: Rate::new(30, 1),
+                duration_in_frames: 0,
+                master_db: 0.0,
+                bus_audio_eq: None,
+                clips: Vec::new(),
+                transitions: Vec::new(),
+                strips: Vec::new(),
+            }),
+        };
+        {
+            let mut doc = self.audio_doc.lock().unwrap_or_else(|e| e.into_inner());
+            if doc.is_some() {
+                *doc = Some((Arc::clone(&doc_plan), files.clone()));
+                if let Some(reverse) = self
+                    .reverse_audio
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                {
+                    reverse.update(doc_plan, files.clone());
+                }
+            }
+        }
         let mut audio_guard = self.audio.lock().unwrap_or_else(|e| e.into_inner());
         match audio_plan {
             Ok(plan) => {
                 if let Some(audio) = audio_guard.as_ref() {
                     audio.update(Arc::new(plan), files);
                 } else {
-                    let spawned = AudioOutput::spawn(Arc::new(plan), files);
+                    let spawned = match self.sink {
+                        AudioSink::Device => AudioOutput::spawn(Arc::new(plan), files),
+                        AudioSink::Headless => AudioOutput::spawn_headless(Arc::new(plan), files),
+                    };
                     let (vol, muted) = *self.monitor.lock().unwrap_or_else(|e| e.into_inner());
                     spawned.set_monitor(vol, muted);
                     *audio_guard = Some(spawned);
@@ -1180,6 +1354,7 @@ where
 
     pub fn set_monitor_audio(&self, volume: f32, muted: bool) {
         *self.monitor.lock().unwrap_or_else(|e| e.into_inner()) = (volume, muted);
+        self.shared.reverse.set_monitor(volume, muted);
         if let Some(audio) = self
             .audio
             .lock()
@@ -1214,7 +1389,11 @@ where
         }
     }
 
+    /// The audio clock: the reverse playhead while a reverse play runs, else the forward output's.
     pub fn audio_telemetry(&self) -> AudioTelemetry {
+        if self.shared.reverse.is_running() {
+            return self.shared.reverse.telemetry();
+        }
         self.audio
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1225,6 +1404,41 @@ where
 
     pub fn frames(&self) -> usize {
         self.frames.load(Ordering::Relaxed)
+    }
+
+    /// Whether a reverse play is running (it ends at frame 0, on any other request, or on [`Playback::stop_reverse`]).
+    pub fn reverse_active(&self) -> bool {
+        self.shared.reverse.is_running()
+    }
+
+    fn start_reverse(&self, from: usize, speed: u32) -> Result<(), EngineError> {
+        let mut reverse = self.reverse_audio.lock().unwrap_or_else(|e| e.into_inner());
+        if reverse.is_none() {
+            let Some((plan, files)) = self
+                .audio_doc
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+            else {
+                return Err(EngineError("reverse play needs a project playback".into()));
+            };
+            let headless = matches!(self.sink, AudioSink::Headless);
+            *reverse = Some(
+                ReverseAudio::spawn(Arc::clone(&self.shared.reverse), plan, files, headless)
+                    .map_err(EngineError)?,
+            );
+        }
+        if let Some(reverse) = reverse.as_ref() {
+            reverse.start(from, speed);
+        }
+        Ok(())
+    }
+
+    /// Ends a reverse play where its playhead is; the producer holds the last frame it drew.
+    pub fn stop_reverse(&self) {
+        if self.shared.reverse.is_running() {
+            self.shared.reverse.stop();
+        }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -1817,34 +2031,76 @@ struct ProjectKits {
     transitions: Transitions,
 }
 
-enum ParkedKits {
-    None,
-    Warming(wgpu::Device),
-    Ready(Box<ProjectKits>),
+/// Kit sets compiled for one device and not in use. A playback takes one instead of compiling its shaders (40 ms on an
+/// M4, on the opener's thread) and parks it back when it closes. The program and each media viewer hold one while open.
+struct ParkedKits {
+    ready: Vec<ProjectKits>,
+    /// The device a set is compiling for in the background.
+    warming: Option<wgpu::Device>,
 }
 
-static PARKED_KITS: Mutex<ParkedKits> = Mutex::new(ParkedKits::None);
+/// The sets kept back: one per media viewer key.
+const PARKED_KIT_SETS: usize = 3;
+
+static PARKED_KITS: Mutex<ParkedKits> = Mutex::new(ParkedKits {
+    ready: Vec::new(),
+    warming: None,
+});
 static KITS_PARKED: Condvar = Condvar::new();
 
 fn parked_kits() -> MutexGuard<'static, ParkedKits> {
     PARKED_KITS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+impl ParkedKits {
+    /// Keeps only `device`'s sets: one pool serves one device at a time.
+    fn keep_for(&mut self, device: &wgpu::Device) {
+        self.ready.retain(|kits| kits.device == *device);
+    }
+
+    fn park(&mut self, kits: ProjectKits) {
+        self.keep_for(&kits.device);
+        if self.ready.len() < PARKED_KIT_SETS {
+            self.ready.push(kits);
+        }
+    }
+
+    /// Starts a set compiling for `gpu` on its own thread; `warming` names the device from now on.
+    fn refill(&mut self, gpu: &Gpu, color_spaces: &Arc<ColorSpaceRegistry>) {
+        let (gpu, color_spaces) = (gpu.clone(), color_spaces.clone());
+        self.warming = Some(gpu.device.clone());
+        let spawned = std::thread::Builder::new()
+            .name("kits-refill".into())
+            .spawn(move || {
+                let mut warming = Warming(&gpu.device, None);
+                match ProjectKits::compile(&gpu, color_spaces, WorkingFormat::Float16) {
+                    Ok(kits) => warming.1 = Some(kits),
+                    Err(e) => eprintln!("[rust-diag] kits_refill err={e}"),
+                }
+            });
+        if spawned.is_err() {
+            self.warming = None;
+        }
+    }
+}
+
+/// Compiles one kit set for `gpu` and parks it, unless one is parked or compiling already.
 pub fn prewarm_project_kits(
     gpu: &Gpu,
     color_spaces: Arc<ColorSpaceRegistry>,
 ) -> Result<(), EngineError> {
     {
-        let mut parked = parked_kits();
-        match &*parked {
-            ParkedKits::Ready(kits)
-                if kits.device == gpu.device && kits.working == WorkingFormat::Float16 =>
-            {
-                return Ok(());
-            }
-            ParkedKits::Warming(device) if *device == gpu.device => return Ok(()),
-            _ => *parked = ParkedKits::Warming(gpu.device.clone()),
+        let mut pool = parked_kits();
+        pool.keep_for(&gpu.device);
+        if pool
+            .ready
+            .iter()
+            .any(|kits| kits.working == WorkingFormat::Float16)
+            || pool.warming.as_ref() == Some(&gpu.device)
+        {
+            return Ok(());
         }
+        pool.warming = Some(gpu.device.clone());
     }
     let mut warming = Warming(&gpu.device, None);
     warming.1 = Some(ProjectKits::compile(
@@ -1855,40 +2111,58 @@ pub fn prewarm_project_kits(
     Ok(())
 }
 
+/// The number of kit sets parked for `gpu`'s device, and whether one is compiling for it.
+pub fn parked_project_kits(gpu: &Gpu) -> (usize, bool) {
+    let pool = parked_kits();
+    let ready = pool
+        .ready
+        .iter()
+        .filter(|kits| kits.device == gpu.device)
+        .count();
+    (ready, pool.warming.as_ref() == Some(&gpu.device))
+}
+
 struct Warming<'a>(&'a wgpu::Device, Option<ProjectKits>);
 
 impl Drop for Warming<'_> {
     fn drop(&mut self) {
-        let mut parked = parked_kits();
-        if matches!(&*parked, ParkedKits::Warming(device) if device == self.0) {
-            *parked = self
-                .1
-                .take()
-                .map_or(ParkedKits::None, |kits| ParkedKits::Ready(Box::new(kits)));
+        let mut pool = parked_kits();
+        if pool.warming.as_ref() == Some(self.0) {
+            pool.warming = None;
+            if let Some(kits) = self.1.take() {
+                pool.park(kits);
+            }
         }
         KITS_PARKED.notify_all();
     }
 }
 
 impl ProjectKits {
+    /// A parked set drawing in `working`, waiting for one compiling for this device, or a new one. Taking the last parked
+    /// set starts the next one compiling in the background, so the playback opened after this one finds it ready.
     fn take(
         gpu: &Gpu,
         color_spaces: Arc<ColorSpaceRegistry>,
         working: WorkingFormat,
     ) -> Result<Self, EngineError> {
-        let mut parked = parked_kits();
-        while matches!(&*parked, ParkedKits::Warming(device) if *device == gpu.device) {
-            parked = KITS_PARKED.wait(parked).unwrap_or_else(|e| e.into_inner());
-        }
-        match std::mem::replace(&mut *parked, ParkedKits::None) {
-            ParkedKits::Ready(mut kits) if kits.device == gpu.device && kits.working == working => {
+        let mut pool = parked_kits();
+        loop {
+            pool.keep_for(&gpu.device);
+            if let Some(index) = pool.ready.iter().position(|kits| kits.working == working) {
+                let mut kits = pool.ready.swap_remove(index);
+                if pool.ready.is_empty() && pool.warming.as_ref() != Some(&gpu.device) {
+                    pool.refill(gpu, &color_spaces);
+                }
+                drop(pool);
                 kits.effects.set_color_spaces(color_spaces);
-                return Ok(*kits);
+                return Ok(kits);
             }
-            warming @ ParkedKits::Warming(_) => *parked = warming,
-            _ => {}
+            if pool.warming.as_ref() != Some(&gpu.device) {
+                break;
+            }
+            pool = KITS_PARKED.wait(pool).unwrap_or_else(|e| e.into_inner());
         }
-        drop(parked);
+        drop(pool);
         Self::compile(gpu, color_spaces, working)
     }
 
@@ -1943,7 +2217,7 @@ impl ProjectKits {
         self.compositor.pool().clear();
         self.texts.clear_cache();
         self.effects.clear_data_cache();
-        *parked_kits() = ParkedKits::Ready(Box::new(self));
+        parked_kits().park(self);
         KITS_PARKED.notify_all();
     }
 }
@@ -2102,6 +2376,7 @@ struct Producer<'a, P> {
     ram_render_tex: Option<wgpu::Texture>,
     ram_decode_scratch: Vec<u8>,
     submitted: u64,
+    reverse_drawn: Option<usize>,
 }
 
 impl<'a, P: FramePresenter> Producer<'a, P> {
@@ -2231,6 +2506,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             ram_render_tex: None,
             ram_decode_scratch: Vec::new(),
             submitted: 0,
+            reverse_drawn: None,
         }
     }
 
@@ -2279,7 +2555,36 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 self.ahead(n);
                 Ok(())
             }
+            Action::Reverse => self.reverse(),
             Action::Wait => Ok(()),
+        }
+    }
+
+    /// One step of a reverse play: draw the frame under the reverse clock once it changes, else wait a moment for it
+    /// (or for a message). When the clock stops (frame 0, or a stop) the last frame stays and the play ends.
+    fn reverse(&mut self) -> Result<(), Gone> {
+        let clock = Arc::clone(&self.shared.reverse);
+        let running = clock.is_running();
+        let n = clock.frame().min(self.scheduler.frames().saturating_sub(1));
+        if self.reverse_drawn != Some(n) {
+            self.reverse_drawn = Some(n);
+            self.still(n)?;
+            clock.open_gate();
+            if running {
+                return Ok(());
+            }
+        }
+        if !running {
+            self.scheduler.submit(Request::Stop);
+            return Ok(());
+        }
+        match self.messages.recv_timeout(REVERSE_POLL) {
+            Ok(message) => {
+                self.take(message);
+                Ok(())
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
         }
     }
 
@@ -2385,10 +2690,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 self.request = number;
                 self.reseeks_before = self.maker.reseeks();
                 self.shared.reseeks.store(0, Ordering::Relaxed);
+                self.reverse_drawn = None;
                 match &request {
                     Request::Play { from }
                     | Request::Seek(from)
-                    | Request::RamPreview { from, .. } => {
+                    | Request::RamPreview { from, .. }
+                    | Request::Reverse { from, .. } => {
                         self.maker.reprioritize_stage_prewarms(*from as i64);
                     }
                     Request::PlaySpan(span) => {

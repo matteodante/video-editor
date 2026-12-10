@@ -432,6 +432,8 @@
           "clearInOut": "イン/アウト点をクリア",
           "insertEdit": "インサート編集",
           "overwriteEdit": "上書き編集",
+          "insertEditFitToFill": "インサート編集（フィットトゥフィル）",
+          "overwriteEditFitToFill": "上書き編集（フィットトゥフィル）",
           "saveProject": "プロジェクトを保存",
           "exportVideo": "動画をエクスポート",
           "openSceneBrowser": "シーンブラウザを開く（AIキャプションを検索）",

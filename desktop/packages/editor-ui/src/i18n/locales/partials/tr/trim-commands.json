@@ -1,0 +1,8 @@
+{
+  "trimCommands": {
+    "rippleRefused": "Ripple kırpma uygulanamadı",
+    "rollRefused": "Roll kırpma uygulanamadı",
+    "slipRefused": "Slip düzenlemesi uygulanamadı",
+    "slideRefused": "Slide düzenlemesi uygulanamadı"
+  }
+}

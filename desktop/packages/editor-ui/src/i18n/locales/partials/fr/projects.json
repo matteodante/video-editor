@@ -432,6 +432,8 @@
           "clearInOut": "Effacer les points d'entrée/sortie",
           "insertEdit": "Modification d'insertion",
           "overwriteEdit": "Modification d'écrasement",
+          "insertEditFitToFill": "Modification d'insertion (adapter à la durée)",
+          "overwriteEditFitToFill": "Modification d'écrasement (adapter à la durée)",
           "saveProject": "Enregistrer le projet",
           "exportVideo": "Exporter la vidéo",
           "openSceneBrowser": "Ouvrir l'explorateur de scènes (rechercher les sous-titres IA)",

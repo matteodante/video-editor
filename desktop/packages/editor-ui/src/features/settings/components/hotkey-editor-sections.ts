@@ -345,6 +345,14 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
         labelKey: "projects.settings.hotkeys.items.overwriteEdit",
         keys: ["OVERWRITE_EDIT"],
       },
+      {
+        labelKey: "projects.settings.hotkeys.items.insertEditFitToFill",
+        keys: ["INSERT_EDIT_FIT_TO_FILL"],
+      },
+      {
+        labelKey: "projects.settings.hotkeys.items.overwriteEditFitToFill",
+        keys: ["OVERWRITE_EDIT_FIT_TO_FILL"],
+      },
     ],
   },
   {

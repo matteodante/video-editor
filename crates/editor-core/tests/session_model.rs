@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use editor_core::commands::{
-    COMMAND_CATALOG, Command, NewLayerKind, NewLayerSpec, SessionError, TransformPatch,
+    COMMAND_CATALOG, Command, EditArgs, EditSource, EditSourceKind, FitMode, NewLayerKind,
+    NewLayerSpec, RollPair, SessionError, TransformPatch, TrimEdge,
 };
 use editor_core::journal::{
     decode_journal, encode_entry, encode_header, recover_journal, replay_from_offset,
@@ -42,8 +43,130 @@ fn base_project_json() -> String {
     .to_owned()
 }
 
+/// The base project plus a 24 fps video track `t2` (`r-a`, `r-b`, `r-c` back to back),
+/// an audio track `t3` whose items `x-a`, `x-b`, `x-c` sit under them, each linked to
+/// the video above it (`g-a`, `g-b`, `g-c`), crossfades `r-a`->`r-b` and
+/// `clip-0`->`clip-1`, and opacity keyframes on `r-b` and `clip-0`. `r-a` and `r-b` end
+/// 800 source frames in, leaving media past the crossfaded cut; `r-c` ramps its speed with
+/// linear and eased segments, and `x-c` plays reversed.
+fn editorial_project_json() -> String {
+    let video = |id: &str, from: i64, group: &str, extra: &str| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "t2", "from": {from}, "durationInFrames": 1000,
+                "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
+                "sourceStart": 10000, "sourceFps": 24, "sourceDuration": 1000000,
+                "embeddedAudioMuted": true, "linkedGroupId": "{group}"{extra}}}"#
+        )
+    };
+    let audio = |id: &str, from: i64, group: &str, extra: &str| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "t3", "from": {from}, "durationInFrames": 1000,
+                "type": "audio", "mediaId": "mv", "sourceStart": 10000, "sourceFps": 24,
+                "linkedGroupId": "{group}"{extra}}}"#
+        )
+    };
+    let ramp = r#", "speed": 1.2, "speedCurve": {"keys": [
+        {"frame": 0, "speed": 0.75, "ease": "smooth"}, {"frame": 300, "speed": 2.4},
+        {"frame": 450, "speed": 2.4}, {"frame": 700, "speed": 0.33, "ease": "ease-out"},
+        {"frame": 1000, "speed": 1.37}]}"#;
+    let items = [
+        video("r-a", 0, "g-a", r#", "sourceEnd": 10800"#),
+        video("r-b", 1000, "g-b", r#", "sourceEnd": 10800"#),
+        video("r-c", 2000, "g-c", ramp),
+        audio("x-a", 0, "g-a", ""),
+        audio("x-b", 1000, "g-b", ""),
+        audio("x-c", 2000, "g-c", r#", "isReversed": true"#),
+    ]
+    .join(", ");
+    let transition = |id: &str, left: &str, right: &str, track: &str| {
+        format!(
+            r#"{{"id": "{id}", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                "leftClipId": "{left}", "rightClipId": "{right}", "trackId": "{track}",
+                "durationInFrames": 10, "alignment": 0.5}}"#
+        )
+    };
+    let fade = |item: &str| {
+        format!(
+            r#"{{"itemId": "{item}", "lanes": [{{"property": "opacity", "keyframes": [
+                {{"id": "{item}-k0", "frame": 0, "value": 1, "easing": "linear"}},
+                {{"id": "{item}-k1", "frame": 30, "value": 0.5, "easing": "linear"}}]}}]}}"#
+        )
+    };
+    let mut json = base_project_json();
+    let mut swap = |from: &str, to: &str| {
+        assert!(json.contains(from), "base project lacks {from}");
+        json = json.replacen(from, to, 1);
+    };
+    swap(
+        r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] }"#,
+        r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] },
+                { "id": "t2", "kind": "video", "visible": true, "solo": false, "order": 2, "items": [] },
+                { "id": "t3", "kind": "audio", "visible": true, "solo": false, "order": 3, "items": [] }"#,
+    );
+    swap(
+        r#""items": [
+                {
+                    "id": "clip-0""#,
+        &format!(
+            r#""items": [
+                {items},
+                {{
+                    "id": "clip-0""#
+        ),
+    );
+    swap(
+        r#""transitions": [],
+            "keyframes": [],"#,
+        &format!(
+            r#""transitions": [{}, {}],
+            "keyframes": [{}, {}],"#,
+            transition("tr-ab", "r-a", "r-b", "t2"),
+            transition("tr-01", "clip-0", "clip-1", "t0"),
+            fade("r-b"),
+            fade("clip-0"),
+        ),
+    );
+    json
+}
+
 fn sample_commands() -> impl Strategy<Value = usize> {
-    0usize..6
+    0usize..12
+}
+
+fn edit_source(kind: EditSourceKind, source_in: i64, source_out: Option<i64>) -> EditSource {
+    EditSource {
+        media_id: "mv".into(),
+        kind,
+        source_in: Some(source_in),
+        source_out,
+        source_fps: Some(24.0),
+        source_duration: Some(1_000_000.0),
+        source_size: Some((1280.0, 720.0)),
+        has_audio: true,
+    }
+}
+
+fn edit_args(source: EditSource, record_in: i64, record_out: Option<i64>) -> EditArgs {
+    EditArgs {
+        composition_id: None,
+        source,
+        record_in: Some(record_in),
+        record_out,
+        fit: None,
+        video_track_id: None,
+        audio_track_id: None,
+        video_item_id: None,
+        audio_item_id: None,
+        sync_locked_track_ids: Vec::new(),
+        locked_track_ids: Vec::new(),
+        split_ids: BTreeMap::new(),
+        linked_group_id: None,
+        split_group_ids: None,
+    }
+}
+
+fn ids(values: &[&str]) -> Vec<String> {
+    values.iter().map(|v| (*v).to_owned()).collect()
 }
 
 fn nth_command(seq: usize, kind: usize) -> Command {
@@ -92,7 +215,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             working_format: None,
             color_management: None,
         },
-        _ => Command::AddLayer {
+        5 => Command::AddLayer {
             composition_id: None,
             spec: NewLayerSpec {
                 id: format!("dyn-{seq}"),
@@ -104,6 +227,207 @@ fn nth_command(seq: usize, kind: usize) -> Command {
                 payload: NewLayerKind::Null,
             },
         },
+        6 => {
+            let mut args = edit_args(
+                EditSource {
+                    kind: EditSourceKind::Image,
+                    source_fps: None,
+                    source_duration: None,
+                    has_audio: false,
+                    ..edit_source(EditSourceKind::Image, 0, Some(10))
+                },
+                ((seq * 7) % 300) as i64,
+                None,
+            );
+            args.video_track_id = Some("t1".into());
+            args.video_item_id = Some(format!("ins-{seq}"));
+            args.sync_locked_track_ids = ids(&["t0"]);
+            Command::InsertEdit(Box::new(args))
+        }
+        7 => {
+            let record_in = ((seq * 13) % 500) as i64;
+            let mut args = edit_args(
+                edit_source(EditSourceKind::Audio, (seq % 50) as i64, None),
+                record_in,
+                Some(record_in + 20),
+            );
+            args.audio_track_id = Some("t3".into());
+            args.audio_item_id = Some(format!("ow-{seq}"));
+            Command::OverwriteEdit(Box::new(args))
+        }
+        8 => Command::RippleTrim {
+            composition_id: None,
+            item_id: "clip-1".into(),
+            edge: TrimEdge::End,
+            delta: 2,
+            linked_item_ids: Vec::new(),
+            sync_locked_track_ids: ids(&["t1"]),
+            locked_track_ids: Vec::new(),
+            split_ids: BTreeMap::new(),
+            split_group_ids: None,
+            media_durations: BTreeMap::new(),
+        },
+        9 => Command::RollTrim {
+            composition_id: None,
+            left_item_id: "r-a".into(),
+            right_item_id: "r-b".into(),
+            delta: if seq.is_multiple_of(2) { 2 } else { -2 },
+            linked_edits: Vec::new(),
+            locked_track_ids: Vec::new(),
+            media_durations: BTreeMap::new(),
+        },
+        10 => Command::SlipTrim {
+            composition_id: None,
+            item_id: "r-b".into(),
+            delta: if seq.is_multiple_of(2) { 3 } else { -3 },
+            linked_item_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
+            media_durations: BTreeMap::new(),
+        },
+        _ => Command::SlideTrim {
+            composition_id: None,
+            item_id: "r-b".into(),
+            delta: if seq.is_multiple_of(2) { 2 } else { -2 },
+            linked_item_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
+            media_durations: BTreeMap::new(),
+            origin_ids: BTreeMap::new(),
+        },
+    }
+}
+
+/// One editorial command from random bits: mostly plausible, sometimes impossible
+/// (missing items, locked targets, too few edit points, media overruns, huge deltas).
+///
+/// `pick` bits: 0-3 item, 4 linked partner, 5 media lengths, 6-7 sync-locked tracks,
+/// 8-9 locked tracks, 10-11 source kind, 12-13 link groups for cut halves. Edits reuse
+/// bits 0-5 for targets, points and the new pair's link group.
+fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Command {
+    const ITEMS: [&str; 9] = [
+        "r-a", "r-b", "r-c", "x-a", "x-b", "clip-0", "clip-1", "ins-0", "nope",
+    ];
+    let item = ITEMS[(pick & 15) % ITEMS.len()];
+    let partner = match item {
+        "r-a" => vec!["x-a"],
+        "r-b" => vec!["x-b"],
+        "r-c" => vec!["x-c"],
+        _ => Vec::new(),
+    };
+    let linked = if pick & 16 == 0 {
+        ids(&partner)
+    } else {
+        Vec::new()
+    };
+    let media_durations = if pick & 32 == 0 {
+        BTreeMap::from([("mv".to_owned(), 1_000_000.0)])
+    } else {
+        BTreeMap::new()
+    };
+    let sync = [&[][..], &["t1"], &["t0", "t3"], &["t0", "t1", "t3"]][(pick >> 6) & 3];
+    let locked = ids([&[][..], &[], &["t3"], &["t2"]][(pick >> 8) & 3]);
+    let split_group_ids = [
+        None,
+        Some(BTreeMap::new()),
+        Some(BTreeMap::from([("g-a".to_owned(), format!("g-a-{seq}"))])),
+        Some(BTreeMap::from([("g-b".to_owned(), "g-a".to_owned())])),
+    ][(pick >> 12) & 3]
+        .clone();
+    match kind {
+        0 | 1 => {
+            let source_kind = [
+                EditSourceKind::Video,
+                EditSourceKind::Lottie,
+                EditSourceKind::Audio,
+                EditSourceKind::Image,
+            ][(pick >> 10) & 3];
+            let span = b.rem_euclid(300) + 1;
+            let record_in = a.rem_euclid(3000);
+            let mut args = edit_args(
+                edit_source(source_kind, a, (pick & 16 == 0).then_some(a + span)),
+                record_in,
+                (pick & 32 == 0).then_some(record_in + span + b.rem_euclid(5)),
+            );
+            args.fit =
+                [None, Some(FitMode::Trim), Some(FitMode::FitToFill)][b.rem_euclid(3) as usize];
+            let (video, audio) =
+                [(true, false), (false, true), (true, true), (true, true)][pick & 3];
+            if video {
+                args.video_track_id = Some(["t1", "t2", "t0", "t1"][(pick >> 2) & 3].to_owned());
+                args.video_item_id = Some(format!("ins-{seq}"));
+            }
+            if audio {
+                args.audio_track_id = Some("t3".to_owned());
+                args.audio_item_id = Some(format!("aud-{seq}"));
+            }
+            if pick & 16 == 0 {
+                args.linked_group_id = Some(format!("g-new-{seq}"));
+            }
+            args.sync_locked_track_ids = ids(sync);
+            args.locked_track_ids = locked;
+            args.split_group_ids = split_group_ids;
+            if kind == 0 {
+                Command::InsertEdit(Box::new(args))
+            } else {
+                Command::OverwriteEdit(Box::new(args))
+            }
+        }
+        2 => Command::RippleTrim {
+            composition_id: None,
+            item_id: item.into(),
+            edge: if b % 2 == 0 {
+                TrimEdge::Start
+            } else {
+                TrimEdge::End
+            },
+            delta: b,
+            linked_item_ids: linked,
+            sync_locked_track_ids: ids(sync),
+            locked_track_ids: locked,
+            split_ids: BTreeMap::new(),
+            split_group_ids,
+            media_durations,
+        },
+        3 => {
+            let (left, right, partners) = [
+                ("r-a", "r-b", ("x-a", "x-b")),
+                ("r-b", "r-c", ("x-b", "x-c")),
+                ("clip-0", "clip-1", ("x-a", "x-b")),
+                ("r-a", "r-c", ("x-a", "x-c")),
+            ][pick & 3];
+            Command::RollTrim {
+                composition_id: None,
+                left_item_id: left.into(),
+                right_item_id: right.into(),
+                delta: b,
+                linked_edits: if pick & 16 == 0 {
+                    vec![RollPair {
+                        left_item_id: partners.0.into(),
+                        right_item_id: partners.1.into(),
+                    }]
+                } else {
+                    Vec::new()
+                },
+                locked_track_ids: locked,
+                media_durations,
+            }
+        }
+        4 => Command::SlipTrim {
+            composition_id: None,
+            item_id: item.into(),
+            delta: b,
+            linked_item_ids: linked,
+            locked_track_ids: locked,
+            media_durations,
+        },
+        _ => Command::SlideTrim {
+            composition_id: None,
+            item_id: item.into(),
+            delta: b,
+            linked_item_ids: linked,
+            locked_track_ids: locked,
+            media_durations,
+            origin_ids: BTreeMap::new(),
+        },
     }
 }
 
@@ -111,7 +435,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(8))]
     #[test]
     fn proptest_200_command_undo_redo_identity(kinds in prop::collection::vec(sample_commands(), 200)) {
-        let initial = Project::parse(&base_project_json()).expect("base project");
+        let initial = Project::parse(&editorial_project_json()).expect("base project");
         let mut session = Session::new(initial.clone(), 1);
         for (seq, kind) in kinds.iter().enumerate() {
             let cmd = nth_command(seq, *kind);
@@ -127,6 +451,41 @@ proptest! {
             session.redo(None).expect("redo succeeds");
         }
         assert_eq!(session.project(), &final_proj, "200 redos must restore final Project exactly");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+    #[test]
+    fn proptest_editorial_commands_are_atomic_and_undo_byte_exact(
+        steps in prop::collection::vec(
+            (0u8..6, 0usize..4096, -40i64..1200, -1500i64..1500),
+            40,
+        )
+    ) {
+        let mut session = Session::from_json(&editorial_project_json(), 1).expect("base project");
+        for (seq, (kind, pick, a, b)) in steps.into_iter().enumerate() {
+            let cmd = editorial_command(seq, kind, pick, a, b);
+            let before = session.to_json().expect("serialize");
+            let depth = session.undo_depth(None);
+            match session.apply(cmd.clone(), None) {
+                Err(_) => {
+                    prop_assert_eq!(&session.to_json().expect("serialize"), &before, "rejected {:?} changed the project", cmd);
+                    prop_assert_eq!(session.undo_depth(None), depth);
+                }
+                Ok(_) => {
+                    let after = session.to_json().expect("serialize");
+                    prop_assert_eq!(
+                        &Project::parse(&after).expect("edited project parses"),
+                        session.project()
+                    );
+                    session.undo(None).expect("undo");
+                    prop_assert_eq!(&session.to_json().expect("serialize"), &before, "undo of {:?}", cmd);
+                    session.redo(None).expect("redo");
+                    prop_assert_eq!(&session.to_json().expect("serialize"), &after, "redo of {:?}", cmd);
+                }
+            }
+        }
     }
 }
 
@@ -808,4 +1167,194 @@ fn turning_colour_management_on_lifts_float32_and_undo_restores_both() {
         Err(SessionError::Invalid { .. })
     ));
     assert_eq!(session.project().working_format, WorkingFormat::Float16);
+}
+
+// ---------------------------------------------------------------------------
+// Clip links across a desktop save
+// ---------------------------------------------------------------------------
+
+/// The links the editor holds for [`editorial_project_json`]: each video with the audio item under it.
+const EDITORIAL_LINKS: [(&str, &str); 6] = [
+    ("r-a", "g-a"),
+    ("x-a", "g-a"),
+    ("r-b", "g-b"),
+    ("x-b", "g-b"),
+    ("r-c", "g-c"),
+    ("x-c", "g-c"),
+];
+
+/// The document the editor sends with a save: the session's project with the editor's `linkedGroupId` on
+/// every linked item (the editor keeps links with the rest of an item's display data).
+fn editor_doc(session: &Session, links: &[(&str, &str)]) -> serde_json::Value {
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&session.to_json().expect("serialize")).expect("session json");
+    let items = doc["timeline"]["items"].as_array_mut().expect("items");
+    for (id, group) in links {
+        let item = items
+            .iter_mut()
+            .find(|i| i["id"] == *id)
+            .unwrap_or_else(|| panic!("no item `{id}`"));
+        item["linkedGroupId"] = (*group).into();
+    }
+    doc
+}
+
+/// Saves `session` over `file` the way the desktop save does (`save_project_checked` in `editor-engine`):
+/// the session's JSON, then the editor-only keys of the file it overwrites, then the editor's own document.
+fn save_over(
+    session: &Session,
+    file: &serde_json::Value,
+    editor: &serde_json::Value,
+) -> serde_json::Value {
+    let mut out: serde_json::Value =
+        serde_json::from_str(&session.to_json().expect("serialize")).expect("session json");
+    editor_core::project::merge_non_engine_metadata(&mut out, file);
+    editor_core::project::merge_non_engine_metadata_overlay(&mut out, editor);
+    out
+}
+
+/// The `linkedGroupId` of item `id` in a project file.
+fn saved_link(saved: &serde_json::Value, id: &str) -> Option<String> {
+    let item = saved["timeline"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|i| i["id"] == id)
+        .unwrap_or_else(|| panic!("no item `{id}` in the saved file"));
+    item.get("linkedGroupId")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+/// Saves the edited `session` over `file` with the editor's `links`, reloads the file, and returns the link
+/// of each of `ids` in the saved file and in the reloaded session's own JSON (audio items only there).
+fn links_after_save(
+    session: &Session,
+    file: &serde_json::Value,
+    links: &[(&str, &str)],
+    ids: &[&str],
+) -> Vec<(String, Option<String>)> {
+    let saved = save_over(session, file, &editor_doc(session, links));
+    let reloaded = Session::from_json(&saved.to_string(), 1).expect("the saved file reloads");
+    let engine: serde_json::Value =
+        serde_json::from_str(&reloaded.to_json().expect("serialize")).expect("session json");
+    for id in ids {
+        let engine_item = engine["timeline"]["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|i| i["id"] == *id)
+            .unwrap_or_else(|| panic!("no item `{id}` after the reload"));
+        if engine_item["type"] == "audio" {
+            assert_eq!(
+                engine_item
+                    .get("linkedGroupId")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                saved_link(&saved, id),
+                "the reloaded session reads `{id}`'s link from the file"
+            );
+        }
+    }
+    ids.iter()
+        .map(|id| ((*id).to_owned(), saved_link(&saved, id)))
+        .collect()
+}
+
+fn link(id: &str, group: Option<&str>) -> (String, Option<String>) {
+    (id.to_owned(), group.map(str::to_owned))
+}
+
+#[test]
+fn a_video_and_audio_pair_from_an_insert_stays_linked_after_a_save_over_the_old_file() {
+    let mut session = Session::from_json(&editorial_project_json(), 1).expect("open");
+    let file = editor_doc(&session, &EDITORIAL_LINKS);
+    let mut args = edit_args(edit_source(EditSourceKind::Video, 0, Some(48)), 3000, None);
+    args.video_track_id = Some("t1".into());
+    args.video_item_id = Some("new-v".into());
+    args.audio_track_id = Some("t3".into());
+    args.audio_item_id = Some("new-a".into());
+    args.linked_group_id = Some("g-new".into());
+    session
+        .apply(Command::InsertEdit(Box::new(args)), None)
+        .expect("insert");
+
+    let mut links = EDITORIAL_LINKS.to_vec();
+    links.extend([("new-v", "g-new"), ("new-a", "g-new")]);
+    assert_eq!(
+        links_after_save(&session, &file, &links, &["new-v", "new-a"]),
+        [link("new-v", Some("g-new")), link("new-a", Some("g-new"))]
+    );
+}
+
+/// The links after the editor cut `r-a` and `x-a` at one frame: the left halves keep `g-a`, and the right
+/// halves `r-a2` and `x-a2` share the new group the editor gave them, `g-a2`.
+fn assert_cut_pair_links(session: &Session, file: &serde_json::Value) {
+    let mut links = EDITORIAL_LINKS.to_vec();
+    links.extend([("r-a2", "g-a2"), ("x-a2", "g-a2")]);
+    assert_eq!(
+        links_after_save(session, file, &links, &["r-a", "x-a", "r-a2", "x-a2"]),
+        [
+            link("r-a", Some("g-a")),
+            link("x-a", Some("g-a")),
+            link("r-a2", Some("g-a2")),
+            link("x-a2", Some("g-a2")),
+        ]
+    );
+}
+
+#[test]
+fn an_insert_that_cuts_a_linked_pair_on_sync_locked_tracks_links_the_right_halves_anew() {
+    let mut session = Session::from_json(&editorial_project_json(), 1).expect("open");
+    let file = editor_doc(&session, &EDITORIAL_LINKS);
+    let mut args = edit_args(
+        EditSource {
+            kind: EditSourceKind::Image,
+            source_fps: None,
+            source_duration: None,
+            has_audio: false,
+            ..edit_source(EditSourceKind::Image, 0, Some(10))
+        },
+        500,
+        None,
+    );
+    args.video_track_id = Some("t1".into());
+    args.video_item_id = Some("still".into());
+    args.sync_locked_track_ids = ids(&["t2", "t3"]);
+    args.split_ids = BTreeMap::from([
+        ("r-a".to_owned(), "r-a2".to_owned()),
+        ("x-a".to_owned(), "x-a2".to_owned()),
+    ]);
+    args.split_group_ids = Some(BTreeMap::from([("g-a".to_owned(), "g-a2".to_owned())]));
+    session
+        .apply(Command::InsertEdit(Box::new(args)), None)
+        .expect("insert");
+    assert_cut_pair_links(&session, &file);
+}
+
+#[test]
+fn a_sync_locked_ripple_that_cuts_a_linked_pair_links_the_right_halves_anew() {
+    let mut session = Session::from_json(&editorial_project_json(), 1).expect("open");
+    let file = editor_doc(&session, &EDITORIAL_LINKS);
+    session
+        .apply(
+            Command::RippleTrim {
+                composition_id: None,
+                item_id: "clip-1".into(),
+                edge: TrimEdge::End,
+                delta: 10,
+                linked_item_ids: Vec::new(),
+                sync_locked_track_ids: ids(&["t2", "t3"]),
+                locked_track_ids: Vec::new(),
+                split_ids: BTreeMap::from([
+                    ("r-a".to_owned(), "r-a2".to_owned()),
+                    ("x-a".to_owned(), "x-a2".to_owned()),
+                ]),
+                split_group_ids: Some(BTreeMap::from([("g-a".to_owned(), "g-a2".to_owned())])),
+                media_durations: BTreeMap::new(),
+            },
+            None,
+        )
+        .expect("ripple");
+    assert_cut_pair_links(&session, &file);
 }

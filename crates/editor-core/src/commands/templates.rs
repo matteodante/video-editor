@@ -299,6 +299,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Items],
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         InverseOp::RemoveImportedTemplate {
@@ -318,6 +319,7 @@ pub(super) fn apply_inverse(
                 changes: vec![ChangeKind::Composition, ChangeKind::Media],
                 affected_item_ids: compositions.clone(),
                 affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
             })
         }
         _ => Err(invalid("not a template inverse")),

@@ -1,6 +1,9 @@
+import type { MediaViewerKey, MediaViewerSpec } from '@editor/host-bridge'
+
 export const FRAMES_INFO_CHANNEL = 'editor:frames:info'
 export const ENGINE_OPEN_CHANNEL = 'editor:engine:open'
 export const PLAY_CHANNEL = 'editor:playback:play'
+export const PLAY_REVERSE_CHANNEL = 'editor:playback:playReverse'
 export const STOP_CHANNEL = 'editor:playback:stop'
 export const SEEK_CHANNEL = 'editor:playback:seek'
 export const DOCUMENT_SNAPSHOT_CHANNEL = 'editor:document:snapshot'
@@ -36,6 +39,24 @@ export const ENGINE_CLEAR_RAM_CACHE_CHANNEL = 'editor:engine:clearRamCache'
 export const ENGINE_CLOSE_CHANNEL = 'editor:engine:close'
 export const ENGINE_CACHE_STATUS_EVENT_CHANNEL = 'editor:engine:cacheStatusEvent'
 export const LIVE_LOG_CHANNEL = 'editor:diagnostics:liveLog'
+
+export const VIEWER_OPEN_CHANNEL = 'editor:viewer:open'
+export const VIEWER_CLOSE_CHANNEL = 'editor:viewer:close'
+export const VIEWER_INFO_CHANNEL = 'editor:viewer:info'
+export const VIEWER_PLAY_CHANNEL = 'editor:viewer:play'
+export const VIEWER_PLAY_REVERSE_CHANNEL = 'editor:viewer:playReverse'
+export const VIEWER_STOP_CHANNEL = 'editor:viewer:stop'
+export const VIEWER_SEEK_CHANNEL = 'editor:viewer:seek'
+export const VIEWER_WARM_CHANNEL = 'editor:viewer:warm'
+export const VIEWER_START_AUDIO_CHANNEL = 'editor:viewer:startAudio'
+export const VIEWER_SET_MONITOR_CHANNEL = 'editor:viewer:setMonitor'
+export const VIEWER_TELEMETRY_CHANNEL = 'editor:viewer:telemetry'
+
+export const MEDIA_VIEWER_KEYS: readonly MediaViewerKey[] = ['source', 'trim-in', 'trim-out']
+
+export function isMediaViewerKey(value: unknown): value is MediaViewerKey {
+  return typeof value === 'string' && (MEDIA_VIEWER_KEYS as readonly string[]).includes(value)
+}
 
 export const WORKSPACE_GET_STATE_CHANNEL = 'editor:workspace:getState'
 export const WORKSPACE_CHOOSE_DIR_CHANNEL = 'editor:workspace:chooseDirectory'
@@ -148,6 +169,7 @@ export interface PlaybackCommand {
   end?: number
   rate?: { num: number; den: number }
   loopFrom?: number
+  speed?: number
 }
 
 export interface LiveLogEventPayload {
@@ -155,4 +177,26 @@ export interface LiveLogEventPayload {
   event: string
   level?: 'info' | 'warn' | 'error'
   data?: Record<string, unknown>
+}
+
+export interface ViewerOpenRequest {
+  key: MediaViewerKey
+  spec: MediaViewerSpec
+}
+
+/** One transport command for a media viewer; `request` comes from the preload's counter for that key. */
+export interface ViewerCommand {
+  key: MediaViewerKey
+  request: number
+  frame: number
+  end?: number
+  rate?: { num: number; den: number }
+  loopFrom?: number
+  speed?: number
+}
+
+export interface ViewerMonitorCommand {
+  key: MediaViewerKey
+  volume: number
+  muted: boolean
 }
