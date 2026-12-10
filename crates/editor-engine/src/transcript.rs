@@ -244,7 +244,7 @@ mod tests {
                 budget_bytes,
             }) if needed_bytes > budget_bytes
         ));
-        // The measured peak (1.15 GB) fits the 1.25 GB grant of 16 GB hosts and the 2 GiB one, not 768 MiB.
+        // The measured peak (1.16 GB) fits the 1.25 GB grant of 16 GB hosts and the 2 GiB one, not 768 MiB.
         for (host, granted) in [
             (MemoryBudget::for_host_bytes(Some(8 << 30), None), false),
             (MemoryBudget::for_host_bytes(Some(16 << 30), None), true),

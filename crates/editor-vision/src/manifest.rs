@@ -105,10 +105,10 @@ pub const WHISPER_BASE: ModelManifest = ModelManifest {
             bytes: 2_243,
         },
     ],
-    // macOS machine (Apple M4, 16 GB), CPU execution provider, 8 intra-op threads, 300 s speech clip,
-    // 2026-12-10: peak footprint 1,172,965,128 B (highest of 3 cold runs), less 300 s of decoded audio
+    // macOS machine (Apple M4, 16 GB), CPU execution provider, 8 intra-op threads, 300 s of one English reader,
+    // 2026-12-10: peak footprint 1,176,962,848 B (highest of 3 cold runs), less 300 s of decoded audio
     // (19,200,000 B). Not measured on Windows.
-    peak_bytes: 1_153_765_128,
+    peak_bytes: 1_157_762_848,
 };
 
 /// Every model the app can offer, in display order.
