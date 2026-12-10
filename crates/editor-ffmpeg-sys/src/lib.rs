@@ -217,6 +217,9 @@ pub mod check {
 }
 
 #[cfg(test)]
+mod codec_tests;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn the_loaded_ffmpeg_is_the_lgpl_build_of_this_workspace() {

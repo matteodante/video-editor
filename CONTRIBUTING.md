@@ -6,8 +6,8 @@ Thank you for your interest in `video-editor`.
 
 - **Rust**: `1.100.0` (pinned in [`rust-toolchain.toml`](rust-toolchain.toml)) with `rustfmt` and `clippy`.
 - **Node.js**: `22.18+` (or `24.x`).
-- **macOS (Apple Silicon)**: Xcode Command Line Tools (`clang`, `xcrun`) + `sh scripts/build-ffmpeg-shared.sh` to build LGPL FFmpeg 9.0.2 into `vendor/ffmpeg/macos-arm64/`.
-- **Windows 11 (x64)**: Visual Studio 2022 Build Tools (MSVC + C++ Clang tools for `libclang.dll`), WSL Ubuntu with `mingw-w64` (`sh scripts/build-ffmpeg-shared-win.sh`), and `sh scripts/fetch-dxc.sh` for `dxcompiler.dll`.
+- **macOS (Apple Silicon)**: Xcode Command Line Tools (`clang`, `xcrun`), `cmake`, `meson`, `ninja` and `pkg-config` (for example from Homebrew; they build the codec libraries linked into `libavcodec`) + `sh scripts/build-ffmpeg-shared.sh` to build LGPL FFmpeg 9.0.2 into `vendor/ffmpeg/macos-arm64/`.
+- **Windows 11 (x64)**: Visual Studio 2022 Build Tools (MSVC + C++ Clang tools for `libclang.dll`), WSL Ubuntu with `make`, `pkg-config`, `python3` and `bzip2` (`sh scripts/build-ffmpeg-shared-win.sh` fetches its own mingw-w64, CMake, Meson and Ninja), and `sh scripts/fetch-dxc.sh` for `dxcompiler.dll`.
 
 Never rely on system or Homebrew FFmpeg: `editor-ffmpeg-sys` intentionally refuses external FFmpeg installations so codec, pixel format, and LGPL licensing behavior remain deterministic across builds.
 
