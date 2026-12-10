@@ -2,7 +2,7 @@
 //!
 //! Nothing here opens a socket. [`ModelStore::install`] takes the fetch as a closure that writes one file into a
 //! `.part` path; the store then checks size and SHA-256 and renames the file into place, or deletes it and refuses.
-//! The app only calls `install` after the user clicks the download button.
+//! A caller runs `install` only when the user asks for the model; nothing installs or downloads on its own.
 
 use std::fs;
 use std::io::Read;

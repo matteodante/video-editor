@@ -1,7 +1,7 @@
 //! Local transcription and its model store, for the desktop shell's engine host.
 //!
-//! The shell downloads a model file into `<models>/<id>/<file>.part` only after the user clicks the download button,
-//! then calls `visionInstallPart`, which checks the pinned size and SHA-256 and renames the file into place (or deletes
+//! A shell downloads a model file into `<models>/<id>/<file>.part` only when the user asks for the model, then
+//! calls `visionInstallPart`, which checks the pinned size and SHA-256 and renames the file into place (or deletes
 //! it and fails). `transcribeMedia` never downloads: without the model it fails with "model missing".
 
 use std::path::{Path, PathBuf};
