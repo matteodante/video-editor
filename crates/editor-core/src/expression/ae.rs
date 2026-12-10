@@ -13,8 +13,8 @@ use editor_types::property::{ExpressionControlKind, PropertyId, PropertyValue};
 use super::ast::{Atom, Span};
 use super::builtins::Vector;
 use super::eval::{
-    Args, BUDGET_MESSAGE, Eval, R, Throw, array_index, error, fatal, range_error, reference_error,
-    to_number, truthy, type_error, zip_padded,
+    Args, BUDGET_MESSAGE, Eval, R, STACK_MESSAGE, Throw, array_index, error, fatal, range_error,
+    reference_error, to_number, truthy, type_error, zip_padded,
 };
 use super::noise;
 use super::units;
@@ -89,10 +89,10 @@ fn gaussian(h: u64) -> f64 {
 }
 
 /// An error a host read returned, with its JavaScript name kept when it has one. Running out of
-/// budget inside a nested expression stays uncatchable.
+/// budget or stack inside a nested expression stays uncatchable.
 fn host_error<'s>(message: String, span: Span) -> Box<Throw<'s>> {
-    if message == BUDGET_MESSAGE {
-        return fatal(BUDGET_MESSAGE, span);
+    if message == BUDGET_MESSAGE || message == STACK_MESSAGE {
+        return fatal(&message, span);
     }
     for name in [
         "SyntaxError",
@@ -341,8 +341,9 @@ impl<'s> Eval<'s, '_> {
         let pre_expression = self.is_self(prop);
         let native = self
             .host
-            .value(&prop.layer, &prop.id, frame, pre_expression)
-            .map_err(|m| host_error(m, span))?;
+            .value(&prop.layer, &prop.id, frame, pre_expression);
+        self.after_read(span)?;
+        let native = native.map_err(|m| host_error(m, span))?;
         self.native_to_ae(&prop.id, prop.layer.comp.as_ref(), native, span)
     }
 
@@ -358,9 +359,9 @@ impl<'s> Eval<'s, '_> {
             let layer = self.self_layer();
             let frame = self.now_frame(&layer, span)?;
             self.flush(span)?;
-            self.host
-                .value(&layer, input.property, frame, true)
-                .map_err(|m| host_error(m, span))?
+            let native = self.host.value(&layer, input.property, frame, true);
+            self.after_read(span)?;
+            native.map_err(|m| host_error(m, span))?
         };
         let pv = self.native_to_ae(input.property, None, native, span)?;
         self.cache.value = Some(pv.clone());
@@ -938,10 +939,9 @@ impl<'s> Eval<'s, '_> {
         };
         let include_extents = truthy(&self.heap, args.get(1));
         self.flush(span)?;
-        let [left, top, width, height] = self
-            .host
-            .source_rect(&layer, frame, include_extents)
-            .unwrap_or([0.0; 4]);
+        let rect = self.host.source_rect(&layer, frame, include_extents);
+        self.after_read(span)?;
+        let [left, top, width, height] = rect.unwrap_or([0.0; 4]);
         self.alloc_object(
             vec![
                 (Str::Lit("top"), Value::Num(top)),
@@ -981,11 +981,10 @@ impl<'s> Eval<'s, '_> {
             None => self.now_frame(&layer, span)?,
         };
         self.flush(span)?;
+        let affine = self.host.layer_to_comp(&layer, frame);
+        self.after_read(span)?;
         // A layer without a transform maps as the identity.
-        let [a, b, c, d, e, f] = self
-            .host
-            .layer_to_comp(&layer, frame)
-            .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        let [a, b, c, d, e, f] = affine.unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
         let (nx, ny) = if inverse {
             let det = a * d - b * c;
             if det == 0.0 || !det.is_finite() {
@@ -1011,6 +1010,7 @@ impl<'s> Eval<'s, '_> {
     fn keys(&mut self, prop: &PropRef, span: Span) -> R<'s, Vec<super::Key>> {
         self.flush(span)?;
         let mut keys = self.host.keys(&prop.layer, &prop.id);
+        self.after_read(span)?;
         keys.retain(|k| k.frame.is_finite());
         keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
         self.spend(keys.len() as u64, span)?;

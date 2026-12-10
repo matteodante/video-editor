@@ -8,7 +8,8 @@
 //! taking its `length`) spends one operation per 16 bytes ([`Eval::read_str`]), and looking a key
 //! up in an object one per 16 entries and bytes compared ([`Heap::key_cost`]). Native recursion is
 //! capped by [`MAX_NATIVE_DEPTH`] and user calls by [`MAX_CALL_DEPTH`]; both give an uncatchable
-//! RangeError.
+//! RangeError. The native depth carries across expressions that read each other, as the budget
+//! does: one the reader's host read runs starts as deep as the reader was ([`Host::native_depth`]).
 
 use std::rc::Rc;
 
@@ -23,12 +24,13 @@ use super::{CompInfo, Diagnostic, Host, Input};
 /// Operations spent locally before they are charged to the host.
 pub(super) const BATCH: u64 = 32;
 pub(super) const MAX_CALL_DEPTH: u32 = 64;
-/// Nested evaluation steps (expressions and statements, across calls). Sized so the deepest
-/// evaluation fits in about 1.2 MB of stack in an unoptimised build (a fifth of that optimised).
+/// Nested evaluation steps (expressions and statements, across calls and across the expressions
+/// a chain reads through). Sized so the deepest chain fits in about 1.2 MB of stack in an
+/// unoptimised build (a fifth of that optimised).
 const MAX_NATIVE_DEPTH: u32 = 512;
 
-pub(super) const BUDGET_MESSAGE: &str = "RangeError: the expression ran past its operation budget";
-const STACK_MESSAGE: &str = "RangeError: Maximum call stack size exceeded";
+pub(crate) const BUDGET_MESSAGE: &str = "RangeError: the expression ran past its operation budget";
+pub(crate) const STACK_MESSAGE: &str = "RangeError: Maximum call stack size exceeded";
 
 /// An abrupt completion. `Error` and `Value` are what `try`/`catch` sees; `Fatal` (budget,
 /// recursion) unwinds the whole evaluation and skips `finally`.
@@ -207,13 +209,14 @@ pub(super) fn run(
     host: &mut dyn Host,
     input: &Input<'_>,
 ) -> Result<PropertyValue, Diagnostic> {
+    let native_depth = host.native_depth();
     let mut ev = Eval {
         script,
         host,
         input,
         heap: Heap::default(),
         pending: 0,
-        native_depth: 0,
+        native_depth,
         call_depth: 0,
         frame: 0,
         completion: None,
@@ -240,7 +243,7 @@ impl<'s, 'h> Eval<'s, 'h> {
     pub fn spend(&mut self, ops: u64, span: Span) -> R<'s, ()> {
         self.pending = self.pending.saturating_add(ops);
         if self.pending >= BATCH {
-            self.flush(span)
+            self.charge_pending(span)
         } else {
             Ok(())
         }
@@ -258,12 +261,29 @@ impl<'s, 'h> Eval<'s, 'h> {
         }
     }
 
-    /// Charges the pending operations now (before a host read, which may run other expressions
-    /// on the same budget).
+    /// Before a host read, which may run other expressions on the same budget and stack: charges
+    /// the pending operations and tells the host how deep this evaluation is.
+    pub fn flush(&mut self, span: Span) -> R<'s, ()> {
+        self.charge_pending(span)?;
+        self.host.reading_at(self.native_depth);
+        Ok(())
+    }
+
+    /// After a host read that may have run other expressions: one that hit the recursion cap
+    /// leaves this evaluation out of stack too, as uncatchable as running out of budget.
+    pub fn after_read(&mut self, span: Span) -> R<'s, ()> {
+        if self.host.out_of_stack() {
+            Err(fatal(STACK_MESSAGE, span))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Charges the pending operations now.
     ///
     /// A large charge (a big allocation) goes to the host in pieces of at most [`BATCH`], so the
     /// host is never charged more than one piece past its budget.
-    pub fn flush(&mut self, span: Span) -> R<'s, ()> {
+    fn charge_pending(&mut self, span: Span) -> R<'s, ()> {
         while self.pending > 0 {
             let n = self.pending.min(BATCH);
             self.pending -= n;

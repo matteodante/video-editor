@@ -281,3 +281,207 @@ fn a_patch_and_a_save_keep_or_drop_the_link_of_a_time_remapped_composition_clip_
     let reloaded = Project::parse(&written.to_string()).expect("reload the saved file");
     assert_eq!(playing(&reloaded), ["other/leaf", "snd/leaf"]);
 }
+
+/// Every engine-owned part set, on the root timeline and inside the composition `inner`: the working format, the
+/// buses, a track's pan, output bus, send and volume automation, an audio clip's and a video clip's channel map, and a
+/// layer's Expression Controls.
+const ENGINE_OWNED: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
+    "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000", "workingFormat": "float32",
+        "colorManagement": {"config": "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5", "workingSpace": "ACEScg",
+            "display": "sRGB - Display", "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+            "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"}},
+    "timeline": {
+        "audioBuses": [{"id": "bus", "name": "Bus", "volume": -3}, {"id": "fx", "name": "FX", "volume": -6}],
+        "tracks": [
+            {"id": "ta", "kind": "audio", "visible": true, "order": 0, "items": [], "pan": 0.5, "outputBusId": "bus",
+             "sends": [{"busId": "fx", "levelDb": -6}],
+             "automation": {"volume": [{"frame": 0, "value": -10, "easing": "linear"},
+                                       {"frame": 24, "value": 0, "easing": "linear"}]}},
+            {"id": "tv", "kind": "video", "visible": true, "order": 1, "items": []}],
+        "items": [
+            {"id": "a", "trackId": "ta", "from": 0, "durationInFrames": 48, "type": "audio", "mediaId": "m",
+             "audioChannelMap": [1, 0]},
+            {"id": "v", "trackId": "tv", "from": 0, "durationInFrames": 48, "type": "video", "mediaId": "mv",
+             "src": "x.mov", "audioChannelMap": [0]},
+            {"id": "s", "trackId": "tv", "from": 48, "durationInFrames": 48, "type": "shape",
+             "shapeType": "rectangle", "fillColor": "#ffffff"}],
+        "transitions": [],
+        "keyframes": [{"itemId": "s", "lanes": [], "links": [], "expressions": [],
+                       "controls": [{"id": "amount", "name": "Amount", "kind": "slider", "value": 30}]}],
+        "compositions": [{"id": "inner", "name": "Inner", "fps": 30, "width": 640, "height": 360,
+            "durationInFrames": 48,
+            "tracks": [
+                {"id": "cta", "kind": "audio", "visible": true, "order": 0, "items": [], "pan": -0.25,
+                 "automation": {"pan": [{"frame": 0, "value": -1, "easing": "linear"}]}},
+                {"id": "ctv", "kind": "video", "visible": true, "order": 1, "items": []}],
+            "items": [
+                {"id": "ca", "trackId": "cta", "from": 0, "durationInFrames": 48, "type": "audio", "mediaId": "m",
+                 "audioChannelMap": [0, 0]},
+                {"id": "cs", "trackId": "ctv", "from": 0, "durationInFrames": 48, "type": "shape",
+                 "shapeType": "rectangle", "fillColor": "#ffffff"}],
+            "transitions": [],
+            "keyframes": [{"itemId": "cs", "lanes": [], "links": [], "expressions": [],
+                           "controls": [{"id": "spin", "name": "Spin", "kind": "angle", "value": 15}]}]}]
+    }}"##;
+
+/// The engine-owned parts of a timeline: buses, routing by track, channel maps and Expression Controls by item.
+fn engine_owned_parts(t: &Timeline) -> String {
+    let maps = t
+        .audio
+        .iter()
+        .map(|a| (a.id.as_str(), a.channel_map.clone()));
+    let embedded = t.layers.iter().filter_map(|l| match &l.content {
+        Content::Video { embedded_audio, .. } => {
+            Some((l.id.as_str(), embedded_audio.channel_map.clone()))
+        }
+        _ => None,
+    });
+    let controls: BTreeMap<&str, &Vec<crate::graph::Control>> = t
+        .keyframes
+        .iter()
+        .filter(|(_, k)| !k.controls.is_empty())
+        .map(|(id, k)| (id.as_str(), &k.controls))
+        .collect();
+    let routing: Vec<_> = t
+        .tracks
+        .iter()
+        .map(|t| (t.id.as_str(), &t.routing))
+        .collect();
+    format!(
+        "buses {:?}\nrouting {routing:?}\nmaps {:?}\ncontrols {controls:?}",
+        t.audio_buses,
+        maps.chain(embedded).collect::<Vec<_>>()
+    )
+}
+
+fn engine_owned(p: &Project) -> String {
+    format!(
+        "{:?} {:?}\n{}\ninner {}",
+        p.working_format,
+        p.color_management,
+        engine_owned_parts(&p.timeline),
+        engine_owned_parts(&p.compositions["inner"].timeline)
+    )
+}
+
+/// Patches in the shapes the editor's document sync and an agent's `applyJsonPatch` send, each carrying an older or
+/// missing copy of an engine-owned part next to an edit of its own (a clip or composition 40 frames long). None of
+/// them changes the engine's copy, on the root timeline or inside the composition, and undo and redo keep it too.
+#[test]
+fn a_document_patch_keeps_every_engine_owned_part_on_the_root_and_inside_a_composition() {
+    let original = Project::parse(ENGINE_OWNED).unwrap();
+    assert!(original.warnings.is_empty(), "{:?}", original.warnings);
+    let kept = engine_owned(&original);
+    let stale_tracks = serde_json::json!([
+        {"id": "ta", "kind": "audio", "visible": true, "order": 0, "items": [], "pan": -1},
+        {"id": "tv", "kind": "video", "visible": true, "order": 1, "items": [], "outputBusId": "gone"}]);
+    let audio = |id: &str, track: &str, map: serde_json::Value| {
+        serde_json::json!({"id": id, "trackId": track, "from": 0, "durationInFrames": 40, "type": "audio",
+            "mediaId": "m", "audioChannelMap": map})
+    };
+    let shape_keyframes = |id: &str, controls: serde_json::Value| serde_json::json!({"itemId": id, "lanes": [], "links": [], "expressions": [], "controls": controls});
+    let mut inner: serde_json::Value = serde_json::from_str::<serde_json::Value>(ENGINE_OWNED)
+        .unwrap()["timeline"]["compositions"][0]
+        .clone();
+    inner["durationInFrames"] = 40.into();
+    inner["tracks"][0]["pan"] = 0.9.into();
+    inner["tracks"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("automation");
+    inner["items"][0]["audioChannelMap"] = serde_json::json!([1, 1]);
+    inner["keyframes"][0]["controls"] = serde_json::json!([]);
+    let cases = [
+        (
+            "set tracks",
+            serde_json::json!([{"op": "set", "key": "tracks", "value": stale_tracks},
+            {"op": "upsert", "in": "items", "value": audio("a", "ta", serde_json::json!([1, 0]))}]),
+        ),
+        (
+            "upsert a track",
+            serde_json::json!([{"op": "upsert", "in": "tracks", "value": stale_tracks[0]},
+            {"op": "upsert", "in": "items", "value": audio("a", "ta", serde_json::json!([1, 0]))}]),
+        ),
+        (
+            "upsert a clip",
+            serde_json::json!([{"op": "upsert", "in": "items",
+            "value": audio("a", "ta", serde_json::json!([0, 1]))}]),
+        ),
+        (
+            "upsert a clip in the composition",
+            serde_json::json!([{"op": "upsert", "in": "items",
+            "composition": "inner", "value": audio("ca", "cta", serde_json::json!([1, 1]))}]),
+        ),
+        (
+            "upsert keyframes",
+            serde_json::json!([
+            {"op": "upsert", "in": "keyframes", "value": shape_keyframes("s", serde_json::json!([
+                {"id": "amount", "name": "Amount", "kind": "slider", "value": 99},
+                {"id": "extra", "name": "Extra", "kind": "slider", "value": 1}]))},
+            {"op": "upsert", "in": "keyframes", "composition": "inner",
+             "value": shape_keyframes("cs", serde_json::json!([]))},
+            {"op": "upsert", "in": "items", "value": audio("a", "ta", serde_json::json!([1, 0]))}]),
+        ),
+        (
+            "remove keyframes",
+            serde_json::json!([{"op": "remove", "in": "keyframes", "id": "s"},
+            {"op": "upsert", "in": "items", "value": audio("a", "ta", serde_json::json!([1, 0]))}]),
+        ),
+        (
+            "upsert the composition",
+            serde_json::json!([{"op": "upsert", "in": "compositions", "value": inner}]),
+        ),
+        (
+            "set metadata",
+            serde_json::json!([{"op": "set", "key": "metadata",
+            "value": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000",
+                      "workingFormat": "float16"}},
+            {"op": "upsert", "in": "items", "value": audio("a", "ta", serde_json::json!([1, 0]))}]),
+        ),
+    ];
+    let edited = |p: &Project| {
+        p.timeline
+            .audio
+            .iter()
+            .any(|a| a.id == "a" && a.duration_in_frames == 40)
+            || p.compositions["inner"].duration_in_frames == 40
+            || p.compositions["inner"]
+                .timeline
+                .audio
+                .iter()
+                .any(|a| a.duration_in_frames == 40)
+    };
+    for (what, ops) in cases {
+        let patch = serde_json::json!({ "ops": ops }).to_string();
+        let (next, _) = apply_compat_json_patch(&original, None, &patch)
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert!(edited(&next), "{what}: the patch's own edit applies");
+        assert_eq!(engine_owned(&next), kept, "{what}");
+        assert!(next.warnings.is_empty(), "{what}: {:?}", next.warnings);
+
+        // Through the session: the patch, its undo and its redo.
+        let mut session = crate::session::Session::from_json(ENGINE_OWNED, 1).unwrap();
+        session
+            .apply(
+                crate::commands::Command::ApplyJsonPatch {
+                    composition_id: None,
+                    patch_json: patch,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert_eq!(engine_owned(session.project()), kept, "{what}: applied");
+        session.undo(None).unwrap();
+        assert!(!edited(session.project()), "{what}: undone");
+        assert_eq!(engine_owned(session.project()), kept, "{what}: undone");
+        session.redo(None).unwrap();
+        assert!(edited(session.project()), "{what}: redone");
+        assert_eq!(engine_owned(session.project()), kept, "{what}: redone");
+    }
+
+    // The buses change only through the mixer commands: a patch that sets them is refused.
+    let buses =
+        serde_json::json!({"ops": [{"op": "set", "key": "audioBuses", "value": []}]}).to_string();
+    let refused = apply_compat_json_patch(&original, None, &buses).unwrap_err();
+    assert!(refused.0.contains("addAudioBus"), "{}", refused.0);
+}
