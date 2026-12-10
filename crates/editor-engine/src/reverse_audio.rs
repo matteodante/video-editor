@@ -739,6 +739,8 @@ struct Feed {
     prev: (f32, f32),
     cur: (f32, f32),
     level: f32,
+    last_raw: (f32, f32),
+    active_epoch: Option<u64>,
     heard_epoch: Option<u64>,
     starved: bool,
 }
@@ -754,14 +756,30 @@ impl Feed {
             prev: (0.0, 0.0),
             cur: (0.0, 0.0),
             level: 0.0,
+            last_raw: (0.0, 0.0),
+            active_epoch: None,
             heard_epoch: None,
             starved: false,
         }
     }
 
-    /// The next output frame. Frames of other sessions fade out and are dropped; while the gate is closed the
-    /// session's own frames wait in the ring, so a restart fades the old audio out instead of cutting it, and none
-    /// of it plays once the gate opens.
+    /// Continues ramping the last emitted sample down to silence when old session frames run out
+    /// before the 128-frame fade-out finishes, preventing a step click on restarts or stops.
+    fn fade_tail(&mut self) -> (f32, f32) {
+        self.level = (self.level - DECLICK_STEP).max(0.0);
+        if self.level == 0.0 {
+            self.last_raw = (0.0, 0.0);
+            (0.0, 0.0)
+        } else {
+            (self.last_raw.0 * self.level, self.last_raw.1 * self.level)
+        }
+    }
+
+    /// The next output frame. Frames of other sessions fade out and are dropped; when fewer than 128
+    /// old frames remain, the fade-out continues smoothly from the last emitted sample to zero before
+    /// going silent or starting the new session. While the gate is closed the new session's frames wait
+    /// in the ring, so a restart fades the old audio out instead of cutting it, and none of it plays
+    /// once the gate opens.
     fn next_frame(
         &mut self,
         epoch: u64,
@@ -772,22 +790,33 @@ impl Feed {
         loop {
             let Some(f) = self.cons.try_peek() else {
                 self.starved = running && self.heard_epoch == Some(epoch);
-                self.level = 0.0;
+                if self.level > 0.0 {
+                    return self.fade_tail();
+                }
                 return (0.0, 0.0);
             };
-            if running && f.epoch == epoch && !open {
-                self.level = 0.0;
-                return (0.0, 0.0);
-            }
-            self.cons.try_pop();
             if running && f.epoch == epoch {
+                if !open {
+                    if self.level > 0.0 {
+                        return self.fade_tail();
+                    }
+                    return (0.0, 0.0);
+                }
+                if self.active_epoch != Some(epoch) && self.level > 0.0 {
+                    return self.fade_tail();
+                }
+                self.cons.try_pop();
+                self.active_epoch = Some(epoch);
                 self.level = (self.level + DECLICK_STEP).min(1.0);
                 self.heard_epoch = Some(epoch);
+                self.last_raw = (f.l, f.r);
                 *last = Some((f.epoch, f.next_sample));
                 return (f.l * self.level, f.r * self.level);
             }
+            self.cons.try_pop();
             if self.level > 0.0 {
                 self.level = (self.level - DECLICK_STEP).max(0.0);
+                self.last_raw = (f.l, f.r);
                 return (f.l * self.level, f.r * self.level);
             }
         }
@@ -1021,6 +1050,101 @@ mod tests {
         );
         assert!(out[0].abs() <= 0.5 * DECLICK_STEP + 1e-6, "it fades in");
         assert!((out[out.len() - 2] + 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_restart_with_fewer_than_128_old_frames_left_decays_smoothly_without_clicking() {
+        let config = cpal::StreamConfig {
+            channels: 2,
+            sample_rate: AUDIO_MIX_RATE,
+            buffer_size: cpal::BufferSize::Default,
+        };
+
+        // Test both 0 and 16 remaining old frames with gate closed, and 12 remaining old frames
+        // with the gate already open at the restart boundary.
+        for (old_remaining, open_immediately) in [(16_usize, false), (0, false), (12, true)] {
+            let clock = Arc::new(ReverseClock::new(30.0));
+            let (mut prod, cons) = frame_ring(RING_FRAMES);
+            let mut feed = Feed::new(cons, Arc::clone(&clock), &config);
+            let mut out = vec![0.0_f32; 512 * 2];
+
+            let first = clock.start(96_000, 1);
+            clock.open_gate();
+            let first_total = 512 + old_remaining;
+            let first_samples = vec![0.5_f32; first_total * 2];
+            assert_eq!(
+                push_frames(&mut prod, &first_samples, first, 0),
+                first_total
+            );
+            feed_callback(&mut feed, &mut out);
+            assert!(
+                (out[out.len() - 2] - 0.5).abs() < 1e-6,
+                "first session reached steady level (old_remaining={old_remaining})"
+            );
+
+            // Restart into a new session with opposite polarity (-0.5) so any un-faded jump stands out.
+            let second = clock.start(90_000, 2);
+            if open_immediately {
+                clock.open_gate();
+            }
+            assert_eq!(push_frames(&mut prod, &[-0.5; 512 * 2], second, 0), 512);
+
+            #[cfg(debug_assertions)]
+            let before = assert_no_alloc::violation_count();
+            feed_callback(&mut feed, &mut out);
+            #[cfg(debug_assertions)]
+            assert_eq!(
+                assert_no_alloc::violation_count(),
+                before,
+                "the output callback called the allocator"
+            );
+
+            let mut prev = 0.5_f32;
+            let mut saw_zero = false;
+            for (idx, f) in out.as_chunks::<2>().0.iter().enumerate() {
+                assert!(
+                    (f[0] - prev).abs() <= 0.5 * DECLICK_STEP + 1e-6,
+                    "click at sample {idx} (old_remaining={old_remaining}, open={open_immediately}): {prev} -> {}",
+                    f[0]
+                );
+                if f[0] == 0.0 {
+                    saw_zero = true;
+                }
+                if !open_immediately {
+                    assert!(
+                        f[0] >= 0.0,
+                        "nothing of the held new session plays before gate opens"
+                    );
+                }
+                prev = f[0];
+            }
+            assert!(
+                saw_zero,
+                "fade-out reached zero cleanly (old_remaining={old_remaining}, open={open_immediately})"
+            );
+
+            if !open_immediately {
+                assert_eq!(prev, 0.0);
+                assert_eq!(
+                    feed.cons.try_peek().map(|f| f.epoch),
+                    Some(second),
+                    "new session frames stayed queued while old tail faded out"
+                );
+                clock.open_gate();
+                feed_callback(&mut feed, &mut out);
+                assert!(
+                    out[0].abs() <= 0.5 * DECLICK_STEP + 1e-6,
+                    "new session fades in"
+                );
+                assert!((out[out.len() - 2] + 0.5).abs() < 1e-6);
+            } else {
+                // With gate open, old audio faded smoothly to 0 and new session faded smoothly to -0.5.
+                assert!(
+                    (prev + 0.5).abs() < 1e-6,
+                    "new session faded in to -0.5 after old tail finished, got {prev}"
+                );
+            }
+        }
     }
 
     #[test]

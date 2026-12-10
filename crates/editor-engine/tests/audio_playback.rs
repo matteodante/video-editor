@@ -487,3 +487,88 @@ fn headless_output_publishes_strip_meters_and_loudness_and_follows_a_live_fader(
     drop(out);
     let _ = fs::remove_file(&wav_path);
 }
+
+#[test]
+fn audio_output_worker_never_opens_decoders_inline_across_play_seek_and_clip_edit() {
+    let dir = std::env::temp_dir().join(format!(
+        "dcs_worker_no_inline_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir).expect("dir");
+    let wav_a = dir.join("a.wav");
+    let wav_b = dir.join("b.wav");
+    write_stereo_wav_s16(&wav_a, 48_000, 2.0, 0.5);
+    write_stereo_wav_s16(&wav_b, 48_000, 2.0, 0.25);
+
+    let make_plan = |late_media: &str| {
+        let json = format!(
+            r#"{{
+                "schemaVersion": "2.1", "id": "p", "name": "p",
+                "metadata": {{ "width": 320, "height": 180, "fps": 24 }},
+                "timeline": {{
+                    "tracks": [{{ "id": "t0", "order": 0 }}],
+                    "items": [
+                        {{ "id": "c0", "trackId": "t0", "from": 0, "durationInFrames": 48,
+                           "type": "audio", "mediaId": "ma" }},
+                        {{ "id": "c1", "trackId": "t0", "from": 240, "durationInFrames": 48,
+                           "type": "audio", "mediaId": "{late_media}" }}
+                    ]
+                }}
+            }}"#
+        );
+        Arc::new(Project::parse(&json).unwrap().audio().unwrap())
+    };
+    let files = HashMap::from([("ma".to_string(), wav_a), ("mb".to_string(), wav_b)]);
+
+    let out = AudioOutput::spawn_headless(make_plan("ma"), files.clone());
+    out.play_from_frame(0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while out.telemetry().peak_l < 0.3 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(out.telemetry().peak_l >= 0.3, "initial clip played");
+
+    // Seek directly into the uncached clip at frame 240 (10 s): worker waits for opener and plays.
+    out.seek_frame(240);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while (out.telemetry().frame < 240 || out.telemetry().peak_l < 0.3) && Instant::now() < deadline
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        out.telemetry().frame >= 240 && out.telemetry().peak_l >= 0.3,
+        "seeked clip played: {:?}",
+        out.telemetry()
+    );
+
+    // Edit the playing clip's media file mid-playback: opener opens mb, mix worker stays inline=0.
+    out.update(make_plan("mb"), files);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while (out.telemetry().peak_l > 0.35 || out.telemetry().peak_l < 0.15)
+        && Instant::now() < deadline
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
+    let edited = out.telemetry();
+    assert!(
+        (0.15..=0.35).contains(&edited.peak_l),
+        "edited clip plays new file level (~0.25): {edited:?}"
+    );
+
+    let timing = out.clock().mix_timing();
+    assert_eq!(
+        timing.inline_opens, 0,
+        "real-time audio worker must never open decoders inline: {timing:?}"
+    );
+    assert!(
+        timing.ahead_opens >= 3,
+        "opener handled initial, seeked, and edited clips: {timing:?}"
+    );
+
+    drop(out);
+    let _ = fs::remove_dir_all(&dir);
+}

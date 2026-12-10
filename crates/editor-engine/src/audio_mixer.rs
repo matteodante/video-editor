@@ -9,9 +9,11 @@
 //! bus EQ, the soft clip, the master level, the meters (peak, RMS, BS.1770 loudness and true-peak), then
 //! the monitor level and the start ramp.
 //!
-//! Every buffer is sized when the plan arrives; mixing a block allocates nothing unless a clip opens a
-//! decoder for the first time. Calls of any length work: longer than [`MIX_CHUNK_FRAMES`] are mixed in
-//! chunks, with identical results for any split (every stage keeps its state from sample to sample).
+//! Every buffer is sized when the plan arrives; mixing a block allocates nothing once decoders are open.
+//! When the background opener thread is enabled (`enable_open_ahead`), the mixing thread never performs
+//! blocking decoder open or close I/O inline. Calls of any length work: longer than [`MIX_CHUNK_FRAMES`]
+//! are mixed in chunks, with identical results for any split (every stage keeps its state from sample to
+//! sample).
 
 use editor_core::audio::mixer::{LaneCursor, MixStrip, pan_gains};
 use editor_core::audio::{
@@ -28,6 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 pub const BLOCK_FRAMES: usize = 512;
 pub const AUDIO_MIX_RATE: u32 = 48_000;
@@ -158,16 +161,19 @@ struct ClipState {
     eq: Option<(AudioEqSettings, EqProcessor)>,
     duck: Option<Duck>,
     stretch: Option<CachedStretch>,
-    /// The opener was asked for this clip's decoder.
-    opening: bool,
+    /// Request id of the in-flight open for this clip's current file and channel map.
+    opening_req: Option<u64>,
+    /// The opener failed to open this clip's current file and channel map; skip until changed.
+    open_failed: bool,
     /// The clip's first and end sample on the mix timeline (`AudioClip::span`, computed once per plan:
     /// every block asks it of every clip).
     span: (i64, i64),
 }
 
-/// Work for the opener thread: open a clip's decoder, or close one the mixer evicted.
+/// Work for the opener thread: open a clip's decoder, or close one the mixer evicted or retired.
 enum OpenerJob {
     Open {
+        req_id: u64,
         clip_id: String,
         path: usize,
         file: PathBuf,
@@ -177,6 +183,7 @@ enum OpenerJob {
 }
 
 struct OpenedDecoder {
+    req_id: u64,
     clip_id: String,
     path: usize,
     file: PathBuf,
@@ -201,6 +208,7 @@ impl Opener {
             .spawn(move || {
                 while let Ok(job) = job_rx.recv() {
                     let OpenerJob::Open {
+                        req_id,
                         clip_id,
                         path,
                         file,
@@ -214,6 +222,7 @@ impl Opener {
                         None => AudioDecoder::open(&file),
                     };
                     let sent = done_tx.send(OpenedDecoder {
+                        req_id,
                         clip_id,
                         path,
                         file,
@@ -282,6 +291,7 @@ impl StripState {
 
 pub struct AudioMixer {
     plan: Arc<AudioPlan>,
+    installed: bool,
     files: HashMap<String, PathBuf>,
     paths: Vec<PathBuf>,
     clips: Vec<ClipState>,
@@ -296,8 +306,10 @@ pub struct AudioMixer {
     no_audio_paths: HashSet<PathBuf>,
     use_tick: u64,
     opener: Option<Opener>,
+    next_open_req: u64,
     inline_opens: u64,
     opens_requested: u64,
+    closes_offloaded: u64,
     bus_eq: Option<(AudioEqSettings, EqProcessor)>,
     master_loudness: LoudnessMeter,
     ramp_pos: u32,
@@ -308,33 +320,45 @@ pub struct AudioMixer {
     master: Vec<f64>,
     master32: Vec<f32>,
     levels: Vec<f64>,
+    // Pre-allocated / reused scratch buffers for plan updates (`install`).
+    scratch_paths: Vec<PathBuf>,
+    scratch_path_of: Vec<Option<usize>>,
+    scratch_edges: Vec<(i64, i32)>,
+    scratch_slot_reps: Vec<usize>,
+    scratch_clips: Vec<Option<ClipState>>,
+    scratch_strips: Vec<Option<StripState>>,
 }
 
-fn resolve_paths(
+fn resolve_paths_into(
     files: &HashMap<String, PathBuf>,
     plan: &AudioPlan,
-) -> (Vec<PathBuf>, Vec<Option<usize>>) {
-    let mut paths: Vec<PathBuf> = Vec::new();
-    let of = plan
-        .clips
-        .iter()
-        .map(|c| {
-            let p = files.get(&c.media_id)?;
-            Some(match paths.iter().position(|q| q == p) {
+    paths: &mut Vec<PathBuf>,
+    path_of: &mut Vec<Option<usize>>,
+) {
+    paths.clear();
+    path_of.clear();
+    path_of.reserve(plan.clips.len().saturating_sub(path_of.capacity()));
+    for c in &plan.clips {
+        let resolved = files
+            .get(&c.media_id)
+            .map(|p| match paths.iter().position(|q| q == p) {
                 Some(i) => i,
                 None => {
                     paths.push(p.clone());
                     paths.len() - 1
                 }
-            })
-        })
-        .collect();
-    (paths, of)
+            });
+        path_of.push(resolved);
+    }
 }
 
-/// The most clips of the plan that play at the same time.
-fn peak_overlap(plan: &AudioPlan) -> usize {
-    let mut edges: Vec<(i64, i32)> = Vec::with_capacity(plan.clips.len() * 2);
+/// The most clips of the plan that play at the same time, reusing `edges` capacity across updates.
+fn peak_overlap_with(plan: &AudioPlan, edges: &mut Vec<(i64, i32)>) -> usize {
+    edges.clear();
+    let needed = plan.clips.len() * 2;
+    if edges.capacity() < needed {
+        edges.reserve(needed - edges.capacity());
+    }
     for c in plan.clips.iter().filter(|c| !c.muted) {
         let (a, b) = c.span(plan.rate);
         edges.push((a, 1));
@@ -342,7 +366,7 @@ fn peak_overlap(plan: &AudioPlan) -> usize {
     }
     edges.sort_unstable();
     let (mut now, mut peak) = (0i32, 0i32);
-    for (_, d) in edges {
+    for &(_, d) in edges.iter() {
         now += d;
         peak = peak.max(now);
     }
@@ -353,6 +377,7 @@ impl AudioMixer {
     pub fn new(plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) -> Self {
         let mut mixer = Self {
             plan: Arc::clone(&plan),
+            installed: false,
             files: HashMap::new(),
             paths: Vec::new(),
             clips: Vec::new(),
@@ -366,8 +391,10 @@ impl AudioMixer {
             no_audio_paths: HashSet::new(),
             use_tick: 0,
             opener: None,
+            next_open_req: 0,
             inline_opens: 0,
             opens_requested: 0,
+            closes_offloaded: 0,
             bus_eq: None,
             master_loudness: LoudnessMeter::stereo(true),
             ramp_pos: 0,
@@ -378,6 +405,12 @@ impl AudioMixer {
             master: vec![0.0; MIX_CHUNK_FRAMES * 2],
             master32: vec![0.0; MIX_CHUNK_FRAMES * 2],
             levels: Vec::new(),
+            scratch_paths: Vec::new(),
+            scratch_path_of: Vec::new(),
+            scratch_edges: Vec::new(),
+            scratch_slot_reps: Vec::new(),
+            scratch_clips: Vec::new(),
+            scratch_strips: Vec::new(),
         };
         mixer.install(plan, files);
         mixer
@@ -387,18 +420,17 @@ impl AudioMixer {
         &self.plan
     }
 
-    /// Opens the decoders of clips that start within the next 2 s on a helper thread, and closes evicted
-    /// ones there, so that playback reaching a clip never waits for its file to open (real-time playback
-    /// turns this on; an offline export mixes faster than real time and opens inline). Without the
-    /// thread, decoders open on the mixing thread as before.
+    /// Opens the decoders of clips under the playhead and starting within the next 2 s on a helper
+    /// thread, and closes retired or evicted ones there, so the mixing thread never performs blocking
+    /// decoder open or close I/O (real-time playback turns this on; an offline export mixes faster than
+    /// real time and opens inline). Without the thread, decoders open on the mixing thread as before.
     pub fn enable_open_ahead(&mut self) {
         if self.opener.is_none() {
             self.opener = Opener::spawn();
         }
     }
 
-    /// Decoders opened on the mixing thread itself: at the first block, after a seek or a plan change,
-    /// or when the opener was late. Steady playback with open-ahead adds none.
+    /// Decoders opened on the mixing thread itself. Always zero when open-ahead is enabled.
     pub fn inline_opens(&self) -> u64 {
         self.inline_opens
     }
@@ -408,9 +440,15 @@ impl AudioMixer {
         self.opens_requested
     }
 
+    /// Decoders handed to the opener thread to close off the mixing thread.
+    pub fn closes_offloaded(&self) -> u64 {
+        self.closes_offloaded
+    }
+
     /// Takes a new plan. When only the strips changed (a fader, a send, an automation lane), playback
-    /// carries on untouched; when clips or transitions changed, time-stretch state restarts and the
-    /// output ramps in again.
+    /// carries on untouched without rebuilding clip or strip allocations; when clips or transitions
+    /// changed, time-stretch state restarts, retired decoders close on the opener, and the output ramps
+    /// in again.
     pub fn update(&mut self, plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) {
         let sound_changed = plan.clips != self.plan.clips
             || plan.transitions != self.plan.transitions
@@ -431,45 +469,97 @@ impl AudioMixer {
     }
 
     fn install(&mut self, plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) {
-        let (paths, path_of) = resolve_paths(&files, &plan);
-        self.no_audio_paths.clear();
-        // Decoders stay with their clip while its file and channel map stay the same.
-        let keep: HashSet<(&str, &PathBuf, Option<&Vec<u16>>)> = plan
-            .clips
-            .iter()
-            .zip(&path_of)
-            .filter_map(|(c, p)| p.map(|p| (c.id.as_str(), &paths[p], c.channel_map.as_ref())))
-            .collect();
-        let old_paths = std::mem::take(&mut self.paths);
-        self.decoders
-            .retain(|d| keep.contains(&(d.clip_id.as_str(), &old_paths[d.path], d.map.as_ref())));
-        for d in &mut self.decoders {
-            if let Some(i) = paths.iter().position(|p| *p == old_paths[d.path]) {
-                d.path = i;
-            }
-        }
-        // Room for the clips playing now and for the ones the opener prepares next to them.
-        self.max_decoders = 2 * peak_overlap(&plan).max(MIN_DECODERS);
+        let files_changed = !self.installed || files != self.files;
+        let clips_changed = !self.installed
+            || files_changed
+            || plan.clips != self.plan.clips
+            || plan.rate != self.plan.rate;
 
-        let mut slot_of: HashMap<&str, usize> = HashMap::new();
-        for c in &plan.clips {
-            let next = slot_of.len();
-            slot_of.entry(c.track_id.as_str()).or_insert(next);
+        if files_changed {
+            self.no_audio_paths.clear();
         }
-        let mut old_clips: HashMap<String, ClipState> = std::mem::take(&mut self.clips)
-            .into_iter()
-            .zip(self.plan.clips.iter().map(|c| c.id.clone()))
-            .map(|(s, id)| (id, s))
-            .collect();
-        self.clips = plan
-            .clips
-            .iter()
-            .zip(&path_of)
-            .map(|(c, path)| {
-                let old = old_clips.remove(&c.id);
-                let (old_eq, old_duck, old_stretch, opening) = match old {
-                    Some(o) => (o.eq, o.duck, o.stretch, o.opening),
-                    None => (None, None, None, false),
+
+        if clips_changed {
+            resolve_paths_into(
+                &files,
+                &plan,
+                &mut self.scratch_paths,
+                &mut self.scratch_path_of,
+            );
+
+            // Decoders stay with their clip while its file and channel map stay the same; retired
+            // decoders are sent to the opener thread to close instead of being dropped inline.
+            let mut i = 0;
+            while i < self.decoders.len() {
+                let d = &self.decoders[i];
+                let old_path = &self.paths[d.path];
+                let kept_path = plan
+                    .clips
+                    .iter()
+                    .zip(&self.scratch_path_of)
+                    .find_map(|(c, p)| {
+                        let p = (*p)?;
+                        (c.id == d.clip_id
+                            && self.scratch_paths[p] == *old_path
+                            && c.channel_map.as_ref() == d.map.as_ref())
+                        .then_some(p)
+                    });
+                if let Some(new_p) = kept_path {
+                    self.decoders[i].path = new_p;
+                    i += 1;
+                } else {
+                    let removed = self.decoders.swap_remove(i);
+                    self.close_decoder(removed.decoder);
+                }
+            }
+
+            // Room for the clips playing now and for the ones the opener prepares next to them.
+            self.max_decoders =
+                2 * peak_overlap_with(&plan, &mut self.scratch_edges).max(MIN_DECODERS);
+            while self.decoders.len() > self.max_decoders {
+                self.evict_one_decoder();
+            }
+
+            self.scratch_slot_reps.clear();
+            for (idx, c) in plan.clips.iter().enumerate() {
+                if !self
+                    .scratch_slot_reps
+                    .iter()
+                    .any(|&rep| plan.clips[rep].track_id == c.track_id)
+                {
+                    self.scratch_slot_reps.push(idx);
+                }
+            }
+            let slot_of = |track_id: &str, reps: &[usize]| -> Option<usize> {
+                reps.iter()
+                    .position(|&rep| plan.clips[rep].track_id == track_id)
+            };
+
+            self.scratch_clips.clear();
+            self.scratch_clips.extend(self.clips.drain(..).map(Some));
+            let old_clips_meta = &self.plan.clips;
+            self.clips
+                .reserve(plan.clips.len().saturating_sub(self.clips.capacity()));
+            for (c, &path) in plan.clips.iter().zip(&self.scratch_path_of) {
+                let old_idx = old_clips_meta.iter().position(|old| old.id == c.id);
+                let old = old_idx.and_then(|idx| self.scratch_clips.get_mut(idx)?.take());
+                let (old_eq, old_duck, old_stretch, opening_req, open_failed) = match old {
+                    Some(o) => {
+                        let same_source = match (old_idx, o.path, path) {
+                            (Some(oi), Some(op), Some(np)) => {
+                                self.paths[op] == self.scratch_paths[np]
+                                    && old_clips_meta[oi].channel_map == c.channel_map
+                            }
+                            _ => false,
+                        };
+                        let (req, failed) = if same_source {
+                            (o.opening_req, o.open_failed)
+                        } else {
+                            (None, false)
+                        };
+                        (o.eq, o.duck, o.stretch, req, failed)
+                    }
+                    None => (None, None, None, None, false),
                 };
                 let eq = c.eq.as_ref().map(|cfg| match old_eq {
                     Some((prev, proc_)) if &prev == cfg => (prev, proc_),
@@ -486,7 +576,7 @@ impl AudioMixer {
                         Triggers::Tracks(
                             d.trigger_track_ids
                                 .iter()
-                                .filter_map(|t| slot_of.get(t.as_str()).copied())
+                                .filter_map(|t| slot_of(t.as_str(), &self.scratch_slot_reps))
                                 .collect(),
                         )
                     };
@@ -496,38 +586,54 @@ impl AudioMixer {
                         triggers,
                     }
                 });
-                ClipState {
-                    path: *path,
-                    track_slot: slot_of.get(c.track_id.as_str()).copied().unwrap_or(0),
+                self.clips.push(ClipState {
+                    path,
+                    track_slot: slot_of(c.track_id.as_str(), &self.scratch_slot_reps).unwrap_or(0),
                     eq,
                     duck,
                     stretch: old_stretch,
-                    // A request in flight still arrives (and clears it): asking again would queue a second open.
-                    opening,
+                    // A request in flight for the same source still arrives and clears it.
+                    opening_req,
+                    open_failed,
                     span: c.span(plan.rate),
-                }
-            })
-            .collect();
-        self.track_slots = slot_of.len();
-        self.ducking = self.clips.iter().any(|c| c.duck.is_some());
-        self.levels.resize(self.track_slots * MIX_CHUNK_FRAMES, 0.0);
+                });
+            }
+            self.scratch_clips.clear();
+            std::mem::swap(&mut self.paths, &mut self.scratch_paths);
+            self.track_slots = self.scratch_slot_reps.len();
+            self.ducking = self.clips.iter().any(|c| c.duck.is_some());
+            self.levels.resize(self.track_slots * MIX_CHUNK_FRAMES, 0.0);
+        }
 
-        // Strips keep their meters and smoothing when their id stays.
-        let mut old_strips: HashMap<String, StripState> = std::mem::take(&mut self.strips)
-            .into_iter()
-            .zip(self.plan.strips.iter().map(|s| s.id.clone()))
-            .map(|(s, id)| (id, s))
-            .collect();
-        self.strips = plan
-            .strips
-            .iter()
-            .map(|s| {
-                let mut st = old_strips.remove(&s.id).unwrap_or_else(StripState::new);
+        // Strips keep their meters, buffers, and smoothing when their id stays; when strip ids and
+        // order are unchanged (the common fader/pan/send/automation update), reuse them in place with
+        // zero allocations.
+        let same_strips = self.installed
+            && self.strips.len() == plan.strips.len()
+            && self
+                .plan
+                .strips
+                .iter()
+                .zip(&plan.strips)
+                .all(|(a, b)| a.id == b.id);
+        if !same_strips {
+            self.scratch_strips.clear();
+            self.scratch_strips.extend(self.strips.drain(..).map(Some));
+            let old_strips_meta = &self.plan.strips;
+            self.strips
+                .reserve(plan.strips.len().saturating_sub(self.strips.capacity()));
+            for s in &plan.strips {
+                let mut st = old_strips_meta
+                    .iter()
+                    .position(|old| old.id == s.id)
+                    .and_then(|idx| self.scratch_strips.get_mut(idx)?.take())
+                    .unwrap_or_else(StripState::new);
                 st.live = None;
-                st
-            })
-            .collect();
-        self.meters.resize(plan.strips.len(), StripMeter::default());
+                self.strips.push(st);
+            }
+            self.scratch_strips.clear();
+            self.meters.resize(plan.strips.len(), StripMeter::default());
+        }
 
         self.bus_eq = plan
             .bus_audio_eq
@@ -536,9 +642,11 @@ impl AudioMixer {
                 Some((prev, proc_)) if &prev == cfg => (prev, proc_),
                 _ => (cfg.clone(), EqProcessor::new(cfg, DSP_SAMPLE_RATE)),
             });
-        self.paths = paths;
-        self.files = files;
+        if files_changed {
+            self.files = files;
+        }
         self.plan = plan;
+        self.installed = true;
         self.link_live();
     }
 
@@ -594,7 +702,7 @@ impl AudioMixer {
         }
     }
 
-    pub fn seek(&mut self, _sample_pos: u64) {
+    pub fn seek(&mut self, sample_pos: u64) {
         for c in &mut self.clips {
             if let Some((_, eq)) = &mut c.eq {
                 eq.reset();
@@ -610,6 +718,7 @@ impl AudioMixer {
         self.reset_loudness();
         self.last_end_sample = None;
         self.arm_ramp();
+        self.prepare_at(sample_pos);
     }
 
     /// Starts every loudness measurement over (strips and master): playback from a new position, or the
@@ -663,7 +772,12 @@ impl AudioMixer {
         self.last_end_sample = Some(start_sample + frames as u64);
         if self.opener.is_some() {
             self.take_opened();
-            self.open_ahead(start_sample + frames as u64);
+            let block_end = start_sample.saturating_add(frames as u64);
+            self.open_window(
+                start_sample,
+                block_end,
+                block_end.saturating_add(OPEN_AHEAD_SAMPLES as u64),
+            );
         }
         let mon_g = if monitor_muted {
             0.0
@@ -1008,7 +1122,7 @@ impl AudioMixer {
         let mut raw = std::mem::take(&mut self.scratch_raw);
 
         if !complex {
-            let Some(decoder) = self.acquire_decoder(clip, path) else {
+            let Some(decoder) = self.acquire_decoder(idx, clip, path) else {
                 self.scratch_raw = raw;
                 return false;
             };
@@ -1022,7 +1136,7 @@ impl AudioMixer {
         }
 
         if clip.is_reversed && (speed - 1.0).abs() < 1e-4 && pitch.abs() < 1e-4 {
-            let Some(decoder) = self.acquire_decoder(clip, path) else {
+            let Some(decoder) = self.acquire_decoder(idx, clip, path) else {
                 self.scratch_raw = raw;
                 return false;
             };
@@ -1097,7 +1211,7 @@ impl AudioMixer {
         };
 
         let mut ok = true;
-        if let Some(decoder) = self.acquire_decoder(clip, path) {
+        if let Some(decoder) = self.acquire_decoder(idx, clip, path) {
             while stretch.processor.available_frames() < out_len && !stretch.eof {
                 if clip.is_reversed {
                     let rem = stretch
@@ -1163,7 +1277,12 @@ impl AudioMixer {
         ok
     }
 
-    fn acquire_decoder(&mut self, clip: &AudioClip, path: usize) -> Option<&mut AudioDecoder> {
+    fn acquire_decoder(
+        &mut self,
+        idx: usize,
+        clip: &AudioClip,
+        path: usize,
+    ) -> Option<&mut AudioDecoder> {
         self.use_tick += 1;
         let tick = self.use_tick;
         if let Some(pos) = self.decoders.iter().position(|d| {
@@ -1171,6 +1290,19 @@ impl AudioMixer {
         }) {
             self.decoders[pos].last_used = tick;
             return Some(&mut self.decoders[pos].decoder);
+        }
+
+        // When the background opener thread is active, never open a decoder inline on the mix
+        // thread: ensure an asynchronous open request is queued and let this block stay silent
+        // until the opener delivers it.
+        if self.opener.is_some() {
+            if !self.clips[idx].open_failed
+                && !self.no_audio_paths.contains(&self.paths[path])
+                && self.clips[idx].opening_req.is_none()
+            {
+                self.request_open(idx, clip, path);
+            }
+            return None;
         }
 
         let file = &self.paths[path];
@@ -1195,18 +1327,119 @@ impl AudioMixer {
             decoder,
             last_used: tick,
         });
-        let idx = self.decoders.len() - 1;
-        Some(&mut self.decoders[idx].decoder)
+        let pos = self.decoders.len() - 1;
+        Some(&mut self.decoders[pos].decoder)
     }
 }
 
 impl AudioMixer {
+    /// Queues asynchronous opens for clips overlapping `[sample, sample + BLOCK_FRAMES)` first, then
+    /// clips starting within [`OPEN_AHEAD_SAMPLES`] after `sample`. No-op without an opener thread.
+    pub fn prepare_at(&mut self, sample: u64) {
+        if self.opener.is_none() {
+            return;
+        }
+        self.take_opened();
+        let urgent_end = sample.saturating_add(BLOCK_FRAMES as u64);
+        let ahead_end = sample.saturating_add(OPEN_AHEAD_SAMPLES as u64);
+        self.open_window(sample, urgent_end, ahead_end);
+    }
+
+    /// Returns `true` when every audible clip overlapping `[sample, sample + frames)` either already
+    /// has an open decoder in the pool or failed to open. Any missing clip is requested from the
+    /// opener immediately so the caller can hold playback start until it arrives. Always returns
+    /// `true` when no opener thread is active.
+    pub fn decoders_ready_at(&mut self, sample: u64, frames: usize) -> bool {
+        if self.opener.is_none() {
+            return true;
+        }
+        self.take_opened();
+        if frames == 0 {
+            return true;
+        }
+        let start = sample as i64;
+        let end = start.saturating_add(frames as i64);
+        let mut ready = true;
+        let plan = Arc::clone(&self.plan);
+        for (idx, clip) in plan.clips.iter().enumerate() {
+            if clip.muted {
+                continue;
+            }
+            let (clip_start, clip_end) = self.clips[idx].span;
+            if clip_end <= start || clip_start >= end {
+                continue;
+            }
+            let Some(path) = self.clips[idx].path else {
+                continue;
+            };
+            if self.clips[idx].open_failed || self.no_audio_paths.contains(&self.paths[path]) {
+                continue;
+            }
+            if self.has_decoder(clip, path) {
+                continue;
+            }
+            if self.clips[idx].opening_req.is_none() && !self.request_open(idx, clip, path) {
+                self.clips[idx].open_failed = true;
+                continue;
+            }
+            ready = false;
+        }
+        ready
+    }
+
+    /// Waits up to `timeout` for the opener thread to deliver a decoder, then drains any other
+    /// completed opens into the pool. Returns `true` if a response arrived or the opener is absent /
+    /// disconnected.
+    pub fn wait_opened_step(&mut self, timeout: Duration) -> bool {
+        let Some(first) = self
+            .opener
+            .as_ref()
+            .map(|op| op.opened.recv_timeout(timeout))
+        else {
+            return true;
+        };
+        match first {
+            Ok(opened) => {
+                self.ingest_opened(opened);
+                self.take_opened();
+                true
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => false,
+            Err(mpsc::RecvTimeoutError::Disconnected) => true,
+        }
+    }
+
+    /// Prepares decoders at `sample` and waits up to `timeout` until every clip overlapping
+    /// `[sample, sample + frames)` is ready. Returns `true` if ready before the deadline.
+    pub fn wait_ready_at(&mut self, sample: u64, frames: usize, timeout: Duration) -> bool {
+        self.prepare_at(sample);
+        if self.decoders_ready_at(sample, frames) {
+            return true;
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                return self.decoders_ready_at(sample, frames);
+            }
+            let wait = (deadline - now).min(Duration::from_millis(5));
+            self.wait_opened_step(wait);
+            if self.decoders_ready_at(sample, frames) {
+                return true;
+            }
+        }
+    }
+
     /// Evicts the least recently used decoder when the pool is full, closing it on the opener when there
     /// is one.
     fn make_room_for_decoder(&mut self) {
         if self.decoders.len() < self.max_decoders {
             return;
         }
+        self.evict_one_decoder();
+    }
+
+    fn evict_one_decoder(&mut self) {
         let Some((evict_idx, _)) = self
             .decoders
             .iter()
@@ -1219,12 +1452,13 @@ impl AudioMixer {
         self.close_decoder(evicted.decoder);
     }
 
-    fn close_decoder(&self, decoder: AudioDecoder) {
-        if let Some(o) = &self.opener
-            && let Err(mpsc::SendError(OpenerJob::Close(d))) =
-                o.jobs.send(OpenerJob::Close(decoder))
-        {
-            drop(d);
+    fn close_decoder(&mut self, decoder: AudioDecoder) {
+        if let Some(o) = &self.opener {
+            match o.jobs.send(OpenerJob::Close(decoder)) {
+                Ok(()) => self.closes_offloaded += 1,
+                Err(mpsc::SendError(OpenerJob::Close(d))) => drop(d),
+                Err(_) => {}
+            }
         }
     }
 
@@ -1234,40 +1468,60 @@ impl AudioMixer {
         })
     }
 
-    /// Asks the opener for the decoders of clips that start within [`OPEN_AHEAD_SAMPLES`] after `from`.
-    /// Allocates only for a clip it asks for.
-    fn open_ahead(&mut self, from: u64) {
+    fn request_open(&mut self, idx: usize, clip: &AudioClip, path: usize) -> bool {
         let Some(opener) = &self.opener else {
-            return;
+            return false;
         };
+        self.next_open_req += 1;
+        let req_id = self.next_open_req;
+        let job = OpenerJob::Open {
+            req_id,
+            clip_id: clip.id.clone(),
+            path,
+            file: self.paths[path].clone(),
+            map: clip.channel_map.clone(),
+        };
+        if opener.jobs.send(job).is_err() {
+            return false;
+        }
+        self.opens_requested += 1;
+        self.clips[idx].opening_req = Some(req_id);
+        true
+    }
+
+    /// Asks the opener for the decoders of clips overlapping `[from, urgent_end)` first, then clips
+    /// overlapping `[from, ahead_end)`. Allocates only for a clip it asks for.
+    fn open_window(&mut self, from: u64, urgent_end: u64, ahead_end: u64) {
+        if self.opener.is_none() {
+            return;
+        }
         let from = from as i64;
+        let urgent_end = urgent_end as i64;
+        let ahead_end = ahead_end as i64;
         let plan = Arc::clone(&self.plan);
-        for (idx, clip) in plan.clips.iter().enumerate() {
-            let state = &self.clips[idx];
-            if clip.muted || state.opening {
+        for window_end in [urgent_end, ahead_end] {
+            if window_end <= from {
                 continue;
             }
-            let (start, _) = state.span;
-            if start < from || start >= from + OPEN_AHEAD_SAMPLES {
-                continue;
+            for (idx, clip) in plan.clips.iter().enumerate() {
+                let state = &self.clips[idx];
+                if clip.muted || state.opening_req.is_some() || state.open_failed {
+                    continue;
+                }
+                let (start, end) = state.span;
+                if end <= from || start >= window_end {
+                    continue;
+                }
+                let Some(path) = state.path else {
+                    continue;
+                };
+                if self.no_audio_paths.contains(&self.paths[path]) || self.has_decoder(clip, path) {
+                    continue;
+                }
+                if !self.request_open(idx, clip, path) {
+                    return;
+                }
             }
-            let Some(path) = state.path else {
-                continue;
-            };
-            if self.no_audio_paths.contains(&self.paths[path]) || self.has_decoder(clip, path) {
-                continue;
-            }
-            let job = OpenerJob::Open {
-                clip_id: clip.id.clone(),
-                path,
-                file: self.paths[path].clone(),
-                map: clip.channel_map.clone(),
-            };
-            if opener.jobs.send(job).is_err() {
-                return;
-            }
-            self.opens_requested += 1;
-            self.clips[idx].opening = true;
         }
     }
 
@@ -1279,43 +1533,63 @@ impl AudioMixer {
             .as_ref()
             .and_then(|op| op.opened.try_recv().ok())
         {
-            let path = if self.paths.get(o.path) == Some(&o.file) {
-                Some(o.path)
-            } else {
-                self.paths.iter().position(|p| *p == o.file)
-            };
-            // The answer to this clip's request, whatever it holds: the clip may be asked for again.
-            if let Some(idx) = self.plan.clips.iter().position(|c| c.id == o.clip_id) {
-                self.clips[idx].opening = false;
+            self.ingest_opened(o);
+        }
+    }
+
+    fn ingest_opened(&mut self, o: OpenedDecoder) {
+        let path = if self.paths.get(o.path) == Some(&o.file) {
+            Some(o.path)
+        } else {
+            self.paths.iter().position(|p| *p == o.file)
+        };
+        let mut matched_current_req = None;
+        if let Some(idx) = self.plan.clips.iter().position(|c| c.id == o.clip_id)
+            && self.clips[idx].opening_req == Some(o.req_id)
+        {
+            self.clips[idx].opening_req = None;
+            matched_current_req = Some(idx);
+        }
+        let Some(decoder) = o.decoder else {
+            // As an inline open does: a file that does not open plays silence.
+            if let Some(idx) = matched_current_req {
+                self.clips[idx].open_failed = true;
             }
-            let Some(decoder) = o.decoder else {
-                // As an inline open does: a file that does not open plays silence.
-                self.no_audio_paths.insert(o.file);
-                continue;
-            };
-            let clip = self
-                .plan
-                .clips
-                .iter()
-                .position(|c| c.id == o.clip_id && c.channel_map == o.map);
-            let wanted = path.zip(clip).filter(|&(p, idx)| {
-                self.clips[idx].path == Some(p) && !self.has_decoder(&self.plan.clips[idx], p)
-            });
-            let Some((path, _)) = wanted else {
-                self.close_decoder(decoder);
-                continue;
-            };
-            // Stamped as used now: the pool holds twice the clips that ever play together, so the
-            // decoders of clips that ended (older) go before it, and one whose clip playback never reaches
-            // ages out like any other.
-            self.make_room_for_decoder();
-            self.decoders.push(CachedDecoder {
-                clip_id: o.clip_id,
-                path,
-                map: o.map,
-                decoder,
-                last_used: self.use_tick,
-            });
+            self.no_audio_paths.insert(o.file);
+            return;
+        };
+        let clip = self
+            .plan
+            .clips
+            .iter()
+            .position(|c| c.id == o.clip_id && c.channel_map == o.map);
+        let wanted = path.zip(clip).filter(|&(p, idx)| {
+            self.clips[idx].path == Some(p) && !self.has_decoder(&self.plan.clips[idx], p)
+        });
+        let Some((path, _)) = wanted else {
+            self.close_decoder(decoder);
+            return;
+        };
+        // Stamped as used now: the pool holds twice the clips that ever play together, so the
+        // decoders of clips that ended (older) go before it, and one whose clip playback never reaches
+        // ages out like any other.
+        self.make_room_for_decoder();
+        self.decoders.push(CachedDecoder {
+            clip_id: o.clip_id,
+            path,
+            map: o.map,
+            decoder,
+            last_used: self.use_tick,
+        });
+    }
+}
+
+impl Drop for AudioMixer {
+    fn drop(&mut self) {
+        if let Some(opener) = &self.opener {
+            for cached in self.decoders.drain(..) {
+                let _ = opener.jobs.send(OpenerJob::Close(cached.decoder));
+            }
         }
     }
 }

@@ -281,12 +281,12 @@ fn sixteen_tracks_and_four_buses_mix_within_budget_and_play_without_underruns() 
         timing.blocks
     );
     assert_eq!(
-        timing.inline_opens, 16,
-        "only the 16 clips under the play head at 0 s open on the worker; the 32 at 20 s and 40 s open ahead"
+        timing.inline_opens, 0,
+        "with the opener active, no clip opens inline on the mix worker"
     );
     assert_eq!(
-        timing.ahead_opens, 32,
-        "the opener is asked once for each clip at 20 s and 40 s"
+        timing.ahead_opens, 48,
+        "the opener is asked once for each of the 48 clips (0 s, 20 s, and 40 s)"
     );
     assert!(
         timing.p99_ms <= P99_LIMIT_MS,

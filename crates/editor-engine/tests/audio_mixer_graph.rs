@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Counts (with the `warn_debug` dev feature) every allocator call made inside `assert_no_alloc` on the
 /// calling thread. Release test builds have no checker to install.
@@ -395,14 +396,23 @@ fn mixing_allocates_nothing_once_the_decoders_are_open() {
         r#", "audioBuses": [{"id": "b0", "outputBusId": "fx"}, {"id": "b1"}, {"id": "fx", "pan": 0.2}],
             "busAudioEq": {"enabled": true, "highCutEnabled": true, "highCutFrequencyHz": 8000}"#,
     );
-    // Configured as the playback worker is: decoders of upcoming clips open on the opener thread (none
-    // come up here: every clip starts at 0).
+    // Configured as the playback worker is: decoders open on the opener thread and playback holds
+    // until clips under the playhead are ready.
     let mut mx = mixer(&p, &m);
     mx.enable_open_ahead();
+    assert!(
+        mx.wait_ready_at(0, BLOCK_FRAMES, Duration::from_secs(5)),
+        "initial decoders arrived from opener"
+    );
     let mut out = vec![0.0_f32; BLOCK_FRAMES * 2];
     for b in 0..8 {
         mx.mix_block((b * BLOCK_FRAMES) as u64, &mut out, 1.0, false);
     }
+    assert_eq!(
+        mx.inline_opens(),
+        0,
+        "no inline opens when opener is active"
+    );
     mx.set_live("t3", Some(-4.0), Some(0.3));
     assert_no_alloc::reset_violation_count();
     for b in 8..120 {
@@ -434,6 +444,10 @@ fn open_ahead_opens_the_next_clip_off_the_mixing_thread() {
         let mut mixer = mixer(&p, &m);
         if ahead {
             mixer.enable_open_ahead();
+            assert!(
+                mixer.wait_ready_at(0, BLOCK_FRAMES, Duration::from_secs(5)),
+                "clip under playhead opened off-thread"
+            );
         }
         let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
         let mut at = 0_u64;
@@ -444,12 +458,15 @@ fn open_ahead_opens_the_next_clip_off_the_mixing_thread() {
                 late_peak = late_peak.max(block.iter().fold(0.0_f32, |a, s| a.max(s.abs())));
             }
             at += BLOCK_FRAMES as u64;
-            std::thread::sleep(std::time::Duration::from_millis(3));
+            std::thread::sleep(Duration::from_millis(3));
         }
         (mixer.inline_opens(), late_peak)
     };
     let (inline, peak) = play(true);
-    assert_eq!(inline, 1, "only the first clip opens on the mixing thread");
+    assert_eq!(
+        inline, 0,
+        "neither the initial clip nor the upcoming clip opens on the mixing thread"
+    );
     let quarter = decoded(0.3) as f32 * pan_gains(0.0).0 as f32;
     assert!(
         (peak - quarter).abs() < 1e-3,
@@ -486,20 +503,29 @@ fn decoders_opened_ahead_for_clips_never_reached_age_out_instead_of_evicting_pla
         let before = (k * 30 + 15) * 1_600 - 24_000;
         mixer.seek(before);
         mixer.mix_block(before, &mut block, 1.0, false);
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(60));
         mixer.mix_block(before + BLOCK_FRAMES as u64, &mut block, 1.0, false);
     }
     let start = 1_200 * 1_600;
     mixer.seek(start);
+    assert!(
+        mixer.wait_ready_at(start, BLOCK_FRAMES, Duration::from_secs(5)),
+        "clips x and y opened off-thread"
+    );
     mixer.mix_block(start, &mut block, 1.0, false);
-    let after_first = mixer.inline_opens();
+    let reqs_after_first = mixer.opens_requested();
     for b in 1..10_u64 {
         mixer.mix_block(start + b * BLOCK_FRAMES as u64, &mut block, 1.0, false);
     }
+    assert_eq!(mixer.inline_opens(), 0, "no inline opens");
     assert_eq!(
-        mixer.inline_opens(),
-        after_first,
-        "the playing clips keep their decoders"
+        mixer.opens_requested(),
+        reqs_after_first,
+        "the playing clips keep their decoders without re-opening"
+    );
+    assert!(
+        block.iter().any(|v| v.abs() > 0.01),
+        "the playing clips produce audio"
     );
 }
 
@@ -524,7 +550,10 @@ fn seeking_again_and_again_before_a_cut_asks_for_each_decoder_once() {
     }
     assert_eq!(mixer.opens_requested(), 16, "one request per upcoming clip");
     // They arrive, and playback reaches the cut without opening a file itself.
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(
+        mixer.wait_ready_at(72_000, BLOCK_FRAMES, Duration::from_secs(5)),
+        "all 16 clips arrived from opener"
+    );
     let mut at = 24_000_u64;
     while at < 72_000 + 4_800 {
         mixer.mix_block(at, &mut block, 1.0, false);
@@ -532,4 +561,108 @@ fn seeking_again_and_again_before_a_cut_asks_for_each_decoder_once() {
     }
     assert_eq!(mixer.inline_opens(), 0);
     assert_eq!(mixer.opens_requested(), 16);
+}
+
+#[test]
+fn opener_prevents_inline_opens_on_play_seek_and_mid_play_edits_and_offloads_closes() {
+    let m = media("no_inline");
+    let make_project = |c2_media: &str, c2_map: &str| {
+        project(
+            r#"{"id": "t0", "order": 0}, {"id": "t1", "order": 1}"#,
+            &format!(
+                r#"{{"id": "c0", "trackId": "t0", "from": 0, "durationInFrames": 60, "type": "audio", "mediaId": "dc"}},
+                   {{"id": "c1", "trackId": "t1", "from": 0, "durationInFrames": 60, "type": "audio", "mediaId": "four", "audioChannelMap": [0]}},
+                   {{"id": "c2", "trackId": "t0", "from": 300, "durationInFrames": 60, "type": "audio", "mediaId": "{c2_media}"{c2_map}}}"#
+            ),
+            "",
+        )
+    };
+
+    let p0 = make_project("four", r#", "audioChannelMap": [0]"#);
+    let mut mx = mixer(&p0, &m);
+    mx.enable_open_ahead();
+
+    // 1. Play from 0 with two clips already under the playhead: never opens inline.
+    mx.seek(0);
+    assert!(mx.wait_ready_at(0, BLOCK_FRAMES, Duration::from_secs(5)));
+    let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+    mx.mix_block(0, &mut block, 1.0, false);
+    assert_eq!(mx.inline_opens(), 0, "play start must not open inline");
+    let expected_start = decoded(0.5) + decoded(0.3);
+    assert!(
+        close(f64::from(block[block.len() - 2]), expected_start),
+        "both initial clips decoded cleanly: {}",
+        block[block.len() - 2]
+    );
+
+    // 2. Seek into the middle of an uncached clip at 10 s (frame 300 = sample 480_000):
+    //    no inline open even if mix_block runs before wait, and real audio once ready.
+    let seek_pos = 300 * 1_600 + 2_048;
+    mx.seek(seek_pos);
+    mx.mix_block(seek_pos, &mut block, 1.0, false);
+    assert_eq!(
+        mx.inline_opens(),
+        0,
+        "seek must never open decoders inline on the mix thread"
+    );
+    assert!(mx.wait_ready_at(seek_pos, BLOCK_FRAMES, Duration::from_secs(5)));
+    mx.mix_block(seek_pos + BLOCK_FRAMES as u64, &mut block, 1.0, false);
+    assert_eq!(mx.inline_opens(), 0);
+    assert!(
+        close(f64::from(block[block.len() - 2]), decoded(0.3)),
+        "c2 channel 0 plays after seek: {}",
+        block[block.len() - 2]
+    );
+
+    // 3. Mid-play channel map edit on c2 ([0] -> [1]): retires old decoder through the opener,
+    //    never opens the replacement inline, and plays channel 1 once the opener delivers it.
+    let closes_before_map = mx.closes_offloaded();
+    let p1 = make_project("four", r#", "audioChannelMap": [1]"#);
+    mx.update(Arc::new(p1.audio().unwrap()), m.files.clone());
+    assert!(
+        mx.closes_offloaded() > closes_before_map,
+        "retired decoder on channel map edit must close on the opener thread"
+    );
+    let edit_pos = seek_pos + 2 * BLOCK_FRAMES as u64;
+    mx.prepare_at(edit_pos);
+    mx.mix_block(edit_pos, &mut block, 1.0, false);
+    assert_eq!(
+        mx.inline_opens(),
+        0,
+        "channel map edit mid-play must not open inline"
+    );
+    assert!(mx.wait_ready_at(edit_pos, BLOCK_FRAMES, Duration::from_secs(5)));
+    mx.mix_block(edit_pos + BLOCK_FRAMES as u64, &mut block, 1.0, false);
+    assert_eq!(mx.inline_opens(), 0);
+    assert!(
+        close(f64::from(block[block.len() - 2]), decoded(0.2)),
+        "c2 channel 1 plays after edit: {}",
+        block[block.len() - 2]
+    );
+
+    // 4. Mid-play file/media edit on c2 (four -> dc): retires old decoder through opener,
+    //    never opens inline, and plays the new file once delivered.
+    let closes_before_file = mx.closes_offloaded();
+    let p2 = make_project("dc", "");
+    mx.update(Arc::new(p2.audio().unwrap()), m.files.clone());
+    assert!(
+        mx.closes_offloaded() > closes_before_file,
+        "retired decoder on file edit must close on the opener thread"
+    );
+    let file_pos = edit_pos + 2 * BLOCK_FRAMES as u64;
+    mx.prepare_at(file_pos);
+    mx.mix_block(file_pos, &mut block, 1.0, false);
+    assert_eq!(
+        mx.inline_opens(),
+        0,
+        "file edit mid-play must not open inline"
+    );
+    assert!(mx.wait_ready_at(file_pos, BLOCK_FRAMES, Duration::from_secs(5)));
+    mx.mix_block(file_pos + BLOCK_FRAMES as u64, &mut block, 1.0, false);
+    assert_eq!(mx.inline_opens(), 0);
+    assert!(
+        close(f64::from(block[block.len() - 2]), decoded(0.5)),
+        "c2 new file plays after edit: {}",
+        block[block.len() - 2]
+    );
 }
