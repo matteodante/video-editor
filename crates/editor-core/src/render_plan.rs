@@ -3000,4 +3000,87 @@ mod tests {
         assert_ne!(hash_for(&g1, "link-box"), hash_for(&g2, "link-box"));
         assert_ne!(hash_for(&g1, "expr-box"), hash_for(&g2, "expr-box"));
     }
+
+    /// A root layer reads a layer of another composition through a dynamic lookup (`toComp`,
+    /// `.parent`, a Layer Control): moving that layer changes the reader's key, so no stale frame
+    /// is served, and a frame where nothing it reads moved keeps its key.
+    #[test]
+    fn dynamic_expression_reads_of_another_composition_change_the_reader_key() {
+        let track = |id: &str, order: u32| {
+            json!({"id": id, "kind": "video", "order": order, "visible": true, "muted": false,
+                   "solo": false, "volume": 0, "items": []})
+        };
+        let shape = |id: &str, track: &str, x: f64| {
+            json!({"id": id, "type": "shape", "trackId": track, "from": 0, "durationInFrames": 30,
+                   "shapeType": "rectangle", "fillColor": "#884422",
+                   "transform": {"x": x, "y": 0, "width": 100, "height": 50, "rotation": 0, "opacity": 1}})
+        };
+        let project = |source: &str, logo_x: f64| {
+            let mut child = shape("child", "o2", 10.0);
+            child["transformParent"] = json!({"parentItemId": "logo",
+                "parentReference": {"x": logo_x, "y": 0, "width": 100, "height": 50, "rotation": 0},
+                "childLocalReference": {"x": 10, "y": 0, "width": 100, "height": 50, "rotation": 0},
+                "childWorldReference": {"x": 10, "y": 0, "width": 100, "height": 50, "rotation": 0}});
+            let json = json!({
+                "schemaVersion": SCHEMA_VERSION, "id": "p", "name": "p",
+                "metadata": {"width": 640, "height": 360, "fps": 30, "backgroundColor": "#000000"},
+                "timeline": {
+                    "tracks": [track("v1", 0)],
+                    "items": [shape("reader", "v1", 0.0)],
+                    "transitions": [],
+                    "keyframes": [{"itemId": "reader", "lanes": [], "expressions": [{
+                        "type": "expression", "targetProperty": "position", "source": source,
+                        "enabled": true, "language": "ae"}]}],
+                    "compositions": [{
+                        "id": "other", "name": "other", "fps": 30, "width": 640, "height": 360,
+                        "durationInFrames": 30, "transitions": [],
+                        "tracks": [track("o1", 0), track("o2", 1), track("o3", 2)],
+                        "items": [shape("logo", "o1", logo_x), child, shape("holder", "o3", -50.0)],
+                        "keyframes": [{"itemId": "holder", "lanes": [], "controls": [
+                            {"id": "target", "name": "Target", "kind": "layer", "value": "logo"}]}]
+                    }]
+                }
+            });
+            Project::parse(&json.to_string()).expect("valid project")
+        };
+        let reader_key = |p: &Project| {
+            compile_render_graph(p, 5, (640, 360), 1, false, &HashMap::new())
+                .expect("graph")
+                .nodes
+                .iter()
+                .find(|n| {
+                    matches!(&n.kind, RenderNodeKind::Layer { comp_id: None, layer_id, .. } if layer_id == "reader")
+                })
+                .expect("the reader's node")
+                .hash
+        };
+        for source in [
+            "comp('other').layer('logo').toComp([0, 0])",
+            "comp('other').layer('child').parent.transform.position",
+            "comp('other').layer('holder').effect('Target')('Layer').transform.position",
+        ] {
+            let before = project(source, 40.0);
+            let references = before
+                .timeline
+                .keyframes("reader")
+                .expect("keyframes")
+                .expressions[0]
+                .references()
+                .clone();
+            assert!(
+                references.dynamic,
+                "{source} reads through a dynamic lookup"
+            );
+            assert_eq!(
+                reader_key(&before),
+                reader_key(&project(source, 40.0)),
+                "{source}"
+            );
+            assert_ne!(
+                reader_key(&before),
+                reader_key(&project(source, 140.0)),
+                "{source}: moving `logo` in `other` changes the reader's key"
+            );
+        }
+    }
 }
