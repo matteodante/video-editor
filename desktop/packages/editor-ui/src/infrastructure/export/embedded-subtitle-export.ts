@@ -1,12 +1,13 @@
 import type { CompositionInputProps } from '@/types/export'
+import type { SubtitleCue } from '@editor/host-bridge'
 import type { SubtitleSegmentItem, TimelineItem } from '@/types/timeline'
-import type { SubtitleCue } from '@/shared/utils/subtitles'
 
-function isTranscriptSubtitleItem(item: TimelineItem): item is SubtitleSegmentItem {
-  return item.type === 'subtitle' && item.source.type === 'transcript'
+function isSubtitleItem(item: TimelineItem): item is SubtitleSegmentItem {
+  return item.type === 'subtitle'
 }
 
-export function buildTranscriptSubtitleCues(composition: CompositionInputProps): SubtitleCue[] {
+/** Every visible subtitle item's cues (generated captions and imported files alike) in export seconds, sorted. */
+export function buildSubtitleCues(composition: CompositionInputProps): SubtitleCue[] {
   const fps = composition.fps
   const durationSeconds =
     composition.durationInFrames !== undefined ? composition.durationInFrames / fps : Infinity
@@ -17,7 +18,7 @@ export function buildTranscriptSubtitleCues(composition: CompositionInputProps):
     if (track.visible === false) continue
 
     for (const item of track.items ?? []) {
-      if (!isTranscriptSubtitleItem(item)) continue
+      if (!isSubtitleItem(item)) continue
 
       const itemStartSeconds = item.from / fps
       const itemEndSeconds = (item.from + item.durationInFrames) / fps
@@ -32,16 +33,11 @@ export function buildTranscriptSubtitleCues(composition: CompositionInputProps):
 
         if (endSeconds <= startSeconds || cue.text.trim().length === 0) continue
 
-        cues.push({
-          id: cue.id,
-          startSeconds,
-          endSeconds,
-          text: cue.text,
-        })
+        cues.push({ start: startSeconds, end: endSeconds, text: cue.text })
       }
     }
   }
 
-  cues.sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds)
+  cues.sort((a, b) => a.start - b.start || a.end - b.end)
   return cues
 }

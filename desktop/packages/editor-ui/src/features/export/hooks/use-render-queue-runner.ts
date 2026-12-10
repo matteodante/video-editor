@@ -5,32 +5,11 @@ import { getNextQueuedJob, useRenderQueueStore } from '../stores/render-queue-st
 import type { RenderJob } from '../stores/render-queue-store'
 import type { ClientRenderResult } from '../deps/renderer'
 import { registerJobController, unregisterJobController } from '../utils/render-queue-control'
-import { omitsTranscriptSubtitlesFromVideo, sidecarPathFor } from '../utils/export-subtitles'
-import { serializeSrt, type SubtitleCue } from '@/shared/utils/subtitles'
-import type { CompositionInputProps } from '@/types/export'
+import { prepareSubtitleExport, writeSubtitleSidecar } from '../utils/export-subtitles'
 
 const log = createLogger('RenderQueue')
 
 let running = false
-
-/** The transcript captions of a sidecar-mode job as SRT text, or undefined when it has none. */
-function sidecarSrt(
-  job: RenderJob,
-  composition: CompositionInputProps,
-  buildCues: (composition: CompositionInputProps) => SubtitleCue[],
-): string | undefined {
-  if (job.clientSettings.subtitleMode !== 'sidecar') return undefined
-  const cues = buildCues(composition)
-  return cues.length > 0 ? serializeSrt(cues) : undefined
-}
-
-/** Writes `text` as `<video name>.srt` beside the export at workspace-relative `videoRelPath`. */
-async function writeSidecarBeside(videoRelPath: string, text: string | undefined): Promise<void> {
-  if (text === undefined) return
-  const workspace = typeof window !== 'undefined' ? window.editorHost?.workspace : undefined
-  if (!workspace) throw new Error('Writing the subtitle file needs the desktop workspace')
-  await workspace.writeText(sidecarPathFor(videoRelPath), text)
-}
 
 async function renderQueuedJob(job: RenderJob): Promise<void> {
   const store = useRenderQueueStore.getState()
@@ -55,7 +34,7 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
 
   try {
     const [
-      { runRender, buildTranscriptSubtitleCues },
+      { runRender },
       { trySmartCopyExport },
       { convertTimelineToComposition },
       { resolveMediaUrls },
@@ -130,11 +109,12 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
       directOutPath = await workspace.resolvePath(relExportPath)
     }
 
+    const subtitles = prepareSubtitleExport(job.clientSettings.subtitleMode, composition)
     const { buildNativeProjectPayload } = await import('../deps/renderer')
     const nativePayload = buildNativeProjectPayload({
       inPoint: job.inPoint,
       outPoint: job.outPoint,
-      omitTranscriptSubtitles: omitsTranscriptSubtitlesFromVideo(job.clientSettings.subtitleMode),
+      omitSubtitles: subtitles.omitFromVideo,
     })
 
     const { result, renderPath, fallbackReason } = await runRender({
@@ -148,10 +128,9 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
     })
     temporaryResult = result
     if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
-    const sidecarText = sidecarSrt(job, composition, buildTranscriptSubtitleCues)
 
     if (result.directOutput) {
-      await writeSidecarBeside(relExportPath, sidecarText)
+      if (subtitles.sidecarCues) await writeSubtitleSidecar(subtitles.sidecarCues, directOutPath)
       useRenderQueueStore.getState().markCompleted(job.id, {
         savedPath: directOutPath ?? relExportPath,
         fileName: job.fileName,
@@ -168,7 +147,9 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
     }
 
     const saved = await saveExportFile(job.projectId, job.fileName, result.blob)
-    await writeSidecarBeside(saved.relPath, sidecarText)
+    if (subtitles.sidecarCues) {
+      await writeSubtitleSidecar(subtitles.sidecarCues, await workspace?.resolvePath(saved.relPath))
+    }
     useRenderQueueStore.getState().markCompleted(job.id, {
       savedPath: saved.relPath,
       fileName: saved.fileName,

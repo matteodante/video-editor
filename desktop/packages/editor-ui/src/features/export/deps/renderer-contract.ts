@@ -29,7 +29,6 @@ export {
   resolveClientSettings,
   runRender,
 } from '../utils/native-render-pipeline'
-export { buildTranscriptSubtitleCues } from '@/infrastructure/export/embedded-subtitle-export'
 export { releaseTemporaryExportOutput } from '@/infrastructure/export/export-output-target'
 export { chooseExportDestination, writeBlobToDestination, containerForMimeType } from '@/studio/export-file/destination'
 export type { ExportDestination } from '@/studio/export-file/destination'

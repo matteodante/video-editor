@@ -20,8 +20,7 @@ import { getSideWork } from '@/infrastructure/side-work'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import { trySmartCopyExport } from '../utils/smart-copy'
 import { convertTimelineToComposition } from '../utils/timeline-to-composition'
-import { omitsTranscriptSubtitlesFromVideo } from '../utils/export-subtitles'
-import { buildTranscriptSubtitleCues } from '../deps/renderer'
+import { prepareSubtitleExport } from '../utils/export-subtitles'
 import { serializeSrt } from '@/shared/utils/subtitles'
 import {
   chooseExportDestination,
@@ -364,10 +363,11 @@ export function useClientRender(): UseClientRenderReturn {
           itemsMissingSrc,
         })
 
+        const subtitles = prepareSubtitleExport(clientSettings.subtitleMode, composition)
         const nativePayload = buildNativeProjectPayload({
           inPoint: effectiveInPoint,
           outPoint: effectiveOutPoint,
-          omitTranscriptSubtitles: omitsTranscriptSubtitlesFromVideo(clientSettings.subtitleMode),
+          omitSubtitles: subtitles.omitFromVideo,
         })
 
         const {
@@ -388,24 +388,19 @@ export function useClientRender(): UseClientRenderReturn {
         if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
 
         let finalResult = renderResult
-        let sidecarText: string | undefined
-        if (clientSettings.subtitleMode === 'sidecar') {
-          const cues = buildTranscriptSubtitleCues(composition)
-          if (cues.length > 0) {
-            sidecarText = serializeSrt(cues)
-            if (!destination) {
-              finalResult = {
-                ...renderResult,
-                subtitleSidecar: { filename: 'subtitles.srt', content: sidecarText },
-              }
+        const sidecarCues = subtitles.sidecarCues
+        if (sidecarCues !== null) {
+          // Without a chosen file there is no engine to write it (a browser download): the file comes with the video.
+          if (!destination) {
+            finalResult = {
+              ...renderResult,
+              subtitleSidecar: { filename: 'subtitles.srt', content: serializeSrt(sidecarCues) },
             }
-            event.set('subtitleSidecarCues', cues.length)
           }
+          event.set('subtitleSidecarCues', sidecarCues.length)
         }
         if (destination) {
-          const savedSize = await destination.commit(
-            sidecarText === undefined ? undefined : { content: sidecarText },
-          )
+          const savedSize = await destination.commit(sidecarCues === null ? undefined : { cues: sidecarCues })
           setSavedTo(destination.label)
           if (native || renderResult.directOutput) {
             finalResult = {
