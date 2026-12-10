@@ -9,13 +9,15 @@ use std::path::{Path, PathBuf};
 
 use editor_core::transcript::{Transcript, TranscriptSegment, TranscriptWord};
 use editor_vision::VisionError;
-use editor_vision::manifest::{ModelManifest, ModelStore};
+use editor_vision::manifest::ModelManifest;
 use editor_vision::provider::{SpeechTranscript, TranscribeOptions, TranscriptProvider};
 use editor_vision::whisper::Whisper;
 
 use crate::ram_cache::MemoryBudget;
 
-pub use editor_vision::manifest::{MANIFESTS, ModelStatus, WHISPER_BASE, find_manifest};
+pub use editor_vision::manifest::{
+    MANIFESTS, ModelStatus, ModelStore, WHISPER_BASE, find_manifest,
+};
 
 #[derive(Clone, Debug)]
 pub struct TranscriptionRequest {

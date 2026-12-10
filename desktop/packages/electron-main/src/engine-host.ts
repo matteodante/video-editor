@@ -190,6 +190,24 @@ const absNow = () => performance.timeOrigin + performance.now()
 const DEFAULT_STARTUP_TIMEOUT_MS = 15_000
 const STABLE_WORKER_MS = 10_000
 
+/** One downloadable local-inference model, as the engine's model store reports it. */
+export interface VisionModelInfo {
+  readonly id: string
+  readonly label: string
+  readonly licence: string
+  readonly installed: boolean
+  readonly missing: readonly string[]
+  readonly downloadBytes: number
+  readonly installedBytes: number
+  readonly path: string
+  readonly files: ReadonlyArray<{
+    readonly name: string
+    readonly url: string
+    readonly sha256: string
+    readonly bytes: number
+  }>
+}
+
 export class EngineHost {
   private readonly options: EngineHostOptions
   private readonly SurfaceTableCtor: MainAddon['SurfaceTable']
@@ -1081,6 +1099,32 @@ export class EngineHost {
       duration: w.duration,
       samplesPerSecond: w.samplesPerSecond,
     }
+  }
+
+  /** Local transcription in the engine process; resolves to the transcript JSON (source seconds). */
+  async transcribeMedia(req: {
+    readonly path: string
+    readonly modelsRoot: string
+    readonly runtimePath: string
+    readonly modelId: string
+    readonly language?: string
+  }): Promise<string> {
+    const res = await this.request({ type: 'transcribeMedia', ...req }, 30 * 60 * 1000)
+    return String(res.transcript ?? '')
+  }
+
+  async visionModels(modelsRoot: string): Promise<VisionModelInfo[]> {
+    const res = await this.request({ type: 'visionModels', modelsRoot }, 10000)
+    return (res.models ?? []) as VisionModelInfo[]
+  }
+
+  async visionInstallPart(modelsRoot: string, modelId: string, fileName: string): Promise<void> {
+    await this.request({ type: 'visionInstallPart', modelsRoot, modelId, fileName }, 120000)
+  }
+
+  async visionRemoveModel(modelsRoot: string, modelId: string): Promise<boolean> {
+    const res = await this.request({ type: 'visionRemoveModel', modelsRoot, modelId }, 30000)
+    return res.removed === true
   }
 
   async decodeAudioMono16k(absPath: string): Promise<Float32Array> {

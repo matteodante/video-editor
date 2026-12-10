@@ -186,6 +186,16 @@ interface EngineAddon {
     samplesPerSecond?: number,
   ): Promise<{ peaks: Float32Array; duration: number; samplesPerSecond: number }>
   decodeAudioMono16k(path: string): Promise<Float32Array>
+  transcribeMedia(
+    path: string,
+    modelsRoot: string,
+    runtimePath: string,
+    modelId: string,
+    language?: string,
+  ): Promise<string>
+  visionModels(modelsRoot: string): unknown[]
+  visionInstallPart(modelsRoot: string, modelId: string, fileName: string): void
+  visionRemoveModel(modelsRoot: string, modelId: string): boolean
   exportCapabilities(): { codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }
   startExport(req: Record<string, unknown>): string
   exportProgress(jobId: string): Record<string, unknown>
@@ -734,6 +744,35 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'decodeAudioMono16k': {
         const samples = await addon.decodeAudioMono16k(String(msg.path ?? ''))
         reply({ type: 'decodeAudioMono16kResult', samples })
+        break
+      }
+      case 'transcribeMedia': {
+        const transcript = await addon.transcribeMedia(
+          String(msg.path ?? ''),
+          String(msg.modelsRoot ?? ''),
+          String(msg.runtimePath ?? ''),
+          String(msg.modelId ?? ''),
+          typeof msg.language === 'string' ? msg.language : undefined,
+        )
+        reply({ type: 'transcribeMediaResult', transcript })
+        break
+      }
+      case 'visionModels': {
+        reply({ type: 'visionModelsResult', models: addon.visionModels(String(msg.modelsRoot ?? '')) })
+        break
+      }
+      case 'visionInstallPart': {
+        addon.visionInstallPart(
+          String(msg.modelsRoot ?? ''),
+          String(msg.modelId ?? ''),
+          String(msg.fileName ?? ''),
+        )
+        reply({ type: 'visionInstallPartResult' })
+        break
+      }
+      case 'visionRemoveModel': {
+        const removed = addon.visionRemoveModel(String(msg.modelsRoot ?? ''), String(msg.modelId ?? ''))
+        reply({ type: 'visionRemoveModelResult', removed })
         break
       }
       case 'probeMedia': {

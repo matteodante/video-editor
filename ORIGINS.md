@@ -65,6 +65,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` audio output (allocation-free device callback), master A/V clock, underrun accounting, and mixer telemetry |
 | `crates/editor-engine/src/audio_ring.rs` | `v2` | lock-free SPSC frame ring of atomic slots between the mix worker and the device callback |
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
+| `crates/editor-bridge/src/transcribe.rs` | `v2` | engine-process calls for local transcription and the model store (`transcribeMedia`, `visionModels`, `visionInstallPart`, `visionRemoveModel`) |
 | `crates/editor-engine/src/transcript.rs` | `v2` | local transcription of a media file: native 16 kHz decode, the `MemoryBudget` inference ceiling, Whisper from `editor-vision`, returned in source seconds |
 | `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
 | `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
