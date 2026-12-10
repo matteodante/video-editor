@@ -197,6 +197,7 @@ impl ReverseChunks {
 pub struct ReverseClock {
     running: AtomicBool,
     rendering: AtomicBool,
+    gate: AtomicBool,
     origin: AtomicU64,
     speed: AtomicU32,
     epoch: AtomicU64,
@@ -217,6 +218,7 @@ impl Default for ReverseClock {
         Self {
             running: AtomicBool::new(false),
             rendering: AtomicBool::new(false),
+            gate: AtomicBool::new(false),
             origin: AtomicU64::new(0),
             speed: AtomicU32::new(1),
             epoch: AtomicU64::new(0),
@@ -276,6 +278,16 @@ impl ReverseClock {
         self.running.load(Ordering::Acquire)
     }
 
+    /// Lets the playhead move. A session starts held, so its first frame is the one it starts on however long that
+    /// frame takes to draw; the producer opens the gate once it has drawn it, and the audio starts with the picture.
+    pub fn open_gate(&self) {
+        self.gate.store(true, Ordering::Release);
+    }
+
+    fn gate_open(&self) -> bool {
+        self.gate.load(Ordering::Acquire)
+    }
+
     fn epoch_value(&self) -> u64 {
         self.epoch.load(Ordering::Acquire) & (u64::MAX >> EPOCH_SHIFT)
     }
@@ -304,6 +316,7 @@ impl ReverseClock {
         self.origin.store(origin, Ordering::Release);
         self.speed.store(speed.max(1), Ordering::Release);
         self.played.store(pack(epoch, 0), Ordering::Release);
+        self.gate.store(false, Ordering::Release);
         self.epoch.store(epoch, Ordering::Release);
         self.rendering.store(true, Ordering::Release);
         self.running.store(true, Ordering::Release);
@@ -559,6 +572,10 @@ fn run(
         if s.chunks.is_done() {
             clock.rendering.store(false, Ordering::Release);
         }
+        if !clock.gate_open() {
+            s.paced_base = 0;
+            s.paced_from = Instant::now();
+        }
         if output.is_none() {
             let due = s.paced_base
                 + (s.paced_from.elapsed().as_secs_f64() * f64::from(AUDIO_MIX_RATE)) as u64;
@@ -707,6 +724,10 @@ impl Feed {
     fn fill(&mut self, data: &mut [f32]) {
         let epoch = self.clock.epoch_value();
         let running = self.clock.is_running();
+        if running && !self.clock.gate_open() {
+            data.fill(0.0);
+            return;
+        }
         let gain = self.clock.gain();
         let mut last = None;
         self.starved = false;
@@ -985,6 +1006,13 @@ mod tests {
         let clock = Arc::new(ReverseClock::new(30.0));
         let audio = ReverseAudio::spawn(Arc::clone(&clock), plan, files, true).expect("spawn");
         audio.start(3, 4);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(
+            clock.position(),
+            frame_to_sample(3, 30.0),
+            "held until the first frame is drawn"
+        );
+        clock.open_gate();
         let deadline = Instant::now() + Duration::from_secs(5);
         while clock.is_running() {
             assert!(
