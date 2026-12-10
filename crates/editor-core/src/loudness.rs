@@ -173,7 +173,10 @@ pub struct LoudnessMeter {
     step_fill: usize,
     steps: [f64; SHORT_TERM_STEPS],
     steps_done: u64,
-    histogram: Box<[Bin]>,
+    /// The gated blocks by loudness in 0.01 LU bins, kept as a Fenwick tree indexed from the loudest bin
+    /// down (index `HISTOGRAM_BINS - bin`), so adding a block and summing every bin from the threshold up
+    /// each take about 13 steps: a meter read every audio block would otherwise sum all 8000 bins.
+    above: Box<[Bin]>,
     gated_blocks: u64,
     gated_energy: f64,
     momentary_max: f64,
@@ -213,7 +216,7 @@ impl LoudnessMeter {
             step_fill: 0,
             steps: [0.0; SHORT_TERM_STEPS],
             steps_done: 0,
-            histogram: vec![Bin::default(); HISTOGRAM_BINS].into_boxed_slice(),
+            above: vec![Bin::default(); HISTOGRAM_BINS + 1].into_boxed_slice(),
             gated_blocks: 0,
             gated_energy: 0.0,
             momentary_max: f64::NEG_INFINITY,
@@ -243,7 +246,7 @@ impl LoudnessMeter {
         self.step_fill = 0;
         self.steps = [0.0; SHORT_TERM_STEPS];
         self.steps_done = 0;
-        self.histogram.fill(Bin::default());
+        self.above.fill(Bin::default());
         self.gated_blocks = 0;
         self.gated_energy = 0.0;
         self.momentary_max = f64::NEG_INFINITY;
@@ -289,8 +292,12 @@ impl LoudnessMeter {
             if level > ABSOLUTE_GATE {
                 let bin =
                     (((level - HISTOGRAM_FLOOR) / HISTOGRAM_STEP) as usize).min(HISTOGRAM_BINS - 1);
-                self.histogram[bin].blocks += 1;
-                self.histogram[bin].energy += block;
+                let mut p = HISTOGRAM_BINS - bin;
+                while p <= HISTOGRAM_BINS {
+                    self.above[p].blocks += 1;
+                    self.above[p].energy += block;
+                    p += p.isolate_lowest_one();
+                }
                 self.gated_blocks += 1;
                 self.gated_energy += block;
             }
@@ -345,9 +352,11 @@ impl LoudnessMeter {
             .ceil()
             .max(0.0) as usize;
         let (mut blocks, mut energy) = (0u64, 0.0);
-        for bin in self.histogram.iter().skip(first) {
-            blocks += bin.blocks;
-            energy += bin.energy;
+        let mut q = HISTOGRAM_BINS.saturating_sub(first);
+        while q > 0 {
+            blocks += self.above[q].blocks;
+            energy += self.above[q].energy;
+            q &= q - 1;
         }
         if blocks == 0 {
             return f64::NEG_INFINITY;
@@ -546,5 +555,63 @@ mod tests {
         }
         assert_eq!(whole.integrated(), pieces.integrated());
         assert_eq!(whole.true_peak_db(), pieces.true_peak_db());
+    }
+
+    /// The gate read from the tree of bins equals the gate worked out block by block, bin for bin, as the
+    /// relative threshold wanders across thousands of bins.
+    #[test]
+    fn the_integrated_gate_matches_a_block_by_block_count() {
+        let mut m = LoudnessMeter::stereo(false);
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut steps: Vec<f64> = Vec::new();
+        let (mut checked, mut beside_threshold) = (0, 0);
+        for n in 0..6_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            // Step levels from -90 to +5 LUFS, the louder ones rarer, so the threshold keeps moving.
+            let u = (seed >> 11) as f64 / (1u64 << 53) as f64;
+            let lufs = -90.0 + 95.0 * u.powf(0.6);
+            let energy = 10f64.powf((lufs + 0.691) / 10.0) * STEP_SAMPLES as f64;
+            m.step_energy = energy;
+            m.finish_step();
+            steps.push(energy);
+            if n % 7 != 6 {
+                continue;
+            }
+            let blocks: Vec<(f64, f64)> = steps
+                .windows(BLOCK_STEPS)
+                .map(|w| {
+                    let ms = w.iter().sum::<f64>() / (BLOCK_STEPS * STEP_SAMPLES) as f64;
+                    (loudness_of(ms), ms)
+                })
+                .filter(|&(l, _)| l > ABSOLUTE_GATE)
+                .collect();
+            let mean = blocks.iter().map(|b| b.1).sum::<f64>() / blocks.len() as f64;
+            let threshold = loudness_of(mean) + RELATIVE_GATE;
+            // The relative gate keeps whole 0.01 LU bins: those from the first one at or above the threshold.
+            let bin = |l: f64| {
+                (((l - HISTOGRAM_FLOOR) / HISTOGRAM_STEP) as usize).min(HISTOGRAM_BINS - 1)
+            };
+            let first = ((threshold - HISTOGRAM_FLOOR) / HISTOGRAM_STEP)
+                .ceil()
+                .max(0.0) as usize;
+            let kept: Vec<f64> = blocks
+                .iter()
+                .filter(|b| bin(b.0) >= first)
+                .map(|b| b.1)
+                .collect();
+            let expected = loudness_of(kept.iter().sum::<f64>() / kept.len() as f64);
+            near(m.integrated(), expected, 1e-9, "integrated");
+            if blocks.iter().any(|b| bin(b.0) + 1 == first) {
+                beside_threshold += 1;
+            }
+            checked += 1;
+        }
+        assert!(checked > 800, "only {checked} checks");
+        assert!(
+            beside_threshold > 0,
+            "no block fell in the bin just under the threshold"
+        );
     }
 }

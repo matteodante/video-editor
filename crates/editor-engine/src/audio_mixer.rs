@@ -160,6 +160,9 @@ struct ClipState {
     stretch: Option<CachedStretch>,
     /// The opener was asked for this clip's decoder.
     opening: bool,
+    /// The clip's first and end sample on the mix timeline (`AudioClip::span`, computed once per plan:
+    /// every block asks it of every clip).
+    span: (i64, i64),
 }
 
 /// Work for the opener thread: open a clip's decoder, or close one the mixer evicted.
@@ -283,6 +286,8 @@ pub struct AudioMixer {
     paths: Vec<PathBuf>,
     clips: Vec<ClipState>,
     track_slots: usize,
+    /// Some clip ducks under the others, so the tracks' levels are worth keeping.
+    ducking: bool,
     strips: Vec<StripState>,
     meters: Vec<StripMeter>,
     live: Vec<Live>,
@@ -352,6 +357,7 @@ impl AudioMixer {
             paths: Vec::new(),
             clips: Vec::new(),
             track_slots: 0,
+            ducking: false,
             strips: Vec::new(),
             meters: Vec::new(),
             live: Vec::new(),
@@ -498,10 +504,12 @@ impl AudioMixer {
                     stretch: old_stretch,
                     // A request in flight still arrives (and clears it): asking again would queue a second open.
                     opening,
+                    span: c.span(plan.rate),
                 }
             })
             .collect();
         self.track_slots = slot_of.len();
+        self.ducking = self.clips.iter().any(|c| c.duck.is_some());
         self.levels.resize(self.track_slots * MIX_CHUNK_FRAMES, 0.0);
 
         // Strips keep their meters and smoothing when their id stays.
@@ -713,8 +721,10 @@ impl AudioMixer {
     ) {
         let plan = Arc::clone(&self.plan);
         self.master[..frames * 2].fill(0.0);
-        for slot in 0..self.track_slots {
-            self.levels[slot * MIX_CHUNK_FRAMES..slot * MIX_CHUNK_FRAMES + frames].fill(0.0);
+        if self.ducking {
+            for slot in 0..self.track_slots {
+                self.levels[slot * MIX_CHUNK_FRAMES..slot * MIX_CHUNK_FRAMES + frames].fill(0.0);
+            }
         }
         for s in &mut self.strips {
             s.input[..frames * 2].fill(0.0);
@@ -900,7 +910,7 @@ impl AudioMixer {
         }
         let block_start = start_sample as i64;
         let block_end = block_start + frames as i64;
-        let (clip_start, clip_end) = clip.span(plan.rate);
+        let (clip_start, clip_end) = self.clips[idx].span;
         if clip_end <= block_start || clip_start >= block_end {
             return;
         }
@@ -936,6 +946,7 @@ impl AudioMixer {
             let strip = (clip.strip < self.strips.len()).then_some(clip.strip);
             let slot = state.track_slot;
             match &mut state.duck {
+                None if !self.ducking => {}
                 None => {
                     // What ducking listens to: the clip after its track's fader, before pan.
                     let levels = &mut self.levels[slot * MIX_CHUNK_FRAMES..];
@@ -1236,7 +1247,7 @@ impl AudioMixer {
             if clip.muted || state.opening {
                 continue;
             }
-            let (start, _) = clip.span(plan.rate);
+            let (start, _) = state.span;
             if start < from || start >= from + OPEN_AHEAD_SAMPLES {
                 continue;
             }
