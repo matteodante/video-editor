@@ -340,6 +340,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `scripts/` | `v2` | |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
 | `scripts/check-transcript-cuts.mjs` | `v2` | end-to-end text-based cut check through the `editor` CLI: transcribe, delete sentences and pauses, write SRT, export, transcribe the export |
+| `scripts/transcript-cut-judge.mjs` | `v2` | judges a text-based cut from its export's transcript and SRT (deleted sentences gone, kept ones heard, duration, caption offsets), shared by the CLI and desktop live checks |
 | `scripts/media-viewer-addon.test.mjs` | `v2` | N-API test of `openMediaViewer` and reverse play on the fixture |
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
 | `fuzz/fuzz_targets/expression_parser.rs` | `v2` | `cargo-fuzz` target compiling and evaluating After Effects expressions |

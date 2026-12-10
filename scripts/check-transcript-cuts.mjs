@@ -13,6 +13,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { judgeTranscriptCut, longSentences, sentenceSpans } from './transcript-cut-judge.mjs'
 
 const argv = process.argv.slice(2)
 const arg = (name) => {
@@ -57,16 +58,8 @@ run(['transcribe', clip, '--models', models, '--runtime', runtime, '--language',
 const transcribeSeconds = (Date.now() - t0) / 1000
 const transcript = JSON.parse(fs.readFileSync(out('transcript.json'), 'utf8'))
 const words = transcript.segments.flatMap((s) => s.words)
-const sentences = []
-let start = 0
-words.forEach((w, i) => {
-  if (/[.?!…]["'”’)\]]*$/.test(w.text)) {
-    sentences.push([start, i])
-    start = i + 1
-  }
-})
-// Sentences of five words or more: a one-word sentence ("1.") cannot be told apart in the export's transcript.
-const long = sentences.filter(([a, b]) => b - a + 1 >= 5)
+const sentences = sentenceSpans(words)
+const long = longSentences(words)
 if (long.length < 3) throw new Error(`only ${long.length} sentences of five words or more in the 60 s clip`)
 
 // 3. Two sentences (the 1st and the 3rd long one) and every pause over 0.5 s.
@@ -109,78 +102,38 @@ const probe = JSON.parse(run(['probe', cutMp4]))
 // 5. What the export says.
 run(['transcribe', cutMp4, '--models', models, '--runtime', runtime, '--language', 'en', '--out', out('cut-transcript.json')])
 const heard = JSON.parse(fs.readFileSync(out('cut-transcript.json'), 'utf8')).segments.flatMap((s) => s.words)
-const norm = (s) => s.toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim()
-const heardText = norm(heard.map((w) => w.text).join(' '))
-const sentenceText = ([a, b]) => norm(words.slice(a, b + 1).map((w) => w.text).join(' '))
-// A sentence counts as heard when any four of its words in a row appear in the export's transcript, so a word the
-// second pass hears differently neither hides a cut that failed nor flags one that worked.
-const heardIn = (text) => {
-  const w = text.split(' ')
-  for (let i = 0; i + 4 <= w.length; i++) if (` ${heardText} `.includes(` ${w.slice(i, i + 4).join(' ')} `)) return true
-  return false
-}
-const deletedSentences = picked.map(sentenceText)
-const deletedStillHeard = deletedSentences.filter(heardIn)
-const keptHeard = keptSentences.map(sentenceText).filter(heardIn)
-
-const srt = fs.readFileSync(out('cut.srt'), 'utf8')
-const cues = srt
-  .split(/\n\s*\n/)
-  .map((block) => block.trim().split('\n'))
-  .filter((lines) => lines.length >= 3)
-  .map((lines) => {
-    const [a] = lines[1].split(' --> ')
-    const [h, m, rest] = a.split(':')
-    const [s, ms] = rest.split(',')
-    return { start: +h * 3600 + +m * 60 + +s + +ms / 1000, text: norm(lines.slice(2).join(' ')) }
-  })
-// Each cue's first two words, found in the export's own transcript nearest the cue time.
-const offsets = []
-for (const cue of cues) {
-  const key = cue.text.split(' ').slice(0, 2)
-  if (key.length < 2) continue
-  let best = null
-  for (let i = 0; i + 1 < heard.length; i++) {
-    if (norm(heard[i].text) === key[0] && norm(heard[i + 1].text) === key[1]) {
-      const d = heard[i].start - cue.start
-      if (best === null || Math.abs(d) < Math.abs(best)) best = d
-    }
-  }
-  if (best !== null) offsets.push(best)
-}
-const abs = offsets.map(Math.abs).sort((x, y) => x - y)
-const median = abs.length ? abs[Math.floor(abs.length / 2)] : null
 const durationSeconds = Number(probe.duration ?? probe.durationSeconds ?? probe.format?.duration ?? NaN)
+const judged = judgeTranscriptCut({
+  words,
+  deleted: picked,
+  kept: keptSentences,
+  heard,
+  srt: fs.readFileSync(out('cut.srt'), 'utf8'),
+  keptSeconds: keptFrames / FPS,
+  exportSeconds: durationSeconds,
+})
 const result = {
   speech,
   clip: { path: clip, seconds: 60 },
   transcribe_seconds_60s: transcribeSeconds,
   words: words.length,
   sentences: sentences.length,
-  deleted_sentences: deletedSentences,
+  deleted_sentences: judged.deleted_sentences,
   pauses_removed: pauses.length,
   ranges: ranges.length,
   kept_frames: keptFrames,
   kept_seconds: keptFrames / FPS,
   export_probe_duration: durationSeconds,
-  deleted_sentences_still_heard: deletedStillHeard,
-  kept_sentences: keptSentences.length,
-  kept_sentences_heard: keptHeard.length,
-  cues: cues.length,
-  cues_matched_in_export: offsets.length,
-  caption_offset_median_s: median,
-  caption_offset_p90_s: abs.length ? abs[Math.floor(abs.length * 0.9)] : null,
-  caption_offset_max_s: abs.length ? abs[abs.length - 1] : null,
+  deleted_sentences_still_heard: judged.deleted_sentences_still_heard,
+  kept_sentences: judged.kept_sentences,
+  kept_sentences_heard: judged.kept_sentences_heard,
+  cues: judged.cues,
+  cues_matched_in_export: judged.cues_matched_in_export,
+  caption_offset_median_s: judged.caption_offset_median_s,
+  caption_offset_p90_s: judged.caption_offset_p90_s,
+  caption_offset_max_s: judged.caption_offset_max_s,
 }
-const ok =
-  deletedStillHeard.length === 0 &&
-  keptHeard.length >= Math.ceil(keptSentences.length / 2) &&
-  keptFrames < CLIP_FRAMES &&
-  Number.isFinite(durationSeconds) &&
-  Math.abs(durationSeconds - keptFrames / FPS) <= 0.1 &&
-  offsets.length >= Math.ceil(cues.length / 2) &&
-  median !== null &&
-  median <= 0.3
+const ok = judged.pass && keptFrames < CLIP_FRAMES
 result.pass = ok
 writeJson('result.json', result)
 console.log(JSON.stringify(result, null, 2))
