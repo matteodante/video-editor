@@ -974,3 +974,180 @@ fn channel_strip_dsp_round_trips_and_is_preserved_as_engine_owned_with_undo_redo
     }
     assert_eq!(session.to_json().unwrap(), saved);
 }
+
+#[test]
+fn audio_plugin_insert_slots_round_trip_survive_stale_patch_and_undo_redo() {
+    use crate::audio::mixer::{AudioPluginFormat, AudioPluginSlot};
+    use crate::commands::{COMMAND_CATALOG, Command, normalize_command_json};
+    use crate::session::Session;
+
+    for name in [
+        "addAudioPlugin",
+        "removeAudioPlugin",
+        "bypassAudioPlugin",
+        "setAudioPluginParam",
+        "reorderAudioPlugins",
+    ] {
+        assert!(
+            COMMAND_CATALOG.iter().any(|m| m.name == name),
+            "missing `{name}` in COMMAND_CATALOG"
+        );
+    }
+
+    let initial = r#"{
+        "schemaVersion": "2.1",
+        "id": "proj-plugins",
+        "name": "Plugin Test",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "a1", "order": 0, "volume": 0 }],
+            "audioBuses": [{ "id": "bus-fx", "name": "FX Bus", "volume": 0 }],
+            "items": []
+        }
+    }"#;
+    let mut session = Session::from_json(initial, 0).unwrap();
+    let baseline_json = session.to_json().unwrap();
+
+    // 1. Add two plugin inserts on track a1 and one on bus-fx.
+    let slot_a = AudioPluginSlot {
+        id: "slot-1".into(),
+        plugin_id: "org.example.eq".into(),
+        name: "Example EQ".into(),
+        format: AudioPluginFormat::Clap,
+        path: "/plugins/example.clap".into(),
+        bypassed: false,
+        reported_latency_samples: 512,
+        parameters: [(0, 1.0)].into_iter().collect(),
+    };
+    let slot_b = AudioPluginSlot {
+        id: "slot-2".into(),
+        plugin_id: "0123456789ABCDEF0123456789ABCDEF".into(),
+        name: "Example Comp".into(),
+        format: AudioPluginFormat::Vst3,
+        path: "/plugins/comp.vst3".into(),
+        bypassed: false,
+        reported_latency_samples: 1024,
+        parameters: BTreeMap::new(),
+    };
+    session
+        .apply(
+            Command::AddAudioPlugin {
+                strip_id: "a1".into(),
+                slot: slot_a.clone(),
+                index: None,
+            },
+            None,
+        )
+        .unwrap();
+    session
+        .apply(
+            Command::AddAudioPlugin {
+                strip_id: "a1".into(),
+                slot: slot_b.clone(),
+                index: None,
+            },
+            None,
+        )
+        .unwrap();
+
+    // 2. Test camelCase JSON command normalization for param update, bypass, reorder.
+    let param_cmd: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setAudioPluginParam",
+        "stripId": "a1",
+        "slotId": "slot-1",
+        "paramId": 0,
+        "value": 0.75
+    })))
+    .unwrap();
+    session.apply(param_cmd, None).unwrap();
+
+    let bypass_cmd: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "bypassAudioPlugin",
+        "stripId": "a1",
+        "slotId": "slot-2",
+        "bypassed": true
+    })))
+    .unwrap();
+    session.apply(bypass_cmd, None).unwrap();
+
+    session
+        .apply(
+            Command::ReorderAudioPlugins {
+                strip_id: "a1".into(),
+                order: vec!["slot-2".into(), "slot-1".into()],
+            },
+            None,
+        )
+        .unwrap();
+
+    session
+        .apply(
+            Command::AddAudioPlugin {
+                strip_id: "bus-fx".into(),
+                slot: AudioPluginSlot {
+                    id: "bus-slot-1".into(),
+                    plugin_id: "aufx:dely:appl".into(),
+                    name: "AU Delay".into(),
+                    format: AudioPluginFormat::AudioUnit,
+                    path: "au://aufx:dely:appl".into(),
+                    bypassed: false,
+                    reported_latency_samples: 256,
+                    parameters: BTreeMap::new(),
+                },
+                index: None,
+            },
+            None,
+        )
+        .unwrap();
+
+    // 3. Round-trip JSON + AudioPlan verification.
+    let saved = session.to_json().unwrap();
+    let reparsed = Project::parse(&saved).unwrap();
+    assert!(reparsed.warnings.is_empty(), "{:?}", reparsed.warnings);
+    assert_eq!(reparsed.timeline.tracks[0].routing.plugins.len(), 2);
+    assert_eq!(reparsed.timeline.tracks[0].routing.plugins[0].id, "slot-2");
+    assert!(reparsed.timeline.tracks[0].routing.plugins[0].bypassed);
+    assert_eq!(reparsed.timeline.tracks[0].routing.plugins[1].id, "slot-1");
+    assert_eq!(
+        reparsed.timeline.tracks[0].routing.plugins[1]
+            .parameters
+            .get(&0),
+        Some(&0.75)
+    );
+    assert_eq!(reparsed.timeline.audio_buses[0].routing.plugins.len(), 1);
+
+    let plan = reparsed.audio().unwrap();
+    assert_eq!(plan.strips[0].plugins.len(), 2);
+    assert_eq!(plan.strips[1].plugins.len(), 1);
+
+    // 4. Stale UI document patch must preserve engine-owned plugin inserts (`keep_engine_owned`).
+    let stale_patch = serde_json::json!({
+        "ops": [
+            {"op": "upsert", "in": "tracks", "value": {"id": "a1", "order": 0, "volume": -2}}
+        ]
+    })
+    .to_string();
+    let (patched, patched_json) =
+        apply_compat_json_patch(&reparsed, Some(initial), &stale_patch).unwrap();
+    let patched_reparsed = Project::parse(&patched_json).unwrap();
+    for p in [&patched, &patched_reparsed] {
+        assert_eq!(
+            p.timeline.tracks[0].routing.plugins,
+            reparsed.timeline.tracks[0].routing.plugins
+        );
+        assert_eq!(
+            p.timeline.audio_buses[0].routing.plugins,
+            reparsed.timeline.audio_buses[0].routing.plugins
+        );
+    }
+
+    // 5. Undo all 6 commands cleanly back to baseline, then redo.
+    for _ in 0..6 {
+        session.undo(None).unwrap();
+    }
+    assert_eq!(session.to_json().unwrap(), baseline_json);
+    for _ in 0..6 {
+        session.redo(None).unwrap();
+    }
+    assert_eq!(session.to_json().unwrap(), saved);
+}

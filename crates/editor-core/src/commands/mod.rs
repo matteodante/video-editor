@@ -343,6 +343,36 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "addAudioPlugin",
+        domain: "mixer",
+        description: "Insert a CLAP, AudioUnit, or VST3 audio plugin slot onto a track or submix bus strip",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeAudioPlugin",
+        domain: "mixer",
+        description: "Remove an audio plugin insert slot from a track or submix bus strip",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "bypassAudioPlugin",
+        domain: "mixer",
+        description: "Toggle bypass on an audio plugin insert slot",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setAudioPluginParam",
+        domain: "mixer",
+        description: "Set a scalar parameter value on an audio plugin insert slot",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "reorderAudioPlugins",
+        domain: "mixer",
+        description: "Reorder the audio plugin insert slots on a track or submix bus strip",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "deleteSourceRanges",
         domain: "timeline",
         description: "Cut source-time ranges (transcript words, sentences or pauses) from one or more clips and their synced sound, rippling unlocked tracks and rippleTrackIds while leaving lockedTrackIds untouched",
@@ -868,6 +898,31 @@ pub enum Command {
         #[serde(default)]
         measured_true_peak_dbtp: Option<f64>,
     },
+    AddAudioPlugin {
+        strip_id: String,
+        slot: crate::audio::mixer::AudioPluginSlot,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    RemoveAudioPlugin {
+        strip_id: String,
+        slot_id: String,
+    },
+    BypassAudioPlugin {
+        strip_id: String,
+        slot_id: String,
+        bypassed: bool,
+    },
+    SetAudioPluginParam {
+        strip_id: String,
+        slot_id: String,
+        param_id: u32,
+        value: f64,
+    },
+    ReorderAudioPlugins {
+        strip_id: String,
+        order: Vec<String>,
+    },
     DeleteSourceRanges {
         #[serde(default)]
         composition_id: Option<String>,
@@ -1069,6 +1124,11 @@ impl Command {
             Self::BypassStripDsp { .. } => "bypassStripDsp",
             Self::ReorderStripDsp { .. } => "reorderStripDsp",
             Self::NormalizeStripLoudness { .. } => "normalizeStripLoudness",
+            Self::AddAudioPlugin { .. } => "addAudioPlugin",
+            Self::RemoveAudioPlugin { .. } => "removeAudioPlugin",
+            Self::BypassAudioPlugin { .. } => "bypassAudioPlugin",
+            Self::SetAudioPluginParam { .. } => "setAudioPluginParam",
+            Self::ReorderAudioPlugins { .. } => "reorderAudioPlugins",
             Self::DeleteSourceRanges { .. } => "deleteSourceRanges",
             Self::SetExpressionControl { .. } => "setExpressionControl",
             Self::RemoveExpressionControl { .. } => "removeExpressionControl",
@@ -1139,7 +1199,12 @@ impl Command {
             | Self::UpdateStripDsp { .. }
             | Self::BypassStripDsp { .. }
             | Self::ReorderStripDsp { .. }
-            | Self::NormalizeStripLoudness { .. } => None,
+            | Self::NormalizeStripLoudness { .. }
+            | Self::AddAudioPlugin { .. }
+            | Self::RemoveAudioPlugin { .. }
+            | Self::BypassAudioPlugin { .. }
+            | Self::SetAudioPluginParam { .. }
+            | Self::ReorderAudioPlugins { .. } => None,
             Self::DeleteSourceRanges { composition_id, .. } => composition_id.as_deref(),
             Self::SetExpressionControl { composition_id, .. }
             | Self::RemoveExpressionControl { composition_id, .. }
@@ -1538,7 +1603,12 @@ pub(crate) fn execute(
         | Command::UpdateStripDsp { .. }
         | Command::BypassStripDsp { .. }
         | Command::ReorderStripDsp { .. }
-        | Command::NormalizeStripLoudness { .. } => audio::exec(project, cmd, &mut delta)?,
+        | Command::NormalizeStripLoudness { .. }
+        | Command::AddAudioPlugin { .. }
+        | Command::RemoveAudioPlugin { .. }
+        | Command::BypassAudioPlugin { .. }
+        | Command::SetAudioPluginParam { .. }
+        | Command::ReorderAudioPlugins { .. } => audio::exec(project, cmd, &mut delta)?,
         Command::DeleteSourceRanges { .. } => transcript::exec(project, cmd, &mut delta)?,
         Command::SetExpressionControl { .. }
         | Command::RemoveExpressionControl { .. }
@@ -1627,6 +1697,8 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("measuredLufs", "measured_lufs"),
         ("truePeakLimitDbtp", "true_peak_limit_dbtp"),
         ("measuredTruePeakDbtp", "measured_true_peak_dbtp"),
+        ("slotId", "slot_id"),
+        ("paramId", "param_id"),
     ];
     FIELD_ALIASES
 }

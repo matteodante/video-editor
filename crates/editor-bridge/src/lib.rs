@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod audio_plugins;
 pub mod bridge_ops;
 pub mod captions;
 pub mod render_queue;

@@ -18,6 +18,7 @@ doctest = false
 editor-core.workspace = true
 editor-types.workspace = true
 editor-engine.workspace = true
+editor-audio-host.workspace = true
 editor-gpu.workspace = true
 editor-media.workspace = true
 wgpu.workspace = true

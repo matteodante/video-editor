@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Plugin audio",
+      "button": "FX",
+      "openRack": "Plugin audio per {{name}}",
+      "addPlugin": "Aggiungi plugin",
+      "noPluginsInstalled": "Nessun plugin scansionato. Apri lo Scanner plugin per rilevare effetti CLAP, VST3 o AudioUnit.",
+      "emptyStrip": "Nessun plugin inserito su questo canale.",
+      "openGui": "Apri editor plugin",
+      "closeGui": "Chiudi editor plugin",
+      "bypass": "Bypass {{name}}",
+      "remove": "Rimuovi {{name}}",
+      "moveUp": "Sposta plugin su",
+      "moveDown": "Sposta plugin giù",
+      "parameters": "Parametri",
+      "noParameters": "Nessun parametro automatizzabile disponibile.",
+      "reloadSlot": "Ricarica plugin",
+      "crashedBadge": "In crash (bypassato)",
+      "bypassedBadge": "Bypassato",
+      "openScanner": "Scanner plugin…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} camp ({{ms}} ms)",
+      "stripLatency": "Latenza canale: {{samples}} campioni",
+      "busCompensation": "Allineato tra i bus tramite compensazione automatica del ritardo dei plugin",
+      "zeroLatency": "Zero latenza"
+    },
+    "crashBanner": {
+      "title": "Un plugin audio è andato in crash ed è stato bypassato",
+      "detail": "{{plugin}} su {{strip}} ha smesso di rispondere ({{reason}}). La riproduzione e le altre tracce continuano senza interruzioni.",
+      "crashCount": "{{count}} crash",
+      "reload": "Ricarica plugin",
+      "dismiss": "Chiudi"
+    },
+    "scanner": {
+      "title": "Scanner plugin audio",
+      "description": "Scansiona cartelle standard e personalizzate per plugin CLAP, VST3 e AudioUnit in un processo worker isolato.",
+      "formatsLabel": "Formati abilitati",
+      "directoriesLabel": "Cartelle di ricerca",
+      "addDirectoryPlaceholder": "Aggiungi percorso cartella plugin personalizzata…",
+      "addDirectory": "Aggiungi cartella",
+      "removeDirectory": "Rimuovi cartella {{path}}",
+      "isolationHint": "L'isolamento out-of-process mantiene attivo l'editor anche se un plugin di terze parti va in crash.",
+      "scanNow": "Scansiona plugin",
+      "scanning": "Scansione in corso…",
+      "searchPlaceholder": "Filtra plugin rilevati…",
+      "summary": "{{count}} plugin trovati in {{ms}} ms",
+      "failedSummary": "{{count}} bundle saltati per errori di analisi",
+      "emptyResults": "Nessun plugin corrisponde al filtro attuale.",
+      "latencyTag": "{{samples}} camp",
+      "close": "Chiudi"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Integrato"
+    }
+  }
+}

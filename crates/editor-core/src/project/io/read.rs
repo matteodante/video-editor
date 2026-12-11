@@ -68,6 +68,7 @@ const TRACK_KEYS: &[&str] = &[
     "sends",
     "automation",
     "dsp",
+    "plugins",
 ];
 
 const COMPOSITION_KEYS: &[&str] = &[

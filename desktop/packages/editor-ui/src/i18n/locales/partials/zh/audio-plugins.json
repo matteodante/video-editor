@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "音频插件",
+      "button": "FX",
+      "openRack": "{{name}} 的音频插件",
+      "addPlugin": "添加插件",
+      "noPluginsInstalled": "尚未扫描插件。打开插件扫描器以发现 CLAP、VST3 或 AudioUnit 效果器。",
+      "emptyStrip": "此通道条尚未插入插件。",
+      "openGui": "打开插件界面",
+      "closeGui": "关闭插件界面",
+      "bypass": "旁通 {{name}}",
+      "remove": "移除 {{name}}",
+      "moveUp": "上移插件",
+      "moveDown": "下移插件",
+      "parameters": "参数",
+      "noParameters": "没有可自动化的公开参数。",
+      "reloadSlot": "重新加载插件",
+      "crashedBadge": "已崩溃（已旁通）",
+      "bypassedBadge": "已旁通",
+      "openScanner": "插件扫描器…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} 采样 ({{ms}} ms)",
+      "stripLatency": "通道延迟：{{samples}} 采样",
+      "busCompensation": "通过自动插件延迟补偿在总线间保持相位对齐",
+      "zeroLatency": "零延迟"
+    },
+    "crashBanner": {
+      "title": "音频插件崩溃并已安全旁通",
+      "detail": "{{strip}} 上的 {{plugin}} 停止响应（{{reason}}）。播放与其他轨道不受影响并继续运行。",
+      "crashCount": "{{count}} 次崩溃",
+      "reload": "重新加载插件",
+      "dismiss": "忽略"
+    },
+    "scanner": {
+      "title": "音频插件扫描器",
+      "description": "在独立隔离的工作进程中扫描标准与自定义目录中的 CLAP、VST3 和 AudioUnit 插件。",
+      "formatsLabel": "启用的格式",
+      "directoriesLabel": "搜索目录",
+      "addDirectoryPlaceholder": "添加自定义插件文件夹路径…",
+      "addDirectory": "添加文件夹",
+      "removeDirectory": "移除文件夹 {{path}}",
+      "isolationHint": "进程外崩溃隔离可确保第三方插件崩溃时编辑器仍稳定运行。",
+      "scanNow": "扫描插件",
+      "scanning": "正在扫描…",
+      "searchPlaceholder": "筛选已发现的插件…",
+      "summary": "耗时 {{ms}} ms 找到 {{count}} 个插件",
+      "failedSummary": "因检测错误跳过 {{count}} 个插件包",
+      "emptyResults": "没有符合当前筛选条件的插件。",
+      "latencyTag": "{{samples}} 采样",
+      "close": "关闭"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "内置"
+    }
+  }
+}

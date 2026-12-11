@@ -16,7 +16,12 @@
 //! sample).
 
 use crate::audio_dsp::ChannelStripProcessor;
-use editor_core::audio::mixer::{LaneCursor, MixStrip, pan_gains};
+use editor_audio_host::host::OutOfProcessPluginSlot;
+use editor_audio_host::pdc::{PdcPlan, PdcStripNode, StereoDelayLine, compute_pdc};
+use editor_audio_host::{PluginCrashEvent, PluginFormat, PluginInstanceConfig, PluginSlotState};
+use editor_core::audio::mixer::{
+    AudioPluginFormat, AudioPluginSlot, LaneCursor, MixStrip, pan_gains,
+};
 use editor_core::audio::{
     AudioClip, AudioPlan, MIX_RATE, db_to_gain, fade_in_gain, fade_out_gain, sample_at,
 };
@@ -259,6 +264,90 @@ struct Live {
     handing_back: bool,
 }
 
+/// Live out-of-process audio plugin insert owned by a mixer strip.
+struct ActivePluginInsert {
+    slot_id: String,
+    plugin_id: String,
+    format: AudioPluginFormat,
+    path: String,
+    handle: OutOfProcessPluginSlot,
+}
+
+fn map_plugin_format(fmt: AudioPluginFormat) -> PluginFormat {
+    match fmt {
+        AudioPluginFormat::Clap => PluginFormat::Clap,
+        AudioPluginFormat::Vst3 => PluginFormat::Vst3,
+        AudioPluginFormat::AudioUnit => PluginFormat::AudioUnit,
+        AudioPluginFormat::BuiltinTest => PluginFormat::BuiltinTest,
+    }
+}
+
+fn slot_to_instance_config(strip_id: &str, slot: &AudioPluginSlot) -> PluginInstanceConfig {
+    PluginInstanceConfig {
+        strip_id: strip_id.to_owned(),
+        slot_id: slot.id.clone(),
+        plugin_id: slot.plugin_id.clone(),
+        plugin_name: slot.name.clone(),
+        format: map_plugin_format(slot.format),
+        path: slot.path.clone(),
+        bypassed: slot.bypassed,
+        initial_latency_samples: slot.reported_latency_samples,
+        parameters: slot.parameters.clone(),
+    }
+}
+
+fn sync_strip_plugins(
+    strip_id: &str,
+    desired: &[AudioPluginSlot],
+    active: &mut Vec<ActivePluginInsert>,
+    worker_bin: Option<&std::path::Path>,
+    crash_events: &mut Vec<PluginCrashEvent>,
+) {
+    let mut existing = std::mem::take(active);
+    for slot in desired {
+        if let Some(pos) = existing.iter().position(|e| {
+            e.slot_id == slot.id
+                && e.plugin_id == slot.plugin_id
+                && e.format == slot.format
+                && e.path == slot.path
+        }) {
+            let mut item = existing.remove(pos);
+            item.handle.set_bypassed(slot.bypassed);
+            for (&param_id, &val) in &slot.parameters {
+                if item.handle.config().parameters.get(&param_id) != Some(&val) {
+                    item.handle.set_parameter(param_id, val);
+                }
+            }
+            active.push(item);
+        } else {
+            let cfg = slot_to_instance_config(strip_id, slot);
+            match OutOfProcessPluginSlot::spawn(cfg, AUDIO_MIX_RATE, worker_bin.map(PathBuf::from))
+            {
+                Ok(handle) => active.push(ActivePluginInsert {
+                    slot_id: slot.id.clone(),
+                    plugin_id: slot.plugin_id.clone(),
+                    format: slot.format,
+                    path: slot.path.clone(),
+                    handle,
+                }),
+                Err(err) => {
+                    crash_events.push(PluginCrashEvent {
+                        strip_id: strip_id.to_owned(),
+                        slot_id: slot.id.clone(),
+                        plugin_id: slot.plugin_id.clone(),
+                        plugin_name: slot.name.clone(),
+                        format: map_plugin_format(slot.format),
+                        reason: err.to_string(),
+                        crash_count: 1,
+                        exit_code: None,
+                        timestamp_ms: 0,
+                    });
+                }
+            }
+        }
+    }
+}
+
 /// Per-strip state, aligned with the plan's strips.
 struct StripState {
     input: Vec<f64>,
@@ -269,6 +358,9 @@ struct StripState {
     pan_cursor: LaneCursor,
     live: Option<usize>,
     dsp: ChannelStripProcessor,
+    plugins: Vec<ActivePluginInsert>,
+    output_delay: StereoDelayLine,
+    send_delays: Vec<StereoDelayLine>,
     loudness: LoudnessMeter,
     peak: [f32; 2],
     sum_sq: [f64; 2],
@@ -288,6 +380,9 @@ impl StripState {
             pan_cursor: LaneCursor::default(),
             live: None,
             dsp: ChannelStripProcessor::new(DSP_SAMPLE_RATE),
+            plugins: Vec::new(),
+            output_delay: StereoDelayLine::default(),
+            send_delays: Vec::new(),
             loudness: LoudnessMeter::stereo(false),
             peak: [0.0; 2],
             sum_sq: [0.0; 2],
@@ -335,6 +430,10 @@ pub struct AudioMixer {
     scratch_slot_reps: Vec<usize>,
     scratch_clips: Vec<Option<ClipState>>,
     scratch_strips: Vec<Option<StripState>>,
+    // Out-of-process audio plugin host supervision and automatic per-bus PDC state.
+    plugin_worker_bin: Option<PathBuf>,
+    pdc_plan: PdcPlan,
+    plugin_crash_events: Vec<PluginCrashEvent>,
 }
 
 fn resolve_paths_into(
@@ -419,9 +518,141 @@ impl AudioMixer {
             scratch_slot_reps: Vec::new(),
             scratch_clips: Vec::new(),
             scratch_strips: Vec::new(),
+            plugin_worker_bin: None,
+            pdc_plan: PdcPlan::default(),
+            plugin_crash_events: Vec::new(),
         };
         mixer.install(plan, files);
         mixer
+    }
+
+    /// Creates a mixer configured with an explicit `editor-audio-worker` binary path for hosting
+    /// out-of-process audio plugins.
+    pub fn with_plugin_worker(
+        plan: Arc<AudioPlan>,
+        files: HashMap<String, PathBuf>,
+        worker_bin: PathBuf,
+    ) -> Self {
+        let mut mixer = Self {
+            plan: Arc::clone(&plan),
+            installed: false,
+            files: HashMap::new(),
+            paths: Vec::new(),
+            clips: Vec::new(),
+            track_slots: 0,
+            ducking: false,
+            strips: Vec::new(),
+            meters: Vec::new(),
+            live: Vec::new(),
+            decoders: Vec::new(),
+            max_decoders: MIN_DECODERS,
+            no_audio_paths: HashSet::new(),
+            use_tick: 0,
+            opener: None,
+            next_open_req: 0,
+            inline_opens: 0,
+            opens_requested: 0,
+            closes_offloaded: 0,
+            bus_eq: None,
+            master_loudness: LoudnessMeter::stereo(true),
+            ramp_pos: 0,
+            last_end_sample: None,
+            mixed_samples: 0,
+            scratch_raw: Vec::with_capacity(STRETCH_CHUNK_FRAMES * 2),
+            clip_buf: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            master: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            master32: vec![0.0; MIX_CHUNK_FRAMES * 2],
+            levels: Vec::new(),
+            scratch_paths: Vec::new(),
+            scratch_path_of: Vec::new(),
+            scratch_edges: Vec::new(),
+            scratch_slot_reps: Vec::new(),
+            scratch_clips: Vec::new(),
+            scratch_strips: Vec::new(),
+            plugin_worker_bin: Some(worker_bin),
+            pdc_plan: PdcPlan::default(),
+            plugin_crash_events: Vec::new(),
+        };
+        mixer.install(plan, files);
+        mixer
+    }
+
+    pub fn pdc_plan(&self) -> &PdcPlan {
+        &self.pdc_plan
+    }
+
+    pub fn total_pdc_latency_samples(&self) -> u32 {
+        self.pdc_plan.master_latency_samples
+    }
+
+    pub fn strip_latency_samples(&self, strip_id: &str) -> u32 {
+        self.plan
+            .strips
+            .iter()
+            .position(|s| s.id == strip_id)
+            .and_then(|idx| self.strips.get(idx))
+            .map_or(0, |st| {
+                st.plugins
+                    .iter()
+                    .map(|p| p.handle.active_latency_samples())
+                    .fold(0u32, u32::saturating_add)
+            })
+    }
+
+    pub fn drain_plugin_crash_events(&mut self) -> Vec<PluginCrashEvent> {
+        std::mem::take(&mut self.plugin_crash_events)
+    }
+
+    pub fn plugin_slot_state(&self, strip_id: &str, slot_id: &str) -> Option<PluginSlotState> {
+        let idx = self.plan.strips.iter().position(|s| s.id == strip_id)?;
+        self.strips
+            .get(idx)?
+            .plugins
+            .iter()
+            .find(|p| p.slot_id == slot_id)
+            .map(|p| p.handle.state().clone())
+    }
+
+    /// Respawns a crashed or unloaded out-of-process plugin worker and recomputes per-bus PDC.
+    pub fn reload_plugin_slot(&mut self, strip_id: &str, slot_id: &str) -> Result<(), String> {
+        let idx = self
+            .plan
+            .strips
+            .iter()
+            .position(|s| s.id == strip_id)
+            .ok_or_else(|| format!("strip `{strip_id}` not found"))?;
+        let slot = self
+            .strips
+            .get_mut(idx)
+            .and_then(|st| st.plugins.iter_mut().find(|p| p.slot_id == slot_id))
+            .ok_or_else(|| format!("plugin slot `{slot_id}` not found on `{strip_id}`"))?;
+        slot.handle.reload().map_err(|e| e.to_string())?;
+        self.recompute_pdc();
+        Ok(())
+    }
+
+    /// Triggers a controlled crash inside a `builtin.crasher` test plugin worker and updates PDC.
+    pub fn trigger_test_plugin_crash(
+        &mut self,
+        strip_id: &str,
+        slot_id: &str,
+    ) -> Result<(), String> {
+        let idx = self
+            .plan
+            .strips
+            .iter()
+            .position(|s| s.id == strip_id)
+            .ok_or_else(|| format!("strip `{strip_id}` not found"))?;
+        let slot = self
+            .strips
+            .get_mut(idx)
+            .and_then(|st| st.plugins.iter_mut().find(|p| p.slot_id == slot_id))
+            .ok_or_else(|| format!("plugin slot `{slot_id}` not found on `{strip_id}`"))?;
+        slot.handle.trigger_test_crash();
+        self.plugin_crash_events
+            .extend(slot.handle.drain_crash_events());
+        self.recompute_pdc();
+        Ok(())
     }
 
     pub fn plan(&self) -> &Arc<AudioPlan> {
@@ -644,6 +875,19 @@ impl AudioMixer {
         }
         for (st, s) in self.strips.iter_mut().zip(&plan.strips) {
             st.dsp.update_config(&s.dsp);
+            if st.send_delays.len() != s.sends.len() {
+                st.send_delays
+                    .resize_with(s.sends.len(), StereoDelayLine::default);
+            }
+            if !st.plugins.is_empty() || !s.plugins.is_empty() {
+                sync_strip_plugins(
+                    &s.id,
+                    &s.plugins,
+                    &mut st.plugins,
+                    self.plugin_worker_bin.as_deref(),
+                    &mut self.plugin_crash_events,
+                );
+            }
         }
 
         self.bus_eq = plan
@@ -659,6 +903,44 @@ impl AudioMixer {
         self.plan = plan;
         self.installed = true;
         self.link_live();
+        self.recompute_pdc();
+    }
+
+    fn recompute_pdc(&mut self) {
+        let has_plugins = self.strips.iter().any(|st| !st.plugins.is_empty());
+        if !has_plugins && self.pdc_plan.master_latency_samples == 0 {
+            return;
+        }
+        let nodes: Vec<PdcStripNode> = self
+            .plan
+            .strips
+            .iter()
+            .zip(&self.strips)
+            .map(|(strip, st)| {
+                let insert_latency_samples = st
+                    .plugins
+                    .iter()
+                    .map(|p| p.handle.active_latency_samples())
+                    .fold(0u32, u32::saturating_add);
+                PdcStripNode {
+                    insert_latency_samples,
+                    output: strip.output,
+                    send_targets: strip.sends.iter().map(|s| s.target).collect(),
+                }
+            })
+            .collect();
+        let next = compute_pdc(&nodes);
+        for (st, sp) in self.strips.iter_mut().zip(&next.strips) {
+            st.output_delay.configure(sp.output_delay_samples as usize);
+            if st.send_delays.len() != sp.send_delays_samples.len() {
+                st.send_delays
+                    .resize_with(sp.send_delays_samples.len(), StereoDelayLine::default);
+            }
+            for (line, &delay) in st.send_delays.iter_mut().zip(&sp.send_delays_samples) {
+                line.configure(delay as usize);
+            }
+        }
+        self.pdc_plan = next;
     }
 
     fn link_live(&mut self) {
@@ -728,6 +1010,13 @@ impl AudioMixer {
         }
         for s in &mut self.strips {
             s.dsp.reset();
+            s.output_delay.reset();
+            for sd in &mut s.send_delays {
+                sd.reset();
+            }
+            for plugin in &mut s.plugins {
+                plugin.handle.reset();
+            }
         }
         self.reset_loudness();
         self.last_end_sample = None;
@@ -874,6 +1163,7 @@ impl AudioMixer {
         }
 
         // Strips run in signal order: everything a strip feeds comes later in the list.
+        let mut pdc_dirty = false;
         for i in 0..plan.strips.len() {
             let strip = &plan.strips[i];
             let (head, tail) = self.strips.split_at_mut(i + 1);
@@ -898,29 +1188,38 @@ impl AudioMixer {
                 s.dsp.process_block(&mut s.input[..frames * 2], sidechain);
                 s.gain_reduction_db = s.gain_reduction_db.max(s.dsp.gain_reduction_db() as f32);
             }
-            for send in strip.sends.iter().filter(|x| x.pre_fader) {
-                let target = &mut tail[send.target - i - 1].input;
-                for (t, x) in target[..frames * 2].iter_mut().zip(&s.input[..frames * 2]) {
-                    *t += x * send.gain;
+            if !s.plugins.is_empty() {
+                for active in &mut s.plugins {
+                    let prev_lat = active.handle.active_latency_samples();
+                    let crashed = active
+                        .handle
+                        .process_interleaved_f64(&mut s.input[..frames * 2], frames);
+                    if crashed || active.handle.active_latency_samples() != prev_lat {
+                        pdc_dirty = true;
+                    }
+                }
+            }
+            for (send_idx, send) in strip.sends.iter().enumerate() {
+                if send.pre_fader {
+                    let target = &mut tail[send.target - i - 1].input;
+                    s.send_delays[send_idx].process_add(&s.input, target, send.gain, frames);
                 }
             }
             for f in 0..frames {
                 s.input[f * 2] *= s.gain_l[f];
                 s.input[f * 2 + 1] *= s.gain_r[f];
             }
-            for send in strip.sends.iter().filter(|x| !x.pre_fader) {
-                let target = &mut tail[send.target - i - 1].input;
-                for (t, x) in target[..frames * 2].iter_mut().zip(&s.input[..frames * 2]) {
-                    *t += x * send.gain;
+            for (send_idx, send) in strip.sends.iter().enumerate() {
+                if !send.pre_fader {
+                    let target = &mut tail[send.target - i - 1].input;
+                    s.send_delays[send_idx].process_add(&s.input, target, send.gain, frames);
                 }
             }
             let dest = match strip.output {
                 Some(o) => &mut tail[o - i - 1].input,
                 None => &mut self.master,
             };
-            for (d, x) in dest[..frames * 2].iter_mut().zip(&s.input[..frames * 2]) {
-                *d += x;
-            }
+            s.output_delay.process_add(&s.input, dest, 1.0, frames);
             for f in 0..frames {
                 let (l, r) = (s.input[f * 2] as f32, s.input[f * 2 + 1] as f32);
                 s.peak[0] = s.peak[0].max(l.abs());
@@ -931,6 +1230,15 @@ impl AudioMixer {
                 self.master32[f * 2 + 1] = r;
             }
             s.loudness.push_interleaved(&self.master32[..frames * 2]);
+        }
+        if pdc_dirty {
+            for st in &mut self.strips {
+                for active in &mut st.plugins {
+                    self.plugin_crash_events
+                        .extend(active.handle.drain_crash_events());
+                }
+            }
+            self.recompute_pdc();
         }
 
         if let Some((_, b_eq)) = &mut self.bus_eq

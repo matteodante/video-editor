@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Plugins de áudio",
+      "button": "FX",
+      "openRack": "Plugins de áudio para {{name}}",
+      "addPlugin": "Adicionar plugin",
+      "noPluginsInstalled": "Nenhum plugin verificado ainda. Abra o Scanner de plugins para encontrar efeitos CLAP, VST3 ou AudioUnit.",
+      "emptyStrip": "Nenhum plugin inserido neste canal.",
+      "openGui": "Abrir editor do plugin",
+      "closeGui": "Fechar editor do plugin",
+      "bypass": "Ignorar {{name}}",
+      "remove": "Remover {{name}}",
+      "moveUp": "Mover plugin para cima",
+      "moveDown": "Mover plugin para baixo",
+      "parameters": "Parâmetros",
+      "noParameters": "Nenhum parâmetro automatizável disponível.",
+      "reloadSlot": "Recarregar plugin",
+      "crashedBadge": "Falhou (ignorado)",
+      "bypassedBadge": "Ignorado",
+      "openScanner": "Scanner de plugins…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} am ({{ms}} ms)",
+      "stripLatency": "Latência do canal: {{samples}} amostras",
+      "busCompensation": "Alinhado entre barramentos via compensação automática de atraso de plugins",
+      "zeroLatency": "Latência zero"
+    },
+    "crashBanner": {
+      "title": "Um plugin de áudio falhou e foi ignorado com segurança",
+      "detail": "{{plugin}} em {{strip}} parou de responder ({{reason}}). A reprodução e as demais faixas continuam sem interrupção.",
+      "crashCount": "{{count}} falhas",
+      "reload": "Recarregar plugin",
+      "dismiss": "Dispensar"
+    },
+    "scanner": {
+      "title": "Scanner de plugins de áudio",
+      "description": "Verifica pastas padrão e personalizadas em busca de plugins CLAP, VST3 e AudioUnit em um processo isolado.",
+      "formatsLabel": "Formatos habilitados",
+      "directoriesLabel": "Pastas de pesquisa",
+      "addDirectoryPlaceholder": "Adicionar caminho de pasta de plugins…",
+      "addDirectory": "Adicionar pasta",
+      "removeDirectory": "Remover pasta {{path}}",
+      "isolationHint": "O isolamento fora de processo mantém o editor funcionando se um plugin de terceiros falhar.",
+      "scanNow": "Verificar plugins",
+      "scanning": "Verificando…",
+      "searchPlaceholder": "Filtrar plugins encontrados…",
+      "summary": "{{count}} plugins encontrados em {{ms}} ms",
+      "failedSummary": "{{count}} pacotes ignorados por erros de verificação",
+      "emptyResults": "Nenhum plugin corresponde ao filtro atual.",
+      "latencyTag": "{{samples}} am",
+      "close": "Fechar"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Integrado"
+    }
+  }
+}

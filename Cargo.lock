@@ -990,9 +990,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor-audio-host"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "editor-bridge"
 version = "0.0.0"
 dependencies = [
+ "editor-audio-host",
  "editor-core",
  "editor-engine",
  "editor-gpu",
@@ -1049,6 +1059,7 @@ version = "0.0.0"
 dependencies = [
  "assert_no_alloc",
  "cpal",
+ "editor-audio-host",
  "editor-color",
  "editor-core",
  "editor-ffmpeg-sys",

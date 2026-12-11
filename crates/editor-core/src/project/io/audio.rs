@@ -5,7 +5,7 @@ use super::helpers::{
 };
 use super::items::linked_group;
 use super::keyframes::{keyframe_to_value, kf_list, parse_keyframe};
-use crate::audio::mixer::{AudioBus, AudioSend, Automation, Routing};
+use crate::audio::mixer::{AudioBus, AudioPluginSlot, AudioSend, Automation, Routing};
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings, ChannelStripDsp, EqBandType};
 use crate::keyframes::UnifiedKeyframe;
 use editor_types::property::PropertyKind;
@@ -21,6 +21,7 @@ const AUDIO_BUS_KEYS: &[&str] = &[
     "sends",
     "automation",
     "dsp",
+    "plugins",
 ];
 
 const AUDIO_ITEM_KEYS: &[&str] = &[
@@ -120,12 +121,24 @@ pub(super) fn routing(
             parsed
         }
     };
+    let plugins = match map.get("plugins").filter(|v| !v.is_null()) {
+        None => Vec::new(),
+        Some(v) => {
+            let mut parsed: Vec<AudioPluginSlot> = serde_json::from_value(v.clone())
+                .map_err(|e| refuse(format!("{what} has invalid `plugins`: {e}")))?;
+            for slot in &mut parsed {
+                slot.sanitize();
+            }
+            parsed
+        }
+    };
     Ok(Routing {
         pan,
         output,
         sends,
         automation,
         dsp,
+        plugins,
     })
 }
 
@@ -207,6 +220,11 @@ pub(super) fn routing_into(m: &mut Map<String, Value>, r: &Routing) {
         && let Ok(val) = serde_json::to_value(&r.dsp)
     {
         m.insert("dsp".into(), val);
+    }
+    if !r.plugins.is_empty()
+        && let Ok(val) = serde_json::to_value(&r.plugins)
+    {
+        m.insert("plugins".into(), val);
     }
 }
 

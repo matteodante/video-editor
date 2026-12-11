@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Ses Eklentileri",
+      "button": "FX",
+      "openRack": "{{name}} için ses eklentileri",
+      "addPlugin": "Eklenti ekle",
+      "noPluginsInstalled": "Henüz eklenti taranmadı. CLAP, VST3 veya AudioUnit efektlerini bulmak için Eklenti Tarayıcıyı açın.",
+      "emptyStrip": "Bu kanalda ekli eklenti yok.",
+      "openGui": "Eklenti düzenleyicisini aç",
+      "closeGui": "Eklenti düzenleyicisini kapat",
+      "bypass": "{{name}} atla",
+      "remove": "{{name}} kaldır",
+      "moveUp": "Eklentiyi yukarı taşı",
+      "moveDown": "Eklentiyi aşağı taşı",
+      "parameters": "Parametreler",
+      "noParameters": "Otomasyon yapılabilir parametre yok.",
+      "reloadSlot": "Eklentiyi yeniden yükle",
+      "crashedBadge": "Çöktü (atlandı)",
+      "bypassedBadge": "Atlandı",
+      "openScanner": "Eklenti Tarayıcı…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} örn ({{ms}} ms)",
+      "stripLatency": "Kanal gecikmesi: {{samples}} örnek",
+      "busCompensation": "Otomatik Eklenti Gecikme Telafisi ile veriyolları arasında hizalandı",
+      "zeroLatency": "Sıfır gecikme"
+    },
+    "crashBanner": {
+      "title": "Bir ses eklentisi çöktü ve güvenli şekilde atlandı",
+      "detail": "{{strip}} üzerindeki {{plugin}} yanıt vermeyi durdurdu ({{reason}}). Oynatma ve diğer kanallar kesintisiz devam ediyor.",
+      "crashCount": "{{count}} çökme",
+      "reload": "Eklentiyi yeniden yükle",
+      "dismiss": "Kapat"
+    },
+    "scanner": {
+      "title": "Ses Eklenti Tarayıcı",
+      "description": "Yalıtılmış bir çalışan işlem içinde standart ve özel klasörlerde CLAP, VST3 ve AudioUnit eklentilerini tarar.",
+      "formatsLabel": "Etkin biçimler",
+      "directoriesLabel": "Arama klasörleri",
+      "addDirectoryPlaceholder": "Özel eklenti klasörü yolu ekleyin…",
+      "addDirectory": "Klasör ekle",
+      "removeDirectory": "{{path}} klasörünü kaldır",
+      "isolationHint": "İşlem dışı yalıtım, üçüncü taraf bir eklenti çökse bile düzenleyicinin çalışmasını korur.",
+      "scanNow": "Eklentileri tara",
+      "scanning": "Taranıyor…",
+      "searchPlaceholder": "Bulunan eklentileri filtrele…",
+      "summary": "{{ms}} ms içinde {{count}} eklenti bulundu",
+      "failedSummary": "Tarama hataları nedeniyle {{count}} paket atlandı",
+      "emptyResults": "Geçerli filtreyle eşleşen eklenti yok.",
+      "latencyTag": "{{samples}} örn",
+      "close": "Kapat"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Yerleşik"
+    }
+  }
+}

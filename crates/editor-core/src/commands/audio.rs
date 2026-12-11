@@ -530,6 +530,106 @@ pub(super) fn exec(
             mixer_delta(delta, &[strip_id]);
             Ok(inverse)
         }
+        Command::AddAudioPlugin {
+            strip_id,
+            slot,
+            index,
+        } => {
+            if slot.id.trim().is_empty() {
+                return Err(invalid("plugin slot id must not be empty"));
+            }
+            if slot.plugin_id.trim().is_empty() {
+                return Err(invalid("pluginId must not be empty"));
+            }
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            if routing_mut(tl, &s)
+                .plugins
+                .iter()
+                .any(|existing| existing.id == slot.id)
+            {
+                return Err(invalid(format!(
+                    "plugin slot `{}` already exists on `{strip_id}`",
+                    slot.id
+                )));
+            }
+            let inverse = strip_snapshot(tl, &s);
+            let mut next = slot.clone();
+            next.sanitize();
+            let plugins = &mut routing_mut(tl, &s).plugins;
+            let at = index.unwrap_or(plugins.len()).min(plugins.len());
+            plugins.insert(at, next);
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::RemoveAudioPlugin { strip_id, slot_id } => {
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            let plugins = &mut routing_mut(tl, &s).plugins;
+            let before = plugins.len();
+            plugins.retain(|p| p.id != *slot_id);
+            if plugins.len() == before {
+                return Err(not_found(format!(
+                    "plugin slot `{slot_id}` on `{strip_id}`"
+                )));
+            }
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::BypassAudioPlugin {
+            strip_id,
+            slot_id,
+            bypassed,
+        } => {
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            let slot = routing_mut(tl, &s)
+                .plugins
+                .iter_mut()
+                .find(|p| p.id == *slot_id)
+                .ok_or_else(|| not_found(format!("plugin slot `{slot_id}` on `{strip_id}`")))?;
+            slot.bypassed = *bypassed;
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::SetAudioPluginParam {
+            strip_id,
+            slot_id,
+            param_id,
+            value,
+        } => {
+            let val = finite(*value, "plugin parameter value")?;
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            let slot = routing_mut(tl, &s)
+                .plugins
+                .iter_mut()
+                .find(|p| p.id == *slot_id)
+                .ok_or_else(|| not_found(format!("plugin slot `{slot_id}` on `{strip_id}`")))?;
+            slot.parameters.insert(*param_id, val);
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::ReorderAudioPlugins { strip_id, order } => {
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            let plugins = &mut routing_mut(tl, &s).plugins;
+            let mut reordered = Vec::with_capacity(plugins.len());
+            let mut remaining = std::mem::take(plugins);
+            for id in order {
+                if let Some(pos) = remaining.iter().position(|p| p.id == *id) {
+                    reordered.push(remaining.remove(pos));
+                }
+            }
+            reordered.extend(remaining);
+            *plugins = reordered;
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
         _ => Err(invalid(format!(
             "`{}` is not a mixer command",
             cmd.catalog_name()

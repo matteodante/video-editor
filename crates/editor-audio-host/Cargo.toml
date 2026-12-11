@@ -1,0 +1,26 @@
+[package]
+name = "editor-audio-host"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+description = "Out-of-process crash-isolated CLAP (MIT), AudioUnit (macOS), and VST3 >= 3.8.0 (MIT) audio plugin host with shared-memory ring IPC, native GUI windows, and automatic per-bus PDC"
+
+[lib]
+name = "editor_audio_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "editor-audio-worker"
+path = "src/bin/editor_audio_worker.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true
