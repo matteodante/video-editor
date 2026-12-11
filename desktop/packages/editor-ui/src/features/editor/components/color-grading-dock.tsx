@@ -9,11 +9,11 @@ export const ColorGradingDock = memo(function ColorGradingDock() {
 
   return (
     <section
-      className="panel-bg flex h-full min-h-0 flex-col border-t border-border"
+      className="panel-bg flex h-full min-h-[228px] flex-col border-t border-border"
       aria-label={t('editor.colorPanel.dockLabel')}
       data-testid="color-grading-dock"
     >
-      <div className="min-h-0 flex-1 overflow-hidden p-2">
+      <div className="min-h-0 flex-1 overflow-hidden p-1.5">
         <ColorGradePanel layout="dock" />
       </div>
     </section>

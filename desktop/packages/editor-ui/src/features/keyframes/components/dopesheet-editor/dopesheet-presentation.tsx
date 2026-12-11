@@ -165,10 +165,10 @@ export function DopesheetClassicPresentation({
     <div
       ref={pickWhipRootRef}
       data-testid="dopesheet-editor-root"
-      className={cn('flex h-full flex-col gap-0.5 overflow-hidden', className)}
-      style={{ height, width }}
+      className={cn('flex h-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden', className)}
+      style={{ height, width: '100%', maxWidth: width }}
     >
-      <div className="flex min-h-7 flex-shrink-0 items-center justify-between gap-2 px-1">
+      <div className="flex min-h-7 min-w-0 flex-shrink-0 flex-wrap items-center justify-between gap-1.5 overflow-x-auto px-1">
         <div className="flex min-w-0 items-center gap-2">
           <span className="whitespace-nowrap text-xs text-muted-foreground">
             {t('timeline.keyframeEditor.keyframes', {
@@ -273,10 +273,19 @@ export function DopesheetEditorPresentation({
     <div
       ref={pickWhipRootRef}
       data-testid="dopesheet-editor-root"
-      className={cn('flex h-full flex-col gap-0.5 overflow-hidden', className)}
-      style={{ height, width }}
+      className={cn('flex h-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden', className)}
+      style={{ height, width: '100%', maxWidth: width }}
     >
-      {toolbarElement}
+      <div
+        className={cn(
+          'min-w-0 w-full shrink-0 overflow-x-auto overflow-y-hidden',
+          '[&>div]:min-w-0 [&>div]:flex-wrap [&>div]:gap-x-1.5 [&>div]:gap-y-1 [&>div]:px-1.5 [&>div]:py-0.5',
+          '[&>div>div]:min-w-0 [&>div>div]:flex-wrap [&>div>div]:gap-1',
+          width < 760 && '[&>div>div:first-child>div:first-child>span]:hidden',
+        )}
+      >
+        {toolbarElement}
+      </div>
 
       <div
         className={cn(

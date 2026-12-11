@@ -161,7 +161,7 @@ export const MixerStrip = memo(function MixerStrip({
       data-mixer-strip-kind={strip.kind}
     >
       <div className="w-[3px] shrink-0" style={{ backgroundColor: strip.color ?? (isBus ? '#b8ad8e' : 'var(--border)') }} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1 px-1 py-1 text-[10px]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto px-1 py-1 text-[10px]">
         <div className="flex h-5 items-center gap-0.5">
           {renaming ? (
             <input
@@ -395,7 +395,7 @@ export const MixerStrip = memo(function MixerStrip({
           )}
         </div>
 
-        <div className="flex min-h-[120px] flex-1 items-stretch justify-center gap-1.5">
+        <div className="flex min-h-[64px] flex-1 items-stretch justify-center gap-1.5">
           <PeakMeter stripId={strip.id} />
           <LaneSlider
             stripId={strip.id}

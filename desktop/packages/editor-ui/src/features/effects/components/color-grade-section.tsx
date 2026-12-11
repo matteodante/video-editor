@@ -469,7 +469,53 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     ? t('effects.colorPanel.compareSplitTooltip')
     : t('effects.colorPanel.compareSplitDisabledTooltip')
 
-  const compareControls = (
+  const isDock = layout === 'dock'
+
+  const compareControls = isDock ? (
+    <div
+      className="inline-flex shrink-0 items-center rounded-sm border border-border/70 bg-background/60 p-0.5"
+      role="group"
+      aria-label={t('effects.colorPanel.compareMode')}
+    >
+      <Button
+        variant={colorGradeComparisonMode === 'off' ? 'default' : 'ghost'}
+        size="icon"
+        className="h-6 w-7"
+        onClick={() => setColorGradeComparisonMode('off')}
+        title={t('effects.colorPanel.compareAfterTooltip')}
+        data-tooltip={t('effects.colorPanel.compareAfterTooltip')}
+        aria-label={t('effects.colorPanel.compareAfterTooltip')}
+        aria-pressed={colorGradeComparisonMode === 'off'}
+      >
+        <Eye className="h-3.5 w-3.5" />
+      </Button>
+      <Button
+        variant={colorGradeComparisonMode === 'before' ? 'default' : 'ghost'}
+        size="icon"
+        className="h-6 w-7"
+        onClick={() => setColorGradeComparisonMode('before')}
+        title={t('effects.colorPanel.compareBeforeTooltip')}
+        data-tooltip={t('effects.colorPanel.compareBeforeTooltip')}
+        aria-label={t('effects.colorPanel.compareBeforeTooltip')}
+        aria-pressed={colorGradeComparisonMode === 'before'}
+      >
+        <CircleOff className="h-3.5 w-3.5" />
+      </Button>
+      <Button
+        variant={colorGradeComparisonMode === 'split' ? 'default' : 'ghost'}
+        size="icon"
+        className="h-6 w-7"
+        onClick={() => setColorGradeComparisonMode('split')}
+        disabled={!canCompareGrade}
+        title={splitCompareTitle}
+        data-tooltip={splitCompareTitle}
+        aria-label={splitCompareTitle}
+        aria-pressed={colorGradeComparisonMode === 'split'}
+      >
+        <Columns2 className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  ) : (
     <div
       className="grid grid-cols-3 gap-1"
       role="group"
@@ -515,7 +561,59 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     </div>
   )
 
-  const gradeActions = (
+  const gradeActions = isDock ? (
+    <div className="flex shrink-0 items-center justify-end gap-1">
+      <Button
+        variant="outline"
+        size="icon"
+        className="h-6 w-6"
+        onClick={handleCopyGrade}
+        disabled={!canCopyGrade}
+        title={t('timeline.contextMenu.copyGrade')}
+        data-tooltip={t('timeline.contextMenu.copyGrade')}
+        aria-label={t('timeline.contextMenu.copyGrade')}
+      >
+        <Copy className="h-3.5 w-3.5" />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon"
+        className="h-6 w-6"
+        onClick={handlePasteGrade}
+        disabled={!hasCopiedGrade}
+        title={t('timeline.contextMenu.pasteGrade')}
+        data-tooltip={t('timeline.contextMenu.pasteGrade')}
+        aria-label={t('timeline.contextMenu.pasteGrade')}
+      >
+        <ClipboardPaste className="h-3.5 w-3.5" />
+      </Button>
+      {onCreateAdjustmentLayer && (
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-6 w-6"
+          onClick={onCreateAdjustmentLayer}
+          title={t('effects.colorPanel.adjustmentLayerTooltip')}
+          data-tooltip={t('effects.colorPanel.adjustmentLayerTooltip')}
+          aria-label={t('effects.colorPanel.adjustmentLayer')}
+        >
+          <Layers className="h-3.5 w-3.5" />
+        </Button>
+      )}
+      <Button
+        variant="outline"
+        size="icon"
+        className="h-6 w-6"
+        onClick={() => setPresetNameDraft((current) => (current === null ? '' : null))}
+        disabled={gradeEffects.length === 0}
+        title={savePresetLabel}
+        data-tooltip={savePresetLabel}
+        aria-label={savePresetLabel}
+      >
+        <Save className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  ) : (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Button
         variant="outline"
@@ -674,7 +772,7 @@ export const ColorGradeSection = memo(function ColorGradeSection({
   if (layout === 'dock') {
     return (
       <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[3px] border border-border/70 bg-background/35">
-        <div className="grid shrink-0 grid-cols-1 items-center gap-1.5 border-b border-border/70 px-2 py-1.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border/70 px-1.5 py-1">
           <div className="min-w-0 overflow-hidden">{compareControls}</div>
           <div className="min-w-0 overflow-hidden">{gradeActions}</div>
         </div>

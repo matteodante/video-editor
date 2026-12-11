@@ -23,13 +23,38 @@ import { ErrorBoundary } from '@/components/error-boundary'
 import { useTranslation } from 'react-i18next'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { ShuttleIndicator } from '@/shared/ui/shuttle-indicator'
-import { useSessionStore } from '@/features/editor/deps/timeline-store'
+import { createLogger } from '@/shared/logging/logger'
+import {
+  useCompositionNavigationStore,
+  useSessionStore,
+} from '@/features/editor/deps/timeline-store'
 import { MulticamGridMonitor, useMulticamStore } from '@/features/multicam'
 import { useSelectionStore } from '@/shared/state/selection'
 import { ParticleEmitterOverlay } from './particles'
 import { useParticleEmitterUiStore } from './properties-sidebar/clip-panel/particles-section'
 import { dispatchItemFieldPatch } from './properties-sidebar/clip-panel/item-patch'
 import type { EditorCommand } from '@editor/host-bridge'
+
+const logger = createLogger('PreviewArea')
+
+function readExistingItemMetadata(itemId: string): Record<string, unknown> {
+  const doc = useSessionStore.getState().lastCommittedDoc
+  const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
+  const scopeItems = activeCompId
+    ? doc?.timeline.compositions?.find((comp) => comp.id === activeCompId)?.items
+    : doc?.timeline.items
+  const docItem = Array.isArray(scopeItems)
+    ? scopeItems.find((entry) => entry && typeof entry === 'object' && entry.id === itemId)
+    : undefined
+  const storeItem = useItemsStore.getState().itemById[itemId]
+  const rawMeta =
+    (docItem as { metadata?: unknown } | undefined)?.metadata ??
+    (storeItem as { metadata?: unknown } | undefined)?.metadata
+  if (rawMeta && typeof rawMeta === 'object' && !Array.isArray(rawMeta)) {
+    return rawMeta as Record<string, unknown>
+  }
+  return {}
+}
 
 interface PreviewAreaProps {
   project: {
@@ -116,6 +141,7 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
   project,
   containerSize,
   suspendOverlay,
+  suppress3dOverlays = false,
   chrome,
 }: {
   project: {
@@ -129,6 +155,7 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
     height: number
   }
   suspendOverlay: boolean
+  suppress3dOverlays?: boolean
   chrome: PreviewChrome
 }) {
   const mediaSkimPreviewMediaId = useEditorStore((s) => s.mediaSkimPreviewMediaId)
@@ -162,6 +189,7 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
           project={project}
           containerSize={containerSize}
           suspendOverlay={suspendOverlay}
+          suppress3dOverlays={suppress3dOverlays}
           chrome={chrome}
         />
         <TrimPreviewOverlay />
@@ -242,14 +270,21 @@ export const PreviewArea = memo(function PreviewArea({
       : `Add ${remainingPenPoints} more ${remainingPenPoints === 1 ? 'point' : 'points'} to finish.`
   const editModeHint =
     displayedEditVertexCount > 0
-      ? 'Drag points, handles, or the path body to adjust the shape.'
-      : 'Drag inside the path to move it.'
+      ? t('editor.shapeSection.editPathHint')
+      : t('editor.shapeSection.editPathHint')
   const selectedVertexHint =
     selectedVertexCount === 0
       ? 'Select a point to enable corner and bezier conversion.'
       : selectedVertexCount === 1 && selectedVertexIndex !== null
         ? `Point ${selectedVertexIndex + 1} selected for knot conversion.`
         : `${selectedVertexCount} points selected for knot conversion.`
+
+  const sourcePreviewMediaId = useEditorStore((s) => s.sourcePreviewMediaId)
+  const colorScopesOpen = useEditorStore((s) => s.colorScopesOpen)
+  const workspace = useEditorStore((s) => s.workspace)
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const effectivePreviewPadding =
+    workspace === 'color' ? Math.min(editorLayout.previewPadding, 12) : editorLayout.previewPadding
 
   useEffect(() => {
     const element = previewContainerRef.current
@@ -259,8 +294,8 @@ export const PreviewArea = memo(function PreviewArea({
 
     const updateSize = () => {
       const rect = element.getBoundingClientRect()
-      const nextWidth = Math.max(0, Math.floor(rect.width - editorLayout.previewPadding))
-      const nextHeight = Math.max(0, Math.floor(rect.height - editorLayout.previewPadding))
+      const nextWidth = Math.max(0, Math.floor(rect.width - effectivePreviewPadding))
+      const nextHeight = Math.max(0, Math.floor(rect.height - effectivePreviewPadding))
 
       setContainerSize((prev) => {
         if (prev.width === nextWidth && prev.height === nextHeight) {
@@ -299,21 +334,50 @@ export const PreviewArea = memo(function PreviewArea({
         cancelAnimationFrame(rafId)
       }
     }
-  }, [editorLayout.previewPadding])
+  }, [effectivePreviewPadding])
 
   const liveProject = useMemo(
     () => ({ width, height, fps, backgroundColor }),
     [width, height, fps, backgroundColor],
   )
 
-  const sourcePreviewMediaId = useEditorStore((s) => s.sourcePreviewMediaId)
-  const colorScopesOpen = useEditorStore((s) => s.colorScopesOpen)
-  const workspace = useEditorStore((s) => s.workspace)
   const multicamItemId = useMulticamStore((s) => s.activeItemId)
   const multicamSequence = useMulticamStore((s) => s.sequence)
   const multicamLayout = useMulticamStore((s) => s.layout)
   const multicamMonitorOpen = useMulticamStore((s) => s.isMonitorOpen)
   const multicamLiveCutArmed = useMulticamStore((s) => s.liveCutArmed)
+  const isMulticamActive = Boolean(multicamMonitorOpen && multicamSequence && multicamItemId)
+  const multicamViewActiveRef = useRef(false)
+
+  useEffect(() => {
+    const setMulticamView =
+      typeof window !== 'undefined' ? window.editorHost?.playback?.setMulticamView : undefined
+    if (!setMulticamView) return
+    if (isMulticamActive) {
+      multicamViewActiveRef.current = true
+      void setMulticamView({ layout: multicamLayout, enabled: true }).catch((error) => {
+        logger.warn('Failed to enable live multicam grid view:', error)
+      })
+    } else if (multicamViewActiveRef.current) {
+      multicamViewActiveRef.current = false
+      void setMulticamView(null).catch((error) => {
+        logger.warn('Failed to disable live multicam grid view:', error)
+      })
+    }
+  }, [isMulticamActive, multicamLayout])
+
+  useEffect(() => {
+    return () => {
+      if (!multicamViewActiveRef.current) return
+      multicamViewActiveRef.current = false
+      const setMulticamView =
+        typeof window !== 'undefined' ? window.editorHost?.playback?.setMulticamView : undefined
+      if (!setMulticamView) return
+      void setMulticamView(null).catch((error) => {
+        logger.warn('Failed to reset live multicam grid view on unmount:', error)
+      })
+    }
+  }, [])
   const currentFrame = usePlaybackStore((s) => s.currentFrame)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
@@ -562,7 +626,7 @@ export const PreviewArea = memo(function PreviewArea({
             className="border-b border-border flex items-center px-3 flex-shrink-0"
             style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewSplitHeaderHeight }}
           >
-            <span className="text-xs text-muted-foreground">Program</span>
+            <span className="text-xs text-muted-foreground">{t('preview.stage.videoPreview')}</span>
           </div>
         )}
 
@@ -570,17 +634,19 @@ export const PreviewArea = memo(function PreviewArea({
           <div
             ref={previewContainerRef}
             className="flex-1 min-h-0 relative overflow-hidden"
-            aria-label="Preview canvas region"
+            aria-label={t('preview.stage.videoPreview')}
           >
             {multicamMonitorOpen && multicamSequence && multicamItemId ? (
               <div className="relative h-full w-full" data-testid="preview-multicam-grid-host">
                 <MulticamGridMonitor
                   itemId={multicamItemId}
+                  compositionId={activeCompositionId ?? undefined}
                   sequence={multicamSequence}
                   layout={multicamLayout}
                   currentFrame={currentFrame}
                   isPlaying={isPlaying}
                   liveCutArmed={multicamLiveCutArmed}
+                  onClose={() => useMulticamStore.getState().closeMonitor()}
                   onLayoutChange={(nextLayout) => useMulticamStore.getState().setLayout(nextLayout)}
                   onSwitchAngle={(cmd) => {
                     if (typeof cmd.angleIndex === 'number') {
@@ -632,6 +698,7 @@ export const PreviewArea = memo(function PreviewArea({
                     project={liveProject}
                     containerSize={containerSize}
                     suspendOverlay={isPanelDragging}
+                    suppress3dOverlays={true}
                     chrome={previewChrome}
                   />
                 </MulticamGridMonitor>
@@ -641,6 +708,7 @@ export const PreviewArea = memo(function PreviewArea({
                 project={liveProject}
                 containerSize={containerSize}
                 suspendOverlay={isPanelDragging}
+                suppress3dOverlays={false}
                 chrome={previewChrome}
               />
             )}
@@ -655,10 +723,13 @@ export const PreviewArea = memo(function PreviewArea({
                   config={activeParticleConfig}
                   onChange={(next) => {
                     useParticleEmitterUiStore.getState().setConfig(selectedItemId, next)
+                    const existingMetadata = readExistingItemMetadata(selectedItemId)
+                    const storeItem = useItemsStore.getState().itemById[selectedItemId] ?? null
                     void dispatchItemFieldPatch(
                       selectedItemId,
-                      { particleSystem: next },
+                      { metadata: { ...existingMetadata, particleSystem: next } },
                       { type: 'UPDATE_PARTICLE_SYSTEM', payload: { id: selectedItemId } },
+                      storeItem,
                     )
                   }}
                 />
@@ -673,12 +744,12 @@ export const PreviewArea = memo(function PreviewArea({
                 height: `calc(1.75rem + ${EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight})`,
               }}
               role="toolbar"
-              aria-label="Path pen controls"
+              aria-label={t('editor.mediaSidebar.pen')}
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-500">
-                    Pen Tool
+                    {t('editor.mediaSidebar.pen')}
                   </span>
                   <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
                     {penVertexCount} {penVertexCount === 1 ? 'point' : 'points'}
@@ -708,7 +779,7 @@ export const PreviewArea = memo(function PreviewArea({
                   className="h-8 px-3 text-[11px]"
                   onClick={requestCancelPenMode}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
               </div>
             </div>
@@ -719,12 +790,12 @@ export const PreviewArea = memo(function PreviewArea({
                 height: `calc(1.75rem + ${EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight})`,
               }}
               role="toolbar"
-              aria-label="Path edit controls"
+              aria-label={t('editor.shapeSection.editPath')}
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-500">
-                    Path Edit
+                    {t('editor.shapeSection.editPath')}
                   </span>
                   <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600">
                     {displayedEditVertexCount} {displayedEditVertexCount === 1 ? 'point' : 'points'}
@@ -767,7 +838,7 @@ export const PreviewArea = memo(function PreviewArea({
                   className="h-8 px-3 text-[11px]"
                   onClick={stopMaskEditing}
                 >
-                  Done
+                  {t('common.done')}
                 </Button>
               </div>
             </div>

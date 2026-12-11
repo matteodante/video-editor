@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '@/shared/logging/logger'
 import {
   markDirty,
   useItemsStore,
@@ -82,6 +83,7 @@ type EqPanelDescriptor =
       busEq: AudioEqSettings | undefined
       eqEnabled: boolean
     }
+const logger = createLogger('AudioMeter')
 const MUTE_SOLO_LIVE_GAIN_LAYER_ID = 'track-mute-solo'
 
 function toWaveformSnapshot(
@@ -438,8 +440,8 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
                 URL.revokeObjectURL(blobUrl)
               }
             })
-            .catch(() => {
-              // Best-effort meter loading only.
+            .catch((error) => {
+              logger.debug('Best-effort waveform load failed for audio meter:', error)
             })
         }
       },
@@ -1045,6 +1047,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       minWidth={200}
       minHeight={280}
       storageKey={FLOATING_MIXER_STORAGE_KEY}
+      className="max-w-[65vw] max-h-[65vh]"
       onClose={() => setMixerFloating(false)}
       headerExtra={modeDropdown}
       autoWidth

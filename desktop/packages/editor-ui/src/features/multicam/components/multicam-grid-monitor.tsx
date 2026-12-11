@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Layers, Lock, Volume2, X } from 'lucide-react'
 import {
   angleIndexFromKeyEvent,
   computeMulticamGridCells,
@@ -32,6 +33,7 @@ export interface MulticamGridMonitorProps {
   onSwitchAngle: (command: SwitchMulticamAngleCommand) => void
   onAudioModeChange?: (command: SwitchMulticamAngleCommand) => void
   onFlatten: (command: FlattenMulticamCommand) => void
+  onClose?: () => void
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -84,6 +86,7 @@ export const MulticamGridMonitor = memo(function MulticamGridMonitor({
   onSwitchAngle,
   onAudioModeChange,
   onFlatten,
+  onClose,
 }: MulticamGridMonitorProps) {
   const { t } = useTranslation()
   const activeAngle = resolveActiveAngleAtFrame(
@@ -124,6 +127,17 @@ export const MulticamGridMonitor = memo(function MulticamGridMonitor({
     }
   }, [compositionId, currentFrame, itemId, liveCutArmed, onSwitchAngle, sequence.angles.length])
 
+  useEffect(() => {
+    if (!onClose || typeof window === 'undefined') return
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isEditableElement(event.target)) return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [onClose])
+
   const handleToggleAudioMode = () => {
     const nextMode: MulticamAudioMode =
       sequence.audioMode.mode === 'followVideo'
@@ -154,6 +168,11 @@ export const MulticamGridMonitor = memo(function MulticamGridMonitor({
   }
 
   const isFollowVideo = sequence.audioMode.mode === 'followVideo'
+  const lockedAudioAngle =
+    sequence.audioMode.mode === 'lockedAngle' ? sequence.audioMode.angleIndex + 1 : 1
+  const audioModeTooltip = isFollowVideo
+    ? t('multicam.audioMode.followVideo')
+    : t('multicam.audioMode.lockedAngle', { angle: lockedAudioAngle })
   const tallyBorderClass = isPlaying
     ? 'border-red-500 ring-2 ring-red-500/80'
     : 'border-amber-400 ring-2 ring-amber-400/80'
@@ -229,31 +248,51 @@ export const MulticamGridMonitor = memo(function MulticamGridMonitor({
             type="button"
             data-testid="multicam-audio-follow-toggle"
             aria-pressed={isFollowVideo}
+            aria-label={audioModeTooltip}
+            title={audioModeTooltip}
+            data-tooltip={audioModeTooltip}
             onClick={handleToggleAudioMode}
-            className={`rounded border px-2 py-0.5 transition-colors ${
+            className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 transition-colors ${
               isFollowVideo
                 ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-200'
                 : 'border-border text-muted-foreground hover:bg-muted'
             }`}
           >
-            {isFollowVideo
-              ? t('multicam.audioMode.followVideo')
-              : t('multicam.audioMode.lockedAngle', {
-                  angle:
-                    sequence.audioMode.mode === 'lockedAngle'
-                      ? sequence.audioMode.angleIndex + 1
-                      : 1,
-                })}
+            {isFollowVideo ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <>
+                <Lock className="h-3 w-3" />
+                <span className="font-mono text-[10px] font-semibold">{lockedAudioAngle}</span>
+              </>
+            )}
           </button>
 
           <button
             type="button"
             data-testid="multicam-flatten-button"
+            aria-label={t('multicam.actions.flattenToTracks')}
+            title={t('multicam.actions.flattenToTracks')}
+            data-tooltip={t('multicam.actions.flattenToTracks')}
             onClick={handleFlatten}
-            className="rounded border border-emerald-500/60 bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-200 hover:bg-emerald-500/25"
+            className="inline-flex h-6 w-6 items-center justify-center rounded border border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 transition-colors"
           >
-            {t('multicam.actions.flattenToTracks')}
+            <Layers className="h-3.5 w-3.5" />
           </button>
+
+          {onClose && (
+            <button
+              type="button"
+              data-testid="multicam-exit-button"
+              aria-label={t('common.close')}
+              title={t('common.close')}
+              data-tooltip={t('common.close')}
+              onClick={onClose}
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-border bg-muted/60 text-foreground hover:border-destructive hover:bg-destructive/80 hover:text-destructive-foreground transition-colors"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

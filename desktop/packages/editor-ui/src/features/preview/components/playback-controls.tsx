@@ -29,6 +29,7 @@ import {
   useMediaLibraryStore,
 } from '@/features/preview/deps/media-library-contract'
 import { formatTimecode } from '@/shared/utils/time-utils'
+import { createLogger } from '@/shared/logging/logger'
 import { toast } from 'sonner'
 import { MonitorVolumeControl } from './monitor-volume-control'
 import { HdrViewToggle } from './hdr-view-toggle'
@@ -91,6 +92,8 @@ function buildFrameFileName(frame: number, fps: number, totalFrames: number): st
   const safeTimecode = formatTimecode(safeFrame, safeFps).replaceAll(':', '-')
   return `frame-${paddedFrame}-${safeTimecode}.png`
 }
+
+const logger = createLogger('PlaybackControls')
 
 const btnSize = {
   width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
@@ -376,7 +379,13 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
                 ? 0
                 : Math.max(0, currentFrame)
             const end = hasInOut ? outPoint : Math.max(start + 1, totalFrames)
-            void startRamPreviewSession(start, end, { wrapBeforeOrigin: !hasInOut }).catch(() => {})
+            void startRamPreviewSession(start, end, { wrapBeforeOrigin: !hasInOut }).catch(
+              (error) => {
+                logger.warn('Failed to start RAM preview session:', error)
+                const message = error instanceof Error ? error.message : String(error)
+                toast.error(i18n.t('preview.previewRender.prerender.error', { message }))
+              },
+            )
           }}
           data-tooltip={
             ramActive

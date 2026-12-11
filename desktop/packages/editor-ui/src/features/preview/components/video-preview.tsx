@@ -51,6 +51,7 @@ import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
 import { proxyService } from '@/features/preview/deps/media-library-contract'
 import { materializeVirtualTranscriptCaptionsOnTimeline } from '@/features/preview/deps/caption-items'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { createLogger } from '@/shared/logging/logger'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { AlertTriangle, Link2Off } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -67,8 +68,11 @@ export interface VideoPreviewProps {
     height: number
   }
   suspendOverlay?: boolean
+  suppress3dOverlays?: boolean
   chrome?: 'edit' | 'color'
 }
+
+const previewLogger = createLogger('VideoPreview')
 
 interface LegacyGateBridge {
   open(
@@ -946,6 +950,7 @@ const PreviewBase = memo(function PreviewBase({
   project,
   containerSize,
   suspendOverlay = false,
+  suppress3dOverlays = false,
   chrome,
   itemsSnapshot,
 }: VideoPreviewProps & { chrome: Overlay; itemsSnapshot: ReturnType<typeof useTransformStableItemsSnapshot> }) {
@@ -1345,7 +1350,9 @@ const PreviewBase = memo(function PreviewBase({
             end: wrapEnd,
             replayOrigin: cache.lastOriginFrame,
           })
-          void startRamPreviewSession(0, wrapEnd, { preserveOrigin: true }).catch(() => {})
+          void startRamPreviewSession(0, wrapEnd, { preserveOrigin: true }).catch((error) => {
+            previewLogger.warn('Failed to wrap RAM preview session:', error)
+          })
           return
         }
         usePreviewCacheStore.setState({ pendingWrapEnd: null })
@@ -1443,6 +1450,7 @@ const PreviewBase = memo(function PreviewBase({
           playerSize={playerSize}
           projectSize={projectSize}
           zoom={zoom}
+          suppress3dOverlays={suppress3dOverlays}
         />
       )}
       {extraOverlays.map((ExtraOverlay, index) => (
@@ -1467,7 +1475,9 @@ const PreviewBase = memo(function PreviewBase({
     >
       <div
         className="min-w-full min-h-full grid place-items-center"
-        style={{ padding: `calc(${EDITOR_LAYOUT_CSS_VALUES.previewPadding} / 2)` }}
+        style={{
+          padding: chrome === 'color' ? '6px' : `calc(${EDITOR_LAYOUT_CSS_VALUES.previewPadding} / 2)`,
+        }}
         onClick={handleBackgroundClick}
       >
         <div className="relative" style={{ width: `${playerSize.width}px`, height: `${playerSize.height}px` }}>
@@ -1528,7 +1538,11 @@ const PreviewBase = memo(function PreviewBase({
                     audioFrame: info.audioFrame,
                     errFrames: info.errFrames,
                   })
-                  void startRamPreviewSession(origin, end, { wrapBeforeOrigin: !hasInOut }).catch(() => {})
+                  void startRamPreviewSession(origin, end, { wrapBeforeOrigin: !hasInOut }).catch(
+                    (error) => {
+                      previewLogger.warn('Failed to auto-start RAM preview session:', error)
+                    },
+                  )
                 }}
                 onReady={() => {
                   setReady(stream.generation)

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useTranslation } from 'react-i18next'
+import { Film, ListVideo } from 'lucide-react'
 import {
   useItemsStore,
   useMarkersStore,
@@ -13,6 +14,7 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useGizmoStore } from '@/features/editor/deps/preview'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { cn } from '@/shared/ui/cn'
 import {
   buildTimelineAnnotationModel,
   type TimelineAnnotationMarker,
@@ -23,7 +25,6 @@ import {
 } from '@/features/editor/utils/color-grade-thumbnail-treatment'
 import {
   formatMiniTimelineTimecode,
-  MiniFilmTile,
   MiniTimelineAnnotations,
   MiniTimelineIoLane,
   MiniTimelinePlayhead,
@@ -33,9 +34,6 @@ import {
   useClipStartFrameUrl,
   useMediaPosterUrls,
   useMiniTimelineScrub,
-  MINI_FILM_TILE_SCROLLBAR_GUTTER,
-  MINI_FILM_TILE_STRIP_HEIGHT,
-  MINI_TIMELINE_IO_LANE_HEIGHT,
   MINI_TIMELINE_LABEL_WIDTH,
   MINI_TIMELINE_RULER_HEIGHT,
   type MiniFilmTileClip,
@@ -43,13 +41,12 @@ import {
 } from './mini-timeline'
 
 const TEST_ID_PREFIX = 'color-timeline'
-const STRIP_HEIGHT = 212
-const TRACK_AREA_HEIGHT =
-  STRIP_HEIGHT -
-  MINI_FILM_TILE_STRIP_HEIGHT -
-  MINI_TIMELINE_IO_LANE_HEIGHT -
-  MINI_TIMELINE_RULER_HEIGHT
+const STRIP_HEIGHT = 54
+const COMPACT_IO_LANE_HEIGHT = 8
+const TRACK_AREA_HEIGHT = STRIP_HEIGHT - COMPACT_IO_LANE_HEIGHT - MINI_TIMELINE_RULER_HEIGHT
 const VIDEO_TRACK_NAME_REGEX = /^V\d+$/i
+
+type ColorNavigatorMode = 'timeline' | 'filmstrip'
 
 interface ColorTimelineClip extends MiniFilmTileClip {
   trackId: string
@@ -186,46 +183,65 @@ const ColorFilmTile = memo(function ColorFilmTile({
   const { thumbnailUrl, showCssGradeFallback, imageGradeStyle, imageDataAttributes } =
     resolveColorTileVisuals(clip, baseUrl, gradedUrl)
 
+  const timecodeText = formatMiniTimelineTimecode(clip.from, fps)
+
   return (
-    <MiniFilmTile
-      index={index}
-      label={clip.label}
-      trackName={clip.trackName}
-      timecodeText={formatMiniTimelineTimecode(clip.from, fps)}
-      thumbnailUrl={thumbnailUrl}
-      selected={selected}
-      onSelect={() => onSelect(clip)}
-      testId={`${TEST_ID_PREFIX}-film-tile`}
-      dataClipId={clip.id}
-      imageStyle={imageGradeStyle}
-      imageDataAttributes={imageDataAttributes}
-      overlay={
-        <>
-          {showCssGradeFallback && clip.gradeThumbnail.overlayStyle ? (
-            <span
-              className="pointer-events-none absolute inset-0"
-              data-testid={`${TEST_ID_PREFIX}-grade-overlay`}
-              style={clip.gradeThumbnail.overlayStyle}
-            />
-          ) : null}
-          {clip.gradeThumbnail.hasGrade ? (
-            <span
-              className="pointer-events-none absolute right-1 top-1 flex h-1.5 w-6 overflow-hidden rounded-full border border-black/45 shadow-sm"
-              aria-hidden="true"
-            >
-              <span className="h-full flex-1 bg-red-500" />
-              <span className="h-full flex-1 bg-lime-400" />
-              <span className="h-full flex-1 bg-sky-500" />
-            </span>
-          ) : null}
-        </>
-      }
-    />
+    <button
+      type="button"
+      onClick={() => onSelect(clip)}
+      data-testid={`${TEST_ID_PREFIX}-film-tile`}
+      data-clip-id={clip.id}
+      aria-pressed={selected}
+      title={`${clip.label} · ${clip.trackName} · ${timecodeText}`}
+      data-tooltip={`${clip.label} (${timecodeText})`}
+      className={cn(
+        'relative flex h-[44px] w-[78px] shrink-0 overflow-hidden rounded-[2px] border bg-black/70 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        selected ? 'border-primary ring-1 ring-primary/80' : 'border-border/70 hover:border-border',
+      )}
+    >
+      {thumbnailUrl ? (
+        <img
+          src={thumbnailUrl}
+          alt={clip.label}
+          className="h-full w-full object-cover"
+          style={imageGradeStyle}
+          {...imageDataAttributes}
+        />
+      ) : (
+        <span className="m-auto px-1 text-[9px] font-medium text-zinc-400 truncate">
+          {clip.label}
+        </span>
+      )}
+      {showCssGradeFallback && clip.gradeThumbnail.overlayStyle ? (
+        <span
+          className="pointer-events-none absolute inset-0"
+          data-testid={`${TEST_ID_PREFIX}-grade-overlay`}
+          style={clip.gradeThumbnail.overlayStyle}
+        />
+      ) : null}
+      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-black/70 px-1 font-mono text-[8px] leading-tight text-zinc-200">
+        {index + 1}
+      </span>
+      {clip.gradeThumbnail.hasGrade ? (
+        <span
+          className="pointer-events-none absolute right-0.5 top-0.5 flex h-1 w-4 overflow-hidden rounded-full border border-black/45 shadow-sm"
+          aria-hidden="true"
+        >
+          <span className="h-full flex-1 bg-red-500" />
+          <span className="h-full flex-1 bg-lime-400" />
+          <span className="h-full flex-1 bg-sky-500" />
+        </span>
+      ) : null}
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 to-transparent px-1 py-0.5 text-[8px] leading-tight text-zinc-100">
+        {clip.label}
+      </span>
+    </button>
   )
 })
 
 export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
   const { t } = useTranslation()
+  const [mode, setMode] = useState<ColorNavigatorMode>('timeline')
   const { items, tracks } = useItemsStore(useShallow((s) => ({ items: s.items, tracks: s.tracks })))
   const { markers, inPoint, outPoint } = useMarkersStore(
     useShallow((s) => ({ markers: s.markers, inPoint: s.inPoint, outPoint: s.outPoint })),
@@ -334,85 +350,124 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
       data-testid="color-timeline-navigator"
       style={{ height: STRIP_HEIGHT }}
     >
-      <div className="flex h-full flex-col">
+      <div className="flex h-full min-w-0">
         <div
-          className="flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b border-black/40 px-1 pt-1"
-          data-testid="color-timeline-filmstrip-scroll"
-          style={{
-            height: MINI_FILM_TILE_STRIP_HEIGHT,
-            paddingBottom: MINI_FILM_TILE_SCROLLBAR_GUTTER,
-          }}
+          className="flex w-7 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-black/40 bg-[#1f2026] px-0.5"
+          role="group"
+          aria-label={t('editor.colorTimeline.label')}
         >
-          {filmClips.length > 0 ? (
-            filmClips.map((clip, index) => (
-              <ColorFilmTile
-                key={`${clip.id}-film-tile`}
-                clip={clip}
-                index={index}
-                selected={selectedItemIdSet.has(clip.id)}
-                fps={fps}
-                posterUrl={clip.mediaId ? posterUrls.get(clip.mediaId) : undefined}
-                onSelect={seekToClip}
-              />
-            ))
-          ) : (
-            <div className="flex h-full items-center px-2 text-[10px] font-medium text-zinc-500">
-              {t('editor.colorTimeline.noClip')}
-            </div>
-          )}
+          <button
+            type="button"
+            data-testid="color-timeline-mode-timeline"
+            aria-pressed={mode === 'timeline'}
+            onClick={() => setMode('timeline')}
+            title={t('timeline.title')}
+            data-tooltip={t('timeline.title')}
+            aria-label={t('timeline.title')}
+            className={cn(
+              'flex h-[22px] w-[22px] items-center justify-center rounded-sm transition-colors',
+              mode === 'timeline'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+            )}
+          >
+            <ListVideo className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="color-timeline-mode-filmstrip"
+            aria-pressed={mode === 'filmstrip'}
+            onClick={() => setMode('filmstrip')}
+            title={t('media.preparationType.filmstrip')}
+            data-tooltip={t('media.preparationType.filmstrip')}
+            aria-label={t('media.preparationType.filmstrip')}
+            className={cn(
+              'flex h-[22px] w-[22px] items-center justify-center rounded-sm transition-colors',
+              mode === 'filmstrip'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+            )}
+          >
+            <Film className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        <div
-          className="relative flex min-h-0 flex-1 cursor-ew-resize flex-col bg-[#1d1e23]"
-          data-testid="color-timeline-scrub-surface"
-          {...scrubHandlers}
-        >
+        {mode === 'filmstrip' ? (
           <div
-            className="relative shrink-0 border-b border-black/40 bg-[#202127]"
-            style={{ height: MINI_TIMELINE_IO_LANE_HEIGHT }}
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-1.5"
+            data-testid="color-timeline-filmstrip-scroll"
           >
-            <MiniTimelineIoLane
-              model={annotationModel}
-              timelineMaxFrame={timelineMaxFrame}
-              labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-              suppressPlayheadPreviewRef={suppressPlayheadPreviewRef}
-              testIdPrefix={TEST_ID_PREFIX}
-            />
+            {filmClips.length > 0 ? (
+              filmClips.map((clip, index) => (
+                <ColorFilmTile
+                  key={`${clip.id}-film-tile`}
+                  clip={clip}
+                  index={index}
+                  selected={selectedItemIdSet.has(clip.id)}
+                  fps={fps}
+                  posterUrl={clip.mediaId ? posterUrls.get(clip.mediaId) : undefined}
+                  onSelect={seekToClip}
+                />
+              ))
+            ) : (
+              <div className="flex h-full items-center px-2 text-[10px] font-medium text-zinc-500">
+                {t('editor.colorTimeline.noClip')}
+              </div>
+            )}
           </div>
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <MiniTimelineAnnotations
-              model={annotationModel}
-              selectedMarkerId={selectedMarkerId}
-              onMarkerPress={seekToMarker}
-              labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-              testIdPrefix={TEST_ID_PREFIX}
-            />
-            <MiniTimelineRuler
-              labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-              maxFrame={timelineMaxFrame}
-              fps={fps}
-            />
-            <MiniTimelineTrackLanes
-              tracks={videoTrackRows}
-              clips={miniClips}
-              selectedIds={selectedItemIdSet}
-              maxFrame={timelineMaxFrame}
-              trackAreaHeight={TRACK_AREA_HEIGHT}
-              labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-              onSelectClip={seekToClip}
-              fallbackLabelPrefix="V"
-              clipTestId="color-timeline-mini-clip"
-            />
-            <MiniTimelinePlayhead
-              labelWidth={MINI_TIMELINE_LABEL_WIDTH}
-              maxFrame={timelineMaxFrame}
-              handle="flag"
-              pointer
-              suppressPreviewRef={suppressPlayheadPreviewRef}
-              testId="color-timeline-playhead"
-            />
+        ) : (
+          <div
+            className="relative flex min-h-0 min-w-0 flex-1 cursor-ew-resize flex-col bg-[#1d1e23]"
+            data-testid="color-timeline-scrub-surface"
+            {...scrubHandlers}
+          >
+            <div
+              className="relative shrink-0 border-b border-black/40 bg-[#202127]"
+              style={{ height: COMPACT_IO_LANE_HEIGHT }}
+            >
+              <MiniTimelineIoLane
+                model={annotationModel}
+                timelineMaxFrame={timelineMaxFrame}
+                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                suppressPlayheadPreviewRef={suppressPlayheadPreviewRef}
+                testIdPrefix={TEST_ID_PREFIX}
+              />
+            </div>
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <MiniTimelineAnnotations
+                model={annotationModel}
+                selectedMarkerId={selectedMarkerId}
+                onMarkerPress={seekToMarker}
+                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                testIdPrefix={TEST_ID_PREFIX}
+              />
+              <MiniTimelineRuler
+                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                maxFrame={timelineMaxFrame}
+                fps={fps}
+              />
+              <MiniTimelineTrackLanes
+                tracks={videoTrackRows}
+                clips={miniClips}
+                selectedIds={selectedItemIdSet}
+                maxFrame={timelineMaxFrame}
+                trackAreaHeight={TRACK_AREA_HEIGHT}
+                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                onSelectClip={seekToClip}
+                fallbackLabelPrefix="V"
+                clipTestId="color-timeline-mini-clip"
+              />
+              <MiniTimelinePlayhead
+                labelWidth={MINI_TIMELINE_LABEL_WIDTH}
+                maxFrame={timelineMaxFrame}
+                handle="flag"
+                pointer
+                suppressPreviewRef={suppressPlayheadPreviewRef}
+                testId="color-timeline-playhead"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </section>
   )

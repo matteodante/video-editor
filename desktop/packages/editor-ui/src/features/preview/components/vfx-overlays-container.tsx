@@ -1,8 +1,12 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import type { EditorCommand } from '@editor/host-bridge'
+import { createLogger } from '@/shared/logging/logger'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
-import { useSessionStore } from '@/features/preview/deps/timeline-store'
+import {
+  useCompositionNavigationStore,
+  useSessionStore,
+} from '@/features/preview/deps/timeline-store'
 import type { CoordinateParams } from '../types/gizmo'
 import { PuppetOverlay, usePuppetWarpStore } from './puppet'
 import { TrackerOverlay, useTrackerStore } from './tracker'
@@ -13,11 +17,15 @@ import {
   useScene3DViewportStore,
 } from './gizmos3d'
 
+const logger = createLogger('VfxOverlays')
+
 export interface VfxOverlaysContainerProps {
   containerRect: DOMRect | null
   playerSize: { width: number; height: number }
   projectSize: { width: number; height: number }
   zoom: number
+  /** Suppresses 3D viewport chrome and gizmos (e.g. while Multicam Grid Monitor is active). */
+  suppress3dOverlays?: boolean
 }
 
 export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
@@ -25,6 +33,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
   playerSize,
   projectSize,
   zoom,
+  suppress3dOverlays = false,
 }: VfxOverlaysContainerProps) {
   const puppetActive = usePuppetWarpStore((s) => s.isActive)
   const trackerActive = useTrackerStore((s) => s.isActive)
@@ -47,6 +56,43 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
       Object.values(layerTransformsByItemId).some((tr) => tr.is3d),
     [activeCamera, layerTransformsByItemId],
   )
+  const show3dOverlays = hasAny3DLayer && !suppress3dOverlays
+  const showCameraWireframe = viewPreset !== 'activeCamera'
+  const cameraViewAppliedRef = useRef(false)
+
+  useEffect(() => {
+    const setCameraView =
+      typeof window !== 'undefined' ? window.editorHost?.playback?.setCameraView : undefined
+    if (!setCameraView) return
+    if (show3dOverlays) {
+      cameraViewAppliedRef.current = true
+      void setCameraView({
+        viewPreset,
+        customOrbit,
+        showCameraWireframe,
+      }).catch((error) => {
+        logger.warn('Failed to update live 3D camera view:', error)
+      })
+    } else if (cameraViewAppliedRef.current) {
+      cameraViewAppliedRef.current = false
+      void setCameraView(null).catch((error) => {
+        logger.warn('Failed to reset live 3D camera view:', error)
+      })
+    }
+  }, [customOrbit, show3dOverlays, showCameraWireframe, viewPreset])
+
+  useEffect(() => {
+    return () => {
+      if (!cameraViewAppliedRef.current) return
+      cameraViewAppliedRef.current = false
+      const setCameraView =
+        typeof window !== 'undefined' ? window.editorHost?.playback?.setCameraView : undefined
+      if (!setCameraView) return
+      void setCameraView(null).catch((error) => {
+        logger.warn('Failed to clear live 3D camera view on unmount:', error)
+      })
+    }
+  }, [])
 
   const coordParams: CoordinateParams | null = useMemo(
     () =>
@@ -61,13 +107,13 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
     [containerRect, playerSize, projectSize, zoom],
   )
 
-  if (!puppetActive && !trackerActive && !cameraTrackerActive && !hasAny3DLayer) {
+  if (!puppetActive && !trackerActive && !cameraTrackerActive && !show3dOverlays) {
     return null
   }
 
   return (
     <>
-      {hasAny3DLayer && (
+      {show3dOverlays && (
         <div
           className="pointer-events-auto absolute top-2 left-1/2 z-20 -translate-x-1/2"
           data-testid="preview-camera-view-switcher-host"
@@ -88,7 +134,7 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
         </div>
       )}
 
-      {selectedItemId && selectedTransform3D?.is3d && (
+      {show3dOverlays && selectedItemId && selectedTransform3D?.is3d && (
         <div className="pointer-events-none absolute inset-0 z-10">
           <ViewportGizmo3D
             viewportSize={[playerSize.width, playerSize.height]}
@@ -101,8 +147,11 @@ export const VfxOverlaysContainer = memo(function VfxOverlaysContainer({
             customOrbit={customOrbit}
             onTransformChange={(next) => {
               useScene3DViewportStore.getState().setLayerTransform(selectedItemId, next)
+              const activeCompositionId =
+                useCompositionNavigationStore.getState().activeCompositionId ?? undefined
               const cmd: EditorCommand = {
                 op: 'setTransform3d',
+                ...(activeCompositionId ? { composition_id: activeCompositionId } : {}),
                 item_id: selectedItemId,
                 patch: {
                   position: next.position,

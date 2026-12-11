@@ -1,11 +1,16 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FolderPlus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/shared/ui/cn'
 import type { AudioPluginFormat, PluginScanSummary, ScannedAudioPlugin } from './types'
 
-const SCANNER_FORMATS: readonly AudioPluginFormat[] = ['clap', 'vst3', 'audioUnit']
+const ALL_SCANNER_FORMATS: readonly AudioPluginFormat[] = ['clap', 'vst3', 'audioUnit']
+
+function isMacOsPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return navigator.platform.toLowerCase().includes('mac')
+}
 
 export interface PluginScannerDialogProps {
   readonly open: boolean
@@ -13,6 +18,7 @@ export interface PluginScannerDialogProps {
   readonly customDirectories: readonly string[]
   readonly enabledFormats: readonly AudioPluginFormat[]
   readonly summary: PluginScanSummary | null
+  readonly embedded?: boolean
   readonly onToggleFormat: (format: AudioPluginFormat) => void
   readonly onAddDirectory: (path: string) => void
   readonly onRemoveDirectory: (path: string) => void
@@ -22,8 +28,9 @@ export interface PluginScannerDialogProps {
 }
 
 /**
- * Audio Plugin Scanner settings panel allowing users to configure CLAP, VST3, and AudioUnit search
- * directories, trigger out-of-process crash-isolated scanning, and filter discovered plugins.
+ * Audio Plugin Scanner settings panel allowing users to configure CLAP, VST3, and (on macOS)
+ * AudioUnit search directories, trigger out-of-process crash-isolated scanning, and filter
+ * discovered plugins.
  */
 export const PluginScannerDialog = memo(function PluginScannerDialog({
   open,
@@ -31,6 +38,7 @@ export const PluginScannerDialog = memo(function PluginScannerDialog({
   customDirectories,
   enabledFormats,
   summary,
+  embedded = false,
   onToggleFormat,
   onAddDirectory,
   onRemoveDirectory,
@@ -41,6 +49,25 @@ export const PluginScannerDialog = memo(function PluginScannerDialog({
   const { t } = useTranslation()
   const [folderDraft, setFolderDraft] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
+  const visibleFormats = useMemo(
+    () =>
+      isMacOsPlatform()
+        ? ALL_SCANNER_FORMATS
+        : ALL_SCANNER_FORMATS.filter((fmt) => fmt !== 'audioUnit'),
+    [],
+  )
+
+  useEffect(() => {
+    if (!open || embedded || typeof window === 'undefined') return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [embedded, onClose, open])
 
   const filteredPlugins = useMemo(() => {
     const plugins = summary?.plugins ?? []
@@ -69,8 +96,8 @@ export const PluginScannerDialog = memo(function PluginScannerDialog({
 
   return (
     <div
-      role="dialog"
-      aria-label={t('audioPlugins.scanner.title')}
+      role={embedded ? undefined : 'dialog'}
+      aria-label={embedded ? undefined : t('audioPlugins.scanner.title')}
       data-plugin-scanner-dialog="true"
       className="flex w-[480px] max-w-full flex-col gap-3 rounded-lg border border-border bg-background p-4 text-xs shadow-xl"
     >
@@ -101,7 +128,7 @@ export const PluginScannerDialog = memo(function PluginScannerDialog({
           {t('audioPlugins.scanner.formatsLabel')}
         </span>
         <div className="flex flex-wrap gap-1.5">
-          {SCANNER_FORMATS.map((fmt) => {
+          {visibleFormats.map((fmt) => {
             const active = enabledFormats.includes(fmt)
             return (
               <button
