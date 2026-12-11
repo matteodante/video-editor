@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "Gestionnaire de plugins OpenFX 1.5",
+      "description": "Analyse les dossiers standard et personnalisés à la recherche d'effets d'image OpenFX 1.5 dans un processus worker isolé.",
+      "isolationNotice": "L'isolation hors processus maintient l'éditeur actif et ne contourne que l'effet concerné en cas de plantage d'un plugin.",
+      "directoriesLabel": "Dossiers de recherche",
+      "addDirectoryPlaceholder": "Ajouter un chemin de dossier OpenFX personnalisé…",
+      "addDirectory": "Ajouter un dossier",
+      "removeDirectory": "Supprimer le dossier {{path}}",
+      "searchPlaceholder": "Filtrer les plugins OpenFX détectés…",
+      "scanNow": "Analyser les plugins",
+      "scanning": "Analyse…",
+      "summary": "{{count}} plugins OpenFX trouvés en {{ms}} ms",
+      "failedSummary": "{{count}} bundles ignorés suite à des erreurs d'analyse",
+      "emptyResults": "Aucun plugin OpenFX ne correspond au filtre actuel.",
+      "enabled": "Activé",
+      "disabled": "Désactivé",
+      "enablePlugin": "Activer {{name}}",
+      "disablePlugin": "Désactiver {{name}}",
+      "applyEffect": "Appliquer",
+      "close": "Fermer"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "Planté (contourné)",
+      "enabled": "Actif",
+      "bypassed": "Contourné",
+      "noParameters": "Aucun paramètre réglable exposé.",
+      "toggleKeyframe": "Basculer l'image clé pour {{name}}",
+      "booleanOn": "Activé",
+      "booleanOff": "Désactivé",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "Un plugin OpenFX a planté et a été contourné en toute sécurité",
+      "detail": "{{plugin}} sur {{layer}} ne répond plus ({{reason}}). L'image non modifiée est affichée tandis que les autres calques continuent le rendu.",
+      "crashCount": "{{count}} plantages",
+      "reload": "Recharger le plugin",
+      "dismiss": "Fermer"
+    }
+  }
+}

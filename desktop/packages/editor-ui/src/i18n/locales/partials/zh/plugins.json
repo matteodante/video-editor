@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "OpenFX 1.5 插件管理器",
+      "description": "在独立隔离的工作进程中扫描标准目录与自定义目录中的 OpenFX 1.5 图像效果插件。",
+      "isolationNotice": "进程外崩溃隔离可在插件崩溃时保持编辑器正常运行，仅安全旁路受影响的效果。",
+      "directoriesLabel": "搜索目录",
+      "addDirectoryPlaceholder": "添加自定义 OpenFX 插件文件夹路径…",
+      "addDirectory": "添加文件夹",
+      "removeDirectory": "移除文件夹 {{path}}",
+      "searchPlaceholder": "筛选已发现的 OpenFX 插件…",
+      "scanNow": "扫描插件",
+      "scanning": "正在扫描…",
+      "summary": "耗时 {{ms}} ms 发现 {{count}} 个 OpenFX 插件",
+      "failedSummary": "因探测错误跳过 {{count}} 个插件包",
+      "emptyResults": "没有符合当前筛选条件的 OpenFX 插件。",
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "enablePlugin": "启用 {{name}}",
+      "disablePlugin": "禁用 {{name}}",
+      "applyEffect": "应用",
+      "close": "关闭"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "已崩溃（已旁路）",
+      "enabled": "开启",
+      "bypassed": "已旁路",
+      "noParameters": "未公开可调参数。",
+      "toggleKeyframe": "切换 {{name}} 的关键帧",
+      "booleanOn": "启用",
+      "booleanOff": "禁用",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "OpenFX 插件已崩溃并被安全旁路",
+      "detail": "{{layer}} 上的 {{plugin}} 停止响应（{{reason}}）。当前显示原始画面，其余图层继续正常渲染。",
+      "crashCount": "崩溃 {{count}} 次",
+      "reload": "重新加载插件",
+      "dismiss": "关闭"
+    }
+  }
+}

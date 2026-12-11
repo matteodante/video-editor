@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "OpenFX 1.5 プラグインマネージャー",
+      "description": "分離されたワーカープロセス内で標準およびカスタムフォルダーから OpenFX 1.5 画像エフェクトをスキャンします。",
+      "isolationNotice": "プロセス分離により、プラグインがクラッシュしてもエディターは継続動作し、影響を受けたエフェクトのみバイパスされます。",
+      "directoriesLabel": "検索ディレクトリ",
+      "addDirectoryPlaceholder": "カスタム OpenFX プラグインフォルダーのパスを追加…",
+      "addDirectory": "フォルダーを追加",
+      "removeDirectory": "フォルダー {{path}} を削除",
+      "searchPlaceholder": "検出された OpenFX プラグインを絞り込み…",
+      "scanNow": "プラグインをスキャン",
+      "scanning": "スキャン中…",
+      "summary": "{{ms}} ms で {{count}} 個の OpenFX プラグインを検出",
+      "failedSummary": "検証エラーにより {{count}} 個のバンドルをスキップ",
+      "emptyResults": "現在のフィルターに一致する OpenFX プラグインがありません。",
+      "enabled": "有効",
+      "disabled": "無効",
+      "enablePlugin": "{{name}} を有効化",
+      "disablePlugin": "{{name}} を無効化",
+      "applyEffect": "適用",
+      "close": "閉じる"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "クラッシュ (バイパス中)",
+      "enabled": "オン",
+      "bypassed": "バイパス",
+      "noParameters": "調整可能なパラメーターはありません。",
+      "toggleKeyframe": "{{name}} のキーフレームを切り替え",
+      "booleanOn": "有効",
+      "booleanOff": "無効",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "OpenFX プラグインがクラッシュし安全にバイパスされました",
+      "detail": "{{layer}} の {{plugin}} が応答を停止しました ({{reason}})。他のレイヤーのレンダリングは継続し、未加工フレームが表示されます。",
+      "crashCount": "{{count}} 回クラッシュ",
+      "reload": "プラグインを再読み込み",
+      "dismiss": "閉じる"
+    }
+  }
+}

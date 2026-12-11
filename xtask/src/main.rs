@@ -123,6 +123,12 @@ fn verify() -> ExitCode {
             ) {
                 return false;
             }
+            if !run_cargo(
+                "build editor-ofx-worker",
+                &["build", "-p", "editor-plugins", "--bin", "editor-ofx-worker"],
+            ) {
+                return false;
+            }
             if use_nextest {
                 if !run_cargo(
                     "test (workspace via nextest)",

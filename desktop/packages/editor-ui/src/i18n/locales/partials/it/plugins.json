@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "Gestore plugin OpenFX 1.5",
+      "description": "Scansiona le cartelle standard e personalizzate per effetti immagine OpenFX 1.5 in un processo worker isolato.",
+      "isolationNotice": "L'isolamento out-of-process mantiene attivo l'editor e bypassa solo l'effetto interessato in caso di crash di un plugin.",
+      "directoriesLabel": "Cartelle di ricerca",
+      "addDirectoryPlaceholder": "Aggiungi percorso cartella plugin OpenFX…",
+      "addDirectory": "Aggiungi cartella",
+      "removeDirectory": "Rimuovi cartella {{path}}",
+      "searchPlaceholder": "Filtra i plugin OpenFX trovati…",
+      "scanNow": "Scansiona plugin",
+      "scanning": "Scansione…",
+      "summary": "{{count}} plugin OpenFX trovati in {{ms}} ms",
+      "failedSummary": "{{count}} bundle ignorati per errori di analisi",
+      "emptyResults": "Nessun plugin OpenFX corrisponde al filtro attuale.",
+      "enabled": "Attivo",
+      "disabled": "Disattivo",
+      "enablePlugin": "Abilita {{name}}",
+      "disablePlugin": "Disabilita {{name}}",
+      "applyEffect": "Applica",
+      "close": "Chiudi"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "In crash (bypassato)",
+      "enabled": "Attivo",
+      "bypassed": "Bypassato",
+      "noParameters": "Nessun parametro regolabile esposto.",
+      "toggleKeyframe": "Attiva/disattiva keyframe per {{name}}",
+      "booleanOn": "Attivo",
+      "booleanOff": "Disattivo",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "Un plugin OpenFX è andato in crash ed è stato bypassato",
+      "detail": "{{plugin}} su {{layer}} non risponde ({{reason}}). Viene mostrato il fotogramma originale mentre gli altri livelli continuano il rendering.",
+      "crashCount": "{{count}} crash",
+      "reload": "Ricarica plugin",
+      "dismiss": "Ignora"
+    }
+  }
+}

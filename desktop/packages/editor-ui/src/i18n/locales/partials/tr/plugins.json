@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "OpenFX 1.5 Eklenti Yöneticisi",
+      "description": "İzole bir worker süreci içinde standart ve özel klasörlerde OpenFX 1.5 görüntü efektlerini tarar.",
+      "isolationNotice": "Süreç dışı çökme izolasyonu düzenleyiciyi çalışır tutar ve bir eklenti çökerse yalnızca ilgili efekti atlar.",
+      "directoriesLabel": "Arama dizinleri",
+      "addDirectoryPlaceholder": "Özel OpenFX eklenti klasör yolu ekle…",
+      "addDirectory": "Klasör ekle",
+      "removeDirectory": "{{path}} klasörünü kaldır",
+      "searchPlaceholder": "Bulunan OpenFX eklentilerini filtrele…",
+      "scanNow": "Eklentileri tara",
+      "scanning": "Taranıyor…",
+      "summary": "{{ms}} ms içinde {{count}} OpenFX eklentisi bulundu",
+      "failedSummary": "Denetim hatası nedeniyle {{count}} paket atlandı",
+      "emptyResults": "Mevcut filtreyle eşleşen OpenFX eklentisi yok.",
+      "enabled": "Etkin",
+      "disabled": "Devre dışı",
+      "enablePlugin": "{{name}} etkinleştir",
+      "disablePlugin": "{{name}} devre dışı bırak",
+      "applyEffect": "Uygula",
+      "close": "Kapat"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "Çöktü (atlandı)",
+      "enabled": "Açık",
+      "bypassed": "Atlandı",
+      "noParameters": "Ayarlanabilir parametre bulunmuyor.",
+      "toggleKeyframe": "{{name}} için anahtar kareyi değiştir",
+      "booleanOn": "Etkin",
+      "booleanOff": "Devre dışı",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "OpenFX eklentisi çöktü ve güvenle atlandı",
+      "detail": "{{layer}} üzerindeki {{plugin}} yanıt vermeyi durdurdu ({{reason}}). Diğer katmanlar işlenmeye devam ederken değiştirilmemiş kare gösterilir.",
+      "crashCount": "{{count}} çökme",
+      "reload": "Eklentiyi yeniden yükle",
+      "dismiss": "Kapat"
+    }
+  }
+}

@@ -15,6 +15,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | Path | Origin | From |
 |---|---|---|
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
+| `crates/editor-plugins/` | `v2` | crash-isolated OpenFX 1.5 out-of-process image effect host, ABI FFI, shared-memory RGBA float32 IPC, scanner, and worker binary |
 | `crates/editor-cli/` | `v2` | |
 | `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
 | `crates/editor-cli/src/captions.rs` | `v2` | `editor transcribe`, `editor captions` (a transcript as the timeline plays it, as SRT, WebVTT or ASS) and `editor subtitles` (format conversion) |
@@ -504,6 +505,17 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/features/plugins/` | `v2` | OpenFX 1.5 plugin manager dialog, auto-generated parameter inspector, crash-isolation banner, Session commands, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
