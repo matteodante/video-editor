@@ -13,9 +13,10 @@
 //! Keyframes count from an item's start, so a piece whose content moved earlier
 //! (a head trim, or a right half) carries its item's keyframes moved back as far.
 //! The transition at a cut item's end moves to the piece that ends there, and the
-//! transitions of every changed item are repaired as the editor repaired them:
-//! dropped when their clips no longer meet or overlap, shortened when an overlap
-//! or a clip under them got shorter.
+//! transitions of every changed item are repaired: a transition whose clip was
+//! removed rejoins an adjacent visual clip when one fits, one longer than its
+//! clips or their available media handles allows shortens, and one that can no
+//! longer hold is dropped and reported in `transitionBreakages`.
 //!
 //! A slide stops before a transition of the slid clips or their neighbours no
 //! longer fits its clips, and before a neighbour's keyframe leaves its clip or
@@ -2294,18 +2295,32 @@ struct SlideParts {
     right: Option<String>,
 }
 
-fn plan_slide<'a>(
+struct SlidePlan<'a> {
+    draft: Draft<'a>,
+    parts: Vec<SlideParts>,
+    lo: i64,
+    hi: i64,
+}
+
+enum SlideClampStop {
+    Range,
+    Transition,
+    Keyframe,
+}
+
+fn prepare_slide<'a>(
     tl: &Timeline,
-    req: &MemberRequest<'_>,
-    origins: &BTreeMap<String, String>,
+    item_id: &str,
+    linked: &[String],
+    locked: &[String],
+    media: &BTreeMap<String, f64>,
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
-) -> Result<Draft<'a>, SessionError> {
-    check_delta(req.delta, "slideTrim")?;
-    check_media(req.media)?;
-    let members = member_ids(req.item_id, req.linked);
-    let tracks = member_tracks(tl, &members, req.locked, true)?;
-    let mut draft = Draft::load(tl, tracks.iter().cloned().collect(), ctx, ids);
+) -> Result<SlidePlan<'a>, SessionError> {
+    check_media(media)?;
+    let members = member_ids(item_id, linked);
+    let tracks = member_tracks(tl, &members, locked, true)?;
+    let draft = Draft::load(tl, tracks.iter().cloned().collect(), ctx, ids);
     let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
     let mut parts = Vec::with_capacity(members.len());
     for (id, track) in members.iter().zip(&tracks) {
@@ -2341,7 +2356,7 @@ fn plan_slide<'a>(
             None => start - prev_end,
         };
         if let Some(r) = &right
-            && let Some(room) = draft.item(r)?.head_room(ctx, req.media)?
+            && let Some(room) = draft.item(r)?.head_room(ctx, media)?
         {
             earlier = earlier.min(room);
         }
@@ -2351,7 +2366,7 @@ fn plan_slide<'a>(
         };
         if let Some(l) = &left {
             let l = draft.item(l)?;
-            if let Some(max) = l.max_frames(ctx, req.media)? {
+            if let Some(max) = l.max_frames(ctx, media)? {
                 later = later.min(max - l.frames());
             }
         }
@@ -2363,55 +2378,165 @@ fn plan_slide<'a>(
             right,
         });
     }
-    let mut applied = clamp_delta(req.delta, lo, hi, "slideTrim")?;
-    // The editor limited a slide further, the anchor first: every transition of a slid clip or a
-    // neighbour must still fit its clips, and no keyframe may leave its clip or enter a
-    // transition.
-    let slips_at = |d: i64| slide_slips(&draft, &parts, d, origins, req.media).unwrap_or_default();
-    for part in &parts {
-        applied = last_valid(applied, true, |d| {
-            slide_keeps_transitions(tl, &draft, part, d, &slips_at(d))
-        });
-    }
+    Ok(SlidePlan {
+        draft,
+        parts,
+        lo,
+        hi,
+    })
+}
+
+/// Clamps `requested` into the valid slide range using the exact slips commit applies across all
+/// slid members, preserving every transition and keyframe of the slid clips and their neighbours.
+fn clamp_slide_delta(
+    tl: &Timeline,
+    plan: &SlidePlan<'_>,
+    requested: i64,
+    origins: &BTreeMap<String, String>,
+    media: &BTreeMap<String, f64>,
+) -> Result<i64, SlideClampStop> {
+    let mut applied = requested.clamp(plan.lo.min(0), plan.hi.max(0));
     if applied == 0 {
-        return Err(invalid(format!(
-            "slideTrim: delta {} has no room (a transition of the slid clips or their neighbours \
-             would no longer fit its clips)",
-            req.delta
-        )));
+        return Err(SlideClampStop::Range);
     }
-    applied = last_valid(applied, false, |d| {
-        slide_keeps_keyframes(tl, &draft, &parts, d)
+    applied = last_valid(applied, true, |d| {
+        let Ok(slips) = slide_slips(&plan.draft, &plan.parts, d, origins, media) else {
+            return false;
+        };
+        plan.parts
+            .iter()
+            .all(|part| slide_keeps_transitions(tl, &plan.draft, part, d, &slips))
     });
     if applied == 0 {
-        return Err(invalid(format!(
-            "slideTrim: delta {} has no room (a keyframe would leave its clip or enter a \
-             transition)",
-            req.delta
-        )));
+        return Err(SlideClampStop::Transition);
     }
-    let slips = slide_slips(&draft, &parts, applied, origins, req.media)?;
-    for part in &parts {
+    applied = last_valid(applied, false, |d| {
+        slide_keeps_keyframes(tl, &plan.draft, &plan.parts, d)
+    });
+    if applied == 0 {
+        return Err(SlideClampStop::Keyframe);
+    }
+    Ok(applied)
+}
+
+/// Inclusive `(min_delta, max_delta)` range a `slideTrim` commit accepts for `item_id` and its
+/// `linked_item_ids`, using the exact same neighbour, media, continuity-slip, transition, and
+/// keyframe clamping as `slideTrim`.
+#[allow(clippy::too_many_arguments)]
+pub fn slide_preview_bounds(
+    project: &Project,
+    composition_id: Option<&str>,
+    item_id: &str,
+    linked_item_ids: &[String],
+    locked_track_ids: &[String],
+    media_durations: &BTreeMap<String, f64>,
+    origin_ids: &BTreeMap<String, String>,
+) -> Result<(i64, i64), SessionError> {
+    let fps = match composition_id {
+        Some(cid) => project
+            .compositions
+            .get(cid)
+            .map(|c| c.fps)
+            .ok_or_else(|| not_found(format!("composition `{cid}`")))?,
+        None => project.fps,
+    };
+    let compositions: HashMap<String, (f64, i64)> = project
+        .compositions
+        .iter()
+        .map(|(id, c)| (id.clone(), (c.fps, c.duration_in_frames)))
+        .collect();
+    let ctx = Ctx {
+        rate: rate_of(fps, "the composition fps")?,
+        fps,
+        compositions: &compositions,
+    };
+    let tl = match composition_id {
+        Some(cid) => {
+            &project
+                .compositions
+                .get(cid)
+                .ok_or_else(|| not_found(format!("composition `{cid}`")))?
+                .timeline
+        }
+        None => &project.timeline,
+    };
+    let no_splits = BTreeMap::new();
+    let plan = prepare_slide(
+        tl,
+        item_id,
+        linked_item_ids,
+        locked_track_ids,
+        media_durations,
+        ctx,
+        IdAlloc::new(tl, &no_splits),
+    )?;
+    let min_delta = if plan.lo < 0 {
+        clamp_slide_delta(tl, &plan, plan.lo, origin_ids, media_durations).unwrap_or(0)
+    } else {
+        0
+    };
+    let max_delta = if plan.hi > 0 {
+        clamp_slide_delta(tl, &plan, plan.hi, origin_ids, media_durations).unwrap_or(0)
+    } else {
+        0
+    };
+    Ok((min_delta, max_delta))
+}
+
+fn plan_slide<'a>(
+    tl: &Timeline,
+    req: &MemberRequest<'_>,
+    origins: &BTreeMap<String, String>,
+    ctx: Ctx<'a>,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    check_delta(req.delta, "slideTrim")?;
+    let mut plan = prepare_slide(tl, req.item_id, req.linked, req.locked, req.media, ctx, ids)?;
+    let applied = match clamp_slide_delta(tl, &plan, req.delta, origins, req.media) {
+        Ok(d) => d,
+        Err(SlideClampStop::Range) => {
+            return Err(invalid(format!(
+                "slideTrim: delta {} has no room (media or neighbour limits clamp it to 0)",
+                req.delta
+            )));
+        }
+        Err(SlideClampStop::Transition) => {
+            return Err(invalid(format!(
+                "slideTrim: delta {} has no room (a transition of the slid clips or their \
+                 neighbours would no longer fit its clips)",
+                req.delta
+            )));
+        }
+        Err(SlideClampStop::Keyframe) => {
+            return Err(invalid(format!(
+                "slideTrim: delta {} has no room (a keyframe would leave its clip or enter a \
+                 transition)",
+                req.delta
+            )));
+        }
+    };
+    let slips = slide_slips(&plan.draft, &plan.parts, applied, origins, req.media)?;
+    for part in &plan.parts {
         if let Some(l) = &part.left {
-            let frames = draft.item(l)?.frames();
-            draft.retime_id(l, 0, frames + applied)?;
+            let frames = plan.draft.item(l)?.frames();
+            plan.draft.retime_id(l, 0, frames + applied)?;
         }
         if let Some(r) = &part.right {
             let (start, frames) = {
-                let item = draft.item(r)?;
+                let item = plan.draft.item(r)?;
                 (item.start(), item.frames())
             };
-            draft.retime_id(r, applied, frames - applied)?;
-            draft.item_mut(r)?.set_start(start + applied);
+            plan.draft.retime_id(r, applied, frames - applied)?;
+            plan.draft.item_mut(r)?.set_start(start + applied);
         }
-        let item = draft.item_mut(&part.member)?;
+        let item = plan.draft.item_mut(&part.member)?;
         let start = item.start();
         item.set_start(start + applied);
     }
     for (id, by) in &slips {
-        draft.item_mut(id)?.slip(by, ctx)?;
+        plan.draft.item_mut(id)?.slip(by, ctx)?;
     }
-    Ok(draft)
+    Ok(plan.draft)
 }
 
 /// `requested`, or the largest delta toward it that `valid` accepts, as the editor searched for

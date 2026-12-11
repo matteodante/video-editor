@@ -632,10 +632,30 @@ pub(super) fn apply_inverse(
             old_source_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
+            let right_layer_fades = tl.layers.iter().find(|l| l.id == *right_item_id).map(|r| {
+                let audio_out = match &r.content {
+                    Content::Video { embedded_audio, .. } => Some(embedded_audio.fade_out),
+                    _ => None,
+                };
+                (r.fade_out_seconds, audio_out)
+            });
+            let right_audio_fade_out = tl
+                .audio
+                .iter()
+                .find(|a| a.id == *right_item_id)
+                .map(|r| r.fade_out);
             tl.layers.retain(|l| l.id != *right_item_id);
             tl.audio.retain(|a| a.id != *right_item_id);
             if let Some(left) = tl.layers.iter_mut().find(|l| l.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
+                if let Some((fade_out_seconds, audio_fade_out)) = right_layer_fades {
+                    left.fade_out_seconds = fade_out_seconds;
+                    if let (Content::Video { embedded_audio, .. }, Some(fade_out)) =
+                        (&mut left.content, audio_fade_out)
+                    {
+                        embedded_audio.fade_out = fade_out;
+                    }
+                }
                 if let Content::Video { clip, .. } = &mut left.content {
                     clip.duration_in_frames = *old_duration as f64;
                     clip.timing.duration_in_frames = *old_timing_duration;
@@ -643,6 +663,9 @@ pub(super) fn apply_inverse(
                 }
             } else if let Some(left) = tl.audio.iter_mut().find(|a| a.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
+                if let Some(fade_out) = right_audio_fade_out {
+                    left.fade_out = fade_out;
+                }
             }
             recompute_timeline_derived(tl);
             Ok(make_delta(
@@ -1354,6 +1377,9 @@ fn restore_trimmed_item(
     })
 }
 
+/// Fade defaults matching the project reader (`audioFade*`, `audioFade*Curve`, `audioFade*CurveX`).
+const NO_AUDIO_FADE: (f64, f64, f64) = (0.0, 0.0, 0.52);
+
 struct SplitSpanRestore {
     old_duration: i64,
     old_timing_duration: Option<f64>,
@@ -1394,6 +1420,7 @@ fn split_item(
         right.id = new_item_id.to_owned();
         right.from = split_frame;
         right.duration_in_frames = right_dur;
+        right.fade_in_seconds = 0.0;
         if let Content::Video {
             clip,
             embedded_audio,
@@ -1412,6 +1439,9 @@ fn split_item(
             clip.duration_in_frames = right_dur as f64;
             clip.timing.duration_in_frames = Some(right_dur as f64);
             embedded_audio.source_start_exact = next_src;
+            if embedded_audio.fade_in.0 > 0.0 {
+                embedded_audio.fade_in = NO_AUDIO_FADE;
+            }
         }
         // Cue times count from the item's start: the right piece's start later by the left's length. The left
         // keeps its cues, the ones past its new end unseen (a trim back out shows them again), so undo is exact.
@@ -1429,11 +1459,24 @@ fn split_item(
             _ => None,
         };
         tl.layers[pos].duration_in_frames = left_dur;
-        if let Content::Video { clip, .. } = &mut tl.layers[pos].content {
+        tl.layers[pos].fade_out_seconds = 0.0;
+        if let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &mut tl.layers[pos].content
+        {
             clip.duration_in_frames = left_dur as f64;
             clip.timing.duration_in_frames = Some(left_dur as f64);
-            if clip.timing.source_end.is_some() {
-                clip.timing.source_end = right_source_start;
+            if !clip.timing.reversed {
+                let capped_end = match (right_source_start, clip.source_duration) {
+                    (Some(end), Some(len)) if len.is_finite() && len >= 1.0 => Some(end.min(len)),
+                    (end, _) => end,
+                };
+                clip.timing.source_end = capped_end;
+            }
+            if embedded_audio.fade_out.0 > 0.0 {
+                embedded_audio.fade_out = NO_AUDIO_FADE;
             }
         }
         tl.layers.insert(pos + 1, right);
@@ -1469,7 +1512,13 @@ fn split_item(
         let delta_src = left_dur as f64 * right.speed * (src_fps / project_fps.max(1.0));
         right.source_start_exact = (right.source_start_exact + delta_src).max(0.0);
         right.source_start = right.source_start_exact.floor() as i64;
+        if right.fade_in.0 > 0.0 {
+            right.fade_in = NO_AUDIO_FADE;
+        }
         tl.audio[pos].duration_in_frames = left_dur;
+        if tl.audio[pos].fade_out.0 > 0.0 {
+            tl.audio[pos].fade_out = NO_AUDIO_FADE;
+        }
         tl.audio.insert(pos + 1, right);
         return Ok(SplitSpanRestore {
             old_duration,
@@ -1661,4 +1710,238 @@ pub(crate) fn recompute_timeline_derived(tl: &mut Timeline) {
                     .map(|a| (a.from as f64, a.duration_in_frames as f64))
             })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Command, NewTransitionSpec};
+    use super::NO_AUDIO_FADE;
+    use crate::project::Content;
+    use crate::session::Session;
+    use std::collections::BTreeMap;
+
+    fn video_timing(s: &Session, id: &str) -> (Option<f64>, Option<f64>) {
+        let layer = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == id)
+            .expect("video layer");
+        match &layer.content {
+            Content::Video { clip, .. } => (clip.timing.source_start, clip.timing.source_end),
+            _ => panic!("expected video layer `{id}`"),
+        }
+    }
+
+    #[test]
+    fn split_clip_cuts_left_source_end_enabling_transition_handles_and_slide_continuity() {
+        // Video clip without an explicit `sourceEnd` (the shape created via CLI/MCP `addClip`
+        // or minimal project JSON) with 300 frames of source media.
+        let doc = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "v1", "order": 0 }],
+                "items": [{
+                    "id": "clip-l", "trackId": "v1", "from": 0, "durationInFrames": 180,
+                    "type": "video", "mediaId": "m0", "sourceWidth": 1280, "sourceHeight": 720,
+                    "sourceStart": 30, "sourceDuration": 300, "sourceFps": 30, "speed": 1,
+                    "embeddedAudioMuted": true
+                }],
+                "transitions": [], "keyframes": []
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).expect("parse");
+        let before = s.to_json().expect("serialize");
+        assert_eq!(video_timing(&s, "clip-l"), (Some(30.0), None));
+
+        // Split 1 at frame 60: left (0..60) plays source 30..90, right (60..180) starts at 90.
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "clip-l".into(),
+                split_frame: 60,
+                new_item_id: "clip-m".into(),
+            },
+            None,
+        )
+        .expect("first split");
+        assert_eq!(video_timing(&s, "clip-l"), (Some(30.0), Some(90.0)));
+        assert_eq!(video_timing(&s, "clip-m"), (Some(90.0), None));
+
+        // Split 2 at frame 120: middle (60..120) plays source 90..150, right (120..180) starts at 150.
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "clip-m".into(),
+                split_frame: 120,
+                new_item_id: "clip-r".into(),
+            },
+            None,
+        )
+        .expect("second split");
+        assert_eq!(video_timing(&s, "clip-m"), (Some(90.0), Some(150.0)));
+        assert_eq!(video_timing(&s, "clip-r"), (Some(150.0), None));
+
+        // A 20-frame crossfade at the first split cut needs 10 frames of tail handle on `clip-l`
+        // (available: 300 - 90 = 210) and 10 frames of head handle on `clip-m` (available: 90).
+        s.apply(
+            Command::AddTransition {
+                composition_id: None,
+                transition: NewTransitionSpec {
+                    id: "t1".into(),
+                    presentation: "fade".into(),
+                    timing: Some("linear".into()),
+                    left_clip_id: "clip-l".into(),
+                    right_clip_id: "clip-m".into(),
+                    track_id: "v1".into(),
+                    duration_in_frames: 20.0,
+                    direction: None,
+                    alignment: Some(0.5),
+                },
+            },
+            None,
+        )
+        .expect("add transition");
+
+        // Sliding `clip-m` by +15 frames keeps the transition intact AND slips `clip-m` by +15
+        // source frames (slide continuity across both cuts).
+        let delta = s
+            .apply(
+                Command::SlideTrim {
+                    composition_id: None,
+                    item_id: "clip-m".into(),
+                    delta: 15,
+                    linked_item_ids: Vec::new(),
+                    locked_track_ids: Vec::new(),
+                    media_durations: BTreeMap::new(),
+                    origin_ids: BTreeMap::new(),
+                },
+                None,
+            )
+            .expect("slide after CLI/MCP splits");
+        assert!(
+            delta.transition_breakages.is_empty(),
+            "transition handles must keep the 20-frame crossfade intact: {:?}",
+            delta.transition_breakages
+        );
+        assert_eq!(s.project().timeline.transitions.len(), 1);
+        assert_eq!(s.project().timeline.transitions[0].duration_in_frames, 20.0);
+        assert_eq!(video_timing(&s, "clip-l"), (Some(30.0), Some(105.0)));
+        assert_eq!(video_timing(&s, "clip-m"), (Some(105.0), Some(165.0)));
+        assert_eq!(video_timing(&s, "clip-r").0, Some(165.0));
+
+        // Undo back through slide, transition, and both splits restores exact initial JSON.
+        for _ in 0..4 {
+            s.undo(None).expect("undo");
+        }
+        assert_eq!(s.to_json().expect("after undo"), before);
+    }
+
+    #[test]
+    fn split_clip_keeps_fade_in_on_left_and_fade_out_on_right_with_exact_undo() {
+        let doc = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "v1", "order": 0 }, { "id": "a1", "order": 1 }],
+                "items": [
+                    {
+                        "id": "vid", "trackId": "v1", "from": 0, "durationInFrames": 120,
+                        "type": "video", "mediaId": "m0", "src": "clip.mp4",
+                        "audioSrc": "embedded", "sourceStart": 0, "sourceEnd": 120,
+                        "sourceDuration": 240, "sourceFps": 30,
+                        "fadeIn": 0.5, "fadeOut": 0.75,
+                        "audioFadeIn": 0.25, "audioFadeInCurve": 0.3,
+                        "audioFadeOut": 0.4, "audioFadeOutCurve": -0.2, "audioFadeOutCurveX": 0.6
+                    },
+                    {
+                        "id": "aud", "trackId": "a1", "from": 0, "durationInFrames": 120,
+                        "type": "audio", "mediaId": "m0", "sourceStart": 0, "sourceFps": 30,
+                        "audioFadeIn": 0.3, "audioFadeInCurve": 0.25,
+                        "audioFadeOut": 0.6, "audioFadeOutCurve": -0.4, "audioFadeOutCurveX": 0.7
+                    }
+                ],
+                "transitions": [], "keyframes": []
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).expect("parse");
+        let before = s.to_json().expect("serialize before");
+
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "vid".into(),
+                split_frame: 60,
+                new_item_id: "vid-r".into(),
+            },
+            None,
+        )
+        .expect("split video");
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "aud".into(),
+                split_frame: 60,
+                new_item_id: "aud-r".into(),
+            },
+            None,
+        )
+        .expect("split audio");
+
+        let layer = |id: &str| {
+            s.project()
+                .timeline
+                .layers
+                .iter()
+                .find(|l| l.id == id)
+                .expect("layer")
+        };
+        let (vl, vr) = (layer("vid"), layer("vid-r"));
+        assert_eq!((vl.fade_in_seconds, vl.fade_out_seconds), (0.5, 0.0));
+        assert_eq!((vr.fade_in_seconds, vr.fade_out_seconds), (0.0, 0.75));
+        let Content::Video {
+            clip: vl_clip,
+            embedded_audio: vl_aud,
+            ..
+        } = &vl.content
+        else {
+            panic!("left video");
+        };
+        let Content::Video {
+            clip: vr_clip,
+            embedded_audio: vr_aud,
+            ..
+        } = &vr.content
+        else {
+            panic!("right video");
+        };
+        assert_eq!(vl_clip.timing.source_end, Some(60.0));
+        assert_eq!(vr_clip.timing.source_start, Some(60.0));
+        assert_eq!(vr_clip.timing.source_end, Some(120.0));
+        assert_eq!(vl_aud.fade_in, (0.25, 0.3, 0.52));
+        assert_eq!(vl_aud.fade_out, NO_AUDIO_FADE);
+        assert_eq!(vr_aud.fade_in, NO_AUDIO_FADE);
+        assert_eq!(vr_aud.fade_out, (0.4, -0.2, 0.6));
+
+        let audio = |id: &str| {
+            s.project()
+                .timeline
+                .audio
+                .iter()
+                .find(|a| a.id == id)
+                .expect("audio")
+        };
+        let (al, ar) = (audio("aud"), audio("aud-r"));
+        assert_eq!(al.fade_in, (0.3, 0.25, 0.52));
+        assert_eq!(al.fade_out, NO_AUDIO_FADE);
+        assert_eq!(ar.fade_in, NO_AUDIO_FADE);
+        assert_eq!(ar.fade_out, (0.6, -0.4, 0.7));
+
+        // Undo restores all fades (including curve parameters) and sourceEnd byte-for-byte.
+        s.undo(None).expect("undo audio split");
+        s.undo(None).expect("undo video split");
+        assert_eq!(s.to_json().expect("after undo"), before);
+    }
 }

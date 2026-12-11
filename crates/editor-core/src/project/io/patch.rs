@@ -1,22 +1,27 @@
 use super::super::{
     ProjectError, refuse,
-    types::{Content, Project, Timeline},
+    types::{
+        AdjustmentLayer, AudioItem, Composition, Content, Controller, EmbeddedAudio, Layer,
+        MaskLayer, Project, Timeline, Track,
+    },
 };
 use super::read::read_document;
 use super::write::project_to_value;
 use crate::audio::mixer::Routing;
 use crate::keyframes::ItemKeyframes;
+use crate::template::ControlValue;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Metadata keys only the engine changes (through `setProjectMetadata`) and writes only when they are not the
 /// default: a document patch keeps the engine's copy, and a key's absence is a value.
 const ENGINE_METADATA_KEYS: &[&str] = &["workingFormat", "colorManagement"];
 
-/// Mixer fields the engine owns on tracks and items; a prior document's copy never overrides the engine's
-/// (an absent key means "default", so merging an old value back would undo a reset).
-const ENGINE_TRACK_MIX_KEYS: &[&str] = &["pan", "outputBusId", "sends", "automation"];
-const ENGINE_ITEM_MIX_KEYS: &[&str] = &["audioChannelMap"];
+/// Fields the engine owns on tracks and items (mixer routing, channel maps, template control overrides); a prior
+/// document's copy never overrides the engine's (an absent key means "default", so merging an old value back would
+/// undo a reset).
+const ENGINE_TRACK_KEYS: &[&str] = &["pan", "outputBusId", "sends", "automation"];
+const ENGINE_ITEM_KEYS: &[&str] = &["audioChannelMap", "compositionControlOverrides"];
 
 pub fn apply_compat_json_patch(
     project: &Project,
@@ -38,8 +43,10 @@ pub fn apply_compat_json_patch(
     let mut next = read_document(&root, None)?;
     keep_engine_owned(project, &mut next);
     next.warn_routing();
-    let next_json =
-        serde_json::to_string(&root).map_err(|e| refuse(format!("serialize patch result: {e}")))?;
+    let mut next_val = project_to_value(&next);
+    merge_non_engine_metadata(&mut next_val, &root);
+    let next_json = serde_json::to_string(&next_val)
+        .map_err(|e| refuse(format!("serialize patch result: {e}")))?;
     Ok((next, next_json))
 }
 
@@ -186,90 +193,404 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
 }
 
 /// What only the engine's commands change stays the engine's through a document patch, so a document that is missing
-/// it or holds an older copy cannot undo them: the working format and colour management (`setProjectMetadata`), and on the root timeline and
-/// each composition both projects have, the buses, each track's routing (pan, output bus, sends, automation), each
-/// clip's channel map (the mixer commands) and each item's Expression Controls (`setExpressionControl`), for the
-/// tracks and items both have. A track or item the patch adds keeps what the patch says.
+/// it or holds an older copy cannot undo them: the working format and colour management (`setProjectMetadata`), on
+/// each composition both projects have its promoted template controls (`setCompositionControls`), and on the root
+/// timeline and each existing composition the buses, each track's routing (pan, output bus, sends, automation), each
+/// clip's channel map (the mixer commands), each composition layer's template control overrides
+/// (`setCompositionControlOverride`), and each item's Expression Controls (`setExpressionControl`), for the tracks
+/// and items both have. A composition added or renamed by the patch cannot inject engine-owned buses, track routing,
+/// template controls, overrides, channel maps, or Expression Controls. Every struct here is destructured
+/// exhaustively so adding a field forces an explicit decision on whether it is engine-owned or patch-owned.
 fn keep_engine_owned(old: &Project, next: &mut Project) {
-    next.working_format = old.working_format;
-    next.color_management.clone_from(&old.color_management);
-    keep_engine_owned_in(&old.timeline, &mut next.timeline);
-    for (id, composition) in &mut next.compositions {
-        if let Some(prev) = old.compositions.get(id) {
-            keep_engine_owned_in(&prev.timeline, &mut composition.timeline);
+    let Project {
+        width: _,
+        height: _,
+        fps: _,
+        master_bus_db: _,
+        bus_audio_eq: _,
+        background: _,
+        working_format,
+        color_management,
+        timeline,
+        compositions,
+        media: _,
+        warnings: _,
+    } = next;
+    *working_format = old.working_format;
+    color_management.clone_from(&old.color_management);
+    keep_engine_owned_timeline(Some(&old.timeline), timeline);
+    for (id, composition) in compositions {
+        keep_engine_owned_composition(old.compositions.get(id), composition);
+    }
+}
+
+fn keep_engine_owned_composition(old: Option<&Composition>, next: &mut Composition) {
+    let Composition {
+        timeline,
+        fps: _,
+        duration_in_frames: _,
+        width: _,
+        height: _,
+        background: _,
+        bus_audio_eq: _,
+        controls,
+    } = next;
+    match old {
+        Some(prev) => {
+            controls.clone_from(&prev.controls);
+            keep_engine_owned_timeline(Some(&prev.timeline), timeline);
+        }
+        None => {
+            controls.clear();
+            keep_engine_owned_timeline(None, timeline);
         }
     }
 }
 
-fn keep_engine_owned_in(old: &Timeline, next: &mut Timeline) {
-    next.audio_buses.clone_from(&old.audio_buses);
-    let routing: HashMap<&str, &Routing> = old
-        .tracks
-        .iter()
-        .map(|t| (t.id.as_str(), &t.routing))
-        .collect();
-    for track in &mut next.tracks {
-        if let Some(prev) = routing.get(track.id.as_str()) {
-            track.routing.clone_from(prev);
-        }
+fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
+    let Timeline {
+        tracks,
+        layers,
+        masks,
+        controllers,
+        keyframes,
+        transitions: _,
+        windows: _,
+        adjustments,
+        audio,
+        last_end: _,
+        audio_buses,
+    } = next;
+    let strip_new = old.is_none();
+    match old {
+        Some(prev) => audio_buses.clone_from(&prev.audio_buses),
+        None => audio_buses.clear(),
     }
-    let maps: HashMap<&str, &Option<Vec<u16>>> = old
-        .audio
-        .iter()
-        .map(|a| (a.id.as_str(), &a.channel_map))
-        .chain(old.layers.iter().filter_map(|l| match &l.content {
-            Content::Video { embedded_audio, .. } => {
-                Some((l.id.as_str(), &embedded_audio.channel_map))
+
+    let old_tracks: HashMap<&str, &Track> = old
+        .map(|t| t.tracks.iter().map(|tr| (tr.id.as_str(), tr)).collect())
+        .unwrap_or_default();
+    for track in tracks {
+        keep_engine_owned_track(old_tracks.get(track.id.as_str()).copied(), track, strip_new);
+    }
+
+    let old_maps: HashMap<&str, &Option<Vec<u16>>> = old
+        .map(|t| {
+            t.audio
+                .iter()
+                .map(|a| (a.id.as_str(), &a.channel_map))
+                .chain(t.layers.iter().filter_map(|l| match &l.content {
+                    Content::Video { embedded_audio, .. } => {
+                        Some((l.id.as_str(), &embedded_audio.channel_map))
+                    }
+                    _ => None,
+                }))
+                .collect()
+        })
+        .unwrap_or_default();
+    let old_overrides: HashMap<&str, &BTreeMap<String, ControlValue>> = old
+        .map(|t| {
+            t.layers
+                .iter()
+                .map(|l| (l.id.as_str(), &l.control_overrides))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    for clip in audio.iter_mut() {
+        keep_engine_owned_audio(old_maps.get(clip.id.as_str()).copied(), clip, strip_new);
+    }
+    for layer in layers.iter_mut() {
+        keep_engine_owned_layer(
+            old_maps.get(layer.id.as_str()).copied(),
+            old_overrides.get(layer.id.as_str()).copied(),
+            layer,
+            strip_new,
+        );
+    }
+    for mask in masks.iter_mut() {
+        keep_engine_owned_mask(mask);
+    }
+    for controller in controllers.iter_mut() {
+        keep_engine_owned_controller(controller);
+    }
+    for adjustment in adjustments.iter_mut() {
+        keep_engine_owned_adjustment(adjustment);
+    }
+
+    match old {
+        Some(prev) => {
+            let item_ids = |t: &Timeline| -> Vec<String> {
+                t.layers
+                    .iter()
+                    .map(|l| &l.id)
+                    .chain(t.audio.iter().map(|a| &a.id))
+                    .chain(t.masks.iter().map(|m| &m.id))
+                    .chain(t.controllers.iter().map(|c| &c.id))
+                    .chain(t.adjustments.iter().map(|a| &a.id))
+                    .cloned()
+                    .collect()
+            };
+            let before: HashSet<String> = item_ids(prev).into_iter().collect();
+            let next_ids: Vec<String> = layers
+                .iter()
+                .map(|l| &l.id)
+                .chain(audio.iter().map(|a| &a.id))
+                .chain(masks.iter().map(|m| &m.id))
+                .chain(controllers.iter().map(|c| &c.id))
+                .chain(adjustments.iter().map(|a| &a.id))
+                .cloned()
+                .collect();
+            for id in next_ids.into_iter().filter(|id| before.contains(id)) {
+                let prev_controls = prev
+                    .keyframes
+                    .get(&id)
+                    .map(|k| k.controls.clone())
+                    .unwrap_or_default();
+                match keyframes.get_mut(&id) {
+                    Some(k) => keep_engine_owned_keyframes(Some(&prev_controls), k, false),
+                    None if !prev_controls.is_empty() => {
+                        keyframes.insert(
+                            id,
+                            ItemKeyframes {
+                                lanes: Vec::new(),
+                                links: Vec::new(),
+                                expressions: Vec::new(),
+                                controls: prev_controls,
+                            },
+                        );
+                    }
+                    None => {}
+                }
             }
-            _ => None,
-        }))
-        .collect();
-    for clip in &mut next.audio {
-        if let Some(prev) = maps.get(clip.id.as_str()) {
-            clip.channel_map.clone_from(prev);
         }
-    }
-    for layer in &mut next.layers {
-        if let Content::Video { embedded_audio, .. } = &mut layer.content
-            && let Some(prev) = maps.get(layer.id.as_str())
-        {
-            embedded_audio.channel_map.clone_from(prev);
-        }
-    }
-    let ids = |t: &Timeline| -> Vec<String> {
-        let layers = t.layers.iter().map(|l| &l.id);
-        let audio = t.audio.iter().map(|a| &a.id);
-        let masks = t.masks.iter().map(|m| &m.id);
-        let controllers = t.controllers.iter().map(|c| &c.id);
-        let adjustments = t.adjustments.iter().map(|a| &a.id);
-        layers
-            .chain(audio)
-            .chain(masks)
-            .chain(controllers)
-            .chain(adjustments)
-            .cloned()
-            .collect()
-    };
-    let before: std::collections::HashSet<String> = ids(old).into_iter().collect();
-    for id in ids(next).into_iter().filter(|id| before.contains(id)) {
-        let controls = old
-            .keyframes
-            .get(&id)
-            .map(|k| k.controls.clone())
-            .unwrap_or_default();
-        match next.keyframes.get_mut(&id) {
-            Some(k) => k.controls = controls,
-            None if !controls.is_empty() => {
-                next.keyframes.insert(
-                    id,
-                    ItemKeyframes {
-                        controls,
-                        ..ItemKeyframes::default()
-                    },
-                );
+        None => {
+            for k in keyframes.values_mut() {
+                keep_engine_owned_keyframes(None, k, true);
             }
-            None => {}
         }
+    }
+}
+
+fn keep_engine_owned_track(old: Option<&Track>, next: &mut Track, strip_new: bool) {
+    let Track {
+        id: _,
+        order: _,
+        visible: _,
+        solo: _,
+        muted: _,
+        volume: _,
+        routing,
+    } = next;
+    match old {
+        Some(prev) => routing.clone_from(&prev.routing),
+        None if strip_new => *routing = Routing::default(),
+        None => {}
+    }
+}
+
+fn keep_engine_owned_layer(
+    old_channel_map: Option<&Option<Vec<u16>>>,
+    old_overrides: Option<&BTreeMap<String, ControlValue>>,
+    next: &mut Layer,
+    strip_new: bool,
+) {
+    let Layer {
+        id: _,
+        track_id: _,
+        from: _,
+        duration_in_frames: _,
+        content,
+        source_size: _,
+        transform: _,
+        transform_3d: _,
+        crop: _,
+        blend_mode: _,
+        effects: _,
+        layer_styles: _,
+        is_guide: _,
+        auto_orient: _,
+        time_remap: _,
+        parent: _,
+        motion_layers: _,
+        motion_modifiers: _,
+        pin: _,
+        live: _,
+        live_effects: _,
+        fade_in_seconds: _,
+        fade_out_seconds: _,
+        metadata: _,
+        track_matte: _,
+        control_overrides,
+    } = next;
+    match old_overrides {
+        Some(prev) => {
+            if matches!(content, Content::Composition { .. }) {
+                control_overrides.clone_from(prev);
+            } else {
+                control_overrides.clear();
+            }
+        }
+        None if strip_new => control_overrides.clear(),
+        None => {}
+    }
+    match content {
+        Content::Video {
+            media_id: _,
+            clip: _,
+            speaks: _,
+            embedded_audio,
+            input_color: _,
+            look: _,
+            stabilization: _,
+            motion_blur: _,
+            shadow_pieces: _,
+            shadow_ranges: _,
+        } => {
+            let EmbeddedAudio {
+                muted: _,
+                has_src: _,
+                volume: _,
+                fade_in: _,
+                fade_out: _,
+                speed: _,
+                is_reversed: _,
+                pitch_semitones: _,
+                source_start_exact: _,
+                source_fps: _,
+                eq: _,
+                ducking: _,
+                channel_map,
+            } = embedded_audio.as_mut();
+            match old_channel_map {
+                Some(prev) => channel_map.clone_from(prev),
+                None if strip_new => *channel_map = None,
+                None => {}
+            }
+        }
+        Content::Image { media_id: _ }
+        | Content::Composition {
+            id: _,
+            width: _,
+            height: _,
+            source_start: _,
+            speed: _,
+            source_fps: _,
+            linked_group: _,
+        }
+        | Content::Text(_)
+        | Content::Lottie {
+            media_id: _,
+            timing: _,
+        }
+        | Content::Shape(_)
+        | Content::Subtitle(_)
+        | Content::Null => {}
+    }
+}
+
+fn keep_engine_owned_audio(
+    old_channel_map: Option<&Option<Vec<u16>>>,
+    next: &mut AudioItem,
+    strip_new: bool,
+) {
+    let AudioItem {
+        id: _,
+        track_id: _,
+        media_id: _,
+        composition_id: _,
+        from: _,
+        duration_in_frames: _,
+        source_start: _,
+        source_start_exact: _,
+        source_fps: _,
+        volume: _,
+        fade_in: _,
+        fade_out: _,
+        speed: _,
+        is_reversed: _,
+        pitch_semitones: _,
+        eq: _,
+        ducking: _,
+        metadata: _,
+        channel_map,
+        linked_group: _,
+    } = next;
+    match old_channel_map {
+        Some(prev) => channel_map.clone_from(prev),
+        None if strip_new => *channel_map = None,
+        None => {}
+    }
+}
+
+fn keep_engine_owned_mask(next: &mut MaskLayer) {
+    let MaskLayer {
+        id: _,
+        track_id: _,
+        from: _,
+        duration_in_frames: _,
+        shape: _,
+        transform: _,
+        clip: _,
+        boolean_mode: _,
+        expansion: _,
+        invert: _,
+        opacity: _,
+        feather: _,
+        corner_radius: _,
+        aspect_locked: _,
+        parent: _,
+        motion_layers: _,
+        motion_modifiers: _,
+        live: _,
+        live_path_vertices: _,
+    } = next;
+}
+
+fn keep_engine_owned_controller(next: &mut Controller) {
+    let Controller {
+        id: _,
+        track_id: _,
+        from: _,
+        duration_in_frames: _,
+        transform: _,
+        parent: _,
+        motion_layers: _,
+        motion_modifiers: _,
+        live: _,
+    } = next;
+}
+
+fn keep_engine_owned_adjustment(next: &mut AdjustmentLayer) {
+    let AdjustmentLayer {
+        id: _,
+        track_id: _,
+        from: _,
+        duration_in_frames: _,
+        effects: _,
+        live_effects: _,
+        metadata: _,
+    } = next;
+}
+
+fn keep_engine_owned_keyframes(
+    old_controls: Option<&[crate::graph::Control]>,
+    next: &mut ItemKeyframes,
+    strip_new: bool,
+) {
+    let ItemKeyframes {
+        lanes: _,
+        links: _,
+        expressions: _,
+        controls,
+    } = next;
+    match old_controls {
+        Some(prev) => {
+            controls.clear();
+            controls.extend_from_slice(prev);
+        }
+        None if strip_new => controls.clear(),
+        None => {}
     }
 }
 
@@ -380,6 +701,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
                 | "transitions"
                 | "keyframes"
                 | "compositions"
+                | "compositionControls"
                 | "masterBusDb"
                 | "busAudioEq"
                 | "audioBuses"
@@ -502,12 +824,12 @@ fn merge_keyed_array(
                 out_obj.insert(key.clone(), val.clone());
                 continue;
             }
-            let engine_mix_keys = if preserve_track_kind {
-                ENGINE_TRACK_MIX_KEYS
+            let engine_keys = if preserve_track_kind {
+                ENGINE_TRACK_KEYS
             } else {
-                ENGINE_ITEM_MIX_KEYS
+                ENGINE_ITEM_KEYS
             };
-            if engine_mix_keys.contains(&key.as_str()) {
+            if engine_keys.contains(&key.as_str()) {
                 continue;
             }
             // The engine's link stays, set or not, on an item it reads `linkedGroupId` for: the editor changes it

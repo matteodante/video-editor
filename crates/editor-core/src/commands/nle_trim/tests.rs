@@ -3284,3 +3284,142 @@ fn a_slide_between_pieces_of_one_composition_clip_runs_its_composition_on() {
         "k2 shows composition frames 88..138 at 88..138"
     );
 }
+
+#[test]
+fn slide_preview_bounds_equal_commit_bounds_on_multi_clip_slide() {
+    let clip_json = |id: &str,
+                     track: &str,
+                     media: &str,
+                     from: i64,
+                     frames: i64,
+                     start: f64,
+                     end: f64,
+                     duration: f64| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+                "type": "video", "mediaId": "{media}", "sourceWidth": 1280, "sourceHeight": 720,
+                "sourceStart": {start}, "sourceEnd": {end}, "sourceDuration": {duration},
+                "sourceFps": 30, "speed": 1, "embeddedAudioMuted": true}}"#
+        )
+    };
+    let transition_json = |id: &str, track: &str, left: &str, right: &str, frames: i64| {
+        format!(
+            r#"{{"id": "{id}", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                "leftClipId": "{left}", "rightClipId": "{right}", "trackId": "{track}",
+                "durationInFrames": {frames}}}"#
+        )
+    };
+    let key_json = |id: &str, frame: i64| {
+        format!(
+            r#"{{"itemId": "{id}", "lanes": [{{"property": "opacity",
+                "keyframes": [{{"id": "{id}-k0", "frame": {frame}, "value": 0.5, "easing": "linear"}}]}}]}}"#
+        )
+    };
+    let assert_preview_matches_commit =
+        |doc_str: &str,
+         anchor: &str,
+         linked: &[&str],
+         origins: &[(&str, &str)],
+         expected: (i64, i64)| {
+            let s = Session::from_json(doc_str, 1).expect("parse");
+            let linked_vec = strings(linked);
+            let origin_map = pairs_map(origins);
+            let empty_media = BTreeMap::new();
+            let preview = slide_preview_bounds(
+                s.project(),
+                None,
+                anchor,
+                &linked_vec,
+                &[],
+                &empty_media,
+                &origin_map,
+            )
+            .expect("slide preview bounds");
+            assert_eq!(preview, expected, "preview bounds");
+
+            let initial_from = layer(&s, anchor).from;
+            for (requested, bound) in [(-500, preview.0), (500, preview.1)] {
+                let mut test_s = Session::from_json(doc_str, 1).expect("parse");
+                let cmd = slide_of_origins(anchor, requested, linked, origins);
+                if bound == 0 {
+                    assert!(matches!(
+                        refuse(&mut test_s, cmd),
+                        SessionError::Invalid { .. }
+                    ));
+                } else {
+                    let delta = run(&mut test_s, cmd);
+                    assert!(
+                        delta.transition_breakages.is_empty(),
+                        "bound {bound} must preserve all transitions"
+                    );
+                    assert_eq!(
+                        layer(&test_s, anchor).from - initial_from,
+                        bound,
+                        "commit delta for requested {requested} must equal preview bound {bound}"
+                    );
+                }
+            }
+        };
+
+    // Scenario A: anchor (`m1`) is continuous with `l1`/`r1`, linked partner (`m2`) is NOT
+    // continuous with `l2`/`r2` and has a 20-frame crossfade `t2` with `l2` (10f handle each side).
+    // Commit slips `m2` with `m1`: `m2` (sourceStart 18) can slip left at most 8 frames before its
+    // head handle drops below 10, and `l2` (sourceEnd 100, sourceDuration 124) can grow at most 14.
+    let scenario_a = doc(
+        &[
+            clip_json("l1", "v1", "ma", 0, 100, 100.0, 200.0, 1000.0),
+            clip_json("m1", "v1", "ma", 100, 50, 200.0, 250.0, 1000.0),
+            clip_json("r1", "v1", "ma", 150, 100, 250.0, 350.0, 1000.0),
+            clip_json("l2", "v2", "mb", 0, 100, 0.0, 100.0, 124.0),
+            clip_json("m2", "v2", "mc", 100, 50, 18.0, 68.0, 500.0),
+            clip_json("r2", "v2", "md", 150, 100, 200.0, 300.0, 500.0),
+        ],
+        &format!(
+            r#""transitions": [{}], "keyframes": []"#,
+            transition_json("t2", "v2", "l2", "m2", 20)
+        ),
+    );
+    assert_preview_matches_commit(&scenario_a, "m1", &["m2"], &[], (-8, 14));
+
+    // Scenario B: anchor (`m1`) is NOT continuous, while linked partner (`m2`) IS continuous with
+    // `l2`/`r2` and has a 20-frame crossfade `t2` with `l2`. Because commit does not slip `m2`,
+    // `m2`'s head handle stays at 18 and the left limit is `r1`'s 40-frame head room, not -8.
+    let scenario_b = doc(
+        &[
+            clip_json("l1", "v1", "ma", 0, 100, 0.0, 100.0, 500.0),
+            clip_json("m1", "v1", "mb", 100, 50, 50.0, 100.0, 500.0),
+            clip_json("r1", "v1", "mc", 150, 100, 40.0, 140.0, 500.0),
+            clip_json("l2", "v2", "md", 0, 100, 0.0, 100.0, 500.0),
+            clip_json("m2", "v2", "md", 100, 50, 100.0, 150.0, 500.0),
+            clip_json("r2", "v2", "md", 150, 100, 150.0, 250.0, 500.0),
+        ],
+        &format!(
+            r#""transitions": [{}], "keyframes": []"#,
+            transition_json("t2", "v2", "l2", "m2", 20)
+        ),
+    );
+    // Right limit: `r1`/`r2` are 100 frames long, so `r` can shrink 99 frames (and `l2` has 400f
+    // tail handle while `t2` needs 10f).
+    let origins_b = [("l2", "o2"), ("m2", "o2"), ("r2", "o2")];
+    assert_preview_matches_commit(&scenario_b, "m1", &["m2"], &origins_b, (-40, 99));
+
+    // Scenario C: both tracks are continuous, `m2`'s tight head (sourceStart 5) caps the shared
+    // slip at -5 so `m1` (sourceStart 16) never loses its 10f head handle for `t1`, while `r2`
+    // has 25f head room (left limit -25) and a keyframe at local frame 12 (right limit +12).
+    let scenario_c = doc(
+        &[
+            clip_json("l1", "v1", "ma", 0, 100, 0.0, 16.0, 500.0),
+            clip_json("m1", "v1", "ma", 100, 50, 16.0, 66.0, 500.0),
+            clip_json("r1", "v1", "ma", 150, 100, 66.0, 166.0, 500.0),
+            clip_json("l2", "v2", "mb", 0, 100, 0.0, 5.0, 500.0),
+            clip_json("m2", "v2", "mb", 100, 50, 5.0, 55.0, 500.0),
+            clip_json("r2", "v2", "mb", 150, 100, 25.0, 125.0, 500.0),
+        ],
+        &format!(
+            r#""transitions": [{}], "keyframes": [{}]"#,
+            transition_json("t1", "v1", "l1", "m1", 20),
+            key_json("r2", 12)
+        ),
+    );
+    assert_preview_matches_commit(&scenario_c, "m1", &["m2"], &[], (-25, 12));
+}

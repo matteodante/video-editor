@@ -455,11 +455,18 @@ fn a_document_patch_keeps_every_engine_owned_part_on_the_root_and_inside_a_compo
     };
     for (what, ops) in cases {
         let patch = serde_json::json!({ "ops": ops }).to_string();
-        let (next, _) = apply_compat_json_patch(&original, None, &patch)
+        let (next, next_json) = apply_compat_json_patch(&original, None, &patch)
             .unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(edited(&next), "{what}: the patch's own edit applies");
         assert_eq!(engine_owned(&next), kept, "{what}");
         assert!(next.warnings.is_empty(), "{what}: {:?}", next.warnings);
+        let reparsed = Project::parse(&next_json)
+            .unwrap_or_else(|e| panic!("{what}: returned JSON must parse: {e:?}"));
+        assert_eq!(
+            engine_owned(&reparsed),
+            kept,
+            "{what}: returned JSON holds corrected engine-owned state"
+        );
 
         // Through the session: the patch, its undo and its redo.
         let mut session = crate::session::Session::from_json(ENGINE_OWNED, 1).unwrap();
@@ -486,4 +493,298 @@ fn a_document_patch_keeps_every_engine_owned_part_on_the_root_and_inside_a_compo
         serde_json::json!({"ops": [{"op": "set", "key": "audioBuses", "value": []}]}).to_string();
     let refused = apply_compat_json_patch(&original, None, &buses).unwrap_err();
     assert!(refused.0.contains("addAudioBus"), "{}", refused.0);
+}
+
+const TEMPLATE_ENGINE_OWNED: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
+    "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+    "timeline": {
+        "tracks": [{"id": "tv", "kind": "video", "visible": true, "order": 0, "items": []}],
+        "items": [
+            {"id": "inst", "trackId": "tv", "from": 0, "durationInFrames": 60,
+             "type": "composition", "compositionId": "tpl",
+             "compositionWidth": 640, "compositionHeight": 360,
+             "compositionControlOverrides": {"headline": "Live Title", "size": 48}},
+            {"id": "plain-inst", "trackId": "tv", "from": 60, "durationInFrames": 60,
+             "type": "composition", "compositionId": "tpl",
+             "compositionWidth": 640, "compositionHeight": 360}
+        ],
+        "transitions": [],
+        "keyframes": [],
+        "compositions": [
+            {"id": "tpl", "name": "Template", "fps": 30, "width": 640, "height": 360,
+             "durationInFrames": 60,
+             "compositionControls": {"version": 1, "controls": [
+                 {"id": "headline", "name": "Headline", "targetItemId": "title",
+                  "property": "text.text", "kind": "text", "defaultValue": "Default"},
+                 {"id": "size", "name": "Size", "targetItemId": "title",
+                  "property": "control:slider:size", "kind": "slider", "defaultValue": 32}
+             ]},
+             "tracks": [{"id": "tt", "kind": "video", "visible": true, "order": 0, "items": []}],
+             "items": [{"id": "title", "trackId": "tt", "from": 0, "durationInFrames": 60,
+                        "type": "text", "text": "Default"}],
+             "transitions": [],
+             "keyframes": [{"itemId": "title", "lanes": [], "links": [], "expressions": [],
+                            "controls": [{"id": "size", "name": "Size", "kind": "slider", "value": 32}]}]},
+            {"id": "holder", "name": "Holder", "fps": 30, "width": 640, "height": 360,
+             "durationInFrames": 60,
+             "tracks": [{"id": "ht", "kind": "video", "visible": true, "order": 0, "items": []}],
+             "items": [{"id": "nested-inst", "trackId": "ht", "from": 0, "durationInFrames": 60,
+                        "type": "composition", "compositionId": "tpl",
+                        "compositionWidth": 640, "compositionHeight": 360,
+                        "compositionControlOverrides": {"headline": "Nested"}}],
+             "transitions": [],
+             "keyframes": []}
+        ]
+    }}"##;
+
+#[test]
+fn template_controls_and_overrides_survive_document_patches_and_saves() {
+    let original = Project::parse(TEMPLATE_ENGINE_OWNED).unwrap();
+    assert!(original.warnings.is_empty(), "{:?}", original.warnings);
+    let expected_controls = original.compositions["tpl"].controls.clone();
+    let expected_root_overrides = original
+        .timeline
+        .layer("inst")
+        .unwrap()
+        .control_overrides
+        .clone();
+    let expected_nested_overrides = original.compositions["holder"]
+        .timeline
+        .layer("nested-inst")
+        .unwrap()
+        .control_overrides
+        .clone();
+
+    let mut stale_tpl: serde_json::Value = serde_json::from_str::<serde_json::Value>(
+        TEMPLATE_ENGINE_OWNED,
+    )
+    .unwrap()["timeline"]["compositions"][0]
+        .clone();
+    stale_tpl["durationInFrames"] = 90.into();
+    stale_tpl
+        .as_object_mut()
+        .unwrap()
+        .remove("compositionControls");
+
+    let mut stale_holder: serde_json::Value = serde_json::from_str::<serde_json::Value>(
+        TEMPLATE_ENGINE_OWNED,
+    )
+    .unwrap()["timeline"]["compositions"][1]
+        .clone();
+    stale_holder["items"][0]["from"] = 5.into();
+    stale_holder["items"][0]["compositionControlOverrides"] =
+        serde_json::json!({"headline": "Stale Nested"});
+
+    let patch = serde_json::json!({
+        "ops": [
+            {"op": "upsert", "in": "compositions", "value": stale_tpl},
+            {"op": "upsert", "in": "compositions", "value": stale_holder},
+            {"op": "upsert", "in": "items", "value": {
+                "id": "inst", "trackId": "tv", "from": 10, "durationInFrames": 60,
+                "type": "composition", "compositionId": "tpl",
+                "compositionWidth": 640, "compositionHeight": 360,
+                "compositionControlOverrides": {"headline": "Stale"}
+            }},
+            {"op": "upsert", "in": "items", "value": {
+                "id": "plain-inst", "trackId": "tv", "from": 70, "durationInFrames": 60,
+                "type": "composition", "compositionId": "tpl",
+                "compositionWidth": 640, "compositionHeight": 360,
+                "compositionControlOverrides": {"headline": "Injected"}
+            }}
+        ]
+    })
+    .to_string();
+
+    let (next, next_json) = apply_compat_json_patch(&original, None, &patch).unwrap();
+    assert_eq!(next.compositions["tpl"].duration_in_frames, 90);
+    assert_eq!(next.compositions["tpl"].controls, expected_controls);
+    assert_eq!(next.timeline.layer("inst").unwrap().from, 10);
+    assert_eq!(
+        next.timeline.layer("inst").unwrap().control_overrides,
+        expected_root_overrides
+    );
+    assert!(
+        next.timeline
+            .layer("plain-inst")
+            .unwrap()
+            .control_overrides
+            .is_empty(),
+        "an existing instance without overrides cannot have overrides injected by a patch"
+    );
+    assert_eq!(
+        next.compositions["holder"]
+            .timeline
+            .layer("nested-inst")
+            .unwrap()
+            .control_overrides,
+        expected_nested_overrides
+    );
+
+    // Returned JSON must reflect the corrected project, not the stale raw patch.
+    let reparsed = Project::parse(&next_json).unwrap();
+    assert_eq!(reparsed.compositions["tpl"].controls, expected_controls);
+    assert_eq!(
+        reparsed.timeline.layer("inst").unwrap().control_overrides,
+        expected_root_overrides
+    );
+    assert!(
+        reparsed
+            .timeline
+            .layer("plain-inst")
+            .unwrap()
+            .control_overrides
+            .is_empty()
+    );
+    assert_eq!(
+        reparsed.compositions["holder"]
+            .timeline
+            .layer("nested-inst")
+            .unwrap()
+            .control_overrides,
+        expected_nested_overrides
+    );
+
+    // Clearing template controls or overrides in the engine is not undone by merging a prior save.
+    let prior: serde_json::Value = serde_json::from_str(TEMPLATE_ENGINE_OWNED).unwrap();
+    let mut cleared = original.clone();
+    cleared
+        .compositions
+        .get_mut("tpl")
+        .unwrap()
+        .controls
+        .clear();
+    cleared
+        .timeline
+        .layers
+        .iter_mut()
+        .find(|l| l.id == "inst")
+        .unwrap()
+        .control_overrides
+        .clear();
+    let mut out: serde_json::Value = serde_json::from_str(&cleared.to_json().unwrap()).unwrap();
+    merge_non_engine_metadata(&mut out, &prior);
+    let tpl_out = out["timeline"]["compositions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "tpl")
+        .unwrap();
+    assert!(tpl_out.get("compositionControls").is_none(), "{tpl_out}");
+    let inst_out = out["timeline"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "inst")
+        .unwrap();
+    assert!(
+        inst_out.get("compositionControlOverrides").is_none(),
+        "{inst_out}"
+    );
+}
+
+#[test]
+fn newly_added_or_renamed_composition_in_patch_strips_engine_owned_state() {
+    let original = Project::parse(TEMPLATE_ENGINE_OWNED).unwrap();
+    let injected_comp = |id: &str| {
+        serde_json::json!({
+            "id": id,
+            "name": "Injected",
+            "fps": 30,
+            "width": 640,
+            "height": 360,
+            "durationInFrames": 48,
+            "audioBuses": [{"id": "rogue-bus", "name": "Rogue", "volume": -3}],
+            "compositionControls": {
+                "version": 1,
+                "controls": [{
+                    "id": "evil", "name": "Evil", "targetItemId": "nt",
+                    "property": "text.text", "kind": "text", "defaultValue": "Nope"
+                }]
+            },
+            "tracks": [
+                {"id": "na", "kind": "audio", "visible": true, "order": 0, "items": [],
+                 "pan": 0.75, "outputBusId": "rogue-bus",
+                 "sends": [{"busId": "rogue-bus", "levelDb": -6}],
+                 "automation": {"volume": [{"frame": 0, "value": -12, "easing": "linear"}]}},
+                {"id": "nv", "kind": "video", "visible": true, "order": 1, "items": []}
+            ],
+            "items": [
+                {"id": "nac", "trackId": "na", "from": 0, "durationInFrames": 48,
+                 "type": "audio", "mediaId": "m", "audioChannelMap": [1, 0]},
+                {"id": "nvc", "trackId": "nv", "from": 0, "durationInFrames": 48,
+                 "type": "video", "mediaId": "mv", "src": "x.mov", "audioChannelMap": [0]},
+                {"id": "nt", "trackId": "nv", "from": 0, "durationInFrames": 48,
+                 "type": "text", "text": "Hello"},
+                {"id": "ninst", "trackId": "nv", "from": 0, "durationInFrames": 48,
+                 "type": "composition", "compositionId": "tpl",
+                 "compositionWidth": 640, "compositionHeight": 360,
+                 "compositionControlOverrides": {"headline": "Sneaky"}}
+            ],
+            "transitions": [],
+            "keyframes": [{
+                "itemId": "nt", "lanes": [], "links": [], "expressions": [],
+                "controls": [{"id": "sneak", "name": "Sneak", "kind": "slider", "value": 99}]
+            }]
+        })
+    };
+
+    // Adding a brand-new composition and renaming an existing one ("holder" -> "holder-renamed").
+    let patch = serde_json::json!({
+        "ops": [
+            {"op": "upsert", "in": "compositions", "value": injected_comp("brand-new")},
+            {"op": "remove", "in": "compositions", "id": "holder"},
+            {"op": "upsert", "in": "compositions", "value": injected_comp("holder-renamed")}
+        ]
+    })
+    .to_string();
+
+    for base in [None, Some(TEMPLATE_ENGINE_OWNED)] {
+        let (next, next_json) = apply_compat_json_patch(&original, base, &patch).unwrap();
+        let reparsed = Project::parse(&next_json).unwrap();
+        for (label, proj) in [("project", &next), ("returned json", &reparsed)] {
+            for cid in ["brand-new", "holder-renamed"] {
+                let comp = &proj.compositions[cid];
+                assert!(comp.controls.is_empty(), "{label} {cid}: controls stripped");
+                assert!(
+                    comp.timeline.audio_buses.is_empty(),
+                    "{label} {cid}: audioBuses stripped"
+                );
+                for track in &comp.timeline.tracks {
+                    assert_eq!(
+                        track.routing,
+                        Default::default(),
+                        "{label} {cid} track {}: routing reset",
+                        track.id
+                    );
+                }
+                for clip in &comp.timeline.audio {
+                    assert!(
+                        clip.channel_map.is_none(),
+                        "{label} {cid} audio {}: channel_map stripped",
+                        clip.id
+                    );
+                }
+                for layer in &comp.timeline.layers {
+                    assert!(
+                        layer.control_overrides.is_empty(),
+                        "{label} {cid} layer {}: control_overrides stripped",
+                        layer.id
+                    );
+                    if let Content::Video { embedded_audio, .. } = &layer.content {
+                        assert!(
+                            embedded_audio.channel_map.is_none(),
+                            "{label} {cid} video {}: channel_map stripped",
+                            layer.id
+                        );
+                    }
+                }
+                for (item_id, kf) in &comp.timeline.keyframes {
+                    assert!(
+                        kf.controls.is_empty(),
+                        "{label} {cid} keyframes {item_id}: expression controls stripped"
+                    );
+                }
+            }
+        }
+    }
 }
