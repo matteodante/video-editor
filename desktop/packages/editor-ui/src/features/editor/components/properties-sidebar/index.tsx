@@ -352,16 +352,19 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
-                    className="h-5 shrink-0 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                    size="icon"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                    style={{
+                      width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                      height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                    }}
                     data-testid="inspector-open-in-motion"
                     aria-label={t('timeline.contextMenu.openInMotion')}
                     data-tooltip={t('timeline.contextMenu.openInMotion')}
                     data-tooltip-side="bottom"
                     onClick={() => openItemsInMotion(selectedItemIds)}
                   >
-                    <Spline className="h-3 w-3" />
-                    <span>Motion</span>
+                    <Spline className="h-3.5 w-3.5" />
                   </Button>
                 )}
                 <Button

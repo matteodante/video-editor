@@ -37,7 +37,10 @@ export function ExportSettingsFooter({
   const { t } = useTranslation()
 
   return (
-    <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">
+    <div
+      data-testid="export-settings-footer"
+      className="shrink-0 flex justify-end gap-2 border-t border-border bg-background pt-3"
+    >
       <Button variant="outline" onClick={onClose}>
         {t('common.cancel')}
       </Button>

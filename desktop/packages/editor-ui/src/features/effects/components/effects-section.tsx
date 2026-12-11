@@ -53,6 +53,7 @@ import {
 } from '@/features/effects/utils/effect-keyframes'
 import { useKeyframesByItemId } from '../hooks/use-keyframes-by-item-id'
 import { computeShotColorMatchWithHost } from '../utils/native-shot-color-match'
+import type { WasmPluginDescriptorInfo } from '@editor/host-bridge'
 import { OfxEffectsHost } from './ofx-effects-host'
 
 interface EffectsSectionProps {
@@ -739,6 +740,36 @@ export const EffectsSection = memo(function EffectsSection({
     </div>
   )
 
+  const handleApplyWasmPlugin = useCallback(
+    (plugin: WasmPluginDescriptorInfo) => {
+      const params: Record<string, number | boolean | string> = {
+        pluginId: plugin.id,
+        pluginName: plugin.name,
+      }
+      for (const param of plugin.parameters) {
+        if (!param.defaultJson) continue
+        try {
+          const parsed: unknown = JSON.parse(param.defaultJson)
+          if (typeof parsed === 'number' || typeof parsed === 'boolean' || typeof parsed === 'string') {
+            params[param.name] = parsed
+          } else if (Array.isArray(parsed)) {
+            params[param.name] = JSON.stringify(parsed)
+          }
+        } catch {
+          // Ignore malformed default JSON.
+        }
+      }
+      itemIds.forEach((id) => {
+        addEffect(id, {
+          type: 'gpu-effect',
+          gpuEffectType: `wasm.${plugin.id}`,
+          params,
+        } as GpuEffect)
+      })
+    },
+    [itemIds],
+  )
+
   const effectList = (
     <div className="space-y-0">
       {items[0] && (
@@ -747,6 +778,7 @@ export const EffectsSection = memo(function EffectsSection({
           effects={effects}
           onParamChange={handleGpuParamChange}
           onToggleEnabled={handleToggle}
+          onApplyWasmPlugin={handleApplyWasmPlugin}
         />
       )}
       {effects.map((effect, effectIndex) => {

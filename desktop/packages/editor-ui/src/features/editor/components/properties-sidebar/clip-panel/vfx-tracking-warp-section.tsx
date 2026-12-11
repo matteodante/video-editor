@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef } from 'react'
+import { memo, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Crosshair, Pin, Video } from 'lucide-react'
 import { toast } from 'sonner'
@@ -16,7 +16,14 @@ import { PropertySection } from '../components'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
-import { useSessionStore } from '@/features/editor/deps/timeline-store'
+import {
+  useCompositionNavigationStore,
+  useSessionStore,
+} from '@/features/editor/deps/timeline-store'
+import {
+  sourceToTimelineFrames,
+  timelineToSourceFrames,
+} from '@/features/editor/deps/timeline-utils'
 import {
   CameraTrackerPanel,
   TrackerControls,
@@ -40,6 +47,123 @@ function isTwoPointCurve(
   return !('referencePosition' in curve)
 }
 
+function readClipTimingParams(item: TimelineItem, timelineFps: number): {
+  sourceStart: number
+  sourceMaxFrame: number | null
+  sourceFps: number
+  speed: number
+} {
+  const sourceStart =
+    'sourceStart' in item && typeof item.sourceStart === 'number' && Number.isFinite(item.sourceStart)
+      ? Math.max(0, item.sourceStart)
+      : 0
+  const sourceFps =
+    'sourceFps' in item && typeof item.sourceFps === 'number' && item.sourceFps > 0
+      ? item.sourceFps
+      : timelineFps
+  const speed =
+    'speed' in item && typeof item.speed === 'number' && Number.isFinite(item.speed) && item.speed > 0
+      ? item.speed
+      : 1
+  const sourceEnd =
+    'sourceEnd' in item && typeof item.sourceEnd === 'number' && item.sourceEnd > sourceStart
+      ? Math.floor(item.sourceEnd) - 1
+      : null
+  const sourceDurationEnd =
+    'sourceDuration' in item && typeof item.sourceDuration === 'number' && item.sourceDuration > 0
+      ? Math.floor(item.sourceDuration) - 1
+      : null
+  const sourceMaxFrame =
+    sourceEnd !== null && sourceDurationEnd !== null
+      ? Math.min(sourceEnd, sourceDurationEnd)
+      : (sourceEnd ?? sourceDurationEnd)
+  return { sourceStart, sourceMaxFrame, sourceFps, speed }
+}
+
+export function timelineFrameToSourceFrame(
+  timelineFrame: number,
+  item: TimelineItem,
+  timelineFps: number,
+): number {
+  const { sourceStart, sourceMaxFrame, sourceFps, speed } = readClipTimingParams(item, timelineFps)
+  const localTimelineOffset = Math.max(0, timelineFrame - item.from)
+  const srcOffset = timelineToSourceFrames(localTimelineOffset, speed, timelineFps, sourceFps)
+  const raw = Math.max(0, Math.round(sourceStart + srcOffset))
+  if (sourceMaxFrame !== null) {
+    return Math.min(sourceMaxFrame, raw)
+  }
+  return raw
+}
+
+export function sourceFrameToTimelineFrame(
+  sourceFrame: number,
+  item: TimelineItem,
+  timelineFps: number,
+): number {
+  const { sourceStart, sourceFps, speed } = readClipTimingParams(item, timelineFps)
+  const srcDelta = sourceFrame - sourceStart
+  const tlDelta = sourceToTimelineFrames(srcDelta, speed, sourceFps, timelineFps)
+  return Math.max(item.from, Math.round(item.from + tlDelta))
+}
+
+function mapPointCurveToTimeline(
+  curve: PointTrackCurve | TwoPointTrackCurve,
+  item: TimelineItem,
+  timelineFps: number,
+): PointTrackCurve | TwoPointTrackCurve {
+  const mapFrame = (srcFrame: number) => sourceFrameToTimelineFrame(srcFrame, item, timelineFps)
+  if (isTwoPointCurve(curve)) {
+    return {
+      ...curve,
+      referenceFrame: mapFrame(curve.referenceFrame),
+      samples: curve.samples.map((s) => ({
+        ...s,
+        frame: mapFrame(s.frame),
+      })),
+    }
+  }
+  return {
+    ...curve,
+    referenceFrame: mapFrame(curve.referenceFrame),
+    samples: curve.samples.map((s) => ({
+      ...s,
+      frame: mapFrame(s.frame),
+    })),
+  }
+}
+
+export function buildCameraSolveSpawnTarget(
+  action: CameraTrackerContextAction,
+  trackId: string,
+  origin: readonly [number, number, number],
+  id = `spawn-${Date.now().toString(36)}`,
+): {
+  id: string
+  trackId: string
+  kind: { kind: 'text' | 'shadowCatcher' | 'null' }
+  position: readonly [number, number, number]
+  orientation: readonly [number, number, number]
+  scale: readonly [number, number, number]
+} | null {
+  const kind =
+    action === 'createTextAndCamera'
+      ? ('text' as const)
+      : action === 'createShadowCatcher'
+        ? ('shadowCatcher' as const)
+        : action === 'createNullAndCamera'
+          ? ('null' as const)
+          : null
+  if (!kind) return null
+  return {
+    id,
+    trackId,
+    kind: { kind },
+    position: origin,
+    orientation: [0, 0, 0] as readonly [number, number, number],
+    scale: [100, 100, 100] as readonly [number, number, number],
+  }
+}
+
 export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
   items,
   canvas,
@@ -47,8 +171,10 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
   const { t } = useTranslation()
   const primary = items[0]
   const mediaById = useMediaLibraryStore((s) => s.mediaById)
+  const revision = useSessionStore((s) => s.revision)
 
   const warpActive = usePuppetWarpStore((s) => s.isActive)
+  const warpLayerId = usePuppetWarpStore((s) => s.activeLayerId)
   const trackerActive = useTrackerStore((s) => s.isActive)
   const cameraTrackerActive = useCameraTrackerStore((s) => s.isActive)
 
@@ -57,6 +183,16 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
   const lastMaskCurveRef = useRef<MaskTrackCurve | null>(null)
 
   const projectSize = { width: canvas.width, height: canvas.height }
+
+  // Keep WarpInspector hydrated on clip change and Undo/Redo.
+  useEffect(() => {
+    if (!primary || !warpActive) return
+    if (warpLayerId !== primary.id) {
+      usePuppetWarpStore.getState().startSession(primary.id)
+    } else {
+      usePuppetWarpStore.getState().hydrateFromItem(primary.id, primary.effects)
+    }
+  }, [primary, revision, warpActive, warpLayerId])
 
   const resolveMediaPath = useCallback((): string | null => {
     if (!primary || !('mediaId' in primary) || typeof primary.mediaId !== 'string') return null
@@ -73,13 +209,25 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
         toast.error(t('interchange.errors.engineUnavailable'))
         return
       }
-      const refFrame = usePlaybackStore.getState().currentFrame
-      const startFrame = Math.max(0, primary.from)
-      const endFrame = Math.max(startFrame + 1, primary.from + primary.durationInFrames - 1)
-      store.setTrackingStatus(true, refFrame)
+      const timelineStart = Math.max(0, primary.from)
+      const timelineEnd = Math.max(timelineStart, primary.from + Math.max(1, primary.durationInFrames) - 1)
+      const currentTlFrame = usePlaybackStore.getState().currentFrame
+      const clampedTlRef = Math.min(timelineEnd, Math.max(timelineStart, currentTlFrame))
+
+      const startFrame = timelineFrameToSourceFrame(timelineStart, primary, canvas.fps)
+      const endFrame = Math.max(
+        startFrame + 1,
+        timelineFrameToSourceFrame(timelineEnd, primary, canvas.fps),
+      )
+      const refFrame = Math.min(
+        endFrame,
+        Math.max(startFrame, timelineFrameToSourceFrame(clampedTlRef, primary, canvas.fps)),
+      )
+
+      store.setTrackingStatus(true, clampedTlRef)
       try {
         if (store.mode === 'point' || store.mode === 'two-point') {
-          const curve = await tracker.trackPoint({
+          const rawCurve = await tracker.trackPoint({
             mediaPath,
             startFrame,
             endFrame,
@@ -88,6 +236,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
             secondaryPosition: store.mode === 'two-point' ? store.pointB.center : null,
             direction,
           })
+          const curve = mapPointCurveToTimeline(rawCurve, primary, canvas.fps)
           lastPointCurveRef.current = curve
           const samples = isTwoPointCurve(curve)
             ? curve.samples.map((s) => ({
@@ -102,7 +251,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
               }))
           store.setTrackedSamples(samples)
         } else if (store.mode === 'planar') {
-          const curve = await tracker.trackPlanar({
+          const rawCurve = await tracker.trackPlanar({
             mediaPath,
             startFrame,
             endFrame,
@@ -115,6 +264,14 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
             ],
             direction,
           })
+          const curve: PlanarTrackCurve = {
+            ...rawCurve,
+            referenceFrame: sourceFrameToTimelineFrame(rawCurve.referenceFrame, primary, canvas.fps),
+            samples: rawCurve.samples.map((s) => ({
+              ...s,
+              frame: sourceFrameToTimelineFrame(s.frame, primary, canvas.fps),
+            })),
+          }
           lastPlanarCurveRef.current = curve
           store.setTrackedSamples(
             curve.samples.map((s) => ({
@@ -130,7 +287,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
             inHandle: [0, 0] as readonly [number, number],
             outHandle: [0, 0] as readonly [number, number],
           }))
-          const curve = await tracker.trackMask({
+          const rawCurve = await tracker.trackMask({
             mediaPath,
             startFrame,
             endFrame,
@@ -138,6 +295,14 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
             vertices,
             direction,
           })
+          const curve: MaskTrackCurve = {
+            ...rawCurve,
+            referenceFrame: sourceFrameToTimelineFrame(rawCurve.referenceFrame, primary, canvas.fps),
+            samples: rawCurve.samples.map((s) => ({
+              ...s,
+              frame: sourceFrameToTimelineFrame(s.frame, primary, canvas.fps),
+            })),
+          }
           lastMaskCurveRef.current = curve
           store.setTrackedSamples(
             curve.samples.map((s) => ({
@@ -153,7 +318,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
         store.setTrackingStatus(false, null)
       }
     },
-    [primary, resolveMediaPath, t],
+    [canvas.fps, primary, resolveMediaPath, t],
   )
 
   const handleStep2D = useCallback((deltaFrames: -1 | 1) => {
@@ -166,10 +331,12 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       if (!primary) return
       const store = useTrackerStore.getState()
       const targetId = store.targetItemId ?? primary.id
+      const compositionId = useCompositionNavigationStore.getState().activeCompositionId ?? undefined
       if ((store.mode === 'point' || store.mode === 'two-point') && lastPointCurveRef.current) {
         const curve = lastPointCurveRef.current
         const cmd: EditorCommand = {
           op: 'applyPointTrack',
+          ...(compositionId ? { composition_id: compositionId } : {}),
           item_id: targetId,
           track: isTwoPointCurve(curve)
             ? { source: 'twoPoint', ...curve }
@@ -185,6 +352,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       } else if (store.mode === 'planar' && lastPlanarCurveRef.current) {
         const cmd: EditorCommand = {
           op: 'applyPlanarTrack',
+          ...(compositionId ? { composition_id: compositionId } : {}),
           item_id: targetId,
           curve: lastPlanarCurveRef.current,
         }
@@ -194,6 +362,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       } else if (store.mode === 'mask' && lastMaskCurveRef.current) {
         const cmd: EditorCommand = {
           op: 'applyMaskTrack',
+          ...(compositionId ? { composition_id: compositionId } : {}),
           item_id: targetId,
           curve: lastMaskCurveRef.current,
         }
@@ -214,8 +383,14 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       store.setError(t('interchange.errors.engineUnavailable'))
       return
     }
-    const startFrame = Math.max(0, primary.from)
-    const endFrame = Math.max(startFrame + 1, primary.from + primary.durationInFrames - 1)
+    const timelineStart = Math.max(0, primary.from)
+    const timelineEnd = Math.max(timelineStart, primary.from + Math.max(1, primary.durationInFrames) - 1)
+    const startFrame = timelineFrameToSourceFrame(timelineStart, primary, canvas.fps)
+    const endFrame = Math.max(
+      startFrame + 1,
+      timelineFrameToSourceFrame(timelineEnd, primary, canvas.fps),
+    )
+
     store.setSolving(true)
     store.setProgress({
       stage: 'extracting',
@@ -237,10 +412,11 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
               : { mode: 'auto' },
         },
       })
+      const mapFrame = (srcFrame: number) => sourceFrameToTimelineFrame(srcFrame, primary, canvas.fps)
       store.setSolve({
         width: solve.width,
         height: solve.height,
-        startFrame: solve.startFrame,
+        startFrame: mapFrame(solve.startFrame),
         focalLengthPx: solve.focalLengthPx,
         focalLengthMm: solve.focalLengthMm,
         filmSizeMm: solve.filmSizeMm,
@@ -248,7 +424,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
         rmsReprojectionErrorPx: solve.rmsReprojectionErrorPx,
         extractedTrackCount: solve.extractedTrackCount,
         poses: solve.poses.map((p) => ({
-          frame: p.frame,
+          frame: mapFrame(p.frame),
           position: [p.position[0], p.position[1], p.position[2]],
           orientation: [p.orientation[0], p.orientation[1], p.orientation[2]],
           rotationW2c: [...p.rotationW2c],
@@ -261,7 +437,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
           position: [pt.position[0], pt.position[1], pt.position[2]],
           meanReprojectionErrorPx: pt.meanReprojectionErrorPx,
           observations: pt.observations.map((obs) => ({
-            frame: obs.frame,
+            frame: mapFrame(obs.frame),
             position: [obs.position[0], obs.position[1]],
             reprojectionErrorPx: obs.reprojectionErrorPx,
           })),
@@ -274,7 +450,7 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
       store.setSolving(false)
       store.setProgress(null)
     }
-  }, [primary, resolveMediaPath, t])
+  }, [canvas.fps, primary, resolveMediaPath, t])
 
   const handleCameraTrackerAction = useCallback(
     async (action: CameraTrackerContextAction, selectedPointIds: number[]) => {
@@ -321,38 +497,13 @@ export const VfxTrackingWarpSection = memo(function VfxTrackingWarpSection({
           alignSolve: true,
         })
         const plane = 'plane' in result ? result.plane : result
-        const spawnTarget =
-          action === 'createTextAndCamera'
-            ? {
-                id: `spawn-${Date.now().toString(36)}`,
-                trackId: primary.trackId,
-                kind: { kind: 'text' as const },
-                position: plane.origin,
-                orientation: [0, 0, 0] as readonly [number, number, number],
-                scale: [1, 1, 1] as readonly [number, number, number],
-              }
-            : action === 'createShadowCatcher'
-              ? {
-                  id: `spawn-${Date.now().toString(36)}`,
-                  trackId: primary.trackId,
-                  kind: { kind: 'shadowCatcher' as const },
-                  position: plane.origin,
-                  orientation: [0, 0, 0] as readonly [number, number, number],
-                  scale: [1, 1, 1] as readonly [number, number, number],
-                }
-              : action === 'createNullAndCamera'
-                ? {
-                    id: `spawn-${Date.now().toString(36)}`,
-                    trackId: primary.trackId,
-                    kind: { kind: 'null' as const },
-                    position: plane.origin,
-                    orientation: [0, 0, 0] as readonly [number, number, number],
-                    scale: [1, 1, 1] as readonly [number, number, number],
-                  }
-                : null
+        const spawnTarget = buildCameraSolveSpawnTarget(action, primary.trackId, plane.origin)
+        const compositionId =
+          useCompositionNavigationStore.getState().activeCompositionId ?? undefined
 
         const cmd: EditorCommand = {
           op: 'applyCameraSolve',
+          ...(compositionId ? { composition_id: compositionId } : {}),
           camera_id: `tracked-cam-${Date.now().toString(36)}`,
           camera_name: 'Tracked Camera',
           track_id: primary.trackId,

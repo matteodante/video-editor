@@ -1,4 +1,5 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type {
@@ -9,8 +10,15 @@ import type {
   OfxScanReportInfo,
   WasmPluginDescriptorInfo,
 } from '@editor/host-bridge'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
 import { getHostBridge } from '@/studio/desktop/bridge'
+import { createLogger } from '@/shared/logging/logger'
 import { useSelectionStore } from '@/shared/state/selection'
+import type { Project, ProjectTimeline } from '@/types/project'
+import type { MediaMetadata } from '@/types/storage'
+import { createProject as createProjectInStorage } from '@/infrastructure/storage'
+import { useProjectStore } from '@/features/editor/deps/projects'
 import {
   importInterchangeDialog,
   type InterchangeDialogMode,
@@ -22,6 +30,7 @@ import {
 } from '@/features/editor/deps/export-contract'
 import {
   addEffect,
+  useCompositionNavigationStore,
   useItemsStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
@@ -50,6 +59,8 @@ import {
   type MulticamSyncMethod,
 } from '@/features/multicam'
 
+const log = createLogger('ToolbarFeatureDialogs')
+
 const LazyTimelineInterchangeDialog = lazy(() =>
   importInterchangeDialog().then((mod) => ({ default: mod.TimelineInterchangeDialog })),
 )
@@ -59,6 +70,10 @@ const FORMAT_EXTENSION: Record<InterchangeFormat, string> = {
   fcpxml: 'fcpxml',
   edl: 'edl',
   aaf: 'aaf',
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function normalizeOfxParamType(raw: string): OfxParamType {
@@ -229,6 +244,161 @@ function mapInterchangeWarnings(
   }))
 }
 
+export function buildOfxEffectParams(
+  plugin: OfxPluginDescriptor,
+): Record<string, number | boolean | string> {
+  const initial = buildInitialOfxParamMap(plugin)
+  const serializedParams: Record<string, number | boolean | string> = {
+    pluginId: plugin.id,
+    pluginName: plugin.name,
+    bundlePath: plugin.bundlePath,
+  }
+  for (const [k, v] of Object.entries(initial)) {
+    serializedParams[k] = serializeOfxParamForSession(v)
+  }
+  return serializedParams
+}
+
+export function buildWasmEffectParams(
+  plugin: WasmPluginDescriptor,
+  wasmPath: string,
+): Record<string, number | boolean | string> {
+  const params: Record<string, number | boolean | string> = {
+    pluginId: plugin.id,
+    pluginName: plugin.name,
+    wasmPath,
+  }
+  for (const param of plugin.parameters) {
+    if (!param.defaultJson) continue
+    try {
+      const parsed: unknown = JSON.parse(param.defaultJson)
+      if (typeof parsed === 'number' || typeof parsed === 'boolean' || typeof parsed === 'string') {
+        params[param.name] = parsed
+      } else if (Array.isArray(parsed)) {
+        params[param.name] = JSON.stringify(parsed)
+      }
+    } catch {
+      // Ignore malformed default JSON.
+    }
+  }
+  return params
+}
+
+export function resolveAngleTimecode(
+  angle: MulticamAngle,
+  mediaById: Readonly<Record<string, MediaMetadata>>,
+  fallbackFps: number,
+): { timecode: string; fps: number } {
+  const media = mediaById[angle.mediaId]
+  const mediaRecord = media as unknown as Record<string, unknown> | undefined
+  const candidate =
+    (typeof mediaRecord?.timecode === 'string' && mediaRecord.timecode.trim()) ||
+    (typeof mediaRecord?.startTimecode === 'string' && mediaRecord.startTimecode.trim()) ||
+    (typeof angle.timecode === 'string' && angle.timecode.trim()) ||
+    '00:00:00:00'
+  const fps =
+    media && typeof media.fps === 'number' && Number.isFinite(media.fps) && media.fps > 0
+      ? media.fps
+      : fallbackFps
+  return { timecode: candidate, fps }
+}
+
+function computeTimelineDurationSeconds(timeline: ProjectTimeline | undefined, fps: number): number {
+  if (!timeline || !Array.isArray(timeline.items) || timeline.items.length === 0) return 0
+  let maxEndFrame = 0
+  for (const item of timeline.items) {
+    const end = (item.from ?? 0) + Math.max(0, item.durationInFrames ?? 0)
+    if (end > maxEndFrame) maxEndFrame = end
+  }
+  return fps > 0 ? maxEndFrame / fps : 0
+}
+
+export function buildImportedProjectFromJson(
+  projectJson: string,
+  fallbackName: string,
+  defaults: { width: number; height: number; fps: number },
+): Project {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(projectJson)
+  } catch (err) {
+    throw new Error(
+      `Invalid imported project JSON: ${err instanceof Error ? err.message : String(err)}`,
+    )
+  }
+  if (!isRecord(parsed)) {
+    throw new Error('Invalid imported project JSON: expected an object')
+  }
+
+  const now = Date.now()
+  const rawMeta = isRecord(parsed.metadata) ? parsed.metadata : {}
+  const width =
+    typeof rawMeta.width === 'number' && Number.isFinite(rawMeta.width) && rawMeta.width > 0
+      ? rawMeta.width
+      : defaults.width
+  const height =
+    typeof rawMeta.height === 'number' && Number.isFinite(rawMeta.height) && rawMeta.height > 0
+      ? rawMeta.height
+      : defaults.height
+  const fps =
+    typeof rawMeta.fps === 'number' && Number.isFinite(rawMeta.fps) && rawMeta.fps > 0
+      ? rawMeta.fps
+      : defaults.fps
+  const backgroundColor =
+    typeof rawMeta.backgroundColor === 'string' ? rawMeta.backgroundColor : '#000000'
+
+  const rawTimeline = isRecord(parsed.timeline) ? (parsed.timeline as unknown as ProjectTimeline) : undefined
+  const name =
+    typeof parsed.name === 'string' && parsed.name.trim().length > 0
+      ? parsed.name.trim()
+      : fallbackName || 'Imported Project'
+  const id = `proj-import-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const duration =
+    typeof parsed.duration === 'number' && Number.isFinite(parsed.duration) && parsed.duration >= 0
+      ? parsed.duration
+      : computeTimelineDurationSeconds(rawTimeline, fps)
+
+  const mediaMap: Record<string, string> | undefined = isRecord(parsed.media)
+    ? Object.fromEntries(
+        Object.entries(parsed.media).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+      )
+    : undefined
+
+  return {
+    id,
+    name,
+    description: typeof parsed.description === 'string' ? parsed.description : '',
+    createdAt: now,
+    updatedAt: now,
+    duration,
+    schemaVersion: '2.1',
+    metadata: {
+      width,
+      height,
+      fps,
+      backgroundColor,
+    },
+    ...(rawTimeline ? { timeline: rawTimeline } : {}),
+    ...(mediaMap && Object.keys(mediaMap).length > 0 ? { media: mediaMap } : {}),
+  }
+}
+
+export async function persistImportedProjectJson(
+  projectJson: string,
+  fallbackName: string,
+  defaults: { width: number; height: number; fps: number },
+  saveProject: (project: Project) => Promise<Project> = createProjectInStorage,
+): Promise<Project> {
+  const importedProject = buildImportedProjectFromJson(projectJson, fallbackName, defaults)
+  const saved = await saveProject(importedProject)
+  useProjectStore.setState((state) => ({
+    projects: state.projects.some((p) => p.id === saved.id)
+      ? state.projects
+      : [...state.projects, saved],
+  }))
+  return saved
+}
+
 export interface ToolbarFeatureDialogsProps {
   project: {
     id: string
@@ -244,6 +414,7 @@ export interface ToolbarFeatureDialogsProps {
   wasmCandidate: { path: string; plugin: WasmPluginDescriptor } | null
   onCloseWasmCandidate: () => void
   aeReport: AeImportReport | null
+  aeProjectJson?: string | null
   onCloseAeReport: () => void
 }
 
@@ -256,15 +427,18 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
   wasmCandidate,
   onCloseWasmCandidate,
   aeReport,
+  aeProjectJson,
   onCloseAeReport,
 }: ToolbarFeatureDialogsProps) {
   const { t } = useTranslation()
+  const router = useRouter({ warn: false })
   const [ofxScanning, setOfxScanning] = useState(false)
   const [ofxDirectories, setOfxDirectories] = useState<string[]>([])
   const [ofxDisabledIds, setOfxDisabledIds] = useState<Set<string>>(() => new Set())
   const [ofxReport, setOfxReport] = useState<OfxScanReport | null>(null)
   const [wasmInstalling, setWasmInstalling] = useState(false)
   const [wasmError, setWasmError] = useState<string | null>(null)
+  const persistedImportIdByJsonRef = useRef<Map<string, string>>(new Map())
 
   const multicamSyncOpen = useMulticamStore((s) => s.isSyncDialogOpen)
   const multicamSyncMethod = useMulticamStore((s) => s.syncMethod)
@@ -276,6 +450,15 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
   const items = useItemsStore((s) => s.items)
   const tracks = useItemsStore((s) => s.tracks)
   const mediaById = useMediaLibraryStore((s) => s.mediaById)
+
+  const navigateToProject = useCallback(
+    (projectId: string) => {
+      if (router && typeof router.navigate === 'function') {
+        void router.navigate({ to: '/editor/$projectId', params: { projectId } })
+      }
+    },
+    [router],
+  )
 
   useEffect(() => {
     if (!ofxManagerOpen) return
@@ -295,7 +478,9 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
           },
         )
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        log.warn('Failed to list OpenFX plugins:', err)
+      })
     return () => {
       active = false
     }
@@ -355,6 +540,14 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
         defaultWidth: options.defaultWidth,
         defaultHeight: options.defaultHeight,
       })
+      if (result.projectJson) {
+        const saved = await persistImportedProjectJson(result.projectJson, result.name, {
+          width: options.defaultWidth,
+          height: options.defaultHeight,
+          fps: options.defaultFps,
+        })
+        persistedImportIdByJsonRef.current.set(result.projectJson, saved.id)
+      }
       return {
         format: options.format,
         path: openPath,
@@ -365,6 +558,61 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
     },
     [t],
   )
+
+  const handleOpenImportedProject = useCallback(
+    async (projectJson: string, fallbackName?: string) => {
+      const existingId = persistedImportIdByJsonRef.current.get(projectJson)
+      if (existingId) {
+        navigateToProject(existingId)
+        return
+      }
+      const saved = await persistImportedProjectJson(
+        projectJson,
+        fallbackName || project.name,
+        {
+          width: project.width,
+          height: project.height,
+          fps: project.fps,
+        },
+      )
+      persistedImportIdByJsonRef.current.set(projectJson, saved.id)
+      navigateToProject(saved.id)
+    },
+    [navigateToProject, project.fps, project.height, project.name, project.width],
+  )
+
+  const handleConfirmAeImport = useCallback(async () => {
+    if (!aeProjectJson) {
+      onCloseAeReport()
+      return
+    }
+    try {
+      const saved = await persistImportedProjectJson(
+        aeProjectJson,
+        aeReport?.projectName || project.name,
+        {
+          width: project.width,
+          height: project.height,
+          fps: project.fps,
+        },
+      )
+      toast.success(saved.name)
+      onCloseAeReport()
+      navigateToProject(saved.id)
+    } catch (err) {
+      log.warn('Failed to persist imported AE project:', err)
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }, [
+    aeProjectJson,
+    aeReport?.projectName,
+    navigateToProject,
+    onCloseAeReport,
+    project.fps,
+    project.height,
+    project.name,
+    project.width,
+  ])
 
   const handleScanOfx = useCallback(async () => {
     const bridge = getHostBridge()?.plugins
@@ -380,7 +628,8 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
         outOfProcess: true,
       })
       setOfxReport(mapOfxReport(report))
-    } catch {
+    } catch (err) {
+      log.warn('OpenFX plugin scan failed:', err)
       setOfxReport({
         plugins: [],
         scannedPaths: ofxDirectories,
@@ -399,11 +648,7 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
         toast.info(t('plugins.manager.title'))
         return
       }
-      const initial = buildInitialOfxParamMap(plugin)
-      const serializedParams: Record<string, number | boolean | string> = {}
-      for (const [k, v] of Object.entries(initial)) {
-        serializedParams[k] = serializeOfxParamForSession(v)
-      }
+      const serializedParams = buildOfxEffectParams(plugin)
       addEffect(targetId, {
         type: 'gpu-effect',
         gpuEffectType: ofxEffectTypeKey(plugin.id),
@@ -415,7 +660,7 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
   )
 
   const handleInstallWasm = useCallback(
-    async (plugin: WasmPluginDescriptor) => {
+    async (plugin: WasmPluginDescriptor, applyToSelectedClip = false) => {
       if (!wasmCandidate) return
       const bridge = getHostBridge()?.plugins
       if (!bridge) {
@@ -426,6 +671,16 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
       setWasmError(null)
       try {
         await bridge.validateWasmPlugin(wasmCandidate.path, { register: true })
+        if (applyToSelectedClip) {
+          const targetId = selectedItemIds[0] ?? items.find((item) => item.type === 'video')?.id
+          if (targetId) {
+            addEffect(targetId, {
+              type: 'gpu-effect',
+              gpuEffectType: `wasm.${plugin.id}`,
+              params: buildWasmEffectParams(plugin, wasmCandidate.path),
+            })
+          }
+        }
         toast.success(plugin.name)
         onCloseWasmCandidate()
       } catch (err) {
@@ -434,26 +689,33 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
         setWasmInstalling(false)
       }
     },
-    [onCloseWasmCandidate, t, wasmCandidate],
+    [items, onCloseWasmCandidate, selectedItemIds, t, wasmCandidate],
   )
 
-  const multicamCandidateAngles = useMemo<MulticamAngle[]>(() => {
-    const selectedVideo = items.filter(
+  const multicamSourceItems = useMemo(() => {
+    const selectedMedia = items.filter(
       (item) => selectedItemIds.includes(item.id) && (item.type === 'video' || item.type === 'audio'),
     )
     const pool =
-      selectedVideo.length >= 2
-        ? selectedVideo
+      selectedMedia.length >= 2
+        ? selectedMedia
         : items.filter((item) => item.type === 'video' || item.type === 'audio')
-    return pool.slice(0, 9).map((item, idx) => ({
-      angleIndex: idx,
-      label: item.label || `Cam ${idx + 1}`,
-      mediaId: 'mediaId' in item && typeof item.mediaId === 'string' ? item.mediaId : item.id,
-      sourceStartFrames: 'sourceStart' in item && typeof item.sourceStart === 'number' ? item.sourceStart : 0,
-      syncOffsetFrames: 0,
-      audioEnabled: true,
-    }))
+    return pool.slice(0, 9)
   }, [items, selectedItemIds])
+
+  const multicamCandidateAngles = useMemo<MulticamAngle[]>(
+    () =>
+      multicamSourceItems.map((item, idx) => ({
+        angleIndex: idx,
+        label: item.label || `Cam ${idx + 1}`,
+        mediaId: 'mediaId' in item && typeof item.mediaId === 'string' ? item.mediaId : item.id,
+        sourceStartFrames:
+          'sourceStart' in item && typeof item.sourceStart === 'number' ? item.sourceStart : 0,
+        syncOffsetFrames: 0,
+        audioEnabled: true,
+      })),
+    [multicamSourceItems],
+  )
 
   const handleRunMulticamSync = useCallback(
     async (method: MulticamSyncMethod) => {
@@ -486,10 +748,9 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
           })
         } else if (method === 'timecode') {
           const result = await bridge.syncTimecode({
-            angles: multicamCandidateAngles.map(() => ({
-              timecode: '00:00:00:00',
-              fps: project.fps,
-            })),
+            angles: multicamCandidateAngles.map((angle) =>
+              resolveAngleTimecode(angle, mediaById, project.fps),
+            ),
             timelineFps: project.fps,
             referenceIndex: 0,
           })
@@ -519,49 +780,70 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
     [mediaById, multicamCandidateAngles, project.fps, t],
   )
 
-  const handleCreateMulticam = useCallback((command: CreateMulticamSequenceCommand) => {
-    const typedCmd: EditorCommand = {
-      op: 'createMulticamSequence',
-      sequence_id: command.sequenceId,
-      item_id: command.itemId,
-      track_id: command.trackId,
-      name: command.name,
-      from: command.from,
-      duration_in_frames: command.durationInFrames,
-      angles: command.angles.map((a) => ({
-        angleIndex: a.angleIndex,
-        label: a.label,
-        mediaId: a.mediaId,
-        sourceStartFrames: a.sourceStartFrames,
-        syncOffsetFrames: a.syncOffsetFrames,
-        audioEnabled: a.audioEnabled,
-      })),
-      audio_mode: command.audioMode,
-      sync_method: command.syncMethod,
-      active_angle: command.activeAngle,
-    }
-    void useSessionStore
-      .getState()
-      .dispatchCommand(typedCmd, { type: 'CREATE_MULTICAM_SEQUENCE' })
-    const store = useMulticamStore.getState()
-    store.openMonitor(command.itemId, {
-      id: command.sequenceId,
-      name: command.name,
-      angles: command.angles.map((a) => ({
-        angleIndex: a.angleIndex,
-        label: a.label,
-        mediaId: a.mediaId,
-        sourceStartFrames: a.sourceStartFrames,
-        syncOffsetFrames: a.syncOffsetFrames,
-        audioEnabled: a.audioEnabled,
-      })),
-      activeAngle: command.activeAngle,
-      cuts: [],
-      audioMode: command.audioMode,
-      syncMethod: command.syncMethod,
-    })
-    store.closeSyncDialog()
-  }, [])
+  const handleCreateMulticam = useCallback(
+    async (command: CreateMulticamSequenceCommand) => {
+      const compositionId =
+        command.compositionId ??
+        useCompositionNavigationStore.getState().activeCompositionId ??
+        undefined
+      const replaceItemIds =
+        command.replaceItemIds && command.replaceItemIds.length > 0
+          ? command.replaceItemIds
+          : multicamSourceItems.map((item) => item.id)
+
+      const typedCmd: EditorCommand = {
+        op: 'createMulticamSequence',
+        ...(compositionId ? { composition_id: compositionId } : {}),
+        sequence_id: command.sequenceId,
+        item_id: command.itemId,
+        track_id: command.trackId,
+        name: command.name,
+        from: command.from,
+        duration_in_frames: command.durationInFrames,
+        angles: command.angles.map((a) => ({
+          angleIndex: a.angleIndex,
+          label: a.label,
+          mediaId: a.mediaId,
+          sourceStartFrames: a.sourceStartFrames,
+          syncOffsetFrames: a.syncOffsetFrames,
+          audioEnabled: a.audioEnabled,
+        })),
+        audio_mode: command.audioMode,
+        sync_method: command.syncMethod,
+        active_angle: command.activeAngle,
+        ...(replaceItemIds.length > 0 ? { replace_item_ids: replaceItemIds } : {}),
+      }
+      const store = useMulticamStore.getState()
+      try {
+        await useSessionStore
+          .getState()
+          .dispatchCommand(typedCmd, { type: 'CREATE_MULTICAM_SEQUENCE' })
+        store.openMonitor(command.itemId, {
+          id: command.sequenceId,
+          name: command.name,
+          angles: command.angles.map((a) => ({
+            angleIndex: a.angleIndex,
+            label: a.label,
+            mediaId: a.mediaId,
+            sourceStartFrames: a.sourceStartFrames,
+            syncOffsetFrames: a.syncOffsetFrames,
+            audioEnabled: a.audioEnabled,
+          })),
+          activeAngle: command.activeAngle,
+          cuts: [],
+          audioMode: command.audioMode,
+          syncMethod: command.syncMethod,
+        })
+        store.closeSyncDialog()
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        log.warn('Failed to create multicam sequence:', err)
+        store.setSyncResult(null, message)
+        toast.error(message)
+      }
+    },
+    [multicamSourceItems],
+  )
 
   const firstVideoTrackId = tracks.find((tr) => tr.kind !== 'audio')?.id ?? tracks[0]?.id ?? 'track-1'
   const multicamDuration = Math.max(
@@ -575,28 +857,9 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
     [multicamSyncOpen, project.id],
   )
 
-  useEffect(() => {
-    if (!ofxManagerOpen && !wasmCandidate && !aeReport) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      if (aeReport) {
-        onCloseAeReport()
-      } else if (wasmCandidate) {
-        onCloseWasmCandidate()
-      } else if (ofxManagerOpen) {
-        onCloseOfxManager()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [
-    aeReport,
-    ofxManagerOpen,
-    onCloseAeReport,
-    onCloseOfxManager,
-    onCloseWasmCandidate,
-    wasmCandidate,
-  ])
+  const hasWasmClipTarget = Boolean(
+    selectedItemIds[0] ?? items.find((item) => item.type === 'video')?.id,
+  )
 
   return (
     <>
@@ -612,14 +875,24 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
             onClose={onCloseInterchange}
             onExport={handleInterchangeExport}
             onImport={handleInterchangeImport}
+            onOpenImportedProject={handleOpenImportedProject}
           />
         </Suspense>
       )}
 
-      {ofxManagerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <Dialog
+        open={ofxManagerOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseOfxManager()
+        }}
+      >
+        <DialogContent
+          hideCloseButton
+          className="w-auto max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 bg-transparent p-0 shadow-none"
+        >
+          <DialogTitle className="sr-only">{t('plugins.manager.title')}</DialogTitle>
           <OfxPluginManagerDialog
-            open
+            open={ofxManagerOpen}
             scanning={ofxScanning}
             customDirectories={ofxDirectories}
             disabledPluginIds={ofxDisabledIds}
@@ -644,34 +917,75 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
             onAddEffect={handleAddOfxEffect}
             onClose={onCloseOfxManager}
           />
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
-      {wasmCandidate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <WasmPluginInstallDialog
-            open
-            plugin={wasmCandidate.plugin}
-            installing={wasmInstalling}
-            errorMessage={wasmError}
-            onInstall={(plugin) => {
-              void handleInstallWasm(plugin)
-            }}
-            onCancel={onCloseWasmCandidate}
-          />
-        </div>
-      )}
+      <Dialog
+        open={wasmCandidate !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseWasmCandidate()
+        }}
+      >
+        <DialogContent
+          hideCloseButton
+          className="w-auto max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 bg-transparent p-0 shadow-none"
+        >
+          <DialogTitle className="sr-only">{t('wasmAe.installDialog.title')}</DialogTitle>
+          {wasmCandidate && (
+            <div className="flex flex-col gap-2">
+              <WasmPluginInstallDialog
+                open
+                plugin={wasmCandidate.plugin}
+                installing={wasmInstalling}
+                errorMessage={wasmError}
+                onInstall={(plugin) => {
+                  void handleInstallWasm(plugin, false)
+                }}
+                onCancel={onCloseWasmCandidate}
+              />
+              {hasWasmClipTarget && (
+                <div className="flex justify-end px-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={wasmInstalling}
+                    data-testid="wasm-apply-to-clip-btn"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      void handleInstallWasm(wasmCandidate.plugin, true)
+                    }}
+                  >
+                    {t('plugins.manager.applyEffect')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
-      {aeReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <Dialog
+        open={aeReport !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseAeReport()
+        }}
+      >
+        <DialogContent
+          hideCloseButton
+          className="w-auto max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 bg-transparent p-0 shadow-none"
+        >
+          <DialogTitle className="sr-only">{t('wasmAe.aeImportDialog.title')}</DialogTitle>
           <AeImportSummaryDialog
-            open
+            open={aeReport !== null}
             report={aeReport}
-            onConfirm={onCloseAeReport}
+            onConfirm={() => {
+              void handleConfirmAeImport()
+            }}
             onClose={onCloseAeReport}
           />
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       <MulticamSyncDialog
         open={multicamSyncOpen}
@@ -687,7 +1001,9 @@ export const ToolbarFeatureDialogs = memo(function ToolbarFeatureDialogs({
         syncError={multicamSyncError}
         onSyncMethodChange={(m) => useMulticamStore.getState().setSyncMethod(m)}
         onRunSync={handleRunMulticamSync}
-        onCreate={handleCreateMulticam}
+        onCreate={(cmd) => {
+          void handleCreateMulticam(cmd)
+        }}
         onClose={() => useMulticamStore.getState().closeSyncDialog()}
       />
     </>

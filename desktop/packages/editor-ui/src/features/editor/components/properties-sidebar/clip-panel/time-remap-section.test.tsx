@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import type { CompositionItem, TimelineItem } from '@/types/timeline'
+import type { CompositionItem, TimelineItem, VideoItem } from '@/types/timeline'
+import { ExportPresetGrid } from '@/features/export/components/export-preset-grid'
+import { RotoKeyerSection } from './roto-keyer-section'
 import { TimeRemapSection } from './time-remap-section'
 
 // The assertions name translation keys, so `t` returns its key whether or not a store module imported on the way
@@ -91,5 +93,60 @@ describe('Time Remap section', () => {
     expect(render([item, { ...item, id: 'c2' }])).toBe('')
     expect(render([{ ...item, type: 'video' } as unknown as TimelineItem])).toBe('')
     expect(render([{ ...item, compositionId: 'missing' }])).toBe('')
+  })
+})
+
+describe('Pass 2 UX2-06 & P2-DATA-04 render regressions', () => {
+  it('renders category filter pills in ExportPresetGrid when presets span multiple categories', () => {
+    const html = renderToStaticMarkup(
+      <ExportPresetGrid
+        presets={[
+          { id: 'youtube-4k', labelKey: 'export.settings.presetYoutube4k' },
+          { id: 'master-prores', labelKey: 'export.settings.presetMasterProres' },
+          { id: 'prores-4444-alpha', labelKey: 'export.settings.presetProres4444Alpha' },
+          { id: 'openexr-16f', labelKey: 'export.settings.presetOpenExr16f' },
+        ]}
+        activePresetId="youtube-4k"
+        onApplyPreset={vi.fn()}
+      />,
+    )
+    expect(html).toContain('data-testid="export-preset-categories"')
+    expect(html).toContain('data-testid="export-preset-category-all"')
+    expect(html).toContain('data-testid="export-preset-category-web"')
+    expect(html).toContain('data-testid="export-preset-category-master"')
+    expect(html).toContain('data-testid="export-preset-category-alpha"')
+    expect(html).toContain('data-testid="export-preset-category-sequence"')
+  })
+
+  it('keeps working Chroma/Luma keyers in RotoKeyerSection and hides the no-op Roto Brush stub', () => {
+    const clipWithoutKeyer: VideoItem = {
+      id: 'v-plain',
+      type: 'video',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Plain',
+      src: '',
+      effects: [],
+    }
+    expect(renderToStaticMarkup(<RotoKeyerSection items={[clipWithoutKeyer]} />)).toBe('')
+
+    const clipWithKeyer: VideoItem = {
+      ...clipWithoutKeyer,
+      effects: [
+        {
+          id: 'fx-c',
+          enabled: true,
+          effect: {
+            type: 'gpu-effect',
+            gpuEffectType: 'gpu-chroma-key',
+            params: { viewMode: 'final', screenSoftness: 0.2 },
+          },
+        },
+      ],
+    }
+    const html = renderToStaticMarkup(<RotoKeyerSection items={[clipWithKeyer]} />)
+    expect(html).toContain('data-testid="chroma-key-matte-controls"')
+    expect(html).not.toContain('roto.title')
   })
 })

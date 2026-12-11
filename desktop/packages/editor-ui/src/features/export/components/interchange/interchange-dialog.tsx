@@ -45,12 +45,13 @@ export interface TimelineInterchangeDialogProps {
   onClose: () => void
   onExport?: (options: InterchangeExportOptions) => Promise<InterchangeTransferResult | null>
   onImport?: (options: InterchangeImportOptions) => Promise<InterchangeTransferResult | null>
+  onOpenImportedProject?: (projectJson: string, name?: string) => Promise<void> | void
 }
 
 type TransferStatus =
   | { kind: 'idle' }
   | { kind: 'busy' }
-  | { kind: 'done'; path?: string; name?: string }
+  | { kind: 'done'; path?: string; name?: string; projectJson?: string }
   | { kind: 'error'; message: string }
 
 function errorMessageOf(error: unknown): string {
@@ -87,6 +88,7 @@ export function TimelineInterchangeDialog({
   onClose,
   onExport,
   onImport,
+  onOpenImportedProject,
 }: TimelineInterchangeDialogProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<InterchangeDialogMode>(initialMode)
@@ -154,8 +156,24 @@ export function TimelineInterchangeDialog({
           return
         }
         setWarnings([...result.warnings])
-        setStatus({ kind: 'done', path: result.path, name: result.name })
+        setStatus({
+          kind: 'done',
+          path: result.path,
+          name: result.name,
+          projectJson: result.projectJson,
+        })
       }
+    } catch (err) {
+      setStatus({ kind: 'error', message: errorMessageOf(err) })
+    }
+  }
+
+  const handleOpenImported = async () => {
+    if (status.kind !== 'done' || !status.projectJson || !onOpenImportedProject) return
+    setStatus({ kind: 'busy' })
+    try {
+      await onOpenImportedProject(status.projectJson, status.name)
+      onClose()
     } catch (err) {
       setStatus({ kind: 'error', message: errorMessageOf(err) })
     }
@@ -379,6 +397,18 @@ export function TimelineInterchangeDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             {t('common.close')}
           </Button>
+          {mode === 'import' &&
+            status.kind === 'done' &&
+            status.projectJson &&
+            onOpenImportedProject && (
+              <Button
+                type="button"
+                data-testid="interchange-open-imported"
+                onClick={() => void handleOpenImported()}
+              >
+                {t('wasmAe.aeImportDialog.openProject', { defaultValue: 'Open Project' })}
+              </Button>
+            )}
           <Button
             type="button"
             data-testid="interchange-submit"

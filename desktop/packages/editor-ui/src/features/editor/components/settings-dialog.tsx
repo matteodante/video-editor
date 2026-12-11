@@ -364,7 +364,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const showFilmstrips = useSettingsStore((s) => s.showFilmstrips)
   const enableFilmstripExtraction = useSettingsStore((s) => s.enableFilmstripExtraction)
   const autoSaveInterval = useSettingsStore((s) => s.autoSaveInterval)
-  const maxUndoHistory = useSettingsStore((s) => s.maxUndoHistory)
   const captioningIntervalUnit = useSettingsStore((s) => s.captioningIntervalUnit)
   const captioningIntervalValue = useSettingsStore((s) => s.captioningIntervalValue)
   const defaultCaptionStylePresetId = useSettingsStore((s) => s.defaultCaptionStylePresetId)
@@ -656,23 +655,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                             </div>
                           </div>
                         )}
-                        <div className="flex items-center justify-between">
-                          <Label className="text-sm">
-                            {t('settings.general.undoHistoryDepth')}
-                          </Label>
-                          <div className="w-32 flex items-center gap-2">
-                            <Slider
-                              value={[maxUndoHistory]}
-                              onValueChange={([v]) => setSetting('maxUndoHistory', v || 10)}
-                              min={10}
-                              max={200}
-                              step={10}
-                            />
-                            <span className="text-xs text-muted-foreground w-6">
-                              {maxUndoHistory}
-                            </span>
-                          </div>
-                        </div>
                         <div className="flex items-center justify-between">
                           <Label className="text-sm">{t('settings.general.uiSounds')}</Label>
                           <Switch

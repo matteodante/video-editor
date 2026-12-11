@@ -1,7 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import type { EditorCommand, OfxParamDescriptorInfo } from '@editor/host-bridge'
+import { useTranslation } from 'react-i18next'
+import { Plus } from 'lucide-react'
+import type {
+  EditorCommand,
+  OfxParamDescriptorInfo,
+  WasmPluginDescriptorInfo,
+} from '@editor/host-bridge'
 import type { GpuEffect, ItemEffect } from '@/types/effects'
 import { getHostBridge } from '@/studio/desktop/bridge'
+import { createLogger } from '@/shared/logging/logger'
 import {
   OfxCrashBanner,
   OfxParamInspector,
@@ -15,6 +22,17 @@ import {
   type OfxParamValue,
   type OfxPluginDescriptor,
 } from '@/features/plugins'
+
+const log = createLogger('OfxEffectsHost')
+
+const INTERNAL_PLUGIN_PARAM_KEYS = new Set([
+  'pluginId',
+  'pluginName',
+  'bundlePath',
+  'wasmPath',
+  'bypassed',
+  'enabled',
+])
 
 function normalizeParamType(raw: string): OfxParamType {
   switch (raw) {
@@ -52,6 +70,36 @@ function mapParamInfo(param: OfxParamDescriptorInfo): OfxParamDescriptor {
     animatable: param.animatable,
     secret: param.secret,
     enabled: param.enabled,
+  }
+}
+
+function mapWasmParamToOfxDescriptor(
+  param: WasmPluginDescriptorInfo['parameters'][number],
+): OfxParamDescriptor {
+  const paramType: OfxParamType =
+    param.paramType === 'bool'
+      ? 'boolean'
+      : param.paramType === 'int'
+        ? 'int'
+        : param.paramType === 'color'
+          ? 'rgba'
+          : 'double'
+  return {
+    name: param.name,
+    label: param.label,
+    scriptName: param.name,
+    hint: '',
+    paramType,
+    defaultValue: null,
+    min: param.min,
+    max: param.max,
+    displayMin: param.min,
+    displayMax: param.max,
+    increment: param.step,
+    choices: [],
+    animatable: param.animatable,
+    secret: false,
+    enabled: true,
   }
 }
 
@@ -110,6 +158,7 @@ export interface OfxEffectsHostProps {
   readonly effects: readonly ItemEffect[]
   readonly onParamChange: (effectId: string, paramKey: string, value: number | boolean | string) => void
   readonly onToggleEnabled: (effectId: string) => void
+  readonly onApplyWasmPlugin?: (plugin: WasmPluginDescriptorInfo) => void
 }
 
 export const OfxEffectsHost = memo(function OfxEffectsHost({
@@ -117,18 +166,48 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
   effects,
   onParamChange,
   onToggleEnabled,
+  onApplyWasmPlugin,
 }: OfxEffectsHostProps) {
-  const ofxEffects = useMemo(
+  const { t } = useTranslation()
+
+  const pluginEffects = useMemo(
     () =>
       effects.filter(
         (entry): entry is ItemEffect & { effect: GpuEffect } =>
-          entry.effect.type === 'gpu-effect' && entry.effect.gpuEffectType.startsWith('ofx.'),
+          entry.effect.type === 'gpu-effect' &&
+          (entry.effect.gpuEffectType.startsWith('ofx.') ||
+            entry.effect.gpuEffectType.startsWith('wasm.')),
       ),
     [effects],
   )
 
+  const ofxEffects = useMemo(
+    () => pluginEffects.filter((entry) => entry.effect.gpuEffectType.startsWith('ofx.')),
+    [pluginEffects],
+  )
+
   const [paramsByPluginId, setParamsByPluginId] = useState<Record<string, readonly OfxParamDescriptor[]>>({})
+  const [wasmPlugins, setWasmPlugins] = useState<readonly WasmPluginDescriptorInfo[]>([])
   const [crashEvents, setCrashEvents] = useState<OfxCrashEvent[]>([])
+  const [hostError, setHostError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const bridge = getHostBridge()?.plugins
+    if (!bridge || typeof bridge.listWasmPlugins !== 'function') return
+    let active = true
+    void bridge
+      .listWasmPlugins()
+      .then((plugins) => {
+        if (!active) return
+        setWasmPlugins(plugins)
+      })
+      .catch((err: unknown) => {
+        log.warn('Failed to list installed WASM plugins:', err)
+      })
+    return () => {
+      active = false
+    }
+  }, [itemId])
 
   useEffect(() => {
     if (ofxEffects.length === 0) return
@@ -137,18 +216,23 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
     let active = true
 
     for (const entry of ofxEffects) {
-      const pluginId = entry.effect.gpuEffectType.slice(4)
-      if (paramsByPluginId[pluginId]) continue
+      const explicitPluginId =
+        typeof entry.effect.params.pluginId === 'string' && entry.effect.params.pluginId.length > 0
+          ? entry.effect.params.pluginId
+          : entry.effect.gpuEffectType.slice(4)
+      if (paramsByPluginId[explicitPluginId]) continue
       void bridge
-        .getOfxPluginParams(pluginId)
+        .getOfxPluginParams(explicitPluginId)
         .then((params) => {
           if (!active) return
           setParamsByPluginId((prev) => ({
             ...prev,
-            [pluginId]: params.map(mapParamInfo),
+            [explicitPluginId]: params.map(mapParamInfo),
           }))
         })
-        .catch(() => {})
+        .catch((err: unknown) => {
+          log.warn(`Failed to load OpenFX parameters for ${explicitPluginId}:`, err)
+        })
     }
 
     void bridge
@@ -168,7 +252,9 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
           })),
         )
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        log.warn('Failed to query OpenFX crash events:', err)
+      })
 
     return () => {
       active = false
@@ -177,8 +263,13 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
 
   const handleReloadCrash = useCallback((instanceId: string) => {
     const bridge = getHostBridge()?.plugins
+    setHostError(null)
     if (bridge) {
-      void bridge.reloadOfxPlugin(instanceId).catch(() => {})
+      void bridge.reloadOfxPlugin(instanceId).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err)
+        log.warn(`Failed to reload OpenFX plugin instance ${instanceId}:`, err)
+        setHostError(message)
+      })
     }
     setCrashEvents((prev) => prev.filter((ev) => ev.instanceId !== instanceId))
   }, [])
@@ -187,10 +278,39 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
     setCrashEvents((prev) => prev.filter((ev) => ev.instanceId !== instanceId))
   }, [])
 
-  if (ofxEffects.length === 0 && crashEvents.length === 0) return null
+  const wasmPluginsById = useMemo(() => {
+    const map = new Map<string, WasmPluginDescriptorInfo>()
+    for (const plugin of wasmPlugins) {
+      map.set(plugin.id, plugin)
+    }
+    return map
+  }, [wasmPlugins])
+
+  const customWasmPlugins = useMemo(
+    () => wasmPlugins.filter((plugin) => !plugin.builtin),
+    [wasmPlugins],
+  )
+
+  if (
+    pluginEffects.length === 0 &&
+    crashEvents.length === 0 &&
+    !hostError &&
+    !(onApplyWasmPlugin && customWasmPlugins.length > 0)
+  ) {
+    return null
+  }
 
   return (
     <div className="space-y-2" data-testid="ofx-effects-host">
+      {hostError && (
+        <div
+          role="alert"
+          data-testid="ofx-host-error"
+          className="rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px] text-destructive"
+        >
+          {hostError}
+        </div>
+      )}
       {crashEvents.length > 0 && (
         <OfxCrashBanner
           events={crashEvents}
@@ -198,35 +318,101 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
           onDismiss={handleDismissCrash}
         />
       )}
-      {ofxEffects.map((entry) => {
-        const pluginId = entry.effect.gpuEffectType.slice(4)
-        const descriptors: readonly OfxParamDescriptor[] =
-          paramsByPluginId[pluginId] ??
-          Object.entries(entry.effect.params).map(([key, val]) => ({
-            name: key,
-            label: key,
-            scriptName: key,
-            hint: '',
-            paramType:
-              typeof val === 'boolean' ? 'boolean' : typeof val === 'string' ? 'string' : 'double',
-            choices: [],
-            animatable: true,
-            secret: false,
-            enabled: true,
-          }))
+      {onApplyWasmPlugin && customWasmPlugins.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1 rounded border border-border/60 bg-muted/20 px-2 py-1.5"
+          data-testid="wasm-installed-plugins"
+        >
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            WASM
+          </span>
+          {customWasmPlugins.map((plugin) => (
+            <button
+              key={plugin.id}
+              type="button"
+              data-testid={`wasm-apply-plugin-${plugin.id}`}
+              onClick={() => onApplyWasmPlugin(plugin)}
+              className="inline-flex items-center gap-1 rounded bg-sky-600/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-sky-600/30"
+              title={t('plugins.manager.applyEffect')}
+            >
+              <Plus className="h-2.5 w-2.5" />
+              {plugin.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {pluginEffects.map((entry) => {
+        const isWasm = entry.effect.gpuEffectType.startsWith('wasm.')
+        const rawSuffix = entry.effect.gpuEffectType.slice(isWasm ? 5 : 4)
+        const pluginId =
+          typeof entry.effect.params.pluginId === 'string' &&
+          entry.effect.params.pluginId.length > 0
+            ? entry.effect.params.pluginId
+            : rawSuffix
+        const pluginName =
+          typeof entry.effect.params.pluginName === 'string' &&
+          entry.effect.params.pluginName.length > 0
+            ? entry.effect.params.pluginName
+            : pluginId
+        const bundlePath =
+          typeof entry.effect.params.bundlePath === 'string'
+            ? entry.effect.params.bundlePath
+            : ''
+
+        const wasmMeta = isWasm ? wasmPluginsById.get(pluginId) : undefined
+        const descriptors: readonly OfxParamDescriptor[] = isWasm
+          ? wasmMeta
+            ? wasmMeta.parameters.map(mapWasmParamToOfxDescriptor)
+            : Object.entries(entry.effect.params)
+                .filter(([key]) => !INTERNAL_PLUGIN_PARAM_KEYS.has(key))
+                .map(([key, val]) => ({
+                  name: key,
+                  label: key,
+                  scriptName: key,
+                  hint: '',
+                  paramType:
+                    typeof val === 'boolean'
+                      ? 'boolean'
+                      : typeof val === 'string'
+                        ? 'string'
+                        : 'double',
+                  choices: [],
+                  animatable: true,
+                  secret: false,
+                  enabled: true,
+                }))
+          : (paramsByPluginId[pluginId] ??
+            Object.entries(entry.effect.params)
+              .filter(([key]) => !INTERNAL_PLUGIN_PARAM_KEYS.has(key))
+              .map(([key, val]) => ({
+                name: key,
+                label: key,
+                scriptName: key,
+                hint: '',
+                paramType:
+                  typeof val === 'boolean'
+                    ? 'boolean'
+                    : typeof val === 'string'
+                      ? 'string'
+                      : 'double',
+                choices: [],
+                animatable: true,
+                secret: false,
+                enabled: true,
+              })))
 
         const plugin: OfxPluginDescriptor = {
           id: pluginId,
-          name: pluginId,
-          grouping: 'OpenFX',
-          description: '',
-          version: '1.5',
+          name: wasmMeta?.name ?? pluginName,
+          grouping: isWasm ? 'WebAssembly' : 'OpenFX',
+          description: wasmMeta?.description ?? '',
+          version: wasmMeta?.version ?? '1.5',
           apiVersion: 1,
-          bundlePath: '',
+          bundlePath,
           supportedContexts: [],
           gpu: { metal: false, cuda: false, opencl: false, opengl: false },
           parameters: descriptors,
-          builtin: false,
+          builtin: wasmMeta?.builtin ?? false,
         }
 
         const values: Record<string, OfxParamValue> = {}
@@ -258,7 +444,7 @@ export const OfxEffectsHost = memo(function OfxEffectsHost({
                 onToggleEnabled(entry.id)
               }
             }}
-            onReload={() => handleReloadCrash(entry.id)}
+            onReload={isWasm ? undefined : () => handleReloadCrash(entry.id)}
           />
         )
       })}

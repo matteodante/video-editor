@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useRef, memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Move, RotateCcw, Link2, Link2Off } from 'lucide-react'
+import { Move, RotateCcw, Link2, Link2Off, FlipHorizontal2, FlipVertical2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
+import { cn } from '@/shared/ui/cn'
 import type { TimelineItem, VideoItem, CompositionItem } from '@/types/timeline'
 import type { TransformProperties, CanvasSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
@@ -895,31 +895,57 @@ export const LayoutSection = memo(function LayoutSection({
 
       {mediaTransformItems.length > 0 && (
         <PropertyRow label={t('editor.layoutSection.flip')}>
-          <div className="flex items-center justify-between gap-3 w-full">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch
-                checked={demixValue(flipHorizontal, false)}
-                onCheckedChange={handleFlipHorizontalChange}
-                aria-label={t('editor.layoutSection.flipHorizontalAria')}
-              />
-              <span>
-                {flipHorizontal === 'mixed'
+          <div className="flex items-center gap-1.5 w-full">
+            <Button
+              type="button"
+              variant={demixValue(flipHorizontal, false) ? 'secondary' : 'outline'}
+              size="sm"
+              className={cn(
+                'h-7 flex-1 gap-1 px-2 text-xs',
+                demixValue(flipHorizontal, false) &&
+                  'border-sky-500/50 bg-sky-500/15 text-sky-300 hover:bg-sky-500/20',
+              )}
+              onClick={() => handleFlipHorizontalChange(!demixValue(flipHorizontal, false))}
+              aria-pressed={flipHorizontal === 'mixed' ? 'mixed' : demixValue(flipHorizontal, false)}
+              aria-label={t('editor.layoutSection.flipHorizontalAria')}
+              data-testid="flip-horizontal-button"
+              data-tooltip={
+                flipHorizontal === 'mixed'
                   ? t('editor.layoutSection.horizontalMixed')
-                  : t('editor.layoutSection.horizontal')}
-              </span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Switch
-                checked={demixValue(flipVertical, false)}
-                onCheckedChange={handleFlipVerticalChange}
-                aria-label={t('editor.layoutSection.flipVerticalAria')}
-              />
-              <span>
-                {flipVertical === 'mixed'
+                  : t('editor.layoutSection.horizontal')
+              }
+              data-tooltip-side="top"
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5 shrink-0" />
+              {flipHorizontal === 'mixed' && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant={demixValue(flipVertical, false) ? 'secondary' : 'outline'}
+              size="sm"
+              className={cn(
+                'h-7 flex-1 gap-1 px-2 text-xs',
+                demixValue(flipVertical, false) &&
+                  'border-sky-500/50 bg-sky-500/15 text-sky-300 hover:bg-sky-500/20',
+              )}
+              onClick={() => handleFlipVerticalChange(!demixValue(flipVertical, false))}
+              aria-pressed={flipVertical === 'mixed' ? 'mixed' : demixValue(flipVertical, false)}
+              aria-label={t('editor.layoutSection.flipVerticalAria')}
+              data-testid="flip-vertical-button"
+              data-tooltip={
+                flipVertical === 'mixed'
                   ? t('editor.layoutSection.verticalMixed')
-                  : t('editor.layoutSection.vertical')}
-              </span>
-            </label>
+                  : t('editor.layoutSection.vertical')
+              }
+              data-tooltip-side="top"
+            >
+              <FlipVertical2 className="h-3.5 w-3.5 shrink-0" />
+              {flipVertical === 'mixed' && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+              )}
+            </Button>
           </div>
         </PropertyRow>
       )}

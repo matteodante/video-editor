@@ -796,12 +796,12 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   return (
     <Dialog open={open} onOpenChange={handleClose} modal>
       <DialogContent
-        className={`max-h-[calc(100dvh-2rem)] overflow-y-auto ${
+        className={`flex max-h-[calc(100dvh-2rem)] flex-col ${
           view === 'settings'
-            ? 'sm:max-w-[900px]'
+            ? 'overflow-hidden sm:max-w-[900px]'
             : view === 'complete' && isVideoResult
-              ? 'sm:max-w-[640px]'
-              : 'sm:max-w-[500px]'
+              ? 'overflow-y-auto sm:max-w-[640px]'
+              : 'overflow-y-auto sm:max-w-[500px]'
         }`}
         hideCloseButton={preventClose}
         onPointerDownOutside={(e) => preventClose && e.preventDefault()}
