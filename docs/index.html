@@ -666,6 +666,79 @@
         color: var(--text-primary);
       }
 
+      /* Comparison table */
+      .compare-wrap {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .compare-table {
+        width: 100%;
+        min-width: 680px;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      .compare-table th,
+      .compare-table td {
+        padding: 14px 16px;
+        text-align: left;
+        border-bottom: 1px solid var(--hairline);
+        vertical-align: middle;
+      }
+
+      .compare-table tbody tr {
+        transition: background-color 150ms var(--ease);
+      }
+
+      .compare-table tbody tr:hover {
+        background: rgba(238, 240, 245, 0.025);
+      }
+
+      .compare-table tr:last-child td {
+        border-bottom: 0;
+      }
+
+      .compare-table th {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .compare-table th:first-child,
+      .compare-table td:first-child {
+        padding-left: 24px;
+        color: var(--text-primary);
+        font-weight: 500;
+        position: sticky;
+        left: 0;
+        background: var(--surface);
+        z-index: 1;
+      }
+
+      .compare-table tbody tr:hover td:first-child {
+        background: #141820;
+      }
+
+      .compare-table th.is-ours {
+        color: var(--text-primary);
+        background: rgba(94, 158, 255, 0.07);
+      }
+
+      .compare-table td.is-ours {
+        color: var(--accent);
+        font-weight: 500;
+        background: rgba(94, 158, 255, 0.05);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .compare-table td:not(:first-child):not(.is-ours) {
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
       /* Features */
       .metrics-row {
         display: grid;
@@ -899,6 +972,15 @@
           padding: 12px 16px;
           font-size: 12px;
         }
+        .compare-table th:first-child,
+        .compare-table td:first-child {
+          padding-left: 16px;
+        }
+        .compare-table th,
+        .compare-table td {
+          padding: 12px;
+          font-size: 12px;
+        }
         .faq-item summary {
           min-height: 52px;
           padding: 14px 16px;
@@ -926,6 +1008,7 @@
       <nav class="nav" aria-label="Primary">
         <a href="#questions" class="hide-sm">Questions</a>
         <a href="#speed" class="hide-sm">Speed</a>
+        <a href="#compare" class="hide-sm">Compare</a>
         <a href="#features" class="hide-sm">Features</a>
         <a class="nav-github" href="https://github.com/matteodante/video-editor" aria-label="Video Editor on GitHub">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1244,6 +1327,102 @@
         <div class="bench-footnote">
           <span>Measured across 5 repeated runs exporting the same 4K test project</span>
           <a href="https://github.com/matteodante/video-editor/blob/main/docs/BENCHMARKS.md">See full test notes</a>
+        </div>
+      </section>
+
+      <section id="compare" class="studio-section col-studio" aria-label="How Video Editor compares">
+        <div class="section-head">
+          <div>
+            <h2 class="section-head-title">How it compares</h2>
+            <p class="section-head-sub">
+              The tools people usually pay extra for, included for free on your computer
+            </p>
+          </div>
+        </div>
+
+        <div class="compare-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>What matters</th>
+                <th class="is-ours">Video Editor</th>
+                <th>DaVinci Resolve Free</th>
+                <th>CapCut Free</th>
+                <th>Premiere + AE</th>
+                <th>Browser editors</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>High-quality 4K export</td>
+                <td class="is-ours">Free</td>
+                <td>Limited on Windows</td>
+                <td>Paid plan</td>
+                <td>$35–$60/mo</td>
+                <td>Limited quality</td>
+              </tr>
+              <tr>
+                <td>Smooth slow motion</td>
+                <td class="is-ours">Free</td>
+                <td>Paid ($295)</td>
+                <td>Paid plan</td>
+                <td>Paid add-ons</td>
+                <td>Usually missing</td>
+              </tr>
+              <tr>
+                <td>Natural motion blur</td>
+                <td class="is-ours">Free</td>
+                <td>Paid ($295)</td>
+                <td>Paid plan</td>
+                <td>Paid add-on ($100+)</td>
+                <td>Usually missing</td>
+              </tr>
+              <tr>
+                <td>3D titles &amp; effects</td>
+                <td class="is-ours">Same timeline</td>
+                <td>Separate workspace</td>
+                <td>Basic templates</td>
+                <td>Separate app</td>
+                <td>Rarely included</td>
+              </tr>
+              <tr>
+                <td>Auto captions &amp; text cuts</td>
+                <td class="is-ours">Free &amp; offline</td>
+                <td>Paid ($295)</td>
+                <td>Cloud limits</td>
+                <td>Cloud plan</td>
+                <td>Rarely included</td>
+              </tr>
+              <tr>
+                <td>Edit with Claude &amp; AI agents</td>
+                <td class="is-ours">Built in</td>
+                <td>Paid scripting only</td>
+                <td>None</td>
+                <td>None</td>
+                <td>Limited or none</td>
+              </tr>
+              <tr>
+                <td>Memory used (4K on Mac)</td>
+                <td class="is-ours">0.7 GB</td>
+                <td>Heavy</td>
+                <td>Medium</td>
+                <td>Heavy</td>
+                <td>3.6–6.3 GB</td>
+              </tr>
+              <tr>
+                <td>Account, cloud, watermarks</td>
+                <td class="is-ours">None</td>
+                <td>None</td>
+                <td>Account &amp; watermarks</td>
+                <td>Mandatory account</td>
+                <td>Varies</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="bench-footnote">
+          <span>When to use something else: DaVinci Resolve Studio for cinema color suites, Premiere or After Effects when a client asks for Adobe project files, or a browser tool for quick trims.</span>
         </div>
       </section>
 
