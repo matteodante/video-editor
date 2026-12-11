@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "Installer le plugin WASM isolé",
+      "subtitle": "Vérifiez les limites du bac à sable avant d’installer {{name}} v{{version}}.",
+      "kindEffect": "Effet",
+      "kindGenerator": "Générateur",
+      "sandboxHeading": "Garanties vérifiées du bac à sable Wasmtime",
+      "zeroFilesystem": "Aucun accès au système de fichiers hôte (sans WASI ni descripteurs)",
+      "zeroNetwork": "Aucun accès réseau ni socket",
+      "resourceCaps": "Limites strictes : plafond de {{memoryMib}} Mio de mémoire · budget de {{fuel}} fuel par image",
+      "sha256Label": "Empreinte SHA-256 du module",
+      "parametersCount": "{{count}} paramètres exposés",
+      "install": "Installer le plugin",
+      "installing": "Installation…",
+      "cancel": "Annuler"
+    },
+    "aeImportDialog": {
+      "title": "Résumé d’import du pont After Effects",
+      "subtitle": "{{project}} · Exporté depuis After Effects {{aeVersion}}",
+      "statComps": "Compositions",
+      "statLayers": "Calques",
+      "statLayers3d": "Calques 3D",
+      "statCameras": "Caméras 3D",
+      "statLights": "Lumières 3D",
+      "statMasks": "Masques",
+      "statKeyframes": "Images clés",
+      "statExpressions": "Expressions",
+      "layerBreakdown": "Détail : {{text}} texte · {{shape}} forme/solide · {{nulls}} nul · {{adjustments}} effet",
+      "noWarnings": "Tous les calques, images clés, caméras, lumières, masques et expressions ont été importés sans avertissement.",
+      "unsupportedHeading": "{{count}} effets tiers non pris en charge ou avertissements",
+      "effectLocation": "Calque « {{layer}} » dans la composition « {{comp}} »",
+      "openProject": "Ouvrir le projet",
+      "close": "Fermer"
+    }
+  }
+}

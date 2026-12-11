@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "サンドボックス化 WASM プラグインをインストール",
+      "subtitle": "{{name}} v{{version}} をインストールする前にサンドボックス制限を確認してください。",
+      "kindEffect": "エフェクト",
+      "kindGenerator": "ジェネレーター",
+      "sandboxHeading": "検証済み Wasmtime サンドボックス保証",
+      "zeroFilesystem": "ホストのファイルシステムへのアクセスなし（WASI・ファイルハンドル無効）",
+      "zeroNetwork": "ネットワークおよびソケットアクセスなし",
+      "resourceCaps": "厳格な上限: リニアメモリ {{memoryMib}} MiB ・フレーム毎の燃料上限 {{fuel}}",
+      "sha256Label": "SHA-256 モジュールフィンガープリント",
+      "parametersCount": "公開パラメーター {{count}} 件",
+      "install": "プラグインをインストール",
+      "installing": "インストール中…",
+      "cancel": "キャンセル"
+    },
+    "aeImportDialog": {
+      "title": "After Effects ブリッジインポート概要",
+      "subtitle": "{{project}} ・ After Effects {{aeVersion}} から書き出し",
+      "statComps": "コンポジション",
+      "statLayers": "レイヤー",
+      "statLayers3d": "3D レイヤー",
+      "statCameras": "3D カメラ",
+      "statLights": "3D ライト",
+      "statMasks": "マスク",
+      "statKeyframes": "キーフレーム",
+      "statExpressions": "エクスプレッション",
+      "layerBreakdown": "内訳: テキスト {{text}} ・ シェイプ/平面 {{shape}} ・ ヌル {{nulls}} ・ 調整 {{adjustments}}",
+      "noWarnings": "すべてのレイヤー、キーフレーム、カメラ、ライト、マスク、エクスプレッションを警告なしでインポートしました。",
+      "unsupportedHeading": "未対応のサードパーティエフェクトまたは警告 {{count}} 件",
+      "effectLocation": "コンポジション「{{comp}}」のレイヤー「{{layer}}」",
+      "openProject": "プロジェクトを開く",
+      "close": "閉じる"
+    }
+  }
+}

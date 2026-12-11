@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "Korumalı WASM Eklentisi Kur",
+      "subtitle": "{{name}} v{{version}} kurulumundan önce korumalı alan sınırlarını inceleyin.",
+      "kindEffect": "Efekt",
+      "kindGenerator": "Üreteç",
+      "sandboxHeading": "Doğrulanmış Wasmtime korumalı alan garantileri",
+      "zeroFilesystem": "Ana dosya sistemine sıfır erişim (WASI veya dosya tanıtıcısı yok)",
+      "zeroNetwork": "Sıfır ağ veya soket erişimi",
+      "resourceCaps": "Kesin sınırlar: {{memoryMib}} MiB doğrusal bellek tavanı · kare başına {{fuel}} yakıt bütçesi",
+      "sha256Label": "SHA-256 modül parmak izi",
+      "parametersCount": "{{count}} açık parametre",
+      "install": "Eklentiyi kur",
+      "installing": "Kuruluyor…",
+      "cancel": "İptal"
+    },
+    "aeImportDialog": {
+      "title": "After Effects Köprü İçe Aktarma Özeti",
+      "subtitle": "{{project}} · After Effects {{aeVersion}} sürümünden dışa aktarıldı",
+      "statComps": "Kompozisyonlar",
+      "statLayers": "Katmanlar",
+      "statLayers3d": "3B Katmanlar",
+      "statCameras": "3B Kameralar",
+      "statLights": "3B Işıklar",
+      "statMasks": "Maskeler",
+      "statKeyframes": "Anahtar Kareler",
+      "statExpressions": "İfadeler",
+      "layerBreakdown": "Dağılım: {{text}} metin · {{shape}} şekil/düz renk · {{nulls}} boş · {{adjustments}} ayarlama",
+      "noWarnings": "Tüm katmanlar, anahtar kareler, kameralar, ışıklar, maskeler ve ifadeler uyarı olmadan içe aktarıldı.",
+      "unsupportedHeading": "{{count}} desteklenmeyen üçüncü taraf efekti veya uyarı",
+      "effectLocation": "“{{comp}}” kompozisyonundaki “{{layer}}” katmanı",
+      "openProject": "Projeyi aç",
+      "close": "Kapat"
+    }
+  }
+}

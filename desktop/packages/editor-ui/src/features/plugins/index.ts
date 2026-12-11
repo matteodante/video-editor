@@ -5,6 +5,14 @@ export {
   type OfxPluginManagerDialogProps,
 } from './ofx-plugin-manager-dialog'
 export {
+  WasmPluginInstallDialog,
+  type WasmPluginInstallDialogProps,
+} from './wasm-plugin-install-dialog'
+export {
+  AeImportSummaryDialog,
+  type AeImportSummaryDialogProps,
+} from './ae-import-summary-dialog'
+export {
   activeGpuBackends,
   buildInitialOfxParamMap,
   buildSetOfxParamCommand,
@@ -27,3 +35,13 @@ export type {
   OfxRuntimeState,
   OfxScanReport,
 } from './types'
+export type {
+  AeImportReport,
+  AeImportWarning,
+  AeUnsupportedEffect,
+  WasmParamDescriptor,
+  WasmParamType,
+  WasmPluginDescriptor,
+  WasmPluginKind,
+  WasmSandboxGuarantees,
+} from './wasm-ae-types'

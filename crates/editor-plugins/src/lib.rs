@@ -12,11 +12,23 @@
 //! [`OfxCrashEvent`], and offers one-click reload.
 
 pub mod ofx;
+pub mod wasm;
 
 use crate::ofx::params::{OfxParamDescriptor, OfxParamValue};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+
+pub use crate::wasm::{
+    BUILTIN_WASM_GRADIENT_ID, BUILTIN_WASM_NOOP_BENCH_ID, BUILTIN_WASM_TINT_GAIN_ID,
+    CompiledWasmPlugin, DEFAULT_MAX_FUEL_PER_FRAME, DEFAULT_MAX_MEMORY_BYTES, MAX_4K_MEMORY_BYTES,
+    WASM_ABI_VERSION, WasmParamDescriptor, WasmParamType, WasmParamValue, WasmPluginDescriptor,
+    WasmPluginError, WasmPluginInstance, WasmPluginKind, WasmPluginManifest, WasmRenderOutcome,
+    WasmRuntime, WasmSandboxGuarantees, WasmSandboxLimits, builtin_gradient_generator_wasm,
+    builtin_noop_bench_wasm, builtin_tint_gain_wasm, builtin_wasm_descriptors, pack_params_f32,
+    sha256_hex, validate_wasm_plugin_bytes, validate_wasm_plugin_file, wasm_effect_type_key,
+    wasm_param_property_id,
+};
 
 pub use crate::ofx::ffi::host_impl::{
     BUILTIN_OFX_CRASHER_ID, BUILTIN_OFX_GAIN_ID, LiveOfxPlugin, builtin_ofx_descriptors,

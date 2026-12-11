@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "Install Sandboxed WASM Plugin",
+      "subtitle": "Review sandbox boundaries before installing {{name}} v{{version}}.",
+      "kindEffect": "Effect",
+      "kindGenerator": "Generator",
+      "sandboxHeading": "Verified Wasmtime sandbox guarantees",
+      "zeroFilesystem": "Zero host filesystem access (no WASI or file handles)",
+      "zeroNetwork": "Zero network or socket access",
+      "resourceCaps": "Hard limits: {{memoryMib}} MiB linear memory cap · {{fuel}} fuel budget per frame",
+      "sha256Label": "SHA-256 module fingerprint",
+      "parametersCount": "{{count}} exposed parameters",
+      "install": "Install plugin",
+      "installing": "Installing…",
+      "cancel": "Cancel"
+    },
+    "aeImportDialog": {
+      "title": "After Effects Bridge Import Summary",
+      "subtitle": "{{project}} · Exported from After Effects {{aeVersion}}",
+      "statComps": "Compositions",
+      "statLayers": "Layers",
+      "statLayers3d": "3D Layers",
+      "statCameras": "3D Cameras",
+      "statLights": "3D Lights",
+      "statMasks": "Masks",
+      "statKeyframes": "Keyframes",
+      "statExpressions": "Expressions",
+      "layerBreakdown": "Breakdown: {{text}} text · {{shape}} shape/solid · {{nulls}} null · {{adjustments}} adjustment",
+      "noWarnings": "All layers, keyframes, cameras, lights, masks, and expressions imported cleanly with zero warnings.",
+      "unsupportedHeading": "{{count}} unsupported third-party effects or warnings",
+      "effectLocation": "Layer “{{layer}}” in composition “{{comp}}”",
+      "openProject": "Open project",
+      "close": "Close"
+    }
+  }
+}
