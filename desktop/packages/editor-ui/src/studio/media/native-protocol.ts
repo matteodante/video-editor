@@ -19,9 +19,9 @@ export interface ColourTags {
   readonly primaries: 'bt709' | 'bt470bg' | 'smpte170m' | 'bt2020' | 'unknown'
 }
 
-export const NATIVE_FRAME_SCHEME = 'droneclean-frame'
+export const NATIVE_FRAME_SCHEME = 'editor-frame'
 
-export const NATIVE_ENCODE_SCHEME = 'droneclean-encode'
+export const NATIVE_ENCODE_SCHEME = 'editor-encode'
 
 export const NATIVE_FRAME_READ_AHEAD = 3
 

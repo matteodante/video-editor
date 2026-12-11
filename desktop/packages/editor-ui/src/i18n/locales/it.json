@@ -114,7 +114,6 @@
       "autoSave": "Salvataggio automatico",
       "interval": "Intervallo",
       "intervalMinutes": "{{count}} min",
-      "undoHistoryDepth": "Profondità della cronologia di annullamento",
       "uiSounds": "Suoni dell'interfaccia",
       "uiSoundVolume": "Volume dei suoni",
       "uiSoundVoice": "Tema sonoro",

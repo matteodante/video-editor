@@ -22,13 +22,13 @@ interface AgentAccessBridge {
 
 declare global {
   interface Window {
-    dronecleanAgentAccess?: AgentAccessBridge
+    editorAgentAccess?: AgentAccessBridge
   }
 }
 
 export function getAgentAccess(): AgentAccessBridge | undefined {
   if (typeof window === 'undefined') return undefined
-  const bridge = window.dronecleanAgentAccess
+  const bridge = window.editorAgentAccess
   return bridge?.version === 1 ? bridge : undefined
 }
 

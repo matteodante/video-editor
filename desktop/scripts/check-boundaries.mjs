@@ -41,6 +41,7 @@ const RAW_NETWORK_ALLOWLIST = new Set([
   'packages/editor-ui/src/features/scene-browser/utils/lazy-thumb.ts',
   'packages/editor-ui/src/features/timeline/services/waveform-cache.ts',
   'packages/editor-ui/src/features/timeline/services/gif-frame-cache.ts',
+  'packages/editor-ui/src/studio/desktop/bridge.ts',
 ])
 
 const NODE_BUILTINS = new Set(builtinModules)

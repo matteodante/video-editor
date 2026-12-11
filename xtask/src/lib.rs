@@ -323,6 +323,10 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "crates/editor-engine/src/proxy.rs",
         "static NEXT_PROXY_TMP_SEQ: AtomicU64",
     ),
+    (
+        "crates/editor-engine/src/render_graph/plugins.rs",
+        "static SHARED_PLUGIN_POOLS:",
+    ),
 ];
 
 /// The modules of `editor-core`, `editor-engine` and `editor-gpu` that may hold `serde_json::Value` (besides an
@@ -921,14 +925,6 @@ pub const BRAND_ALLOWLIST: &[&str] = &[
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "desktop/scripts/check-boundaries.mjs",
-    "desktop/packages/editor-ui/src/studio/agent/access.ts",
-    "desktop/packages/editor-ui/src/studio/agent/media.ts",
-    "desktop/packages/editor-ui/src/studio/agent/protocol.d.ts",
-    "desktop/packages/editor-ui/src/studio/desktop/bridge.ts",
-    "desktop/packages/editor-ui/src/studio/desktop/microphone.ts",
-    "desktop/packages/editor-ui/src/studio/desktop/microphone.test.ts",
-    "desktop/packages/editor-ui/src/studio/export-file/wire.ts",
-    "desktop/packages/editor-ui/src/studio/media/native-protocol.ts",
     "xtask/src/main.rs",
     "xtask/src/lib.rs",
 ];

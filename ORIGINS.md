@@ -293,6 +293,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-buses.test.ts` | `v2` | Vitest spec: audio buses survive session projection, snapshots, rollback, save, and project load |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-color.test.ts` | `v2` | Vitest spec: the working format and colour management reach the snapshot a reopened project opens its session from |
 | `desktop/packages/editor-ui/src/features/export/utils/export-subtitles.test.ts` | `v2` | Vitest spec: subtitle export modes, transcript captions left out of off and sidecar exports, sidecar file name |
+| `desktop/packages/editor-ui/src/features/export/utils/export-preflight.test.ts` | `v2` | Vitest specs for native export preflight codec validation and readiness |
 | `desktop/packages/editor-ui/src/features/export/utils/smart-copy-mix-routing.test.ts` | `v2` | Vitest spec: smart copy re-encodes tracks the mixer pans, routes, sends or automates |
 | `desktop/packages/editor-ui/src/features/export/utils/smart-copy-eligibility.test.ts` | `v2` | Vitest spec: a colour-managed project, burned or sidecar captions and any extra layer are rendered, never stream-copied |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/audio-mixer.json` | `v2` | audio mixer strings |
@@ -419,7 +420,6 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-ignore-store.test.ts` | `v2` | Vitest specs scoping transcript delete-marked counts and commits to panel-shown clips |
 | `desktop/packages/editor-ui/src/features/workspaces/` | `v2` | dockable saveable workspaces (Editing, Color, Motion, Audio, Custom), panel drag-and-drop layout, and second-monitor transmit view/controls |
-| `desktop/packages/editor-ui/src/features/project-bundle/index.ts` | `v2` | public barrel for project bundle and Collect Project Files |
 | `desktop/packages/editor-ui/src/features/project-bundle/components/collect-project-dialog.tsx` | `v2` | Collect Project Files dialog (full copy or trimmed handles) |
 | `desktop/packages/editor-ui/src/features/project-bundle/services/project-collect-service.ts` | `v2` | HostBridge adapter for native Rust Collect Project Files |
 | `desktop/packages/editor-ui/src/features/project-bundle/services/project-collect-service.test.ts` | `v2` | Vitest specs for Collect Project Files service |

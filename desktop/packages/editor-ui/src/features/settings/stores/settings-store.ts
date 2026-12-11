@@ -27,7 +27,6 @@ interface AppSettings {
 
   editorDensity: EditorDensityPresetName
 
-  maxUndoHistory: number
   autoSaveInterval: number
 
   /** The preferred transcription model; jobs run the offered model it names, or the first one offered. */
@@ -121,7 +120,6 @@ const DEFAULT_SETTINGS: AppSettings = {
 
   editorDensity: DEFAULT_EDITOR_DENSITY_PRESET,
 
-  maxUndoHistory: 50,
   autoSaveInterval: 5,
 
   defaultWhisperModel: DEFAULT_TRANSCRIPTION_MODEL,
@@ -257,8 +255,17 @@ export const useSettingsStore = create<SettingsStore>()(
         return state
       },
       merge: (persistedState, currentState) => {
-        const { defaultWhisperQuantization: _legacyQuantization, ...typedState } =
-          (persistedState as (Partial<AppSettings> & { defaultWhisperQuantization?: unknown }) | undefined) ?? {}
+        const {
+          defaultWhisperQuantization: _legacyQuantization,
+          maxUndoHistory: _legacyMaxUndoHistory,
+          ...typedState
+        } =
+          (persistedState as
+            | (Partial<AppSettings> & {
+                defaultWhisperQuantization?: unknown
+                maxUndoHistory?: unknown
+              })
+            | undefined) ?? {}
         const captioningIntervalUnit = normalizeCaptioningIntervalUnit(
           typedState.captioningIntervalUnit,
         )

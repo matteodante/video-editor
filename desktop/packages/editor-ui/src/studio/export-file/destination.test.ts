@@ -64,7 +64,7 @@ describe('chooseExportDestination on the desktop', () => {
   })
 
   it('aborts writeBlobToDestination cleanly without writing when cancelled', async () => {
-    const { writeBinaryFile } = stubDesktop('/Users/editor/Exports/cancelled.mp4')
+    const { writeBinaryFile } = stubDesktop('/out/Exports/cancelled.mp4')
     const choice = await chooseExportDestination({ container: 'mp4', baseName: 'cancelled' })
     if (choice.status !== 'chosen') throw new Error(`expected a destination, got ${choice.status}`)
 

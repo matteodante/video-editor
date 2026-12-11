@@ -21,7 +21,7 @@
  *
  * Transport (design §0 decision 1): **stdio only** in v1. The app listens on a
  * per-user socket — `mcp.sock` in Electron's `userData` folder (mode 0600),
- * `/tmp/droneclean-mcp-<uid>/<hash>.sock` when that path is too long for a Unix
+ * `/tmp/editor-mcp-<uid>/<hash>.sock` when that path is too long for a Unix
  * socket, or a named pipe on Windows — and `studio/mcp/launcher.mjs` pipes a client's
  * stdin/stdout to it. There is no HTTP listener, no port and no token: the
  * socket's file mode is the access control. The socket carries MCP over
@@ -140,7 +140,7 @@ export interface StudioErrorJson {
 // ---------------------------------------------------------------------------
 
 /** Value of the `serverInfo` an `initialize` result carries. */
-export type ServerName = 'droneclean'
+export type ServerName = 'editor'
 
 /** Version of the server's tool surface; bump it when a tool changes shape. */
 export type ServerVersion = '1'
@@ -470,7 +470,7 @@ export type SocketFileName = 'mcp.sock'
  * the first 16 hex digits of the SHA-256 of the lower-cased user name, so each
  * user of a machine has their own pipe.
  */
-export type WindowsPipeNamePrefix = '\\\\.\\pipe\\droneclean-studio-mcp-'
+export type WindowsPipeNamePrefix = '\\\\.\\pipe\\editor-mcp-'
 
 /** File name of the setting inside Electron's `userData` folder. */
 export type SettingsFileName = 'agent-access.json'

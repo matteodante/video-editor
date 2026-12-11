@@ -114,7 +114,6 @@
       "autoSave": "자동 저장",
       "interval": "간격",
       "intervalMinutes": "{{count}}분",
-      "undoHistoryDepth": "실행 취소 기록 깊이",
       "uiSounds": "인터페이스 사운드",
       "uiSoundVolume": "사운드 볼륨",
       "uiSoundVoice": "사운드 테마",
