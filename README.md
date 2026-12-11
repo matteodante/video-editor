@@ -25,7 +25,7 @@
 
 <br/>
 
-![Video Editor 2.1 desktop UI editing a 60 fps multi-track timeline](docs/media/editor-ui-hero.jpg)
+![Video Editor 2.1 desktop UI framed on a dark studio backdrop](docs/media/hero-cover.jpg)
 
 Video Editor is the open-source alternative to paid desktop NLEs and subscription editors. Built from scratch in **Rust + Metal (macOS) / DirectX 12 (Windows)**, it combines full editorial cutting, 10-bit ACES 2.0 color grading, 3D titles &amp; GPU particles, optical-flow slow motion, 180° motion blur, pro audio mixing, local Whisper captions, and native **Claude Code (MCP)** control in one fast local app.
 
@@ -103,20 +103,11 @@ Animate titles letter by letter with stackable Text Animators, Text-on-Path, Har
 
 ![Original clip vs Kinetic Text Animators and Layer Styles](docs/media/compare-motion-fx.webp)
 
-### 6. Dedicated Desktop Workspaces (Color Scopes &amp; Audio Mixer)
+### 6. Dedicated Desktop Workspaces (Color Scopes, 3D &amp; Audio Mixer)
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/media/workspace-color.jpg" width="100%" alt="Color workspace with live GPU RGB Parade, Color Wheels, Curves, and Keyframe Editor" />
-      <p align="center"><sub><strong>Color Workspace</strong> — Live GPU RGB Parade, Waveform, Vectorscope, Color Wheels &amp; Curves</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/media/workspace-audio.jpg" width="100%" alt="Audio workspace with 48 kHz Track Mixer, Voice Isolation, DSP rack, and LUFS meters" />
-      <p align="center"><sub><strong>Audio Workspace</strong> — 48 kHz Track Mixer, Submix Buses, Voice Isolation &amp; ITU-R BS.1770 LUFS</sub></p>
-    </td>
-  </tr>
-</table>
+Switch between **Editing**, **Color** (live GPU RGB Parade, Waveform, Vectorscope, Wheels &amp; Curves), **Motion / 3D**, and **Audio** (48 kHz Track Mixer, Submix Buses, Voice Isolation &amp; LUFS) without leaving the app:
+
+![Video Editor 2.1 Color Workspace with RGB Parade, Real 3D Particles, and 48 kHz Audio Mixer](docs/media/banner-color-3d.jpg)
 
 ---
 
@@ -174,6 +165,12 @@ Most free video editors either lock 10-bit / slow-mo / motion blur behind $295+ 
 ## AI Agent Control (MCP + CLI)
 
 Tell Claude Code what you want in plain English — *"detect the music beats, cut these clips on the beat, slow down the drop with optical flow, grade them warm, add an extruded 3D title, and export 4K 10-bit"* — and it edits safely through **89 typed Rust `Session` commands** with automatic rotating backups.
+
+![Preview zoom-out revealing Video Editor 2.1 live timeline edited by Claude Code over MCP](docs/media/meta-zoomout-mcp.webp)
+
+<p align="center"><sub><strong>Edited by the agent, inside Video Editor</strong> — our launch video was assembled beat-synced via MCP (<code>beats</code> → <code>run</code> → <code>frame</code> → <code>export</code>), zooming out straight from the live Preview to reveal the editor and Claude Code session.</sub></p>
+
+![Claude Code MCP terminal controlling Video Editor 2.1 live timeline](docs/media/banner-ai-mcp.jpg)
 
 ```mermaid
 flowchart LR
