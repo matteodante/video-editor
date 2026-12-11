@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "Sandboxed-WASM-Plugin installieren",
+      "subtitle": "Prüfen Sie die Sandbox-Grenzen vor der Installation von {{name}} v{{version}}.",
+      "kindEffect": "Effekt",
+      "kindGenerator": "Generator",
+      "sandboxHeading": "Geprüfte Wasmtime-Sandbox-Garantien",
+      "zeroFilesystem": "Kein Zugriff auf das Host-Dateisystem (kein WASI, keine Dateihandles)",
+      "zeroNetwork": "Kein Netzwerk- oder Socket-Zugriff",
+      "resourceCaps": "Feste Grenzen: {{memoryMib}} MiB Arbeitsspeicherlimit · {{fuel}} Fuel-Budget pro Frame",
+      "sha256Label": "SHA-256-Modulfingerabdruck",
+      "parametersCount": "{{count}} freigegebene Parameter",
+      "install": "Plugin installieren",
+      "installing": "Wird installiert…",
+      "cancel": "Abbrechen"
+    },
+    "aeImportDialog": {
+      "title": "Zusammenfassung des After-Effects-Bridge-Imports",
+      "subtitle": "{{project}} · Exportiert aus After Effects {{aeVersion}}",
+      "statComps": "Kompositionen",
+      "statLayers": "Ebenen",
+      "statLayers3d": "3D-Ebenen",
+      "statCameras": "3D-Kameras",
+      "statLights": "3D-Lichter",
+      "statMasks": "Masken",
+      "statKeyframes": "Keyframes",
+      "statExpressions": "Expressions",
+      "layerBreakdown": "Aufschlüsselung: {{text}} Text · {{shape}} Form/Farbfläche · {{nulls}} Null · {{adjustments}} Einstellung",
+      "noWarnings": "Alle Ebenen, Keyframes, Kameras, Lichter, Masken und Expressions wurden ohne Warnungen importiert.",
+      "unsupportedHeading": "{{count}} nicht unterstützte Drittanbieter-Effekte oder Warnungen",
+      "effectLocation": "Ebene „{{layer}}“ in Komposition „{{comp}}“",
+      "openProject": "Projekt öffnen",
+      "close": "Schließen"
+    }
+  }
+}

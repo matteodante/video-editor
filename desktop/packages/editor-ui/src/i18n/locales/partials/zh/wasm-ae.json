@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "安装沙盒化 WASM 插件",
+      "subtitle": "在安装 {{name}} v{{version}} 前请确认沙盒边界限制。",
+      "kindEffect": "效果",
+      "kindGenerator": "生成器",
+      "sandboxHeading": "已验证的 Wasmtime 沙盒保障",
+      "zeroFilesystem": "零宿主文件系统访问（无 WASI 或文件句柄）",
+      "zeroNetwork": "零网络或套接字访问",
+      "resourceCaps": "严格上限：{{memoryMib}} MiB 线性内存上限 · 每帧 {{fuel}} 指令燃料预算",
+      "sha256Label": "SHA-256 模块指纹",
+      "parametersCount": "已公开 {{count}} 个参数",
+      "install": "安装插件",
+      "installing": "正在安装…",
+      "cancel": "取消"
+    },
+    "aeImportDialog": {
+      "title": "After Effects 桥接导入摘要",
+      "subtitle": "{{project}} · 导出自 After Effects {{aeVersion}}",
+      "statComps": "合成",
+      "statLayers": "图层",
+      "statLayers3d": "3D 图层",
+      "statCameras": "3D 摄像机",
+      "statLights": "3D 灯光",
+      "statMasks": "蒙版",
+      "statKeyframes": "关键帧",
+      "statExpressions": "表达式",
+      "layerBreakdown": "构成：{{text}} 文字 · {{shape}} 形状/纯色 · {{nulls}} 空对象 · {{adjustments}} 调整图层",
+      "noWarnings": "所有图层、关键帧、摄像机、灯光、蒙版和表达式均已无警告导入。",
+      "unsupportedHeading": "{{count}} 个不受支持的第三方效果或警告",
+      "effectLocation": "合成“{{comp}}”中的图层“{{layer}}”",
+      "openProject": "打开项目",
+      "close": "关闭"
+    }
+  }
+}

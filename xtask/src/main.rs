@@ -125,7 +125,13 @@ fn verify() -> ExitCode {
             }
             if !run_cargo(
                 "build editor-ofx-worker",
-                &["build", "-p", "editor-plugins", "--bin", "editor-ofx-worker"],
+                &[
+                    "build",
+                    "-p",
+                    "editor-plugins",
+                    "--bin",
+                    "editor-ofx-worker",
+                ],
             ) {
                 return false;
             }

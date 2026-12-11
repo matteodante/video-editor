@@ -9,7 +9,7 @@ fuzz_target!(|data: &[u8]| {
     }
     let opts = InterchangeOptions::default();
     let payload = &data[1..];
-    match data[0] % 4 {
+    match data[0] % 5 {
         0 => {
             let _ = import_project_bytes(payload, InterchangeFormat::Otio, &opts);
         }
@@ -19,8 +19,11 @@ fuzz_target!(|data: &[u8]| {
         2 => {
             let _ = import_project_bytes(payload, InterchangeFormat::Edl, &opts);
         }
-        _ => {
+        3 => {
             let _ = import_project_bytes(payload, InterchangeFormat::Aaf, &opts);
+        }
+        _ => {
+            let _ = import_project_bytes(payload, InterchangeFormat::AeBridge, &opts);
         }
     }
 });

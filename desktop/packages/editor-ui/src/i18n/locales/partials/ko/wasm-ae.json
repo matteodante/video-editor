@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "샌드박스 WASM 플러그인 설치",
+      "subtitle": "{{name}} v{{version}} 설치 전에 샌드박스 제한 사항을 확인하세요.",
+      "kindEffect": "이펙트",
+      "kindGenerator": "제너레이터",
+      "sandboxHeading": "검증된 Wasmtime 샌드박스 보장",
+      "zeroFilesystem": "호스트 파일 시스템 접근 차단(WASI 및 파일 핸들 없음)",
+      "zeroNetwork": "네트워크 및 소켓 접근 차단",
+      "resourceCaps": "엄격한 한도: 선형 메모리 {{memoryMib}} MiB 상한 · 프레임당 {{fuel}} 퓨얼 예산",
+      "sha256Label": "SHA-256 모듈 지문",
+      "parametersCount": "노출된 매개변수 {{count}}개",
+      "install": "플러그인 설치",
+      "installing": "설치 중…",
+      "cancel": "취소"
+    },
+    "aeImportDialog": {
+      "title": "After Effects 브리지 가져오기 요약",
+      "subtitle": "{{project}} · After Effects {{aeVersion}}에서 내보냄",
+      "statComps": "컴포지션",
+      "statLayers": "레이어",
+      "statLayers3d": "3D 레이어",
+      "statCameras": "3D 카메라",
+      "statLights": "3D 라이트",
+      "statMasks": "마스크",
+      "statKeyframes": "키프레임",
+      "statExpressions": "표현식",
+      "layerBreakdown": "구성: 텍스트 {{text}} · 셰이프/솔리드 {{shape}} · 널 {{nulls}} · 조정 {{adjustments}}",
+      "noWarnings": "모든 레이어, 키프레임, 카메라, 라이트, 마스크 및 표현식을 경고 없이 가져왔습니다.",
+      "unsupportedHeading": "지원되지 않는 서드파티 이펙트 또는 경고 {{count}}건",
+      "effectLocation": "컴포지션 “{{comp}}”의 레이어 “{{layer}}”",
+      "openProject": "프로젝트 열기",
+      "close": "닫기"
+    }
+  }
+}

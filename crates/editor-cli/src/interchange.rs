@@ -13,8 +13,9 @@ fn resolve_format(path: &Path, explicit: Option<&str>) -> Result<InterchangeForm
         .map(str::to_owned)
         .or_else(|| path.extension().map(|e| e.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    InterchangeFormat::from_extension(&ext)
-        .ok_or_else(|| format!("unknown interchange format `{ext}` (otio, fcpxml, edl, aaf)"))
+    InterchangeFormat::from_extension(&ext).ok_or_else(|| {
+        format!("unknown interchange format `{ext}` (otio, fcpxml, edl, aaf, aebridge)")
+    })
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -204,6 +205,54 @@ mod tests {
             let back = std::fs::read_to_string(&reimported_path).expect("read reimported");
             editor_core::project::Project::parse(&back).expect("valid schema 2.1 project");
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_interchange_imports_ae_bridge_json() {
+        let dir = temp_dir("aebridge");
+        let ae_json = r##"{
+            "aeBridgeVersion": "1.0",
+            "afterEffectsVersion": "25.0",
+            "projectName": "CLI_AE_Comp.aep",
+            "activeCompId": "c1",
+            "compositions": [{
+                "id": "c1",
+                "name": "CLI Comp",
+                "width": 1920,
+                "height": 1080,
+                "fps": 30,
+                "duration": 3.0,
+                "layers": [{
+                    "id": "t1",
+                    "index": 1,
+                    "name": "Title",
+                    "kind": "text",
+                    "enabled": true,
+                    "inPoint": 0.0,
+                    "outPoint": 3.0,
+                    "text": { "sourceText": { "text": "HELLO AE", "font": "Inter", "fontSize": 72 } },
+                    "effects": [{ "name": "Element 3D", "matchName": "VIDEOCOPILOT 3DArray", "enabled": true }]
+                }]
+            }]
+        }"##;
+        let in_path = dir.join("comp.aebridge");
+        let out_path = dir.join("project.json");
+        std::fs::write(&in_path, ae_json).expect("write aebridge");
+
+        let summary = import_file(
+            &in_path,
+            &out_path,
+            InterchangeFormat::AeBridge,
+            &InterchangeOptions::default(),
+        )
+        .expect("import aebridge");
+        assert_eq!(summary["format"], "aebridge");
+        assert_eq!(summary["layers"], 1);
+        assert_eq!(summary["warnings"].as_array().map(Vec::len), Some(1));
+        let back = std::fs::read_to_string(&out_path).expect("read imported project");
+        editor_core::project::Project::parse(&back).expect("valid 2.1 project");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

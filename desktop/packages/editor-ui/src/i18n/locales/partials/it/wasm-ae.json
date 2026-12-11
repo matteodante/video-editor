@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "Installa plugin WASM in sandbox",
+      "subtitle": "Verifica i limiti della sandbox prima di installare {{name}} v{{version}}.",
+      "kindEffect": "Effetto",
+      "kindGenerator": "Generatore",
+      "sandboxHeading": "Garanzie verificate della sandbox Wasmtime",
+      "zeroFilesystem": "Nessun accesso al filesystem host (niente WASI né file)",
+      "zeroNetwork": "Nessun accesso a rete o socket",
+      "resourceCaps": "Limiti rigidi: tetto memoria {{memoryMib}} MiB · budget {{fuel}} fuel per fotogramma",
+      "sha256Label": "Impronta SHA-256 del modulo",
+      "parametersCount": "{{count}} parametri esposti",
+      "install": "Installa plugin",
+      "installing": "Installazione…",
+      "cancel": "Annulla"
+    },
+    "aeImportDialog": {
+      "title": "Riepilogo importazione bridge After Effects",
+      "subtitle": "{{project}} · Esportato da After Effects {{aeVersion}}",
+      "statComps": "Composizioni",
+      "statLayers": "Livelli",
+      "statLayers3d": "Livelli 3D",
+      "statCameras": "Camere 3D",
+      "statLights": "Luci 3D",
+      "statMasks": "Maschere",
+      "statKeyframes": "Keyframe",
+      "statExpressions": "Espressioni",
+      "layerBreakdown": "Dettaglio: {{text}} testo · {{shape}} forma/solido · {{nulls}} nullo · {{adjustments}} regolazione",
+      "noWarnings": "Tutti i livelli, keyframe, camere, luci, maschere ed espressioni sono stati importati senza avvisi.",
+      "unsupportedHeading": "{{count}} effetti di terze parti non supportati o avvisi",
+      "effectLocation": "Livello «{{layer}}» nella composizione «{{comp}}»",
+      "openProject": "Apri progetto",
+      "close": "Chiudi"
+    }
+  }
+}

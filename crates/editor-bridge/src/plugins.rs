@@ -1,11 +1,17 @@
-//! N-API bridge for crash-isolated OpenFX 1.5 plugin discovery, typed parameter inspection,
-//! one-click worker reload, and crash event reporting.
+//! N-API bridge for crash-isolated OpenFX 1.5 plugin discovery, sandboxed Wasmtime effect
+//! plugins, and After Effects ExtendScript bridge JSON import.
 
-use editor_engine::render_graph::plugins::OfxPluginPool;
+use editor_core::interchange::{
+    AeImportReport, AeUnsupportedEffect, InterchangeFormat, InterchangeOptions, InterchangeWarning,
+    WarningSeverity, import_ae_bridge_json, imported_project_to_json,
+};
+use editor_engine::render_graph::plugins::{OfxPluginPool, WasmPluginPool};
 use editor_plugins::ofx::params::{OfxParamDescriptor, OfxParamType, OfxParamValue};
 use editor_plugins::{
-    OfxCrashEvent, OfxGpuSupport, OfxPluginDescriptor, OfxScanReport, builtin_ofx_descriptors,
-    probe_ofx_binary_out_of_process, scan_ofx_plugins,
+    OfxCrashEvent, OfxGpuSupport, OfxPluginDescriptor, OfxScanReport, WasmParamDescriptor,
+    WasmParamType, WasmPluginDescriptor, WasmPluginKind, WasmSandboxGuarantees, WasmSandboxLimits,
+    builtin_ofx_descriptors, builtin_wasm_descriptors, probe_ofx_binary_out_of_process,
+    scan_ofx_plugins, validate_wasm_plugin_bytes, validate_wasm_plugin_file,
 };
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -19,13 +25,22 @@ fn reason(e: impl std::fmt::Display) -> Error {
 struct OfxBridgeState {
     catalog: Vec<OfxPluginDescriptor>,
     pool: OfxPluginPool,
+    wasm_catalog: Vec<WasmPluginDescriptor>,
+    wasm_pool: Option<WasmPluginPool>,
 }
 
 impl Default for OfxBridgeState {
     fn default() -> Self {
+        let wasm_pool = WasmPluginPool::with_default_limits().ok();
+        let wasm_catalog = wasm_pool
+            .as_ref()
+            .map(WasmPluginPool::list_plugins)
+            .unwrap_or_else(builtin_wasm_descriptors);
         Self {
             catalog: builtin_ofx_descriptors(),
             pool: OfxPluginPool::with_default_limits(None),
+            wasm_catalog,
+            wasm_pool,
         }
     }
 }
@@ -292,4 +307,273 @@ pub fn ofx_crash_events_js(drain: Option<bool>) -> Result<Vec<OfxCrashEventJs>> 
         guard.pool.crash_events().to_vec()
     };
     Ok(events.into_iter().map(Into::into).collect())
+}
+
+// ---------------------------------------------------------------------------
+// Sandboxed Wasmtime Effect & Generator Plugins + AE ExtendScript Bridge N-API
+// ---------------------------------------------------------------------------
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct WasmParamDescriptorJs {
+    pub name: String,
+    pub label: String,
+    pub param_type: String,
+    pub default_json: Option<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub animatable: bool,
+}
+
+impl From<WasmParamDescriptor> for WasmParamDescriptorJs {
+    fn from(p: WasmParamDescriptor) -> Self {
+        let param_type = match p.param_type {
+            WasmParamType::Float => "float",
+            WasmParamType::Int => "int",
+            WasmParamType::Bool => "bool",
+            WasmParamType::Color => "color",
+        };
+        Self {
+            name: p.name,
+            label: p.label,
+            param_type: param_type.to_owned(),
+            default_json: serde_json::to_string(&p.default_value).ok(),
+            min: p.min.map(f64::from),
+            max: p.max.map(f64::from),
+            step: p.step.map(f64::from),
+            animatable: p.animatable,
+        }
+    }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct WasmSandboxGuaranteesJs {
+    pub zero_filesystem: bool,
+    pub zero_network: bool,
+    pub zero_imports: bool,
+    pub max_memory_bytes: f64,
+    pub max_fuel_per_frame: f64,
+}
+
+impl From<WasmSandboxGuarantees> for WasmSandboxGuaranteesJs {
+    fn from(s: WasmSandboxGuarantees) -> Self {
+        Self {
+            zero_filesystem: s.zero_filesystem,
+            zero_network: s.zero_network,
+            zero_imports: s.zero_imports,
+            max_memory_bytes: s.max_memory_bytes as f64,
+            max_fuel_per_frame: s.max_fuel_per_frame as f64,
+        }
+    }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct WasmPluginDescriptorJs {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    pub kind: String,
+    pub abi_version: u32,
+    pub sha256: String,
+    pub byte_len: u32,
+    pub sandbox: WasmSandboxGuaranteesJs,
+    pub parameters: Vec<WasmParamDescriptorJs>,
+    pub builtin: bool,
+}
+
+impl From<WasmPluginDescriptor> for WasmPluginDescriptorJs {
+    fn from(d: WasmPluginDescriptor) -> Self {
+        let kind = match d.manifest.kind {
+            WasmPluginKind::Effect => "effect",
+            WasmPluginKind::Generator => "generator",
+        };
+        Self {
+            id: d.manifest.id,
+            name: d.manifest.name,
+            version: d.manifest.version,
+            author: d.manifest.author,
+            description: d.manifest.description,
+            kind: kind.to_owned(),
+            abi_version: d.manifest.abi_version,
+            sha256: d.sha256,
+            byte_len: d.byte_len.min(u32::MAX as usize) as u32,
+            sandbox: d.sandbox.into(),
+            parameters: d.manifest.parameters.into_iter().map(Into::into).collect(),
+            builtin: d.builtin,
+        }
+    }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct AeUnsupportedEffectJs {
+    pub comp_name: String,
+    pub layer_id: String,
+    pub layer_name: String,
+    pub effect_name: String,
+    pub match_name: String,
+}
+
+impl From<AeUnsupportedEffect> for AeUnsupportedEffectJs {
+    fn from(e: AeUnsupportedEffect) -> Self {
+        Self {
+            comp_name: e.comp_name,
+            layer_id: e.layer_id,
+            layer_name: e.layer_name,
+            effect_name: e.effect_name,
+            match_name: e.match_name,
+        }
+    }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct AeImportWarningJs {
+    pub code: String,
+    pub severity: String,
+    pub track_id: Option<String>,
+    pub clip_id: Option<String>,
+    pub message: String,
+}
+
+impl From<InterchangeWarning> for AeImportWarningJs {
+    fn from(w: InterchangeWarning) -> Self {
+        Self {
+            code: w.code,
+            severity: match w.severity {
+                WarningSeverity::Info => "info".to_owned(),
+                WarningSeverity::Warning => "warning".to_owned(),
+            },
+            track_id: w.track_id,
+            clip_id: w.clip_id,
+            message: w.message,
+        }
+    }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct AeImportReportJs {
+    pub project_name: String,
+    pub ae_bridge_version: String,
+    pub after_effects_version: String,
+    pub compositions_imported: u32,
+    pub layers_imported: u32,
+    pub layers_3d: u32,
+    pub null_layers: u32,
+    pub text_layers: u32,
+    pub shape_layers: u32,
+    pub adjustment_layers: u32,
+    pub masks_imported: u32,
+    pub cameras_imported: u32,
+    pub lights_imported: u32,
+    pub keyframes_imported: u32,
+    pub expressions_imported: u32,
+    pub expression_controls_imported: u32,
+    pub unsupported_effects: Vec<AeUnsupportedEffectJs>,
+    pub warnings: Vec<AeImportWarningJs>,
+}
+
+impl From<AeImportReport> for AeImportReportJs {
+    fn from(r: AeImportReport) -> Self {
+        Self {
+            project_name: r.project_name,
+            ae_bridge_version: r.ae_bridge_version,
+            after_effects_version: r.after_effects_version,
+            compositions_imported: r.compositions_imported as u32,
+            layers_imported: r.layers_imported as u32,
+            layers_3d: r.layers_3d as u32,
+            null_layers: r.null_layers as u32,
+            text_layers: r.text_layers as u32,
+            shape_layers: r.shape_layers as u32,
+            adjustment_layers: r.adjustment_layers as u32,
+            masks_imported: r.masks_imported as u32,
+            cameras_imported: r.cameras_imported as u32,
+            lights_imported: r.lights_imported as u32,
+            keyframes_imported: r.keyframes_imported as u32,
+            expressions_imported: r.expressions_imported as u32,
+            expression_controls_imported: r.expression_controls_imported as u32,
+            unsupported_effects: r.unsupported_effects.into_iter().map(Into::into).collect(),
+            warnings: r.warnings.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct AeBridgeImportResultJs {
+    pub project_json: String,
+    pub report: AeImportReportJs,
+}
+
+/// Validates a sandboxed `.wasm` plugin file from disk (or optional raw bytes) under strict
+/// zero-import, memory-capped, and fuel-capped Wasmtime constraints. Optionally registers it in
+/// the live Wasmtime plugin pool when `register` is true.
+#[napi(js_name = "validateWasmPlugin")]
+pub fn validate_wasm_plugin_js(
+    wasm_path: String,
+    register: Option<bool>,
+    max_memory_bytes: Option<u32>,
+    max_fuel_per_frame: Option<f64>,
+) -> Result<WasmPluginDescriptorJs> {
+    let mut limits = WasmSandboxLimits::default();
+    if let Some(mem) = max_memory_bytes {
+        limits.max_memory_bytes = mem as usize;
+    }
+    if let Some(fuel) = max_fuel_per_frame.filter(|f| f.is_finite() && *f > 0.0) {
+        limits.max_fuel_per_frame = fuel as u64;
+    }
+    let path = Path::new(&wasm_path);
+    let desc = if register.unwrap_or(false) {
+        let bytes = std::fs::read(path).map_err(|e| reason(format!("{}: {e}", path.display())))?;
+        let validated = validate_wasm_plugin_bytes(&bytes, limits, false).map_err(reason)?;
+        let mut guard = ofx_host_state()
+            .lock()
+            .map_err(|_| reason("plugin host lock poisoned"))?;
+        if let Some(pool) = guard.wasm_pool.as_mut() {
+            let registered = pool.register_wasm_bytes(&bytes, false).map_err(reason)?;
+            guard.wasm_catalog = pool.list_plugins();
+            registered
+        } else {
+            validated
+        }
+    } else {
+        validate_wasm_plugin_file(path, limits).map_err(reason)?
+    };
+    Ok(desc.into())
+}
+
+/// Returns all registered sandboxed Wasmtime effect and generator plugins (including built-in
+/// Tint & Gain effect and Animated Linear Gradient generator).
+#[napi(js_name = "listWasmPlugins")]
+pub fn list_wasm_plugins_js() -> Result<Vec<WasmPluginDescriptorJs>> {
+    let guard = ofx_host_state()
+        .lock()
+        .map_err(|_| reason("plugin host lock poisoned"))?;
+    Ok(guard.wasm_catalog.iter().cloned().map(Into::into).collect())
+}
+
+/// Translates an After Effects ExtendScript bridge JSON string (`aeBridgeVersion: "1.0"`)
+/// into a canonical `2.1` project JSON string and a structured [`AeImportReportJs`] summary.
+#[napi(js_name = "importAeBridgeJson")]
+pub fn import_ae_bridge_json_js(
+    ae_bridge_json: String,
+    project_name_override: Option<String>,
+) -> Result<AeBridgeImportResultJs> {
+    let opts = InterchangeOptions {
+        name: project_name_override,
+        ..InterchangeOptions::default()
+    };
+    let output = import_ae_bridge_json(&ae_bridge_json, &opts).map_err(reason)?;
+    let project_json =
+        imported_project_to_json(&output.imported, InterchangeFormat::AeBridge).map_err(reason)?;
+    Ok(AeBridgeImportResultJs {
+        project_json,
+        report: output.report.into(),
+    })
 }

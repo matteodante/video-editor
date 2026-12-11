@@ -1,0 +1,37 @@
+{
+  "wasmAe": {
+    "installDialog": {
+      "title": "Instalar plugin WASM aislado",
+      "subtitle": "Revisa las garantías del entorno aislado antes de instalar {{name}} v{{version}}.",
+      "kindEffect": "Efecto",
+      "kindGenerator": "Generador",
+      "sandboxHeading": "Garantías verificadas del sandbox Wasmtime",
+      "zeroFilesystem": "Cero acceso al sistema de archivos del equipo (sin WASI ni archivos)",
+      "zeroNetwork": "Cero acceso a red o sockets",
+      "resourceCaps": "Límites estrictos: tope de {{memoryMib}} MiB de memoria · presupuesto de {{fuel}} fuel por fotograma",
+      "sha256Label": "Huella SHA-256 del módulo",
+      "parametersCount": "{{count}} parámetros expuestos",
+      "install": "Instalar plugin",
+      "installing": "Instalando…",
+      "cancel": "Cancelar"
+    },
+    "aeImportDialog": {
+      "title": "Resumen de importación del puente de After Effects",
+      "subtitle": "{{project}} · Exportado desde After Effects {{aeVersion}}",
+      "statComps": "Composiciones",
+      "statLayers": "Capas",
+      "statLayers3d": "Capas 3D",
+      "statCameras": "Cámaras 3D",
+      "statLights": "Luces 3D",
+      "statMasks": "Máscaras",
+      "statKeyframes": "Fotogramas clave",
+      "statExpressions": "Expresiones",
+      "layerBreakdown": "Desglose: {{text}} texto · {{shape}} forma/sólido · {{nulls}} nulo · {{adjustments}} ajuste",
+      "noWarnings": "Todas las capas, fotogramas clave, cámaras, luces, máscaras y expresiones se importaron sin advertencias.",
+      "unsupportedHeading": "{{count}} efectos de terceros no compatibles o advertencias",
+      "effectLocation": "Capa «{{layer}}» en la composición «{{comp}}»",
+      "openProject": "Abrir proyecto",
+      "close": "Cerrar"
+    }
+  }
+}
