@@ -18,7 +18,7 @@ use editor_gpu::device::Gpu;
 #[cfg(any(target_os = "macos", windows))]
 use editor_gpu::pool::TexturePool;
 #[cfg(any(target_os = "macos", windows))]
-use editor_media::encode::{AudioEncodeCodec, AudioEncodeSettings, EncodeCodec};
+use editor_media::encode::{AudioEncodeCodec, AudioEncodeSettings, EncodeCodec, Hdr10Metadata};
 #[cfg(any(target_os = "macos", windows))]
 use editor_types::{ColorInfo, FrameInfo, Matrix, Primaries, Range, Rational, Transfer};
 use std::collections::HashMap;
@@ -169,6 +169,45 @@ impl ExportHdr {
             Self::Hlg => Transfer::Hlg,
         }
     }
+}
+
+/// Derives static HDR10 mastering-display and content-light-level metadata from the project's HDR view name
+/// (e.g. `"ACES 2.0 - HDR 1000 nits (P3 D65)"`), defaulting to Display P3 D65 `0.005..1000` cd/m², `MaxCLL=1000`,
+/// `MaxFALL=400`.
+#[cfg(any(target_os = "macos", windows))]
+pub fn hdr10_metadata_for_view(view: Option<&str>) -> Hdr10Metadata {
+    let Some(view) = view else {
+        return Hdr10Metadata::DISPLAY_P3_D65_1000_NITS;
+    };
+    let lower = view.to_ascii_lowercase();
+    let mut meta = if lower.contains("2020") {
+        Hdr10Metadata::BT2020_D65_1000_NITS
+    } else {
+        Hdr10Metadata::DISPLAY_P3_D65_1000_NITS
+    };
+    if let Some(nits) = parse_view_peak_nits(&lower) {
+        meta.max_luminance_10000 = nits.saturating_mul(10_000);
+        meta.max_cll = nits;
+        meta.max_fall = ((nits * 2) / 5).clamp(1, 400).min(nits);
+    }
+    meta
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn parse_view_peak_nits(lower_view: &str) -> Option<u32> {
+    let tokens: Vec<&str> = lower_view
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    for pair in tokens.windows(2) {
+        if (pair[1] == "nits" || pair[1] == "nit")
+            && let Ok(n) = pair[0].parse::<u32>()
+            && (100..=10_000).contains(&n)
+        {
+            return Some(n);
+        }
+    }
+    None
 }
 
 impl Default for ExportOptions {
@@ -611,7 +650,16 @@ pub fn export_project_with_hooks(
                 channels: 2,
                 bit_rate: options.audio_bit_rate,
             });
-        let mut encoder = VideoEncoder::create(
+        let hdr10_metadata = match options.hdr {
+            Some(ExportHdr::Pq) => Some(hdr10_metadata_for_view(
+                project
+                    .color_management
+                    .as_ref()
+                    .map(|cm| cm.hdr_view.as_str()),
+            )),
+            Some(ExportHdr::Hlg) | None => None,
+        };
+        let mut encoder = VideoEncoder::create_with_hdr_metadata(
             out,
             &EncodeSettings {
                 backend: platform::Pipeline::backend(&importer)?,
@@ -625,6 +673,7 @@ pub fn export_project_with_hooks(
                 max_b_frames: None,
                 audio: audio_settings,
             },
+            hdr10_metadata,
         )
         .map_err(|e| e.to_string())?;
 
@@ -1039,5 +1088,30 @@ mod tests {
         let guard = arc.lock().unwrap();
         assert_eq!(guard.total_bytes(), 0);
         assert!(guard.cached_ranges().is_empty());
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn hdr10_metadata_for_view_matches_p3_and_bt2020_nits() {
+        let p3_1000 = hdr10_metadata_for_view(Some("ACES 2.0 - HDR 1000 nits (P3 D65)"));
+        assert_eq!(p3_1000, Hdr10Metadata::DISPLAY_P3_D65_1000_NITS);
+
+        let p3_2000 = hdr10_metadata_for_view(Some("ACES 2.0 - HDR 2000 nits (P3 D65)"));
+        assert_eq!(
+            p3_2000.display_primaries_50000,
+            Hdr10Metadata::DISPLAY_P3_D65_1000_NITS.display_primaries_50000
+        );
+        assert_eq!(p3_2000.max_luminance_10000, 20_000_000);
+        assert_eq!(p3_2000.max_cll, 2000);
+        assert_eq!(p3_2000.max_fall, 400);
+
+        let bt2020_500 = hdr10_metadata_for_view(Some("ACES 2.0 - HDR 500 nits (Rec.2020)"));
+        assert_eq!(
+            bt2020_500.display_primaries_50000,
+            Hdr10Metadata::BT2020_D65_1000_NITS.display_primaries_50000
+        );
+        assert_eq!(bt2020_500.max_luminance_10000, 5_000_000);
+        assert_eq!(bt2020_500.max_cll, 500);
+        assert_eq!(bt2020_500.max_fall, 200);
     }
 }

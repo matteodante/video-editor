@@ -725,6 +725,136 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MasteringDisplayInfo {
+    /// CIE 1931 xy chromaticity of mastering display primaries in `(R, G, B)` order as `(num, den)`.
+    pub display_primaries: [[(i32, i32); 2]; 3],
+    /// CIE 1931 xy chromaticity of the mastering display white point as `[(num, den); 2]`.
+    pub white_point: [(i32, i32); 2],
+    /// Minimum mastering luminance (cd/m²) as `(num, den)`.
+    pub min_luminance: (i32, i32),
+    /// Maximum mastering luminance (cd/m²) as `(num, den)`.
+    pub max_luminance: (i32, i32),
+    pub has_primaries: bool,
+    pub has_luminance: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContentLightInfo {
+    pub max_cll: u32,
+    pub max_fall: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VideoStreamColorMetadata {
+    /// Raw FFmpeg / ITU-T H.273 `AVColorPrimaries` value.
+    pub color_primaries: u32,
+    /// Raw FFmpeg / ITU-T H.273 `AVColorTransferCharacteristic` value.
+    pub color_trc: u32,
+    /// Raw FFmpeg / ITU-T H.273 `AVColorSpace` value.
+    pub color_space: u32,
+    /// Raw FFmpeg `AVColorRange` value.
+    pub color_range: u32,
+    pub mastering_display: Option<MasteringDisplayInfo>,
+    pub content_light_level: Option<ContentLightInfo>,
+}
+
+/// Reads the first video stream's colour tagging and HDR10 static side data directly from the container's
+/// `AVCodecParameters` via libavformat.
+#[allow(
+    clippy::unnecessary_cast,
+    reason = "bindgen types FFmpeg C enums as u32 with clang on macOS and as i32 with MSVC"
+)]
+pub fn probe_video_color_metadata(path: &Path) -> Result<VideoStreamColorMetadata, DecodeError> {
+    checked_build()?;
+    let c_path = CString::new(path.to_string_lossy().as_bytes())
+        .map_err(|_| plain_error("probe_video_color_metadata", "path has a NUL"))?;
+    // SAFETY: format context is opened, inspected read-only, and closed on every exit path.
+    unsafe {
+        let mut format: *mut ff::AVFormatContext = ptr::null_mut();
+        let r = ff::avformat_open_input(&mut format, c_path.as_ptr(), ptr::null(), ptr::null_mut());
+        if r < 0 {
+            return Err(av_error("avformat_open_input", r));
+        }
+        let result = (|| {
+            let r = ff::avformat_find_stream_info(format, ptr::null_mut());
+            if r < 0 {
+                return Err(av_error("avformat_find_stream_info", r));
+            }
+            let video = (0..(*format).nb_streams as usize)
+                .map(|i| *(*format).streams.add(i))
+                .find(|&s| {
+                    (*(*s).codecpar).codec_type == ff::AVMediaType::AVMEDIA_TYPE_VIDEO
+                        && (*s).disposition & ff::AV_DISPOSITION_ATTACHED_PIC as i32 == 0
+                })
+                .ok_or_else(|| plain_error("probe_video_color_metadata", "no video stream"))?;
+            let params = (*video).codecpar;
+            let mdm_side = ff::av_packet_side_data_get(
+                (*params).coded_side_data,
+                (*params).nb_coded_side_data,
+                ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+            );
+            let mastering_display = if !mdm_side.is_null()
+                && (*mdm_side).size >= std::mem::size_of::<ff::AVMasteringDisplayMetadata>()
+            {
+                let mdm =
+                    ptr::read_unaligned((*mdm_side).data as *const ff::AVMasteringDisplayMetadata);
+                let r = |q: ff::AVRational| (q.num, q.den);
+                Some(MasteringDisplayInfo {
+                    display_primaries: [
+                        [
+                            r(mdm.display_primaries[0][0]),
+                            r(mdm.display_primaries[0][1]),
+                        ],
+                        [
+                            r(mdm.display_primaries[1][0]),
+                            r(mdm.display_primaries[1][1]),
+                        ],
+                        [
+                            r(mdm.display_primaries[2][0]),
+                            r(mdm.display_primaries[2][1]),
+                        ],
+                    ],
+                    white_point: [r(mdm.white_point[0]), r(mdm.white_point[1])],
+                    min_luminance: r(mdm.min_luminance),
+                    max_luminance: r(mdm.max_luminance),
+                    has_primaries: mdm.has_primaries != 0,
+                    has_luminance: mdm.has_luminance != 0,
+                })
+            } else {
+                None
+            };
+            let cll_side = ff::av_packet_side_data_get(
+                (*params).coded_side_data,
+                (*params).nb_coded_side_data,
+                ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+            );
+            let content_light_level = if !cll_side.is_null()
+                && (*cll_side).size >= std::mem::size_of::<ff::AVContentLightMetadata>()
+            {
+                let cll =
+                    ptr::read_unaligned((*cll_side).data as *const ff::AVContentLightMetadata);
+                Some(ContentLightInfo {
+                    max_cll: cll.MaxCLL,
+                    max_fall: cll.MaxFALL,
+                })
+            } else {
+                None
+            };
+            Ok(VideoStreamColorMetadata {
+                color_primaries: (*params).color_primaries as u32,
+                color_trc: (*params).color_trc as u32,
+                color_space: (*params).color_space as u32,
+                color_range: (*params).color_range as u32,
+                mastering_display,
+                content_light_level,
+            })
+        })();
+        ff::avformat_close_input(&mut format);
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

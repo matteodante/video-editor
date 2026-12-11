@@ -26,10 +26,13 @@
 //   6. an insert (,) at the cut of the crossfade between Clip D and Clip E (both clear of the earlier steps, with
 //      media on both sides of the cut) parts the two clips: the session removes the crossfade and the user is told
 //      with a toast;
-//   7. after the error checks: the engine worker is killed (SIGKILL) with a clip in the Source Monitor and another
+//   7. audio-only Source Monitor on a generated 2 s WAV file: opens on the native audio-only viewer (2x2 cleared
+//      canvas, waveform visible, no HTML <audio> fallback), seeks via the waveform overview, shuttles L x3 / K and
+//      J x3 / K with reverse audio peaks, and inserts a marked audio-only span onto A1;
+//   8. after the error checks: the engine worker is killed (SIGKILL) with a clip in the Source Monitor and another
 //      clip is opened while it recovers; the Source Monitor must show that clip's frames and the program play (L)
 //      and seek (Home), and the app must quit with exit code 0 at the end;
-//   8. a second project holding a reversed video clip, which the engine refuses: the notice must give the reason, a
+//   9. a second project holding a reversed video clip, which the engine refuses: the notice must give the reason, a
 //      ripple drag and an insert must be refused with it, deleting the clip (selected from the notice) must open
 //      the session and clear the notice, and a ripple then applies and survives save and reopen.
 //
@@ -165,10 +168,10 @@ function freePort() {
   })
 }
 
-/** A 2 s clip at `rate` fps (at most 2 s of the 30 fps fixture) with a rising tone, exported by the editor CLI. */
-function buildAvClip(dir, rate = FPS) {
+/** Writes a `durationSeconds` mono 48 kHz 16-bit PCM WAV holding a rising 220-440 Hz tone. */
+function writeToneWav(file, durationSeconds = 2) {
   const sampleRate = 48000
-  const samples = sampleRate * 2
+  const samples = Math.round(sampleRate * durationSeconds)
   const pcm = Buffer.alloc(samples * 2)
   for (let i = 0; i < samples; i++) {
     const t = i / sampleRate
@@ -188,8 +191,13 @@ function buildAvClip(dir, rate = FPS) {
   header.writeUInt16LE(16, 34)
   header.write('data', 36)
   header.writeUInt32LE(pcm.length, 40)
-  const tone = path.join(dir, 'tone.wav')
-  fs.writeFileSync(tone, Buffer.concat([header, pcm]))
+  fs.writeFileSync(file, Buffer.concat([header, pcm]))
+  return file
+}
+
+/** A 2 s clip at `rate` fps (at most 2 s of the 30 fps fixture) with a rising tone, exported by the editor CLI. */
+function buildAvClip(dir, rate = FPS) {
+  const tone = writeToneWav(path.join(dir, 'tone.wav'), 2)
   const frames = Math.floor(2 * rate + 1e-9)
   const project = path.join(dir, 'av-project.json')
   fs.writeFileSync(
@@ -254,6 +262,26 @@ function mediaMetadata({ id, file, audio }) {
     frameRateIsConstant: true,
     codec: 'avc',
     ...(audio ? { audioCodec: 'aac', audioCodecSupported: true } : {}),
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+function audioMetadata({ id, file, duration = 2 }) {
+  const now = Date.now()
+  return {
+    id,
+    storageType: 'path',
+    filePath: file,
+    fileName: path.basename(file),
+    fileSize: fs.statSync(file).size,
+    mimeType: 'audio/wav',
+    duration,
+    width: 0,
+    height: 0,
+    fps: FPS,
+    audioCodec: 'pcm_s16le',
+    audioCodecSupported: true,
     createdAt: now,
     updatedAt: now,
   }
@@ -791,10 +819,12 @@ async function run() {
     const fixtureCopy = path.join(mediaDir, 'testsrc2-256x144-30fps.mp4')
     fs.copyFileSync(FIXTURE, fixtureCopy)
     const avClip = buildAvClip(mediaDir)
+    const audioOnlyFile = writeToneWav(path.join(mediaDir, 'audio-only.wav'), 2)
     projectFile = writeWorkspace(workspace, {
       media: [
         { id: 'clip0', metadata: mediaMetadata({ id: 'clip0', file: fixtureCopy, audio: false }) },
         { id: 'clipav', metadata: mediaMetadata({ id: 'clipav', file: avClip, audio: true }) },
+        { id: 'clipaudio', metadata: audioMetadata({ id: 'clipaudio', file: audioOnlyFile, duration: 2 }) },
       ],
       metadata: { width: 640, height: 360, fps: FPS },
       items: [
@@ -1798,6 +1828,86 @@ async function runFixtureFlow(ctx) {
       { at: rightOfCut.from, removed: Boolean(afterPart), toastsBefore, breakageToasts, items: afterPart?.timeline.items.filter((i) => i.trackId === 'v1').map(itemSummary) },
     )
   }
+
+  // 7. Audio-only Source Monitor on the native 2x2 viewer: waveform, seek, forward/reverse JKL audio, and insert to A1.
+  await checkAudioOnlySourceMonitor(ctx)
+}
+
+async function checkAudioOnlySourceMonitor(ctx) {
+  const { cdp, check, shot, events, mark, summary } = ctx
+  const openSince = mark()
+  const picture = await openInSource(ctx, 'clipaudio')
+  await ensureFrameMode(cdp, 'source-monitor-time')
+  const openEvent = events('source_viewer.open', openSince).filter((e) => e.d?.mediaId === 'clipaudio').at(-1)?.d
+  const waveform = await waitFor('source audio waveform', () => rectHere(cdp, '[data-testid="source-audio-waveform"]'), 10000).catch(() => null)
+  const hasHtmlAudio = await cdp.eval(`Boolean(document.querySelector('[data-testid="source-monitor-picture"] audio'))`)
+  check(
+    'audio-only media opens on the native 2x2 source viewer with its waveform and no HTML audio fallback',
+    openEvent?.renderWidth === 2 && openEvent?.renderHeight === 2 && Boolean(waveform) && !hasHtmlAudio,
+    { openEvent, waveform, hasHtmlAudio },
+  )
+  await shot('source-audio-only-open')
+
+  await cdp.mouse('mouseMoved', picture.x, picture.y)
+  await clickLabel(cdp, 'Go to start (Home)')
+  await settledFrame(cdp, 'source-monitor-time')
+  if (waveform) {
+    // Clicking the top overview strip (height 34 px) maps x linearly across the full 2 s clip (60 frames at 30 fps).
+    await cdp.click(waveform.left + waveform.width * 0.5, waveform.top + Math.min(16, waveform.height / 2))
+    const soughtFrame = await waitFor('audio waveform seek', async () => {
+      const f = await readFrame(cdp, 'source-monitor-time')
+      return f !== null && f > 0 ? f : null
+    }, 5000).catch(() => null)
+    check('clicking the audio-only waveform overview seeks the native source viewer', soughtFrame !== null && soughtFrame >= 20 && soughtFrame <= 40, { soughtFrame })
+  }
+
+  await cdp.mouse('mouseMoved', picture.x, picture.y)
+  await clickLabel(cdp, 'Go to start (Home)')
+  await sleep(200)
+  const audioForward = await shuttleSteps(ctx, { hover: picture, keys: ['l', 'l', 'l', 'k'], telemetry: SOURCE_TELEMETRY, timeTestId: 'source-monitor-time', holdMs: 200 })
+  const audioForwardRates = audioForward.flatMap((s) => s.commands.filter((c) => 'play' in c).map((c) => rateValue(c.play)))
+  check(
+    'audio-only source L ladder plays forward at 1x, 2x, 4x with advancing frame and non-zero audio peaks',
+    JSON.stringify(audioForwardRates) === '[1,2,4]' && audioForward.slice(0, 3).every((s) => s.moved > 0 && (s.telemetry?.peakMax ?? 0) > 0),
+    audioForward.map((s) => ({ key: s.key, moved: s.moved, rates: s.commands, telemetry: s.telemetry })),
+  )
+
+  await sleep(200)
+  await cdp.mouse('mouseMoved', picture.x, picture.y)
+  await clickLabel(cdp, 'Go to end (End)')
+  await sleep(300)
+  const audioReverse = await shuttleSteps(ctx, { hover: picture, keys: ['j', 'j', 'j', 'k'], telemetry: SOURCE_TELEMETRY, timeTestId: 'source-monitor-time', holdMs: 200 })
+  await shot('source-audio-only-reverse')
+  const audioReverseSpeeds = audioReverse.flatMap((s) => s.commands.filter((c) => 'reverse' in c).map((c) => c.reverse))
+  check(
+    'audio-only source J ladder reverse-plays at 1x, 2x, 4x with reverse audio and non-zero peaks',
+    JSON.stringify(audioReverseSpeeds) === '[1,2,4]' && audioReverse.slice(0, 3).every((s) => s.moved < 0 && s.telemetry?.reverse && s.telemetry.peakMax > 0),
+    audioReverse.map((s) => ({ key: s.key, moved: s.moved, telemetry: s.telemetry })),
+  )
+  summary.shuttle.audioSourceForward = audioForward
+  summary.shuttle.audioSourceReverse = audioReverse
+
+  // Mark a 16-frame audio-only span [10, 26) and insert (,) at the end of the timeline onto A1.
+  await cdp.mouse('mouseMoved', picture.x, picture.y)
+  await clickLabel(cdp, 'Go to start (Home)')
+  for (let i = 0; i < 10; i++) await clickLabel(cdp, 'Next frame (Right Arrow)')
+  await clickLabel(cdp, 'Mark In (I)')
+  for (let i = 0; i < 15; i++) await clickLabel(cdp, 'Next frame (Right Arrow)')
+  await clickLabel(cdp, 'Mark Out (O)')
+  await sleep(200)
+  const beforeAudioInsert = (await sessionDoc(cdp)).timeline.items
+  await parkProgram(cdp, 'end')
+  await cdp.key('comma')
+  const afterAudioInsert = await waitFor('audio-only insert applied', async () => {
+    const items = (await sessionDoc(cdp)).timeline.items
+    return items.length > beforeAudioInsert.length ? items : null
+  }, 10000).catch(() => null)
+  const addedAudio = (afterAudioInsert ?? []).filter((i) => i.mediaId === 'clipaudio')
+  check(
+    'audio-only source insert (,) adds the marked 16-frame audio span to A1 with no video item',
+    addedAudio.length === 1 && addedAudio[0].type === 'audio' && addedAudio[0].trackId === 'a1' && addedAudio[0].durationInFrames === 16 && addedAudio[0].sourceStart === 10,
+    { addedAudio: addedAudio.map((i) => ({ ...itemSummary(i), type: i.type, durationInFrames: i.durationInFrames })), toasts: await toasts(cdp) },
+  )
 }
 
 async function runClipFlow(ctx) {

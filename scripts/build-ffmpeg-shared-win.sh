@@ -34,15 +34,30 @@ NINJA_URL="https://github.com/ninja-build/ninja/releases/download/v$NINJA_VERSIO
 NINJA_SHA256=5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
 # The win32 thread model's compiler: the posix one's runtime pulls libwinpthread-1.dll into avutil even with FFmpeg's
 # own Windows threads (found on Windows, 26 Nov 2026). g++ only because SVT-AV1's CMake project declares C++; its
-# library is C.
-TOOLCHAIN_PACKAGES="binutils-mingw-w64-x86-64 gcc-mingw-w64-base gcc-mingw-w64-x86-64-win32 \
-gcc-mingw-w64-x86-64-win32-runtime g++-mingw-w64-x86-64-win32 nasm"
+# library is C. Every Ubuntu 24.04 (noble) .deb is pinned by version and SHA-256 instead of unpinned apt-get download.
+UBUNTU_POOL=http://archive.ubuntu.com/ubuntu/pool/universe
+BINUTILS_MINGW_VERSION=2.41.90.20240122-1ubuntu1+11.4
+BINUTILS_MINGW_URL="$UBUNTU_POOL/b/binutils-mingw-w64/binutils-mingw-w64-x86-64_${BINUTILS_MINGW_VERSION}_amd64.deb"
+BINUTILS_MINGW_SHA256=28bfabbf64a68813a56360bca056072af9ff71ef4090a4b8a8a085afcda3e4dd
+GCC_MINGW_VERSION=13.2.0-6ubuntu1+26.1
+GCC_MINGW_BASE_URL="$UBUNTU_POOL/g/gcc-mingw-w64/gcc-mingw-w64-base_${GCC_MINGW_VERSION}_amd64.deb"
+GCC_MINGW_BASE_SHA256=a30c07e807e9874ea93909448c5d6d37f9569ebe60ad32de8e490aad198538a3
+GCC_MINGW_WIN32_URL="$UBUNTU_POOL/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-win32_${GCC_MINGW_VERSION}_amd64.deb"
+GCC_MINGW_WIN32_SHA256=80e1430303e1a619fc9cfc66225893d81486e52801e1916b712d8111d100ae38
+GCC_MINGW_RUNTIME_URL="$UBUNTU_POOL/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-win32-runtime_${GCC_MINGW_VERSION}_amd64.deb"
+GCC_MINGW_RUNTIME_SHA256=7ac09bc7f283f1148c8e1697373db069c1d4364a9f5fa58bb66c8a93760b8b65
+GXX_MINGW_WIN32_URL="$UBUNTU_POOL/g/gcc-mingw-w64/g++-mingw-w64-x86-64-win32_${GCC_MINGW_VERSION}_amd64.deb"
+GXX_MINGW_WIN32_SHA256=82ff9a2137f31c16c8cc8dd63b39c1a14416e1246033c7246b8070b7383d189a
+NASM_VERSION=2.16.01-1build1
+NASM_URL="$UBUNTU_POOL/n/nasm/nasm_${NASM_VERSION}_amd64.deb"
+NASM_SHA256=22eede0f2dd62343b0298182f62f7485704fe02f166395b02c92a8883377e0b3
 MINGW_DEV_VERSION=12.0.0-3
-MINGW_POOL=http://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64
+MINGW_POOL="$UBUNTU_POOL/m/mingw-w64"
 MINGW_DEV_URL="$MINGW_POOL/mingw-w64-x86-64-dev_${MINGW_DEV_VERSION}_all.deb"
 MINGW_DEV_SHA256=880be175362adef96bbe1fa9606308b55fe8bec89b7992040d9bad1041869152
 MINGW_COMMON_URL="$MINGW_POOL/mingw-w64-common_${MINGW_DEV_VERSION}_all.deb"
 MINGW_COMMON_SHA256=ceae1609618fce5e404d47ea3d1ab6af447705e05594ab1536ff835ecd876dc1
+TOOLCHAIN_STAMP="$BINUTILS_MINGW_VERSION $GCC_MINGW_VERSION $NASM_VERSION $MINGW_DEV_VERSION"
 
 HOST=x86_64-w64-mingw32
 CONFIGURE="--target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-prefix=$HOST- \
@@ -55,7 +70,7 @@ CONFIGURE="--target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-pref
 # Every path configure sees goes through NEUTRAL, a symlink to the real work folder, because FFmpeg records its configure
 # line in avcodec_configuration() and the release scan refuses a build machine's home folder in a shipped binary.
 NEUTRAL=/tmp/video-editor-ffmpeg-win
-STAMP="$FFMPEG_VERSION $FFMPEG_SHA256 $NVCODEC_VERSION $AMF_VERSION $ZLIB_VERSION $MINGW_DEV_VERSION $CODEC_LIBS_STAMP \
+STAMP="$FFMPEG_VERSION $FFMPEG_SHA256 $NVCODEC_VERSION $AMF_VERSION $ZLIB_VERSION $TOOLCHAIN_STAMP $CODEC_LIBS_STAMP \
 neutral-prefix-v1 $CONFIGURE"
 
 if [ "$(uname -s)" != "Linux" ]; then
@@ -93,18 +108,21 @@ fetch() {
 }
 
 TOOLROOT="$WORK/toolchain/root"
-if [ "$(cat "$WORK/toolchain/stamp.txt" 2>/dev/null)" != "$TOOLCHAIN_PACKAGES $MINGW_DEV_VERSION" ]; then
+if [ "$(cat "$WORK/toolchain/stamp.txt" 2>/dev/null)" != "$TOOLCHAIN_STAMP" ]; then
   rm -rf "$WORK/toolchain"
-  mkdir -p "$WORK/toolchain/debs" "$TOOLROOT" "$WORK/toolchain/bin"
-  # shellcheck disable=SC2086
-  (cd "$WORK/toolchain/debs" && apt-get download $TOOLCHAIN_PACKAGES)
-  for deb in "$WORK"/toolchain/debs/*.deb; do dpkg -x "$deb" "$TOOLROOT"; done
+  mkdir -p "$TOOLROOT" "$WORK/toolchain/bin"
+  dpkg -x "$(fetch "$BINUTILS_MINGW_URL" "$BINUTILS_MINGW_SHA256" "binutils-mingw-w64-x86-64_${BINUTILS_MINGW_VERSION}_amd64.deb")" "$TOOLROOT"
+  dpkg -x "$(fetch "$GCC_MINGW_BASE_URL" "$GCC_MINGW_BASE_SHA256" "gcc-mingw-w64-base_${GCC_MINGW_VERSION}_amd64.deb")" "$TOOLROOT"
+  dpkg -x "$(fetch "$GCC_MINGW_WIN32_URL" "$GCC_MINGW_WIN32_SHA256" "gcc-mingw-w64-x86-64-win32_${GCC_MINGW_VERSION}_amd64.deb")" "$TOOLROOT"
+  dpkg -x "$(fetch "$GCC_MINGW_RUNTIME_URL" "$GCC_MINGW_RUNTIME_SHA256" "gcc-mingw-w64-x86-64-win32-runtime_${GCC_MINGW_VERSION}_amd64.deb")" "$TOOLROOT"
+  dpkg -x "$(fetch "$GXX_MINGW_WIN32_URL" "$GXX_MINGW_WIN32_SHA256" "g++-mingw-w64-x86-64-win32_${GCC_MINGW_VERSION}_amd64.deb")" "$TOOLROOT"
+  dpkg -x "$(fetch "$NASM_URL" "$NASM_SHA256" "nasm_${NASM_VERSION}_amd64.deb")" "$TOOLROOT"
   dpkg -x "$(fetch "$MINGW_COMMON_URL" "$MINGW_COMMON_SHA256" "mingw-w64-common_${MINGW_DEV_VERSION}_all.deb")" "$TOOLROOT"
   dpkg -x "$(fetch "$MINGW_DEV_URL" "$MINGW_DEV_SHA256" "mingw-w64-x86-64-dev_${MINGW_DEV_VERSION}_all.deb")" "$TOOLROOT"
   for tool in gcc g++ cpp gcc-ar gcc-nm gcc-ranlib; do
     ln -sf "$TOOLROOT/usr/bin/$HOST-$tool-win32" "$WORK/toolchain/bin/$HOST-$tool"
   done
-  printf '%s' "$TOOLCHAIN_PACKAGES $MINGW_DEV_VERSION" > "$WORK/toolchain/stamp.txt"
+  printf '%s' "$TOOLCHAIN_STAMP" > "$WORK/toolchain/stamp.txt"
 fi
 TOOLS="$WORK/tools"
 if [ "$(cat "$TOOLS/stamp.txt" 2>/dev/null)" != "$CMAKE_VERSION $MESON_VERSION $NINJA_VERSION" ]; then
@@ -123,6 +141,7 @@ PATH="$TOOLS/bin:$WORK/toolchain/bin:$TOOLROOT/usr/bin:$PATH"
 export PATH
 "$HOST-gcc" --version | head -1
 "$HOST-g++" --version | head -1
+nasm --version | head -1
 echo "cmake $(cmake --version | head -1), meson $(meson --version), ninja $(ninja --version)"
 
 PREFIX="$NEUTRAL/prefix"
@@ -256,8 +275,8 @@ The libraries are licensed LGPL-2.1-or-later (COPYING.LGPLv2.1). Built in, each 
   AMF headers $AMF_VERSION (MIT)            $AMF_URL  SHA-256 $AMF_SHA256
   zlib $ZLIB_VERSION (zlib licence)          $ZLIB_URL  SHA-256 $ZLIB_SHA256
   GCC's runtime library (GCC Runtime Library Exception), linked in statically
-Built with Ubuntu 24.04's mingw-w64 GCC (win32 threads) and mingw-w64 $MINGW_DEV_VERSION's Windows headers and import
-libraries.
+Built with Ubuntu 24.04's pinned mingw-w64 GCC $GCC_MINGW_VERSION (win32 threads), binutils $BINUTILS_MINGW_VERSION,
+nasm $NASM_VERSION, and mingw-w64 $MINGW_DEV_VERSION's Windows headers and import libraries.
 FFmpeg is a trademark of Fabrice Bellard. https://ffmpeg.org
 
 NOTICE
