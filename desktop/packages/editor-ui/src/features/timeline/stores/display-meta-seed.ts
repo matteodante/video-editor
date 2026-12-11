@@ -1,16 +1,16 @@
 import type { TimelineItem } from '@/types/timeline'
 
 /**
- * Item fields the session JSON does not model. A command that cuts an item gives its right half a
- * new id, and the session writes that half without them, so the UI carries them over from the item
- * it cut. `sourceDuration` is a passthrough on audio items.
+ * Pure UI display fields the session JSON does not model. A command that cuts an item gives its
+ * right half a new id, and the session writes that half without them, so the UI carries them over
+ * from the item it cut. `originId` and `linkedGroupId` on layers and audio items are now owned by
+ * Rust `Session`; `sourceDuration` stays a passthrough on audio items.
  */
 const CARRIED_SPLIT_FIELDS = [
   'label',
   'src',
   'audioSrc',
   'thumbnailUrl',
-  'originId',
   'sourceDuration',
   'waveformData',
 ] as const

@@ -10,7 +10,7 @@ use crate::scene::{FrameDrawer, VideoKit, place};
 use crate::video::Videos;
 #[cfg(any(target_os = "macos", windows))]
 use editor_core::lottie::LottieTiming;
-use editor_core::project::Project;
+use editor_core::project::RenderProject;
 use editor_gpu::color::ColorSpaceRegistry;
 #[cfg(any(target_os = "macos", windows))]
 use editor_gpu::compositing::{Compositor, Picture};
@@ -522,7 +522,7 @@ pub fn scaled_export_size(project: (u32, u32), scale: f64) -> (u32, u32) {
 #[allow(clippy::too_many_arguments)]
 pub fn export_project(
     gpu: &Gpu,
-    project: &Project,
+    project: &RenderProject,
     files: HashMap<String, PathBuf>,
     range: std::ops::Range<i64>,
     out: &Path,
@@ -562,7 +562,7 @@ pub fn export_project(
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_options(
     gpu: &Gpu,
-    project: &Project,
+    project: &RenderProject,
     files: HashMap<String, PathBuf>,
     range: std::ops::Range<i64>,
     out: &Path,
@@ -587,7 +587,7 @@ pub fn export_project_with_options(
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_alpha_options(
     gpu: &Gpu,
-    project: &Project,
+    project: &RenderProject,
     files: HashMap<String, PathBuf>,
     range: std::ops::Range<i64>,
     out: &Path,
@@ -613,7 +613,7 @@ pub fn export_project_with_alpha_options(
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_hooks(
     gpu: &Gpu,
-    project: &Project,
+    project: &RenderProject,
     files: HashMap<String, PathBuf>,
     range: std::ops::Range<i64>,
     out: &Path,
@@ -639,7 +639,7 @@ pub fn export_project_with_hooks(
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_alpha_hooks(
     gpu: &Gpu,
-    project: &Project,
+    project: &RenderProject,
     files: HashMap<String, PathBuf>,
     range: std::ops::Range<i64>,
     out: &Path,
@@ -1388,7 +1388,7 @@ pub fn export_project_with_alpha_hooks(
 fn export_rgba_pipeline(
     gpu: &Gpu,
     importer: &editor_gpu::interop::Importer,
-    project: &Project,
+    project: &RenderProject,
     files: HashMap<String, PathBuf>,
     range: std::ops::Range<i64>,
     out: &Path,

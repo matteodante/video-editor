@@ -48,15 +48,15 @@ describe('splitLinkGroupIds', () => {
 })
 
 describe('seedSplitRightHalves', () => {
-  it('carries the display fields the session drops to each right half', () => {
+  it('carries pure UI display fields the session drops to each right half without duplicating originId', () => {
     const seed = seedSplitRightHalves([video, title], { c1: 'c1-r', t1: 't1-r' }, {})
     expect(seed['c1-r']).toEqual({
       label: 'Clip one',
       src: 'blob:clip-one',
       thumbnailUrl: 'blob:thumb',
-      originId: 'o1',
       sourceDuration: 300,
     })
+    expect(seed['c1-r']).not.toHaveProperty('originId')
     expect(seed['t1-r']).toEqual({ label: 'Title' })
   })
 

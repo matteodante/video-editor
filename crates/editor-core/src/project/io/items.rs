@@ -781,14 +781,22 @@ fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, 
         source_start: start as i64,
         speed: number(map, "speed", what)?.unwrap_or(1.0),
         source_fps: number(map, "sourceFps", what)?,
-        linked_group: linked_group(map),
     })
 }
 
-/// The item's `linkedGroupId`, which ties a composition clip to its sound.
+/// The item's `linkedGroupId`, tying paired A/V clips together.
 pub(super) fn linked_group(map: &Map<String, Value>) -> Option<String> {
     map.get("linkedGroupId")
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// The item's `originId`, shared by split halves of one take for slide continuity.
+pub(super) fn origin_id(map: &Map<String, Value>) -> Option<String> {
+    map.get("originId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_owned)
 }
 
@@ -1133,6 +1141,8 @@ pub(super) fn item(
         } else {
             std::collections::BTreeMap::new()
         },
+        linked_group_id: linked_group(map),
+        origin_id: origin_id(map),
         id,
     })))
 }

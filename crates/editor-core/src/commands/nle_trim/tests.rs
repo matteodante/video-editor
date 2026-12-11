@@ -527,6 +527,21 @@ fn insert_splits_the_straddler_and_pushes_later_items_on_the_target() {
         image("b", "v1", 100, 100),
         image("c", "v2", 0, 300),
     ]);
+    // Tracks default to sync-locked; turn off sync-lock on v2 so only target v1 ripples.
+    run(
+        &mut s,
+        Command::UpdateTrack {
+            composition_id: None,
+            id: "v2".into(),
+            order: None,
+            visible: None,
+            solo: None,
+            muted: None,
+            volume: None,
+            locked: None,
+            sync_locked: Some(false),
+        },
+    );
     let delta = run(
         &mut s,
         Edit::at(50)
@@ -700,16 +715,16 @@ fn composition_sound(id: &str, track: &str, from: i64, frames: i64, group: &str)
     )
 }
 
-/// The link group the engine reads on item `id` (an audio item or a composition clip).
+/// The link group the engine stores on item `id` (audio items and layers).
 fn link_of(s: &Session, id: &str) -> Option<String> {
     let tl = &s.project().timeline;
     if let Some(a) = tl.audio.iter().find(|a| a.id == id) {
-        return a.linked_group.clone();
+        return a.linked_group_id.clone();
     }
-    match tl.layers.iter().find(|l| l.id == id).map(|l| &l.content) {
-        Some(Content::Composition { linked_group, .. }) => linked_group.clone(),
-        other => panic!("`{id}` has no engine link: {other:?}"),
+    if let Some(l) = tl.layers.iter().find(|l| l.id == id) {
+        return l.linked_group_id.clone();
     }
+    panic!("`{id}` has no engine link");
 }
 
 fn group(name: &str) -> Option<String> {
@@ -3475,4 +3490,228 @@ fn slide_preview_bounds_equal_commit_bounds_on_multi_clip_slide() {
         ),
     );
     assert_preview_matches_commit(&scenario_c, "m1", &["m2"], &[], (-25, 12));
+}
+
+#[test]
+fn session_owned_track_locks_and_sync_locks_drive_insert_and_ripple_without_ui_overrides() {
+    let mut s = session(&[
+        image("a", "v1", 0, 100),
+        image("s", "v2", 40, 100),
+        image("l", "v3", 40, 100),
+        image("o", "a1", 40, 100),
+    ]);
+    // Lock `v3` and disable sync-lock on `a1` directly in Rust Session via UpdateTrack.
+    run(
+        &mut s,
+        Command::UpdateTrack {
+            composition_id: None,
+            id: "v3".into(),
+            order: None,
+            visible: None,
+            solo: None,
+            muted: None,
+            volume: None,
+            locked: Some(true),
+            sync_locked: None,
+        },
+    );
+    run(
+        &mut s,
+        Command::UpdateTrack {
+            composition_id: None,
+            id: "a1".into(),
+            order: None,
+            visible: None,
+            solo: None,
+            muted: None,
+            volume: None,
+            locked: None,
+            sync_locked: Some(false),
+        },
+    );
+
+    // JSON round-trip preserves non-default locked/syncLock and omits defaults.
+    let saved = s.to_json().expect("serialize");
+    let reloaded = Session::from_json(&saved, 1).expect("reload");
+    let track_flags = |sess: &Session, id: &str| {
+        let t = sess
+            .project()
+            .timeline
+            .tracks
+            .iter()
+            .find(|t| t.id == id)
+            .expect("track");
+        (t.locked, t.sync_locked)
+    };
+    assert_eq!(track_flags(&reloaded, "v1"), (false, true));
+    assert_eq!(track_flags(&reloaded, "v2"), (false, true));
+    assert_eq!(track_flags(&reloaded, "v3"), (true, true));
+    assert_eq!(track_flags(&reloaded, "a1"), (false, false));
+
+    // Insert on locked v3 is refused even with empty locked_track_ids.
+    assert!(matches!(
+        refuse(
+            &mut s,
+            Edit::at(60)
+                .on_video("v3", "blocked")
+                .insert(image_source(Some(0), Some(10))),
+        ),
+        SessionError::Invalid { .. }
+    ));
+
+    // Insert on v1 with empty sync_locked_track_ids and empty locked_track_ids derives both from Session:
+    // v2 (sync_locked=true, unlocked) splits and shifts; v3 (locked) stays; a1 (sync_locked=false) stays.
+    let before_insert = s.to_json().expect("before insert");
+    run(
+        &mut s,
+        Edit::at(60)
+            .on_video("v1", "new")
+            .insert(image_source(Some(0), Some(20))),
+    );
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("a", 0, 60), at("new", 60, 80), at("a-r", 80, 120)]
+    );
+    assert_eq!(spans(&s, "v2"), vec![at("s", 40, 60), at("s-r", 80, 160)]);
+    assert_eq!(spans(&s, "v3"), vec![at("l", 40, 140)]);
+    assert_eq!(spans(&s, "a1"), vec![at("o", 40, 140)]);
+
+    // Exact undo/redo across InsertEdit and UpdateTrack.
+    s.undo(None).expect("undo insert");
+    assert_eq!(s.to_json().expect("after undo insert"), before_insert);
+    s.redo(None).expect("redo insert");
+    assert_eq!(spans(&s, "v2"), vec![at("s", 40, 60), at("s-r", 80, 160)]);
+    s.undo(None).expect("undo insert 2");
+    s.undo(None).expect("undo a1 syncLock");
+    s.undo(None).expect("undo v3 lock");
+    assert_eq!(track_flags(&s, "v3"), (false, true));
+    assert_eq!(track_flags(&s, "a1"), (false, true));
+}
+
+#[test]
+fn session_owned_linked_groups_drive_ripple_roll_slip_and_slide_without_ui_overrides() {
+    let linked_video = |id: &str, from: i64, dur: i64, start: i64, grp: &str| {
+        video(id, "v1", from, dur, start, 30.0, 1000).replace(
+            r#""sourceFps""#,
+            &format!(r#""linkedGroupId": "{grp}", "sourceFps""#),
+        )
+    };
+    let linked_audio = |id: &str, from: i64, dur: i64, start: i64, grp: &str| {
+        audio(id, "a1", from, dur, start, 30.0).replace(
+            r#""sourceFps""#,
+            &format!(r#""linkedGroupId": "{grp}", "sourceFps""#),
+        )
+    };
+    let mut s = session(&[
+        linked_video("v-a", 0, 100, 100, "g-a"),
+        linked_audio("a-a", 0, 100, 100, "g-a"),
+        linked_video("v-b", 100, 100, 200, "g-b"),
+        linked_audio("a-b", 100, 100, 200, "g-b"),
+        linked_video("v-c", 200, 100, 300, "g-c"),
+        linked_audio("a-c", 200, 100, 300, "g-c"),
+    ]);
+    let initial_json = s.to_json().expect("initial");
+
+    // 1. RippleTrim with empty linked_item_ids trims both v-a and linked a-a.
+    run(&mut s, ripple("v-a", TrimEdge::End, 20, &[], &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("v-a", 0, 120), at("v-b", 120, 220), at("v-c", 220, 320)]
+    );
+    assert_eq!(
+        spans(&s, "a1"),
+        vec![at("a-a", 0, 120), at("a-b", 120, 220), at("a-c", 220, 320)]
+    );
+
+    // 2. RollTrim with empty linked_edits rolls both (v-a, v-b) and linked (a-a, a-b).
+    run(&mut s, roll("v-a", "v-b", -10, &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("v-a", 0, 110), at("v-b", 110, 220), at("v-c", 220, 320)]
+    );
+    assert_eq!(
+        spans(&s, "a1"),
+        vec![at("a-a", 0, 110), at("a-b", 110, 220), at("a-c", 220, 320)]
+    );
+
+    // 3. SlipTrim with empty linked_item_ids slips both v-b and linked a-b.
+    let va_start_before = source_at(&s, "v-b", 0);
+    let aa_start_before = audio_item(&s, "a-b").source_start_exact;
+    run(&mut s, slip("v-b", 15, &[]));
+    assert_eq!(source_at(&s, "v-b", 0), va_start_before + 15);
+    assert!((audio_item(&s, "a-b").source_start_exact - (aa_start_before + 15.0)).abs() < 1e-6);
+
+    // 4. SlideTrim with empty linked_item_ids slides both v-b and linked a-b.
+    run(&mut s, slide("v-b", 10, &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("v-a", 0, 120), at("v-b", 120, 230), at("v-c", 230, 320)]
+    );
+    assert_eq!(
+        spans(&s, "a1"),
+        vec![at("a-a", 0, 120), at("a-b", 120, 230), at("a-c", 230, 320)]
+    );
+
+    // Undo all 4 edits restores byte-exact JSON.
+    for _ in 0..4 {
+        s.undo(None).expect("undo");
+    }
+    assert_eq!(s.to_json().expect("after undo"), initial_json);
+}
+
+#[test]
+fn split_clip_propagates_origin_id_and_slide_derives_continuity_from_session() {
+    let mut s = session(&[video("take", "v1", 0, 180, 30, 30.0, 500)]);
+    let initial_json = s.to_json().expect("initial");
+    assert_eq!(layer(&s, "take").origin_id, None);
+
+    // Two splits create and propagate origin_id = Some("take") to all 3 halves.
+    run(
+        &mut s,
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "take".into(),
+            split_frame: 60,
+            new_item_id: "take-m".into(),
+        },
+    );
+    run(
+        &mut s,
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "take-m".into(),
+            split_frame: 120,
+            new_item_id: "take-r".into(),
+        },
+    );
+    assert_eq!(layer(&s, "take").origin_id.as_deref(), Some("take"));
+    assert_eq!(layer(&s, "take-m").origin_id.as_deref(), Some("take"));
+    assert_eq!(layer(&s, "take-r").origin_id.as_deref(), Some("take"));
+
+    // Reloading from JSON preserves originId across all three halves.
+    let reloaded_json = s.to_json().expect("serialize");
+    let mut reloaded = Session::from_json(&reloaded_json, 1).expect("reload");
+    assert_eq!(layer(&reloaded, "take").origin_id.as_deref(), Some("take"));
+    assert_eq!(
+        layer(&reloaded, "take-m").origin_id.as_deref(),
+        Some("take")
+    );
+    assert_eq!(
+        layer(&reloaded, "take-r").origin_id.as_deref(),
+        Some("take")
+    );
+
+    // SlideTrim with empty origin_ids derives continuity from Session's stored origin_id:
+    // sliding take-m by +15 slips take-m's source start from 90 -> 105 (continuous with take and take-r).
+    assert_eq!(clip(&reloaded, "take-m").timing.source_start, Some(90.0));
+    assert_eq!(source_at(&reloaded, "take-m", 60), 90);
+    run(&mut reloaded, slide("take-m", 15, &[]));
+    assert_eq!(clip(&reloaded, "take-m").timing.source_start, Some(105.0));
+    assert_eq!(source_at(&reloaded, "take-m", 75), 105);
+
+    // Undoing both splits on `s` restores exact initial JSON (origin_id returns to None).
+    s.undo(None).expect("undo split 2");
+    s.undo(None).expect("undo split 1");
+    assert_eq!(layer(&s, "take").origin_id, None);
+    assert_eq!(s.to_json().expect("restored"), initial_json);
 }

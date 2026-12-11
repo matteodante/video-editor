@@ -9,7 +9,7 @@ use crate::export::{
     ExportAudioCodec, ExportCodec, ExportHdr, ExportHooks, ExportOptions, ExportProgress,
     ExportSummary, export_project_with_alpha_hooks,
 };
-use editor_core::project::Project;
+use editor_core::project::RenderProject;
 use editor_gpu::device::Gpu;
 use editor_types::{AlphaMode, RenderQueueJobStatus};
 use serde::{Deserialize, Serialize};
@@ -196,7 +196,7 @@ impl RenderJobExecutor for DefaultExportExecutor {
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(ExportProgress),
     ) -> Result<ExecutedJobOutput, String> {
-        let project = Project::parse_for_render(&spec.project_json).map_err(|e| e.0)?;
+        let project = RenderProject::parse(&spec.project_json).map_err(|e| e.0)?;
         let codec = ExportCodec::from_str_id(&spec.codec)
             .ok_or_else(|| format!("unsupported export codec: {}", spec.codec))?;
         let audio_codec = ExportAudioCodec::from_str_id(&spec.audio_codec)

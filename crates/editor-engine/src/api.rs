@@ -9,7 +9,7 @@ use editor_core::journal::{
     encode_redo, encode_snapshot, encode_undo, recover_journal,
 };
 use editor_core::lottie::LottieTiming;
-use editor_core::project::{Content, Project};
+use editor_core::project::{Content, Project, RenderProject};
 use editor_core::session::Session;
 use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::compositing::{Compositor, Picture};
@@ -308,12 +308,9 @@ impl EngineApi {
     }
 
     /// The session's project as it draws: Motion Graphics Template instances expanded
-    /// (`editor_core::template::expand`).
-    fn render_project(&self) -> std::borrow::Cow<'_, Project> {
-        editor_core::template::expand(self.session.project()).map_or(
-            std::borrow::Cow::Borrowed(self.session.project()),
-            std::borrow::Cow::Owned,
-        )
+    /// (`RenderProject::from_project`).
+    fn render_project(&self) -> RenderProject {
+        self.session.project().clone().into_render()
     }
 
     pub fn revision(&self) -> u64 {
@@ -682,7 +679,16 @@ impl EngineApi {
         omit_guide_layers: bool,
     ) -> Result<(u32, u32, Vec<u8>, RenderGraphDiagnostics), String> {
         let project = self.render_project();
-        let project = &*project;
+        self.render_frame_rgba_for_render_project(gpu, &project, frame, omit_guide_layers)
+    }
+
+    fn render_frame_rgba_for_render_project(
+        &self,
+        gpu: &Gpu,
+        project: &RenderProject,
+        frame: i64,
+        omit_guide_layers: bool,
+    ) -> Result<(u32, u32, Vec<u8>, RenderGraphDiagnostics), String> {
         let importer = Importer::new(gpu).map_err(|e| e.0)?;
         let mut resolved_media = self.media_files.clone();
         for (id, raw) in &project.media {

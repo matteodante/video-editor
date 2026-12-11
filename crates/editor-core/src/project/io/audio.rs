@@ -3,7 +3,7 @@ use super::helpers::{
     flag, lower_first, metadata_to_value, number, object, opt_bool_m, opt_f64_m, opt_metadata,
     opt_str_m, string, warn_unknown_keys, whole_frames,
 };
-use super::items::linked_group;
+use super::items::{linked_group, origin_id};
 use super::keyframes::{keyframe_to_value, kf_list, parse_keyframe};
 use crate::audio::mixer::{AudioBus, AudioPluginSlot, AudioSend, Automation, Routing};
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings, ChannelStripDsp, EqBandType};
@@ -502,7 +502,8 @@ pub(super) fn audio_item(
         ducking,
         metadata: opt_metadata(map),
         channel_map: channel_map(map, what)?,
-        linked_group: linked_group(map),
+        linked_group_id: linked_group(map),
+        origin_id: origin_id(map),
         id,
     })
 }
@@ -625,8 +626,11 @@ pub(super) fn audio_item_to_value(aud: &AudioItem) -> Value {
     if let Some(cid) = &aud.composition_id {
         am.insert("compositionId".into(), Value::String(cid.clone()));
     }
-    if let Some(group) = &aud.linked_group {
+    if let Some(group) = &aud.linked_group_id {
         am.insert("linkedGroupId".into(), Value::String(group.clone()));
+    }
+    if let Some(origin) = &aud.origin_id {
+        am.insert("originId".into(), Value::String(origin.clone()));
     }
     am.insert("sourceStart".into(), json!(aud.source_start_exact));
     if let Some(fps) = aud.source_fps {

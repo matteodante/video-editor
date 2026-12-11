@@ -50,6 +50,58 @@ pub(super) fn refuse(message: impl Into<String>) -> ProjectError {
     ProjectError(message.into())
 }
 
+/// A [`Project`] whose Motion Graphics Template instances have been expanded into compositions
+/// (`crate::template::expand`). Export and render entry points accept `RenderProject` rather than
+/// raw [`Project`], enforcing template expansion at compile time.
+#[derive(Clone, Debug)]
+pub struct RenderProject(Project);
+
+impl RenderProject {
+    /// Expands Motion Graphics Template instances and wraps the resulting project for rendering.
+    pub fn from_project(project: Project) -> Self {
+        Self(crate::template::expand(&project).unwrap_or(project))
+    }
+
+    /// Parses project JSON and expands Motion Graphics Template instances for rendering.
+    pub fn parse(json: &str) -> Result<Self, ProjectError> {
+        Project::parse(json).map(Self::from_project)
+    }
+
+    /// Wraps a single-clip media viewer project directly without running template expansion.
+    ///
+    /// Only for synthetic single-clip media viewer projects that carry no Motion Graphics
+    /// Templates.
+    pub fn from_already_expanded_media_viewer(project: Project) -> Self {
+        debug_assert!(
+            project.compositions.is_empty(),
+            "media viewer project must not contain compositions or Motion Graphics Templates"
+        );
+        Self(project)
+    }
+
+    pub fn project(&self) -> &Project {
+        &self.0
+    }
+
+    pub fn into_inner(self) -> Project {
+        self.0
+    }
+}
+
+impl std::ops::Deref for RenderProject {
+    type Target = Project;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<Project> for RenderProject {
+    fn as_ref(&self) -> &Project {
+        &self.0
+    }
+}
+
 impl Project {
     pub fn parse(json: &str) -> Result<Self, ProjectError> {
         io::parse_project(json)
@@ -59,15 +111,21 @@ impl Project {
         io::serialize_project(self)
     }
 
+    /// Expands Motion Graphics Template instances and returns a [`RenderProject`] ready for
+    /// export or playback rendering.
+    pub fn into_render(self) -> RenderProject {
+        RenderProject::from_project(self)
+    }
+
     /// The project as it draws: Motion Graphics Template instances expanded into their own
-    /// compositions (`template::expand`). Every renderer reads projects through this.
+    /// compositions (`template::expand`). Every renderer reads projects through [`RenderProject`].
     pub fn for_render(self) -> Self {
-        crate::template::expand(&self).unwrap_or(self)
+        self.into_render().into_inner()
     }
 
     /// `parse` then `for_render`.
     pub fn parse_for_render(json: &str) -> Result<Self, ProjectError> {
-        Self::parse(json).map(Self::for_render)
+        RenderProject::parse(json).map(RenderProject::into_inner)
     }
 
     /// Return a project projection scoped to either the root timeline (`None`) or the named

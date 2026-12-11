@@ -83,8 +83,10 @@ pub(crate) struct AudioItem {
     /// The source channels this item plays (0-based, in decoded order): one for a mono item, two for a
     /// stereo pair. `None` plays the source downmixed to stereo.
     pub channel_map: Option<Vec<u16>>,
-    /// `linkedGroupId`: for a composition's sound, its link to the composition clip it belongs to.
-    pub linked_group: Option<String>,
+    /// `linkedGroupId`: editorial A/V link group shared by paired clips (video/composition and audio).
+    pub linked_group_id: Option<String>,
+    /// `originId`: original clip lineage id shared by split halves of one take.
+    pub origin_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -148,8 +150,6 @@ pub enum Content {
         source_start: i64,
         speed: f64,
         source_fps: Option<f64>,
-        /// `linkedGroupId`: the clip's link to its sound, an audio item of the same composition in the same group.
-        linked_group: Option<String>,
     },
     Text(TextStyle),
     Lottie {
@@ -283,6 +283,8 @@ pub(crate) struct Track {
     pub solo: bool,
     pub muted: bool,
     pub volume: f64,
+    pub locked: bool,
+    pub sync_locked: bool,
     /// Pan, output, sends and automation; read on root tracks only (a nested composition plays through
     /// the root track that holds it).
     pub routing: Routing,
@@ -320,6 +322,10 @@ pub struct Layer {
     pub track_matte: Option<TrackMatte>,
     /// A composition layer's values for its template's promoted controls, by control id.
     pub control_overrides: std::collections::BTreeMap<String, crate::template::ControlValue>,
+    /// `linkedGroupId`: editorial A/V link group shared by paired clips.
+    pub linked_group_id: Option<String>,
+    /// `originId`: original clip lineage id shared by split halves of one take.
+    pub origin_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

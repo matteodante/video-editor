@@ -294,6 +294,8 @@ fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectErro
         solo: flag(map, "solo", &what)?.unwrap_or(false),
         muted: flag(map, "muted", &what)?.unwrap_or(false),
         volume: number(map, "volume", &what)?.unwrap_or(0.0),
+        locked: flag(map, "locked", &what)?.unwrap_or(false),
+        sync_locked: flag(map, "syncLock", &what)?.unwrap_or(true),
         routing: routing(map, &what, warnings)?,
         id,
     })

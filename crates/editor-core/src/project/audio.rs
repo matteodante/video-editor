@@ -601,11 +601,12 @@ impl Project {
 /// Whether `audio`, a sound of the composition `comp_id`, belongs to (shares its link group with) a clip of that
 /// composition on `timeline` whose time is remapped.
 fn sounds_a_remapped_clip(timeline: &Timeline, audio: &AudioItem, comp_id: &str) -> bool {
-    let Some(group) = audio.linked_group.as_deref() else {
+    let Some(group) = audio.linked_group_id.as_deref() else {
         return false;
     };
     timeline.layers.iter().any(|layer| {
-        matches!(&layer.content, Content::Composition { id, linked_group: Some(g), .. } if id == comp_id && g == group)
+        layer.linked_group_id.as_deref() == Some(group)
+            && matches!(&layer.content, Content::Composition { id, .. } if id == comp_id)
             && crate::timeline::precomp::remaps_time(timeline, layer)
     })
 }

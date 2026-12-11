@@ -973,26 +973,19 @@ impl AnyItem {
         each_item!(self, &mut Layer, |i| Kind::set_start(i, from))
     }
 
-    /// The link group the engine reads: an audio item's or a composition clip's.
+    /// The link group the engine stores on every layer and audio item.
     fn link(&self) -> Option<&str> {
         match self {
-            Self::Audio(a) => a.linked_group.as_deref(),
-            Self::Layer(l) => match &l.content {
-                Content::Composition { linked_group, .. } => linked_group.as_deref(),
-                _ => None,
-            },
+            Self::Audio(a) => a.linked_group_id.as_deref(),
+            Self::Layer(l) => l.linked_group_id.as_deref(),
             _ => None,
         }
     }
 
     fn set_link(&mut self, group: Option<String>) {
         match self {
-            Self::Audio(a) => a.linked_group = group,
-            Self::Layer(l) => {
-                if let Content::Composition { linked_group, .. } = &mut l.content {
-                    *linked_group = group;
-                }
-            }
+            Self::Audio(a) => a.linked_group_id = group,
+            Self::Layer(l) => l.linked_group_id = group,
             _ => {}
         }
     }
@@ -1664,14 +1657,198 @@ impl<'a> Draft<'a> {
     }
 }
 
-/// Every link group the engine reads on `tl`: those of audio items and composition clips.
+/// Every link group present on `tl`: across audio items and layers.
 fn timeline_groups(tl: &Timeline) -> HashSet<String> {
-    let audio = tl.audio.iter().filter_map(|a| a.linked_group.clone());
-    let compositions = tl.layers.iter().filter_map(|l| match &l.content {
-        Content::Composition { linked_group, .. } => linked_group.clone(),
-        _ => None,
-    });
-    audio.chain(compositions).collect()
+    let audio = tl.audio.iter().filter_map(|a| a.linked_group_id.clone());
+    let layers = tl.layers.iter().filter_map(|l| l.linked_group_id.clone());
+    audio.chain(layers).collect()
+}
+
+fn effective_locked_tracks(tl: &Timeline, explicit: &[String]) -> Vec<String> {
+    let mut locked: Vec<String> = tl
+        .tracks
+        .iter()
+        .filter(|t| t.locked)
+        .map(|t| t.id.clone())
+        .collect();
+    for id in explicit {
+        if !locked.contains(id) {
+            locked.push(id.clone());
+        }
+    }
+    locked
+}
+
+fn effective_sync_locked_tracks(
+    tl: &Timeline,
+    explicit: &[String],
+    locked: &[String],
+    excluded: &[String],
+) -> Vec<String> {
+    if !explicit.is_empty() {
+        return explicit.to_vec();
+    }
+    tl.tracks
+        .iter()
+        .filter(|t| {
+            t.sync_locked && !t.locked && !locked.contains(&t.id) && !excluded.contains(&t.id)
+        })
+        .map(|t| t.id.clone())
+        .collect()
+}
+
+fn item_meta<'a>(tl: &'a Timeline, id: &str) -> Option<(Option<&'a str>, &'a str, i64, i64)> {
+    if let Some(l) = tl.layers.iter().find(|l| l.id == id) {
+        return Some((
+            l.linked_group_id.as_deref(),
+            l.track_id.as_str(),
+            l.from,
+            l.from + l.duration_in_frames,
+        ));
+    }
+    if let Some(a) = tl.audio.iter().find(|a| a.id == id) {
+        return Some((
+            a.linked_group_id.as_deref(),
+            a.track_id.as_str(),
+            a.from,
+            a.from + a.duration_in_frames,
+        ));
+    }
+    None
+}
+
+fn effective_linked_items(
+    tl: &Timeline,
+    item_id: &str,
+    explicit: &[String],
+    locked: &[String],
+    distinct_tracks: bool,
+) -> Vec<String> {
+    if !explicit.is_empty() {
+        return explicit.to_vec();
+    }
+    let Some((Some(group), anchor_track, _, _)) = item_meta(tl, item_id) else {
+        return Vec::new();
+    };
+    let mut used_tracks: HashSet<&str> = HashSet::new();
+    used_tracks.insert(anchor_track);
+    let mut out = Vec::new();
+    let candidates = tl
+        .layers
+        .iter()
+        .map(|l| {
+            (
+                l.id.as_str(),
+                l.track_id.as_str(),
+                l.linked_group_id.as_deref(),
+            )
+        })
+        .chain(tl.audio.iter().map(|a| {
+            (
+                a.id.as_str(),
+                a.track_id.as_str(),
+                a.linked_group_id.as_deref(),
+            )
+        }));
+    for (id, track, link) in candidates {
+        if id == item_id || link != Some(group) {
+            continue;
+        }
+        if locked.iter().any(|l| l == track) {
+            continue;
+        }
+        if distinct_tracks && !used_tracks.insert(track) {
+            continue;
+        }
+        out.push(id.to_owned());
+    }
+    out
+}
+
+fn effective_roll_pairs(
+    tl: &Timeline,
+    left_id: &str,
+    right_id: &str,
+    explicit: &[RollPair],
+    locked: &[String],
+) -> Vec<(String, String)> {
+    let mut pairs = vec![(left_id.to_owned(), right_id.to_owned())];
+    if !explicit.is_empty() {
+        for pair in explicit {
+            let next = (pair.left_item_id.clone(), pair.right_item_id.clone());
+            if !pairs.contains(&next) {
+                pairs.push(next);
+            }
+        }
+        return pairs;
+    }
+    let (Some((Some(lg), l_track, _, l_end)), Some((Some(rg), r_track, r_start, _))) =
+        (item_meta(tl, left_id), item_meta(tl, right_id))
+    else {
+        return pairs;
+    };
+    if l_track != r_track || l_end != r_start {
+        return pairs;
+    }
+    let mut used_tracks: HashSet<&str> = HashSet::new();
+    used_tracks.insert(l_track);
+    let all: Vec<(&str, &str, Option<&str>, i64, i64)> = tl
+        .layers
+        .iter()
+        .map(|l| {
+            (
+                l.id.as_str(),
+                l.track_id.as_str(),
+                l.linked_group_id.as_deref(),
+                l.from,
+                l.from + l.duration_in_frames,
+            )
+        })
+        .chain(tl.audio.iter().map(|a| {
+            (
+                a.id.as_str(),
+                a.track_id.as_str(),
+                a.linked_group_id.as_deref(),
+                a.from,
+                a.from + a.duration_in_frames,
+            )
+        }))
+        .collect();
+    for &(lid, track, link, _, end) in &all {
+        if lid == left_id || link != Some(lg) || end != l_end {
+            continue;
+        }
+        if locked.iter().any(|l| l == track) || used_tracks.contains(track) {
+            continue;
+        }
+        if let Some(&(rid, ..)) = all.iter().find(|&&(rid, rtr, rlink, rstart, _)| {
+            rid != right_id && rtr == track && rlink == Some(rg) && rstart == l_end
+        }) {
+            used_tracks.insert(track);
+            pairs.push((lid.to_owned(), rid.to_owned()));
+        }
+    }
+    pairs
+}
+
+fn effective_origin_ids(
+    tl: &Timeline,
+    explicit: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = tl
+        .layers
+        .iter()
+        .filter_map(|l| l.origin_id.as_ref().map(|o| (l.id.clone(), o.clone())))
+        .chain(
+            tl.audio
+                .iter()
+                .filter_map(|a| a.origin_id.as_ref().map(|o| (a.id.clone(), o.clone()))),
+        )
+        .collect();
+    for (id, origin) in explicit {
+        out.insert(id.clone(), origin.clone());
+    }
+    out
 }
 
 /// `{base}-r`, then `{base}-r2`, `{base}-r3`, …: the first name not in `taken`, which it joins.
@@ -1911,13 +2088,16 @@ fn plan_edit<'a>(
             solo: spec.solo,
             muted: spec.muted,
             volume: spec.volume,
+            locked: false,
+            sync_locked: true,
             routing: Default::default(),
         });
     }
+    let locked = effective_locked_tracks(tl, &args.locked_track_ids);
     let mut targets: Vec<String> = Vec::new();
     for &(track, item) in video.iter().chain(audio.iter()) {
         require_track_or_pending(tl, &pending_track_ids, track)?;
-        if args.locked_track_ids.iter().any(|l| l == track) {
+        if locked.iter().any(|l| l == track) {
             return Err(invalid(format!("target track `{track}` is locked")));
         }
         ids.reserve(item)?;
@@ -1942,9 +2122,11 @@ fn plan_edit<'a>(
     }
     let mut affected: BTreeSet<String> = targets.iter().cloned().collect();
     if mode == EditMode::Insert {
-        for track in &args.sync_locked_track_ids {
+        let sync_tracks =
+            effective_sync_locked_tracks(tl, &args.sync_locked_track_ids, &locked, &targets);
+        for track in &sync_tracks {
             require_track_or_pending(tl, &pending_track_ids, track)?;
-            if !args.locked_track_ids.contains(track) {
+            if !locked.contains(track) {
                 affected.insert(track.clone());
             }
         }
@@ -1966,7 +2148,9 @@ fn plan_edit<'a>(
     }
     if let Some((track, id)) = video {
         let muted = audio.is_some() || !src.has_audio;
-        draft.push_fresh(fresh_visual(id, track, src, &resolved, muted, ctx)?);
+        let mut item = fresh_visual(id, track, src, &resolved, muted, ctx)?;
+        item.set_link(args.linked_group_id.clone());
+        draft.push_fresh(item);
     }
     if let Some((track, id)) = audio {
         let mut item = fresh_audio(id, track, src, &resolved);
@@ -2097,6 +2281,8 @@ fn fresh_visual(
         fade_out_seconds: 0.0,
         track_matte: None,
         control_overrides: BTreeMap::new(),
+        linked_group_id: None,
+        origin_id: None,
         metadata: None,
     })))
 }
@@ -2122,7 +2308,8 @@ fn fresh_audio(id: &str, track: &str, src: &EditSource, resolved: &ResolvedEdit)
         eq: None,
         ducking: None,
         channel_map: None,
-        linked_group: None,
+        linked_group_id: None,
+        origin_id: None,
         metadata: None,
     })
 }
@@ -2523,22 +2710,26 @@ pub fn slide_preview_bounds(
         None => &project.timeline,
     };
     let no_splits = BTreeMap::new();
+    let effective_locked = effective_locked_tracks(tl, locked_track_ids);
+    let effective_linked =
+        effective_linked_items(tl, item_id, linked_item_ids, &effective_locked, true);
+    let effective_origins = effective_origin_ids(tl, origin_ids);
     let plan = prepare_slide(
         tl,
         item_id,
-        linked_item_ids,
-        locked_track_ids,
+        &effective_linked,
+        &effective_locked,
         media_durations,
         ctx,
         IdAlloc::new(tl, &no_splits),
     )?;
     let min_delta = if plan.lo < 0 {
-        clamp_slide_delta(tl, &plan, plan.lo, origin_ids, media_durations).unwrap_or(0)
+        clamp_slide_delta(tl, &plan, plan.lo, &effective_origins, media_durations).unwrap_or(0)
     } else {
         0
     };
     let max_delta = if plan.hi > 0 {
-        clamp_slide_delta(tl, &plan, plan.hi, origin_ids, media_durations).unwrap_or(0)
+        clamp_slide_delta(tl, &plan, plan.hi, &effective_origins, media_durations).unwrap_or(0)
     } else {
         0
     };
@@ -3732,21 +3923,26 @@ pub(super) fn exec(
             split_group_ids,
             media_durations,
             ..
-        } => plan_ripple(
-            tl,
-            &RippleRequest {
-                item_id,
-                edge: *edge,
-                delta: *frames,
-                linked: linked_item_ids,
-                sync_locked: sync_locked_track_ids,
-                locked: locked_track_ids,
-                split_groups: split_group_ids.as_ref(),
-                media: media_durations,
-            },
-            ctx,
-            IdAlloc::new(tl, split_ids),
-        )?,
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, true);
+            let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
+            plan_ripple(
+                tl,
+                &RippleRequest {
+                    item_id,
+                    edge: *edge,
+                    delta: *frames,
+                    linked: &linked,
+                    sync_locked: &sync_locked,
+                    locked: &locked,
+                    split_groups: split_group_ids.as_ref(),
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, split_ids),
+            )?
+        }
         Command::RollTrim {
             left_item_id,
             right_item_id,
@@ -3756,19 +3952,19 @@ pub(super) fn exec(
             media_durations,
             ..
         } => {
-            let mut pairs = vec![(left_item_id.as_str(), right_item_id.as_str())];
-            for pair in linked_edits {
-                let next = (pair.left_item_id.as_str(), pair.right_item_id.as_str());
-                if !pairs.contains(&next) {
-                    pairs.push(next);
-                }
-            }
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let owned_pairs =
+                effective_roll_pairs(tl, left_item_id, right_item_id, linked_edits, &locked);
+            let pairs: Vec<(&str, &str)> = owned_pairs
+                .iter()
+                .map(|(l, r)| (l.as_str(), r.as_str()))
+                .collect();
             plan_roll(
                 tl,
                 &RollRequest {
                     pairs,
                     delta: *frames,
-                    locked: locked_track_ids,
+                    locked: &locked,
                     media: media_durations,
                 },
                 ctx,
@@ -3782,18 +3978,22 @@ pub(super) fn exec(
             locked_track_ids,
             media_durations,
             ..
-        } => plan_slip(
-            tl,
-            &MemberRequest {
-                item_id,
-                delta: *frames,
-                linked: linked_item_ids,
-                locked: locked_track_ids,
-                media: media_durations,
-            },
-            ctx,
-            IdAlloc::new(tl, &no_splits),
-        )?,
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, false);
+            plan_slip(
+                tl,
+                &MemberRequest {
+                    item_id,
+                    delta: *frames,
+                    linked: &linked,
+                    locked: &locked,
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
         Command::SlideTrim {
             item_id,
             delta: frames,
@@ -3802,19 +4002,24 @@ pub(super) fn exec(
             media_durations,
             origin_ids,
             ..
-        } => plan_slide(
-            tl,
-            &MemberRequest {
-                item_id,
-                delta: *frames,
-                linked: linked_item_ids,
-                locked: locked_track_ids,
-                media: media_durations,
-            },
-            origin_ids,
-            ctx,
-            IdAlloc::new(tl, &no_splits),
-        )?,
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, true);
+            let origins = effective_origin_ids(tl, origin_ids);
+            plan_slide(
+                tl,
+                &MemberRequest {
+                    item_id,
+                    delta: *frames,
+                    linked: &linked,
+                    locked: &locked,
+                    media: media_durations,
+                },
+                &origins,
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
         other => {
             return Err(invalid(format!(
                 "`{}` is not an editorial command",

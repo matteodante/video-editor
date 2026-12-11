@@ -471,7 +471,7 @@ fn export(
     };
     let text = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
-    let project = Project::parse_for_render(&text).map_err(|e| e.0)?;
+    let project = editor_core::project::RenderProject::parse(&text).map_err(|e| e.0)?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let to = to.unwrap_or_else(|| project.length_in_frames());
     let size = match (width, height, scale) {
@@ -598,7 +598,7 @@ fn run_render_queue(args: &[String]) -> Result<(), String> {
             let project_file = Path::new(project_arg);
             let text = std::fs::read_to_string(project_file)
                 .map_err(|e| format!("{}: {e}", project_file.display()))?;
-            let project = Project::parse_for_render(&text).map_err(|e| e.0)?;
+            let project = editor_core::project::RenderProject::parse(&text).map_err(|e| e.0)?;
             let explicit_media = media_flags(args)?;
             let resolved_media = resolve_project_media(project_file, &project, &explicit_media);
             let codec = match flag("--codec") {
@@ -789,7 +789,7 @@ fn render(
 ) -> Result<(), String> {
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
-    let project = Project::parse_for_render(&json).map_err(|e| e.0)?;
+    let project = editor_core::project::RenderProject::parse(&json).map_err(|e| e.0)?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;

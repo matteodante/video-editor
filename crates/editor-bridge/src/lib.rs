@@ -21,7 +21,7 @@ use bridge_ops::{
     readback_row_and_size, redo_to_json, undo_to_json, validate_viewport_dimensions,
 };
 use editor_core::preview::viewport_preview_render_size;
-use editor_core::project::Project;
+use editor_core::project::{Project, RenderProject};
 use editor_core::session::Session;
 use editor_core::time::Rate;
 pub use editor_engine::api::{
@@ -2913,7 +2913,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, export_project_with_alpha_hooks,
     };
 
-    let project = Project::parse_for_render(&req.project_json).map_err(|e| reason(e.0))?;
+    let project = RenderProject::parse(&req.project_json).map_err(|e| reason(e.0))?;
     let codec = ExportCodec::from_str_id(&req.codec)
         .ok_or_else(|| reason(format!("unsupported export codec: {}", req.codec)))?;
     let audio_codec = ExportAudioCodec::from_str_id(&req.audio_codec).ok_or_else(|| {
@@ -3270,7 +3270,7 @@ pub fn render_project_frame(
     use editor_gpu::compositing::{Compositor, Picture};
     use editor_gpu::interop::Importer;
 
-    let project = Project::parse_for_render(&project_json).map_err(|e| reason(e.0))?;
+    let project = RenderProject::parse(&project_json).map_err(|e| reason(e.0))?;
     let mut merged = project.media.clone();
     if let Some(m) = media {
         merged.extend(m);

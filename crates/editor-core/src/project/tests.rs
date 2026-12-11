@@ -304,7 +304,6 @@ fn reads_sub_compositions_and_their_layers() {
             source_start: 2,
             speed: 2.0,
             source_fps: None,
-            linked_group: None,
         }
     );
     let s = &p.compositions["S"];

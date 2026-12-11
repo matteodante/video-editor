@@ -27,6 +27,8 @@ const ENGINE_TRACK_KEYS: &[&str] = &[
     "automation",
     "dsp",
     "plugins",
+    "locked",
+    "syncLock",
 ];
 const ENGINE_ITEM_KEYS: &[&str] = &["audioChannelMap", "compositionControlOverrides"];
 
@@ -394,6 +396,8 @@ fn keep_engine_owned_track(old: Option<&Track>, next: &mut Track, strip_new: boo
         solo: _,
         muted: _,
         volume: _,
+        locked: _,
+        sync_locked: _,
         routing,
     } = next;
     match old {
@@ -437,6 +441,8 @@ fn keep_engine_owned_layer(
         metadata: _,
         track_matte: _,
         control_overrides,
+        linked_group_id: _,
+        origin_id: _,
     } = next;
     match old_overrides {
         Some(prev) => {
@@ -491,7 +497,6 @@ fn keep_engine_owned_layer(
             source_start: _,
             speed: _,
             source_fps: _,
-            linked_group: _,
         }
         | Content::Text(_)
         | Content::Lottie {
@@ -529,7 +534,8 @@ fn keep_engine_owned_audio(
         ducking: _,
         metadata: _,
         channel_map,
-        linked_group: _,
+        linked_group_id: _,
+        origin_id: _,
     } = next;
     match old_channel_map {
         Some(prev) => channel_map.clone_from(prev),
@@ -790,7 +796,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
 
 fn is_ui_display_key(key: &str, is_track: bool) -> bool {
     if is_track {
-        matches!(key, "name" | "kind" | "height" | "locked" | "syncLock")
+        matches!(key, "name" | "kind" | "height")
     } else {
         matches!(
             key,
@@ -799,12 +805,26 @@ fn is_ui_display_key(key: &str, is_track: bool) -> bool {
     }
 }
 
-/// Whether the engine reads an item's `linkedGroupId` (`linked_group`): a composition clip's and an audio item's.
-fn engine_reads_link(item: &Map<String, Value>) -> bool {
-    matches!(
-        item.get("type").and_then(Value::as_str),
-        Some("composition" | "audio")
-    )
+/// Whether the engine owns editorial item metadata (`linkedGroupId`, `originId`): every `Layer`
+/// and `AudioItem` (excluding masks, controllers, and adjustment layers).
+fn engine_reads_editorial_meta(item: &Map<String, Value>) -> bool {
+    let kind = item.get("type").and_then(Value::as_str);
+    let is_mask = item.get("isMask").and_then(Value::as_bool) == Some(true);
+    !is_mask
+        && matches!(
+            kind,
+            Some(
+                "video"
+                    | "image"
+                    | "composition"
+                    | "text"
+                    | "lottie"
+                    | "shape"
+                    | "subtitle"
+                    | "null"
+                    | "audio"
+            )
+        )
 }
 
 fn merge_keyed_array(
@@ -848,9 +868,12 @@ fn merge_keyed_array(
             if engine_keys.contains(&key.as_str()) {
                 continue;
             }
-            // The engine's link stays, set or not, on an item it reads `linkedGroupId` for: the editor changes it
-            // through patches, and the file being overwritten can still hold a link the editor removed.
-            if !preserve_track_kind && key == "linkedGroupId" && engine_reads_link(out_obj) {
+            // The engine's link and origin stay, set or not, on items it owns them for: the editor changes
+            // them through commands/patches, and the file being overwritten can still hold stale values.
+            if !preserve_track_kind
+                && matches!(key.as_str(), "linkedGroupId" | "originId")
+                && engine_reads_editorial_meta(out_obj)
+            {
                 continue;
             }
             if overwrite_ui && is_ui_display_key(key, preserve_track_kind) {

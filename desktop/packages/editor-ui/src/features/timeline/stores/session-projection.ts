@@ -210,8 +210,6 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
       name: t.name,
       kind: t.kind,
       height: t.height,
-      locked: t.locked,
-      syncLock: t.syncLock,
     }
   }
   for (const c of compositionsState.compositions) {
@@ -220,8 +218,6 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
         name: t.name,
         kind: t.kind,
         height: t.height,
-        locked: t.locked,
-        syncLock: t.syncLock,
       }
     }
   }
@@ -334,8 +330,8 @@ export function projectSessionJsonToStores(
       name: meta?.name ?? track.name ?? track.id,
       kind: meta?.kind ?? track.kind ?? 'video',
       height: meta?.height ?? track.height ?? 72,
-      ...(meta?.locked !== undefined ? { locked: meta.locked } : {}),
-      ...(meta?.syncLock !== undefined ? { syncLock: meta.syncLock } : {}),
+      locked: track.locked ?? false,
+      syncLock: track.syncLock ?? true,
       items: [],
     }
   }
