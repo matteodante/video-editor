@@ -3627,6 +3627,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs --release and an uncontended GPU"]
     fn hue_curves_4k_gpu_pass_perf() {
         let gpu = Gpu::new(false).expect("the GPU");
         let chain = EffectChain::new(

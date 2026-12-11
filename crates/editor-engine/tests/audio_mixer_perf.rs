@@ -305,6 +305,7 @@ fn sixteen_tracks_and_four_buses_mix_within_budget_and_play_without_underruns() 
 }
 
 #[test]
+#[ignore = "needs --release and an uncontended machine"]
 fn sixteen_tracks_with_eight_active_dsp_strips_and_voice_isolation_mix_within_budget() {
     use editor_core::audio_dsp::{
         ChannelStripDsp, CompressorConfig, DeEsserConfig, EqBandType, LimiterConfig,
