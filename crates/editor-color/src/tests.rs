@@ -373,3 +373,140 @@ fn the_scene_linear_shaper_inverts() {
     assert_eq!(s.forward(1e9), 1.0);
     assert_eq!(Shaper::Identity.forward(1.5), 1.0);
 }
+
+#[test]
+fn scene_linear_encoding_distinguishes_linear_from_log_spaces() {
+    let c = studio();
+    for linear in ["ACEScg", "ACES2065-1", "Linear Rec.709 (sRGB)"] {
+        let sp = c.color_space(linear).unwrap();
+        assert!(sp.scene_linear, "{linear} must be scene-linear");
+        assert_eq!(sp.encoding, "scene-linear", "{linear} encoding");
+    }
+    for non_linear in ["ACEScct", "D-Log D-Gamut", "sRGB - Display", "Raw"] {
+        let sp = c.color_space(non_linear).unwrap();
+        assert!(
+            !sp.scene_linear,
+            "{non_linear} (encoding `{}`) must not be scene-linear",
+            sp.encoding
+        );
+    }
+    assert_eq!(c.color_space("ACEScct").unwrap().encoding, "log");
+}
+
+#[test]
+fn sdr_extended_shaper_preserves_super_whites_without_clipping() {
+    let s = Shaper::SDR_EXTENDED;
+    for u in [0.0f32, 0.1, 0.5, 0.9, 1.0] {
+        assert!((s.forward(s.inverse(u)) - u).abs() < 1e-6);
+    }
+    assert!((s.inverse(0.0) - (-0.1)).abs() < 1e-6);
+    assert!((s.inverse(1.0) - 1.1).abs() < 1e-6);
+    assert!(s.forward(1.08) > s.forward(1.0));
+    assert!(s.forward(-0.05) < s.forward(0.0));
+
+    let c = studio();
+    let p = c.processor("sRGB - Display", "ACEScg").unwrap();
+    let lut = p.bake(65, Shaper::SDR_EXTENDED).unwrap();
+    let white = lut.sample([1.0, 1.0, 1.0]);
+    let super_white = lut.sample([1.08, 1.08, 1.08]);
+    for ch in 0..3 {
+        assert!(
+            super_white[ch] > white[ch] + 0.1,
+            "channel {ch}: super-white {super_white:?} was clipped against white {white:?}"
+        );
+    }
+}
+
+#[test]
+fn refuses_unsafe_network_device_traversal_and_non_ocio_paths() {
+    for bad in [
+        r"\\server\share\config.ocio",
+        "//server/share/config.ocio",
+        r"\\.\pipe\config.ocio",
+        r"\\?\C:\configs\show.ocio",
+        "//?/C:/configs/show.ocio",
+        r"\/server\share\config.ocio",
+        r"/\server/share/config.ocio",
+        "/etc/../configs/show.ocio",
+        "/configs/./show.ocio",
+        "/configs//show.ocio",
+        r"C:\configs\..\show.ocio",
+        r"C:\configs\.\show.ocio",
+        r"C:\configs\\show.ocio",
+        "C:relative.ocio",
+        r"C:\configs\show.ocio:stream",
+        r"C:\configs\NUL.ocio",
+        "/configs/CON.ocio",
+        "/etc/passwd",
+        r"C:\Windows\win.ini",
+        "/.ocio",
+        "file:///configs/show.ocio",
+        "/configs/show.ocio\0",
+        "/configs/show.ocio\n",
+    ] {
+        assert!(
+            ConfigSource::parse(bad).is_err(),
+            "unsafe path `{bad}` must be refused"
+        );
+    }
+    for good in [
+        "/configs/show.ocio",
+        "/Volumes/SSD/looks/show.ocio",
+        r"C:\configs\show.ocio",
+        "C:/configs/show.ocio",
+    ] {
+        assert!(
+            ConfigSource::parse(good).is_ok(),
+            "safe local path `{good}` must be accepted"
+        );
+    }
+}
+
+#[test]
+fn ignores_external_ocio_environment_variables() {
+    // Run the assertion in a clean child process carrying hostile OCIO_* env vars so this test
+    // needs zero `unsafe` env mutation and cannot race with parallel tests.
+    if std::env::var_os("EDITOR_COLOR_ENV_CHILD").is_some() {
+        let c = studio();
+        let spaces = c.color_spaces().unwrap();
+        assert!(
+            spaces.iter().any(|s| s.name == "ACEScg"),
+            "OCIO_INACTIVE_COLORSPACES must not hide ACEScg"
+        );
+        let displays = c.displays().unwrap();
+        assert!(
+            displays.iter().any(|d| d == "sRGB - Display"),
+            "OCIO_ACTIVE_DISPLAYS must not hide sRGB - Display: {displays:?}"
+        );
+        let views = c.views("sRGB - Display").unwrap();
+        assert!(
+            views
+                .iter()
+                .any(|v| v == "ACES 2.0 - SDR 100 nits (Rec.709)"),
+            "OCIO_ACTIVE_VIEWS must not hide SDR view: {views:?}"
+        );
+        let expected_cache_id = std::env::var("EDITOR_COLOR_EXPECTED_CACHE_ID").unwrap();
+        assert_eq!(c.cache_id(), expected_cache_id);
+        return;
+    }
+
+    let baseline = studio();
+    let exe = std::env::current_exe().unwrap();
+    let output = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("tests::ignores_external_ocio_environment_variables")
+        .env("EDITOR_COLOR_ENV_CHILD", "1")
+        .env("EDITOR_COLOR_EXPECTED_CACHE_ID", baseline.cache_id())
+        .env("OCIO", "/nonexistent/hostile.ocio")
+        .env("OCIO_ACTIVE_DISPLAYS", "NonExistentDisplay")
+        .env("OCIO_ACTIVE_VIEWS", "NonExistentView")
+        .env("OCIO_INACTIVE_COLORSPACES", "ACEScg,ACES2065-1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "child failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

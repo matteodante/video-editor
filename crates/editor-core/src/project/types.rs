@@ -370,8 +370,9 @@ impl ColorManagement {
         }
     }
 
-    /// The checks that need no config: names present, the config a versioned `ocio://` URI or an absolute path.
-    /// Whether the config loads and holds these names is the engine's to check.
+    /// The checks that need no config: names present, the config a versioned `ocio://` URI or a
+    /// safe, canonical local `.ocio` path. Whether the config loads and holds these names is the
+    /// engine's to check.
     pub fn check(&self) -> Result<(), String> {
         for (field, value) in [
             ("config", &self.config),
@@ -385,18 +386,157 @@ impl ColorManagement {
             }
         }
         if let Some(name) = self.config.strip_prefix("ocio://") {
-            if name == "default" || name.ends_with("-latest") {
+            if name.is_empty() || name == "default" || name.ends_with("-latest") {
                 return Err(format!(
                     "colorManagement.config `{}` is not pinned to a version",
                     self.config
                 ));
             }
-        } else if !std::path::Path::new(&self.config).is_absolute() {
-            return Err(format!(
-                "colorManagement.config `{}` is neither an ocio:// URI nor an absolute path",
-                self.config
-            ));
+        } else {
+            validate_local_ocio_path(&self.config)?;
         }
         Ok(())
+    }
+}
+
+/// Validates that a project's non-`ocio://` config path is a safe, canonical local `.ocio` path:
+/// refuses Windows UNC/network paths (`\\server\share`, `//server/share`), device paths (`\\.\`,
+/// `\\?\`), reserved Windows device names, NTFS alternate data streams, non-canonical traversal
+/// segments (`.`, `..`, doubled slashes), and non-`.ocio` files across all platforms.
+pub fn validate_local_ocio_path(source: &str) -> Result<(), String> {
+    if source.contains('\0') || source.contains('\r') || source.contains('\n') {
+        return Err(format!(
+            "colorManagement.config `{source}` contains forbidden characters"
+        ));
+    }
+    if source.starts_with(r"\\")
+        || source.starts_with("//")
+        || source.starts_with(r"\/")
+        || source.starts_with(r"/\")
+    {
+        return Err(format!(
+            "colorManagement.config `{source}` is a network or device path and is not allowed"
+        ));
+    }
+    let bytes = source.as_bytes();
+    let is_win_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    let is_unix_abs = bytes.first() == Some(&b'/');
+    if !is_win_drive && !is_unix_abs {
+        return Err(format!(
+            "colorManagement.config `{source}` is neither an ocio:// URI nor an absolute path"
+        ));
+    }
+    if is_win_drive && source[2..].contains(':') {
+        return Err(format!(
+            "colorManagement.config `{source}` contains an unsafe device or stream syntax"
+        ));
+    }
+    let rest = if is_win_drive {
+        &source[3..]
+    } else {
+        &source[1..]
+    };
+    if rest.is_empty() {
+        return Err(format!(
+            "colorManagement.config `{source}` must name a `.ocio` file"
+        ));
+    }
+    let mut last_segment = "";
+    for seg in rest.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err(format!(
+                "colorManagement.config `{source}` must be canonical without `.`, `..`, or empty segments"
+            ));
+        }
+        let stem = seg.split('.').next().unwrap_or("");
+        if matches!(
+            stem.to_ascii_uppercase().as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        ) {
+            return Err(format!(
+                "colorManagement.config `{source}` uses a reserved device name"
+            ));
+        }
+        last_segment = seg;
+    }
+    let ext_ok = last_segment
+        .rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("ocio"));
+    if !ext_ok {
+        return Err(format!(
+            "colorManagement.config `{source}` must be a `.ocio` file"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod color_management_path_tests {
+    use super::*;
+
+    #[test]
+    fn color_management_check_refuses_unsafe_network_device_and_traversal_paths() {
+        let mut cm = ColorManagement::aces();
+        for bad in [
+            r"\\server\share\config.ocio",
+            "//server/share/config.ocio",
+            r"\\.\pipe\config.ocio",
+            r"\\?\C:\configs\show.ocio",
+            "//?/C:/configs/show.ocio",
+            r"\/server\share\show.ocio",
+            r"/\server/share/show.ocio",
+            "/configs/../etc/show.ocio",
+            "/configs/./show.ocio",
+            "/configs//show.ocio",
+            r"C:\configs\..\show.ocio",
+            r"C:\configs\.\show.ocio",
+            r"C:\configs\\show.ocio",
+            "C:relative.ocio",
+            r"C:\configs\show.ocio:stream",
+            r"C:\configs\CON.ocio",
+            "/configs/NUL.ocio",
+            "/etc/passwd",
+            r"C:\Windows\win.ini",
+            "/.ocio",
+            "file:///configs/show.ocio",
+            "relative/show.ocio",
+        ] {
+            cm.config = bad.to_owned();
+            assert!(cm.check().is_err(), "unsafe path `{bad}` must be rejected");
+        }
+        for good in [
+            ColorManagement::STUDIO_CONFIG,
+            "/configs/show.ocio",
+            "/Volumes/SSD/looks/show.ocio",
+            r"C:\configs\show.ocio",
+            "C:/configs/show.ocio",
+        ] {
+            cm.config = good.to_owned();
+            assert!(cm.check().is_ok(), "safe config `{good}` must be accepted");
+        }
     }
 }

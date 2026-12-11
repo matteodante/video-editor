@@ -1200,7 +1200,15 @@ pub fn expressed_effects(
         let Some(effect) = effects.iter_mut().find(|x| &x.id == effect_id) else {
             continue;
         };
-        let Some(pre) = effect.params.get(param_key).and_then(effect_param_value) else {
+        let Some(pre) = effect
+            .params
+            .get(param_key)
+            .and_then(|p| effect_param_value_for(&effect.kind, param_key, p))
+            .or_else(|| {
+                crate::effects::color_param_default(&effect.kind, param_key)
+                    .map(PropertyValue::ColorRgba)
+            })
+        else {
             continue;
         };
         let value = expressed(items, layer_id, &e.target, pre, c, &mut s).value;
@@ -1210,8 +1218,20 @@ pub fn expressed_effects(
     }
 }
 
-pub(crate) fn effect_param_value(param: &crate::effects::Param) -> Option<PropertyValue> {
+pub(crate) fn effect_param_value_for(
+    effect_kind: &str,
+    param_key: &str,
+    param: &crate::effects::Param,
+) -> Option<PropertyValue> {
     use crate::effects::Param;
+    if let (Param::Text(hex), Some(fallback)) = (
+        param,
+        crate::effects::color_param_default(effect_kind, param_key),
+    ) {
+        return Some(PropertyValue::ColorRgba(crate::cube::parse_hex_color_rgba(
+            hex, fallback,
+        )));
+    }
     Some(match param {
         Param::Number(v) => PropertyValue::Scalar(*v),
         Param::Bool(v) => PropertyValue::Bool(*v),
@@ -1225,6 +1245,15 @@ fn param_of_value(value: &PropertyValue) -> Option<crate::effects::Param> {
         PropertyValue::Scalar(v) => Param::Number(*v),
         PropertyValue::Bool(v) => Param::Bool(*v),
         PropertyValue::Text(v) | PropertyValue::Enum(v) => Param::Text(v.clone()),
+        PropertyValue::ColorRgba([r, g, b, a]) => {
+            let byte = |v: f32| (f64::from(v).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let (rb, gb, bb, ab) = (byte(*r), byte(*g), byte(*b), byte(*a));
+            if ab == 255 {
+                Param::Text(format!("#{rb:02x}{gb:02x}{bb:02x}"))
+            } else {
+                Param::Text(format!("#{rb:02x}{gb:02x}{bb:02x}{ab:02x}"))
+            }
+        }
         _ => return None,
     })
 }

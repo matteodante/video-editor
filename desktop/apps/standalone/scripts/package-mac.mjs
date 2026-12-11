@@ -160,6 +160,25 @@ if (!onnxRuntimeDir) {
   )
 }
 
+const ocioCandidates = [
+  ...(process.env.EDITOR_OCIO_DIR ? [path.resolve(process.env.EDITOR_OCIO_DIR)] : []),
+  path.join(repoRoot, 'vendor/ocio/macos-arm64'),
+  path.resolve(repoRoot, '..', 'vendor/ocio/macos-arm64'),
+]
+const ocioDir = ocioCandidates.find(
+  (dir) =>
+    existsSync(path.join(dir, 'NOTICE.txt')) &&
+    existsSync(path.join(dir, 'LICENSES')) &&
+    statSync(path.join(dir, 'LICENSES')).isDirectory() &&
+    readdirSync(path.join(dir, 'LICENSES')).length > 0 &&
+    existsSync(path.join(dir, 'LICENSES/OpenColorIO.txt')),
+)
+if (!ocioDir) {
+  throw new Error(
+    `Missing OpenColorIO licence notices (NOTICE.txt and LICENSES/) (checked: ${ocioCandidates.join(', ')}); run sh video-editor/scripts/build-ocio-static.sh`,
+  )
+}
+
 console.log('1/6 Building release editor-addon and editor-cli...')
 run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
   cwd: repoRoot,
@@ -333,6 +352,13 @@ for (const name of ONNXRUNTIME_FILES) {
 const packagedOnnxRuntime = path.join(onnxRuntimeBundleDir, 'libonnxruntime.dylib')
 execFileSync('codesign', ['--force', '--sign', '-', packagedOnnxRuntime], { stdio: 'inherit' })
 assertSelfContainedMachO(packagedOnnxRuntime, 'onnxruntime/libonnxruntime.dylib')
+
+const ocioBundleDir = path.join(resourcesDir, 'ocio')
+mkdirSync(ocioBundleDir, { recursive: true })
+copyFileSync(realpathSync(path.join(ocioDir, 'NOTICE.txt')), path.join(ocioBundleDir, 'NOTICE.txt'))
+cpSync(realpathSync(path.join(ocioDir, 'LICENSES')), path.join(ocioBundleDir, 'LICENSES'), {
+  recursive: true,
+})
 
 const fixture = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
 const probeOut = execFileSync(packagedEditor, ['probe', fixture], { encoding: 'utf8' })

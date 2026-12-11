@@ -32,8 +32,112 @@ pub enum ConfigSource {
     File(PathBuf),
 }
 
+/// Validates that `source` is a safe, canonical local `.ocio` file path (never a Windows UNC/network
+/// path, device path, traversal path, or non-`.ocio` file). Enforced identically on Unix and Windows
+/// so project files cannot trigger network fetches or arbitrary file reads across platforms.
+pub fn validate_local_config_path(source: &str) -> Result<(), String> {
+    if source.trim().is_empty()
+        || source.contains('\0')
+        || source.contains('\r')
+        || source.contains('\n')
+    {
+        return Err(format!(
+            "the OpenColorIO config path `{source}` contains forbidden characters"
+        ));
+    }
+    // Reject Windows UNC, network, and device namespace prefixes regardless of host OS.
+    if source.starts_with(r"\\")
+        || source.starts_with("//")
+        || source.starts_with(r"\/")
+        || source.starts_with(r"/\")
+    {
+        return Err(format!(
+            "the OpenColorIO config path `{source}` is a network or device path and is not allowed"
+        ));
+    }
+    let bytes = source.as_bytes();
+    let is_win_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    let is_unix_abs = bytes.first() == Some(&b'/');
+    if !is_win_drive && !is_unix_abs {
+        return Err(format!(
+            "the OpenColorIO config path `{source}` is not absolute"
+        ));
+    }
+    // Reject extra colons in Windows drive paths (NTFS alternate data streams).
+    if is_win_drive && source[2..].contains(':') {
+        return Err(format!(
+            "the OpenColorIO config path `{source}` contains an unsafe device or stream syntax"
+        ));
+    }
+    let rest = if is_win_drive {
+        &source[3..]
+    } else {
+        &source[1..]
+    };
+    if rest.is_empty() {
+        return Err(format!(
+            "the OpenColorIO config path `{source}` must name a `.ocio` file"
+        ));
+    }
+    let mut last_segment = "";
+    for seg in rest.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err(format!(
+                "the OpenColorIO config path `{source}` must be canonical without `.`, `..`, or empty segments"
+            ));
+        }
+        let stem = seg.split('.').next().unwrap_or("");
+        if is_windows_device_name(stem) {
+            return Err(format!(
+                "the OpenColorIO config path `{source}` uses a reserved device name"
+            ));
+        }
+        last_segment = seg;
+    }
+    let ext_ok = last_segment
+        .rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("ocio"));
+    if !ext_ok {
+        return Err(format!(
+            "the OpenColorIO config path `{source}` must be a `.ocio` file"
+        ));
+    }
+    Ok(())
+}
+
+fn is_windows_device_name(stem: &str) -> bool {
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 impl ConfigSource {
-    /// Parses a project's `config` field: a pinned `ocio://` URI or an absolute file path.
+    /// Parses a project's `config` field: a pinned `ocio://` URI or a validated local `.ocio` path.
     pub fn parse(source: &str) -> Result<Self, String> {
         if source.starts_with("ocio://") {
             return BUILTIN_CONFIGS
@@ -47,13 +151,8 @@ impl ConfigSource {
                     )
                 });
         }
-        let path = Path::new(source);
-        if !path.is_absolute() {
-            return Err(format!(
-                "the OpenColorIO config path `{source}` is not absolute"
-            ));
-        }
-        Ok(Self::File(path.to_path_buf()))
+        validate_local_config_path(source)?;
+        Ok(Self::File(Path::new(source).to_path_buf()))
     }
 
     pub fn as_str(&self) -> std::borrow::Cow<'_, str> {
@@ -73,6 +172,12 @@ pub struct ColorSpace {
     pub display_referred: bool,
     /// Holds non-colour data that colour processing must leave alone.
     pub is_data: bool,
+    /// Whether OpenColorIO reports this space as scene-linear (its `encoding` is `scene-linear` or its
+    /// scene-referred transform is linear). Only scene-linear spaces may serve as the working space.
+    pub scene_linear: bool,
+    /// The OpenColorIO `encoding` attribute (`"scene-linear"`, `"log"`, `"sdr-video"`, `"hdr-video"`,
+    /// `"data"`, or `""` when unset).
+    pub encoding: String,
 }
 
 /// A loaded, validated OpenColorIO config.
@@ -81,15 +186,55 @@ pub struct Config {
     cache_id: String,
 }
 
+/// Resolves and verifies a local `.ocio` file path before handing it to OpenColorIO: rejects symlinks
+/// resolving to UNC/network shares, devices, non-regular files, or non-`.ocio` files.
+fn resolve_safe_local_file(path: &Path) -> Result<String, String> {
+    let raw = path
+        .to_str()
+        .ok_or_else(|| format!("the config path {} is not UTF-8", path.display()))?;
+    validate_local_config_path(raw)?;
+    let canonical = std::fs::canonicalize(path)
+        .map_err(|e| format!("could not open `{}`: {e}", path.display()))?;
+    let canon_str = canonical
+        .to_str()
+        .ok_or_else(|| format!("the config path {} is not UTF-8", canonical.display()))?;
+    // On Windows `canonicalize` returns `\\?\C:\...` for local drives and `\\?\UNC\server\share\...`
+    // for network shares; strip the local drive verbatim prefix and refuse UNC/device targets.
+    let normalized = if let Some(rest) = canon_str.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        let local_drive = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\';
+        if !local_drive {
+            return Err(format!(
+                "the OpenColorIO config `{}` resolves to an unsafe network or device path",
+                path.display()
+            ));
+        }
+        rest
+    } else {
+        canon_str
+    };
+    validate_local_config_path(normalized)?;
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|e| format!("could not read metadata for `{}`: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!(
+            "the OpenColorIO config `{}` is not a regular file",
+            path.display()
+        ));
+    }
+    Ok(normalized.to_owned())
+}
+
 impl Config {
     pub fn load(source: &ConfigSource) -> Result<Self, String> {
         let handle = match source {
             ConfigSource::Builtin(uri) => ffi::ConfigHandle::from_file(uri),
             ConfigSource::File(path) => {
-                let path = path
-                    .to_str()
-                    .ok_or_else(|| format!("the config path {} is not UTF-8", path.display()))?;
-                ffi::ConfigHandle::from_file(path)
+                let safe = resolve_safe_local_file(path)?;
+                ffi::ConfigHandle::from_file(&safe)
             }
         }
         .map_err(|e| format!("the OpenColorIO config `{}`: {e}", source.as_str()))?;
@@ -122,22 +267,27 @@ impl Config {
             .names(0, "")?
             .into_iter()
             .map(|name| {
-                let (display_referred, is_data) = self.handle.space_info(&name)?;
+                let (display_referred, is_data, scene_linear, encoding) =
+                    self.handle.space_info(&name)?;
                 Ok(ColorSpace {
                     name,
                     display_referred,
                     is_data,
+                    scene_linear,
+                    encoding,
                 })
             })
             .collect()
     }
 
     pub fn color_space(&self, name: &str) -> Result<ColorSpace, String> {
-        let (display_referred, is_data) = self.handle.space_info(name)?;
+        let (display_referred, is_data, scene_linear, encoding) = self.handle.space_info(name)?;
         Ok(ColorSpace {
             name: name.to_owned(),
             display_referred,
             is_data,
+            scene_linear,
+            encoding,
         })
     }
 
@@ -215,6 +365,9 @@ impl Processor {
 pub enum Shaper {
     /// Input in [0, 1], evenly spaced: display encodings and other code values.
     Identity,
+    /// Linearly mapped range `[min, max]`, evenly spaced across the lattice: display codes with
+    /// headroom/footroom so super-whites in float32 are not clipped at `[0, 1]`.
+    Linear { min: f32, max: f32 },
     /// Scene-linear input from 0 to about `2^max`, laid out by `log2(x + 2^min)`: evenly spaced in stops above
     /// `2^min` and close to linear below it, so black (and negative input) lands on the first lattice point
     /// exactly rather than on the colour of `2^min`.
@@ -222,6 +375,13 @@ pub enum Shaper {
 }
 
 impl Shaper {
+    /// The shaper for SDR display codes: covers `[-0.1, 1.1]` evenly so super-whites and slight
+    /// undershoots in float32 survive the input LUT unclipped.
+    pub const SDR_EXTENDED: Self = Self::Linear {
+        min: -0.1,
+        max: 1.1,
+    };
+
     /// The shaper for scene-linear input: from about 0.00006 to 256, a little over 22 stops.
     pub const SCENE_LINEAR: Self = Self::Log2 {
         min: -14.0,
@@ -232,6 +392,7 @@ impl Shaper {
     pub fn forward(self, x: f32) -> f32 {
         match self {
             Self::Identity => x.clamp(0.0, 1.0),
+            Self::Linear { min, max } => ((x - min) / (max - min)).clamp(0.0, 1.0),
             Self::Log2 { min, max } => {
                 (((x.max(0.0) + min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
             }
@@ -242,6 +403,7 @@ impl Shaper {
     pub fn inverse(self, u: f32) -> f32 {
         match self {
             Self::Identity => u,
+            Self::Linear { min, max } => min + u * (max - min),
             Self::Log2 { min, max } => (min + u * (max - min)).exp2() - min.exp2(),
         }
     }

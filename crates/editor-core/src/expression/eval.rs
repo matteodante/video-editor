@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use editor_types::property::{PropertyKind, PropertyValue};
+use editor_types::property::{PropertyId, PropertyKind, PropertyValue};
 
 use super::ast::*;
 use super::resolve::line_column;
@@ -1902,7 +1902,11 @@ impl<'s, 'h> Eval<'s, 'h> {
     fn result(&mut self, v: Value<'s>, span: Span) -> R<'s, PropertyValue> {
         let v = self.prim(v, span)?;
         let id = self.input.property;
-        let ae = match id.kind() {
+        let kind = match id {
+            PropertyId::Effect { .. } => self.input.value.kind(),
+            _ => id.kind(),
+        };
+        let ae = match kind {
             PropertyKind::Scalar => PropertyValue::Scalar(match v {
                 Value::Num(x) => x,
                 Value::Bool(b) => f64::from(u8::from(b)),

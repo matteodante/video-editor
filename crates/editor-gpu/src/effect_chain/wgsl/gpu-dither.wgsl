@@ -127,6 +127,10 @@ struct DitherParams {
   cellSize: f32, angleDeg: f32, scalePercent: f32, width: f32,
   height: f32, offsetX: f32, offsetY: f32, patternKind: f32,
   modeKind: f32, styleKind: f32, shapeKind: f32, paletteKind: f32,
+  pal0: vec4f,
+  pal1: vec4f,
+  pal2: vec4f,
+  pal3: vec4f,
 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -243,27 +247,11 @@ fn paletteIndex(value: f32, paletteKind: i32) -> i32 {
   return 3;
 }
 
-fn paletteColor(paletteKind: i32, colorIndex: i32) -> vec3f {
-  if (paletteKind == 0) {
-    if (colorIndex == 0) { return vec3f(0.0, 0.0, 0.0); }
-    return vec3f(1.0, 1.0, 1.0);
-  }
-  if (paletteKind == 1) {
-    if (colorIndex == 0) { return vec3f(0.0588, 0.2196, 0.0588); }
-    if (colorIndex == 1) { return vec3f(0.1882, 0.3843, 0.1882); }
-    if (colorIndex == 2) { return vec3f(0.5451, 0.6745, 0.0588); }
-    return vec3f(0.6078, 0.7373, 0.0588);
-  }
-  if (paletteKind == 2) {
-    if (colorIndex == 0) { return vec3f(0.0, 0.0, 0.0); }
-    if (colorIndex == 1) { return vec3f(0.3333, 1.0, 1.0); }
-    if (colorIndex == 2) { return vec3f(1.0, 0.3333, 1.0); }
-    return vec3f(1.0, 1.0, 1.0);
-  }
-  if (colorIndex == 0) { return vec3f(0.1686, 0.1137, 0.0549); }
-  if (colorIndex == 1) { return vec3f(0.4196, 0.2588, 0.1490); }
-  if (colorIndex == 2) { return vec3f(0.7686, 0.5843, 0.4157); }
-  return vec3f(0.9608, 0.9020, 0.7843);
+fn paletteColor(colorIndex: i32) -> vec3f {
+  if (colorIndex == 0) { return params.pal0.rgb; }
+  if (colorIndex == 1) { return params.pal1.rgb; }
+  if (colorIndex == 2) { return params.pal2.rgb; }
+  return params.pal3.rgb;
 }
 
 fn clampTexelCoord(coord: vec2i, texSize: vec2i) -> vec2i {
@@ -377,8 +365,8 @@ fn ditherFragment(input: VertexOutput) -> @location(0) vec4f {
   }
 
   let colorIndex = paletteIndex(quantized, paletteKind);
-  let background = paletteColor(paletteKind, paletteLastIndex(paletteKind));
-  let foreground = paletteColor(paletteKind, colorIndex);
+  let background = paletteColor(paletteLastIndex(paletteKind));
+  let foreground = paletteColor(colorIndex);
   let mask = shapeMask(shapeKind, localUv, sizeFactor, cellSize);
   let color = mix(background, foreground, mask);
 

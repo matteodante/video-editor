@@ -1,5 +1,5 @@
 use crate::audio_out::{AudioOutput, AudioTelemetry};
-use crate::color_kit::{ColorKit, OutputTarget, Signal};
+use crate::color_kit::{ColorConfigWarning, ColorKit, OutputTarget, Signal};
 use crate::disk_cache::DiskCacheConfig;
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lottie::LottieKit;
@@ -114,6 +114,7 @@ struct Shared {
     delivery_dead: AtomicBool,
     ram_readbacks_in_flight: AtomicUsize,
     failure: Mutex<Option<String>>,
+    color_warning: Mutex<Option<ColorConfigWarning>>,
     reverse: Arc<ReverseClock>,
 }
 
@@ -123,6 +124,10 @@ impl Shared {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get_or_insert(what);
+    }
+
+    fn set_color_warning(&self, warning: Option<ColorConfigWarning>) {
+        *self.color_warning.lock().unwrap_or_else(|e| e.into_inner()) = warning;
     }
 }
 
@@ -1471,6 +1476,16 @@ where
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+
+    /// Structured diagnostic when the project's colour management config could not be loaded and
+    /// playback fell back to unmanaged rendering (`None` when colour management is off or active).
+    pub fn color_warning(&self) -> Option<ColorConfigWarning> {
+        self.shared
+            .color_warning
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 struct Stages {
@@ -1611,6 +1626,11 @@ struct ProjectMaker<'a> {
     size: (u32, u32),
     /// The project's colour management, rebuilt when its settings change.
     color: Option<Arc<ColorKit>>,
+    /// The last colour management settings that failed to load, so playback stays in unmanaged
+    /// fallback without retrying or re-logging on every update until the settings change.
+    failed_color: Option<editor_core::project::ColorManagement>,
+    /// Shared playback diagnostics (receives structured colour-config fallback warnings).
+    shared: Option<&'a Shared>,
     /// What a colour-managed project's frames are rendered for: PQ when the viewport shows HDR and the config has a
     /// PQ display, else the project's SDR display.
     output: OutputTarget,
@@ -1621,17 +1641,44 @@ struct ProjectMaker<'a> {
 impl ProjectMaker<'_> {
     /// Keeps the colour kit in step with the project's colour management: a colour-managed project decodes PQ and
     /// HLG video to its own codes where the config takes them, so the retimed frames it staged are dropped.
+    ///
+    /// If the configured OCIO config cannot be loaded (e.g. a missing custom `.ocio` on another machine),
+    /// playback falls back cleanly to unmanaged rendering and records a structured [`ColorConfigWarning`]
+    /// instead of blocking project open or frame delivery.
     fn sync_color(&mut self) -> Result<(), EngineError> {
         let wanted = self.project.color_management.as_ref();
-        if self.color.as_ref().map(|k| k.settings()) == wanted {
+        if self.color.as_ref().map(|k| k.settings()) == wanted
+            && (wanted.is_some() || self.failed_color.is_none())
+        {
             return Ok(());
         }
-        let kit = match wanted {
-            None => None,
-            Some(settings) => Some(Arc::new(
-                ColorKit::new(self.device, settings).map_err(EngineError)?,
-            )),
+        if wanted.is_some() && self.failed_color.as_ref() == wanted {
+            return Ok(());
+        }
+        let (kit, failed, warning) = match wanted {
+            None => (None, None, None),
+            Some(settings) => match ColorKit::new(self.device, settings) {
+                Ok(kit) => (Some(Arc::new(kit)), None, None),
+                Err(reason) => {
+                    eprintln!(
+                        "[color] falling back to unmanaged rendering for `{}`: {reason}",
+                        settings.config
+                    );
+                    (
+                        None,
+                        Some(settings.clone()),
+                        Some(ColorConfigWarning {
+                            config: settings.config.clone(),
+                            working_space: settings.working_space.clone(),
+                            reason,
+                        }),
+                    )
+                }
+            },
         };
+        if let Some(shared) = self.shared {
+            shared.set_color_warning(warning);
+        }
         let accepts = |signal| {
             kit.as_ref()
                 .is_some_and(|k: &Arc<ColorKit>| k.accepts(signal))
@@ -1644,6 +1691,7 @@ impl ProjectMaker<'_> {
             _ => OutputTarget::Sdr,
         };
         self.color = kit;
+        self.failed_color = failed;
         Ok(())
     }
 }
@@ -1678,7 +1726,11 @@ impl Maker for ProjectMaker<'_> {
         let pictures = &self.pictures;
         let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
         let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s)).or(Some(offline));
-        let effects = kits.effects.kit();
+        let color_ref = self.color.as_deref();
+        let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
+            crate::kits::plan_effects_for_color(color_ref, fx, w, h, t)
+        };
+        let effects = kits.effects.kit_with_plan(&effect_plan);
         let texts = kits.texts.kit(self.queue);
         let transitions = kits.transitions.kit();
         let lotties = &self.lotties;
@@ -1688,6 +1740,7 @@ impl Maker for ProjectMaker<'_> {
             };
         let mut media_paths = self.picture_paths.clone();
         media_paths.extend(self.videos.original_files_snapshot());
+        crate::color_kit::insert_color_config_path(&self.project, &mut media_paths);
         let drawer = FrameDrawer {
             device: self.device,
             queue: Some(self.queue),
@@ -2326,6 +2379,8 @@ fn serve_project<P: FramePresenter>(
         offline_slate,
         size,
         color: None,
+        failed_color: None,
+        shared: Some(shared),
         output: OutputTarget::Sdr,
         hdr_view: presenter.lock().unwrap_or_else(|e| e.into_inner()).format()
             == wgpu::TextureFormat::Rgba16Float,
@@ -3793,6 +3848,8 @@ mod tests {
             offline_slate,
             size: (16, 16),
             color: None,
+            failed_color: None,
+            shared: None,
             output: OutputTarget::Sdr,
             hdr_view: false,
         };

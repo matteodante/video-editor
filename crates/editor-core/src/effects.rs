@@ -68,6 +68,15 @@ pub fn resolve_animated_effects(
         .collect()
 }
 
+/// Optional display-to-working-space colour conversion applied to effect colour parameters and
+/// gradient-map stops when planning GPU passes in a colour-managed project.
+pub struct EffectColorConvert<'a> {
+    /// Cache-key suffix distinguishing this colour conversion from unmanaged and other configs.
+    pub cache_key: &'a str,
+    /// Converts a display-referred straight sRGB triple in `0..1` into the project's working space.
+    pub convert_rgb: &'a dyn Fn([f32; 3]) -> [f32; 3],
+}
+
 #[derive(Clone, Copy)]
 enum Slot {
     Num(&'static str, f64),
@@ -86,6 +95,7 @@ enum Slot {
     Mapped(&'static str, &'static [(&'static str, f64)], f64),
     Key(usize),
     HexRgba(&'static str, [f32; 4], usize),
+    DitherPalette(usize, usize),
     Margin(&'static str),
     HalftoneSize,
     HalftoneRadius,
@@ -99,9 +109,10 @@ enum Slot {
 }
 
 use Slot::{
-    AsciiGlyphCount, Aspect, Const, Div, HalftoneInverted, HalftoneRadius, HalftoneSize,
-    HalftoneType, Height, HexRgba, IsEq, IsTrue, Key, LutSize, Mapped, Margin, MotionShutterAngle,
-    NotFalse, Num, PixelSortDir, PixelSortOrder, Time, Truthy, VhsTime, Width, Zero,
+    AsciiGlyphCount, Aspect, Const, DitherPalette, Div, HalftoneInverted, HalftoneRadius,
+    HalftoneSize, HalftoneType, Height, HexRgba, IsEq, IsTrue, Key, LutSize, Mapped, Margin,
+    MotionShutterAngle, NotFalse, Num, PixelSortDir, PixelSortOrder, Time, Truthy, VhsTime, Width,
+    Zero,
 };
 
 #[derive(Clone, Copy)]
@@ -167,6 +178,36 @@ const DITHER_STYLE: &[(&str, f64)] = &[("threshold", 0.0), ("scaled", 1.0)];
 const DITHER_SHAPE: &[(&str, f64)] = &[("circle", 0.0), ("square", 1.0), ("diamond", 2.0)];
 const DITHER_PALETTE: &[(&str, f64)] =
     &[("bw", 0.0), ("gameboy", 1.0), ("cga", 2.0), ("sepia", 3.0)];
+const DITHER_PALETTE_COLORS: [[[f32; 3]; 4]; 4] = [
+    // bw
+    [
+        [0.0, 0.0, 0.0],
+        [1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0],
+    ],
+    // gameboy
+    [
+        [0.0588, 0.2196, 0.0588],
+        [0.1882, 0.3843, 0.1882],
+        [0.5451, 0.6745, 0.0588],
+        [0.6078, 0.7373, 0.0588],
+    ],
+    // cga
+    [
+        [0.0, 0.0, 0.0],
+        [0.3333, 1.0, 1.0],
+        [1.0, 0.3333, 1.0],
+        [1.0, 1.0, 1.0],
+    ],
+    // sepia
+    [
+        [0.1686, 0.1137, 0.0549],
+        [0.4196, 0.2588, 0.1490],
+        [0.7686, 0.5843, 0.4157],
+        [0.9608, 0.9020, 0.7843],
+    ],
+];
 const ASCII_CHARSET: &[(&str, f64)] = &[
     ("standard", 0.0),
     ("simple", 1.0),
@@ -803,6 +844,22 @@ const DEFS: &[Def] = &[
             Mapped("style", DITHER_STYLE, 0.0),
             Mapped("shape", DITHER_SHAPE, 1.0),
             Mapped("palette", DITHER_PALETTE, 1.0),
+            DitherPalette(0, 0),
+            DitherPalette(0, 1),
+            DitherPalette(0, 2),
+            Zero,
+            DitherPalette(1, 0),
+            DitherPalette(1, 1),
+            DitherPalette(1, 2),
+            Zero,
+            DitherPalette(2, 0),
+            DitherPalette(2, 1),
+            DitherPalette(2, 2),
+            Zero,
+            DitherPalette(3, 0),
+            DitherPalette(3, 1),
+            DitherPalette(3, 2),
+            Zero,
         ]),
     ),
     Def {
@@ -1015,13 +1072,59 @@ fn truthy(p: Option<&Param>) -> bool {
     }
 }
 
+/// Default display RGBA for an effect's hex colour parameter, or `None` when `(effect_kind, param_key)`
+/// is not a colour parameter.
+pub fn color_param_default(effect_kind: &str, param_key: &str) -> Option<[f32; 4]> {
+    let slots = def(effect_kind)?.slots?;
+    for slot in slots {
+        if let HexRgba(name, fallback, _) = *slot
+            && name == param_key
+        {
+            return Some(fallback);
+        }
+    }
+    None
+}
+
 pub fn uniforms(effect: &Effect, width: f64, height: f64, time: f64) -> Option<Option<Vec<f32>>> {
+    uniforms_with_color(effect, width, height, time, None)
+}
+
+pub fn uniforms_with_color(
+    effect: &Effect,
+    width: f64,
+    height: f64,
+    time: f64,
+    color: Option<&EffectColorConvert<'_>>,
+) -> Option<Option<Vec<f32>>> {
     let d = def(&effect.kind)?;
     let Some(slots) = d.slots else {
         return Some(None);
     };
     let p = |name: &str| effect.params.get(name);
-    let blue = matches!(p("keyColor"), Some(Param::Text(t)) if t == "blue");
+    let convert = |rgb: [f32; 3]| match color {
+        Some(c) => (c.convert_rgb)(rgb),
+        None => rgb,
+    };
+    let key_rgb = {
+        let base = match p("keyColor") {
+            Some(Param::Text(t)) if t == "blue" => [0.0f32, 0.0, 1.0],
+            Some(Param::Text(t)) if t.starts_with('#') => {
+                crate::cube::parse_hex_color_rgb(t, [0.0, 1.0, 0.0])
+            }
+            _ => [0.0f32, 1.0, 0.0],
+        };
+        convert(base)
+    };
+    let dither_palette_idx = match p("palette") {
+        Some(Param::Text(s)) => DITHER_PALETTE
+            .iter()
+            .find(|(k, _)| *k == s)
+            .map(|(_, v)| *v as usize)
+            .unwrap_or(1),
+        _ => 1,
+    }
+    .min(DITHER_PALETTE_COLORS.len() - 1);
     Some(Some(
         slots
             .iter()
@@ -1069,14 +1172,7 @@ pub fn uniforms(effect: &Effect, width: f64, height: f64, time: f64) -> Option<O
                             .unwrap_or(default),
                         _ => default,
                     },
-                    Key(i) => {
-                        let key = if blue {
-                            [0.0, 0.0, 1.0]
-                        } else {
-                            [0.0, 1.0, 0.0]
-                        };
-                        key[i]
-                    }
+                    Key(i) => f64::from(key_rgb[i]),
                     HexRgba(name, fallback, i) => {
                         let rgba = match p(name) {
                             Some(Param::Text(hex)) => {
@@ -1084,7 +1180,16 @@ pub fn uniforms(effect: &Effect, width: f64, height: f64, time: f64) -> Option<O
                             }
                             _ => fallback,
                         };
-                        f64::from(rgba[i])
+                        if i < 3 {
+                            let rgb = convert([rgba[0], rgba[1], rgba[2]]);
+                            f64::from(rgb[i])
+                        } else {
+                            f64::from(rgba[3])
+                        }
+                    }
+                    DitherPalette(swatch, i) => {
+                        let rgb = convert(DITHER_PALETTE_COLORS[dither_palette_idx][swatch]);
+                        f64::from(rgb[i])
                     }
                     Margin(name) => match p(name).or_else(|| p("margin")) {
                         Some(Param::Number(v)) => *v,
@@ -1175,7 +1280,11 @@ pub struct DataTexture {
     pub rgba16f: Vec<u16>,
 }
 
-fn build_data_texture(kind: DataKind, effect: &Effect) -> DataTexture {
+fn build_data_texture(
+    kind: DataKind,
+    effect: &Effect,
+    color: Option<&EffectColorConvert<'_>>,
+) -> DataTexture {
     match kind {
         DataKind::Curves => {
             let (key, rgba16f) = crate::cube::build_curves_lut(&effect.params);
@@ -1189,7 +1298,11 @@ fn build_data_texture(kind: DataKind, effect: &Effect) -> DataTexture {
             }
         }
         DataKind::GradientMap => {
-            let (key, rgba16f) = crate::cube::build_gradient_map_lut(&effect.params);
+            let (key, rgba16f) = crate::cube::build_gradient_map_lut_with_color(
+                &effect.params,
+                color.map(|c| c.cache_key),
+                color.map(|c| c.convert_rgb),
+            );
             DataTexture {
                 kind: DataTextureKind::Tex2dRgba16F,
                 key,
@@ -1268,12 +1381,22 @@ fn words(values: &[f32]) -> Vec<u8> {
 }
 
 pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<Vec<Pass>> {
+    passes_with_color(effects, width, height, time, None)
+}
+
+pub fn passes_with_color(
+    effects: &[Effect],
+    width: f64,
+    height: f64,
+    time: f64,
+    color: Option<&EffectColorConvert<'_>>,
+) -> Option<Vec<Pass>> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < effects.len() {
         let d = def(&effects[i].kind)?;
         if d.batch_kind == 0 {
-            let u = uniforms(&effects[i], width, height, time)?;
+            let u = uniforms_with_color(&effects[i], width, height, time, color)?;
             let uniform_bytes = u.as_deref().map(words).unwrap_or_default();
             if d.compute {
                 out.push(Pass::Compute {
@@ -1293,7 +1416,7 @@ pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<
                 out.push(Pass::Data {
                     kind: effects[i].kind.clone(),
                     uniforms: uniform_bytes,
-                    data: build_data_texture(data_kind, &effects[i]),
+                    data: build_data_texture(data_kind, &effects[i], color),
                 });
             } else {
                 out.push(Pass::Single {
@@ -1313,7 +1436,7 @@ pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<
         }
         let run = &effects[start..i];
         if run.len() == 1 {
-            let u = uniforms(&run[0], width, height, time)?;
+            let u = uniforms_with_color(&run[0], width, height, time, color)?;
             out.push(Pass::Single {
                 kind: run[0].kind.clone(),
                 uniforms: u.as_deref().map(words).unwrap_or_default(),
@@ -1325,7 +1448,7 @@ pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<
         for (op, e) in run.iter().enumerate() {
             let at = 16 + op * 48;
             bytes[at..at + 4].copy_from_slice(&def(&e.kind)?.batch_kind.to_le_bytes());
-            if let Some(values) = uniforms(e, width, height, time)? {
+            if let Some(values) = uniforms_with_color(e, width, height, time, color)? {
                 let taken: Vec<f32> = values.into_iter().take(8).collect();
                 let w = words(&taken);
                 bytes[at + 16..at + 16 + w.len()].copy_from_slice(&w);
@@ -1483,8 +1606,15 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
                     PixelSortOrder => push_unique(d.id, "order", PropertyKind::Enum),
                     MotionShutterAngle => push_unique(d.id, "shutterAngle", PropertyKind::Scalar),
                     VhsTime => push_unique(d.id, "speed", PropertyKind::Scalar),
-                    Const(_) | Width | Height | Aspect | Time | Zero | AsciiGlyphCount
-                    | LutSize => {}
+                    Const(_)
+                    | Width
+                    | Height
+                    | Aspect
+                    | Time
+                    | Zero
+                    | AsciiGlyphCount
+                    | LutSize
+                    | DitherPalette(_, _) => {}
                 }
             }
         }
@@ -1556,5 +1686,125 @@ mod tests {
         };
         let sf = read_f32s(su);
         assert_eq!((sf[4], sf[5]), (960.0, 540.0));
+    }
+
+    #[test]
+    fn passes_with_color_converts_all_effect_colours_and_keeps_alpha() {
+        let double_rgb = |rgb: [f32; 3]| [rgb[0] * 0.5, rgb[1] * 0.25, rgb[2] * 0.75];
+        let conv = EffectColorConvert {
+            cache_key: "test-aces",
+            convert_rgb: &double_rgb,
+        };
+        type EffectColorCase<'a> = (&'a str, &'a [(&'a str, Param)], usize, Option<usize>);
+        let cases: &[EffectColorCase<'_>] = &[
+            (
+                "gpu-sky",
+                &[("skyColor", Param::Text("#804020".into()))],
+                0,
+                None,
+            ),
+            (
+                "gpu-fluted-glass",
+                &[("colorBack", Param::Text("#80402080".into()))],
+                0,
+                Some(3),
+            ),
+            (
+                "gpu-glass-mosaic",
+                &[("colorShadow", Param::Text("#80402080".into()))],
+                0,
+                Some(3),
+            ),
+            (
+                "gpu-ripple-glass",
+                &[("colorShadow", Param::Text("#80402080".into()))],
+                0,
+                Some(3),
+            ),
+            (
+                "gpu-halftone",
+                &[("colorFront", Param::Text("#80402080".into()))],
+                0,
+                Some(3),
+            ),
+            (
+                "gpu-ink",
+                &[("inkColor", Param::Text("#804020".into()))],
+                8,
+                None,
+            ),
+            (
+                "gpu-trigger-wave",
+                &[("glowColor", Param::Text("#80402080".into()))],
+                12,
+                Some(15),
+            ),
+            (
+                "gpu-dither",
+                &[("palette", Param::Text("sepia".into()))],
+                12,
+                None,
+            ),
+            (
+                "gpu-ascii",
+                &[("textColor", Param::Text("#80402080".into()))],
+                16,
+                Some(19),
+            ),
+            (
+                "gpu-chroma-key",
+                &[("keyColor", Param::Text("green".into()))],
+                0,
+                None,
+            ),
+        ];
+        for (kind, entries, rgb_off, alpha_off) in cases {
+            let mut params = BTreeMap::new();
+            for (k, v) in *entries {
+                params.insert((*k).to_owned(), v.clone());
+            }
+            let fx = Effect {
+                id: "fx".into(),
+                kind: (*kind).to_owned(),
+                params,
+            };
+            let plain = uniforms(&fx, 100.0, 100.0, 0.0).unwrap().unwrap();
+            let converted = uniforms_with_color(&fx, 100.0, 100.0, 0.0, Some(&conv))
+                .unwrap()
+                .unwrap();
+            let want = double_rgb([plain[*rgb_off], plain[*rgb_off + 1], plain[*rgb_off + 2]]);
+            for c in 0..3 {
+                assert!(
+                    (converted[*rgb_off + c] - want[c]).abs() < 1e-6,
+                    "{kind} channel {c}: got {}, want {}",
+                    converted[*rgb_off + c],
+                    want[c]
+                );
+            }
+            if let Some(a) = alpha_off {
+                assert_eq!(converted[*a], plain[*a], "{kind} alpha must stay untouched");
+            }
+        }
+
+        // Gradient map LUT stops are converted and its cache key carries the colour tag.
+        let mut grad_params = BTreeMap::new();
+        grad_params.insert("preset".into(), Param::Text("custom".into()));
+        grad_params.insert("customStops".into(), Param::Text("#804020,#804020".into()));
+        let grad = Effect {
+            id: "g".into(),
+            kind: "gpu-gradient-map".into(),
+            params: grad_params,
+        };
+        let plain_pass = passes(std::slice::from_ref(&grad), 100.0, 100.0, 0.0).unwrap();
+        let managed_pass =
+            passes_with_color(std::slice::from_ref(&grad), 100.0, 100.0, 0.0, Some(&conv)).unwrap();
+        let (Pass::Data { data: pd, .. }, Pass::Data { data: md, .. }) =
+            (&plain_pass[0], &managed_pass[0])
+        else {
+            panic!("expected gradient map data pass");
+        };
+        assert_ne!(pd.key, md.key);
+        assert!(md.key.ends_with("@cm:test-aces"));
+        assert_ne!(pd.rgba16f, md.rgba16f);
     }
 }

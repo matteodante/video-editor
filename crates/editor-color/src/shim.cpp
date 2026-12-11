@@ -4,6 +4,7 @@
 
 #include <OpenColorIO/OpenColorIO.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -11,11 +12,13 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace OCIO = OCIO_NAMESPACE;
 
 struct ec_config {
     OCIO::ConstConfigRcPtr config;
+    OCIO::ConstContextRcPtr context;
 };
 
 struct ec_processor {
@@ -35,7 +38,24 @@ char * copy_string(const std::string & s) {
 
 void quiet_once() {
     static std::once_flag once;
-    std::call_once(once, [] { OCIO::SetLoggingLevel(OCIO::LOGGING_LEVEL_NONE); });
+    std::call_once(once, [] {
+        // Clear external OpenColorIO process environment overrides once before any config is loaded
+        // or validated so a machine's shell environment can never alter or break a project's config.
+        for (const char * name : {
+                 "OCIO",
+                 "OCIO_ACTIVE_DISPLAYS",
+                 "OCIO_ACTIVE_VIEWS",
+                 "OCIO_INACTIVE_COLORSPACES",
+                 "OCIO_OPTIMIZATION_FLAGS",
+                 "OCIO_USER_CATEGORIES",
+                 "OCIO_LOGGING_LEVEL",
+             }) {
+            if (OCIO::IsEnvVariablePresent(name)) {
+                OCIO::UnsetEnvVariable(name);
+            }
+        }
+        OCIO::SetLoggingLevel(OCIO::LOGGING_LEVEL_NONE);
+    });
 }
 
 template <typename F>
@@ -63,6 +83,90 @@ int finish_processor(OCIO::ConstProcessorRcPtr processor, ec_processor ** out) {
     return 0;
 }
 
+// Builds an isolated config + context pair that ignores external process OCIO environment variables
+// (`OCIO_INACTIVE_COLORSPACES`, arbitrary context env vars, etc.) so two machines always read the
+// same config identically.
+ec_config * isolate_config(const OCIO::ConstConfigRcPtr & raw) {
+    auto editable = raw->createEditableCopy();
+    // Re-applying the config's own YAML list via the API overrides any `OCIO_INACTIVE_COLORSPACES` env var.
+    const char * inactive = raw->getInactiveColorSpaces();
+    editable->setInactiveColorSpaces(inactive ? inactive : "");
+    editable->setEnvironmentMode(OCIO::ENV_ENVIRONMENT_LOAD_PREDEFINED);
+
+    auto ctx = OCIO::Context::Create();
+    if (const char * wd = raw->getWorkingDir(); wd && *wd) {
+        ctx->setWorkingDir(wd);
+    }
+    const int n_paths = raw->getNumSearchPaths();
+    for (int i = 0; i < n_paths; ++i) {
+        if (const char * sp = raw->getSearchPath(i); sp && *sp) {
+            ctx->addSearchPath(sp);
+        }
+    }
+    // Seed only the config's own declared environment defaults; never read process env vars.
+    const int n_vars = raw->getNumEnvironmentVars();
+    for (int i = 0; i < n_vars; ++i) {
+        const char * name = raw->getEnvironmentVarNameByIndex(i);
+        if (name && *name) {
+            const char * def = raw->getEnvironmentVarDefault(name);
+            ctx->setStringVar(name, def ? def : "");
+        }
+    }
+    ctx->setEnvironmentMode(OCIO::ENV_ENVIRONMENT_LOAD_PREDEFINED);
+    return new ec_config{editable, ctx};
+}
+
+// Parses OCIO's comma-separated `active_displays` / `active_views` string from the config itself
+// (handling optional quoted entries that contain commas).
+std::vector<std::string> parse_csv_names(const char * raw) {
+    std::vector<std::string> out;
+    if (!raw || !*raw) {
+        return out;
+    }
+    std::string cur;
+    bool in_quotes = false;
+    auto flush = [&] {
+        size_t start = 0;
+        while (start < cur.size() && (cur[start] == ' ' || cur[start] == '\t')) {
+            ++start;
+        }
+        size_t end = cur.size();
+        while (end > start && (cur[end - 1] == ' ' || cur[end - 1] == '\t')) {
+            --end;
+        }
+        if (end > start) {
+            out.emplace_back(cur.substr(start, end - start));
+        }
+        cur.clear();
+    };
+    for (const char * p = raw; *p; ++p) {
+        if (*p == '"') {
+            in_quotes = !in_quotes;
+        } else if (*p == ',' && !in_quotes) {
+            flush();
+        } else {
+            cur.push_back(*p);
+        }
+    }
+    flush();
+    return out;
+}
+
+std::vector<std::string> filter_active_list(const std::vector<std::string> & all, const char * active_csv) {
+    auto active = parse_csv_names(active_csv);
+    if (active.empty()) {
+        return all;
+    }
+    std::vector<std::string> filtered;
+    for (const auto & want : active) {
+        if (std::find(all.begin(), all.end(), want) != all.end() &&
+            std::find(filtered.begin(), filtered.end(), want) == filtered.end()) {
+            filtered.push_back(want);
+        }
+    }
+    return filtered.empty() ? all : filtered;
+}
+
 }  // namespace
 
 extern "C" {
@@ -76,13 +180,13 @@ void ec_string_free(char * s) {
 }
 
 int ec_config_from_file(const char * path, ec_config ** out, char ** err) {
-    return guarded(err, [&] { *out = new ec_config{OCIO::Config::CreateFromFile(path)}; });
+    return guarded(err, [&] { *out = isolate_config(OCIO::Config::CreateFromFile(path)); });
 }
 
 int ec_config_from_yaml(const char * yaml, ec_config ** out, char ** err) {
     return guarded(err, [&] {
         std::istringstream in(yaml);
-        *out = new ec_config{OCIO::Config::CreateFromStream(in)};
+        *out = isolate_config(OCIO::Config::CreateFromStream(in));
     });
 }
 
@@ -103,15 +207,16 @@ int ec_config_serialize(const ec_config * config, char ** out, char ** err) {
 }
 
 int ec_config_cache_id(const ec_config * config, char ** out, char ** err) {
-    return guarded(err, [&] { *out = copy_string(config->config->getCacheID()); });
+    return guarded(err, [&] { *out = copy_string(config->config->getCacheID(config->context)); });
 }
 
-// kind 0: active colour spaces, 1: active displays, 2: views of `display`. Names joined by '\n'.
+// kind 0: active colour spaces, 1: active displays (ignoring OCIO_ACTIVE_DISPLAYS),
+// 2: active views of `display` (ignoring OCIO_ACTIVE_VIEWS). Names joined by '\n'.
 int ec_config_names(const ec_config * config, int kind, const char * display, char ** out, char ** err) {
     return guarded(err, [&] {
         const auto & c = config->config;
         std::string joined;
-        auto push = [&](const char * name) {
+        auto push = [&](const std::string & name) {
             if (!joined.empty()) {
                 joined.push_back('\n');
             }
@@ -123,12 +228,33 @@ int ec_config_names(const ec_config * config, int kind, const char * display, ch
                 push(c->getColorSpaceNameByIndex(OCIO::SEARCH_REFERENCE_SPACE_ALL, OCIO::COLORSPACE_ACTIVE, i));
             }
         } else if (kind == 1) {
-            for (int i = 0; i < c->getNumDisplays(); ++i) {
-                push(c->getDisplay(i));
+            std::vector<std::string> all;
+            const int n = c->getNumDisplaysAll();
+            for (int i = 0; i < n; ++i) {
+                if (const char * d = c->getDisplayAll(i); d && *d) {
+                    all.emplace_back(d);
+                }
+            }
+            for (const auto & d : filter_active_list(all, c->getActiveDisplays())) {
+                push(d);
             }
         } else if (kind == 2) {
-            for (int i = 0; i < c->getNumViews(display); ++i) {
-                push(c->getView(display, i));
+            std::vector<std::string> all;
+            auto append_views = [&](OCIO::ViewType vt) {
+                const int n = c->getNumViews(vt, display);
+                for (int i = 0; i < n; ++i) {
+                    if (const char * v = c->getView(vt, display, i); v && *v) {
+                        std::string s(v);
+                        if (std::find(all.begin(), all.end(), s) == all.end()) {
+                            all.push_back(std::move(s));
+                        }
+                    }
+                }
+            };
+            append_views(OCIO::VIEW_DISPLAY_DEFINED);
+            append_views(OCIO::VIEW_SHARED);
+            for (const auto & v : filter_active_list(all, c->getActiveViews())) {
+                push(v);
             }
         } else {
             throw std::runtime_error("unknown name list");
@@ -137,9 +263,11 @@ int ec_config_names(const ec_config * config, int kind, const char * display, ch
     });
 }
 
-// reference: 0 scene-referred, 1 display-referred. is_data: the space holds non-colour data.
+// reference: 0 scene-referred, 1 display-referred. is_data: non-colour data.
+// scene_linear: 1 when OpenColorIO reports the space as scene-linear (`encoding: scene-linear` or
+// linear scene-referred transform), 0 otherwise (log, display-referred, data).
 int ec_config_space_info(const ec_config * config, const char * name, int * reference, int * is_data,
-                         char ** err) {
+                         int * scene_linear, char ** encoding, char ** err) {
     return guarded(err, [&] {
         auto space = config->config->getColorSpace(name);
         if (!space) {
@@ -147,12 +275,17 @@ int ec_config_space_info(const ec_config * config, const char * name, int * refe
         }
         *reference = space->getReferenceSpaceType() == OCIO::REFERENCE_SPACE_DISPLAY ? 1 : 0;
         *is_data = space->isData() ? 1 : 0;
+        *scene_linear = config->config->isColorSpaceLinear(name, OCIO::REFERENCE_SPACE_SCENE) ? 1 : 0;
+        const char * enc = space->getEncoding();
+        *encoding = copy_string(enc ? enc : "");
     });
 }
 
 int ec_processor_spaces(const ec_config * config, const char * src, const char * dst, ec_processor ** out,
                         char ** err) {
-    return guarded(err, [&] { finish_processor(config->config->getProcessor(src, dst), out); });
+    return guarded(err, [&] {
+        finish_processor(config->config->getProcessor(config->context, src, dst), out);
+    });
 }
 
 int ec_processor_display_view(const ec_config * config, const char * src, const char * display, const char * view,
@@ -163,7 +296,7 @@ int ec_processor_display_view(const ec_config * config, const char * src, const 
         transform->setDisplay(display);
         transform->setView(view);
         const auto dir = inverse ? OCIO::TRANSFORM_DIR_INVERSE : OCIO::TRANSFORM_DIR_FORWARD;
-        finish_processor(config->config->getProcessor(transform, dir), out);
+        finish_processor(config->config->getProcessor(config->context, transform, dir), out);
     });
 }
 

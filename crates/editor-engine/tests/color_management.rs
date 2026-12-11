@@ -8,11 +8,15 @@ use editor_color::{Config, ConfigSource, STUDIO_CONFIG, Shaper};
 use editor_core::project::ColorManagement;
 use editor_engine::api::EngineApi;
 use editor_engine::color_kit::{ColorKit, HLG_DISPLAY, LUT_SIZE, OutputTarget, PQ_DISPLAY};
+#[cfg(target_os = "macos")]
 use editor_engine::export::{ExportAudioCodec, ExportCodec, ExportHdr, ExportOptions};
 use editor_gpu::device::Gpu;
 use serde_json::json;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
 use wgpu::util::DeviceExt;
 
@@ -307,6 +311,7 @@ fn a_colour_managed_frame_is_its_colours_through_the_input_and_output_transforms
     );
 }
 
+#[cfg(target_os = "macos")]
 fn export(
     api: &EngineApi,
     out: &Path,
@@ -745,4 +750,519 @@ fn a_picked_colour_is_the_same_as_a_fill_and_as_a_dip_to_color_transition() {
             &format!("dip at frame {frame}"),
         );
     }
+}
+
+#[test]
+fn a_picked_colour_is_the_same_as_a_fill_and_as_an_effect_colour() {
+    let gpu = Gpu::new(false).expect("GPU");
+    let color = aces();
+    let full_shape = |fill: &str, effects: serde_json::Value| {
+        json!([{
+            "id": "card", "type": "shape", "trackId": "t1", "from": 0, "durationInFrames": 30,
+            "shapeType": "rectangle", "fillColor": fill,
+            "transform": { "x": 0, "y": 0, "width": W, "height": H, "rotation": 0, "opacity": 1 },
+            "effects": effects
+        }])
+    };
+    let render_managed = |items: serde_json::Value, keyframes: serde_json::Value| {
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&project(Some(&color), json!({}), items)).unwrap();
+        doc["timeline"]["keyframes"] = keyframes;
+        let api = EngineApi::open(&doc.to_string(), HashMap::new()).unwrap();
+        let (_, _, rgba) = api.render_frame_rgba(&gpu, 0, false).unwrap();
+        rgba
+    };
+
+    // Reference: the picked colour painted as a solid fill in the ACEScg project.
+    let solid_rgba = render_managed(full_shape(PICKED_HEX, json!([])), json!([]));
+    let solid = pixel(&solid_rgba, W / 2, H / 4);
+    assert_close_u8(
+        solid,
+        cpu_pipeline(&studio(), codes(PICKED), &color.display, &color.view),
+        2.0,
+        "solid fill",
+    );
+
+    // 1. gpu-sky (skyColor & horizonColor)
+    let sky_rgba = render_managed(
+        full_shape(
+            "#ffffff",
+            json!([{ "id": "fx-sky", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-sky",
+                "params": {
+                    "skyColor": PICKED_HEX, "horizonColor": PICKED_HEX,
+                    "horizon": 1.0, "softness": 0.01, "strength": 1.0,
+                    "density": 1.0, "protection": 0.0
+                }
+            }}]),
+        ),
+        json!([]),
+    );
+    assert_same_picked_colour(solid, pixel(&sky_rgba, W / 2, H / 4), "gpu-sky");
+
+    // 2. gpu-gradient-map (customStops)
+    let grad_rgba = render_managed(
+        full_shape(
+            "#808080",
+            json!([{ "id": "fx-grad", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-gradient-map",
+                "params": {
+                    "preset": "custom",
+                    "customStops": format!("{PICKED_HEX},{PICKED_HEX}"),
+                    "mix": 1.0
+                }
+            }}]),
+        ),
+        json!([]),
+    );
+    assert_same_picked_colour(solid, pixel(&grad_rgba, W / 2, H / 2), "gpu-gradient-map");
+
+    // 3. gpu-halftone (colorFront & colorBack)
+    let halftone_rgba = render_managed(
+        full_shape(
+            "#000000",
+            json!([{ "id": "fx-ht", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-halftone",
+                "params": {
+                    "colorFront": PICKED_HEX, "colorBack": PICKED_HEX,
+                    "grainMixer": 0.0, "grainOverlay": 0.0, "originalColors": false
+                }
+            }}]),
+        ),
+        json!([]),
+    );
+    assert_same_picked_colour(solid, pixel(&halftone_rgba, W / 2, H / 2), "gpu-halftone");
+
+    // 4. gpu-ink (inkColor & paperColor)
+    let ink_rgba = render_managed(
+        full_shape(
+            "#ffffff",
+            json!([{ "id": "fx-ink", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-ink",
+                "params": { "inkColor": PICKED_HEX, "paperColor": PICKED_HEX }
+            }}]),
+        ),
+        json!([]),
+    );
+    assert_same_picked_colour(solid, pixel(&ink_rgba, W / 2, H / 2), "gpu-ink");
+
+    // 5. gpu-dither (sepia palette brightest swatch matches a solid of the same swatch colour)
+    let sepia_hi: [u8; 3] = [245, 230, 200];
+    let sepia_solid_rgba = render_managed(full_shape("#f5e6c8", json!([])), json!([]));
+    let sepia_solid = pixel(&sepia_solid_rgba, W / 2, H / 2);
+    let dither_rgba = render_managed(
+        full_shape(
+            "#ffffff",
+            json!([{ "id": "fx-dither", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-dither",
+                "params": {
+                    "palette": "sepia", "style": "threshold", "mode": "image",
+                    "cellSize": 4, "pattern": "bayer2"
+                }
+            }}]),
+        ),
+        json!([]),
+    );
+    let _ = sepia_hi;
+    assert_same_picked_colour(
+        sepia_solid,
+        pixel(&dither_rgba, W / 2, H / 2),
+        "gpu-dither sepia",
+    );
+
+    // 6. gpu-chroma-key: a pure green solid keys out cleanly in ACEScg to reveal the background.
+    let bg_only_rgba = render_managed(json!([]), json!([]));
+    let bg = pixel(&bg_only_rgba, W / 2, H / 2);
+    let key_rgba = render_managed(
+        full_shape(
+            "#00ff00",
+            json!([{ "id": "fx-key", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-chroma-key",
+                "params": {
+                    "keyColor": "green", "tolerance": 0.12, "softness": 0.02, "spillSuppression": 0.0
+                }
+            }}]),
+        ),
+        json!([]),
+    );
+    assert_same_picked_colour(bg, pixel(&key_rgba, W / 2, H / 2), "gpu-chroma-key");
+
+    // 7. Expression Color Control feeding gpu-sky's skyColor & horizonColor.
+    let expr_rgba = render_managed(
+        full_shape(
+            "#ffffff",
+            json!([{ "id": "fx-sky", "enabled": true, "effect": {
+                "type": "gpu-effect", "gpuEffectType": "gpu-sky",
+                "params": {
+                    "skyColor": "#000000", "horizonColor": "#000000",
+                    "horizon": 1.0, "softness": 0.01, "strength": 1.0,
+                    "density": 1.0, "protection": 0.0
+                }
+            }}]),
+        ),
+        json!([{
+            "itemId": "card",
+            "lanes": [],
+            "controls": [{
+                "id": "brand-color",
+                "name": "Brand",
+                "kind": "color",
+                "value": [codes(PICKED)[0], codes(PICKED)[1], codes(PICKED)[2], 1.0]
+            }],
+            "expressions": [
+                {
+                    "type": "expression",
+                    "targetProperty": "effect:gpu-sky:fx-sky:skyColor",
+                    "source": "effect(\"Brand\")(\"Color\")",
+                    "language": "ae",
+                    "enabled": true
+                },
+                {
+                    "type": "expression",
+                    "targetProperty": "effect:gpu-sky:fx-sky:horizonColor",
+                    "source": "effect(\"Brand\")(\"Color\")",
+                    "language": "ae",
+                    "enabled": true
+                }
+            ]
+        }]),
+    );
+    assert_same_picked_colour(
+        solid,
+        pixel(&expr_rgba, W / 2, H / 4),
+        "expression color control -> gpu-sky",
+    );
+}
+
+#[test]
+fn scene_linear_working_space_enforcement_accepts_acescg_and_rejects_acescct() {
+    use editor_core::commands::{Command, normalize_command_json};
+    use editor_engine::color_kit::{check_settings, describe_config};
+
+    let desc = describe_config(STUDIO_CONFIG).expect("describe studio");
+    assert!(
+        desc.working_spaces.iter().any(|s| s == "ACEScg"),
+        "ACEScg must be offered as a working space"
+    );
+    assert!(
+        !desc.working_spaces.iter().any(|s| s == "ACEScct"),
+        "log space ACEScct must not be offered as a working space: {:?}",
+        desc.working_spaces
+    );
+
+    assert!(check_settings(&aces()).is_ok());
+
+    let mut log_settings = aces();
+    log_settings.working_space = "ACEScct".into();
+    let err = check_settings(&log_settings).unwrap_err();
+    assert!(err.contains("scene-linear"), "{err}");
+
+    let mut api = EngineApi::open(&project(None, json!({}), rectangle()), HashMap::new()).unwrap();
+    let cmd: Command = serde_json::from_value(normalize_command_json(json!({
+        "op": "setProjectMetadata",
+        "colorManagement": settings_json(&log_settings)
+    })))
+    .unwrap();
+    let err = api.apply(cmd, None).unwrap_err();
+    assert!(format!("{err:?}").contains("scene-linear"), "{err:?}");
+}
+
+#[test]
+fn sdr_extended_shaper_and_named_ocio_input_space_preserve_super_whites() {
+    use editor_engine::color_kit::Signal;
+    use editor_gpu::compositing::Picture;
+    use editor_gpu::pool::TexturePool;
+
+    let gpu = Gpu::new(false).expect("GPU");
+    let kit = ColorKit::new(&gpu.device, &aces()).unwrap();
+    let pool = TexturePool::default();
+
+    let upload_f32 = |rgb: [f32; 3]| -> (wgpu::Texture, Picture) {
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("cm test f32 src"),
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let px: [[f32; 4]; 4] = [[rgb[0], rgb[1], rgb[2], 1.0]; 4];
+        let bytes: Vec<u8> = px
+            .iter()
+            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
+        gpu.queue.write_texture(
+            tex.as_image_copy(),
+            &bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(2 * 16),
+                rows_per_image: Some(2),
+            },
+            tex.size(),
+        );
+        let pic = Picture::from_view(tex.create_view(&Default::default()));
+        (tex, pic)
+    };
+
+    let read_f32 = |pic: &Picture| -> [f32; 3] {
+        // Copy rendered texture into a COPY_SRC Rgba32Float target via Compositor or direct blit.
+        let dst = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("cm test f32 read"),
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let comp = editor_gpu::compositing::Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            editor_gpu::working::WorkingFormat::Float32,
+        );
+        let placement = editor_gpu::compositing::LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, 2.0, 2.0],
+            viewport: [0.0, 0.0, 2.0, 2.0],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 0,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        comp.encode_picture(&gpu.device, &mut enc, &dst, &[(placement, pic)]);
+        let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cm test readback"),
+            size: 256 * 2,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        enc.copy_texture_to_buffer(
+            dst.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(2),
+                },
+            },
+            dst.size(),
+        );
+        gpu.queue.submit([enc.finish()]);
+        let slice = buf.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        [
+            f32::from_le_bytes(data[0..4].try_into().unwrap()),
+            f32::from_le_bytes(data[4..8].try_into().unwrap()),
+            f32::from_le_bytes(data[8..12].try_into().unwrap()),
+        ]
+    };
+
+    // 1. SDR input shaper [-0.1, 1.1] preserves float32 super-whites without clipping at [0, 1].
+    let (_t1, white_pic) = upload_f32([1.0, 1.0, 1.0]);
+    let (_t2, super_pic) = upload_f32([1.08, 1.08, 1.08]);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let white_ws = kit
+        .to_working(
+            &gpu.device,
+            &gpu.queue,
+            &mut enc,
+            &pool,
+            &white_pic,
+            (2, 2),
+            wgpu::TextureFormat::Rgba32Float,
+            Signal::Sdr,
+        )
+        .unwrap();
+    let super_ws = kit
+        .to_working(
+            &gpu.device,
+            &gpu.queue,
+            &mut enc,
+            &pool,
+            &super_pic,
+            (2, 2),
+            wgpu::TextureFormat::Rgba32Float,
+            Signal::Sdr,
+        )
+        .unwrap();
+    gpu.queue.submit([enc.finish()]);
+    let white_out = read_f32(&white_ws);
+    let super_out = read_f32(&super_ws);
+    for c in 0..3 {
+        assert!(
+            super_out[c] > white_out[c] + 0.1,
+            "channel {c}: SDR super-white {super_out:?} was clipped against white {white_out:?}"
+        );
+    }
+
+    // 2. Named OCIO camera log space ("D-Log D-Gamut") enters ACEScg directly with highlight
+    // headroom above SDR white (1.0).
+    assert!(kit.has_space("D-Log D-Gamut"));
+    let (_t3, dlog_hi) = upload_f32([0.85, 0.85, 0.85]);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let dlog_ws = kit
+        .to_working_from_space(
+            &gpu.device,
+            &gpu.queue,
+            &mut enc,
+            &pool,
+            &dlog_hi,
+            (2, 2),
+            wgpu::TextureFormat::Rgba32Float,
+            "D-Log D-Gamut",
+        )
+        .unwrap();
+    gpu.queue.submit([enc.finish()]);
+    let dlog_out = read_f32(&dlog_ws);
+    for c in 0..3 {
+        assert!(
+            dlog_out[c] > 2.0,
+            "channel {c}: D-Log highlight 0.85 must enter ACEScg above SDR white, got {dlog_out:?}"
+        );
+    }
+}
+
+#[test]
+fn missing_ocio_config_falls_back_to_unmanaged_playback_with_warning() {
+    use editor_core::project::Project;
+    use editor_engine::playback::{Playback, ProjectSetup};
+    use editor_engine::schedule::Request;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let mut missing = aces();
+    missing.config = "/nonexistent/missing-on-this-machine.ocio".into();
+    let doc = project(Some(&missing), json!({}), rectangle());
+    let parsed = Project::parse(&doc).expect("valid local .ocio path syntax parses");
+
+    let gpu = Gpu::new(false).expect("GPU");
+    let slots = (0..3)
+        .map(|_| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("fallback slot"),
+                size: wgpu::Extent3d {
+                    width: W,
+                    height: H,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            (texture, 0, false)
+        })
+        .collect();
+    let presenter = FloatReadback {
+        slots,
+        queue: gpu.queue.clone(),
+    };
+    let (tx, rx) = mpsc::channel();
+    let playback = Playback::spawn_project(
+        gpu,
+        ProjectSetup {
+            project: parsed,
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: Some((W, H)),
+            stage_provider: None,
+            disk_cache: None,
+        },
+        presenter,
+        move |d| {
+            let _ = tx.send(d);
+        },
+    )
+    .expect("missing .ocio config must not block project open");
+
+    let warning = playback
+        .color_warning()
+        .expect("missing config must record structured ColorConfigWarning");
+    assert_eq!(warning.config, missing.config);
+    assert_eq!(warning.working_space, missing.working_space);
+    assert!(!warning.reason.is_empty());
+
+    playback.request(Request::Seek(0)).unwrap();
+    let delivered = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("fallback unmanaged frame must render");
+    assert_eq!(delivered.n, 0);
+    assert!(playback.failure().is_none());
+    playback.release(delivered.frame.slot, delivered.frame.generation);
+}
+
+#[test]
+fn custom_ocio_file_edit_invalidates_render_graph_and_cache_salt() {
+    use editor_core::project::Project;
+    use editor_core::render_plan::compile_render_graph;
+    use editor_engine::color_kit::insert_color_config_path;
+    use editor_engine::render_graph::TwoTierNodeCache;
+
+    let ocio_path = scratch("custom-cache-salt.ocio");
+    let yaml_a = studio().serialize().unwrap();
+    std::fs::write(&ocio_path, &yaml_a).unwrap();
+
+    let mut cm = aces();
+    cm.config = ocio_path.to_string_lossy().into_owned();
+    let mut proj = Project::parse(&project(Some(&cm), json!({}), rectangle())).unwrap();
+    proj.color_management = Some(cm.clone());
+
+    let gpu = Gpu::new(false).expect("GPU");
+    let kit_a = ColorKit::new(&gpu.device, &cm).unwrap();
+    let cache = TwoTierNodeCache::with_vram_budget(16 * 1024 * 1024);
+    let mut paths = HashMap::new();
+    insert_color_config_path(&proj, &mut paths);
+    let fp_a = cache.media_fingerprints_for(&paths);
+    let hashes_a: Vec<_> = compile_render_graph(&proj, 0, (W, H), 1, false, &fp_a)
+        .unwrap()
+        .nodes
+        .iter()
+        .map(|n| n.hash)
+        .collect();
+
+    // Edit the .ocio file in place (even immediately within the same second).
+    let yaml_b = format!("# edited comment\n{yaml_a}");
+    std::fs::write(&ocio_path, &yaml_b).unwrap();
+
+    let kit_b = ColorKit::new(&gpu.device, &cm).unwrap();
+    let fp_b = cache.media_fingerprints_for(&paths);
+    let hashes_b: Vec<_> = compile_render_graph(&proj, 0, (W, H), 1, false, &fp_b)
+        .unwrap()
+        .nodes
+        .iter()
+        .map(|n| n.hash)
+        .collect();
+
+    assert_ne!(
+        kit_a.cache_salt(),
+        kit_b.cache_salt(),
+        "ColorKit::cache_salt must change when custom .ocio bytes change"
+    );
+    assert_ne!(
+        hashes_a, hashes_b,
+        "render graph node hashes must change immediately when custom .ocio bytes change"
+    );
+    let _ = std::fs::remove_file(&ocio_path);
 }

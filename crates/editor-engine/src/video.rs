@@ -1027,7 +1027,8 @@ impl<'a> Videos<'a> {
         };
         self.pending.borrow_mut().push(lease);
 
-        let picture = Picture::from_view(texture.create_view(&Default::default()));
+        let picture = Picture::from_view(texture.create_view(&Default::default()))
+            .with_stream_transfer(info.color.transfer);
         let frame = VideoFrame {
             picture: Rc::new(picture),
             size: (out_w, out_h),
