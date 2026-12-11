@@ -94,6 +94,10 @@ enum Slot {
     IsEq(&'static str, &'static str),
     Mapped(&'static str, &'static [(&'static str, f64)], f64),
     Key(usize),
+    ChromaSoftness,
+    ChromaMatteClip,
+    ChromaEdgeAndView,
+    KeyerViewMode,
     HexRgba(&'static str, [f32; 4], usize),
     DitherPalette(usize, usize),
     Margin(&'static str),
@@ -109,10 +113,10 @@ enum Slot {
 }
 
 use Slot::{
-    AsciiGlyphCount, Aspect, Const, DitherPalette, Div, HalftoneInverted, HalftoneRadius,
-    HalftoneSize, HalftoneType, Height, HexRgba, IsEq, IsTrue, Key, LutSize, Mapped, Margin,
-    MotionShutterAngle, NotFalse, Num, PixelSortDir, PixelSortOrder, Time, Truthy, VhsTime, Width,
-    Zero,
+    AsciiGlyphCount, Aspect, ChromaEdgeAndView, ChromaMatteClip, ChromaSoftness, Const,
+    DitherPalette, Div, HalftoneInverted, HalftoneRadius, HalftoneSize, HalftoneType, Height,
+    HexRgba, IsEq, IsTrue, Key, KeyerViewMode, LutSize, Mapped, Margin, MotionShutterAngle,
+    NotFalse, Num, PixelSortDir, PixelSortOrder, Time, Truthy, VhsTime, Width, Zero,
 };
 
 #[derive(Clone, Copy)]
@@ -657,10 +661,24 @@ const DEFS: &[Def] = &[
             Key(1),
             Key(2),
             Num("tolerance", 0.2),
-            Num("softness", 0.1),
+            ChromaSoftness,
             Num("spillSuppression", 0.5),
-            Zero,
-            Zero,
+            ChromaMatteClip,
+            ChromaEdgeAndView,
+        ]),
+    ),
+    simple(
+        "gpu-luma-key",
+        0,
+        Some(&[
+            Num("thresholdLow", 0.1),
+            Num("thresholdHigh", 0.4),
+            Num("softness", 0.1),
+            Truthy("invert"),
+            Num("clipBlack", 0.0),
+            Num("clipWhite", 1.0),
+            Num("edgeChoke", 0.0),
+            KeyerViewMode,
         ]),
     ),
     simple(
@@ -1069,6 +1087,7 @@ pub const EFFECTS: &[&str] = &[
     "gpu-kaleidoscope",
     "gpu-mirror",
     "gpu-chroma-key",
+    "gpu-luma-key",
     "gpu-trigger-wave",
     "gpu-fluted-glass",
     "gpu-ripple-glass",
@@ -1102,6 +1121,53 @@ fn truthy(p: Option<&Param>) -> bool {
         Some(Param::Number(n)) => *n != 0.0 && !n.is_nan(),
         Some(Param::Text(t)) => !t.is_empty(),
     }
+}
+
+/// Parses keyer inspection view mode (`0 = final`, `1 = screenMatte`, `2 = status`).
+pub fn parse_keyer_view_mode(param: Option<&Param>) -> u32 {
+    match param {
+        Some(Param::Text(s)) => match s.as_str() {
+            "screenMatte" | "screen_matte" | "matte" => 1,
+            "status" => 2,
+            _ => 0,
+        },
+        Some(Param::Number(n)) if n.is_finite() => (n.round() as i64).clamp(0, 2) as u32,
+        _ => 0,
+    }
+}
+
+/// Packs `clipBlack` (`0..=1`, default `0.0`) and `clipWhite` (`0..=1`, default `1.0`) into an
+/// exact 24-bit integer stored in `f32` (`0.0f32` at defaults for backward-compatible 32-byte
+/// `gpu-chroma-key` uniforms).
+pub fn pack_chroma_key_matte_clip(clip_black: f64, clip_white: f64) -> f32 {
+    let cb = if clip_black.is_finite() {
+        clip_black.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cw = if clip_white.is_finite() {
+        clip_white.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let cb_q = (cb * 4095.0).round() as u32 & 4095;
+    let cw_inv_q = ((1.0 - cw) * 4095.0).round() as u32 & 4095;
+    (cb_q | (cw_inv_q << 12)) as f32
+}
+
+/// Packs `edgeChoke` (`-1..=1`, default `0.0`) and `viewMode` (`0..=2`, default `0`) into an
+/// exact integer stored in `f32` (`0.0f32` at defaults for backward-compatible 32-byte
+/// `gpu-chroma-key` uniforms).
+pub fn pack_chroma_key_edge_and_view(edge_choke: f64, view_mode: u32) -> f32 {
+    let choke = if edge_choke.is_finite() {
+        edge_choke.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let mag = (choke.abs() * 4095.0).round() as u32 & 4095;
+    let neg = u32::from(choke < 0.0 && mag > 0);
+    let vm = view_mode.min(2) & 3;
+    (vm | (neg << 2) | (mag << 3)) as f32
 }
 
 /// Default display RGBA for an effect's hex colour parameter, or `None` when `(effect_kind, param_key)`
@@ -1205,6 +1271,30 @@ pub fn uniforms_with_color(
                         _ => default,
                     },
                     Key(i) => f64::from(key_rgb[i]),
+                    ChromaSoftness => match p("screenSoftness").or_else(|| p("softness")) {
+                        Some(Param::Number(v)) => *v,
+                        _ => 0.1,
+                    },
+                    ChromaMatteClip => {
+                        let clip_black = match p("clipBlack") {
+                            Some(Param::Number(v)) => *v,
+                            _ => 0.0,
+                        };
+                        let clip_white = match p("clipWhite") {
+                            Some(Param::Number(v)) => *v,
+                            _ => 1.0,
+                        };
+                        f64::from(pack_chroma_key_matte_clip(clip_black, clip_white))
+                    }
+                    ChromaEdgeAndView => {
+                        let edge_choke = match p("edgeChoke") {
+                            Some(Param::Number(v)) => *v,
+                            _ => 0.0,
+                        };
+                        let view_mode = parse_keyer_view_mode(p("viewMode"));
+                        f64::from(pack_chroma_key_edge_and_view(edge_choke, view_mode))
+                    }
+                    KeyerViewMode => f64::from(parse_keyer_view_mode(p("viewMode"))),
                     HexRgba(name, fallback, i) => {
                         let rgba = match p(name) {
                             Some(Param::Text(hex)) => {
@@ -1629,6 +1719,19 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
                         push_unique(d.id, name, PropertyKind::ColorRgba);
                     }
                     Key(_) => push_unique(d.id, "keyColor", PropertyKind::Enum),
+                    ChromaSoftness => {
+                        push_unique(d.id, "softness", PropertyKind::Scalar);
+                        push_unique(d.id, "screenSoftness", PropertyKind::Scalar);
+                    }
+                    ChromaMatteClip => {
+                        push_unique(d.id, "clipBlack", PropertyKind::Scalar);
+                        push_unique(d.id, "clipWhite", PropertyKind::Scalar);
+                    }
+                    ChromaEdgeAndView => {
+                        push_unique(d.id, "edgeChoke", PropertyKind::Scalar);
+                        push_unique(d.id, "viewMode", PropertyKind::Enum);
+                    }
+                    KeyerViewMode => push_unique(d.id, "viewMode", PropertyKind::Enum),
                     HalftoneSize => {
                         push_unique(d.id, "size", PropertyKind::Scalar);
                         push_unique(d.id, "spacing", PropertyKind::Scalar);
@@ -2229,5 +2332,88 @@ mod tests {
                 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0
             ]
         );
+    }
+
+    #[test]
+    fn chroma_and_luma_key_defaults_and_upgraded_params_pack_cleanly() {
+        // Legacy chroma-key defaults must produce exact 8-float zero-padded tail for 0.1.11 parity.
+        let legacy_chroma = Effect {
+            id: "ck0".into(),
+            kind: "gpu-chroma-key".into(),
+            params: BTreeMap::new(),
+        };
+        let u_legacy = uniforms(&legacy_chroma, 1920.0, 1080.0, 0.0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(u_legacy, vec![0.0, 1.0, 0.0, 0.2, 0.1, 0.5, 0.0, 0.0]);
+
+        // Upgraded chroma-key parameters pack deterministically without expanding uniform size.
+        let mut ck_params = BTreeMap::new();
+        ck_params.insert("keyColor".into(), Param::Text("green".into()));
+        ck_params.insert("tolerance".into(), Param::Number(0.25));
+        ck_params.insert("screenSoftness".into(), Param::Number(0.15));
+        ck_params.insert("spillSuppression".into(), Param::Number(0.8));
+        ck_params.insert("clipBlack".into(), Param::Number(0.1));
+        ck_params.insert("clipWhite".into(), Param::Number(0.9));
+        ck_params.insert("edgeChoke".into(), Param::Number(0.5));
+        ck_params.insert("viewMode".into(), Param::Text("status".into()));
+        let upgraded = Effect {
+            id: "ck1".into(),
+            kind: "gpu-chroma-key".into(),
+            params: ck_params,
+        };
+        let u_up = uniforms(&upgraded, 1920.0, 1080.0, 0.0).unwrap().unwrap();
+        assert_eq!(u_up.len(), 8);
+        assert!((u_up[4] - 0.15).abs() < 1e-6);
+        assert_eq!(u_up[6], pack_chroma_key_matte_clip(0.1, 0.9));
+        assert_eq!(u_up[7], pack_chroma_key_edge_and_view(0.5, 2));
+
+        // Luma-key defaults and custom viewMode/invert packing.
+        let luma_default = Effect {
+            id: "lk0".into(),
+            kind: "gpu-luma-key".into(),
+            params: BTreeMap::new(),
+        };
+        let u_lk = uniforms(&luma_default, 1920.0, 1080.0, 0.0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(u_lk, vec![0.1, 0.4, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+        let mut lk_params = BTreeMap::new();
+        lk_params.insert("thresholdLow".into(), Param::Number(0.2));
+        lk_params.insert("thresholdHigh".into(), Param::Number(0.6));
+        lk_params.insert("softness".into(), Param::Number(0.05));
+        lk_params.insert("invert".into(), Param::Bool(true));
+        lk_params.insert("viewMode".into(), Param::Text("screenMatte".into()));
+        let luma_custom = Effect {
+            id: "lk1".into(),
+            kind: "gpu-luma-key".into(),
+            params: lk_params,
+        };
+        let u_lk_custom = uniforms(&luma_custom, 1920.0, 1080.0, 0.0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(u_lk_custom, vec![0.2, 0.6, 0.05, 1.0, 0.0, 1.0, 0.0, 1.0]);
+
+        // Metadata exposes all upgraded chroma and luma keyer parameters.
+        let meta = all_param_metadata();
+        for (fx, key) in [
+            ("gpu-chroma-key", "clipBlack"),
+            ("gpu-chroma-key", "clipWhite"),
+            ("gpu-chroma-key", "screenSoftness"),
+            ("gpu-chroma-key", "edgeChoke"),
+            ("gpu-chroma-key", "viewMode"),
+            ("gpu-luma-key", "thresholdLow"),
+            ("gpu-luma-key", "thresholdHigh"),
+            ("gpu-luma-key", "softness"),
+            ("gpu-luma-key", "invert"),
+            ("gpu-luma-key", "viewMode"),
+        ] {
+            assert!(
+                meta.iter()
+                    .any(|m| m.effect_type == fx && m.param_key == key),
+                "missing param metadata {fx}.{key}"
+            );
+        }
     }
 }

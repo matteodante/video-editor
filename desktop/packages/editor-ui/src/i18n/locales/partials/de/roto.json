@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Motiv-Roto",
+    "promptCount": "{{fg}} VG / {{bg}} HG",
+    "brushSize": "Pinselgröße",
+    "tools": {
+      "label": "Auswahlwerkzeug",
+      "foreground": "Vordergrund hinzufügen",
+      "background": "Hintergrund ausschließen",
+      "brushForeground": "VG-Pinsel",
+      "brushBackground": "HG-Pinsel"
+    },
+    "refine": {
+      "feather": "Kantenweichheit",
+      "choke": "Kantenverengung",
+      "invert": "Maske umkehren"
+    },
+    "actions": {
+      "segmentFrame": "Frame segmentieren",
+      "propagate": "Fortführen",
+      "cancel": "Abbrechen",
+      "cancelProgress": "Abbrechen ({{done}}/{{total}})",
+      "clear": "Markierungen löschen",
+      "reset": "Zurücksetzen"
+    },
+    "model": {
+      "downloadTitle": "Lokales Segmentierungsmodell laden",
+      "downloadDescription": "Das optionale lokale Modell {{label}} ({{size}}) läuft offline mit SHA-256-Prüfung. Ohne Bestätigung erfolgt kein Download.",
+      "downloadAction": "Modell laden ({{size}})",
+      "downloading": "Wird geladen… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "Objektentfernung",
+      "qualityLabel": "Entfernungsqualität",
+      "qualities": {
+        "draft": "Entwurf",
+        "balanced": "Ausgewogen",
+        "high": "Hoch"
+      },
+      "removeObject": "Maskiertes Objekt entfernen",
+      "cancelling": "Abbrechen ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Chroma-Key-Maske",
+      "lumaTitle": "Luma-Key",
+      "viewModeLabel": "Maskenansicht",
+      "views": {
+        "final": "Final",
+        "screenMatte": "Screen-Maske",
+        "status": "Status"
+      },
+      "screenSoftness": "Screen-Weichheit",
+      "clipBlack": "Schwarz-Clip",
+      "clipWhite": "Weiß-Clip",
+      "edgeChoke": "Kantenverengung",
+      "spillSuppression": "Spill-Unterdrückung",
+      "thresholdLow": "Untere Schwelle",
+      "thresholdHigh": "Obere Schwelle",
+      "softness": "Weichheit",
+      "invertMatte": "Maske umkehren"
+    }
+  }
+}

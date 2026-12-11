@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Rotoscopie du sujet",
+    "promptCount": "{{fg}} av.-plan / {{bg}} fond",
+    "brushSize": "Taille du pinceau",
+    "tools": {
+      "label": "Outil de sélection",
+      "foreground": "Ajouter avant-plan",
+      "background": "Exclure arrière-plan",
+      "brushForeground": "Pinceau av.-plan",
+      "brushBackground": "Pinceau fond"
+    },
+    "refine": {
+      "feather": "Contour progressif",
+      "choke": "Dilatation/contraction",
+      "invert": "Inverser le masque"
+    },
+    "actions": {
+      "segmentFrame": "Segmenter l'image",
+      "propagate": "Propager",
+      "cancel": "Annuler",
+      "cancelProgress": "Annuler ({{done}}/{{total}})",
+      "clear": "Effacer les repères",
+      "reset": "Réinitialiser"
+    },
+    "model": {
+      "downloadTitle": "Télécharger le modèle local de segmentation",
+      "downloadDescription": "Le modèle local optionnel {{label}} ({{size}}) s'exécute hors ligne avec vérification SHA-256. Aucun téléchargement ne démarre sans confirmation.",
+      "downloadAction": "Télécharger le modèle ({{size}})",
+      "downloading": "Téléchargement… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "Suppression d'objet",
+      "qualityLabel": "Qualité de suppression",
+      "qualities": {
+        "draft": "Brouillon",
+        "balanced": "Équilibrée",
+        "high": "Haute"
+      },
+      "removeObject": "Supprimer l'objet masqué",
+      "cancelling": "Annuler ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Cache Chroma Key",
+      "lumaTitle": "Incrustation par luminance",
+      "viewModeLabel": "Vue du cache",
+      "views": {
+        "final": "Final",
+        "screenMatte": "Cache d'écran",
+        "status": "État"
+      },
+      "screenSoftness": "Douceur d'écran",
+      "clipBlack": "Écrêtage noir",
+      "clipWhite": "Écrêtage blanc",
+      "edgeChoke": "Contraction des bords",
+      "spillSuppression": "Suppression de débordement",
+      "thresholdLow": "Seuil bas",
+      "thresholdHigh": "Seuil haut",
+      "softness": "Douceur",
+      "invertMatte": "Inverser le cache"
+    }
+  }
+}

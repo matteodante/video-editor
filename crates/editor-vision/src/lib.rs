@@ -10,6 +10,7 @@
 
 pub mod manifest;
 pub mod provider;
+pub mod roto_onnx;
 pub mod runtime;
 pub mod whisper;
 

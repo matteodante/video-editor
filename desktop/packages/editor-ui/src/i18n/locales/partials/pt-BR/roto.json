@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Rotoscopia de assunto",
+    "promptCount": "{{fg}} frente / {{bg}} fundo",
+    "brushSize": "Tamanho do pincel",
+    "tools": {
+      "label": "Ferramenta de seleção",
+      "foreground": "Adicionar primeiro plano",
+      "background": "Excluir fundo",
+      "brushForeground": "Pincel frente",
+      "brushBackground": "Pincel fundo"
+    },
+    "refine": {
+      "feather": "Difusão de borda",
+      "choke": "Contração de borda",
+      "invert": "Inverter máscara"
+    },
+    "actions": {
+      "segmentFrame": "Segmentar quadro",
+      "propagate": "Propagar",
+      "cancel": "Cancelar",
+      "cancelProgress": "Cancelar ({{done}}/{{total}})",
+      "clear": "Limpar seleções",
+      "reset": "Redefinir"
+    },
+    "model": {
+      "downloadTitle": "Baixar modelo local de segmentação",
+      "downloadDescription": "O modelo local opcional {{label}} ({{size}}) funciona offline com verificação SHA-256. Nada é baixado sem sua confirmação.",
+      "downloadAction": "Baixar modelo ({{size}})",
+      "downloading": "Baixando… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "Remoção de objeto",
+      "qualityLabel": "Qualidade da remoção",
+      "qualities": {
+        "draft": "Rascunho",
+        "balanced": "Equilibrada",
+        "high": "Alta"
+      },
+      "removeObject": "Remover objeto mascarado",
+      "cancelling": "Cancelar ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Máscara Chroma Key",
+      "lumaTitle": "Luma Key",
+      "viewModeLabel": "Visualização da máscara",
+      "views": {
+        "final": "Final",
+        "screenMatte": "Máscara de tela",
+        "status": "Status"
+      },
+      "screenSoftness": "Suavidade da tela",
+      "clipBlack": "Corte de preto",
+      "clipWhite": "Corte de branco",
+      "edgeChoke": "Contração de borda",
+      "spillSuppression": "Supressão de vazamento",
+      "thresholdLow": "Limite inferior",
+      "thresholdHigh": "Limite superior",
+      "softness": "Suavidade",
+      "invertMatte": "Inverter máscara"
+    }
+  }
+}

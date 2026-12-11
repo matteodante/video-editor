@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Subject Roto",
+    "promptCount": "{{fg}} fg / {{bg}} bg",
+    "brushSize": "Brush size",
+    "tools": {
+      "label": "Prompt tool",
+      "foreground": "Add Foreground",
+      "background": "Exclude Background",
+      "brushForeground": "FG Brush",
+      "brushBackground": "BG Brush"
+    },
+    "refine": {
+      "feather": "Edge feather",
+      "choke": "Edge choke",
+      "invert": "Invert matte"
+    },
+    "actions": {
+      "segmentFrame": "Segment Frame",
+      "propagate": "Propagate",
+      "cancel": "Cancel",
+      "cancelProgress": "Cancel ({{done}}/{{total}})",
+      "clear": "Clear prompts",
+      "reset": "Reset"
+    },
+    "model": {
+      "downloadTitle": "Download local segmentation model",
+      "downloadDescription": "Optional local model {{label}} ({{size}}) runs offline with SHA-256 verification. Nothing downloads until you confirm.",
+      "downloadAction": "Download model ({{size}})",
+      "downloading": "Downloading… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "Object Removal",
+      "qualityLabel": "Removal quality",
+      "qualities": {
+        "draft": "Draft",
+        "balanced": "Balanced",
+        "high": "High"
+      },
+      "removeObject": "Remove Masked Object",
+      "cancelling": "Cancel ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Chroma Key Matte",
+      "lumaTitle": "Luma Key",
+      "viewModeLabel": "Matte view",
+      "views": {
+        "final": "Final",
+        "screenMatte": "Screen Matte",
+        "status": "Status"
+      },
+      "screenSoftness": "Screen softness",
+      "clipBlack": "Clip black",
+      "clipWhite": "Clip white",
+      "edgeChoke": "Edge choke",
+      "spillSuppression": "Spill suppression",
+      "thresholdLow": "Low threshold",
+      "thresholdHigh": "High threshold",
+      "softness": "Softness",
+      "invertMatte": "Invert matte"
+    }
+  }
+}
