@@ -299,10 +299,10 @@
         flex-shrink: 0;
       }
 
-      /* Clean Hex download card */
+      /* Clean Hex 2-row download card */
       .install-card {
         width: 100%;
-        max-width: 560px;
+        max-width: 600px;
         margin-top: 16px;
         border-radius: 16px;
         border: 1px solid var(--hairline);
@@ -317,6 +317,10 @@
         align-items: center;
         gap: 16px;
         padding: 16px 16px 16px 20px;
+      }
+
+      .install-row + .install-row {
+        border-top: 1px solid var(--hairline);
       }
 
       .install-info {
@@ -408,17 +412,31 @@
         border-color: var(--hairline-strong);
       }
 
-      /* Clean, unobstructed Editor UI screenshot */
+      /* Clean Editor UI window blended directly into background (no double frame) */
       .editor-screen-wrap {
         margin-top: 64px;
       }
 
       .editor-screen {
-        border-radius: 16px;
-        border: 1px solid var(--hairline-strong);
-        background: #0b0d12;
+        position: relative;
+        border-radius: 12px;
         overflow: hidden;
-        box-shadow: 0 32px 72px rgba(0, 0, 0, 0.6);
+        box-shadow:
+          0 0 0 1px rgba(238, 240, 245, 0.08),
+          0 32px 80px rgba(0, 0, 0, 0.65);
+      }
+
+      .editor-screen::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(
+          to bottom,
+          rgba(8, 10, 14, 0) 76%,
+          rgba(8, 10, 14, 0.65) 92%,
+          var(--bg) 100%
+        );
       }
 
       .editor-screen img {
@@ -710,60 +728,6 @@
         max-width: 44ch;
       }
 
-      /* Dedicated Claude Code section */
-      .claude-body {
-        padding: 24px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-      }
-
-      .claude-prompt-box {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 16px;
-        padding: 16px 16px 16px 20px;
-        border-radius: 12px;
-        border: 1px solid var(--hairline);
-        background: var(--bg);
-      }
-
-      .claude-prompt-text {
-        margin: 0;
-        font-size: 14px;
-        line-height: 1.6;
-        color: var(--text-secondary);
-      }
-
-      .claude-examples {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        border-top: 1px solid var(--hairline);
-      }
-
-      .claude-example {
-        padding: 16px 20px;
-        border-right: 1px solid var(--hairline);
-      }
-
-      .claude-example:last-child {
-        border-right: 0;
-      }
-
-      .claude-example-title {
-        font-size: 14px;
-        font-weight: 500;
-        color: var(--text-primary);
-      }
-
-      .claude-example-desc {
-        margin-top: 4px;
-        font-size: 13px;
-        line-height: 1.5;
-        color: var(--text-muted);
-      }
-
       /* Footer */
       .footer {
         width: 100%;
@@ -815,19 +779,11 @@
           border-left: 0;
           border-top: 1px solid var(--hairline);
         }
-        .claude-examples {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-        .claude-example:nth-child(2n) {
-          border-right: 0;
-        }
-        .claude-example:nth-child(n + 3) {
-          border-top: 1px solid var(--hairline);
-        }
       }
 
       @media (max-width: 720px) {
         .topbar {
+          height: 56px;
           padding: 0 16px;
         }
         .nav {
@@ -837,22 +793,42 @@
           display: none;
         }
         .page {
-          padding: 32px 16px 64px;
+          padding: 28px 16px 64px;
         }
         .hero-mark-frame,
         .hero-mark {
-          width: 76px;
-          height: 76px;
+          width: 72px;
+          height: 72px;
         }
         .hero-mark-frame {
           margin-bottom: 20px;
-          border-radius: 18px;
+          border-radius: 16px;
+        }
+        .hero-title {
+          font-size: 36px;
+          line-height: 1.06;
         }
         .hero-sub {
-          font-size: 16px;
+          margin-top: 12px;
+          font-size: 15px;
+          line-height: 1.55;
         }
-        .install-row,
-        .claude-prompt-box {
+        .os-tabs {
+          margin-top: 24px;
+          width: 100%;
+          max-width: 320px;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .os-tab {
+          min-width: 0;
+          height: 40px;
+          padding: 0 12px;
+        }
+        .install-card {
+          border-radius: 14px;
+        }
+        .install-row {
           grid-template-columns: minmax(0, 1fr);
           gap: 12px;
           padding: 16px;
@@ -860,15 +836,42 @@
         .action-btn {
           width: 100%;
           min-width: 0;
+          height: 44px;
+        }
+        .hero-meta-strip {
+          gap: 8px 16px;
+          font-size: 12px;
         }
         .editor-screen-wrap {
-          margin-top: 40px;
+          margin-top: 36px;
+        }
+        .editor-screen {
+          border-radius: 10px;
+        }
+        .studio-section {
+          margin-top: 32px;
+          border-radius: 14px;
+        }
+        .section-head {
+          padding: 16px;
+          gap: 12px;
+        }
+        .seg-switch {
+          width: 100%;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .seg-btn {
+          height: 36px;
         }
         .metrics-row {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .metric-cell {
-          padding: 20px 16px;
+          padding: 16px;
+        }
+        .metric-num {
+          font-size: 20px;
         }
         .metric-cell:nth-child(3) {
           border-left: 0;
@@ -889,16 +892,27 @@
         .cap-cell:nth-child(n + 2) {
           border-top: 1px solid var(--hairline);
         }
-        .section-head,
-        .claude-body,
         .bench-panel {
           padding: 16px;
         }
+        .bench-footnote {
+          padding: 12px 16px;
+          font-size: 12px;
+        }
         .faq-item summary {
-          padding: 16px;
+          min-height: 52px;
+          padding: 14px 16px;
+          font-size: 14px;
         }
         .faq-body {
           padding: 0 16px 16px;
+          font-size: 14px;
+        }
+        .footer {
+          margin-top: 48px;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
         }
       }
     </style>
@@ -913,7 +927,6 @@
         <a href="#questions" class="hide-sm">Questions</a>
         <a href="#speed" class="hide-sm">Speed</a>
         <a href="#features" class="hide-sm">Features</a>
-        <a href="#claude-code" class="hide-sm">Claude Code</a>
         <a class="nav-github" href="https://github.com/matteodante/video-editor" aria-label="Video Editor on GitHub">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path
@@ -968,6 +981,19 @@
               <span>Download for Mac</span>
             </a>
           </div>
+          <div class="install-row">
+            <div class="install-info">
+              <span class="install-label">Or let Claude &amp; AI agents do it</span>
+              <span class="install-meta">Paste this prompt to install and edit automatically</span>
+            </div>
+            <button type="button" class="action-btn" data-copy-prompt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy prompt</span>
+            </button>
+          </div>
         </div>
 
         <div class="install-card" id="panel-win" role="tabpanel" aria-labelledby="tab-win" hidden>
@@ -988,6 +1014,19 @@
               <span>Download for Windows</span>
             </a>
           </div>
+          <div class="install-row">
+            <div class="install-info">
+              <span class="install-label">Or let Claude &amp; AI agents do it</span>
+              <span class="install-meta">Paste this prompt to install and edit automatically</span>
+            </div>
+            <button type="button" class="action-btn" data-copy-prompt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy prompt</span>
+            </button>
+          </div>
         </div>
 
         <div class="hero-meta-strip">
@@ -1001,10 +1040,10 @@
       <section class="editor-screen-wrap col-screen" aria-label="Video Editor app screenshot">
         <div class="editor-screen">
           <img
-            src="media/hero-cover.jpg"
+            src="media/editor-ui.jpg"
             alt="The Video Editor desktop app showing a video preview, timeline, and editing controls"
-            width="1280"
-            height="720"
+            width="1679"
+            height="1089"
             fetchpriority="high"
           />
         </div>
@@ -1267,51 +1306,6 @@
         </div>
       </section>
 
-      <section id="claude-code" class="studio-section col-studio" aria-label="Edit with Claude Code">
-        <div class="section-head">
-          <div>
-            <h2 class="section-head-title">Or let Claude Code edit for you</h2>
-            <p class="section-head-sub">
-              Prefer describing what you want in plain words? Connect Video Editor to Claude Code and let it build the edit on your computer
-            </p>
-          </div>
-        </div>
-
-        <div class="claude-body">
-          <div class="claude-prompt-box">
-            <p class="claude-prompt-text">
-              Copy this message and paste it into Claude Code to install Video Editor and connect it automatically
-            </p>
-            <button type="button" class="action-btn primary" data-copy-prompt>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-              <span>Copy setup prompt</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="claude-examples" aria-label="Examples of what you can ask Claude">
-          <div class="claude-example">
-            <div class="claude-example-title">Cut to the music</div>
-            <div class="claude-example-desc">“Match my clips to the beat of this song and remove shaky parts”</div>
-          </div>
-          <div class="claude-example">
-            <div class="claude-example-title">Polish the look</div>
-            <div class="claude-example-desc">“Warm up the colors, brighten the shadows, and keep it natural”</div>
-          </div>
-          <div class="claude-example">
-            <div class="claude-example-title">Add clean titles</div>
-            <div class="claude-example-desc">“Place a bold opening title over the first three seconds”</div>
-          </div>
-          <div class="claude-example">
-            <div class="claude-example-title">Save and finish</div>
-            <div class="claude-example-desc">“Check how the video looks, then save a 4K file ready to share”</div>
-          </div>
-        </div>
-      </section>
-
       <footer class="footer">
         <div class="footer-brand">
           <img src="media/logo.svg" width="18" height="18" alt="" />
@@ -1357,7 +1351,7 @@
         /* Copy Claude Code setup prompt */
         const copyButtons = Array.from(document.querySelectorAll("[data-copy-prompt]"));
         const copySvg =
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy setup prompt</span>';
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy prompt</span>';
         const copiedSvg =
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Copied</span>';
 
