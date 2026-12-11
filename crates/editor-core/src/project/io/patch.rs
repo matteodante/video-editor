@@ -28,7 +28,11 @@ const ENGINE_TRACK_KEYS: &[&str] = &[
     "dsp",
     "plugins",
 ];
-const ENGINE_ITEM_KEYS: &[&str] = &["audioChannelMap", "compositionControlOverrides"];
+const ENGINE_ITEM_KEYS: &[&str] = &[
+    "audioChannelMap",
+    "compositionControlOverrides",
+    "extrusion",
+];
 
 pub fn apply_compat_json_patch(
     project: &Project,
@@ -268,16 +272,28 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
         last_end: _,
         audio_buses,
         cameras,
+        lights,
+        extrusions,
     } = next;
     let strip_new = old.is_none();
     match old {
         Some(prev) => {
             audio_buses.clone_from(&prev.audio_buses);
             cameras.clone_from(&prev.cameras);
+            lights.clone_from(&prev.lights);
+            let live_ids: HashSet<&str> = layers.iter().map(|l| l.id.as_str()).collect();
+            extrusions.clear();
+            for (id, ext) in &prev.extrusions {
+                if live_ids.contains(id.as_str()) {
+                    extrusions.insert(id.clone(), *ext);
+                }
+            }
         }
         None => {
             audio_buses.clear();
             cameras.clear();
+            lights.clear();
+            extrusions.clear();
         }
     }
 
@@ -500,6 +516,7 @@ fn keep_engine_owned_layer(
         }
         | Content::Shape(_)
         | Content::Subtitle(_)
+        | Content::GltfModel(_)
         | Content::Null => {}
     }
 }

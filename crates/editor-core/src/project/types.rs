@@ -19,7 +19,8 @@ pub use editor_types::layer::{
 };
 pub use editor_types::scene3d::{
     Camera3D, CameraDepthOfField, CameraNodeMode, CameraViewPreset, CustomCameraOrbit,
-    Scene3dCameraState,
+    ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, Light3D, Light3DKind,
+    LightFalloff, ResolvedLight3D, Scene3dCameraState,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -58,6 +59,10 @@ pub struct Timeline {
     pub(crate) audio_buses: Vec<AudioBus>,
     /// Virtual 3D cameras active over frame spans in this timeline.
     pub(crate) cameras: Vec<Camera3D>,
+    /// 3D light sources (Point, Spot, Directional, Ambient) active over frame spans in this timeline.
+    pub(crate) lights: Vec<Light3D>,
+    /// Per-layer 3D extrusion geometry & PBR material settings keyed by `Layer::id`.
+    pub(crate) extrusions: BTreeMap<String, ExtrusionSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -170,6 +175,7 @@ pub enum Content {
     },
     Shape(Box<ShapeStyle>),
     Subtitle(Box<SubtitleSegment>),
+    GltfModel(Box<GltfModelRef>),
     Null,
 }
 

@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "Luz 3D",
+      "remove": "Remover luz",
+      "type": "Tipo de luz",
+      "kinds": {
+        "point": "Pontual",
+        "spot": "Refletor",
+        "directional": "Direcional",
+        "ambient": "Ambiente"
+      },
+      "color": "Cor",
+      "intensity": "Intensidade",
+      "position": "Posição",
+      "target": "Alvo",
+      "direction": "Direção",
+      "coneAngle": "Ângulo do cone",
+      "coneFeather": "Suavização do cone",
+      "falloff": "Atenuação",
+      "falloffModes": {
+        "none": "Nenhuma",
+        "smooth": "Suave",
+        "inverseSquareClamped": "Inverso quadrado limitado"
+      },
+      "castsShadows": "Projeta sombras",
+      "shadowDarkness": "Escuridão da sombra",
+      "shadowDiffusion": "Difusão da sombra",
+      "shadowBias": "Viés de sombra"
+    },
+    "extrusion": {
+      "title": "Extrusão 3D",
+      "enable": "Extrudar",
+      "depth": "Profundidade da extrusão",
+      "bevelStyle": "Estilo de chanfro",
+      "bevelStyles": {
+        "none": "Nenhum",
+        "angular": "Angular",
+        "concave": "Côncavo",
+        "convex": "Convexo"
+      },
+      "bevelDepth": "Profundidade do chanfro",
+      "bevelSegments": "Segmentos do chanfro",
+      "frontMaterial": "Material frontal",
+      "bevelMaterial": "Material do chanfro",
+      "sideMaterial": "Material lateral"
+    },
+    "material": {
+      "baseColor": "Cor base",
+      "metallic": "Metálico",
+      "roughness": "Rugosidade"
+    },
+    "gltf": {
+      "title": "Modelo 3D (glTF / GLB)",
+      "pbrPreview": "Prévia do material PBR",
+      "scale": "Escala do modelo",
+      "iblIntensity": "Ambiente IBL",
+      "baseColorTint": "Matiz da cor base",
+      "castsShadows": "Projeta sombras",
+      "receivesShadows": "Recebe sombras"
+    }
+  }
+}

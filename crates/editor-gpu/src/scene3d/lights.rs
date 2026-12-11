@@ -1,0 +1,447 @@
+//! Shadow-map rendering (2x2 pooled `Depth32Float` shadow atlas with slope/depth bias)
+//! and GPU light uniform packing for Point, Spot, Directional, and Ambient 3D lights.
+
+use crate::pool::{PooledTexture, TexturePool};
+use crate::scene3d::extrude::PbrVertex;
+use crate::scene3d::{Scene3dCamera, Scene3dWireVertex};
+use editor_types::scene3d::{Light3DKind, ResolvedLight3D};
+use glam::{Mat4, Vec3};
+use std::ops::Range;
+use wgpu::util::DeviceExt;
+
+const SHADOW_MAP_WGSL: &str = include_str!("shaders/shadow_map.wgsl");
+
+/// Maximum active 3D lights uploaded to the PBR fragment shader per 3D bin.
+pub const MAX_GPU_LIGHTS: usize = 8;
+
+/// Maximum simultaneous shadow-casting Spot/Directional lights packed into the 2x2 shadow atlas.
+pub const MAX_SHADOW_MAPS: usize = 4;
+
+/// Resolution of the pooled 2x2 shadow atlas (`1024x1024` per quadrant).
+pub const SHADOW_ATLAS_SIZE: u32 = 2048;
+
+/// Pooled `Depth32Float` shadow atlas returned to [`TexturePool`] immediately on drop.
+pub struct ShadowAtlas {
+    pub depth: PooledTexture,
+    pub size: (u32, u32),
+    pub shadow_count: u32,
+}
+
+/// One mesh draw submitted to the depth-only shadow-map pass.
+pub struct ShadowCaster<'a> {
+    pub vertex_buffer: &'a wgpu::Buffer,
+    pub index_buffer: &'a wgpu::Buffer,
+    pub index_range: Range<u32>,
+    pub world_matrix: Mat4,
+}
+
+/// Depth-only shadow-atlas pass renderer backed exclusively by [`TexturePool`].
+pub struct ShadowRenderer {
+    shadow_bgl: wgpu::BindGroupLayout,
+    shadow_pipeline: wgpu::RenderPipeline,
+    comparison_sampler: wgpu::Sampler,
+}
+
+impl ShadowRenderer {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("scene3d shadow bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("scene3d shadow_map"),
+            source: wgpu::ShaderSource::Wgsl(SHADOW_MAP_WGSL.into()),
+        });
+
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("scene3d shadow layout"),
+            bind_group_layouts: &[Some(&shadow_bgl)],
+            immediate_size: 0,
+        });
+
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("scene3d shadow depth pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(PbrVertex::shadow_vertex_buffer_layout())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let comparison_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("scene3d shadow pcf sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+
+        Self {
+            shadow_bgl,
+            shadow_pipeline,
+            comparison_sampler,
+        }
+    }
+
+    pub fn comparison_sampler(&self) -> &wgpu::Sampler {
+        &self.comparison_sampler
+    }
+
+    /// Renders up to [`MAX_SHADOW_MAPS`] shadow-casting Spot/Directional lights into quadrants
+    /// of a single pooled `Depth32Float` shadow atlas.
+    pub fn render_shadow_atlas(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        lights: &[ResolvedLight3D],
+        casters: &[ShadowCaster<'_>],
+    ) -> (ShadowAtlas, [i32; MAX_GPU_LIGHTS]) {
+        let mut slots = [-1i32; MAX_GPU_LIGHTS];
+        let mut shadow_lights: Vec<(usize, Mat4)> = Vec::new();
+
+        for (i, light) in lights.iter().take(MAX_GPU_LIGHTS).enumerate() {
+            if light.casts_shadows
+                && light.kind.supports_shadows()
+                && light.intensity > 1e-5
+                && shadow_lights.len() < MAX_SHADOW_MAPS
+            {
+                let slot = shadow_lights.len() as i32;
+                slots[i] = slot;
+                shadow_lights.push((i, Mat4::from_cols_array(&light.shadow_view_proj)));
+            }
+        }
+
+        let depth_usage =
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+
+        if shadow_lights.is_empty() || casters.is_empty() {
+            let dummy = pool.take(
+                device,
+                "scene3d shadow dummy",
+                (4, 4),
+                wgpu::TextureFormat::Depth32Float,
+                depth_usage,
+            );
+            {
+                let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("scene3d shadow dummy clear"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: dummy.view(),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+            }
+            return (
+                ShadowAtlas {
+                    depth: dummy,
+                    size: (4, 4),
+                    shadow_count: 0,
+                },
+                [-1i32; MAX_GPU_LIGHTS],
+            );
+        }
+
+        let atlas_tex = pool.take(
+            device,
+            "scene3d shadow atlas",
+            (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
+            wgpu::TextureFormat::Depth32Float,
+            depth_usage,
+        );
+        let half = SHADOW_ATLAS_SIZE / 2;
+
+        // Pre-create per-(light, caster) bind groups so the entire shadow atlas runs in ONE render pass.
+        let mut draw_bgs: Vec<Vec<wgpu::BindGroup>> = Vec::with_capacity(shadow_lights.len());
+        for &(_, light_vp) in &shadow_lights {
+            let mut per_light = Vec::with_capacity(casters.len());
+            for caster in casters {
+                let mvp = light_vp * caster.world_matrix;
+                let mut bytes = Vec::with_capacity(64);
+                for f in mvp.to_cols_array() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+                let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("scene3d shadow mvp"),
+                    contents: &bytes,
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("scene3d shadow bg"),
+                    layout: &self.shadow_bgl,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: ubuf.as_entire_binding(),
+                    }],
+                });
+                per_light.push(bg);
+            }
+            draw_bgs.push(per_light);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene3d shadow atlas pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: atlas_tex.view(),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.shadow_pipeline);
+
+            for (slot_idx, per_light) in draw_bgs.iter().enumerate() {
+                let qx = (slot_idx as u32 % 2) * half;
+                let qy = (slot_idx as u32 / 2) * half;
+                pass.set_viewport(qx as f32, qy as f32, half as f32, half as f32, 0.0, 1.0);
+                pass.set_scissor_rect(qx, qy, half, half);
+
+                for (caster, bg) in casters.iter().zip(per_light.iter()) {
+                    if caster.index_range.is_empty() {
+                        continue;
+                    }
+                    pass.set_bind_group(0, bg, &[]);
+                    pass.set_vertex_buffer(0, caster.vertex_buffer.slice(..));
+                    pass.set_index_buffer(caster.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(caster.index_range.clone(), 0, 0..1);
+                }
+            }
+        }
+
+        (
+            ShadowAtlas {
+                depth: atlas_tex,
+                size: (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
+                shadow_count: shadow_lights.len() as u32,
+            },
+            slots,
+        )
+    }
+}
+
+/// Returns the `[u_offset, v_offset, u_scale, v_scale]` rect inside the 2x2 shadow atlas for `slot`.
+pub fn shadow_atlas_quadrant_rect(slot: i32) -> [f32; 4] {
+    match slot {
+        0 => [0.0, 0.0, 0.5, 0.5],
+        1 => [0.5, 0.0, 0.5, 0.5],
+        2 => [0.0, 0.5, 0.5, 0.5],
+        3 => [0.5, 0.5, 0.5, 0.5],
+        _ => [0.0, 0.0, 1.0, 1.0],
+    }
+}
+
+/// Packs `SceneLightUniforms` (1376 bytes, 16-byte aligned) matching `shaders/pbr_lit.wgsl`.
+pub fn pack_scene_light_uniforms(
+    camera: &Scene3dCamera,
+    lights: &[ResolvedLight3D],
+    shadow_slots: &[i32; MAX_GPU_LIGHTS],
+    atlas: &ShadowAtlas,
+    global_ibl_scale: f32,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(1376);
+    let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| {
+        for &v in vals {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+    };
+
+    // view_proj (64 bytes)
+    push_f32s(&mut out, &camera.view_proj);
+    // eye_and_ibl (16 bytes)
+    push_f32s(
+        &mut out,
+        &[
+            camera.eye_world[0],
+            camera.eye_world[1],
+            camera.eye_world[2],
+            global_ibl_scale.max(0.0),
+        ],
+    );
+    // counts_and_atlas (16 bytes)
+    let active_count = lights.len().min(MAX_GPU_LIGHTS) as f32;
+    let inv_w = 1.0 / (atlas.size.0.max(1) as f32);
+    let inv_h = 1.0 / (atlas.size.1.max(1) as f32);
+    let has_atlas = if atlas.shadow_count > 0 { 1.0 } else { 0.0 };
+    push_f32s(&mut out, &[active_count, inv_w, inv_h, has_atlas]);
+
+    // 8 x LightEntry (8 * 160 = 1280 bytes)
+    for (i, &slot) in shadow_slots.iter().enumerate().take(MAX_GPU_LIGHTS) {
+        if let Some(l) = lights.get(i) {
+            let rect = shadow_atlas_quadrant_rect(slot);
+            push_f32s(
+                &mut out,
+                &[
+                    l.position[0],
+                    l.position[1],
+                    l.position[2],
+                    l.kind.gpu_id() as f32,
+                ],
+            );
+            push_f32s(
+                &mut out,
+                &[l.direction[0], l.direction[1], l.direction[2], l.intensity],
+            );
+            push_f32s(
+                &mut out,
+                &[
+                    l.color[0],
+                    l.color[1],
+                    l.color[2],
+                    l.falloff.gpu_id() as f32,
+                ],
+            );
+            push_f32s(
+                &mut out,
+                &[
+                    l.radius,
+                    l.falloff_distance,
+                    l.cone_cos_inner,
+                    l.cone_cos_outer,
+                ],
+            );
+            push_f32s(
+                &mut out,
+                &[
+                    slot as f32,
+                    l.shadow_darkness,
+                    l.shadow_diffusion,
+                    l.shadow_bias,
+                ],
+            );
+            push_f32s(&mut out, &rect);
+            push_f32s(&mut out, &l.shadow_view_proj);
+        } else {
+            let zero = [0.0f32; 40];
+            push_f32s(&mut out, &zero);
+        }
+    }
+
+    debug_assert_eq!(out.len(), 1376);
+    out
+}
+
+/// Builds wireframe preview lines for a 3D light gizmo (cone for Spot, rays for Directional/Point).
+pub fn light_gizmo_wireframe(light: &ResolvedLight3D, length: f32) -> Vec<Scene3dWireVertex> {
+    let origin = Vec3::from_array(light.position);
+    let col = [
+        light.color[0].clamp(0.2, 1.0),
+        light.color[1].clamp(0.2, 1.0),
+        light.color[2].clamp(0.2, 1.0),
+        0.9,
+    ];
+    let mut out = Vec::new();
+    match light.kind {
+        Light3DKind::Spot => {
+            let dir = Vec3::from_array(light.direction).normalize_or(Vec3::Z);
+            let up_ref = if dir.y.abs() > 0.95 {
+                Vec3::X
+            } else {
+                Vec3::NEG_Y
+            };
+            let right = dir.cross(up_ref).normalize_or(Vec3::X);
+            let up = right.cross(dir).normalize_or(Vec3::NEG_Y);
+            let half_angle = light.cone_cos_outer.clamp(-1.0, 1.0).acos();
+            let radius = length * half_angle.tan().clamp(0.05, 2.0);
+            let center = origin + dir * length;
+            let segments = 12usize;
+            for i in 0..segments {
+                let a0 = (i as f32 / segments as f32) * std::f32::consts::TAU;
+                let a1 = ((i + 1) as f32 / segments as f32) * std::f32::consts::TAU;
+                let p0 = center + (right * a0.cos() + up * a0.sin()) * radius;
+                let p1 = center + (right * a1.cos() + up * a1.sin()) * radius;
+                out.push(Scene3dWireVertex {
+                    position: p0.to_array(),
+                    color: col,
+                });
+                out.push(Scene3dWireVertex {
+                    position: p1.to_array(),
+                    color: col,
+                });
+                if i % 3 == 0 {
+                    out.push(Scene3dWireVertex {
+                        position: origin.to_array(),
+                        color: col,
+                    });
+                    out.push(Scene3dWireVertex {
+                        position: p0.to_array(),
+                        color: col,
+                    });
+                }
+            }
+        }
+        Light3DKind::Directional => {
+            let dir = Vec3::from_array(light.direction).normalize_or(Vec3::Z);
+            let tip = origin + dir * length;
+            out.push(Scene3dWireVertex {
+                position: origin.to_array(),
+                color: col,
+            });
+            out.push(Scene3dWireVertex {
+                position: tip.to_array(),
+                color: col,
+            });
+        }
+        Light3DKind::Point => {
+            let r = length * 0.15;
+            for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+                out.push(Scene3dWireVertex {
+                    position: (origin - axis * r).to_array(),
+                    color: col,
+                });
+                out.push(Scene3dWireVertex {
+                    position: (origin + axis * r).to_array(),
+                    color: col,
+                });
+            }
+        }
+        Light3DKind::Ambient => {}
+    }
+    out
+}

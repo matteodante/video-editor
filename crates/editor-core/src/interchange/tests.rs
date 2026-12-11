@@ -283,6 +283,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
         last_end: 270,
         audio_buses: Vec::new(),
         cameras: Vec::new(),
+        lights: Vec::new(),
+        extrusions: BTreeMap::new(),
     };
     let project = Project {
         width: 1920,
@@ -1002,6 +1004,8 @@ fn interchange_500_clip_perf() {
             last_end,
             audio_buses: Vec::new(),
             cameras: Vec::new(),
+            lights: Vec::new(),
+            extrusions: BTreeMap::new(),
         },
         compositions: HashMap::new(),
         media,

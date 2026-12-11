@@ -1,8 +1,8 @@
 use super::super::{
     ProjectError, refuse,
     types::{
-        AutoOrientMode, Camera3D, Composition, Content, Layer, MaskBooleanMode, Project, Timeline,
-        Transform3D, WorkingFormat,
+        AutoOrientMode, Camera3D, Composition, Content, ExtrusionMaterial, ExtrusionSettings,
+        Layer, Light3D, MaskBooleanMode, Project, Timeline, Transform3D, WorkingFormat,
     },
 };
 use super::audio::{
@@ -60,7 +60,7 @@ fn speed_curve_to_value(curve: &SpeedCurve) -> Value {
     json!({ "keys": keys })
 }
 
-fn layer_to_value(l: &Layer) -> Value {
+fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
     let mut m = Map::new();
     m.insert("id".into(), Value::String(l.id.clone()));
     m.insert("trackId".into(), Value::String(l.track_id.clone()));
@@ -85,6 +85,9 @@ fn layer_to_value(l: &Layer) -> Value {
                 "is3d": l.transform_3d.is_3d,
             }),
         );
+    }
+    if let Some(ext) = extrusion {
+        m.insert("extrusion".into(), extrusion_to_value(ext));
     }
     if l.collapse_transformations {
         m.insert("collapseTransformations".into(), Value::Bool(true));
@@ -369,6 +372,26 @@ fn layer_to_value(l: &Layer) -> Value {
         Content::Text(ts) => write_text_content(&mut m, ts),
         Content::Shape(sh) => write_shape_content(&mut m, sh),
         Content::Subtitle(sub) => write_subtitle_content(&mut m, sub),
+        Content::GltfModel(model) => {
+            m.insert("type".into(), Value::String("gltf".into()));
+            m.insert("mediaId".into(), Value::String(model.media_id.clone()));
+            m.insert("scale".into(), json!(model.scale));
+            m.insert("iblIntensity".into(), json!(model.ibl_intensity));
+            m.insert("castsShadows".into(), Value::Bool(model.casts_shadows));
+            m.insert(
+                "receivesShadows".into(),
+                Value::Bool(model.receives_shadows),
+            );
+            if let Some(met) = model.metallic_override {
+                m.insert("metallicOverride".into(), json!(met));
+            }
+            if let Some(rgh) = model.roughness_override {
+                m.insert("roughnessOverride".into(), json!(rgh));
+            }
+            if model.base_color_tint != [1.0, 1.0, 1.0, 1.0] {
+                m.insert("baseColorTint".into(), json!(model.base_color_tint));
+            }
+        }
     }
     Value::Object(m)
 }
@@ -399,7 +422,11 @@ fn timeline_to_value(
             track
         })
         .collect();
-    let mut items: Vec<Value> = tl.layers.iter().map(layer_to_value).collect();
+    let mut items: Vec<Value> = tl
+        .layers
+        .iter()
+        .map(|l| layer_to_value(l, tl.extrusions.get(&l.id)))
+        .collect();
     for mask in &tl.masks {
         let mut mm = Map::new();
         mm.insert("id".into(), Value::String(mask.id.clone()));
@@ -564,6 +591,12 @@ fn timeline_to_value(
             Value::Array(tl.cameras.iter().map(camera_3d_to_value).collect()),
         );
     }
+    if !tl.lights.is_empty() {
+        out.insert(
+            "lights".into(),
+            Value::Array(tl.lights.iter().map(light_3d_to_value).collect()),
+        );
+    }
     out.insert("tracks".into(), Value::Array(tracks));
     out.insert("items".into(), Value::Array(items));
     out.insert("transitions".into(), Value::Array(transitions));
@@ -609,6 +642,62 @@ fn camera_3d_to_value(c: &Camera3D) -> Value {
         m.insert("parentId".into(), Value::String(parent.clone()));
     }
     if !c.enabled {
+        m.insert("enabled".into(), Value::Bool(false));
+    }
+    Value::Object(m)
+}
+
+fn extrusion_material_to_value(mat: &ExtrusionMaterial) -> Value {
+    json!({
+        "baseColor": mat.base_color,
+        "metallic": mat.metallic,
+        "roughness": mat.roughness,
+        "emissive": mat.emissive,
+        "castsShadows": mat.casts_shadows,
+        "receivesShadows": mat.receives_shadows,
+    })
+}
+
+fn extrusion_to_value(ext: &ExtrusionSettings) -> Value {
+    json!({
+        "depth": ext.depth,
+        "bevelStyle": ext.bevel_style.as_str(),
+        "bevelDepth": ext.bevel_depth,
+        "bevelSegments": ext.bevel_segments,
+        "frontMaterial": extrusion_material_to_value(&ext.front_material),
+        "bevelMaterial": extrusion_material_to_value(&ext.bevel_material),
+        "sideMaterial": extrusion_material_to_value(&ext.side_material),
+    })
+}
+
+fn light_3d_to_value(l: &Light3D) -> Value {
+    let mut m = Map::new();
+    m.insert("id".into(), Value::String(l.id.clone()));
+    m.insert("name".into(), Value::String(l.name.clone()));
+    if !l.track_id.is_empty() {
+        m.insert("trackId".into(), Value::String(l.track_id.clone()));
+    }
+    m.insert("from".into(), json!(l.from));
+    m.insert("durationInFrames".into(), json!(l.duration_in_frames));
+    m.insert("kind".into(), Value::String(l.kind.as_str().into()));
+    m.insert("color".into(), json!(l.color));
+    m.insert("intensity".into(), json!(l.intensity));
+    m.insert("falloff".into(), Value::String(l.falloff.as_str().into()));
+    m.insert("radius".into(), json!(l.radius));
+    m.insert("falloffDistance".into(), json!(l.falloff_distance));
+    m.insert("coneAngleDeg".into(), json!(l.cone_angle_deg));
+    m.insert("coneFeather".into(), json!(l.cone_feather));
+    m.insert("castsShadows".into(), Value::Bool(l.casts_shadows));
+    m.insert("shadowDarkness".into(), json!(l.shadow_darkness));
+    m.insert("shadowDiffusion".into(), json!(l.shadow_diffusion));
+    m.insert("shadowBias".into(), json!(l.shadow_bias));
+    m.insert("position".into(), json!(l.position));
+    m.insert("target".into(), json!(l.target));
+    m.insert("direction".into(), json!(l.direction));
+    if let Some(parent) = &l.parent_id {
+        m.insert("parentId".into(), Value::String(parent.clone()));
+    }
+    if !l.enabled {
         m.insert("enabled".into(), Value::Bool(false));
     }
     Value::Object(m)

@@ -241,6 +241,324 @@ impl Default for CustomCameraOrbit {
     }
 }
 
+/// Kind of 3D light source in the native 3D compositor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Light3DKind {
+    Point,
+    #[default]
+    Spot,
+    Directional,
+    Ambient,
+}
+
+impl Light3DKind {
+    pub const ALL: [Self; 4] = [Self::Point, Self::Spot, Self::Directional, Self::Ambient];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Point => "point",
+            Self::Spot => "spot",
+            Self::Directional => "directional",
+            Self::Ambient => "ambient",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "point" => Some(Self::Point),
+            "spot" => Some(Self::Spot),
+            "directional" | "parallel" => Some(Self::Directional),
+            "ambient" => Some(Self::Ambient),
+            _ => None,
+        }
+    }
+
+    pub fn gpu_id(self) -> u32 {
+        match self {
+            Self::Ambient => 0,
+            Self::Directional => 1,
+            Self::Point => 2,
+            Self::Spot => 3,
+        }
+    }
+
+    pub fn supports_shadows(self) -> bool {
+        matches!(self, Self::Spot | Self::Directional)
+    }
+}
+
+/// Distance attenuation curve for Point and Spot 3D lights.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LightFalloff {
+    None,
+    #[default]
+    Smooth,
+    InverseSquareClamped,
+}
+
+impl LightFalloff {
+    pub const ALL: [Self; 3] = [Self::None, Self::Smooth, Self::InverseSquareClamped];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Smooth => "smooth",
+            Self::InverseSquareClamped => "inverseSquareClamped",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "none" => Some(Self::None),
+            "smooth" => Some(Self::Smooth),
+            "inverseSquareClamped" | "inverse-square-clamped" => Some(Self::InverseSquareClamped),
+            _ => None,
+        }
+    }
+
+    pub fn gpu_id(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::Smooth => 1,
+            Self::InverseSquareClamped => 2,
+        }
+    }
+}
+
+/// A 3D light source living on a timeline (`Point`, `Spot`, `Directional`, or `Ambient`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Light3D {
+    pub id: String,
+    pub name: String,
+    pub track_id: String,
+    pub from: i64,
+    pub duration_in_frames: i64,
+    pub kind: Light3DKind,
+    /// Linear RGB light color in `[0, 1]`.
+    pub color: [f64; 3],
+    /// Light intensity multiplier (`1.0` = nominal 100%).
+    pub intensity: f64,
+    pub falloff: LightFalloff,
+    /// Inner falloff radius in composition pixels.
+    pub radius: f64,
+    /// Outer falloff distance in composition pixels.
+    pub falloff_distance: f64,
+    /// Full spotlight cone angle in degrees (`Spot` only).
+    pub cone_angle_deg: f64,
+    /// Spotlight cone edge softness in `[0, 1]` (`Spot` only).
+    pub cone_feather: f64,
+    pub casts_shadows: bool,
+    /// Shadow darkness factor in `[0, 1]` (`1.0` = fully dark occlusion).
+    pub shadow_darkness: f64,
+    /// PCF shadow diffusion radius in shadow-map texels (`>= 0`).
+    pub shadow_diffusion: f64,
+    /// Depth/slope shadow bias to suppress shadow acne.
+    pub shadow_bias: f64,
+    pub position: [f64; 3],
+    pub target: [f64; 3],
+    pub direction: [f64; 3],
+    pub parent_id: Option<String>,
+    pub enabled: bool,
+}
+
+impl Light3D {
+    pub fn with_defaults(
+        id: impl Into<String>,
+        track_id: impl Into<String>,
+        from: i64,
+        duration_in_frames: i64,
+        kind: Light3DKind,
+    ) -> Self {
+        let name = match kind {
+            Light3DKind::Point => "Point Light",
+            Light3DKind::Spot => "Spot Light",
+            Light3DKind::Directional => "Directional Light",
+            Light3DKind::Ambient => "Ambient Light",
+        };
+        Self {
+            id: id.into(),
+            name: name.into(),
+            track_id: track_id.into(),
+            from,
+            duration_in_frames,
+            kind,
+            color: [1.0, 1.0, 1.0],
+            intensity: if kind == Light3DKind::Ambient {
+                0.25
+            } else {
+                1.0
+            },
+            falloff: LightFalloff::Smooth,
+            radius: 300.0,
+            falloff_distance: 2500.0,
+            cone_angle_deg: 55.0,
+            cone_feather: 0.25,
+            casts_shadows: kind.supports_shadows(),
+            shadow_darkness: 0.85,
+            shadow_diffusion: 1.5,
+            shadow_bias: 0.002,
+            position: [0.0, -400.0, -600.0],
+            target: [0.0, 0.0, 0.0],
+            direction: [0.0, 0.6, 0.8],
+            parent_id: None,
+            enabled: true,
+        }
+    }
+
+    pub fn covers(&self, frame: i64) -> bool {
+        self.enabled && frame >= self.from && frame < self.from + self.duration_in_frames
+    }
+}
+
+/// Bevel rim profile for extruded 3D text and vector shapes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ExtrusionBevelStyle {
+    #[default]
+    None,
+    Angular,
+    Concave,
+    Convex,
+}
+
+impl ExtrusionBevelStyle {
+    pub const ALL: [Self; 4] = [Self::None, Self::Angular, Self::Concave, Self::Convex];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Angular => "angular",
+            Self::Concave => "concave",
+            Self::Convex => "convex",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "none" => Some(Self::None),
+            "angular" => Some(Self::Angular),
+            "concave" => Some(Self::Concave),
+            "convex" => Some(Self::Convex),
+            _ => None,
+        }
+    }
+}
+
+/// PBR surface material for front, bevel, or side faces of an extruded 3D shape/text layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtrusionMaterial {
+    /// RGBA base color in `[0, 1]`.
+    pub base_color: [f64; 4],
+    pub metallic: f64,
+    pub roughness: f64,
+    pub emissive: [f64; 3],
+    pub casts_shadows: bool,
+    pub receives_shadows: bool,
+}
+
+impl Default for ExtrusionMaterial {
+    fn default() -> Self {
+        Self {
+            base_color: [0.92, 0.92, 0.95, 1.0],
+            metallic: 0.1,
+            roughness: 0.45,
+            emissive: [0.0, 0.0, 0.0],
+            casts_shadows: true,
+            receives_shadows: true,
+        }
+    }
+}
+
+/// 3D extrusion geometry and per-face PBR materials attached to a 3D text or vector shape layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtrusionSettings {
+    /// Extrusion thickness along `+Z` in composition pixels.
+    pub depth: f64,
+    pub bevel_style: ExtrusionBevelStyle,
+    /// Bevel width and Z depth in composition pixels.
+    pub bevel_depth: f64,
+    /// Number of bevel profile subdivisions (`1..=16`).
+    pub bevel_segments: u32,
+    pub front_material: ExtrusionMaterial,
+    pub bevel_material: ExtrusionMaterial,
+    pub side_material: ExtrusionMaterial,
+}
+
+impl Default for ExtrusionSettings {
+    fn default() -> Self {
+        Self {
+            depth: 40.0,
+            bevel_style: ExtrusionBevelStyle::Angular,
+            bevel_depth: 4.0,
+            bevel_segments: 4,
+            front_material: ExtrusionMaterial::default(),
+            bevel_material: ExtrusionMaterial {
+                base_color: [0.78, 0.80, 0.86, 1.0],
+                metallic: 0.35,
+                roughness: 0.35,
+                ..ExtrusionMaterial::default()
+            },
+            side_material: ExtrusionMaterial {
+                base_color: [0.65, 0.68, 0.75, 1.0],
+                metallic: 0.25,
+                roughness: 0.5,
+                ..ExtrusionMaterial::default()
+            },
+        }
+    }
+}
+
+/// Reference to a glTF 2.0 / `.glb` 3D model asset rendered with Cook-Torrance GGX PBR + IBL.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GltfModelRef {
+    pub media_id: String,
+    pub scale: f64,
+    pub ibl_intensity: f64,
+    pub casts_shadows: bool,
+    pub receives_shadows: bool,
+    /// Optional uniform metallic override in `[0, 1]` applied on top of glTF material factors.
+    pub metallic_override: Option<f64>,
+    /// Optional uniform roughness override in `[0, 1]` applied on top of glTF material factors.
+    pub roughness_override: Option<f64>,
+    /// Linear RGBA tint multiplied into each primitive's baseColorFactor.
+    pub base_color_tint: [f64; 4],
+}
+
+impl GltfModelRef {
+    pub fn with_defaults(media_id: impl Into<String>) -> Self {
+        Self {
+            media_id: media_id.into(),
+            scale: 1.0,
+            ibl_intensity: 1.0,
+            casts_shadows: true,
+            receives_shadows: true,
+            metallic_override: None,
+            roughness_override: None,
+            base_color_tint: [1.0, 1.0, 1.0, 1.0],
+        }
+    }
+}
+
+/// Evaluated 3D light parameters ready for GPU uniform upload and shadow-map rendering.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedLight3D {
+    pub kind: Light3DKind,
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub falloff: LightFalloff,
+    pub radius: f32,
+    pub falloff_distance: f32,
+    pub position: [f32; 3],
+    pub direction: [f32; 3],
+    pub cone_cos_inner: f32,
+    pub cone_cos_outer: f32,
+    pub casts_shadows: bool,
+    pub shadow_darkness: f32,
+    pub shadow_diffusion: f32,
+    pub shadow_bias: f32,
+    /// Column-major 4x4 light-space `projection * view` matrix (valid when `casts_shadows` is true).
+    pub shadow_view_proj: [f32; 16],
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

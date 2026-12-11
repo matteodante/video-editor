@@ -733,7 +733,9 @@ fn scene_has_3d_walk(
     };
     for draw in &draws {
         if let Draw::Layer(layer) = draw {
-            if layer.transform_3d.is_3d && !matches!(layer.content, Content::Null) {
+            if (layer.transform_3d.is_3d || matches!(layer.content, Content::GltfModel(_)))
+                && !matches!(layer.content, Content::Null)
+            {
                 return true;
             }
             if layer.collapse_transformations
@@ -871,7 +873,7 @@ pub fn split_render_bins<'a>(
                     continue;
                 }
 
-                if !layer.transform_3d.is_3d {
+                if !layer.transform_3d.is_3d && !matches!(layer.content, Content::GltfModel(_)) {
                     flush_3d_bin(&mut open_3d, &mut bins);
                     bins.push(RenderBin::Pass2D { draw_index });
                     continue;

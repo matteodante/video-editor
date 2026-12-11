@@ -57,7 +57,10 @@ pub fn draws_vectors(project: &Project, composition: &Composition) -> bool {
                         .compositions
                         .get(id)
                         .is_some_and(|c| walk(project, c, depth + 1)),
-                    Content::Image { .. } | Content::Video { .. } | Content::Null => false,
+                    Content::Image { .. }
+                    | Content::Video { .. }
+                    | Content::GltfModel(_)
+                    | Content::Null => false,
                 })
     }
     walk(project, composition, 0)

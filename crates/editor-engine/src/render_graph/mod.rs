@@ -9,4 +9,7 @@ mod styles;
 
 pub use cache::{RenderGraphDiagnostics, TwoTierNodeCache};
 pub use executor::{execute_scene, media_fingerprints_from_paths};
-pub use scene3d::{Scene3dViewOptions, execute_scene_3d, execute_scene_3d_with_renderer};
+pub use scene3d::{
+    Scene3dAssetCache, Scene3dViewOptions, execute_scene_3d, execute_scene_3d_with_cache,
+    execute_scene_3d_with_renderer,
+};

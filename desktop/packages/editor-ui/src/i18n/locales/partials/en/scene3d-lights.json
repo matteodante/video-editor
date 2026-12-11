@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "3D Light",
+      "remove": "Remove Light",
+      "type": "Light Type",
+      "kinds": {
+        "point": "Point",
+        "spot": "Spot",
+        "directional": "Directional",
+        "ambient": "Ambient"
+      },
+      "color": "Color",
+      "intensity": "Intensity",
+      "position": "Position",
+      "target": "Target",
+      "direction": "Direction",
+      "coneAngle": "Cone Angle",
+      "coneFeather": "Cone Feather",
+      "falloff": "Falloff",
+      "falloffModes": {
+        "none": "None",
+        "smooth": "Smooth",
+        "inverseSquareClamped": "Inverse Square Clamped"
+      },
+      "castsShadows": "Casts Shadows",
+      "shadowDarkness": "Shadow Darkness",
+      "shadowDiffusion": "Shadow Diffusion",
+      "shadowBias": "Shadow Bias"
+    },
+    "extrusion": {
+      "title": "3D Extrusion",
+      "enable": "Extrude",
+      "depth": "Extrusion Depth",
+      "bevelStyle": "Bevel Style",
+      "bevelStyles": {
+        "none": "None",
+        "angular": "Angular",
+        "concave": "Concave",
+        "convex": "Convex"
+      },
+      "bevelDepth": "Bevel Depth",
+      "bevelSegments": "Bevel Segments",
+      "frontMaterial": "Front Material",
+      "bevelMaterial": "Bevel Material",
+      "sideMaterial": "Side Material"
+    },
+    "material": {
+      "baseColor": "Base Color",
+      "metallic": "Metallic",
+      "roughness": "Roughness"
+    },
+    "gltf": {
+      "title": "3D Model (glTF / GLB)",
+      "pbrPreview": "PBR Material Preview",
+      "scale": "Model Scale",
+      "iblIntensity": "IBL Environment",
+      "baseColorTint": "Base Color Tint",
+      "castsShadows": "Casts Shadows",
+      "receivesShadows": "Receives Shadows"
+    }
+  }
+}

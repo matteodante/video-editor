@@ -52,6 +52,14 @@ pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             )));
         }
     }
+    for (i, light) in timeline.lights.iter().enumerate() {
+        if timeline.lights[..i].iter().any(|l| l.id == light.id) {
+            return Err(refuse(format!(
+                "{what} has two 3D lights named `{}`",
+                light.id
+            )));
+        }
+    }
     let untracked =
         |id: &str| adjustments.iter().any(|a| a.id == id) || audio.iter().any(|a| a.id == id);
     let parents = layers
@@ -210,6 +218,38 @@ impl Timeline {
         self.cameras.iter().find(|c| c.id == id)
     }
 
+    pub fn lights(&self) -> &[super::types::Light3D] {
+        &self.lights
+    }
+
+    pub fn light(&self, id: &str) -> Option<&super::types::Light3D> {
+        self.lights.iter().find(|l| l.id == id)
+    }
+
+    pub fn extrusion(&self, item_id: &str) -> Option<&super::types::ExtrusionSettings> {
+        self.extrusions.get(item_id)
+    }
+
+    pub fn extrusions(
+        &self,
+    ) -> &std::collections::BTreeMap<String, super::types::ExtrusionSettings> {
+        &self.extrusions
+    }
+
+    /// All enabled 3D lights covering `frame` whose owning track (if named) is visible.
+    pub fn active_lights(&self, frame: i64) -> Vec<&super::types::Light3D> {
+        let track_visible = |track_id: &str| {
+            self.tracks
+                .iter()
+                .find(|t| t.id == track_id)
+                .is_none_or(|t| t.visible)
+        };
+        self.lights
+            .iter()
+            .filter(|l| l.covers(frame) && track_visible(&l.track_id))
+            .collect()
+    }
+
     /// Topmost enabled 3D camera active at `frame` (lowest track `order`, then declaration order).
     pub fn active_camera(&self, frame: i64) -> Option<&super::types::Camera3D> {
         let track_order = |track_id: &str| {
@@ -255,6 +295,7 @@ impl Timeline {
                 super::Content::Image { media_id }
                 | super::Content::Lottie { media_id, .. }
                 | super::Content::Video { media_id, .. } => ids.push(media_id.as_str()),
+                super::Content::GltfModel(model) => ids.push(model.media_id.as_str()),
                 _ => {}
             }
         }

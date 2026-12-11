@@ -2,15 +2,15 @@ use super::super::{
     ProjectError, SCHEMA_VERSION, refuse,
     timeline::validate_timeline,
     types::{
-        Camera3D, CameraDepthOfField, CameraNodeMode, ColorManagement, Composition, Item, Project,
-        Timeline, Track, WorkingFormat,
+        Camera3D, CameraDepthOfField, CameraNodeMode, ColorManagement, Composition, Item, Light3D,
+        Light3DKind, LightFalloff, Project, Timeline, Track, WorkingFormat,
     },
 };
 use super::audio::{audio_bus, audio_eq_from_value, routing};
 use super::helpers::{
     flag, hex_colour, number, object, required_number, string, warn_unknown_keys,
 };
-use super::items::item;
+use super::items::{item, parse_extrusion};
 use super::keyframes::parse_item_keyframes_with_warnings;
 use super::templates::composition_controls;
 use crate::keyframes::{Bezier, ItemKeyframes};
@@ -49,6 +49,7 @@ const TIMELINE_KEYS: &[&str] = &[
     "busAudioEq",
     "audioBuses",
     "cameras",
+    "lights",
     "currentFrame",
     "zoomLevel",
     "scrollPosition",
@@ -94,6 +95,7 @@ const COMPOSITION_KEYS: &[&str] = &[
     "outPoint",
     "busAudioEq",
     "cameras",
+    "lights",
 ];
 
 const TRANSITION_KEYS: &[&str] = &[
@@ -482,6 +484,7 @@ fn timeline_body(
         .map(|v| track(v, warnings))
         .collect::<Result<Vec<_>, _>>()?;
     let mut layers = Vec::new();
+    let mut extrusions = BTreeMap::new();
     let mut masks = Vec::new();
     let mut controllers = Vec::new();
     let mut adjustments = Vec::new();
@@ -522,7 +525,14 @@ fn timeline_body(
         };
         last_end = last_end.max(from + duration);
         match parsed {
-            Item::Image(l) => layers.push(*l),
+            Item::Image(l) => {
+                if let Some(obj) = entry.as_object()
+                    && let Some(ext) = parse_extrusion(obj, &format!("item `{}`", l.id), warnings)?
+                {
+                    extrusions.insert(l.id.clone(), ext);
+                }
+                layers.push(*l);
+            }
             Item::Mask(m) => masks.push(m),
             Item::Controller(c) => controllers.push(c),
             Item::Adjustment(a) => adjustments.push(a),
@@ -571,6 +581,15 @@ fn timeline_body(
             cameras.push(parse_camera_3d(v, warnings)?);
         }
     }
+    let mut lights = Vec::new();
+    if let Some(entries) = map.get("lights").filter(|v| !v.is_null()) {
+        for v in entries
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `lights` is not a list")))?
+        {
+            lights.push(parse_light_3d(v, warnings)?);
+        }
+    }
     let timeline = Timeline {
         tracks,
         layers,
@@ -584,6 +603,8 @@ fn timeline_body(
         last_end,
         audio_buses,
         cameras,
+        lights,
+        extrusions,
     };
     validate_timeline(&timeline, what)?;
     Ok(timeline)
@@ -713,4 +734,98 @@ fn parse_camera_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Camera3D
         parent_id,
         enabled,
     })
+}
+
+const LIGHT_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "trackId",
+    "from",
+    "durationInFrames",
+    "kind",
+    "color",
+    "intensity",
+    "falloff",
+    "radius",
+    "falloffDistance",
+    "coneAngleDeg",
+    "coneFeather",
+    "castsShadows",
+    "shadowDarkness",
+    "shadowDiffusion",
+    "shadowBias",
+    "position",
+    "target",
+    "direction",
+    "parentId",
+    "enabled",
+];
+
+fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, ProjectError> {
+    let map = object(value, "a 3D light")?;
+    let id = string(map, "id", "a 3D light")?.to_owned();
+    let what = format!("light `{id}`");
+    warn_unknown_keys(map, LIGHT_KEYS, &what, warnings);
+    let kind = match map.get("kind").and_then(Value::as_str) {
+        None => Light3DKind::Spot,
+        Some(s) => Light3DKind::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{what}: unknown light kind `{s}`")))?,
+    };
+    let track_id = map
+        .get("trackId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let from = map.get("from").and_then(Value::as_i64).unwrap_or(0);
+    let duration_in_frames = map
+        .get("durationInFrames")
+        .and_then(Value::as_i64)
+        .unwrap_or(i64::MAX / 4)
+        .max(1);
+    let mut light = Light3D::with_defaults(id, track_id, from, duration_in_frames, kind);
+    if let Some(name) = map.get("name").and_then(Value::as_str) {
+        light.name = name.to_owned();
+    }
+    light.color = parse_vec3(map, "color", light.color, &what)?;
+    if let Some(v) = number(map, "intensity", &what)? {
+        light.intensity = v.max(0.0);
+    }
+    if let Some(s) = map.get("falloff").and_then(Value::as_str) {
+        light.falloff = LightFalloff::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{what}: unknown light falloff `{s}`")))?;
+    }
+    if let Some(v) = number(map, "radius", &what)? {
+        light.radius = v.max(1.0);
+    }
+    if let Some(v) = number(map, "falloffDistance", &what)? {
+        light.falloff_distance = v.max(1.0);
+    }
+    if let Some(v) = number(map, "coneAngleDeg", &what)? {
+        light.cone_angle_deg = v.clamp(1.0, 178.0);
+    }
+    if let Some(v) = number(map, "coneFeather", &what)? {
+        light.cone_feather = v.clamp(0.0, 1.0);
+    }
+    if let Some(v) = flag(map, "castsShadows", &what)? {
+        light.casts_shadows = v;
+    }
+    if let Some(v) = number(map, "shadowDarkness", &what)? {
+        light.shadow_darkness = v.clamp(0.0, 1.0);
+    }
+    if let Some(v) = number(map, "shadowDiffusion", &what)? {
+        light.shadow_diffusion = v.clamp(0.0, 16.0);
+    }
+    if let Some(v) = number(map, "shadowBias", &what)? {
+        light.shadow_bias = v.clamp(0.0, 0.1);
+    }
+    light.position = parse_vec3(map, "position", light.position, &what)?;
+    light.target = parse_vec3(map, "target", light.target, &what)?;
+    light.direction = parse_vec3(map, "direction", light.direction, &what)?;
+    light.parent_id = map
+        .get("parentId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    light.enabled = flag(map, "enabled", &what)?.unwrap_or(true);
+    Ok(light)
 }

@@ -12,6 +12,7 @@ pub mod color_match;
 pub mod disk_cache;
 pub mod export;
 pub mod fonts;
+pub mod gltf_loader;
 pub mod inpaint;
 pub mod kits;
 pub mod lottie;

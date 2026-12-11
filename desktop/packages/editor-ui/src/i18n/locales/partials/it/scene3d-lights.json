@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "Luce 3D",
+      "remove": "Rimuovi luce",
+      "type": "Tipo di luce",
+      "kinds": {
+        "point": "Puntiforme",
+        "spot": "Spot",
+        "directional": "Direzionale",
+        "ambient": "Ambiente"
+      },
+      "color": "Colore",
+      "intensity": "Intensità",
+      "position": "Posizione",
+      "target": "Bersaglio",
+      "direction": "Direzione",
+      "coneAngle": "Angolo cono",
+      "coneFeather": "Sfumatura cono",
+      "falloff": "Attenuazione",
+      "falloffModes": {
+        "none": "Nessuna",
+        "smooth": "Morbida",
+        "inverseSquareClamped": "Quadratica inversa limitata"
+      },
+      "castsShadows": "Proietta ombre",
+      "shadowDarkness": "Oscurità ombra",
+      "shadowDiffusion": "Diffusione ombra",
+      "shadowBias": "Bias ombra"
+    },
+    "extrusion": {
+      "title": "Estrusione 3D",
+      "enable": "Estrudi",
+      "depth": "Profondità estrusione",
+      "bevelStyle": "Stile smusso",
+      "bevelStyles": {
+        "none": "Nessuno",
+        "angular": "Angolare",
+        "concave": "Concavo",
+        "convex": "Convesso"
+      },
+      "bevelDepth": "Profondità smusso",
+      "bevelSegments": "Segmenti smusso",
+      "frontMaterial": "Materiale frontale",
+      "bevelMaterial": "Materiale smusso",
+      "sideMaterial": "Materiale laterale"
+    },
+    "material": {
+      "baseColor": "Colore base",
+      "metallic": "Metallico",
+      "roughness": "Ruvidità"
+    },
+    "gltf": {
+      "title": "Modello 3D (glTF / GLB)",
+      "pbrPreview": "Anteprima materiale PBR",
+      "scale": "Scala modello",
+      "iblIntensity": "Ambiente IBL",
+      "baseColorTint": "Tinta colore base",
+      "castsShadows": "Proietta ombre",
+      "receivesShadows": "Riceve ombre"
+    }
+  }
+}

@@ -23,6 +23,7 @@ pub mod keyframes;
 pub mod multicam;
 pub mod nle_trim;
 pub mod scene3d;
+pub mod scene3d_lights;
 pub mod templates;
 pub mod text;
 pub mod timeline;
@@ -33,6 +34,7 @@ pub use nle_trim::{
     EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
 };
 pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
+pub use scene3d_lights::{ExtrusionMaterialSpec, ExtrusionSettingsSpec, Light3dPatch};
 pub use text::{
     AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
 };
@@ -521,6 +523,36 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "addNull3d",
         domain: "scene3d",
         description: "Add a 3D Null layer for hierarchical 3D parenting rigs",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "addLight3d",
+        domain: "scene3d",
+        description: "Add a 3D Point, Spot, Directional, or Ambient light with optional shadow mapping",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "updateLight3d",
+        domain: "scene3d",
+        description: "Update color, intensity, cone, falloff, transform, or shadow parameters on a 3D light",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeLight3d",
+        domain: "scene3d",
+        description: "Remove a 3D light from a timeline by id",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setExtrusion",
+        domain: "scene3d",
+        description: "Set or clear 3D extrusion depth, bevel profile, and PBR materials on a 3D text or shape layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addGltfModel",
+        domain: "scene3d",
+        description: "Add a 3D glTF 2.0 / GLB PBR model layer to a timeline",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -1226,6 +1258,62 @@ pub enum Command {
         #[serde(default)]
         scale: Option<[f64; 3]>,
     },
+    AddLight3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        track_id: Option<String>,
+        #[serde(default)]
+        from: i64,
+        duration_in_frames: i64,
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        patch: Option<Box<scene3d_lights::Light3dPatch>>,
+    },
+    UpdateLight3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        light_id: String,
+        patch: Box<scene3d_lights::Light3dPatch>,
+    },
+    RemoveLight3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        light_id: String,
+    },
+    SetExtrusion {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        extrusion: Option<Box<scene3d_lights::ExtrusionSettingsSpec>>,
+    },
+    AddGltfModel {
+        #[serde(default)]
+        composition_id: Option<String>,
+        id: String,
+        track_id: String,
+        #[serde(default)]
+        from: i64,
+        duration_in_frames: i64,
+        media_id: String,
+        #[serde(default)]
+        scale: Option<f64>,
+        #[serde(default)]
+        ibl_intensity: Option<f64>,
+        #[serde(default)]
+        casts_shadows: Option<bool>,
+        #[serde(default)]
+        receives_shadows: Option<bool>,
+        #[serde(default)]
+        position: Option<[f64; 3]>,
+        #[serde(default)]
+        rotation: Option<[f64; 3]>,
+    },
     CreateMulticamSequence {
         #[serde(default)]
         composition_id: Option<String>,
@@ -1353,6 +1441,11 @@ impl Command {
             Self::AddCamera { .. } => "addCamera",
             Self::UpdateCamera { .. } => "updateCamera",
             Self::AddNull3d { .. } => "addNull3d",
+            Self::AddLight3d { .. } => "addLight3d",
+            Self::UpdateLight3d { .. } => "updateLight3d",
+            Self::RemoveLight3d { .. } => "removeLight3d",
+            Self::SetExtrusion { .. } => "setExtrusion",
+            Self::AddGltfModel { .. } => "addGltfModel",
             Self::CreateMulticamSequence { .. } => "createMulticamSequence",
             Self::SwitchMulticamAngle { .. } => "switchMulticamAngle",
             Self::FlattenMulticam { .. } => "flattenMulticam",
@@ -1442,6 +1535,11 @@ impl Command {
             | Self::AddCamera { composition_id, .. }
             | Self::UpdateCamera { composition_id, .. }
             | Self::AddNull3d { composition_id, .. }
+            | Self::AddLight3d { composition_id, .. }
+            | Self::UpdateLight3d { composition_id, .. }
+            | Self::RemoveLight3d { composition_id, .. }
+            | Self::SetExtrusion { composition_id, .. }
+            | Self::AddGltfModel { composition_id, .. }
             | Self::CreateMulticamSequence { composition_id, .. }
             | Self::SwitchMulticamAngle { composition_id, .. }
             | Self::FlattenMulticam { composition_id, .. } => composition_id.as_deref(),
@@ -1724,6 +1822,7 @@ pub(crate) enum InverseOp {
         old_keyframes: Option<ItemKeyframes>,
     },
     RestoreScene3d(Box<scene3d::Scene3dUndo>),
+    RestoreScene3dLights(Box<scene3d_lights::Scene3dLightsUndo>),
     RestoreMulticam(Box<multicam::MulticamUndoSnapshot>),
     RestoreMulticamSwitch(Box<multicam::MulticamSwitchSnapshot>),
 }
@@ -1872,6 +1971,11 @@ pub(crate) fn execute(
         | Command::AddCamera { .. }
         | Command::UpdateCamera { .. }
         | Command::AddNull3d { .. } => scene3d::exec(project, cmd, &mut delta)?,
+        Command::AddLight3d { .. }
+        | Command::UpdateLight3d { .. }
+        | Command::RemoveLight3d { .. }
+        | Command::SetExtrusion { .. }
+        | Command::AddGltfModel { .. } => scene3d_lights::exec(project, cmd, &mut delta)?,
         Command::CreateMulticamSequence { .. }
         | Command::SwitchMulticamAngle { .. }
         | Command::FlattenMulticam { .. } => multicam::exec(project, cmd, &mut delta)?,
@@ -1954,6 +2058,10 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("is3d", "is_3d"),
         ("collapseTransformations", "collapse_transformations"),
         ("cameraId", "camera_id"),
+        ("lightId", "light_id"),
+        ("iblIntensity", "ibl_intensity"),
+        ("castsShadows", "casts_shadows"),
+        ("receivesShadows", "receives_shadows"),
         ("trackId", "track_id"),
         ("pointOfInterest", "point_of_interest"),
         ("focalLengthMm", "focal_length_mm"),
@@ -2030,6 +2138,9 @@ pub(crate) fn apply_inverse(
             text::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreScene3d(_) => scene3d::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreScene3dLights(_) => {
+            scene3d_lights::apply_inverse(project, inv, delta_command)
+        }
         InverseOp::RestoreMulticam(_) | InverseOp::RestoreMulticamSwitch(_) => {
             multicam::apply_inverse(project, inv, delta_command)
         }
