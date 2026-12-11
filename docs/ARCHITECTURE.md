@@ -17,35 +17,37 @@
 - Loads versioned `ocio://` built-in ACES 2.0 configs (refuses unpinned aliases) or local `.ocio` files, lists spaces/displays/views, and bakes processors into shaped 3D LUTs (`log2(x + 2^-14)` over 22 stops for scene-linear; identity for display) with tetrahedral lookup matching the GPU pass.
 
 ### `editor-media`
-- FFmpeg demuxer, O(log N) VFR seek index, audio resampler, and hardware/software video decode/encode (`VideoToolbox` on macOS; `D3D11VA` / `NVENC` on Windows; `libdav1d` software AV1 fallback).
+- FFmpeg demuxer, O(log N) VFR seek index, lossless trim remux (`encode_trim.rs`), audio resampler, and hardware/software video decode/encode (`decode_{macos,windows,other}.rs`, `encode_{macos,windows,other}.rs`: `VideoToolbox`, `D3D11VA`/`NVENC`, ProRes 4444, WebM VP9 Alpha, DNxHR, AV1, HEVC HDR10).
 
 ### `editor-gpu`
-- `wgpu` Metal (macOS) and DX12 + DXC (Windows) device, texture pool, scopes, and zero-copy interop (`IOSurface` / `ID3D11Texture2D` NT handle).
+- `wgpu` Metal (macOS) and DX12 + DXC (Windows) device, texture pool, scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`: `IOSurface` / `ID3D11Texture2D` NT handle).
 - Scene compositor parameterized by project `WorkingFormat` (`Rgba16Float` default, `Rgba32Float` with `// float32:` shader variants in `working.rs`; normal layers blend in place where supported and composite in shader otherwise).
-- 50+ GPU effects (including cross-layer Displacement Map, Set Matte, Compound Blur, Calculations), 6 layer styles (`styles/`), signed-distance boolean masks with expansion (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector motion blur.
+- 60+ GPU effects (secondary Hue curves, shot color match, upgraded Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP skinning, cross-layer Displacement Map/Set Matte/Compound Blur/Calculations), 6 layer styles (`styles/`), signed-distance boolean masks with expansion (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector motion blur.
+- Native 2.5D/3D compositor (`scene3d/`): 1/2-node cameras, DoF bokeh, AE bin-splitting, 2x2 PCF shadow atlas, watertight 3D extrusion, glTF 2.0 PBR + studio IBL, and WGSL compute 3D particle system (`effects/particles.rs`).
 - Color pipeline: `.cube` 3D LUTs, `Lut3dPass` for OpenColorIO baked LUTs, BT.2390 PQ/HLG tone-mapping (`hdr.rs`), HDR viewport blit (`Presentation::Pq` on `Rgba16Float`), optional `R16Uint`/`Rg16Uint` fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent.
 - CPU `naga` validation of every WGSL shader and uniform layout (`tests/wgsl_validate.rs`).
 
 ### `editor-text` and `editor-lottie`
-- `editor-text`: WOFF/SFNT reader, `harfrust` shaping, `skrifa` glyph outlining, and system font scanning.
+- `editor-text`: WOFF/SFNT reader, `harfrust` shaping, `skrifa` glyph outlining, Unicode BiDi/CJK/Arabic/emoji fallback, and pluggable `FontProvider` trait (`DesktopFontProvider` isolated in `desktop_font_provider.rs`, `MemoryFontProvider`/`NoopFontProvider` for headless/non-desktop hosts).
 - `editor-lottie`: `dotlottie-rs` + ThorVG vector animation rasterizer.
 
 ### `editor-vision`
 - Single ONNX Runtime environment per process loaded from pinned `vendor/onnxruntime/<platform>/` (`ort` without download features, telemetry off; zero HTTP crates).
-- SHA-256 verified `ModelStore` plus Whisper base speech-to-text behind `TranscriptProvider` with voiced-frame word timing and `MemoryBudget.transcription_bytes` reservation checks.
+- SHA-256 verified `ModelStore` supporting Whisper base speech-to-text (`TranscriptProvider`) and opt-in Apache-2.0 SAM 2.1 Hiera Tiny segmentation (`RotoProvider`) with `MemoryBudget` reservation checks.
+
+### `editor-audio-host` and `editor-plugins`
+- `editor-audio-host`: Out-of-process crash-isolated CLAP 1.2, VST3 (>= 3.8.0 MIT), and AudioUnit host (`editor-audio-worker`) over shared memory with automatic per-bus PDC and native editor windows.
+- `editor-plugins`: Out-of-process crash-isolated OpenFX 1.5 image effect host (`editor-ofx-worker`) over shared memory plus sandboxed `wasmtime` effect plugins (zero WASI/FS/network, fuel + memory capped).
 
 ### `editor-core`
 - Pure deterministic domain crate (zero `std::fs`, `std::net`, `std::process`, `std::thread`, or `tokio`).
-- Unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, crash-recovery `journal`, schema `2.1` JSON boundary (`project/io`), and content-addressed DAG `render_plan`.
-- Editorial commands (`commands/nle_trim.rs`): 3/4-point insert/overwrite, ripple/roll/slip/slide, speed-curve slicing, transition repair, and `deleteSourceRanges` text cuts (`commands/transcript.rs`).
-- Expressions (`expression/`): in-tree AE interpreter compiled once, evaluated under an operation budget with seeded `wiggle`/`random`, Expression Controls, and Motion Graphics Templates (`template.rs`, expanded via `Project::for_render`).
-- Audio mixer planning (`audio/mixer.rs`): root tracks, unlimited submix buses, pre/post-fader sends, sample-accurate automation, multichannel clip routing, and BS.1770-5 loudness (`loudness.rs`).
-- Layer styles (`timeline/layer_styles.rs`), Precomp Time Remapping, Continuous Rasterization (`timeline/precomp.rs`), shapes, and SRT/WebVTT/ASS subtitle interchange (`subtitle/`).
+- Unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, crash-recovery `journal`, schema `2.1` JSON boundary (`project/io`), content-addressed DAG `render_plan`, and pure-Rust editorial interchange (`interchange/`: OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
+- Editorial, motion, and 3D models: NLE trim (`commands/nle_trim.rs`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `loudness.rs`), and SRT/WebVTT/ASS captions.
 
 ### `editor-engine`
-- Transport-agnostic `EngineApi`, atomic auto-save journal, `StabilizationInspector`, and adaptive `MemoryBudget`.
-- Demand-driven `render_graph/` executor with two-tier VRAM + persistent LRU SSD `disk_cache`, `matte.rs`, `layer_inputs.rs`, `precomp.rs`, and `styles.rs`.
-- Playback scheduler, keyed media viewers (`viewer.rs`), reverse J/K/L audio (`reverse_audio.rs`), `cpal` 48 kHz lock-free audio mixer + DSP (`audio_mixer.rs`, `audio_out.rs`), OpenColorIO `color_kit.rs`, and hardware SDR/HDR export pipeline.
+- Transport-agnostic `EngineApi`, atomic auto-save journal, `StabilizationInspector`, persistent `RenderQueue`, `project_collect`, and adaptive `MemoryBudget`.
+- Demand-driven `render_graph/` executor with two-tier VRAM + persistent LRU SSD `disk_cache`, strict OS-split `proxy_{macos,windows,other}.rs`, 2D/planar/mask tracker, bundle-adjusted SfM 3D camera solver, `RotoProvider`/`InpaintProvider`, and cross-GPU golden visual regression suite (`tests/visual_regression.rs` for Metal & DX12).
+- Playback scheduler, keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
 - `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `audio-pcm`).
@@ -55,7 +57,7 @@
 ## Boundary invariants
 
 1. **Zero platform leaks outside `editor-gpu`**: `objc2*`, `windows*`, `wgpu-hal`, `metal`, `core-video`, and `io-surface` stay inside `editor-gpu/src/{interop,viewport}/`.
-2. **Scoped `unsafe`**: permitted only in `editor-ffmpeg-sys`, FFI wrappers in `editor-media`, GPU/platform interop in `editor-gpu`, and `editor-color/src/ffi.rs`.
+2. **Scoped `unsafe` & strict platform split**: `unsafe` stays inside `editor-ffmpeg-sys`, FFI wrappers in `editor-media`/`editor-audio-host`/`editor-plugins`, GPU/platform interop in `editor-gpu`, and `editor-color/src/ffi.rs`. Interleaved macOS/Windows `#[cfg]` blocks inside shared decode, encode, proxy, or interop functions and system font scanning outside `DesktopFontProvider` are rejected by `xtask`.
 3. **HostBridge UI separation**: `editor-ui` and `host-bridge` never import `electron` or Node built-ins. `desktop/scripts/check-boundaries.mjs` enforces `LEGACY_FILE_CAP = 0`, zero cycles, zero feature bypasses, zero `@ts-ignore`, zero new `as any`, zero unallowlisted raw `fetch`/`WebSocket`, and zero placeholder handlers.
 4. **Single viewport surface**: only `VideoViewport.tsx` and `src/viewport/` touch raw GPU frame textures.
 5. **Pure core & zero-panic contracts**: `editor-core` is pure, `napi` stays in `editor-bridge`/`editor-addon`, mutable statics are allowlisted, direct `.create_texture(` calls outside audited modules are forbidden, non-test `unwrap_used`/`expect_used`/`panic` are denied workspace-wide, and every source file is mapped in [`ORIGINS.md`](../ORIGINS.md).

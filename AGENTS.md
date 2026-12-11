@@ -4,7 +4,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 ## Layout
 
-- `crates/`: Rust workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-vision`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`, `editor-color`)
+- `crates/`: Rust workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-vision`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`, `editor-color`, `editor-audio-host`, `editor-plugins`)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, `ai-host.ts`)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
@@ -28,7 +28,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside `video-editor/`. Register every new source file or directory in `ORIGINS.md`. Never recreate `_legacy/` (`LEGACY_FILE_CAP = 0`).
 - **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey in `config/hotkeys.ts`, `hotkey-editor-sections.ts`, and all 10 `partials/*/projects.json` files.
 - **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
-- **Typed engine** (`check-boundaries`): `serde_json::Value` stays inside `JSON_VALUE_BOUNDARIES` and `interchange` modules. Workspace clippy denies non-test `unwrap_used`, `expect_used`, and `panic`.
+- **Typed engine & platform isolation** (`check-boundaries`): `serde_json::Value` stays inside `JSON_VALUE_BOUNDARIES` and `interchange` modules. Workspace clippy denies non-test `unwrap_used`, `expect_used`, and `panic`. OS-specific decode, encode, proxy, and interop code lives in strict per-OS modules (`*_macos.rs`/`*_windows.rs`/`*_other.rs`), and system font discovery stays behind `FontProvider` (`DesktopFontProvider` only).
 - **Deterministic debugging**: Reproduce visual/timing bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl`, and `addon.engineCounts()` before testing on 4K clips.
 - **Doc discipline**: Keep `AGENTS.md` and `docs/ARCHITECTURE.md` short, single-source-of-truth, and updated in the same commit that changes crates, boundaries, MCP tools, or commands (enforced by `xtask`).
 
