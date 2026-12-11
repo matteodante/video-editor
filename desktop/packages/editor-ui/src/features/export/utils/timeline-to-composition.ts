@@ -10,7 +10,7 @@ import type {
   VectorPropertyKeyframes,
 } from '@/types/keyframe'
 import {
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
   interpolateVectorPropertyValue,
 } from '@/features/export/deps/keyframes'
 import {
@@ -380,7 +380,7 @@ function adjustKeyframesForIOMarkers(
       const hasKeyframeAtZero = keyframesAtOrAfterZero.some((kf) => kf.frame === 0)
 
       if (!hasKeyframeAtZero) {
-        const valueAtZero = interpolatePropertyValue(
+        const valueAtZero = resolveKeyframedScalarValue(
           originalKeyframes,
           frameOffset,
           originalKeyframes[0]!.value,

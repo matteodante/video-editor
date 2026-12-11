@@ -277,6 +277,7 @@ impl Edit {
             audio_track_id: self.audio.map(|a| a.0.to_owned()),
             video_item_id: self.video.map(|v| v.1.to_owned()),
             audio_item_id: self.audio.map(|a| a.1.to_owned()),
+            new_tracks: Vec::new(),
             sync_locked_track_ids: strings(&self.sync),
             locked_track_ids: strings(&self.locked),
             split_ids: self.split_ids(),
@@ -1206,6 +1207,58 @@ fn edits_inside_a_composition_count_frames_at_its_rate() {
     assert_eq!(s.project().timeline, root, "the root timeline stays");
     assert_eq!(s.undo_depth(None), 0);
     assert_eq!(s.undo_depth(Some("c")), 2);
+}
+
+#[test]
+fn insert_and_overwrite_create_missing_tracks_atomically_in_one_undo_step() {
+    let mut s = session(&[video("c1", "v1", 0, 90, 0, 30.0, 300)]);
+    let before = s.project().timeline.clone();
+    assert!(!before.tracks.iter().any(|t| t.id == "a-new"));
+    let mut edit = Edit::at(30)
+        .on_video("v1", "nv")
+        .args(video_source(10, 40, 30.0));
+    edit.audio_track_id = Some("a-new".into());
+    edit.audio_item_id = Some("na".into());
+    edit.new_tracks.push(EditNewTrack {
+        id: "a-new".into(),
+        order: 9.0,
+        visible: true,
+        solo: false,
+        muted: false,
+        volume: 0.0,
+    });
+
+    let delta = run(&mut s, Command::InsertEdit(edit));
+    assert!(delta.changes.contains(&ChangeKind::Tracks));
+    assert!(delta.changes.contains(&ChangeKind::Items));
+    assert_eq!(s.undo_depth(None), 1);
+    assert!(s.project().timeline.tracks.iter().any(|t| t.id == "a-new"));
+    assert!(s.project().timeline.audio.iter().any(|a| a.id == "na"));
+
+    let undo_delta = s.undo(None).expect("single undo removes track and clips");
+    assert!(undo_delta.changes.contains(&ChangeKind::Tracks));
+    assert_eq!(s.project().timeline, before);
+    assert_eq!(s.undo_depth(None), 0);
+
+    let redo_delta = s.redo(None).expect("single redo restores track and clips");
+    assert!(redo_delta.changes.contains(&ChangeKind::Tracks));
+    assert!(s.project().timeline.tracks.iter().any(|t| t.id == "a-new"));
+    assert!(s.project().timeline.audio.iter().any(|a| a.id == "na"));
+
+    // Rejected edit must not create any tracks.
+    let mut bad = Edit::at(0)
+        .on_video("v-new", "nv2")
+        .args(video_source(50, 10, 30.0));
+    bad.new_tracks.push(EditNewTrack {
+        id: "v-new".into(),
+        order: 10.0,
+        visible: true,
+        solo: false,
+        muted: false,
+        volume: 0.0,
+    });
+    assert!(s.apply(Command::OverwriteEdit(bad), None).is_err());
+    assert!(!s.project().timeline.tracks.iter().any(|t| t.id == "v-new"));
 }
 
 // ---------------------------------------------------------------------------

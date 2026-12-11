@@ -11,6 +11,7 @@ import {
   type DesktopMicrophoneAccess,
   type EditorCommand,
   type EngineFrame,
+  type EvaluatedItemAtFrame,
   type ExportCapabilities,
   type ExpressionDiagnostic,
   type ExpressionReport,
@@ -481,6 +482,24 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
             JSON.stringify({ op: 'report', itemId, property, frame, compositionId: compositionId ?? null }),
           )) as string,
         ) as ExpressionReport | null,
+      evaluateItemAtFrame: async (
+        itemId: string,
+        frame: number,
+        properties?: readonly string[],
+        compositionId?: string | null,
+      ) =>
+        JSON.parse(
+          (await ipcRenderer.invoke(
+            SESSION_QUERY_EXPRESSION_CHANNEL,
+            JSON.stringify({
+              op: 'evaluateItem',
+              itemId,
+              frame,
+              properties: properties ? [...properties] : [],
+              compositionId: compositionId ?? null,
+            }),
+          )) as string,
+        ) as EvaluatedItemAtFrame | null,
       templatePackage: async (compositionId: string, name: string) =>
         JSON.parse(
           (await ipcRenderer.invoke(

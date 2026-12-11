@@ -2,7 +2,7 @@ import type { BuiltInAnimatableProperty, ItemKeyframes } from '@/types/keyframe'
 import type { TextItem } from '@/types/timeline'
 import type { CanvasSettings } from '@/types/transform'
 import { applyTextStylePresetToItem } from '@/shared/typography/text-style-presets'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 
 export type TextAnimatableProperty =
   | 'textStyleScale'
@@ -61,10 +61,11 @@ function resolveAnimatedTextProperty(
   frame: number,
   property: TextAnimatableProperty,
 ): number {
-  return interpolatePropertyValue(
+  return resolveKeyframedScalarValue(
     getPropertyKeyframes(itemKeyframes, property),
     frame,
     getTextAnimatableBaseValue(item, property),
+    { itemId: item.id, property, globalFrame: item.from + frame },
   )
 }
 

@@ -13,7 +13,8 @@ import {
   getAutoKeyframeOperation,
   type AutoKeyframeOperation,
   getPropertyKeyframes,
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
+  useSessionEvaluatedItems,
   KeyframeToggle,
 } from '@/features/editor/deps/keyframes'
 import { PropertyRow, PropertySection, SliderInput } from '../components'
@@ -53,18 +54,27 @@ export function AudioSection({ items }: AudioSectionProps) {
     [audioItems],
   )
   const keyframesByItemId = useKeyframesByItemId(itemIds)
+  const sessionEvaluatedById = useSessionEvaluatedItems(itemIds, currentFrame, ['volume'])
 
   const volume = useMemo(() => {
     if (audioItems.length === 0) return 0 as number | 'mixed'
 
     const values = audioItems.map((item) => {
+      const evaluatedVol = sessionEvaluatedById.get(item.id)?.properties.volume
+      if (typeof evaluatedVol === 'number' && Number.isFinite(evaluatedVol)) {
+        return evaluatedVol
+      }
       const staticVolume = item.volume ?? 0
       const itemKeyframes = keyframesByItemId.get(item.id) ?? undefined
       if (itemKeyframes) {
         const volumeKfs = getPropertyKeyframes(itemKeyframes, 'volume')
         if (volumeKfs.length > 0) {
           const relativeFrame = currentFrame - item.from
-          return interpolatePropertyValue(volumeKfs, relativeFrame, staticVolume)
+          return resolveKeyframedScalarValue(volumeKfs, relativeFrame, staticVolume, {
+            itemId: item.id,
+            property: 'volume',
+            globalFrame: currentFrame,
+          })
         }
       }
       return staticVolume
@@ -74,7 +84,7 @@ export function AudioSection({ items }: AudioSectionProps) {
     return values.every((v) => Math.abs(v - first) < 0.01)
       ? Math.round(first * 10) / 10
       : ('mixed' as const)
-  }, [audioItems, currentFrame, keyframesByItemId])
+  }, [audioItems, currentFrame, keyframesByItemId, sessionEvaluatedById])
 
   const fadeIn = getMixedValue(audioItems, (item) => item.audioFadeIn, 0)
   const fadeOut = getMixedValue(audioItems, (item) => item.audioFadeOut, 0)

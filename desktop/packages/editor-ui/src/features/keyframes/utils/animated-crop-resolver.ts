@@ -7,7 +7,7 @@ import {
   cropSignedRatioToPixels,
   normalizeCropSettings,
 } from '@/shared/utils/media-crop'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 
 export interface CropSourceDimensions {
   width: number
@@ -92,7 +92,10 @@ export function resolveAnimatedCrop(
     if (keyframes.length === 0) continue
 
     const baseValue = getCropPropertyValue(resolvedCrop, property, dimensions)
-    const animatedValue = interpolatePropertyValue(keyframes, frame, baseValue)
+    const animatedValue = resolveKeyframedScalarValue(keyframes, frame, baseValue, {
+      itemId: itemKeyframes?.itemId,
+      property,
+    })
     resolvedCrop = setCropPropertyValue(resolvedCrop, property, animatedValue, dimensions)
   }
 

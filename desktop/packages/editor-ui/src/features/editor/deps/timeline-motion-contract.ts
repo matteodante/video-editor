@@ -20,7 +20,7 @@ export {
   resolveAnimatedShapeItem,
 } from '@/features/timeline/deps/keyframe-editors'
 export { usePropertyLinkPickWhip } from '@/features/timeline/hooks/use-property-link-pick-whip'
-export { interpolatePropertyValue } from '@/features/timeline/deps/keyframes'
+export { resolveKeyframedScalarValue } from '@/features/timeline/deps/keyframes'
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 export { useKeyframeSelectionStore } from '@/features/timeline/stores/keyframe-selection-store'

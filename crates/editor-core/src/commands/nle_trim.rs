@@ -45,7 +45,7 @@ use super::{
 };
 use crate::keyframes::ItemKeyframes;
 use crate::lottie::{LoopMode, LottieTiming};
-use crate::project::types::AudioItem;
+use crate::project::types::{AudioItem, Track};
 use crate::project::{
     AdjustmentLayer, AutoOrientMode, Content, Controller, EmbeddedAudio, Layer, MaskLayer, Project,
     Timeline, Transform3D,
@@ -122,6 +122,26 @@ pub enum FitMode {
     FitToFill,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// A missing target track that `insertEdit` or `overwriteEdit` creates atomically in the same
+/// undo step as the edit itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EditNewTrack {
+    pub id: String,
+    pub order: f64,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub solo: bool,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub volume: f64,
+}
+
 /// Arguments of `insertEdit` and `overwriteEdit`.
 ///
 /// The command enum carries them boxed so it stays small; on the wire the fields
@@ -150,6 +170,9 @@ pub struct EditArgs {
     /// Id of the new audio item; required with `audio_track_id`.
     #[serde(default)]
     pub audio_item_id: Option<String>,
+    /// Missing target tracks created atomically with the edit in one undo step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_tracks: Vec<EditNewTrack>,
     /// Tracks an insert also opens a gap on. An overwrite never changes the length of
     /// a track, so it does not read this list.
     #[serde(default)]
@@ -1416,6 +1439,7 @@ impl<'a> IdAlloc<'a> {
 struct Draft<'a> {
     entries: Vec<Entry>,
     tracks: BTreeSet<String>,
+    new_tracks: Vec<Track>,
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
 }
@@ -1457,6 +1481,7 @@ impl<'a> Draft<'a> {
         Self {
             entries,
             tracks,
+            new_tracks: Vec::new(),
             ctx,
             ids,
         }
@@ -1673,6 +1698,18 @@ fn require_track(tl: &Timeline, track: &str) -> Result<(), SessionError> {
     }
 }
 
+fn require_track_or_pending(
+    tl: &Timeline,
+    pending: &HashSet<&str>,
+    track: &str,
+) -> Result<(), SessionError> {
+    if pending.contains(track) {
+        Ok(())
+    } else {
+        require_track(tl, track)
+    }
+}
+
 fn item_track(tl: &Timeline, id: &str) -> Result<String, SessionError> {
     let track = tl
         .layers
@@ -1854,9 +1891,32 @@ fn plan_edit<'a>(
             return Err(invalid("video_item_id and audio_item_id must differ"));
         }
     }
+    let mut pending_track_ids: HashSet<&str> = HashSet::with_capacity(args.new_tracks.len());
+    let mut planned_tracks: Vec<Track> = Vec::with_capacity(args.new_tracks.len());
+    for spec in &args.new_tracks {
+        if spec.id.is_empty() {
+            return Err(invalid("new_tracks ids must not be empty"));
+        }
+        if !spec.order.is_finite() || !spec.volume.is_finite() {
+            return Err(invalid("track order and volume must be finite"));
+        }
+        if tl.tracks.iter().any(|t| t.id == spec.id) || !pending_track_ids.insert(spec.id.as_str())
+        {
+            return Err(invalid(format!("track `{}` already exists", spec.id)));
+        }
+        planned_tracks.push(Track {
+            id: spec.id.clone(),
+            order: spec.order,
+            visible: spec.visible,
+            solo: spec.solo,
+            muted: spec.muted,
+            volume: spec.volume,
+            routing: Default::default(),
+        });
+    }
     let mut targets: Vec<String> = Vec::new();
     for &(track, item) in video.iter().chain(audio.iter()) {
-        require_track(tl, track)?;
+        require_track_or_pending(tl, &pending_track_ids, track)?;
         if args.locked_track_ids.iter().any(|l| l == track) {
             return Err(invalid(format!("target track `{track}` is locked")));
         }
@@ -1883,13 +1943,14 @@ fn plan_edit<'a>(
     let mut affected: BTreeSet<String> = targets.iter().cloned().collect();
     if mode == EditMode::Insert {
         for track in &args.sync_locked_track_ids {
-            require_track(tl, track)?;
+            require_track_or_pending(tl, &pending_track_ids, track)?;
             if !args.locked_track_ids.contains(track) {
                 affected.insert(track.clone());
             }
         }
     }
     let mut draft = Draft::load(tl, affected.clone(), ctx, ids);
+    draft.new_tracks = planned_tracks;
     let (record_in, frames) = (resolved.record_in, resolved.frames);
     match mode {
         EditMode::Insert => {
@@ -2945,6 +3006,7 @@ impl Report {
 /// The exact inverse of one editorial command.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct NleUndo {
+    created_tracks: Vec<String>,
     created: Vec<String>,
     shifted: Vec<(String, i64)>,
     modified: Vec<AnyItem>,
@@ -2958,6 +3020,12 @@ pub(crate) struct NleUndo {
 
 impl NleUndo {
     fn fill(&self, delta: &mut SessionDelta) {
+        if !self.created_tracks.is_empty() {
+            delta.changes.push(ChangeKind::Tracks);
+            delta
+                .affected_item_ids
+                .extend(self.created_tracks.iter().cloned());
+        }
         delta.changes.push(ChangeKind::Items);
         if !self.keyframes.is_empty() {
             delta.changes.push(ChangeKind::Keyframes);
@@ -2980,6 +3048,12 @@ impl NleUndo {
         drop_ids::<Controller>(tl, &created);
         drop_ids::<AdjustmentLayer>(tl, &created);
         drop_ids::<AudioItem>(tl, &created);
+        if !self.created_tracks.is_empty() {
+            let created_tracks: HashSet<&str> =
+                self.created_tracks.iter().map(String::as_str).collect();
+            tl.tracks
+                .retain(|track| !created_tracks.contains(track.id.as_str()));
+        }
         for (id, from) in &self.shifted {
             set_start_by_id::<Layer>(tl, id, *from);
             set_start_by_id::<MaskLayer>(tl, id, *from);
@@ -3530,6 +3604,10 @@ pub(super) fn repair_cut_transitions(
 /// it removed.
 fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<TransitionBreakage>) {
     let mut undo = NleUndo::default();
+    for track in draft.new_tracks {
+        undo.created_tracks.push(track.id.clone());
+        tl.tracks.push(track);
+    }
     let keyframes = planned_keyframes(tl, &draft.entries);
     let tails = cut_tails(&draft.entries);
     let mut existing: HashMap<String, AnyItem> = HashMap::new();

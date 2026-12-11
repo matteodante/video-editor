@@ -1548,4 +1548,52 @@ describe('EngineHost media viewers', () => {
 
     await host.closeAndShutdown()
   })
+
+  it('fires a cleanup closeViewer RPC when openViewer times out so the worker never leaks an orphaned handle (#11)', async () => {
+    let closeRejects = false
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'closeViewer') {
+          queueMicrotask(() => {
+            if (closeRejects) {
+              child.emitMessage({ type: 'error', id: msg.id, message: 'viewer already gone' })
+            } else {
+              child.emitMessage({
+                type: 'viewerClosed',
+                id: msg.id,
+                closedReport: null,
+                counts: { threads: 0, decoders: 0, leases: 0 },
+              })
+            }
+          })
+        }
+        // Intentionally never reply to openViewer so the host hits viewerOpenTimeoutMs.
+      }
+      queueMicrotask(() => child.emitReady(9200 + idx))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      viewerOpenTimeoutMs: 25,
+    })
+
+    await expect(host.openViewer('source', viewerSpec())).rejects.toBeInstanceOf(TransportTimeoutError)
+    const child = forkedChildren[0]!
+    expect(child.posted.some((m) => m.type === 'openViewer' && m.viewportKey === 'source')).toBe(true)
+    expect(child.posted.some((m) => m.type === 'closeViewer' && m.viewportKey === 'source')).toBe(true)
+    expect(host.viewerInfo('source')).toBeNull()
+
+    // Cleanup errors from closeViewer must be swallowed cleanly without unhandled rejections.
+    closeRejects = true
+    await expect(host.openViewer('trim-in', viewerSpec())).rejects.toBeInstanceOf(TransportTimeoutError)
+    expect(child.posted.some((m) => m.type === 'closeViewer' && m.viewportKey === 'trim-in')).toBe(true)
+    await flush()
+
+    await host.closeAndShutdown()
+  })
 })

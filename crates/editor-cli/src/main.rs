@@ -46,8 +46,37 @@ impl From<&str> for CliError {
     }
 }
 
+/// Stack size for CLI execution (8 MiB), guarding Windows' 1 MiB default main-thread stack
+/// against deep project parsing, session command execution, wgpu, and export call stacks.
+const CLI_STACK_SIZE_BYTES: usize = 8 * 1024 * 1024;
+
+fn run_with_cli_stack<T, F>(f: F) -> T
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    match std::thread::Builder::new()
+        .name("editor-cli".into())
+        .stack_size(CLI_STACK_SIZE_BYTES)
+        .spawn(f)
+    {
+        Ok(handle) => match handle.join() {
+            Ok(out) => out,
+            Err(payload) => std::panic::resume_unwind(payload),
+        },
+        Err(err) => {
+            eprintln!("editor: failed to allocate 8 MiB worker stack: {err}");
+            std::process::exit(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    run_with_cli_stack(move || run_cli(args))
+}
+
+fn run_cli(args: Vec<String>) -> ExitCode {
     let flag = |name: &str| {
         args.iter()
             .position(|a| a == name)
@@ -2006,5 +2035,105 @@ mod tests {
             saved["metadata"]["colorManagement"]["workingSpace"],
             "ACEScg"
         );
+    }
+
+    #[test]
+    fn cli_apply_and_session_eval_run_cleanly_from_1_mib_thread() {
+        let handle = std::thread::Builder::new()
+            .name("test-1mib-stack".into())
+            .stack_size(1024 * 1024)
+            .spawn(|| {
+                let tmp = TempDir::new("stack-1mib");
+                let project_path = tmp.0.join("project.json");
+                std::fs::write(&project_path, sample_v21_project()).expect("write project");
+
+                // 1. Verify CLI's 8 MiB stack trampoline executes a complex command batch from a 1 MiB caller.
+                let batch_path = project_path.clone();
+                let batch_res = run_with_cli_stack(move || {
+                    let batch = serde_json::json!([
+                        {
+                            "op": "setTransform",
+                            "itemId": "clip-0",
+                            "transform": { "x": 120, "y": 40, "rotation": 15 }
+                        },
+                        {
+                            "op": "setKeyframe",
+                            "itemId": "clip-0",
+                            "property": "x",
+                            "frame": 0,
+                            "value": 100.0,
+                            "easing": "linear"
+                        },
+                        {
+                            "op": "setKeyframe",
+                            "itemId": "clip-0",
+                            "property": "x",
+                            "frame": 30,
+                            "value": 300.0,
+                            "easing": "linear"
+                        },
+                        {
+                            "op": "setPropertyExpression",
+                            "itemId": "clip-0",
+                            "target_property": "x",
+                            "source": "value + 25",
+                            "enabled": true
+                        },
+                        {
+                            "op": "insertEdit",
+                            "source": { "mediaId": "m0", "kind": "image", "sourceIn": 0, "sourceOut": 30 },
+                            "record_in": 30,
+                            "video_track_id": "v2",
+                            "video_item_id": "clip-1",
+                            "new_tracks": [
+                                { "id": "v2", "order": 1.0, "visible": true, "solo": false, "muted": false, "volume": 0.0 }
+                            ]
+                        }
+                    ])
+                    .to_string();
+                    apply_commands_to_file(&batch_path, &batch, Some(1), ApplyTarget::InPlace)
+                })
+                .expect("trampolined apply on 1 MiB caller");
+                assert_eq!(batch_res.revision, 6);
+
+                // 2. Verify synchronous Session parsing, command application, undo/redo, and expression
+                // evaluation also fit directly inside a 1 MiB stack without overflowing.
+                let updated_json = std::fs::read_to_string(&project_path).expect("read updated");
+                let mut session = Session::from_json(&updated_json, 6).expect("session from_json");
+                let render_project =
+                    Project::parse_for_render(&updated_json).expect("parse_for_render");
+                let scene = editor_core::compose::Scene::root(&render_project);
+                let evaluated = editor_core::graph::world(&scene, "clip-0", 15.0, scene.fps)
+                    .expect("world transform");
+                assert!(
+                    (evaluated.x - 225.0).abs() < 1e-6,
+                    "expected post-expression x=225.0, got {}",
+                    evaluated.x
+                );
+                let prop = editor_core::graph::property_value(
+                    &scene,
+                    "clip-0",
+                    &editor_types::property::PropertyId::X,
+                    15.0,
+                    scene.fps,
+                )
+                .expect("property_value");
+                assert_eq!(prop, editor_types::property::PropertyValue::Scalar(225.0));
+
+                session
+                    .apply(
+                        Command::SetGuide {
+                            composition_id: None,
+                            item_id: "clip-0".into(),
+                            is_guide: true,
+                        },
+                        Some(6),
+                    )
+                    .expect("apply on 1 MiB stack");
+                session.undo(None).expect("undo on 1 MiB stack");
+                session.redo(None).expect("redo on 1 MiB stack");
+            })
+            .expect("spawn 1 MiB thread");
+        handle.join().expect("1 MiB stack thread completed cleanly");
     }
 }

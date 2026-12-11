@@ -50,7 +50,7 @@ import {
   getPropertyAccordionGroups,
   getPropertyDisplayGroups,
   getShapeAnimatableBaseValue,
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
   promoteTransformToVector,
   removeKeyframes,
   removeVectorKeyframe,
@@ -1687,10 +1687,11 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
               item.id,
               property,
               propertyRelativeFrame,
-              interpolatePropertyValue(
+              resolveKeyframedScalarValue(
                 keyframes,
                 propertyRelativeFrame,
                 getAnimatablePropertyBaseValue(item, property, { ...canvas, fps }),
+                { itemId: item.id, property, globalFrame: item.from + propertyRelativeFrame },
               ),
             )
           }}
@@ -1848,13 +1849,14 @@ function buildMotionPropertyValues(params: {
         ? resolvedTransform[property]
         : resolvedShape && isShapeAnimatableProperty(property)
           ? getShapeAnimatableBaseValue(resolvedShape, property)
-          : interpolatePropertyValue(
+          : resolveKeyframedScalarValue(
               params.originalKeyframesByProperty[property] ?? [],
               params.relativeFrame,
               getAnimatablePropertyBaseValue(params.item, property, {
                 ...params.canvas,
                 fps: params.fps,
               }),
+              { itemId: params.item.id, property, globalFrame: params.currentFrame },
             )
       return [property, selectedValue ?? value]
     }),

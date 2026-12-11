@@ -16,6 +16,10 @@ import { resolveAnimatedTransform } from '../utils/animated-transform-resolver'
 import { resolveAnimatedTextItem } from '../utils/animated-text-item'
 import { applyMotionModifiers } from '../utils/motion-modifier-eval'
 import { applyMotionAnimationLayers } from '../utils/motion-layer-eval'
+import {
+  useSessionEvaluatedItem,
+  useSessionEvaluatedItems,
+} from '../utils/session-evaluation'
 import { resolveTransformHierarchy } from '@/shared/utils/transform-parenting'
 import type { CanvasSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
@@ -76,10 +80,24 @@ export function useAnimatedTransform(
   )
 
   const animationFrame = useResolvedPlaybackFrame()
+  const sessionEvaluated = useSessionEvaluatedItem(item.id, animationFrame)
 
   const relativeFrame = animationFrame - item.from
 
   const transform = useMemo(() => {
+    if (sessionEvaluated?.world) {
+      return {
+        x: sessionEvaluated.world.x,
+        y: sessionEvaluated.world.y,
+        width: sessionEvaluated.world.width,
+        height: sessionEvaluated.world.height,
+        anchorX: sessionEvaluated.world.anchorX,
+        anchorY: sessionEvaluated.world.anchorY,
+        rotation: sessionEvaluated.world.rotation,
+        opacity: sessionEvaluated.world.opacity,
+        cornerRadius: sessionEvaluated.world.cornerRadius,
+      }
+    }
     const canvas = { width: projectSize.width, height: projectSize.height, fps: 30 }
     const itemsById = new Map(allItems.map((candidate) => [candidate.id, candidate]))
     const keyframesByItemId = new Map(
@@ -97,7 +115,7 @@ export function useAnimatedTransform(
           keyframesByItemId,
         }),
     })
-  }, [allItems, allKeyframes, animationFrame, item, projectSize])
+  }, [allItems, allKeyframes, animationFrame, item, projectSize, sessionEvaluated])
 
   return {
     transform,
@@ -114,6 +132,8 @@ export function useAnimatedTransforms(
   const allItems = useItemsStore((s) => s.items)
 
   const animationFrame = useResolvedPlaybackFrame()
+  const itemIds = useMemo(() => items.map((item) => item.id), [items])
+  const sessionEvaluatedById = useSessionEvaluatedItems(itemIds, animationFrame)
 
   return useMemo(() => {
     const transforms = new Map<string, ResolvedTransform>()
@@ -124,6 +144,21 @@ export function useAnimatedTransforms(
     )
 
     for (const item of items) {
+      const world = sessionEvaluatedById.get(item.id)?.world
+      if (world) {
+        transforms.set(item.id, {
+          x: world.x,
+          y: world.y,
+          width: world.width,
+          height: world.height,
+          anchorX: world.anchorX,
+          anchorY: world.anchorY,
+          rotation: world.rotation,
+          opacity: world.opacity,
+          cornerRadius: world.cornerRadius,
+        })
+        continue
+      }
       transforms.set(
         item.id,
         resolveTransformHierarchy(item, {
@@ -142,5 +177,5 @@ export function useAnimatedTransforms(
     }
 
     return transforms
-  }, [items, projectSize, allItems, allKeyframes, animationFrame])
+  }, [items, projectSize, allItems, allKeyframes, animationFrame, sessionEvaluatedById])
 }

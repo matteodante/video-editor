@@ -1,2 +1,2 @@
-export { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
+export { resolveKeyframedScalarValue } from '@/features/keyframes/utils/session-evaluation'
 export { interpolateVectorPropertyValue } from '@/features/keyframes/utils/vector-interpolation'

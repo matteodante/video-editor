@@ -1,5 +1,5 @@
 export type { AutoKeyframeOperation } from '@/features/keyframes/utils/auto-keyframe'
-export { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
+export { resolveKeyframedScalarValue } from '@/features/keyframes/utils/session-evaluation'
 export {
   interpolateVectorPropertyValue,
   resolveVectorTemporalBezier,

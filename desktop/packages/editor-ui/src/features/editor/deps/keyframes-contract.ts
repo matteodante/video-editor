@@ -6,8 +6,10 @@ export {
 } from '@/features/keyframes/utils/animated-crop-resolver'
 export {
   getPropertyKeyframes,
-  interpolatePropertyValue,
-} from '@/features/keyframes/utils/interpolation'
+  resolveKeyframedScalarValue,
+  useSessionEvaluatedItem,
+  useSessionEvaluatedItems,
+} from '@/features/keyframes/utils/session-evaluation'
 export { countTrimmedKeyframes } from '@/features/keyframes/utils/trimmed-keyframes'
 export {
   getAutoKeyframeOperation,

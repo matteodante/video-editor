@@ -27,7 +27,7 @@ pub mod track;
 pub mod transcript;
 
 pub use nle_trim::{
-    EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
+    EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
 };
 pub use track::{PointTrackBindTarget, PointTrackSource};
 pub use transcript::SourceRangeCutTarget;

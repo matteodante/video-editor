@@ -259,26 +259,27 @@ describe('buildSourceEdit cuts and targets', () => {
     expect(refusalOf({ tracks: grouped })).toEqual({ reason: 'lockedTarget', trackName: 'V1' })
   })
 
-  it('adds a missing audio track as its own step with its kind and name seeded', () => {
+  it('embeds a missing audio track inside the edit command with its kind and name seeded for single undo', () => {
     const tracks = timeline().tracks.filter((track) => track.id !== 'a1')
     const result = plan({ tracks, items: [], patch: { video: true, audio: true, videoTrackId: 'v1', audioTrackId: null } })
 
-    expect(result.addTracks).toHaveLength(1)
-    const [step] = result.addTracks
-    const added = step!.command as Extract<EditorCommand, { op: 'addTrack' }>
-    expect(added).toMatchObject({ op: 'addTrack', visible: true, solo: false, muted: false, volume: 0 })
+    expect(result.addTracks).toHaveLength(0)
+    const command = result.edit.command as EditCommand
+    expect(command.new_tracks).toHaveLength(1)
+    const added = command.new_tracks![0]!
+    expect(added).toMatchObject({ visible: true, solo: false, muted: false, volume: 0 })
     expect(added.order).toBeGreaterThan(1)
-    expect(step!.seed.tracksById?.[added.id]).toMatchObject({ kind: 'audio', name: 'A1' })
-    expect(step!.meta.type).toBe('ADD_TRACK')
-    expect((result.edit.command as EditCommand).audio_track_id).toBe(added.id)
+    expect(result.edit.seed.tracksById?.[added.id]).toMatchObject({ kind: 'audio', name: 'A1' })
+    expect(command.audio_track_id).toBe(added.id)
   })
 
-  it('carries the composition id on every command', () => {
+  it('carries the composition id on the edit command', () => {
     const tracks = timeline().tracks.filter((track) => track.id !== 'a1')
     const result = plan({ tracks, compositionId: 'comp-1', patch: { video: true, audio: true, videoTrackId: 'v1', audioTrackId: null } })
 
-    expect(result.addTracks[0]!.command).toMatchObject({ composition_id: 'comp-1' })
+    expect(result.addTracks).toHaveLength(0)
     expect(result.edit.command).toMatchObject({ composition_id: 'comp-1' })
+    expect((result.edit.command as EditCommand).new_tracks).toHaveLength(1)
   })
 
   it('refuses when the patch targets cannot take the source', () => {

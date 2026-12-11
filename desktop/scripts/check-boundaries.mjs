@@ -171,6 +171,38 @@ export function problemsIn(rel, source) {
       problems.push(`${rel}: imports ${spec}: the UI reaches the system only through HostBridge (rule 1)`)
     } else if (inMcpServer && (spec === 'node:vm' || spec === 'vm')) {
       problems.push(`${rel}: imports ${spec}: mcp-server must execute mutations via Rust editor-cli, never node:vm`)
+    } else if (
+      inUi &&
+      (/(?:^|\/)keyframes\/utils\/interpolation(?:\.[cm]?[jt]sx?)?$/.test(spec) ||
+        (rel.startsWith('packages/editor-ui/src/features/keyframes/utils/') &&
+          /^\.\/interpolation(?:\.[cm]?[jt]sx?)?$/.test(spec)))
+    ) {
+      problems.push(
+        `${rel}: imports ${spec}: local TS keyframe interpolation is banned; read evaluated values from the Rust session`,
+      )
+    }
+  }
+
+  if (inUi && rel === 'packages/editor-ui/src/features/keyframes/utils/interpolation.ts') {
+    problems.push(
+      `${rel}: duplicate TS keyframe interpolation module is banned; read evaluated values from the Rust session`,
+    )
+  }
+
+  if (inUi) {
+    const seenInterp = new Set()
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i]
+      if (
+        t.kind === SyntaxKind.Identifier &&
+        (t.value === 'interpolatePropertyValue' || t.value === 'interpolateBetweenKeyframes') &&
+        !seenInterp.has(t.value)
+      ) {
+        seenInterp.add(t.value)
+        problems.push(
+          `${rel}: uses ${t.value}: local TS keyframe interpolation math is banned; read evaluated values from the Rust session`,
+        )
+      }
     }
   }
 
@@ -464,6 +496,13 @@ function selfTest() {
     ['packages/editor-ui/src/Panel.tsx', "await fetch('https://example.com')\n", 1],
     ['packages/editor-ui/src/Panel.tsx', 'const ws = new WebSocket("ws://localhost:1234")\n', 1],
     ['packages/editor-ui/src/Panel.tsx', 'const el = <button onClick={() => { /* TODO */ }} />\n', 1],
+    // Local TS keyframe interpolation ban (#18)
+    ['packages/editor-ui/src/Panel.tsx', "import { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'\n", 2],
+    ['packages/editor-ui/src/features/keyframes/utils/interpolation.ts', 'export function interpolatePropertyValue() { return 0 }\n', 2],
+    ['packages/editor-ui/src/features/keyframes/utils/helper.ts', "import { x } from './interpolation'\n", 1],
+    ['packages/editor-ui/src/Panel.tsx', 'const v = interpolatePropertyValue(kfs, 10, 0)\n', 1],
+    ['packages/editor-ui/src/Panel.tsx', 'function interpolateBetweenKeyframes(a, b, f) { return a }\n', 1],
+    ['packages/editor-ui/src/Panel.tsx', "const note = 'interpolatePropertyValue keyframes/utils/interpolation'\n", 0],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

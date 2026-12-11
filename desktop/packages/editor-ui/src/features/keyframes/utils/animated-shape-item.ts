@@ -1,6 +1,6 @@
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { ShapeItem } from '@/types/timeline'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 import type { LinkedPropertyEvaluationContext } from './animated-transform-resolver'
 import { resolveLinkedPropertyValue } from './animated-transform-resolver'
 import {
@@ -30,10 +30,11 @@ function resolveAnimatedPathVertices(
   for (const property of getPathVertexAnimatableProperties(item.pathVertices)) {
     const keyframes = getPropertyKeyframes(itemKeyframes, property)
     if (keyframes.length === 0) continue
-    const value = interpolatePropertyValue(
+    const value = resolveKeyframedScalarValue(
       keyframes,
       frame,
       getPathVertexPropertyValue(item.pathVertices, property),
+      { itemId: item.id, property, globalFrame: item.from + frame },
     )
     setPathVertexPropertyValue(pathVertices, property, value)
     hasAnimatedPath = true
@@ -53,7 +54,11 @@ export function resolveAnimatedShapeItem(
   for (const property of SHAPE_ANIMATABLE_PROPERTIES) {
     const keyframes = getPropertyKeyframes(itemKeyframes, property)
     const baseValue = getShapeAnimatableBaseValue(item, property)
-    const keyframedValue = interpolatePropertyValue(keyframes, frame, baseValue)
+    const keyframedValue = resolveKeyframedScalarValue(keyframes, frame, baseValue, {
+      itemId: item.id,
+      property,
+      globalFrame: item.from + frame,
+    })
     if (linkContext) {
       resolved[property] = resolveLinkedPropertyValue(item.id, property, keyframedValue, linkContext)
     } else if (keyframes.length > 0) {

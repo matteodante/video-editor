@@ -17,7 +17,11 @@ import {
   isVectorAnimatableProperty,
 } from '@/types/keyframe'
 import { getSourceDimensions, resolveTransform } from '../deps/composition-runtime-contract'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import {
+  getCachedSessionEvaluatedTransform,
+  getPropertyKeyframes,
+  resolveKeyframedScalarValue,
+} from './session-evaluation'
 import { getShapeAnimatableBaseValue } from './shape-animatable-properties'
 import { getVectorPropertyKeyframes, interpolateVectorPropertyValue } from './vector-interpolation'
 
@@ -67,7 +71,11 @@ function getPreLinkValue(
   }
   const keyframes = getPropertyKeyframes(context.getKeyframes(item.id), property)
   const relativeFrame = context.globalFrame - item.from
-  return interpolatePropertyValue(keyframes, relativeFrame, base)
+  return resolveKeyframedScalarValue(keyframes, relativeFrame, base, {
+    itemId: item.id,
+    property,
+    globalFrame: context.globalFrame,
+  })
 }
 
 export function resolveLinkedPropertyValue(
@@ -438,7 +446,11 @@ function resolveScalarTransformProperty(params: {
   const baseValue = controlledByVector ? vectorAnimation.result[property] : baseResolved[property]
   const keyframedValue = controlledByVector
     ? baseValue
-    : interpolatePropertyValue(keyframes, frame, baseValue)
+    : resolveKeyframedScalarValue(keyframes, frame, baseValue, {
+        itemId: itemKeyframes.itemId,
+        property,
+        globalFrame: linkContext?.globalFrame,
+      })
 
   if (linkContext) {
     return resolveLinkedPropertyValue(
@@ -465,6 +477,17 @@ export function resolveAnimatedTransform(
 ): ResolvedTransform {
   if (!itemKeyframes) {
     return baseResolved
+  }
+
+  if (linkContext) {
+    const cachedLocal = getCachedSessionEvaluatedTransform(
+      itemKeyframes.itemId,
+      linkContext.globalFrame,
+      'local',
+    )
+    if (cachedLocal) {
+      return cachedLocal
+    }
   }
 
   const vectorAnimation = resolveVectorTransformAnimation(

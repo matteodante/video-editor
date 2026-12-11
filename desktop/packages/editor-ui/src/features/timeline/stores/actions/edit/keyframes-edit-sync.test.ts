@@ -5,7 +5,7 @@ import { useKeyframesStore } from '../../keyframes-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useSessionStore } from '../../session-store'
-import { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
+import { resolveKeyframedScalarValue } from '@/features/keyframes/utils/session-evaluation'
 import { interpolateVectorPropertyValue } from '@/features/keyframes/utils/vector-interpolation'
 import { splitItem } from './split-actions'
 import { trimItemStart } from './trim-actions'
@@ -108,9 +108,9 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     const leftKfs = useKeyframesStore.getState().getAllKeyframesForProperty(leftId, 'x')
     const rightKfs = useKeyframesStore.getState().getAllKeyframesForProperty(rightId, 'x')
 
-    expect(interpolatePropertyValue(leftKfs, 30, 0)).toBeCloseTo(50, 5)
-    expect(interpolatePropertyValue(rightKfs, 0, 0)).toBeCloseTo(50, 5)
-    expect(interpolatePropertyValue(rightKfs, 30, 0)).toBeCloseTo(100, 5)
+    expect(resolveKeyframedScalarValue(leftKfs, 30, 0)).toBeCloseTo(50, 5)
+    expect(resolveKeyframedScalarValue(rightKfs, 0, 0)).toBeCloseTo(50, 5)
+    expect(resolveKeyframedScalarValue(rightKfs, 30, 0)).toBeCloseTo(100, 5)
 
     const rightVecKfs = useKeyframesStore.getState().getVectorKeyframesForProperty(rightId, 'position')
     expect(interpolateVectorPropertyValue('position', rightVecKfs, 0, { x: 0, y: 0 }, 30)).toEqual({
@@ -156,7 +156,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     expect(item.from).toBe(15)
     const xKfs = useKeyframesStore.getState().getAllKeyframesForProperty('vid-1', 'x')
     expect(xKfs.map((k) => k.frame)).toEqual([-15, 45])
-    expect(interpolatePropertyValue(xKfs, 0, 0)).toBeCloseTo(25, 5)
+    expect(resolveKeyframedScalarValue(xKfs, 0, 0)).toBeCloseTo(25, 5)
 
     const posKfs = useKeyframesStore.getState().getVectorKeyframesForProperty('vid-1', 'position')
     expect(posKfs.map((k) => k.frame)).toEqual([15])

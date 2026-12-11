@@ -299,39 +299,39 @@ describe('source monitor edits', () => {
     expect(sent).toHaveLength(1)
   })
 
-  it('adds a missing audio track first and takes it back when the session rejects the edit', async () => {
+  it('requests a missing audio track atomically and leaves no tracks or undo steps when the session rejects the edit', async () => {
     useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
     useItemsStore.getState().setItems([])
     useEditorStore.setState({ sourcePatchAudioTrackId: null })
-    const sent = installSession({ tracks: [sessionTrack('v1', 0)], items: [] }, (command, doc) => {
-      if (command.op === 'addTrack') {
-        return { ...doc, tracks: [...doc.tracks, { ...sessionTrack(command.id, command.order), kind: 'video' }] }
-      }
+    const sent = installSession({ tracks: [sessionTrack('v1', 0)], items: [] }, (command) => {
+      if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
       throw new Error('insertEdit: source media is offline')
     })
 
     await performInsertEdit()
 
-    expect(sent.map((entry) => entry.command.op)).toEqual(['addTrack', 'insertEdit'])
-    const added = sent[0]!.command as Extract<EditorCommand, { op: 'addTrack' }>
-    expect((sent[1]!.command as InsertEdit).audio_track_id).toBe(added.id)
+    expect(sent.map((entry) => entry.command.op)).toEqual(['insertEdit'])
+    const command = sent[0]!.command as InsertEdit
+    expect(command.new_tracks).toHaveLength(1)
+    expect(command.audio_track_id).toBe(command.new_tracks![0]!.id)
     expect(useItemsStore.getState().tracks.map((track) => track.id)).toEqual(['v1'])
     expect(useSessionStore.getState().undoEntries).toEqual([])
     expect(toast.error).toHaveBeenCalledWith('The edit could not be applied', { description: 'insertEdit: source media is offline' })
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it('projects an added audio track as an audio track', async () => {
+  it('creates a missing audio track and inserts clips in one atomic undo step (#11)', async () => {
     useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
     useItemsStore.getState().setItems([])
     useEditorStore.setState({ sourcePatchAudioTrackId: null })
-    installSession({ tracks: [sessionTrack('v1', 0)], items: [] }, (command, doc) => {
-      if (command.op === 'addTrack') {
-        return { ...doc, tracks: [...doc.tracks, { ...sessionTrack(command.id, command.order), kind: 'video' }] }
-      }
+    const sent = installSession({ tracks: [sessionTrack('v1', 0)], items: [] }, (command, doc) => {
       if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
+      const addedTracks = (command.new_tracks ?? []).map((track) => ({
+        ...sessionTrack(track.id, track.order),
+        kind: 'video',
+      }))
       return {
-        ...doc,
+        tracks: [...doc.tracks, ...addedTracks],
         items: [
           { id: command.video_item_id, type: 'video', trackId: 'v1', from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceEnd: 40, sourceFps: 30, sourceDuration: 300, speed: 1 },
           { id: command.audio_item_id, type: 'audio', trackId: command.audio_track_id, from: 30, durationInFrames: 30, mediaId: 'm2', sourceStart: 10, sourceFps: 30, speed: 1 },
@@ -341,10 +341,25 @@ describe('source monitor edits', () => {
 
     await performInsertEdit()
 
+    expect(sent).toHaveLength(1)
+    const command = sent[0]!.command as InsertEdit
     const tracks = useItemsStore.getState().tracks
     expect(tracks).toHaveLength(2)
     expect(tracks[1]).toMatchObject({ kind: 'audio', name: 'A1' })
-    expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['ADD_TRACK', 'INSERT_EDIT'])
+    expect(useSessionStore.getState().undoEntries.map((entry) => entry.command.type)).toEqual(['INSERT_EDIT'])
+
+    // A single Ctrl+Z must remove both the inserted clips and the newly created track cleanly.
+    await useSessionStore.getState().undo()
+    expect(useItemsStore.getState().tracks.map((track) => track.id)).toEqual(['v1'])
+    expect(useItemsStore.getState().items).toEqual([])
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+
+    // A single redo restores both the track (with its audio display metadata) and the clips.
+    await useSessionStore.getState().redo()
+    expect(useItemsStore.getState().tracks).toHaveLength(2)
+    expect(useItemsStore.getState().tracks[1]).toMatchObject({ kind: 'audio', name: 'A1' })
+    expect(useItemsStore.getState().itemById[command.video_item_id!]).toBeDefined()
+    expect(useItemsStore.getState().itemById[command.audio_item_id!]).toBeDefined()
   })
 
   it('inserts a Lottie source through the session', async () => {

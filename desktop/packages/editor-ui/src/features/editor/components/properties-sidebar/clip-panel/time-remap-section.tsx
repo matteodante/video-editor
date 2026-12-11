@@ -13,7 +13,8 @@ import { useThrottledFrame } from '@/features/editor/deps/preview'
 import {
   KeyframeToggle,
   getPropertyKeyframes,
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
+  useSessionEvaluatedItem,
 } from '@/features/editor/deps/keyframes'
 import { PropertyRow, PropertySection, SliderInput } from '../components'
 import {
@@ -43,19 +44,24 @@ export function TimeRemapSection({ items }: { items: TimelineItem[] }) {
     useCallback((state) => (itemId ? state.keyframesByItemId[itemId] : undefined), [itemId]),
   )
   const itemIds = useMemo(() => (itemId ? [itemId] : []), [itemId])
+  const sessionEvaluated = useSessionEvaluatedItem(itemId, currentFrame, ['timeRemap'])
 
   if (!item || !composition) return null
 
   const remap = item.timeRemap
   const label = t('timeRemap.title')
+  const evaluatedRemap = sessionEvaluated?.properties.timeRemap
   const displayed =
     remap === undefined
       ? 0
-      : interpolatePropertyValue(
-          getPropertyKeyframes(itemKeyframes, 'timeRemap'),
-          currentFrame - item.from,
-          remap,
-        )
+      : typeof evaluatedRemap === 'number' && Number.isFinite(evaluatedRemap)
+        ? evaluatedRemap
+        : resolveKeyframedScalarValue(
+            getPropertyKeyframes(itemKeyframes, 'timeRemap'),
+            currentFrame - item.from,
+            remap,
+            { itemId: item.id, property: 'timeRemap', globalFrame: currentFrame },
+          )
 
   const handleToggle = (enabled: boolean) => {
     setTimeRemap(
