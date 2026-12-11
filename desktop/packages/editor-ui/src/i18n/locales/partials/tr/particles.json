@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "3B GPU Parçacıkları",
+    "maxCountBadge": "maks. {{count}}",
+    "presets": {
+      "label": "Hazır Ayarlar",
+      "sparks": "Kıvılcım",
+      "snow": "Kar",
+      "dust": "Toz",
+      "smoke": "Duman"
+    },
+    "emitter": {
+      "shape": "Yayıcı Şekli",
+      "shapes": {
+        "point": "Nokta",
+        "box": "Kutu",
+        "sphere": "Küre",
+        "layer": "Katman"
+      },
+      "boxSize": "Boyut {{axis}}",
+      "sphereRadius": "Küre Yarıçapı",
+      "layerWidth": "Genişlik",
+      "layerHeight": "Yükseklik",
+      "originAxis": "Başlangıç {{axis}}",
+      "birthRate": "Üretim Hızı",
+      "lifetime": "Yaşam Süresi",
+      "maxParticles": "Maks. Parçacık",
+      "seed": "Tohum",
+      "randomizeSeed": "Rastgele Tohum",
+      "initialSpeed": "Hız",
+      "spreadDeg": "Yayılım"
+    },
+    "physics": {
+      "title": "Fizik ve Curl Türbülansı",
+      "gravityAxis": "Yerçekimi {{axis}}",
+      "drag": "Sürükleme",
+      "turbulenceStrength": "Türbülans Gücü",
+      "turbulenceScale": "Gürültü Ölçeği",
+      "turbulenceSpeed": "Gürültü Hızı"
+    },
+    "visual": {
+      "title": "Sprite ve Gölgelendirme",
+      "sprites": {
+        "softCircle": "Yumuşak",
+        "spark": "Kıvılcım",
+        "smoke": "Duman",
+        "star": "Yıldız",
+        "texture": "Doku"
+      },
+      "blendModes": {
+        "alpha": "Alfa",
+        "additive": "Eklemeli"
+      },
+      "motionBlurStretch": "Hareket Bulanıklığı",
+      "sizeOverLife": "Ömür Boyu Boyut",
+      "colorOverLife": "Ömür Boyu Renk",
+      "addStop": "Durak Ekle",
+      "removeStop": "Durağı Kaldır"
+    },
+    "overlay": {
+      "label": "3B Parçacık Yayıcı Katmanı",
+      "originHandle": "Yayıcı merkezini sürükle",
+      "directionHandle": "Yayılım yönünü sürükle",
+      "boundsHandle": "Yayıcı sınırlarını boyutlandır"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "Partículas GPU 3D",
+    "maxCountBadge": "máx. {{count}}",
+    "presets": {
+      "label": "Predefinições",
+      "sparks": "Faíscas",
+      "snow": "Neve",
+      "dust": "Poeira",
+      "smoke": "Fumaça"
+    },
+    "emitter": {
+      "shape": "Forma do emissor",
+      "shapes": {
+        "point": "Ponto",
+        "box": "Caixa",
+        "sphere": "Esfera",
+        "layer": "Camada"
+      },
+      "boxSize": "Tamanho {{axis}}",
+      "sphereRadius": "Raio da esfera",
+      "layerWidth": "Largura",
+      "layerHeight": "Altura",
+      "originAxis": "Origem {{axis}}",
+      "birthRate": "Taxa de emissão",
+      "lifetime": "Tempo de vida",
+      "maxParticles": "Máx. partículas",
+      "seed": "Semente",
+      "randomizeSeed": "Aleatorizar semente",
+      "initialSpeed": "Velocidade",
+      "spreadDeg": "Dispersão"
+    },
+    "physics": {
+      "title": "Física e turbulência Curl",
+      "gravityAxis": "Gravidade {{axis}}",
+      "drag": "Arrasto",
+      "turbulenceStrength": "Força da turbulência",
+      "turbulenceScale": "Escala do ruído",
+      "turbulenceSpeed": "Velocidade do ruído"
+    },
+    "visual": {
+      "title": "Sprite e sombreamento",
+      "sprites": {
+        "softCircle": "Suave",
+        "spark": "Faísca",
+        "smoke": "Fumaça",
+        "star": "Estrela",
+        "texture": "Tex"
+      },
+      "blendModes": {
+        "alpha": "Alfa",
+        "additive": "Aditivo"
+      },
+      "motionBlurStretch": "Estiramento de desfoque",
+      "sizeOverLife": "Tamanho na vida",
+      "colorOverLife": "Cor na vida",
+      "addStop": "Adicionar parada",
+      "removeStop": "Remover parada"
+    },
+    "overlay": {
+      "label": "Sobreposição do emissor 3D",
+      "originHandle": "Arrastar origem do emissor",
+      "directionHandle": "Arrastar direção de emissão",
+      "boundsHandle": "Redimensionar limites do emissor"
+    }
+  }
+}

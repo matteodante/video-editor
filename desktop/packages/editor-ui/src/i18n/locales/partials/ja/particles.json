@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "3D GPU パーティクル",
+    "maxCountBadge": "最大 {{count}}",
+    "presets": {
+      "label": "プリセット",
+      "sparks": "火花",
+      "snow": "雪",
+      "dust": "ほこり",
+      "smoke": "煙"
+    },
+    "emitter": {
+      "shape": "エミッター形状",
+      "shapes": {
+        "point": "ポイント",
+        "box": "ボックス",
+        "sphere": "球体",
+        "layer": "レイヤー"
+      },
+      "boxSize": "サイズ {{axis}}",
+      "sphereRadius": "球体半径",
+      "layerWidth": "幅",
+      "layerHeight": "高さ",
+      "originAxis": "原点 {{axis}}",
+      "birthRate": "発生レート",
+      "lifetime": "寿命",
+      "maxParticles": "最大パーティクル数",
+      "seed": "シード",
+      "randomizeSeed": "シードをランダム化",
+      "initialSpeed": "初速",
+      "spreadDeg": "拡散角"
+    },
+    "physics": {
+      "title": "物理とカール乱流",
+      "gravityAxis": "重力 {{axis}}",
+      "drag": "抵抗",
+      "turbulenceStrength": "乱流の強さ",
+      "turbulenceScale": "ノイズスケール",
+      "turbulenceSpeed": "ノイズ速度"
+    },
+    "visual": {
+      "title": "スプライトとシェーディング",
+      "sprites": {
+        "softCircle": "ソフト",
+        "spark": "火花",
+        "smoke": "煙",
+        "star": "星",
+        "texture": "テクスチャ"
+      },
+      "blendModes": {
+        "alpha": "アルファ",
+        "additive": "加算"
+      },
+      "motionBlurStretch": "モーションブラー伸縮",
+      "sizeOverLife": "寿命別サイズ",
+      "colorOverLife": "寿命別カラー",
+      "addStop": "ストップを追加",
+      "removeStop": "ストップを削除"
+    },
+    "overlay": {
+      "label": "3D パーティクルエミッターオーバーレイ",
+      "originHandle": "エミッター原点をドラッグ",
+      "directionHandle": "放出方向をドラッグ",
+      "boundsHandle": "エミッター範囲を変更"
+    }
+  }
+}

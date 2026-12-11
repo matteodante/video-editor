@@ -1,6 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use editor_gpu::effect_chain::EFFECT_SHADERS;
+use editor_gpu::effects::particles::{
+    PARTICLES_COMPOSITE_WGSL, PARTICLES_RENDER_WGSL, PARTICLES_SIM_WGSL, ParticleCompositeUniforms,
+    ParticleRenderUniforms, ParticleSimUniforms, ParticleStateGpu,
+};
 use editor_gpu::styles::SHADERS as STYLE_SHADERS;
 use editor_gpu::transitions::SHADERS as TRANSITION_SHADERS;
 use editor_gpu::working::{FLOAT32_MARKER, WorkingFormat, shader_source};
@@ -156,5 +160,52 @@ fn style_uniform_buffers_are_exactly_their_wgsl_structs() {
             shader.id,
             shader.uniform_size
         );
+    }
+}
+
+#[test]
+fn particle_wgsl_uniform_and_storage_layouts_match_rust_repr_c() {
+    let sim_size = std::mem::size_of::<ParticleSimUniforms>() as u64;
+    let render_size = std::mem::size_of::<ParticleRenderUniforms>() as u64;
+    let comp_size = std::mem::size_of::<ParticleCompositeUniforms>() as u64;
+    let state_size = std::mem::size_of::<ParticleStateGpu>() as u64;
+
+    assert_eq!(state_size, 64);
+    assert_eq!(state_size % 16, 0);
+
+    validate_uniform_layouts("particles_sim", PARTICLES_SIM_WGSL, sim_size);
+    validate_uniform_layouts("particles_render", PARTICLES_RENDER_WGSL, render_size);
+    validate_uniform_layouts("particles_composite", PARTICLES_COMPOSITE_WGSL, comp_size);
+
+    for (id, src, expected_u) in [
+        ("particles_sim", PARTICLES_SIM_WGSL, sim_size),
+        ("particles_render", PARTICLES_RENDER_WGSL, render_size),
+        ("particles_composite", PARTICLES_COMPOSITE_WGSL, comp_size),
+    ] {
+        let module = naga::front::wgsl::parse_str(src).unwrap();
+        let mut layouter = naga::proc::Layouter::default();
+        layouter.update(module.to_ctx()).unwrap();
+        let uniform_sizes: Vec<u64> = module
+            .global_variables
+            .iter()
+            .filter(|(_, var)| var.space == naga::AddressSpace::Uniform)
+            .map(|(_, var)| u64::from(layouter[var.ty].size))
+            .collect();
+        assert_eq!(
+            uniform_sizes,
+            [expected_u],
+            "shader `{id}` uniform layout must match Rust #[repr(C)] size"
+        );
+        for (handle, ty) in module.types.iter() {
+            if ty.name.as_deref() == Some("ParticleState") {
+                let layout = layouter[handle];
+                assert_eq!(
+                    u64::from(layout.size),
+                    state_size,
+                    "shader `{id}` ParticleState size mismatch"
+                );
+                assert_eq!(layout.alignment.round_up(1), 16);
+            }
+        }
     }
 }

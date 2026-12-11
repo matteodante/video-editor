@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "3D GPU Particles",
+    "maxCountBadge": "{{count}} max",
+    "presets": {
+      "label": "Presets",
+      "sparks": "Sparks",
+      "snow": "Snow",
+      "dust": "Dust",
+      "smoke": "Smoke"
+    },
+    "emitter": {
+      "shape": "Emitter Shape",
+      "shapes": {
+        "point": "Point",
+        "box": "Box",
+        "sphere": "Sphere",
+        "layer": "Layer"
+      },
+      "boxSize": "Size {{axis}}",
+      "sphereRadius": "Sphere Radius",
+      "layerWidth": "Width",
+      "layerHeight": "Height",
+      "originAxis": "Origin {{axis}}",
+      "birthRate": "Birth Rate",
+      "lifetime": "Lifetime",
+      "maxParticles": "Max Particles",
+      "seed": "Seed",
+      "randomizeSeed": "Randomize Seed",
+      "initialSpeed": "Speed",
+      "spreadDeg": "Spread"
+    },
+    "physics": {
+      "title": "Physics & Curl Turbulence",
+      "gravityAxis": "Gravity {{axis}}",
+      "drag": "Drag",
+      "turbulenceStrength": "Turbulence Strength",
+      "turbulenceScale": "Noise Scale",
+      "turbulenceSpeed": "Noise Speed"
+    },
+    "visual": {
+      "title": "Sprite & Shading",
+      "sprites": {
+        "softCircle": "Soft",
+        "spark": "Spark",
+        "smoke": "Smoke",
+        "star": "Star",
+        "texture": "Tex"
+      },
+      "blendModes": {
+        "alpha": "Alpha",
+        "additive": "Additive"
+      },
+      "motionBlurStretch": "Motion Blur Stretch",
+      "sizeOverLife": "Size Over Life",
+      "colorOverLife": "Color Over Life",
+      "addStop": "Add Stop",
+      "removeStop": "Remove Stop"
+    },
+    "overlay": {
+      "label": "3D Particle Emitter Overlay",
+      "originHandle": "Drag emitter origin",
+      "directionHandle": "Drag emission direction",
+      "boundsHandle": "Resize emitter bounds"
+    }
+  }
+}

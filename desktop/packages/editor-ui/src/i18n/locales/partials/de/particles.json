@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "3D-GPU-Partikel",
+    "maxCountBadge": "max. {{count}}",
+    "presets": {
+      "label": "Vorlagen",
+      "sparks": "Funken",
+      "snow": "Schnee",
+      "dust": "Staub",
+      "smoke": "Rauch"
+    },
+    "emitter": {
+      "shape": "Emitter-Form",
+      "shapes": {
+        "point": "Punkt",
+        "box": "Quader",
+        "sphere": "Kugel",
+        "layer": "Ebene"
+      },
+      "boxSize": "Größe {{axis}}",
+      "sphereRadius": "Kugelradius",
+      "layerWidth": "Breite",
+      "layerHeight": "Höhe",
+      "originAxis": "Ursprung {{axis}}",
+      "birthRate": "Emissionsrate",
+      "lifetime": "Lebensdauer",
+      "maxParticles": "Max. Partikel",
+      "seed": "Startwert",
+      "randomizeSeed": "Zufälliger Startwert",
+      "initialSpeed": "Geschwindigkeit",
+      "spreadDeg": "Streuung"
+    },
+    "physics": {
+      "title": "Physik & Curl-Turbulenz",
+      "gravityAxis": "Schwerkraft {{axis}}",
+      "drag": "Luftwiderstand",
+      "turbulenceStrength": "Turbulenzstärke",
+      "turbulenceScale": "Rauschskala",
+      "turbulenceSpeed": "Rauschtempo"
+    },
+    "visual": {
+      "title": "Sprite & Darstellung",
+      "sprites": {
+        "softCircle": "Weich",
+        "spark": "Funke",
+        "smoke": "Rauch",
+        "star": "Stern",
+        "texture": "Tex"
+      },
+      "blendModes": {
+        "alpha": "Alpha",
+        "additive": "Additiv"
+      },
+      "motionBlurStretch": "Bewegungsunschärfe",
+      "sizeOverLife": "Größe über Lebensdauer",
+      "colorOverLife": "Farbe über Lebensdauer",
+      "addStop": "Punkt hinzufügen",
+      "removeStop": "Punkt entfernen"
+    },
+    "overlay": {
+      "label": "3D-Partikel-Emitter-Overlay",
+      "originHandle": "Emitter-Ursprung ziehen",
+      "directionHandle": "Emissionsrichtung ziehen",
+      "boundsHandle": "Emitter-Grenzen skalieren"
+    }
+  }
+}
