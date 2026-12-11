@@ -3354,6 +3354,112 @@ pub fn render_project_frame(
     })
 }
 
+#[napi(object)]
+pub struct CollectProjectRequestJs {
+    pub project_json: String,
+    pub destination_dir: String,
+    pub mode: String,
+    pub handle_frames: Option<u32>,
+    pub media_files: Option<HashMap<String, String>>,
+    pub extra_sidecars: Option<Vec<String>>,
+}
+
+#[napi(object)]
+pub struct CollectManifestEntryJs {
+    pub id: String,
+    pub kind: String,
+    pub source_path: String,
+    pub relative_path: String,
+    pub bytes: f64,
+    pub sha256: String,
+    pub trimmed: bool,
+    pub handle_frames: u32,
+    pub trim_start_frame: Option<i64>,
+    pub trim_end_frame: Option<i64>,
+    pub trim_offset_frames: i64,
+}
+
+#[napi(object)]
+pub struct CollectProjectSummaryJs {
+    pub destination_dir: String,
+    pub project_path: String,
+    pub manifest_path: String,
+    pub mode: String,
+    pub handle_frames: u32,
+    pub total_bytes: f64,
+    pub collected_count: u32,
+    pub trimmed_count: u32,
+    pub entries: Vec<CollectManifestEntryJs>,
+}
+
+#[napi]
+pub fn collect_project_files(request: CollectProjectRequestJs) -> Result<CollectProjectSummaryJs> {
+    use editor_engine::project_collect::{
+        CollectAssetKind, CollectMode, CollectOptions, collect_project_files as run_collect,
+    };
+
+    let mode = match request.mode.as_str() {
+        "full" => CollectMode::Full,
+        "trimmed" => CollectMode::Trimmed,
+        other => {
+            return Err(reason(format!(
+                "unknown collect mode `{other}` (expected `full` or `trimmed`)"
+            )));
+        }
+    };
+    let options = CollectOptions {
+        destination_dir: PathBuf::from(request.destination_dir),
+        mode,
+        handle_frames: request.handle_frames.unwrap_or(24),
+        extra_sidecars: request
+            .extra_sidecars
+            .unwrap_or_default()
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
+    };
+    let media_map = files_of(request.media_files);
+    let summary = run_collect(&request.project_json, &media_map, &options).map_err(reason)?;
+    let kind_str = |k: CollectAssetKind| match k {
+        CollectAssetKind::Media => "media",
+        CollectAssetKind::Lut => "lut",
+        CollectAssetKind::Ocio => "ocio",
+        CollectAssetKind::Shadow => "shadow",
+        CollectAssetKind::Sidecar => "sidecar",
+    };
+    Ok(CollectProjectSummaryJs {
+        destination_dir: summary.destination_dir,
+        project_path: summary.project_path,
+        manifest_path: summary.manifest_path,
+        mode: match summary.mode {
+            CollectMode::Full => "full".to_owned(),
+            CollectMode::Trimmed => "trimmed".to_owned(),
+        },
+        handle_frames: summary.handle_frames,
+        total_bytes: summary.total_bytes as f64,
+        collected_count: summary.collected_count as u32,
+        trimmed_count: summary.trimmed_count as u32,
+        entries: summary
+            .manifest
+            .entries
+            .into_iter()
+            .map(|e| CollectManifestEntryJs {
+                id: e.id,
+                kind: kind_str(e.kind).to_owned(),
+                source_path: e.source_path,
+                relative_path: e.relative_path,
+                bytes: e.bytes as f64,
+                sha256: e.sha256,
+                trimmed: e.trimmed,
+                handle_frames: e.handle_frames,
+                trim_start_frame: e.trim_start_frame,
+                trim_end_frame: e.trim_end_frame,
+                trim_offset_frames: e.trim_offset_frames,
+            })
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

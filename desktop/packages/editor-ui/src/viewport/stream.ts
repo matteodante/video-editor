@@ -45,7 +45,21 @@ function viewerAudioClock(viewers: MediaViewerBridge, key: MediaViewerKey): Audi
  * stream needs the viewer open before `info()` is read: the caller mounts the viewport after
  * `viewers.open` resolves.
  */
-export function resolveViewportStream(host: HostBridge, viewerKey?: MediaViewerKey): ViewportStream {
+export function resolveViewportStream(
+  host: HostBridge,
+  viewerKey?: MediaViewerKey,
+  streamKey?: 'second-monitor',
+): ViewportStream {
+  if (viewerKey === undefined && streamKey === 'second-monitor') {
+    return {
+      info: () => host.frames.info(),
+      subscribe: (onFrame) =>
+        host.frames.subscribeViewport?.('second-monitor', onFrame) ?? host.frames.subscribe(onFrame),
+      // Main window owns the audio output clock; transmit window renders video only.
+      startAudio: () => {},
+      audio: undefined,
+    }
+  }
   if (viewerKey === undefined) {
     return {
       info: () => host.frames.info(),

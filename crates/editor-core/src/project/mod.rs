@@ -1,10 +1,14 @@
 mod audio;
+pub mod collect;
 pub mod io;
 #[cfg(test)]
 mod tests;
 mod timeline;
 pub(crate) mod types;
 
+pub use collect::{
+    CollectedExtraAsset, ExtraAssetKind, InlineCubeLut, MediaTrimUsage, TrimmedMediaOffset,
+};
 pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_overlay};
 pub use types::{
     AdjustmentLayer, AutoOrientMode, ClipLook, ColorManagement, Composition, Content, Controller,

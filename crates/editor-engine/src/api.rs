@@ -862,6 +862,16 @@ impl EngineApi {
         drop(data);
         Ok((width, height, pixels, diag))
     }
+
+    /// Collects all media, LUTs, local OCIO config, and sidecars referenced by this session's
+    /// project into a self-contained portable directory.
+    pub fn collect_project_files(
+        &self,
+        options: &crate::project_collect::CollectOptions,
+    ) -> Result<crate::project_collect::CollectSummary, String> {
+        let project_json = self.session.to_json().map_err(|e| e.to_string())?;
+        crate::project_collect::collect_project_files(&project_json, &self.media_files, options)
+    }
 }
 
 pub(crate) fn _journal_entry_marker(_: JournalEntry) {}

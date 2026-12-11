@@ -42,7 +42,10 @@ import {
   useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
-import { importBundleExportDialog } from '@/features/editor/deps/project-bundle'
+import {
+  importBundleExportDialog,
+  importCollectProjectDialog,
+} from '@/features/editor/deps/project-bundle'
 import { useMediaLibraryStore, importProxyService } from '@/features/editor/deps/media-library'
 import {
   importFilmstripCache,
@@ -123,6 +126,11 @@ const LazyExportDialog = lazy(() =>
 const LazyBundleExportDialog = lazy(() =>
   importBundleExportDialog().then((module) => ({
     default: module.BundleExportDialog,
+  })),
+)
+const LazyCollectProjectDialog = lazy(() =>
+  importCollectProjectDialog().then((module) => ({
+    default: module.CollectProjectDialog,
   })),
 )
 const LazyExportsDialog = lazy(() =>
@@ -391,6 +399,7 @@ export const LoadedEditor = memo(function LoadedEditor({
   const router = useRouter()
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [bundleExportDialogOpen, setBundleExportDialogOpen] = useState(false)
+  const [collectDialogOpen, setCollectDialogOpen] = useState(false)
   const [renderQueueOpen, setRenderQueueOpen] = useState(false)
   const renderQueueActiveCount = useRenderQueueStore(
     (s) => s.jobs.filter((j) => j.status === 'queued' || j.status === 'rendering').length,
@@ -581,6 +590,11 @@ export const LoadedEditor = memo(function LoadedEditor({
     previousWorkspaceRef.current = workspace
 
     usePlaybackStore.getState().setPreviewFrame(null)
+    if (workspace === 'audio') {
+      useMixerStore.getState().setPanelOpen(true)
+    } else if (previousWorkspace === 'audio') {
+      useMixerStore.getState().setPanelOpen(false)
+    }
 
     const timelinePanel = timelinePanelRef.current
     if (!timelinePanel) return
@@ -671,6 +685,11 @@ export const LoadedEditor = memo(function LoadedEditor({
     setBundleExportDialogOpen(true)
   }, [project.name])
 
+  const handleCollectProject = useCallback(() => {
+    void importCollectProjectDialog()
+    setCollectDialogOpen(true)
+  }, [])
+
   useEditorHotkeys({
     onSave: handleSave,
     onExport: handleExport,
@@ -701,6 +720,7 @@ export const LoadedEditor = memo(function LoadedEditor({
           onSave={handleSave}
           onExport={handleExport}
           onExportBundle={handleExportBundle}
+          onCollectProject={handleCollectProject}
           onOpenRenderQueue={handleOpenRenderQueue}
           renderQueueCount={renderQueueActiveCount}
         />
@@ -855,6 +875,16 @@ export const LoadedEditor = memo(function LoadedEditor({
             projectId={projectId}
             onBeforeExport={handleSave}
             fileHandle={bundleFileHandle}
+          />
+        )}
+
+        {/* Collect Project Files Dialog */}
+        {collectDialogOpen && (
+          <LazyCollectProjectDialog
+            open={collectDialogOpen}
+            onClose={() => setCollectDialogOpen(false)}
+            projectId={projectId}
+            onBeforeCollect={handleSave}
           />
         )}
       </Suspense>

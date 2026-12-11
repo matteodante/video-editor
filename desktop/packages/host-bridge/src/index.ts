@@ -63,7 +63,87 @@ export interface HostBridge {
   readonly cloudAuth?: CloudAuthBridge
   readonly ai?: AiBridge
   readonly captions?: CaptionsBridge
+  readonly projectCollect?: ProjectCollectBridge
+  readonly secondMonitor?: SecondMonitorBridge
   readonly diagnostics?: HostDiagnostics
+}
+
+export type ProjectCollectMode = 'full' | 'trimmed'
+
+export interface ProjectCollectRequest {
+  readonly projectJson: string
+  readonly destinationDir: string
+  readonly mode: ProjectCollectMode
+  readonly handleFrames?: number
+  readonly mediaFiles?: Record<string, string>
+  readonly extraSidecars?: readonly string[]
+}
+
+export interface ProjectCollectManifestEntry {
+  readonly id: string
+  readonly kind: 'media' | 'lut' | 'ocio' | 'shadow' | 'sidecar' | string
+  readonly sourcePath: string
+  readonly relativePath: string
+  readonly bytes: number
+  readonly sha256: string
+  readonly trimmed: boolean
+  readonly handleFrames: number
+  readonly trimStartFrame?: number | null
+  readonly trimEndFrame?: number | null
+  readonly trimOffsetFrames: number
+}
+
+export interface ProjectCollectSummary {
+  readonly destinationDir: string
+  readonly projectPath: string
+  readonly manifestPath: string
+  readonly mode: ProjectCollectMode
+  readonly handleFrames: number
+  readonly totalBytes: number
+  readonly collectedCount: number
+  readonly trimmedCount: number
+  readonly entries: readonly ProjectCollectManifestEntry[]
+}
+
+export interface ProjectCollectBridge {
+  collect(request: ProjectCollectRequest): Promise<ProjectCollectSummary>
+}
+
+export interface DisplayBounds {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface TransmitDisplayInfo {
+  readonly id: number
+  readonly label: string
+  readonly primary: boolean
+  readonly bounds: DisplayBounds
+  readonly scaleFactor: number
+  readonly internal: boolean
+}
+
+export interface SecondMonitorState {
+  readonly open: boolean
+  readonly displayId: number | null
+  readonly fullscreen: boolean
+  readonly displays: readonly TransmitDisplayInfo[]
+}
+
+export interface SecondMonitorOpenOptions {
+  readonly displayId?: number
+  readonly fullscreen?: boolean
+}
+
+export interface SecondMonitorBridge {
+  listDisplays(): Promise<readonly TransmitDisplayInfo[]>
+  getState(): Promise<SecondMonitorState>
+  open(options?: SecondMonitorOpenOptions): Promise<SecondMonitorState>
+  close(): Promise<SecondMonitorState>
+  toggle(options?: SecondMonitorOpenOptions): Promise<SecondMonitorState>
+  onStateChange(listener: (state: SecondMonitorState) => void): () => void
 }
 
 /** A speech-to-text model the native engine offers (pinned files, SHA-256 checked on install). */

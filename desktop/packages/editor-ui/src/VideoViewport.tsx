@@ -48,6 +48,8 @@ export interface VideoViewportProps {
    * on the viewer's generation, because the stream info is read once at mount.
    */
   viewerKey?: MediaViewerKey
+  /** Subscribe to the clean second-monitor transmit stream (video-only, no duplicate audio clock). */
+  streamKey?: 'second-monitor'
 }
 
 const PRESENTER = `(${presenterMain.toString()})(self)`
@@ -71,8 +73,12 @@ export function VideoViewport({
   playbackRate = 1,
   totalFrames,
   viewerKey,
+  streamKey,
 }: VideoViewportProps) {
-  const stream = useMemo(() => resolveViewportStream(host, viewerKey), [host, viewerKey])
+  const stream = useMemo(
+    () => resolveViewportStream(host, viewerKey, streamKey),
+    [host, viewerKey, streamKey],
+  )
   const emitPresenter = useCallback(
     (event: string, data?: Record<string, unknown>, level?: 'info' | 'warn' | 'error') =>
       host.diagnostics?.emit?.('presenter', event, viewerKey ? { ...data, viewportKey: viewerKey } : data, level),

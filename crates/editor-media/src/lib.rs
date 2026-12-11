@@ -6,6 +6,7 @@ pub mod ahead;
 pub mod audio;
 pub mod decode;
 pub mod encode;
+pub mod encode_trim;
 pub mod index;
 pub mod picture;
 pub mod probe;

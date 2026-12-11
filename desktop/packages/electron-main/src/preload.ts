@@ -29,8 +29,12 @@ import {
   type NativeFileInfo,
   type NativeSaveFileFilter,
   type NativeTranscript,
+  type ProjectCollectRequest,
+  type ProjectCollectSummary,
   type RamCacheStatus,
   type ScopeConfigureOptions,
+  type SecondMonitorOpenOptions,
+  type SecondMonitorState,
   type SourceSpan,
   type ScopeEngineFrame,
   type SessionDelta,
@@ -43,6 +47,7 @@ import {
   type TranscribeProgress,
   type TranscribeRequest,
   type TranscriptionModel,
+  type TransmitDisplayInfo,
   type ViewportAttachment,
   type ViewportFrame,
   type ViewportKey,
@@ -74,6 +79,13 @@ import {
   CAPTIONS_OPEN_FILE_CHANNEL,
   CAPTIONS_SAVE_FILE_CHANNEL,
   CAPTIONS_WRITE_BESIDE_CHANNEL,
+  PROJECT_COLLECT_CHANNEL,
+  SECOND_MONITOR_CLOSE_CHANNEL,
+  SECOND_MONITOR_GET_STATE_CHANNEL,
+  SECOND_MONITOR_LIST_DISPLAYS_CHANNEL,
+  SECOND_MONITOR_OPEN_CHANNEL,
+  SECOND_MONITOR_STATE_EVENT_CHANNEL,
+  SECOND_MONITOR_TOGGLE_CHANNEL,
   type AudioMonitorCommand,
   type KeyedProgressEvent,
   type MixerLiveCommand,
@@ -208,6 +220,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   const cacheStatusSubscribers = new Set<(status: RamCacheStatus) => void>()
   const deltaSubscribers = new Set<(delta: SessionDelta) => void>()
   const recoveredSubscribers = new Set<(event: SessionRecoveredEvent) => void>()
+  const secondMonitorSubscribers = new Set<(state: SecondMonitorState) => void>()
   ipcRenderer.on(ENGINE_CACHE_STATUS_EVENT_CHANNEL, (_e, status: RamCacheStatus) => {
     if (!status) return
     for (const cb of cacheStatusSubscribers) cb(status)
@@ -219,6 +232,10 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   ipcRenderer.on(SESSION_RECOVERED_EVENT_CHANNEL, (_e, event: SessionRecoveredEvent) => {
     if (!event) return
     for (const cb of recoveredSubscribers) cb(event)
+  })
+  ipcRenderer.on(SECOND_MONITOR_STATE_EVENT_CHANNEL, (_e, state: SecondMonitorState) => {
+    if (!state) return
+    for (const cb of secondMonitorSubscribers) cb(state)
   })
   const proxyProgressSubscribers = new Map<string, Set<(progress: number) => void>>()
   ipcRenderer.on(MEDIA_PROXY_PROGRESS_CHANNEL, (_e, payload: { mediaId?: unknown; progress?: unknown }) => {
@@ -756,6 +773,26 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(CAPTIONS_SAVE_FILE_CHANNEL, cues, format, defaultName) as Promise<string | null>,
       writeBeside: (cues: readonly SubtitleCue[], videoPath: string) =>
         ipcRenderer.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, videoPath) as Promise<string>,
+    },
+    projectCollect: {
+      collect: (request: ProjectCollectRequest) =>
+        ipcRenderer.invoke(PROJECT_COLLECT_CHANNEL, request) as Promise<ProjectCollectSummary>,
+    },
+    secondMonitor: {
+      listDisplays: () =>
+        ipcRenderer.invoke(SECOND_MONITOR_LIST_DISPLAYS_CHANNEL) as Promise<readonly TransmitDisplayInfo[]>,
+      getState: () => ipcRenderer.invoke(SECOND_MONITOR_GET_STATE_CHANNEL) as Promise<SecondMonitorState>,
+      open: (openOptions?: SecondMonitorOpenOptions) =>
+        ipcRenderer.invoke(SECOND_MONITOR_OPEN_CHANNEL, openOptions) as Promise<SecondMonitorState>,
+      close: () => ipcRenderer.invoke(SECOND_MONITOR_CLOSE_CHANNEL) as Promise<SecondMonitorState>,
+      toggle: (openOptions?: SecondMonitorOpenOptions) =>
+        ipcRenderer.invoke(SECOND_MONITOR_TOGGLE_CHANNEL, openOptions) as Promise<SecondMonitorState>,
+      onStateChange: (listener: (state: SecondMonitorState) => void) => {
+        secondMonitorSubscribers.add(listener)
+        return () => {
+          secondMonitorSubscribers.delete(listener)
+        }
+      },
     },
     diagnostics: {
       record(kind, value) {

@@ -4,6 +4,7 @@ import { GlobalTooltip } from '@/components/ui/global-tooltip'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { WorkspaceGate } from '@/features/workspace-gate/workspace-gate'
+import { SecondMonitorTransmitView } from '@/features/workspaces'
 import { router } from './app/router'
 import { useEditorExtensions } from './extensions'
 
@@ -51,6 +52,17 @@ export function App() {
       window.removeEventListener('freecut:ensure-toaster', show)
     }
   }, [])
+
+  const isTransmitWindow =
+    typeof window !== 'undefined' && window.location.pathname === '/transmit'
+
+  if (isTransmitWindow) {
+    return (
+      <ErrorBoundary level="app">
+        <SecondMonitorTransmitView />
+      </ErrorBoundary>
+    )
+  }
 
   return (
     <ErrorBoundary level="app">

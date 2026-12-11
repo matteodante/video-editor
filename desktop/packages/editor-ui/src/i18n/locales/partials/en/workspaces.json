@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Editor workspaces",
+    "presets": {
+      "edit": "Editing",
+      "color": "Color",
+      "motion": "Motion",
+      "audio": "Audio"
+    },
+    "manageWorkspaces": "Manage workspaces and panel docks",
+    "dockLayoutTitle": "Dock Layout",
+    "resetPreset": "Reset",
+    "dragHint": "Drag panels between dock zones to customize this workspace.",
+    "emptyZone": "Drop panel here",
+    "zones": {
+      "left": "Left Dock",
+      "center": "Center",
+      "right": "Right Dock",
+      "bottom": "Bottom Dock"
+    },
+    "panelsTitle": "Visible Panels",
+    "panels": {
+      "media": "Media",
+      "preview": "Preview",
+      "properties": "Inspector",
+      "timeline": "Timeline",
+      "scopes": "Scopes",
+      "audioMixer": "Audio Mixer"
+    },
+    "customWorkspacesTitle": "Custom Workspaces",
+    "noCustomWorkspaces": "No saved custom workspaces yet.",
+    "deleteCustomAria": "Delete custom workspace {{name}}",
+    "customNamePlaceholder": "New workspace name…",
+    "saveCustom": "Save",
+    "transmit": {
+      "label": "Transmit",
+      "toggleAria": "Toggle second-monitor video transmit",
+      "startTooltip": "Send clean video output to a second display",
+      "stopTooltip": "Stop second-monitor video transmit",
+      "selectDisplayAria": "Choose video transmit display",
+      "menuTitle": "Video Transmit Output",
+      "refreshDisplays": "Refresh displays",
+      "singleDisplayHint": "One display detected. You can still open a clean windowed or full-screen transmit preview.",
+      "primaryBadge": "Primary",
+      "fullscreen": "Full Screen",
+      "windowed": "Windowed",
+      "stop": "Stop Transmit",
+      "waitingStream": "Waiting for video stream…",
+      "escHint": "Press Esc to exit transmit"
+    },
+    "collect": {
+      "menuAction": "Collect Project Files…",
+      "title": "Collect Project Files",
+      "description": "Copy all referenced media, LUTs, color configs, and sidecars into a self-contained portable folder.",
+      "desktopRequired": "Collect Project Files is available in the desktop application.",
+      "destinationLabel": "Destination Folder",
+      "destinationPlaceholder": "Choose an empty or new folder…",
+      "browse": "Browse…",
+      "modeLabel": "Media Copy Mode",
+      "modeFull": "Full Copy",
+      "modeFullHint": "Copy complete original media files unchanged.",
+      "modeTrimmed": "Trimmed Copy",
+      "modeTrimmedHint": "Losslessly trim used clip ranges with configurable frame handles.",
+      "handlesLabel": "Trim Handles",
+      "handlesFrames": "{{count}} frames",
+      "collecting": "Collecting…",
+      "collectAction": "Collect Files",
+      "failed": "Failed to collect project files.",
+      "successSummary": "Collected {{count}} files ({{trimmed}} trimmed) — {{size}}"
+    }
+  }
+}

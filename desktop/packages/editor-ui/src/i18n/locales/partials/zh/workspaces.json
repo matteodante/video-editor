@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "编辑器工作区",
+    "presets": {
+      "edit": "剪辑",
+      "color": "调色",
+      "motion": "动态",
+      "audio": "音频"
+    },
+    "manageWorkspaces": "管理工作区与面板停靠",
+    "dockLayoutTitle": "停靠布局",
+    "resetPreset": "重置",
+    "dragHint": "在停靠区域之间拖动面板以自定义当前工作区。",
+    "emptyZone": "将面板拖放到此处",
+    "zones": {
+      "left": "左侧停靠区",
+      "center": "中央区域",
+      "right": "右侧停靠区",
+      "bottom": "底部停靠区"
+    },
+    "panelsTitle": "可见面板",
+    "panels": {
+      "media": "媒体",
+      "preview": "预览",
+      "properties": "检查器",
+      "timeline": "时间线",
+      "scopes": "示波器",
+      "audioMixer": "混音器"
+    },
+    "customWorkspacesTitle": "自定义工作区",
+    "noCustomWorkspaces": "尚未保存自定义工作区。",
+    "deleteCustomAria": "删除自定义工作区 {{name}}",
+    "customNamePlaceholder": "新工作区名称…",
+    "saveCustom": "保存",
+    "transmit": {
+      "label": "外接输出",
+      "toggleAria": "切换副屏视频输出",
+      "startTooltip": "向第二显示器发送纯净视频画面",
+      "stopTooltip": "停止副屏视频输出",
+      "selectDisplayAria": "选择视频输出显示器",
+      "menuTitle": "外接视频输出",
+      "refreshDisplays": "刷新显示器",
+      "singleDisplayHint": "仅检测到一台显示器，仍可打开纯净窗口或全屏输出预览。",
+      "primaryBadge": "主屏",
+      "fullscreen": "全屏",
+      "windowed": "窗口",
+      "stop": "停止输出",
+      "waitingStream": "正在等待视频流…",
+      "escHint": "按 Esc 键退出视频输出"
+    },
+    "collect": {
+      "menuAction": "收集项目文件…",
+      "title": "收集项目文件",
+      "description": "将引用的所有媒体、LUT、色彩配置及附属字幕文件复制到独立的便携文件夹。",
+      "desktopRequired": "收集项目文件功能仅在桌面应用中可用。",
+      "destinationLabel": "目标文件夹",
+      "destinationPlaceholder": "选择空文件夹或新建文件夹…",
+      "browse": "浏览…",
+      "modeLabel": "媒体复制模式",
+      "modeFull": "完整复制",
+      "modeFullHint": "原样复制完整的原始媒体文件。",
+      "modeTrimmed": "裁剪复制",
+      "modeTrimmedHint": "按可配置的帧余量无损裁剪已使用的片段范围。",
+      "handlesLabel": "裁剪余量",
+      "handlesFrames": "{{count}} 帧",
+      "collecting": "正在收集…",
+      "collectAction": "收集文件",
+      "failed": "收集项目文件失败。",
+      "successSummary": "已收集 {{count}} 个文件（其中 {{trimmed}} 个已裁剪） — {{size}}"
+    }
+  }
+}

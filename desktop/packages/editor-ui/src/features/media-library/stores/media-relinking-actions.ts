@@ -17,6 +17,7 @@ import {
 } from '../deps/timeline-services'
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { createLogger } from '@/shared/logging/logger'
+import { getHostBridge } from '@/studio/desktop/bridge'
 
 const logger = createLogger('MediaRelinkingActions')
 
@@ -159,6 +160,7 @@ export function createRelinkingActions(
   | 'relinkMediaBatch'
   | 'relinkMediaPath'
   | 'relinkMediaPathBatch'
+  | 'relinkMissingMediaFromFolder'
   | 'openMissingMediaDialog'
   | 'closeMissingMediaDialog'
   | 'setOrphanedClips'
@@ -308,6 +310,45 @@ export function createRelinkingActions(
       }
 
       return { success, failed }
+    },
+
+    relinkMissingMediaFromFolder: async (dirPath, targets) => {
+      const files = getHostBridge()?.files
+      if (!files) {
+        return { matched: 0, success: [], failed: [] }
+      }
+      const state = get()
+      const itemsToMatch =
+        targets ??
+        Array.from(state.brokenMediaInfo.values()).map((info) => ({
+          mediaId: info.mediaId,
+          fileName: info.fileName,
+        }))
+      if (itemsToMatch.length === 0) {
+        return { matched: 0, success: [], failed: [] }
+      }
+      const fileNames = Array.from(new Set(itemsToMatch.map((item) => item.fileName)))
+      const matches = await files.scanFolderForMedia(dirPath, fileNames)
+      const relinks: Array<{
+        mediaId: string
+        info: { path: string; name: string; size: number; mtimeMs: number }
+      }> = []
+      for (const item of itemsToMatch) {
+        const hit =
+          matches[item.fileName] ??
+          matches[item.fileName.toLowerCase()] ??
+          Object.entries(matches).find(
+            ([name]) => name.toLowerCase() === item.fileName.toLowerCase(),
+          )?.[1]
+        if (hit) {
+          relinks.push({ mediaId: item.mediaId, info: hit })
+        }
+      }
+      if (relinks.length === 0) {
+        return { matched: 0, success: [], failed: [] }
+      }
+      const { success, failed } = await get().relinkMediaPathBatch(relinks)
+      return { matched: relinks.length, success, failed }
     },
 
     openMissingMediaDialog: () => set({ showMissingMediaDialog: true }),
