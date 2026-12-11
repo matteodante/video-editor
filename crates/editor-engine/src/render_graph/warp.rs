@@ -396,3 +396,161 @@ impl WarpPass {
         Ok(final_tex)
     }
 }
+
+/// Returns true when an effect `kind` is handled by [`WarpPass`].
+pub fn is_warp_effect_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "gpu-puppet"
+            | "puppet"
+            | "puppet-pin"
+            | "gpu-mesh-warp"
+            | "mesh-warp"
+            | "gpu-bezier-warp"
+            | "bezier-warp"
+            | "gpu-liquify"
+            | "liquify"
+    )
+}
+
+/// Parses a timeline [`editor_core::effects::Effect`] into a [`WarpOp`] for [`WarpPass`].
+/// Returns `Ok(None)` when the warp effect is disabled/bypassed or carries an identity/no-op state.
+pub fn parse_warp_op_from_effect(
+    effect: &editor_core::effects::Effect,
+    canvas_size: (u32, u32),
+) -> Result<Option<WarpOp>, String> {
+    use editor_core::effects::Param;
+    if matches!(effect.params.get("enabled"), Some(Param::Bool(false)))
+        || matches!(effect.params.get("bypassed"), Some(Param::Bool(true)))
+    {
+        return Ok(None);
+    }
+    let get_f32 = |key: &str, default: f32| -> f32 {
+        match effect.params.get(key) {
+            Some(Param::Number(n)) if n.is_finite() => *n as f32,
+            _ => default,
+        }
+    };
+    let get_u32 = |key: &str, default: u32| -> u32 {
+        match effect.params.get(key) {
+            Some(Param::Number(n)) if n.is_finite() && *n >= 1.0 => n.round() as u32,
+            _ => default,
+        }
+    };
+    let get_str = |key: &str| -> Option<&str> {
+        match effect.params.get(key) {
+            Some(Param::Text(s)) if !s.is_empty() => Some(s.as_str()),
+            _ => None,
+        }
+    };
+
+    match effect.kind.as_str() {
+        "gpu-puppet" | "puppet" | "puppet-pin" => {
+            let pins: Vec<PuppetPin> = match get_str("pins") {
+                Some(raw) => serde_json::from_str(raw)
+                    .map_err(|e| format!("invalid puppet pins JSON: {e}"))?,
+                None => Vec::new(),
+            };
+            if pins.is_empty() {
+                return Ok(None);
+            }
+            let mesh = match get_str("mesh") {
+                Some(raw) => serde_json::from_str::<PuppetMesh>(raw)
+                    .map_err(|e| format!("invalid puppet mesh JSON: {e}"))?,
+                None => {
+                    let density = get_u32("density", 8).clamp(2, 64);
+                    PuppetMesh::from_grid(
+                        canvas_size.0.max(2),
+                        canvas_size.1.max(2),
+                        density,
+                        density,
+                    )
+                }
+            };
+            let arap_iterations = get_u32("iterations", 8).clamp(1, 32);
+            let opacity = get_f32("opacity", 1.0).clamp(0.0, 1.0);
+            Ok(Some(WarpOp::Puppet {
+                mesh,
+                pins,
+                arap_iterations,
+                options: PuppetRenderOptions {
+                    opacity,
+                    alpha_cutoff: 1.0e-4,
+                },
+            }))
+        }
+        "gpu-mesh-warp" | "mesh-warp" => {
+            let grid: MeshWarpGrid = match get_str("grid") {
+                Some(raw) => serde_json::from_str(raw)
+                    .map_err(|e| format!("invalid mesh-warp grid JSON: {e}"))?,
+                None => {
+                    let rows = get_u32("rows", 4).clamp(1, 16);
+                    let cols = get_u32("cols", 4).clamp(1, 16);
+                    MeshWarpGrid::identity(rows, cols)
+                }
+            };
+            let subdivisions_per_cell = get_u32("subdivisions", 8).clamp(1, 32);
+            let opacity = get_f32("opacity", 1.0).clamp(0.0, 1.0);
+            Ok(Some(WarpOp::MeshWarp {
+                grid,
+                subdivisions_per_cell,
+                opacity,
+            }))
+        }
+        "gpu-bezier-warp" | "bezier-warp" => {
+            let mut spec: BezierWarpSpec = match get_str("spec").or_else(|| get_str("points")) {
+                Some(raw) => serde_json::from_str(raw)
+                    .map_err(|e| format!("invalid bezier-warp spec JSON: {e}"))?,
+                None => BezierWarpSpec::identity(),
+            };
+            // Allow individual numeric handle overrides if present (e.g. topLeftX/Y).
+            let pair = |kx: &str, ky: &str, cur: [f32; 2]| -> [f32; 2] {
+                [get_f32(kx, cur[0]), get_f32(ky, cur[1])]
+            };
+            spec.top_left = pair("topLeftX", "topLeftY", spec.top_left);
+            spec.top_right = pair("topRightX", "topRightY", spec.top_right);
+            spec.bottom_right = pair("bottomRightX", "bottomRightY", spec.bottom_right);
+            spec.bottom_left = pair("bottomLeftX", "bottomLeftY", spec.bottom_left);
+            let subdivisions = get_u32("subdivisions", 24).clamp(1, 128);
+            let opacity = get_f32("opacity", 1.0).clamp(0.0, 1.0);
+            Ok(Some(WarpOp::BezierWarp {
+                spec,
+                subdivisions,
+                opacity,
+            }))
+        }
+        "gpu-liquify" | "liquify" => {
+            let mut spec: LiquifySpec = match get_str("spec") {
+                Some(raw) => serde_json::from_str(raw)
+                    .map_err(|e| format!("invalid liquify spec JSON: {e}"))?,
+                None => {
+                    let strokes = match get_str("strokes") {
+                        Some(raw) => serde_json::from_str(raw)
+                            .map_err(|e| format!("invalid liquify strokes JSON: {e}"))?,
+                        None => Vec::new(),
+                    };
+                    LiquifySpec {
+                        grid_width: get_u32("gridWidth", 128).clamp(8, 512),
+                        grid_height: get_u32("gridHeight", 72).clamp(8, 512),
+                        strokes,
+                        distortion_scale: get_f32("distortionScale", 1.0),
+                    }
+                }
+            };
+            if let Some(Param::Number(pct)) = effect.params.get("distortionPct")
+                && pct.is_finite()
+            {
+                spec.distortion_scale = (*pct as f32) / 100.0;
+            }
+            if spec.strokes.is_empty() {
+                return Ok(None);
+            }
+            let filter = match get_str("filter") {
+                Some("bilinear") => LiquifyFilterMode::Bilinear,
+                _ => LiquifyFilterMode::Bicubic,
+            };
+            Ok(Some(WarpOp::Liquify { spec, filter }))
+        }
+        _ => Ok(None),
+    }
+}

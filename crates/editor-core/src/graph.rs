@@ -229,14 +229,24 @@ pub fn world_with_auto_orient(
     mode: crate::auto_orient::AutoOrientMode,
 ) -> Option<ResolvedTransform> {
     let node = items.node(id)?;
+    let already_applied = items
+        .scope()
+        .and_then(|sc| sc.timeline.layer(id))
+        .is_some_and(|l| {
+            l.auto_orient == mode && mode == crate::auto_orient::AutoOrientMode::AlongPath
+        });
     let resolved = world_of(items, id, node, frame, fps);
-    Some(crate::auto_orient::apply_auto_orient(
-        resolved,
-        node.keyframes,
-        frame - node.from,
-        fps,
-        mode,
-    ))
+    if already_applied {
+        Some(resolved)
+    } else {
+        Some(crate::auto_orient::apply_auto_orient(
+            resolved,
+            node.keyframes,
+            frame - node.from,
+            fps,
+            mode,
+        ))
+    }
 }
 
 pub fn world_of(
@@ -311,7 +321,17 @@ fn local_in(
         Some(k) if k.animates_transform() => animated(items, id, &node.base, k, relative, c, s),
         _ => node.base,
     };
-    apply_post_motion(resolved, &node, c)
+    let mut resolved = apply_post_motion(resolved, &node, c);
+    if let Some(mode) = items
+        .scope()
+        .and_then(|sc| sc.timeline.layer(id))
+        .map(|l| l.auto_orient)
+        && mode == crate::auto_orient::AutoOrientMode::AlongPath
+    {
+        resolved =
+            crate::auto_orient::apply_auto_orient(resolved, node.keyframes, relative, c.fps, mode);
+    }
+    resolved
 }
 
 #[derive(Clone, Copy)]

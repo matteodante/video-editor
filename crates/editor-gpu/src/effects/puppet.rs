@@ -7,7 +7,7 @@
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
 use crate::working::{self, WorkingFormat};
-use std::sync::Mutex;
+use wgpu::util::DeviceExt;
 
 pub const PUPPET_MESH_WGSL: &str = include_str!("wgsl/puppet_mesh.wgsl");
 pub const PUPPET_UNIFORM_BYTES: u64 = 32;
@@ -36,24 +36,16 @@ impl Default for PuppetRenderOptions {
     }
 }
 
-struct BufferCache {
-    vertex_buf: Option<wgpu::Buffer>,
-    vertex_cap_bytes: u64,
-    index_buf: Option<wgpu::Buffer>,
-    index_cap_bytes: u64,
-}
-
 pub struct PuppetRenderer {
     format: wgpu::TextureFormat,
     pool: TexturePool,
     supports_hw_blend: bool,
     mesh_bgl: wgpu::BindGroupLayout,
+    blend_bgl: wgpu::BindGroupLayout,
     unpremul_bgl: wgpu::BindGroupLayout,
-    mesh_pipeline_direct: wgpu::RenderPipeline,
     mesh_pipeline_blend: Option<wgpu::RenderPipeline>,
+    mesh_pipeline_shader_blend: wgpu::RenderPipeline,
     unpremul_pipeline: wgpu::RenderPipeline,
-    uniform_buf: wgpu::Buffer,
-    cache: Mutex<BufferCache>,
 }
 
 impl PuppetRenderer {
@@ -95,6 +87,20 @@ impl PuppetRenderer {
             ],
         });
 
+        let blend_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("puppet-mesh-blend-bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+
         let unpremul_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("puppet-unpremul-bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -132,11 +138,63 @@ impl PuppetRenderer {
             bind_group_layouts: &[Some(&mesh_bgl)],
             immediate_size: 0,
         });
+        let mesh_shader_blend_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("puppet-mesh-shader-blend-layout"),
+                bind_group_layouts: &[Some(&mesh_bgl), Some(&blend_bgl)],
+                immediate_size: 0,
+            });
 
-        let make_mesh_pipeline = |label: &str, blend: Option<wgpu::BlendState>| {
+        let mesh_pipeline_blend = if supports_hw_blend {
+            Some(
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("puppet-mesh-blend"),
+                    layout: Some(&mesh_layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs_mesh"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: 20,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &vertex_attrs,
+                        })],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs_mesh"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                }),
+            )
+        } else {
+            None
+        };
+
+        let mesh_pipeline_shader_blend =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&mesh_layout),
+                label: Some("puppet-mesh-shader-blend"),
+                layout: Some(&mesh_shader_blend_layout),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some("vs_mesh"),
@@ -149,11 +207,11 @@ impl PuppetRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs_mesh"),
+                    entry_point: Some("fs_mesh_blend"),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend,
+                        blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -172,18 +230,7 @@ impl PuppetRenderer {
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
-            })
-        };
-
-        let mesh_pipeline_direct = make_mesh_pipeline("puppet-mesh-direct", None);
-        let mesh_pipeline_blend = if supports_hw_blend {
-            Some(make_mesh_pipeline(
-                "puppet-mesh-blend",
-                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            ))
-        } else {
-            None
-        };
+            });
 
         let unpremul_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("puppet-unpremul-layout"),
@@ -216,29 +263,16 @@ impl PuppetRenderer {
             cache: None,
         });
 
-        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("puppet-mesh-uniforms"),
-            size: PUPPET_UNIFORM_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         Self {
             format,
             pool,
             supports_hw_blend,
             mesh_bgl,
+            blend_bgl,
             unpremul_bgl,
-            mesh_pipeline_direct,
             mesh_pipeline_blend,
+            mesh_pipeline_shader_blend,
             unpremul_pipeline,
-            uniform_buf,
-            cache: Mutex::new(BufferCache {
-                vertex_buf: None,
-                vertex_cap_bytes: 0,
-                index_buf: None,
-                index_cap_bytes: 0,
-            }),
         }
     }
 
@@ -339,7 +373,8 @@ impl PuppetRenderer {
         }
         let index_count = (sorted_tris.len() * 3) as u32;
 
-        let use_blend = self.supports_hw_blend && self.mesh_pipeline_blend.is_some();
+        let _ = queue;
+        let use_hw_blend = self.supports_hw_blend && self.mesh_pipeline_blend.is_some();
         let uniform_words: [f32; 8] = [
             w as f32,
             h as f32,
@@ -347,14 +382,18 @@ impl PuppetRenderer {
             inv_span,
             options.opacity.clamp(0.0, 1.0),
             options.alpha_cutoff.clamp(0.0, 1.0),
-            if use_blend { 1.0 } else { 0.0 },
+            1.0,
             0.0,
         ];
         let mut uniform_bytes = [0u8; 32];
         for (i, word) in uniform_words.iter().enumerate() {
             uniform_bytes[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
-        queue.write_buffer(&self.uniform_buf, 0, &uniform_bytes);
+        let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("puppet-mesh-uniforms"),
+            contents: &uniform_bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
 
         let depth_tex = self.pool.take(
             device,
@@ -364,17 +403,10 @@ impl PuppetRenderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT,
         );
 
-        let premul_tex = if use_blend {
-            Some(self.pool.take(
-                device,
-                "puppet-mesh-premul",
-                (w, h),
-                self.format,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            ))
-        } else {
-            None
-        };
+        let premul_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST;
 
         let mesh_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("puppet-mesh-bg"),
@@ -386,60 +418,34 @@ impl PuppetRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: self.uniform_buf.as_entire_binding(),
+                    resource: uniform_buf.as_entire_binding(),
                 },
             ],
         });
 
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        let vb_needed = (vertex_bytes.len() as u64).max(20);
-        if cache.vertex_buf.is_none() || cache.vertex_cap_bytes < vb_needed {
-            let cap = vb_needed.next_power_of_two().max(4096);
-            cache.vertex_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("puppet-mesh-vb"),
-                size: cap,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            cache.vertex_cap_bytes = cap;
-        }
-        let ib_needed = (index_bytes.len() as u64).max(12);
-        if cache.index_buf.is_none() || cache.index_cap_bytes < ib_needed {
-            let cap = ib_needed.next_power_of_two().max(4096);
-            cache.index_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("puppet-mesh-ib"),
-                size: cap,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            cache.index_cap_bytes = cap;
-        }
-        let Some(ref vb) = cache.vertex_buf else {
-            return Err("puppet vertex buffer missing".to_string());
-        };
-        let Some(ref ib) = cache.index_buf else {
-            return Err("puppet index buffer missing".to_string());
-        };
-        queue.write_buffer(vb, 0, &vertex_bytes);
-        queue.write_buffer(ib, 0, &index_bytes);
+        let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("puppet-mesh-vb"),
+            contents: &vertex_bytes,
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("puppet-mesh-ib"),
+            contents: &index_bytes,
+            usage: wgpu::BufferUsages::INDEX,
+        });
 
-        let color_view = match premul_tex.as_ref() {
-            Some(tex) => tex.view(),
-            None => out_tex.view(),
-        };
-        let pipeline = if use_blend {
-            self.mesh_pipeline_blend
-                .as_ref()
-                .unwrap_or(&self.mesh_pipeline_direct)
-        } else {
-            &self.mesh_pipeline_direct
-        };
-
-        {
+        let premul = if use_hw_blend && let Some(ref pipeline) = self.mesh_pipeline_blend {
+            let premul_tex = self.pool.take(
+                device,
+                "puppet-mesh-premul",
+                (w, h),
+                self.format,
+                premul_usage,
+            );
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("puppet-mesh-draw"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: color_view,
+                    view: premul_tex.view(),
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -461,16 +467,111 @@ impl PuppetRenderer {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &mesh_bg, &[]);
-            pass.set_vertex_buffer(0, vb.slice(0..vertex_bytes.len() as u64));
-            pass.set_index_buffer(
-                ib.slice(0..index_bytes.len() as u64),
-                wgpu::IndexFormat::Uint32,
-            );
+            pass.set_vertex_buffer(0, vb.slice(..));
+            pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..index_count, 0, 0..1);
-        }
-        drop(cache);
+            premul_tex
+        } else {
+            // Shader-blend fallback for targets without fixed-function blending (e.g. Rgba32Float
+            // without FLOAT32_BLENDABLE): partition back-to-front triangles into non-overlapping
+            // screen-space batches and ping-pong premultiplied accumulation while preserving Depth32Float.
+            let batches = partition_non_overlapping_batches(vertices, &sorted_tris);
+            let mut accum = self.pool.take(
+                device,
+                "puppet-mesh-premul-accum",
+                (w, h),
+                self.format,
+                premul_usage,
+            );
+            {
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("puppet-mesh-premul-clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: accum.view(),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth_tex.view(),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            }
+            for (batch_idx, range) in batches.into_iter().enumerate() {
+                let next = self.pool.take(
+                    device,
+                    "puppet-mesh-premul-next",
+                    (w, h),
+                    self.format,
+                    premul_usage,
+                );
+                if batch_idx > 0 {
+                    encoder.copy_texture_to_texture(
+                        accum.texture().as_image_copy(),
+                        next.texture().as_image_copy(),
+                        accum.texture().size(),
+                    );
+                }
+                let blend_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("puppet-mesh-blend-bg"),
+                    layout: &self.blend_bgl,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(accum.view()),
+                    }],
+                });
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("puppet-mesh-shader-blend-pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: next.view(),
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: if batch_idx == 0 {
+                                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                                } else {
+                                    wgpu::LoadOp::Load
+                                },
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: depth_tex.view(),
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    pass.set_pipeline(&self.mesh_pipeline_shader_blend);
+                    pass.set_bind_group(0, &mesh_bg, &[]);
+                    pass.set_bind_group(1, &blend_bg, &[]);
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(range, 0, 0..1);
+                }
+                accum = next;
+            }
+            accum
+        };
 
-        if let Some(premul) = premul_tex {
+        {
             let unpremul_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("puppet-unpremul-bg"),
                 layout: &self.unpremul_bgl,
@@ -501,5 +602,245 @@ impl PuppetRenderer {
         }
 
         Ok(out_tex)
+    }
+}
+
+fn partition_non_overlapping_batches(
+    vertices: &[PuppetGpuVertex],
+    sorted_tris: &[([u32; 3], f32)],
+) -> Vec<std::ops::Range<u32>> {
+    let mut batches: Vec<std::ops::Range<u32>> = Vec::new();
+    let mut current_aabbs: Vec<[f32; 4]> = Vec::new();
+    let mut batch_start_tri = 0usize;
+
+    let tri_aabb = |tri: [u32; 3]| -> [f32; 4] {
+        let p0 = vertices[tri[0] as usize].pos;
+        let p1 = vertices[tri[1] as usize].pos;
+        let p2 = vertices[tri[2] as usize].pos;
+        let min_x = p0[0].min(p1[0]).min(p2[0]);
+        let min_y = p0[1].min(p1[1]).min(p2[1]);
+        let max_x = p0[0].max(p1[0]).max(p2[0]);
+        let max_y = p0[1].max(p1[1]).max(p2[1]);
+        [min_x, min_y, max_x, max_y]
+    };
+
+    for (idx, &(tri, _)) in sorted_tris.iter().enumerate() {
+        let b = tri_aabb(tri);
+        // Shrink AABB slightly so shared-edge neighbors of a regular mesh do not trigger a split.
+        let eps = 1e-2;
+        let overlaps = current_aabbs.iter().any(|a| {
+            a[0] + eps < b[2] && b[0] + eps < a[2] && a[1] + eps < b[3] && b[1] + eps < a[3]
+        });
+        if overlaps && idx > batch_start_tri {
+            batches.push((batch_start_tri as u32 * 3)..(idx as u32 * 3));
+            batch_start_tri = idx;
+            current_aabbs.clear();
+        }
+        current_aabbs.push(b);
+    }
+    if batch_start_tri < sorted_tris.len() {
+        batches.push((batch_start_tri as u32 * 3)..(sorted_tris.len() as u32 * 3));
+    }
+    batches
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::device::Gpu;
+    use crate::working::pictures::{read_picture_rgba32f, upload_rgba32f_picture};
+
+    #[test]
+    fn gpu_10_puppet_shader_blend_blends_overlapping_semi_transparent_triangles_without_blendable()
+    {
+        let gpu = Gpu::without_features(true, wgpu::Features::FLOAT32_BLENDABLE)
+            .expect("GPU without FLOAT32_BLENDABLE");
+        let pool = TexturePool::default();
+        let renderer = PuppetRenderer::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            pool,
+        );
+        let (w, h) = (16u32, 16u32);
+        let mut pixels = vec![[0.0f32; 4]; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                pixels[(y * w + x) as usize] = if x < w / 2 {
+                    [1.0, 0.0, 0.0, 0.5]
+                } else {
+                    [0.0, 0.0, 1.0, 0.5]
+                };
+            }
+        }
+        let (_, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &pixels);
+        let vertices = vec![
+            PuppetGpuVertex {
+                pos: [0.0, 0.0],
+                uv: [0.6, 0.1],
+                overlap_z: 0.2,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 0.0],
+                uv: [0.9, 0.1],
+                overlap_z: 0.2,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 16.0],
+                uv: [0.9, 0.9],
+                overlap_z: 0.2,
+            },
+            PuppetGpuVertex {
+                pos: [0.0, 16.0],
+                uv: [0.6, 0.9],
+                overlap_z: 0.2,
+            },
+            PuppetGpuVertex {
+                pos: [0.0, 0.0],
+                uv: [0.1, 0.1],
+                overlap_z: 0.8,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 0.0],
+                uv: [0.4, 0.1],
+                overlap_z: 0.8,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 16.0],
+                uv: [0.4, 0.9],
+                overlap_z: 0.8,
+            },
+            PuppetGpuVertex {
+                pos: [0.0, 16.0],
+                uv: [0.1, 0.9],
+                overlap_z: 0.8,
+            },
+        ];
+        let triangles = vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out = renderer
+            .render(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &vertices,
+                &triangles,
+                PuppetRenderOptions::default(),
+            )
+            .expect("puppet render");
+        gpu.queue.submit([enc.finish()]);
+        let pic = Picture::from_pooled(out);
+        let px = read_picture_rgba32f(&gpu, &pic, w, h);
+        let c = px[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        assert!(
+            c[3] > 0.70 && c[0] > 0.55 && c[2] > 0.25,
+            "overlapping semi-transparent puppet triangles must blend via shader fallback: {c:?}"
+        );
+    }
+
+    #[test]
+    fn gpu_08_puppet_two_draws_in_one_command_encoder_do_not_alias() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let renderer = PuppetRenderer::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            TexturePool::default(),
+        );
+        let (w, h) = (16u32, 16u32);
+        let mut pixels = vec![[0.0f32; 4]; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                pixels[(y * w + x) as usize] = if x < w / 2 {
+                    [1.0, 0.0, 0.0, 1.0]
+                } else {
+                    [0.0, 1.0, 0.0, 1.0]
+                };
+            }
+        }
+        let (_, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &pixels);
+        let quad_red = vec![
+            PuppetGpuVertex {
+                pos: [0.0, 0.0],
+                uv: [0.1, 0.1],
+                overlap_z: 0.5,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 0.0],
+                uv: [0.3, 0.1],
+                overlap_z: 0.5,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 16.0],
+                uv: [0.3, 0.9],
+                overlap_z: 0.5,
+            },
+            PuppetGpuVertex {
+                pos: [0.0, 16.0],
+                uv: [0.1, 0.9],
+                overlap_z: 0.5,
+            },
+        ];
+        let quad_green = vec![
+            PuppetGpuVertex {
+                pos: [0.0, 0.0],
+                uv: [0.7, 0.1],
+                overlap_z: 0.5,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 0.0],
+                uv: [0.9, 0.1],
+                overlap_z: 0.5,
+            },
+            PuppetGpuVertex {
+                pos: [16.0, 16.0],
+                uv: [0.9, 0.9],
+                overlap_z: 0.5,
+            },
+            PuppetGpuVertex {
+                pos: [0.0, 16.0],
+                uv: [0.7, 0.9],
+                overlap_z: 0.5,
+            },
+        ];
+        let tris = vec![[0, 1, 2], [0, 2, 3]];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_a = renderer
+            .render(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &quad_red,
+                &tris,
+                PuppetRenderOptions::default(),
+            )
+            .expect("draw A");
+        let out_b = renderer
+            .render(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &quad_green,
+                &tris,
+                PuppetRenderOptions::default(),
+            )
+            .expect("draw B");
+        gpu.queue.submit([enc.finish()]);
+        let pa = read_picture_rgba32f(&gpu, &Picture::from_pooled(out_a), w, h);
+        let pb = read_picture_rgba32f(&gpu, &Picture::from_pooled(out_b), w, h);
+        let ca = pa[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        let cb = pb[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        assert!(
+            ca[0] > 0.9 && ca[1] < 0.1,
+            "draw A aliased with draw B: {ca:?}"
+        );
+        assert!(cb[1] > 0.9 && cb[0] < 0.1, "draw B mismatch: {cb:?}");
     }
 }

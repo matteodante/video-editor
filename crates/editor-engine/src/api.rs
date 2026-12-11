@@ -764,7 +764,8 @@ impl EngineApi {
             }
         }
 
-        // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+        // Match working texture format to the adapter's capabilities (`Rgba16Float` when
+        // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.
         let working = crate::kits::working_format_for(&gpu.device, project.working_format);
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used)
             .with_working_format(working);
@@ -776,21 +777,27 @@ impl EngineApi {
             videos.frame_from_path(e, l, k, p, s)
         };
         let orig_path = |m: &str| videos.original_path(m);
-        let format = wgpu::TextureFormat::Rgba32Float;
+        let format = crate::export::rgba_canvas_format(&gpu.device, working);
         let retime = RetimePasses::new(working);
         let kit = VideoKit {
             frames: &frames,
             frame_from_path: Some(&frame_from_path),
             original_path: Some(&orig_path),
             resolved_path: None,
-            stages: None,
+            stages: self.stage_provider.as_deref(),
             queue: Some(&gpu.queue),
             retime: Some(&retime),
         };
         let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
         let compositor = Compositor::new(&gpu.device, format, working);
         let pool = compositor.pool().clone();
-        let effects = Effects::with_pool(&gpu.device, format, working, pool.clone())?;
+        let effects = Effects::with_pool_and_color_spaces(
+            &gpu.device,
+            format,
+            working,
+            pool.clone(),
+            self.color_spaces.clone(),
+        )?;
         let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
             crate::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
         };
@@ -804,6 +811,8 @@ impl EngineApi {
             };
         let transitions = Transitions::with_pool(&gpu.device, format, working, pool.clone())?;
         let transition_kit = transitions.kit();
+        let scene_passes =
+            crate::render_graph::PersistentScenePasses::new(format, working, pool.clone());
         let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
         let node_cache = self
             .disk_cache
@@ -834,11 +843,13 @@ impl EngineApi {
 
         let (width, height) = (project.width, project.height);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        let (placed, mut diag) = match drawer.layers_with_diagnostics(
+        let (placed, mut diag) = match drawer.layers_with_passes(
             &mut encoder,
             frame,
             (width, height),
             omit_guide_layers,
+            Default::default(),
+            Some(&scene_passes),
         ) {
             Ok(p) => p,
             Err(e) => {
@@ -868,7 +879,8 @@ impl EngineApi {
             &resolved,
             crate::color_kit::OutputTarget::Sdr,
         )?;
-        let row = (width * 16).next_multiple_of(256);
+        let bpp = crate::export::readback_bytes_per_pixel(format);
+        let row = (width * bpp).next_multiple_of(256);
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("api render readback"),
             size: u64::from(row * height),
@@ -907,15 +919,12 @@ impl EngineApi {
             .map_err(|e| format!("readback recv: {e}"))?
             .map_err(|e| format!("readback map: {e}"))?;
         let data = slice.get_mapped_range().map_err(|e| format!("{e:?}"))?;
-        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-        for y in 0..height {
-            for x in 0..width * 4 {
-                let at = (y * row + x * 4) as usize;
-                let bytes = [data[at], data[at + 1], data[at + 2], data[at + 3]];
-                let v = f32::from_le_bytes(bytes) * 255.0;
-                pixels.push(v.round().clamp(0.0, 255.0) as u8);
-            }
-        }
+        let rgba_f32 =
+            crate::export::decode_rgba_readback_to_f32(format, &data, width, height, row);
+        let pixels: Vec<u8> = rgba_f32
+            .into_iter()
+            .map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
+            .collect();
         drop(data);
         Ok((width, height, pixels, diag))
     }
@@ -1271,5 +1280,165 @@ mod tests {
             .with_font_provider(Arc::new(crate::fonts::NoopFontProvider));
         assert_eq!(api.font_book().family_count(), 0);
         assert!(api.font_book().available_families().is_empty());
+    }
+
+    #[test]
+    fn gpu_02_render_frame_rgba_succeeds_on_3d_scene_without_float32_filterable() {
+        let gpu = Gpu::without_features(true, wgpu::Features::FLOAT32_FILTERABLE)
+            .expect("GPU without FLOAT32_FILTERABLE");
+        let project = r##"{
+  "schemaVersion": "2.1",
+  "id": "p-3d-no-f32",
+  "name": "3D No F32",
+  "metadata": { "width": 64, "height": 36, "fps": 30, "backgroundColor": "#101010" },
+  "timeline": {
+    "tracks": [{ "id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": [] }],
+    "items": [{
+      "id": "plane", "type": "shape", "trackId": "t1",
+      "from": 0, "durationInFrames": 30,
+      "shapeType": "rectangle", "fillColor": "#e04030",
+      "transform": { "x": 0, "y": 0, "width": 40, "height": 24, "rotation": 0, "opacity": 1 },
+      "transform3d": { "is3d": true, "position": [0, 0, 0], "rotation": [0, 25, 0] }
+    }],
+    "transitions": [], "keyframes": [], "compositions": []
+  }
+}"##;
+        let api = EngineApi::open(project, HashMap::new()).expect("open");
+        let (w, h, rgba) = api
+            .render_frame_rgba(&gpu, 0, false)
+            .expect("3D render must succeed on Rgba16Float fallback without FLOAT32_FILTERABLE");
+        assert_eq!((w, h), (64, 36));
+        assert!(
+            rgba.as_chunks::<4>().0.iter().any(|px| px[0] > 180),
+            "3D red plane must render visibly on Rgba16Float fallback"
+        );
+    }
+
+    #[test]
+    fn gpu_03_live_frame_drawer_executes_warp_wasm_shape_modifiers_and_particles() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let base_json = |extra_item: &str, extra_fx: &str, extra_meta: &str| -> String {
+            format!(
+                r##"{{
+  "schemaVersion": "2.1",
+  "id": "gpu03-live",
+  "name": "GPU03 Live",
+  "metadata": {{ "width": 64, "height": 36, "fps": 30, "backgroundColor": "#000000" }},
+  "timeline": {{
+    "tracks": [{{ "id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": [] }}],
+    "items": [{{
+      "id": "s1", "type": "shape", "trackId": "t1",
+      "from": 0, "durationInFrames": 30,
+      "shapeType": "rectangle", "fillColor": "#808080",
+      "transform": {{ "x": -16, "y": 0, "width": 16, "height": 16, "rotation": 0, "opacity": 1 }}
+      {extra_fx}
+      {extra_meta}
+    }} {extra_item}],
+    "transitions": [], "keyframes": [], "compositions": []
+  }}
+}}"##
+            )
+        };
+        let render = |json: &str| -> Vec<u8> {
+            let api = EngineApi::open(json, HashMap::new()).expect("open");
+            api.render_frame_rgba(&gpu, 10, false).expect("render").2
+        };
+
+        let baseline = render(&base_json("", "", ""));
+
+        // 1. Shape modifiers (`repeater`) wired in live FrameDrawer (`scene.rs`).
+        let repeated = render(&base_json(
+            "",
+            "",
+            r##", "metadata": { "shapeModifiers": [{ "kind": "repeater", "copies": 3, "position": [16, 0] }] }"##,
+        ));
+        assert_ne!(
+            repeated, baseline,
+            "shapeModifiers repeater must alter live rendered pixels"
+        );
+
+        // 2. WarpPass (`gpu-bezier-warp`) wired in live FrameDrawer via Command::AddEffect.
+        let mut warp_api = EngineApi::open(&base_json("", "", ""), HashMap::new()).expect("open");
+        warp_api
+            .session
+            .apply(
+                editor_core::commands::Command::AddEffect {
+                    composition_id: None,
+                    item_id: "s1".to_owned(),
+                    effect_id: "w1".to_owned(),
+                    kind: "gpu-bezier-warp".to_owned(),
+                    params: std::collections::BTreeMap::from([
+                        ("topLeftX".to_owned(), 0.25),
+                        ("topLeftY".to_owned(), 0.25),
+                        ("bottomRightX".to_owned(), 0.75),
+                        ("bottomRightY".to_owned(), 0.75),
+                    ]),
+                },
+                None,
+            )
+            .expect("add warp effect");
+        let warped = warp_api
+            .render_frame_rgba(&gpu, 10, false)
+            .expect("render warp")
+            .2;
+        assert_ne!(
+            warped, baseline,
+            "gpu-bezier-warp must execute through WarpPass in live FrameDrawer"
+        );
+
+        // 3. WasmPluginPool (`wasm.org.editor.wasm.tint_gain`) wired in live FrameDrawer via Command::AddEffect.
+        let mut wasm_api = EngineApi::open(&base_json("", "", ""), HashMap::new()).expect("open");
+        wasm_api
+            .session
+            .apply(
+                editor_core::commands::Command::AddEffect {
+                    composition_id: None,
+                    item_id: "s1".to_owned(),
+                    effect_id: "p1".to_owned(),
+                    kind: "wasm.org.editor.wasm.tint_gain".to_owned(),
+                    params: std::collections::BTreeMap::from([("gain".to_owned(), 1.8)]),
+                },
+                None,
+            )
+            .expect("add wasm effect");
+        let wasm_tinted = wasm_api
+            .render_frame_rgba(&gpu, 10, false)
+            .expect("render wasm")
+            .2;
+        assert_ne!(
+            wasm_tinted, baseline,
+            "wasm.org.editor.wasm.tint_gain must execute through WasmPluginPool in live FrameDrawer"
+        );
+
+        // 4. ParticlePass wired into live 3D scene bin (`render_graph/scene3d.rs`).
+        let mut pspec = editor_core::particles::ParticleSystemSpec {
+            birth_rate: 200.0,
+            max_particles: 128,
+            initial_speed: 0.0,
+            ..Default::default()
+        };
+        pspec.visual.size_over_life = vec![(0.0, 16.0), (1.0, 16.0)];
+        pspec.visual.color_over_life =
+            vec![(0.0, [1.0, 0.2, 0.1, 1.0]), (1.0, [1.0, 0.2, 0.1, 1.0])];
+        let pspec_json = serde_json::to_string(&pspec).expect("serialize particleSystem");
+        let particle_layer = format!(
+            r##", {{
+      "id": "em1", "type": "shape", "trackId": "t1",
+      "from": 0, "durationInFrames": 30,
+      "shapeType": "rectangle", "fillColor": "#000000",
+      "transform": {{ "x": 0, "y": 0, "width": 2, "height": 2, "rotation": 0, "opacity": 1 }},
+      "transform3d": {{ "is3d": true, "position": [0, 0, 0] }},
+      "metadata": {{ "particleSystem": {pspec_json} }}
+    }}"##
+        );
+        let with_particles = render(&base_json(&particle_layer, "", ""));
+        assert!(
+            with_particles
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[0] > 180 && px[2] < 80),
+            "3D particleSystem must render orange-red particles through ParticlePass in live FrameDrawer"
+        );
     }
 }

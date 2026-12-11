@@ -7,6 +7,7 @@
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
 use crate::working::{self, WorkingFormat};
+use wgpu::util::DeviceExt;
 
 pub const LIQUIFY_WGSL: &str = include_str!("wgsl/liquify.wgsl");
 pub const LIQUIFY_UNIFORM_BYTES: u64 = 32;
@@ -33,7 +34,6 @@ pub struct LiquifyRenderer {
     pool: TexturePool,
     bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
-    uniform_buf: wgpu::Buffer,
 }
 
 impl LiquifyRenderer {
@@ -116,19 +116,11 @@ impl LiquifyRenderer {
             cache: None,
         });
 
-        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("liquify-uniforms"),
-            size: LIQUIFY_UNIFORM_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         Self {
             format,
             pool,
             bgl,
             pipeline,
-            uniform_buf,
         }
     }
 
@@ -224,7 +216,12 @@ impl LiquifyRenderer {
         for (i, word) in words.iter().enumerate() {
             bytes[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
-        queue.write_buffer(&self.uniform_buf, 0, &bytes);
+        let _ = queue;
+        let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("liquify-uniforms"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
 
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("liquify-bg"),
@@ -240,7 +237,7 @@ impl LiquifyRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: self.uniform_buf.as_entire_binding(),
+                    resource: uniform_buf.as_entire_binding(),
                 },
             ],
         });
@@ -268,7 +265,7 @@ impl LiquifyRenderer {
         out_tex
     }
 
-    /// Uploads `field` and renders the GPU Liquify warp pass into a pooled output texture.
+    /// Uploads `field` in command-encoder order and renders the GPU Liquify warp pass into a pooled output texture.
     pub fn render(
         &self,
         device: &wgpu::Device,
@@ -278,8 +275,55 @@ impl LiquifyRenderer {
         output_size: (u32, u32),
         field: &LiquifyGpuField<'_>,
     ) -> Result<PooledTexture, String> {
-        let disp_tex =
-            self.upload_field(device, queue, field.width, field.height, field.offsets)?;
+        let gw = field.width.max(1);
+        let gh = field.height.max(1);
+        let expected = (gw as usize).saturating_mul(gh as usize);
+        if field.offsets.len() < expected {
+            return Err(format!(
+                "liquify displacement field needs {expected} offsets ({gw}x{gh}), got {}",
+                field.offsets.len()
+            ));
+        }
+        let disp_tex = self.pool.take(
+            device,
+            "liquify-displacement",
+            (gw, gh),
+            wgpu::TextureFormat::Rg32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
+        let unpadded_row = (gw as usize) * 8;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
+        let padded_row = unpadded_row.div_ceil(align) * align;
+        let mut raw = vec![0u8; padded_row * (gh as usize)];
+        for row in 0..(gh as usize) {
+            let dst_off = row * padded_row;
+            let src_start = row * (gw as usize);
+            for col in 0..(gw as usize) {
+                let o = field.offsets[src_start + col];
+                let x = if o[0].is_finite() { o[0] } else { 0.0 };
+                let y = if o[1].is_finite() { o[1] } else { 0.0 };
+                let p = dst_off + col * 8;
+                raw[p..p + 4].copy_from_slice(&x.to_le_bytes());
+                raw[p + 4..p + 8].copy_from_slice(&y.to_le_bytes());
+            }
+        }
+        let staging = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("liquify-displacement-staging"),
+            contents: &raw,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        });
+        encoder.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row as u32),
+                    rows_per_image: Some(gh),
+                },
+            },
+            disp_tex.texture().as_image_copy(),
+            disp_tex.texture().size(),
+        );
         Ok(self.render_with_field_texture(
             device,
             queue,
@@ -290,5 +334,78 @@ impl LiquifyRenderer {
             field.distortion_scale,
             field.filter,
         ))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::device::Gpu;
+    use crate::working::pictures::{read_picture_rgba32f, upload_rgba32f_picture};
+
+    #[test]
+    fn gpu_08_liquify_two_draws_in_one_encoder_do_not_alias() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let renderer = LiquifyRenderer::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            TexturePool::default(),
+        );
+        let (w, h) = (16u32, 16u32);
+        let mut pixels = vec![[0.0f32; 4]; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                pixels[(y * w + x) as usize] = if x < w / 2 {
+                    [1.0, 0.0, 0.0, 1.0]
+                } else {
+                    [0.0, 1.0, 0.0, 1.0]
+                };
+            }
+        }
+        let (_, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &pixels);
+        let shift_left = vec![[-0.35_f32, 0.0_f32]; 16];
+        let shift_right = vec![[0.35_f32, 0.0_f32]; 16];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_a = renderer
+            .render(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &LiquifyGpuField {
+                    width: 4,
+                    height: 4,
+                    offsets: &shift_left,
+                    distortion_scale: 1.0,
+                    filter: LiquifyFilterMode::Bilinear,
+                },
+            )
+            .expect("liquify A");
+        let out_b = renderer
+            .render(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &LiquifyGpuField {
+                    width: 4,
+                    height: 4,
+                    offsets: &shift_right,
+                    distortion_scale: 1.0,
+                    filter: LiquifyFilterMode::Bilinear,
+                },
+            )
+            .expect("liquify B");
+        gpu.queue.submit([enc.finish()]);
+        let pa = read_picture_rgba32f(&gpu, &Picture::from_pooled(out_a), w, h);
+        let pb = read_picture_rgba32f(&gpu, &Picture::from_pooled(out_b), w, h);
+        let ca = pa[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        let cb = pb[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        assert!(ca[0] > 0.8, "liquify A aliased with B: {ca:?}");
+        assert!(cb[1] > 0.8, "liquify B mismatch: {cb:?}");
     }
 }

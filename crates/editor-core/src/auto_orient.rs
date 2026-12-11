@@ -3,17 +3,8 @@ use crate::keyframes::{
     apply_easing_config, cubic_bezier, interpolate,
 };
 use crate::transforms::ResolvedTransform;
+pub use editor_types::layer::AutoOrientMode;
 use editor_types::property::PropertyId;
-use serde::{Deserialize, Serialize};
-
-/// Auto-Orient behavior for a layer moving along a spatial motion path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum AutoOrientMode {
-    #[default]
-    Off,
-    AlongPath,
-}
 
 const TANGENT_EPS: f64 = 1e-9;
 const DEFAULT_INFLUENCE: f64 = 100.0 / 3.0;
@@ -615,4 +606,133 @@ pub fn apply_auto_orient(
         transform.rotation += angle_deg;
     }
     transform
+}
+
+/// Compute ZYX Euler orientation angles `[rx_deg, ry_deg, rz_deg]` in AE world space
+/// (`+X` right, `+Y` down, `+Z` into screen) so a 3D layer at `layer_pos` faces `target_pos`
+/// (its local `-Z` front face normal points toward `target_pos`, with local `-Y` aligned to world up).
+pub fn auto_orient_towards_target_euler_deg(
+    layer_pos: [f64; 3],
+    target_pos: [f64; 3],
+) -> Option<[f64; 3]> {
+    let from = glam::Vec3::new(
+        layer_pos[0] as f32,
+        layer_pos[1] as f32,
+        layer_pos[2] as f32,
+    );
+    let to = glam::Vec3::new(
+        target_pos[0] as f32,
+        target_pos[1] as f32,
+        target_pos[2] as f32,
+    );
+    let away = from - to;
+    if away.length_squared() <= 1e-10 {
+        return None;
+    }
+    let forward = away.normalize();
+    let world_up = glam::Vec3::NEG_Y;
+    let mut local_x = forward.cross(world_up);
+    if local_x.length_squared() <= 1e-10 {
+        let alt_up = if forward.y.abs() > 0.9 {
+            glam::Vec3::Z
+        } else {
+            glam::Vec3::NEG_Y
+        };
+        local_x = forward.cross(alt_up);
+        if local_x.length_squared() <= 1e-10 {
+            return None;
+        }
+    }
+    let local_x = local_x.normalize();
+    let true_up = local_x.cross(forward).normalize();
+    let local_y = -true_up;
+    let basis = glam::Mat3::from_cols(local_x, local_y, forward);
+    let quat = glam::Quat::from_mat3(&basis);
+    let (rz, ry, rx) = quat.to_euler(glam::EulerRot::ZYX);
+    Some([
+        f64::from(rx.to_degrees()),
+        f64::from(ry.to_degrees()),
+        f64::from(rz.to_degrees()),
+    ])
+}
+
+/// Apply 3D Auto-Orient (`TowardsCamera` / `TowardsPointOfInterest`) onto base ZYX orientation degrees.
+pub fn apply_auto_orient_3d(
+    base_orientation_deg: [f64; 3],
+    layer_pos: [f64; 3],
+    target_pos: Option<[f64; 3]>,
+    mode: AutoOrientMode,
+) -> [f64; 3] {
+    if !matches!(
+        mode,
+        AutoOrientMode::TowardsCamera | AutoOrientMode::TowardsPointOfInterest
+    ) {
+        return base_orientation_deg;
+    }
+    let Some(target) = target_pos else {
+        return base_orientation_deg;
+    };
+    let Some(auto_deg) = auto_orient_towards_target_euler_deg(layer_pos, target) else {
+        return base_orientation_deg;
+    };
+    let auto_q = glam::Quat::from_euler(
+        glam::EulerRot::ZYX,
+        (auto_deg[2] as f32).to_radians(),
+        (auto_deg[1] as f32).to_radians(),
+        (auto_deg[0] as f32).to_radians(),
+    );
+    let base_q = glam::Quat::from_euler(
+        glam::EulerRot::ZYX,
+        (base_orientation_deg[2] as f32).to_radians(),
+        (base_orientation_deg[1] as f32).to_radians(),
+        (base_orientation_deg[0] as f32).to_radians(),
+    );
+    let combined = (auto_q * base_q).normalize();
+    let (rz, ry, rx) = combined.to_euler(glam::EulerRot::ZYX);
+    [
+        f64::from(rx.to_degrees()),
+        f64::from(ry.to_degrees()),
+        f64::from(rz.to_degrees()),
+    ]
+}
+
+#[cfg(test)]
+mod auto_orient_3d_tests {
+    use super::*;
+
+    #[test]
+    fn gpu_03_auto_orient_towards_camera_and_poi_faces_target() {
+        // Layer at origin, target on +X axis -> should yaw to face +X.
+        let deg = auto_orient_towards_target_euler_deg([0.0, 0.0, 0.0], [100.0, 0.0, 0.0])
+            .expect("non-degenerate target");
+        let q = glam::Quat::from_euler(
+            glam::EulerRot::ZYX,
+            (deg[2] as f32).to_radians(),
+            (deg[1] as f32).to_radians(),
+            (deg[0] as f32).to_radians(),
+        );
+        // Layer local front face is -Z; rotating -Z by auto_q must align with +X (towards target).
+        let front = (q * glam::Vec3::NEG_Z).normalize();
+        assert!(
+            front.dot(glam::Vec3::X) > 0.99,
+            "layer front {front:?} must point toward +X target"
+        );
+        let unchanged = apply_auto_orient_3d(
+            [15.0, 20.0, 5.0],
+            [0.0, 0.0, 0.0],
+            Some([100.0, 0.0, 0.0]),
+            AutoOrientMode::Off,
+        );
+        assert_eq!(unchanged, [15.0, 20.0, 5.0]);
+        let oriented = apply_auto_orient_3d(
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            Some([0.0, 100.0, -100.0]),
+            AutoOrientMode::TowardsPointOfInterest,
+        );
+        assert!(
+            oriented[0].abs() > 10.0,
+            "pitch should orient toward elevated target: {oriented:?}"
+        );
+    }
 }

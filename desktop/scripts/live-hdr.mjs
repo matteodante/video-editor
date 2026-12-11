@@ -346,7 +346,12 @@ async function runClip({ cli, env, clip, info, exportFrames, outDir, scratch, sy
         const d = await engineDoc()
         return clipX(d) !== xBefore ? d : null
       })
-      await cdp.keyChord({ key: 's', code: 'KeyS', keyCode: 83, modifiers: 4 })
+      await cdp.keyChord({
+        key: 's',
+        code: 'KeyS',
+        keyCode: 83,
+        modifiers: process.platform === 'darwin' ? 4 : 2,
+      })
       const stored = await waitFor('the save on disk', async () => {
         const p = await cdp.evalValue(`window.__DEBUG__.getProject(${JSON.stringify(doc.id)})`)
         return p && clipX(p) === clipX(edited) ? p : null

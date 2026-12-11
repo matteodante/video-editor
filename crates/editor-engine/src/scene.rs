@@ -1,12 +1,12 @@
 use crate::color_kit::{ColorKit, OutputTarget, Signal};
-use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
+use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
 use crate::text::{Faces, FontBook, face_for, measure_text, paint};
 use crate::video::VideoFrame;
 use editor_core::compose::{
     Scene, TextFrame, canvas_placement, layer_placement, needs_effect_pass, pin_layer,
-    pre_pin_layer_placement, pre_pin_shape_frame, pre_pin_text_frame, shape_frame, text_frame,
-    transition_placement,
+    pre_pin_layer_placement, pre_pin_shape_frame, pre_pin_text_frame, shape_frame,
+    shape_frame_with_modifiers, text_frame, transition_placement,
 };
 use editor_core::cube::{
     LOOK_SHAPER_SIZE, encode_look_grid_rgba16f, encode_look_shaper_rgba16f, parse_cube,
@@ -588,6 +588,28 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         crate::render_graph::execute_scene(self, encoder, frame, size, omit_guide_layers)
     }
 
+    /// Evaluates the scene reusing caller-owned [`PersistentScenePasses`] (3D renderer/cache,
+    /// particles, warps, OFX/WASM plugin pools) with optional 3D camera view options.
+    pub fn layers_with_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: i64,
+        size: (u32, u32),
+        omit_guide_layers: bool,
+        view_options: crate::render_graph::Scene3dViewOptions,
+        passes: Option<&PersistentScenePasses>,
+    ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+        crate::render_graph::execute_scene_with_passes(
+            self,
+            encoder,
+            frame,
+            size,
+            omit_guide_layers,
+            view_options,
+            passes,
+        )
+    }
+
     /// Renders the scene from a specific 3D multi-camera view (`ActiveCamera`, `Top`, `Front`,
     /// `Left`, `Right`, `CustomView1`..`CustomView3`) with optional wireframe/frustum overlays.
     pub fn layers_for_camera_view(
@@ -598,18 +620,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         omit_guide_layers: bool,
         options: crate::render_graph::Scene3dViewOptions,
     ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-        if crate::render_graph::scene3d::has_3d_layers(self, frame, size, omit_guide_layers) {
-            crate::render_graph::execute_scene_3d(
-                self,
-                encoder,
-                frame,
-                size,
-                omit_guide_layers,
-                options,
-            )
-        } else {
-            crate::render_graph::execute_scene(self, encoder, frame, size, omit_guide_layers)
-        }
+        self.layers_with_passes(encoder, frame, size, omit_guide_layers, options, None)
     }
 
     /// A leaf layer's picture (`size` texels holding `signal`) in a colour-managed project's working space; the
@@ -894,10 +905,34 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         layer: &Layer,
+        raw: Vec<(LayerPlacement, Source)>,
+        matte: MatteInput<'_>,
+        options: LayerFinishOptions,
+        on_pre_style_canvas: Option<PreStyleCanvasHook<'_>>,
+    ) -> Result<Vec<(LayerPlacement, Source)>, String> {
+        self.finish_layer_with_passes(
+            encoder,
+            scene,
+            layer,
+            raw,
+            matte,
+            options,
+            on_pre_style_canvas,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_layer_with_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
         mut raw: Vec<(LayerPlacement, Source)>,
         matte: MatteInput<'_>,
         options: LayerFinishOptions,
         on_pre_style_canvas: Option<PreStyleCanvasHook<'_>>,
+        passes: Option<&PersistentScenePasses>,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
         if raw.is_empty() {
             return Ok(raw);
@@ -936,7 +971,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             MatteInput::None => raw,
         };
         if effects_follow && let Some(drawn) = raw.pop() {
-            let mut effected = self.finish_effects_and_styles(
+            let mut effected = self.finish_effects_and_styles_with_passes(
                 encoder,
                 scene,
                 layer,
@@ -946,6 +981,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 options.frame,
                 options.omit_guide_layers,
                 on_pre_style_canvas,
+                passes,
             )?;
             if options.strip_masks_and_blend {
                 effected.0.masks = Default::default();
@@ -1198,10 +1234,12 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 if let (Some(mb), Some(retime)) = (motion_blur, kit.retime) {
                     let Some(retimed) = retime.render_video_layer(
                         self.device,
+                        self.queue.or(kit.queue),
                         encoder,
                         self.compositor.pool(),
                         kit,
                         self.effects,
+                        self.color,
                         &layer.id,
                         media_id,
                         orig_path.as_deref(),
@@ -1224,7 +1262,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     offline = retimed.offline;
                     staged_size = retimed.staged.then_some(retimed.size);
                     input_color_applied = retimed.input_color_applied;
-                    signal = Some(retimed.signal);
+                    signal = retimed.signal;
                 } else {
                     let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
                     let Some(video) = fetch_video_source_frame(
@@ -1291,17 +1329,39 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
                     && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
                 {
-                    picture = Rc::new(fx_kit.chain.apply_input_color(
-                        self.device,
-                        encoder,
-                        &picture,
-                        working_size,
-                        space.as_ref(),
-                    )?);
-                    _backing_texture = None;
-                    signal = Self::declared_signal(space.as_ref());
+                    if let Some(color_kit) = self.color
+                        && let Some(ocio_name) = space.ocio_space()
+                        && color_kit.has_space(ocio_name)
+                    {
+                        let queue = self.queue.or(kit.queue).ok_or(
+                            "a colour-managed project, with no GPU queue to bake its transforms",
+                        )?;
+                        picture = Rc::new(color_kit.to_working_from_space(
+                            self.device,
+                            queue,
+                            encoder,
+                            self.compositor.pool(),
+                            &picture,
+                            working_size,
+                            self.format,
+                            ocio_name,
+                        )?);
+                        _backing_texture = None;
+                        signal = None;
+                    } else {
+                        picture = Rc::new(fx_kit.chain.apply_input_color(
+                            self.device,
+                            encoder,
+                            &picture,
+                            working_size,
+                            space.as_ref(),
+                        )?);
+                        _backing_texture = None;
+                        signal = Self::declared_signal(space.as_ref());
+                    }
                 }
                 if input_color_applied
+                    && signal.is_some()
                     && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
                     && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
                 {
@@ -1452,8 +1512,20 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     .text
                     .ok_or("a vector shape layer, with no Vello painter loaded")?;
                 let is_pinned = layer.pin.is_some();
+                let modifiers =
+                    editor_core::shape::shape_modifiers_from_metadata(layer.metadata.as_ref());
                 let placed = if is_pinned {
                     pre_pin_shape_frame(scene, layer, style, frame)
+                } else if !modifiers.is_empty() {
+                    shape_frame_with_modifiers(
+                        scene,
+                        layer,
+                        style,
+                        &[],
+                        &modifiers,
+                        layer.auto_orient,
+                        frame,
+                    )
                 } else {
                     shape_frame(scene, layer, style, frame)
                 }
@@ -1660,13 +1732,238 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         effects: &[Effect],
         (frame, omit_guide_layers): (i64, bool),
     ) -> Result<Picture, String> {
-        let kit = self
-            .effects
-            .ok_or("a layer with effects, with no effect shaders loaded")?;
+        self.run_effect_chain_with_passes(
+            encoder,
+            scene,
+            owner_id,
+            input,
+            effects,
+            (frame, omit_guide_layers),
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_effect_chain_with_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        owner_id: &str,
+        input: &Picture,
+        effects: &[Effect],
+        (frame, omit_guide_layers): (i64, bool),
+        passes: Option<&PersistentScenePasses>,
+    ) -> Result<Picture, String> {
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         if size.0 < 2 || size.1 < 2 {
             return Err("effects on a canvas under two pixels, which v2 does not draw yet".into());
         }
+        let has_special = effects.iter().any(|e| {
+            crate::render_graph::warp::is_warp_effect_kind(&e.kind)
+                || crate::render_graph::plugins::is_ofx_effect_kind(&e.kind)
+                || crate::render_graph::plugins::is_wasm_effect_kind(&e.kind)
+        });
+        if !has_special {
+            return self.run_builtin_effect_chain(
+                encoder,
+                scene,
+                owner_id,
+                input,
+                effects,
+                size,
+                (frame, omit_guide_layers),
+            );
+        }
+
+        let mut current: Option<Picture> = None;
+        let mut idx = 0usize;
+        let time_sec = frame as f64 / scene.fps.max(1.0);
+        while idx < effects.len() {
+            let eff = &effects[idx];
+            if crate::render_graph::warp::is_warp_effect_kind(&eff.kind) {
+                let mut ops = Vec::new();
+                while idx < effects.len()
+                    && crate::render_graph::warp::is_warp_effect_kind(&effects[idx].kind)
+                {
+                    if let Some(op) =
+                        crate::render_graph::warp::parse_warp_op_from_effect(&effects[idx], size)?
+                    {
+                        ops.push(op);
+                    }
+                    idx += 1;
+                }
+                if !ops.is_empty() {
+                    let queue = self
+                        .queue
+                        .or_else(|| self.video.and_then(|v| v.queue))
+                        .or_else(|| self.text.map(|t| t.queue))
+                        .ok_or("a warp effect, with no GPU queue available")?;
+                    let src = current.as_ref().unwrap_or(input);
+                    let warped = if let Some(p) = passes {
+                        p.with_warp(self.device, |warp_pass| {
+                            warp_pass.execute_stack(self.device, queue, encoder, src, size, &ops)
+                        })?
+                    } else {
+                        let warp_pass = crate::render_graph::WarpPass::new(
+                            self.device,
+                            self.format,
+                            self.compositor.working(),
+                            self.compositor.pool().clone(),
+                        );
+                        warp_pass.execute_stack(self.device, queue, encoder, src, size, &ops)?
+                    };
+                    if let Some(tex) = warped {
+                        current = Some(Picture::from_pooled(tex));
+                    }
+                }
+            } else if crate::render_graph::plugins::is_ofx_effect_kind(&eff.kind) {
+                let queue = self
+                    .queue
+                    .or_else(|| self.video.and_then(|v| v.queue))
+                    .or_else(|| self.text.map(|t| t.queue))
+                    .ok_or("an OpenFX effect, with no GPU queue available")?;
+                let spec = crate::render_graph::plugins::build_ofx_spec_from_effect(
+                    owner_id, eff, time_sec, size,
+                );
+                if !spec.bypassed {
+                    let src = current.as_ref().unwrap_or(input);
+                    let in_rgba = self.readback_picture_rgba_f32(encoder, queue, src, size)?;
+                    let mut out_rgba = vec![0.0_f32; in_rgba.len()];
+                    let apply_res = if let Some(p) = passes {
+                        p.with_ofx(|pool| {
+                            pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                        })
+                    } else {
+                        let mut pool = crate::render_graph::OfxPluginPool::with_default_limits(
+                            crate::render_graph::resolve_ofx_worker_binary(None).ok(),
+                        );
+                        pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                    };
+                    match apply_res {
+                        Ok(_) => {
+                            current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
+                        }
+                        Err(e) => {
+                            return Err(format!("OFX effect `{}` failed: {e}", eff.kind));
+                        }
+                    }
+                }
+                idx += 1;
+            } else if crate::render_graph::plugins::is_wasm_effect_kind(&eff.kind) {
+                let queue = self
+                    .queue
+                    .or_else(|| self.video.and_then(|v| v.queue))
+                    .or_else(|| self.text.map(|t| t.queue))
+                    .ok_or("a WASM plugin effect, with no GPU queue available")?;
+                let spec = crate::render_graph::plugins::build_wasm_spec_from_effect(
+                    owner_id, eff, time_sec, size,
+                );
+                if !spec.bypassed {
+                    let src = current.as_ref().unwrap_or(input);
+                    let in_rgba = self.readback_picture_rgba_f32(encoder, queue, src, size)?;
+                    let mut out_rgba = vec![0.0_f32; in_rgba.len()];
+                    let wasm_path = match eff.params.get("wasmPath") {
+                        Some(editor_core::effects::Param::Text(p)) if !p.is_empty() => {
+                            Some(p.clone())
+                        }
+                        _ => None,
+                    };
+                    let mut run_wasm =
+                        |pool: &mut crate::render_graph::WasmPluginPool| -> Result<(), String> {
+                            if let Some(path) = wasm_path.as_deref()
+                                && !pool
+                                    .list_plugins()
+                                    .iter()
+                                    .any(|d| d.manifest.id == spec.plugin_id)
+                                && let Ok(bytes) = std::fs::read(path)
+                            {
+                                let _ = pool.register_wasm_bytes(&bytes, false);
+                            }
+                            pool.apply_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                                .map(|_| ())
+                                .map_err(|e| format!("WASM effect `{}` failed: {e}", eff.kind))
+                        };
+                    if let Some(p) = passes {
+                        p.with_wasm(run_wasm)?;
+                    } else {
+                        let mut pool = crate::render_graph::WasmPluginPool::with_default_limits()
+                            .map_err(|e| format!("WasmPluginPool init failed: {e}"))?;
+                        run_wasm(&mut pool)?;
+                    }
+                    current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
+                }
+                idx += 1;
+            } else {
+                let start = idx;
+                while idx < effects.len()
+                    && !crate::render_graph::warp::is_warp_effect_kind(&effects[idx].kind)
+                    && !crate::render_graph::plugins::is_ofx_effect_kind(&effects[idx].kind)
+                    && !crate::render_graph::plugins::is_wasm_effect_kind(&effects[idx].kind)
+                {
+                    idx += 1;
+                }
+                let src = current.as_ref().unwrap_or(input);
+                let out_pic = self.run_builtin_effect_chain(
+                    encoder,
+                    scene,
+                    owner_id,
+                    src,
+                    &effects[start..idx],
+                    size,
+                    (frame, omit_guide_layers),
+                )?;
+                current = Some(out_pic);
+            }
+        }
+        if let Some(pic) = current {
+            Ok(pic)
+        } else {
+            // Every effect in the stack was bypassed/no-op; return a copy of `input`.
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC;
+            let copy = self.compositor.pool().take(
+                self.device,
+                "effect bypass copy",
+                size,
+                self.format,
+                usage,
+            );
+            let placement = LayerPlacement {
+                to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                media: [0.0, 0.0, size.0 as f32, size.1 as f32],
+                viewport: [0.0, 0.0, size.0 as f32, size.1 as f32],
+                opacity: 1.0,
+                blend_mode: 0,
+                rounded: None,
+                mip_level: 0,
+                feather: [0.0; 4],
+                masks: Default::default(),
+            };
+            self.compositor.encode_placed(
+                self.device,
+                encoder,
+                copy.texture(),
+                (&placement, CompositeSource::Picture(input), None),
+            );
+            Ok(Picture::from_pooled(copy))
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_builtin_effect_chain(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        owner_id: &str,
+        input: &Picture,
+        effects: &[Effect],
+        size: (u32, u32),
+        (frame, omit_guide_layers): (i64, bool),
+    ) -> Result<Picture, String> {
+        let kit = self
+            .effects
+            .ok_or("a layer with effects, with no effect shaders loaded")?;
         let passes = Self::plan_effect_passes(scene, kit, effects, frame, owner_id)?;
         let sources =
             self.layer_inputs(encoder, scene, owner_id, &passes, frame, omit_guide_layers)?;
@@ -1768,7 +2065,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok((after(scene)?, Picture::from_pooled(canvas)))
     }
 
-    pub(crate) fn effected(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn effected_with_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -1776,19 +2074,236 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         drawn: (LayerPlacement, Source),
         effects: &[Effect],
         (frame, omit_guide_layers): (i64, bool),
+        passes: Option<&PersistentScenePasses>,
     ) -> Result<(LayerPlacement, Source), String> {
         let one_pass = effects.iter().any(|e| layer_ref(e).is_some());
         let (after, canvas_pic) =
             self.on_effect_canvas(encoder, scene, layer, drawn, (frame, one_pass))?;
-        let result = self.run_effect_chain(
+        let result = self.run_effect_chain_with_passes(
             encoder,
             scene,
             &layer.id,
             &canvas_pic,
             effects,
             (frame, omit_guide_layers),
+            passes,
         )?;
         Ok((after, Source::Drawn(Rc::new(result))))
+    }
+
+    fn readback_picture_rgba_f32(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        picture: &Picture,
+        size: (u32, u32),
+    ) -> Result<Vec<f32>, String> {
+        let (w, h) = (size.0.max(1), size.1.max(1));
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
+        let blit = self.compositor.pool().take(
+            self.device,
+            "plugin readback src",
+            (w, h),
+            self.format,
+            usage,
+        );
+        let placement = LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, w as f32, h as f32],
+            viewport: [0.0, 0.0, w as f32, h as f32],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 0,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        self.compositor.encode_placed(
+            self.device,
+            encoder,
+            blit.texture(),
+            (&placement, CompositeSource::Picture(picture), None),
+        );
+        let bpp: u32 = match self.format {
+            wgpu::TextureFormat::Rgba32Float => 16,
+            wgpu::TextureFormat::Rgba16Float => 8,
+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => 4,
+            other => return Err(format!("unsupported plugin readback format {other:?}")),
+        };
+        let row_bytes = (w * bpp).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("plugin readback staging"),
+            size: u64::from(row_bytes) * u64::from(h),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            blit.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(h),
+                },
+            },
+            blit.texture().size(),
+        );
+        let prev = std::mem::replace(
+            encoder,
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("post-plugin encoder"),
+                }),
+        );
+        queue.submit([prev.finish()]);
+
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv()
+            .map_err(|_| "plugin readback map channel closed".to_string())?
+            .map_err(|e| format!("plugin readback map failed: {e}"))?;
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|e| format!("plugin readback mapped range failed: {e}"))?;
+        let mut out = vec![0.0_f32; (w as usize) * (h as usize) * 4];
+        for y in 0..(h as usize) {
+            let row = &mapped[y * (row_bytes as usize)..];
+            let dst_row = &mut out[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
+            match self.format {
+                wgpu::TextureFormat::Rgba32Float => {
+                    for (dst, &chunk) in dst_row.iter_mut().zip(row.as_chunks::<4>().0) {
+                        *dst = f32::from_le_bytes(chunk);
+                    }
+                }
+                wgpu::TextureFormat::Rgba16Float => {
+                    for (dst, &chunk) in dst_row.iter_mut().zip(row.as_chunks::<2>().0) {
+                        *dst = exr::prelude::f16::from_bits(u16::from_le_bytes(chunk)).to_f32();
+                    }
+                }
+                wgpu::TextureFormat::Rgba8Unorm => {
+                    for (dst, &byte) in dst_row.iter_mut().zip(row.iter()) {
+                        *dst = f32::from(byte) / 255.0;
+                    }
+                }
+                wgpu::TextureFormat::Bgra8Unorm => {
+                    for (dst, &chunk) in dst_row
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(row.as_chunks::<4>().0)
+                    {
+                        dst[0] = f32::from(chunk[2]) / 255.0;
+                        dst[1] = f32::from(chunk[1]) / 255.0;
+                        dst[2] = f32::from(chunk[0]) / 255.0;
+                        dst[3] = f32::from(chunk[3]) / 255.0;
+                    }
+                }
+                _ => {}
+            }
+        }
+        drop(mapped);
+        staging.unmap();
+        Ok(out)
+    }
+
+    fn upload_picture_rgba_f32(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        rgba: &[f32],
+        size: (u32, u32),
+    ) -> Result<Picture, String> {
+        use wgpu::util::DeviceExt;
+        let (w, h) = (size.0.max(1), size.1.max(1));
+        let bpp: u32 = match self.format {
+            wgpu::TextureFormat::Rgba32Float => 16,
+            wgpu::TextureFormat::Rgba16Float => 8,
+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => 4,
+            other => return Err(format!("unsupported plugin upload format {other:?}")),
+        };
+        let row_bytes = (w * bpp).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let mut raw = vec![0u8; (row_bytes as usize) * (h as usize)];
+        for y in 0..(h as usize) {
+            let src_row = &rgba[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
+            let dst_row = &mut raw[y * (row_bytes as usize)..];
+            match self.format {
+                wgpu::TextureFormat::Rgba32Float => {
+                    for (chunk, &val) in dst_row
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(src_row.iter())
+                    {
+                        *chunk = val.to_le_bytes();
+                    }
+                }
+                wgpu::TextureFormat::Rgba16Float => {
+                    for (chunk, &val) in dst_row
+                        .as_chunks_mut::<2>()
+                        .0
+                        .iter_mut()
+                        .zip(src_row.iter())
+                    {
+                        *chunk = exr::prelude::f16::from_f32(val).to_bits().to_le_bytes();
+                    }
+                }
+                wgpu::TextureFormat::Rgba8Unorm => {
+                    for (dst, &val) in dst_row.iter_mut().zip(src_row.iter()) {
+                        *dst = (val.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+                wgpu::TextureFormat::Bgra8Unorm => {
+                    for (dst, src) in dst_row
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(src_row.as_chunks::<4>().0)
+                    {
+                        dst[0] = (src[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        dst[1] = (src[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        dst[2] = (src[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        dst[3] = (src[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let staging = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("plugin upload staging"),
+                contents: &raw,
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
+        let tex = self.compositor.pool().take(
+            self.device,
+            "plugin output picture",
+            (w, h),
+            self.format,
+            wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        encoder.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(h),
+                },
+            },
+            tex.texture().as_image_copy(),
+            tex.texture().size(),
+        );
+        Ok(Picture::from_pooled(tex))
     }
 
     /// A transition's properties with its picked `color` (display codes) in a colour-managed project's working

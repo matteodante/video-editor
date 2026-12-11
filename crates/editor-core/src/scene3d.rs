@@ -16,8 +16,8 @@ use crate::compose::{Scene, layer_node, layer_opacity};
 use crate::graph;
 use crate::keyframes::interpolate;
 use crate::project::{
-    Camera3D, CameraNodeMode, CameraViewPreset, Content, CustomCameraOrbit, Draw, Layer, Project,
-    Scene3dCameraState, Timeline,
+    AutoOrientMode, Camera3D, CameraNodeMode, CameraViewPreset, Content, CustomCameraOrbit, Draw,
+    Layer, MetadataValue, Project, Scene3dCameraState, Timeline,
 };
 use crate::timeline::layer_styles::any_enabled;
 use crate::transforms::resolve_transform;
@@ -239,6 +239,19 @@ pub fn resolve_layer_transform_3d(
     );
     let rz_base = if rot_z_animated || t3.rotation[2] == 0.0 {
         local_2d.rotation
+    } else if layer.auto_orient == AutoOrientMode::AlongPath {
+        let tangent = scene
+            .timeline
+            .keyframes(&layer.id)
+            .and_then(|k| {
+                crate::auto_orient::auto_orient_rotation_degrees(
+                    k,
+                    (frame - layer.from) as f64,
+                    scene.fps,
+                )
+            })
+            .unwrap_or(0.0);
+        t3.rotation[2] + tangent
     } else {
         t3.rotation[2]
     };
@@ -250,8 +263,20 @@ pub fn resolve_layer_transform_3d(
         &PropertyId::RotationZ,
         rz_base,
     );
-    let orient =
+    let base_orient =
         eval_orientation_lane(scene.timeline, &layer.id, layer.from, frame, t3.orientation);
+    let orient = match layer.auto_orient {
+        AutoOrientMode::TowardsCamera | AutoOrientMode::TowardsPointOfInterest => {
+            let target = auto_orient_3d_target(scene, layer, frame, layer.auto_orient);
+            crate::auto_orient::apply_auto_orient_3d(
+                base_orient,
+                [px, py, pz],
+                target,
+                layer.auto_orient,
+            )
+        }
+        _ => base_orient,
+    };
 
     let flip_x = if local_2d.flip_horizontal { -1.0 } else { 1.0 };
     let flip_y = if local_2d.flip_vertical { -1.0 } else { 1.0 };
@@ -266,6 +291,83 @@ pub fn resolve_layer_transform_3d(
         height: local_2d.height,
         opacity: layer_opacity(scene, layer, frame),
         is_3d: t3.is_3d,
+    }
+}
+
+fn auto_orient_3d_target(
+    scene: &Scene<'_>,
+    layer: &Layer,
+    frame: i64,
+    mode: AutoOrientMode,
+) -> Option<[f64; 3]> {
+    // Check explicit pointOfInterest override in metadata if present.
+    if mode == AutoOrientMode::TowardsPointOfInterest
+        && let Some(MetadataValue::Object(map)) = &layer.metadata
+        && let Some(MetadataValue::Array(arr)) = map
+            .get("pointOfInterest")
+            .or_else(|| map.get("point_of_interest"))
+        && arr.len() >= 3
+    {
+        return Some([
+            arr[0].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0),
+            arr[1].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0),
+            arr[2].as_f64().filter(|v| v.is_finite()).unwrap_or(0.0),
+        ]);
+    }
+
+    let cw = scene.logical.0.max(1.0);
+    let cam_opt = scene.timeline.active_camera(frame);
+    let cam = match cam_opt {
+        Some(c) => c.clone(),
+        None => Camera3D::with_defaults("__default__", "", 0, i64::MAX / 4, cw),
+    };
+
+    // Guard against parent-cycle recursion if the active camera is parented to this layer.
+    let parent_world = cam
+        .parent_id
+        .as_deref()
+        .filter(|pid| *pid != layer.id.as_str())
+        .map(|pid| world_matrix_3d(scene, pid, frame))
+        .unwrap_or(Mat4::IDENTITY);
+
+    match mode {
+        AutoOrientMode::TowardsCamera => {
+            let px = eval_scalar_lane(
+                scene.timeline,
+                &cam.id,
+                cam.from,
+                frame,
+                &PropertyId::X,
+                cam.position[0],
+            );
+            let py = eval_scalar_lane(
+                scene.timeline,
+                &cam.id,
+                cam.from,
+                frame,
+                &PropertyId::Y,
+                cam.position[1],
+            );
+            let pz = eval_scalar_lane(
+                scene.timeline,
+                &cam.id,
+                cam.from,
+                frame,
+                &PropertyId::Z,
+                cam.position[2],
+            );
+            let eye = parent_world.transform_point3(Vec3::new(px as f32, py as f32, pz as f32));
+            Some([f64::from(eye.x), f64::from(eye.y), f64::from(eye.z)])
+        }
+        AutoOrientMode::TowardsPointOfInterest => {
+            let poi = parent_world.transform_point3(Vec3::new(
+                cam.point_of_interest[0] as f32,
+                cam.point_of_interest[1] as f32,
+                cam.point_of_interest[2] as f32,
+            ));
+            Some([f64::from(poi.x), f64::from(poi.y), f64::from(poi.z)])
+        }
+        _ => None,
     }
 }
 
@@ -787,7 +889,13 @@ pub struct Bin3DItem<'a> {
 #[derive(Clone, Debug)]
 pub enum RenderBin<'a> {
     /// A single 2D draw item (2D layer, adjustment layer, or transition) that breaks 3D bins.
-    Pass2D { draw_index: usize },
+    Pass2D {
+        draw_index: usize,
+        /// Owning composition (`None` for the root scene, `Some(cid)` when emitted from a collapsed precomp).
+        comp_id: Option<String>,
+        /// Local frame inside `comp_id` at which the 2D draw is evaluated.
+        frame: i64,
+    },
     /// A contiguous group of 3D layers sharing one `Depth32Float` buffer and camera.
     /// When `isolated_barrier` is `true`, the bin holds a single 3D layer with Layer Styles or Track Matte
     /// that acts as a raster barrier between adjacent 3D bins.
@@ -822,14 +930,22 @@ pub fn split_render_bins<'a>(
         match draw {
             Draw::Adjustment(_) | Draw::Transition(_) => {
                 flush_3d_bin(&mut open_3d, &mut bins);
-                bins.push(RenderBin::Pass2D { draw_index });
+                bins.push(RenderBin::Pass2D {
+                    draw_index,
+                    comp_id: scene.comp.map(str::to_owned),
+                    frame,
+                });
             }
             Draw::Layer(layer) => {
                 // 3D Nulls participate in parent chains but do not render geometry or split 3D bins.
                 if matches!(layer.content, Content::Null) {
                     if !layer.transform_3d.is_3d {
                         flush_3d_bin(&mut open_3d, &mut bins);
-                        bins.push(RenderBin::Pass2D { draw_index });
+                        bins.push(RenderBin::Pass2D {
+                            draw_index,
+                            comp_id: scene.comp.map(str::to_owned),
+                            frame,
+                        });
                     }
                     continue;
                 }
@@ -875,7 +991,11 @@ pub fn split_render_bins<'a>(
 
                 if !layer.transform_3d.is_3d && !matches!(layer.content, Content::GltfModel(_)) {
                     flush_3d_bin(&mut open_3d, &mut bins);
-                    bins.push(RenderBin::Pass2D { draw_index });
+                    bins.push(RenderBin::Pass2D {
+                        draw_index,
+                        comp_id: scene.comp.map(str::to_owned),
+                        frame,
+                    });
                     continue;
                 }
 
@@ -934,8 +1054,13 @@ fn collect_collapsed_precomp<'a>(
     for (draw_index, draw) in draws.into_iter().enumerate() {
         match draw {
             Draw::Adjustment(_) | Draw::Transition(_) => {
-                // An adjustment/transition inside a collapsed precomp splits the active 3D bin.
+                // An adjustment/transition inside a collapsed precomp splits the active 3D bin and renders in 2D.
                 flush_3d_bin(open_3d, bins);
+                bins.push(RenderBin::Pass2D {
+                    draw_index,
+                    comp_id: Some(comp_id.to_owned()),
+                    frame: local_frame,
+                });
             }
             Draw::Layer(child) => {
                 if matches!(child.content, Content::Null) {
@@ -967,8 +1092,13 @@ fn collect_collapsed_precomp<'a>(
                     continue;
                 }
                 if !child.transform_3d.is_3d {
-                    // A 2D layer inside a collapsed precomp acts as a bin splitter.
+                    // A 2D layer inside a collapsed precomp splits the active 3D bin and renders in 2D.
                     flush_3d_bin(open_3d, bins);
+                    bins.push(RenderBin::Pass2D {
+                        draw_index,
+                        comp_id: Some(comp_id.to_owned()),
+                        frame: local_frame,
+                    });
                     continue;
                 }
                 let local = resolve_layer_transform_3d(inner, child, local_frame);
@@ -1262,5 +1392,52 @@ mod tests {
             }
             other => panic!("expected unified Bin3D, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn gpu_09_collapsed_precomp_emits_pass2d_for_inner_2d_layers_instead_of_dropping() {
+        let p = parse(&format!(
+            r#"{{
+                "schemaVersion": "{SCHEMA_VERSION}",
+                "id": "collapsed-2d",
+                "name": "Collapsed 2D",
+                "metadata": {{"width": 640, "height": 360, "fps": 30}},
+                "timeline": {{
+                    "tracks": [
+                        {{"id": "t0", "name": "V1", "kind": "video", "order": 0, "visible": true}}
+                    ],
+                    "items": [
+                        {{
+                            "id": "inst", "type": "composition", "trackId": "t0",
+                            "from": 0, "durationInFrames": 30,
+                            "compositionId": "sub", "compositionWidth": 640, "compositionHeight": 360,
+                            "collapseTransformations": true,
+                            "transform3d": {{"is3d": true, "position": [0.0, 0.0, 100.0]}}
+                        }}
+                    ],
+                    "transitions": [], "keyframes": [],
+                    "compositions": [{{
+                        "id": "sub", "name": "Sub", "width": 640, "height": 360, "fps": 30, "durationInFrames": 30,
+                        "tracks": [
+                            {{"id": "st0", "name": "S1", "kind": "video", "order": 0, "visible": true}},
+                            {{"id": "st1", "name": "S2", "kind": "video", "order": 1, "visible": true}}
+                        ],
+                        "items": [
+                            {{"id": "c3d", "type": "shape", "trackId": "st0", "from": 0, "durationInFrames": 30, "shapeType": "rectangle", "transform3d": {{"is3d": true, "position": [0.0, 0.0, 25.0]}}}},
+                            {{"id": "c2d", "type": "shape", "trackId": "st1", "from": 0, "durationInFrames": 30, "shapeType": "rectangle"}}
+                        ],
+                        "transitions": [], "keyframes": []
+                    }}]
+                }}
+            }}"#
+        ));
+        let bins = split_render_bins(&p, &Scene::root(&p), 0, false);
+        assert!(
+            bins.iter().any(|b| matches!(
+                b,
+                RenderBin::Pass2D { comp_id: Some(id), .. } if id == "sub"
+            )),
+            "collapsed 3D precomp must emit Pass2D for inner 2D layers instead of dropping them: {bins:?}"
+        );
     }
 }

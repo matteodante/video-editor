@@ -433,6 +433,10 @@ impl<'a> Videos<'a> {
         }
         self.working.set(working);
         *self.to_code.borrow_mut() = YuvToLinear::new(self.device, working);
+        for stream in self.decoders.borrow_mut().values_mut() {
+            stream.held = None;
+            stream.before = None;
+        }
         self.frame_cache.borrow_mut().clear();
         self.cache_bytes.set(0);
         self.pool.borrow_mut().clear();

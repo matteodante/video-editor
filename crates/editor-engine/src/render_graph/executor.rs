@@ -41,14 +41,38 @@ pub fn execute_scene<'d, 'a, 'k>(
     size: (u32, u32),
     omit_guide_layers: bool,
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+    execute_scene_with_passes(
+        drawer,
+        encoder,
+        frame,
+        size,
+        omit_guide_layers,
+        crate::render_graph::scene3d::Scene3dViewOptions::default(),
+        None,
+    )
+}
+
+/// Evaluates `drawer` at `(frame, size)` reusing optional persistent 2.1.0 passes (`Scene3dRenderer`,
+/// `Scene3dAssetCache`, `ParticlePass`, `WarpPass`, `OfxPluginPool`, `WasmPluginPool`) and optional
+/// 3D multi-camera `view_options`.
+pub fn execute_scene_with_passes<'d, 'a, 'k>(
+    drawer: &'d FrameDrawer<'a, 'k>,
+    encoder: &mut wgpu::CommandEncoder,
+    frame: i64,
+    size: (u32, u32),
+    omit_guide_layers: bool,
+    view_options: crate::render_graph::scene3d::Scene3dViewOptions,
+    passes: Option<&'d crate::render_graph::PersistentScenePasses>,
+) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
     if crate::render_graph::scene3d::has_3d_layers(drawer, frame, size, omit_guide_layers) {
-        return crate::render_graph::scene3d::execute_scene_3d(
+        return crate::render_graph::scene3d::execute_scene_3d_with_passes(
             drawer,
             encoder,
             frame,
             size,
             omit_guide_layers,
-            crate::render_graph::scene3d::Scene3dViewOptions::default(),
+            view_options,
+            passes,
         );
     }
     // A float32 project's passes draw other pixels than a float16 one's on the same canvas format; float16 keeps
@@ -80,6 +104,7 @@ pub fn execute_scene<'d, 'a, 'k>(
     let root_id = graph.root.ok_or("render graph missing root output node")?;
     let mut ctx = ExecContext {
         drawer,
+        passes,
         graph: &graph,
         root_size: size,
         omit_guide_layers,
@@ -136,6 +161,7 @@ fn collect_project_media_fingerprints(
 
 pub(super) struct ExecContext<'d, 'a, 'k, 'g> {
     pub(super) drawer: &'d FrameDrawer<'a, 'k>,
+    pub(super) passes: Option<&'d crate::render_graph::PersistentScenePasses>,
     pub(super) graph: &'g RenderGraph,
     root_size: (u32, u32),
     pub(super) omit_guide_layers: bool,
@@ -467,13 +493,14 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             })
             .ok_or_else(|| format!("missing adjustment `{adjustment_id}` at draw {draw_index}"))?;
         let effects = scene.timeline.adjustment_effects(adj, frame);
-        let result = self.drawer.run_effect_chain(
+        let result = self.drawer.run_effect_chain_with_passes(
             encoder,
             &scene,
             &adj.id,
             &below_pic,
             &effects,
             (frame, self.omit_guide_layers),
+            self.passes,
         )?;
         self.store_cached(encoder, hash, &result, size);
         Ok(vec![(
@@ -556,7 +583,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         let mut cache_hook = |enc: &mut wgpu::CommandEncoder, pic: &Picture| {
             store_cached_node(drawer, enc, hash, pic, size);
         };
-        drawer.finish_layer(
+        drawer.finish_layer_with_passes(
             encoder,
             &scene,
             layer,
@@ -569,6 +596,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             },
             should_cache
                 .then_some(&mut cache_hook as &mut dyn FnMut(&mut wgpu::CommandEncoder, &Picture)),
+            self.passes,
         )
     }
 

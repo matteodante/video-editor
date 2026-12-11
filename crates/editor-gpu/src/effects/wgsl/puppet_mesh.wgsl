@@ -10,6 +10,7 @@ struct PuppetUniforms {
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> u: PuppetUniforms;
+@group(1) @binding(0) var base_tex: texture_2d<f32>;
 
 struct VsIn {
     @location(0) pos: vec2<f32>,
@@ -76,6 +77,21 @@ fn fs_mesh(in: VsOut) -> @location(0) vec4<f32> {
         return premul;
     }
     return vec4<f32>(premul.rgb / max(premul.a, 1e-6), premul.a);
+}
+
+@fragment
+fn fs_mesh_blend(in: VsOut) -> @location(0) vec4<f32> {
+    if (in.uv.x < 0.0 || in.uv.x > 1.0 || in.uv.y < 0.0 || in.uv.y > 1.0) {
+        discard;
+    }
+    let premul = sample_premul_bilinear(in.uv) * clamp(u.params.x, 0.0, 1.0);
+    if (premul.a <= u.params.y) {
+        discard;
+    }
+    let dim = vec2<i32>(textureDimensions(base_tex));
+    let max_i = max(dim - vec2<i32>(1), vec2<i32>(0));
+    let dst = textureLoad(base_tex, clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), max_i), 0);
+    return premul + dst * (1.0 - premul.a);
 }
 
 @vertex

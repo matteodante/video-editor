@@ -83,7 +83,7 @@ fn over(top: vec4<f32>, bottom: vec4<f32>) -> vec4<f32> {
 }
 
 fn screen(base: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
-    return base + light - base * light;
+    return base + light - base * light; // float32: return base + light - clamp(base, vec3<f32>(0.0), vec3<f32>(1.0)) * clamp(light, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn inner_active() -> bool {

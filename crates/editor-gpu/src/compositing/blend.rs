@@ -93,7 +93,7 @@ fn blendColorBurn(base: vec3f, layer: vec3f) -> vec3f {
 fn blendLinearBurn(base: vec3f, layer: vec3f) -> vec3f { return max(base + layer - 1.0, vec3f(0.0)); }
 
 fn blendLighten(base: vec3f, layer: vec3f) -> vec3f { return max(base, layer); }
-fn blendScreen(base: vec3f, layer: vec3f) -> vec3f { return 1.0 - (1.0 - base) * (1.0 - layer); }
+fn blendScreen(base: vec3f, layer: vec3f) -> vec3f { return 1.0 - (1.0 - base) * (1.0 - layer); } // float32: fn blendScreen(base: vec3f, layer: vec3f) -> vec3f { return base + layer - clamp(base, vec3f(0.0), vec3f(1.0)) * clamp(layer, vec3f(0.0), vec3f(1.0)); }
 fn blendColorDodge(base: vec3f, layer: vec3f) -> vec3f {
   let dodged = min(vec3f(1.0), base / max(vec3f(1.0) - layer, vec3f(1.0e-6)));
   let nonZero = select(dodged, vec3f(1.0), layer >= vec3f(1.0));
@@ -102,8 +102,9 @@ fn blendColorDodge(base: vec3f, layer: vec3f) -> vec3f {
 fn blendLinearDodge(base: vec3f, layer: vec3f) -> vec3f { return min(base + layer, vec3f(1.0)); } // float32: fn blendLinearDodge(base: vec3f, layer: vec3f) -> vec3f { return base + layer; }
 
 fn blendOverlay(base: vec3f, layer: vec3f) -> vec3f {
+  let hi = 1.0 - 2.0 * (1.0 - base) * (1.0 - layer); // float32: let hi = max(base - vec3f(1.0), vec3f(0.0)) + max(layer - vec3f(1.0), vec3f(0.0)) + (1.0 - 2.0 * (1.0 - min(base, vec3f(1.0))) * (1.0 - min(layer, vec3f(1.0))));
   return select(
-    1.0 - 2.0 * (1.0 - base) * (1.0 - layer),
+    hi,
     2.0 * base * layer,
     base <= vec3f(0.5)
   );
@@ -122,8 +123,9 @@ fn blendSoftLight(base: vec3f, layer: vec3f) -> vec3f {
   );
 }
 fn blendHardLight(base: vec3f, layer: vec3f) -> vec3f {
+  let hi = 1.0 - 2.0 * (1.0 - base) * (1.0 - layer); // float32: let hi = max(base - vec3f(1.0), vec3f(0.0)) + max(layer - vec3f(1.0), vec3f(0.0)) + (1.0 - 2.0 * (1.0 - min(base, vec3f(1.0))) * (1.0 - min(layer, vec3f(1.0))));
   return select(
-    1.0 - 2.0 * (1.0 - base) * (1.0 - layer),
+    hi,
     2.0 * base * layer,
     layer <= vec3f(0.5)
   );

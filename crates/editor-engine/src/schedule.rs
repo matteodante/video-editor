@@ -95,12 +95,50 @@ impl Scheduler {
         {
             self.ahead = None;
         }
-        if let Mode::Still(n) = self.mode {
-            self.mode = if frames == 0 {
-                Mode::Stopped
-            } else {
-                Mode::Still(n.min(frames - 1))
-            };
+        if frames == 0 {
+            self.mode = Mode::Stopped;
+            return;
+        }
+        match &mut self.mode {
+            Mode::Still(n) => {
+                *n = (*n).min(frames - 1);
+            }
+            Mode::Playing { span, tick, last } => {
+                if let Some(end) = &mut span.end {
+                    *end = (*end).min(frames);
+                }
+                if let Some(rep) = &mut span.repeat
+                    && *rep >= frames
+                {
+                    *rep = frames - 1;
+                }
+                if span.from >= frames {
+                    self.mode = Mode::Stopped;
+                } else if let Some(last_frame) = *last
+                    && last_frame >= frames
+                {
+                    *last = Some(frames - 1);
+                    if span.repeat.is_none() {
+                        self.mode = Mode::Stopped;
+                    } else {
+                        *tick = 0;
+                    }
+                }
+            }
+            Mode::Cached { next } => {
+                if *next >= frames {
+                    self.mode = Mode::Stopped;
+                }
+            }
+            Mode::RamPreview { next, end } => {
+                if let Some(e) = end {
+                    *e = (*e).min(frames);
+                }
+                if *next >= end.unwrap_or(frames).min(frames) {
+                    self.mode = Mode::Stopped;
+                }
+            }
+            Mode::Reverse | Mode::Stopped => {}
         }
     }
 
@@ -483,5 +521,38 @@ mod tests {
         s.submit(Request::Stop);
         assert_eq!(s.next(true), Action::Wait);
         assert!(!s.is_ram_preview());
+    }
+
+    #[test]
+    fn data_43_set_frames_zero_stops_all_modes_and_shortening_clamps_active_play() {
+        // 1. Shortening an active Play clamps its cursor/end to the new timeline length.
+        let mut s = Scheduler::new(100);
+        s.submit(Request::Play { from: 50 });
+        assert_eq!(s.next(true), Action::Play(50, 0));
+        s.set_frames(20);
+        let next = s.next(true);
+        assert!(
+            matches!(next, Action::Wait) || matches!(next, Action::Play(n, _) if n < 20),
+            "shortened Play must never emit a frame >= 20: {next:?}"
+        );
+
+        // 2. Setting frames to 0 stops Playing, Reverse, Still, and RamPreview cleanly.
+        for req in [
+            Request::Play { from: 0 },
+            Request::Reverse { from: 10, speed: 1 },
+            Request::Seek(5),
+            Request::RamPreview {
+                from: 0,
+                end: Some(10),
+            },
+        ] {
+            let mut s = Scheduler::new(30);
+            s.submit(req);
+            s.set_frames(0);
+            assert_eq!(s.frames(), 0);
+            assert!(!s.is_reverse());
+            assert!(!s.is_ram_preview());
+            assert_eq!(s.next(true), Action::Wait);
+        }
     }
 }

@@ -49,8 +49,9 @@ pub(crate) struct RetimedFrame {
     pub offline: bool,
     pub staged: bool,
     pub input_color_applied: bool,
-    /// What the picture holds ([`VideoFrame::signal`](crate::video::VideoFrame::signal)).
-    pub signal: crate::color_kit::Signal,
+    /// What the picture holds ([`VideoFrame::signal`](crate::video::VideoFrame::signal)), or `None`
+    /// when a direct OCIO input transform already converted it into the project's working space.
+    pub signal: Option<crate::color_kit::Signal>,
 }
 
 #[derive(Default)]
@@ -166,7 +167,7 @@ struct StagedSource {
     offline: bool,
     staged: bool,
     input_color_applied: bool,
-    signal: crate::color_kit::Signal,
+    signal: Option<crate::color_kit::Signal>,
 }
 
 impl StagedSource {
@@ -299,10 +300,12 @@ impl RetimePasses {
     pub(crate) fn render_video_layer(
         &self,
         device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
         pool: &TexturePool,
         kit: &VideoKit<'_>,
         effects: Option<&EffectKit<'_>>,
+        color: Option<&crate::color_kit::ColorKit>,
         layer_id: &str,
         media_id: &str,
         orig_path: Option<&Path>,
@@ -321,7 +324,7 @@ impl RetimePasses {
         let source_rate = to_rate(source_fps);
         let project_rate = to_rate(project_fps);
         let resolved_path = kit.resolved_path.and_then(|f| f(media_id));
-        let stage_tag = compute_stage_tag(
+        let mut stage_tag = compute_stage_tag(
             orig_path,
             resolved_path.as_deref(),
             source_fps,
@@ -331,6 +334,17 @@ impl RetimePasses {
             shadow_pieces,
             shadow_ranges,
         );
+        if let Some(ck) = color {
+            let mut h = DefaultHasher::new();
+            stage_tag.hash(&mut h);
+            let s = ck.settings();
+            s.config.hash(&mut h);
+            s.working_space.hash(&mut h);
+            s.display.hash(&mut h);
+            s.view.hash(&mut h);
+            s.hdr_view.hash(&mut h);
+            stage_tag = h.finish();
+        }
 
         let decode_and_stage = |encoder: &mut wgpu::CommandEncoder,
                                 src_idx: i64|
@@ -365,7 +379,7 @@ impl RetimePasses {
             let mut texture = video.texture;
             let mut size = video.size;
             let offline = video.offline;
-            let signal = video.signal;
+            let mut signal = Some(video.signal);
             let mut staged = false;
             if !offline
                 && let Some(stab) = stabilization
@@ -407,15 +421,37 @@ impl RetimePasses {
                 && let (Some(color_id), Some(fx_kit)) = (input_color, effects)
                 && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
             {
-                picture = Rc::new(fx_kit.chain.apply_input_color(
-                    device,
-                    encoder,
-                    &picture,
-                    size,
-                    space.as_ref(),
-                )?);
-                texture = None;
-                input_color_applied = true;
+                if let Some(color_kit) = color
+                    && let Some(ocio_name) = space.ocio_space()
+                    && color_kit.has_space(ocio_name)
+                {
+                    let gpu_queue = queue.or(kit.queue).ok_or(
+                        "a colour-managed project, with no GPU queue to bake its transforms",
+                    )?;
+                    picture = Rc::new(color_kit.to_working_from_space(
+                        device,
+                        gpu_queue,
+                        encoder,
+                        pool,
+                        &picture,
+                        size,
+                        self.format,
+                        ocio_name,
+                    )?);
+                    texture = None;
+                    input_color_applied = true;
+                    signal = None;
+                } else {
+                    picture = Rc::new(fx_kit.chain.apply_input_color(
+                        device,
+                        encoder,
+                        &picture,
+                        size,
+                        space.as_ref(),
+                    )?);
+                    texture = None;
+                    input_color_applied = true;
+                }
             }
             let result = StagedSource {
                 picture,

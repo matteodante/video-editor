@@ -8,7 +8,8 @@
 //! and optional GPU bokeh Depth of Field.
 
 use crate::gltf_loader::{GltfMaterialData, load_gltf_file};
-use crate::render_graph::RenderGraphDiagnostics;
+use crate::render_graph::particles::{ParticlePass, collect_scene_particle_emitters};
+use crate::render_graph::{PersistentScenePasses, RenderGraphDiagnostics};
 use crate::scene::{FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, Source};
 use crate::text::{face_for, paint as paint_text};
 use editor_core::compose::{Scene, text_frame};
@@ -54,6 +55,23 @@ struct CachedGltfPrimitiveGpu {
     mesh: GpuMesh,
     node_matrix: Mat4,
     material: GltfMaterialData,
+    tex_has_alpha: bool,
+}
+
+fn gltf_texture_has_alpha(base_color_rgba: Option<&(u32, u32, Vec<u8>)>) -> bool {
+    base_color_rgba.is_some_and(|(_, _, px)| px.as_chunks::<4>().0.iter().any(|c| c[3] < 255))
+}
+
+fn last_non_barrier_3d_bin_index(bins: &[RenderBin<'_>]) -> Option<usize> {
+    bins.iter().rposition(|b| {
+        matches!(
+            b,
+            RenderBin::Bin3D {
+                items,
+                isolated_barrier: false,
+            } if !items.is_empty()
+        )
+    })
 }
 
 struct CachedGltfGpu {
@@ -92,7 +110,7 @@ impl Scene3dAssetCache {
     }
 }
 
-/// Returns `true` when `drawer.project` has any active 3D layer at `frame`.
+/// Returns `true` when `drawer.project` has any active 3D layer or 3D particle emitter at `frame`.
 pub fn has_3d_layers(
     drawer: &FrameDrawer<'_, '_>,
     frame: i64,
@@ -104,6 +122,75 @@ pub fn has_3d_layers(
         .map(|kit| kit as &dyn editor_core::text::Measurer);
     let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
     scene_has_3d(drawer.project, &root_scene, frame, omit_guide_layers)
+        || !collect_scene_particle_emitters(&root_scene, frame, omit_guide_layers).is_empty()
+}
+
+/// Executes a 3D-capable scene reusing optional [`PersistentScenePasses`] (zero per-frame shader
+/// recompilation, zero glTF/extrusion re-upload, and integrated 3D GPU particle passes).
+pub fn execute_scene_3d_with_passes(
+    drawer: &FrameDrawer<'_, '_>,
+    encoder: &mut wgpu::CommandEncoder,
+    frame: i64,
+    size: (u32, u32),
+    omit_guide_layers: bool,
+    options: Scene3dViewOptions,
+    passes: Option<&PersistentScenePasses>,
+) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+    let measurer = drawer
+        .text
+        .map(|kit| kit as &dyn editor_core::text::Measurer);
+    let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
+    let emitters = collect_scene_particle_emitters(&root_scene, frame, omit_guide_layers);
+    if let Some(p) = passes {
+        p.with_scene3d(
+            drawer.device,
+            !emitters.is_empty(),
+            |renderer, cache, particle_pass| {
+                execute_scene_3d_inner(
+                    drawer,
+                    renderer,
+                    cache,
+                    particle_pass,
+                    Some(p),
+                    encoder,
+                    frame,
+                    size,
+                    omit_guide_layers,
+                    options,
+                    &emitters,
+                )
+            },
+        )
+    } else {
+        let renderer = Scene3dRenderer::new(
+            drawer.device,
+            drawer.format,
+            drawer.compositor.working(),
+            drawer.compositor.pool().clone(),
+        );
+        let mut cache = Scene3dAssetCache::default();
+        let mut ppass = (!emitters.is_empty()).then(|| {
+            ParticlePass::new(
+                drawer.device,
+                drawer.format,
+                drawer.compositor.working(),
+                drawer.compositor.pool().clone(),
+            )
+        });
+        execute_scene_3d_inner(
+            drawer,
+            &renderer,
+            &mut cache,
+            ppass.as_mut(),
+            None,
+            encoder,
+            frame,
+            size,
+            omit_guide_layers,
+            options,
+            &emitters,
+        )
+    }
 }
 
 /// Executes a 3D-capable scene at `(frame, size)` using a fresh [`Scene3dRenderer`] backed by the
@@ -175,6 +262,48 @@ pub fn execute_scene_3d_with_cache(
         .text
         .map(|kit| kit as &dyn editor_core::text::Measurer);
     let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
+    let emitters = collect_scene_particle_emitters(&root_scene, frame, omit_guide_layers);
+    let mut ppass = (!emitters.is_empty()).then(|| {
+        ParticlePass::new(
+            drawer.device,
+            drawer.format,
+            drawer.compositor.working(),
+            drawer.compositor.pool().clone(),
+        )
+    });
+    execute_scene_3d_inner(
+        drawer,
+        renderer,
+        cache,
+        ppass.as_mut(),
+        None,
+        encoder,
+        frame,
+        size,
+        omit_guide_layers,
+        options,
+        &emitters,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_scene_3d_inner(
+    drawer: &FrameDrawer<'_, '_>,
+    renderer: &Scene3dRenderer,
+    cache: &mut Scene3dAssetCache,
+    mut particle_pass: Option<&mut ParticlePass>,
+    passes: Option<&PersistentScenePasses>,
+    encoder: &mut wgpu::CommandEncoder,
+    frame: i64,
+    size: (u32, u32),
+    omit_guide_layers: bool,
+    options: Scene3dViewOptions,
+    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+    let measurer = drawer
+        .text
+        .map(|kit| kit as &dyn editor_core::text::Measurer);
+    let root_scene = Scene::root_at(drawer.project, size).measured(measurer);
     let bins = split_render_bins(drawer.project, &root_scene, frame, omit_guide_layers);
     let camera = resolve_camera_state(
         &root_scene,
@@ -210,11 +339,34 @@ pub fn execute_scene_3d_with_cache(
 
     let mut raw: Vec<(LayerPlacement, Source)> = Vec::new();
     let total_bins = bins.len();
+    let last_3d_bin_idx = last_non_barrier_3d_bin_index(&bins);
+    let mut particles_rendered = false;
 
     for (bin_idx, bin) in bins.into_iter().enumerate() {
         match bin {
-            RenderBin::Pass2D { draw_index } => {
-                let Some(draw) = draws.get(draw_index) else {
+            RenderBin::Pass2D {
+                draw_index,
+                comp_id,
+                frame: pass_frame,
+            } => {
+                let (pass_scene, owned_draws) = if let Some(cid) = comp_id.as_deref() {
+                    let Some(mut inner) =
+                        Scene::composition(drawer.project, cid, root_scene.measurer)
+                    else {
+                        continue;
+                    };
+                    inner.canvas = root_scene.canvas;
+                    let d = if omit_guide_layers {
+                        inner.timeline.draws_for_export(pass_frame)
+                    } else {
+                        inner.timeline.draws_at(pass_frame)
+                    };
+                    (inner, Some(d))
+                } else {
+                    (root_scene, None)
+                };
+                let draw_slice = owned_draws.as_deref().unwrap_or(&draws);
+                let Some(draw) = draw_slice.get(draw_index) else {
                     continue;
                 };
                 match draw {
@@ -222,49 +374,51 @@ pub fn execute_scene_3d_with_cache(
                         let mut drawn = Vec::new();
                         drawer.draw_layer(
                             encoder,
-                            &root_scene,
+                            &pass_scene,
                             layer,
-                            frame,
+                            pass_frame,
                             omit_guide_layers,
                             &mut drawn,
                         )?;
-                        raw.extend(drawer.finish_layer(
+                        raw.extend(drawer.finish_layer_with_passes(
                             encoder,
-                            &root_scene,
+                            &pass_scene,
                             layer,
                             drawn,
                             MatteInput::OnDemand,
                             LayerFinishOptions {
-                                frame,
+                                frame: pass_frame,
                                 omit_guide_layers,
                                 strip_masks_and_blend: false,
                             },
                             None,
+                            passes,
                         )?);
                     }
                     Draw::Transition(t) => {
                         raw.push(drawer.transition(
                             encoder,
-                            &root_scene,
+                            &pass_scene,
                             t,
-                            frame,
+                            pass_frame,
                             omit_guide_layers,
                         )?);
                     }
                     Draw::Adjustment(adj) => {
-                        let effects = root_scene.timeline.adjustment_effects(adj, frame);
+                        let effects = pass_scene.timeline.adjustment_effects(adj, pass_frame);
                         if effects.is_empty() || raw.is_empty() {
                             continue;
                         }
                         let below_pic = drawer.flush_layers_to_picture(encoder, &raw, size)?;
                         raw.clear();
-                        let result = drawer.run_effect_chain(
+                        let result = drawer.run_effect_chain_with_passes(
                             encoder,
-                            &root_scene,
+                            &pass_scene,
                             &adj.id,
                             &below_pic,
                             &effects,
-                            (frame, omit_guide_layers),
+                            (pass_frame, omit_guide_layers),
+                            passes,
                         )?;
                         raw.push((
                             full_canvas_placement(size, 0),
@@ -285,10 +439,18 @@ pub fn execute_scene_3d_with_cache(
                 } else {
                     Vec::new()
                 };
+                let bin_emitters = if last_3d_bin_idx == Some(bin_idx) && !emitters.is_empty() {
+                    particles_rendered = true;
+                    emitters
+                } else {
+                    &[][..]
+                };
                 let bin_pic = render_3d_bin(
                     drawer,
                     renderer,
                     cache,
+                    particle_pass.as_deref_mut(),
+                    passes,
                     encoder,
                     &root_scene,
                     size,
@@ -296,6 +458,8 @@ pub fn execute_scene_3d_with_cache(
                     &lights,
                     &items,
                     &wireframe,
+                    bin_emitters,
+                    frame,
                     omit_guide_layers,
                 )?;
                 if isolated_barrier && items.len() == 1 {
@@ -309,6 +473,7 @@ pub fn execute_scene_3d_with_cache(
                         (barrier_placement, Source::Drawn(Rc::new(bin_pic))),
                         frame,
                         omit_guide_layers,
+                        passes,
                     )?;
                     raw.extend(finished);
                 } else {
@@ -319,6 +484,36 @@ pub fn execute_scene_3d_with_cache(
                 }
             }
         }
+    }
+
+    if !emitters.is_empty()
+        && !particles_rendered
+        && let (Some(ppass), Some(queue)) = (
+            particle_pass,
+            drawer
+                .queue
+                .or_else(|| drawer.video.and_then(|v| v.queue))
+                .or_else(|| drawer.text.map(|t| t.queue)),
+        )
+    {
+        let mut target = renderer.begin_bin(drawer.device, size);
+        renderer.draw_quads_into(drawer.device, encoder, &mut target, &camera, &[]);
+        for (_, spec, opacity) in emitters {
+            ppass.render_into_bin(
+                drawer.device,
+                queue,
+                encoder,
+                &mut target,
+                &camera,
+                spec,
+                frame,
+                root_scene.fps as f32,
+                *opacity,
+                None,
+            );
+        }
+        let pic = renderer.finalize_bin(drawer.device, encoder, target, &camera);
+        raw.push((full_canvas_placement(size, 0), Source::Drawn(Rc::new(pic))));
     }
 
     if let Some(node_cache) = drawer.node_cache {
@@ -403,10 +598,12 @@ fn ensure_gltf_cached(
                 &prim.vertices,
                 &prim.indices,
             );
+            let tex_has_alpha = gltf_texture_has_alpha(prim.material.base_color_rgba.as_ref());
             prims.push(CachedGltfPrimitiveGpu {
                 mesh,
                 node_matrix: prim.node_matrix,
                 material: prim.material,
+                tex_has_alpha,
             });
         }
         cache
@@ -530,9 +727,11 @@ fn extract_extrusion_contours(
                     comp: scene.comp,
                     measurer: scene.measurer,
                 };
-                if let Ok(Some(tf)) = text_frame(&local_scene, &flat, style, frame, kit)
+                let animated_style = (kit.animate)(&local_scene, &flat, style, frame)
+                    .unwrap_or_else(|_| style.clone());
+                if let Ok(Some(tf)) = text_frame(&local_scene, &flat, &animated_style, frame, kit)
                     && let Ok(painted) =
-                        paint_text(&tf, style, &|font| face_for(kit.fonts, font).ok())
+                        paint_text(&tf, &animated_style, &|font| face_for(kit.fonts, font).ok())
                 {
                     let mut contours = Vec::new();
                     for draw in &painted.draws {
@@ -562,6 +761,8 @@ fn render_3d_bin(
     drawer: &FrameDrawer<'_, '_>,
     renderer: &Scene3dRenderer,
     cache: &mut Scene3dAssetCache,
+    particle_pass: Option<&mut ParticlePass>,
+    passes: Option<&PersistentScenePasses>,
     encoder: &mut wgpu::CommandEncoder,
     root_scene: &Scene<'_>,
     canvas_size: (u32, u32),
@@ -569,6 +770,8 @@ fn render_3d_bin(
     lights: &[ResolvedLight3D],
     items: &[Bin3DItem<'_>],
     wireframe: &[Scene3dWireVertex],
+    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    frame: i64,
     omit_guide_layers: bool,
 ) -> Result<Picture, String> {
     let has_lights = !lights.is_empty();
@@ -582,12 +785,16 @@ fn render_3d_bin(
         return render_3d_bin_unlit(
             drawer,
             renderer,
+            particle_pass,
+            passes,
             encoder,
             root_scene,
             canvas_size,
             camera,
             items,
             wireframe,
+            emitters,
+            frame,
             omit_guide_layers,
         );
     }
@@ -709,6 +916,7 @@ fn render_3d_bin(
             item.size,
             item.frame,
             omit_guide_layers,
+            passes,
         )?
         else {
             continue;
@@ -796,6 +1004,7 @@ fn render_3d_bin(
                         receives_shadows: true,
                         double_sided: true,
                         unlit: false,
+                        has_alpha: q.is_transparent,
                     },
                     base_color_view: Some(q.picture.level(0)),
                 });
@@ -872,6 +1081,7 @@ fn render_3d_bin(
                         receives_shadows: g.receives_shadows,
                         double_sided: prim.material.double_sided,
                         unlit: false,
+                        has_alpha: base_color[3] < 0.999 || prim.tex_has_alpha,
                     },
                     base_color_view: tex_view,
                 });
@@ -880,18 +1090,64 @@ fn render_3d_bin(
     }
 
     let global_ibl = if has_lights { 0.35 } else { 1.0 };
-    let out = renderer.render_lit_bin(
-        drawer.device,
-        drawer.queue,
-        encoder,
-        canvas_size,
-        camera,
-        lights,
-        &unlit_quads,
-        &pbr_draws,
-        wireframe,
-        global_ibl,
-    );
+    let out = if emitters.is_empty() {
+        renderer.render_lit_bin(
+            drawer.device,
+            drawer.queue,
+            encoder,
+            canvas_size,
+            camera,
+            lights,
+            &unlit_quads,
+            &pbr_draws,
+            wireframe,
+            global_ibl,
+        )
+    } else {
+        let mut target = renderer.begin_bin(drawer.device, canvas_size);
+        let cleared_by_quads = !unlit_quads.is_empty();
+        if cleared_by_quads {
+            renderer.draw_quads_into(drawer.device, encoder, &mut target, camera, &unlit_quads);
+        }
+        renderer.pbr().draw_meshes_into(
+            drawer.device,
+            drawer.queue,
+            encoder,
+            renderer.pool(),
+            &mut target,
+            !cleared_by_quads,
+            camera,
+            lights,
+            &pbr_draws,
+            global_ibl,
+        );
+        if let (Some(ppass), Some(queue)) = (
+            particle_pass,
+            drawer
+                .queue
+                .or_else(|| drawer.video.and_then(|v| v.queue))
+                .or_else(|| drawer.text.map(|t| t.queue)),
+        ) {
+            for (_, spec, opacity) in emitters {
+                ppass.render_into_bin(
+                    drawer.device,
+                    queue,
+                    encoder,
+                    &mut target,
+                    camera,
+                    spec,
+                    frame,
+                    root_scene.fps as f32,
+                    *opacity,
+                    None,
+                );
+            }
+        }
+        if !wireframe.is_empty() {
+            renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
+        }
+        renderer.finalize_bin(drawer.device, encoder, target, camera)
+    };
     drop(pbr_draws);
     drop(temp_pooled_textures);
     Ok(out)
@@ -901,12 +1157,16 @@ fn render_3d_bin(
 fn render_3d_bin_unlit(
     drawer: &FrameDrawer<'_, '_>,
     renderer: &Scene3dRenderer,
+    particle_pass: Option<&mut ParticlePass>,
+    passes: Option<&PersistentScenePasses>,
     encoder: &mut wgpu::CommandEncoder,
     root_scene: &Scene<'_>,
     canvas_size: (u32, u32),
     camera: &Scene3dCameraState,
     items: &[Bin3DItem<'_>],
     wireframe: &[Scene3dWireVertex],
+    emitters: &[(String, editor_core::particles::ParticleSystemSpec, f32)],
+    frame: i64,
     omit_guide_layers: bool,
 ) -> Result<Picture, String> {
     struct PreparedQuad {
@@ -934,6 +1194,7 @@ fn render_3d_bin_unlit(
             item.size,
             item.frame,
             omit_guide_layers,
+            passes,
         )?
         else {
             continue;
@@ -967,16 +1228,47 @@ fn render_3d_bin_unlit(
         })
         .collect();
 
-    Ok(renderer.render_bin(
-        drawer.device,
-        encoder,
-        canvas_size,
-        camera,
-        &quads,
-        wireframe,
-    ))
+    if emitters.is_empty() {
+        return Ok(renderer.render_bin(
+            drawer.device,
+            encoder,
+            canvas_size,
+            camera,
+            &quads,
+            wireframe,
+        ));
+    }
+    let mut target = renderer.begin_bin(drawer.device, canvas_size);
+    renderer.draw_quads_into(drawer.device, encoder, &mut target, camera, &quads);
+    if let (Some(ppass), Some(queue)) = (
+        particle_pass,
+        drawer
+            .queue
+            .or_else(|| drawer.video.and_then(|v| v.queue))
+            .or_else(|| drawer.text.map(|t| t.queue)),
+    ) {
+        for (_, spec, opacity) in emitters {
+            ppass.render_into_bin(
+                drawer.device,
+                queue,
+                encoder,
+                &mut target,
+                camera,
+                spec,
+                frame,
+                root_scene.fps as f32,
+                *opacity,
+                None,
+            );
+        }
+    }
+    if !wireframe.is_empty() {
+        renderer.draw_wireframe_into(drawer.device, encoder, &target, camera, wireframe);
+    }
+    Ok(renderer.finalize_bin(drawer.device, encoder, target, camera))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_3d_layer_picture(
     drawer: &FrameDrawer<'_, '_>,
     encoder: &mut wgpu::CommandEncoder,
@@ -985,6 +1277,7 @@ fn prepare_3d_layer_picture(
     local_size: (f64, f64),
     frame: i64,
     omit_guide_layers: bool,
+    passes: Option<&PersistentScenePasses>,
 ) -> Result<Option<(Rc<Picture>, bool)>, String> {
     let w = (local_size.0.round() as u32).clamp(2, 4096);
     let h = (local_size.1.round() as u32).clamp(2, 4096);
@@ -1048,7 +1341,7 @@ fn prepare_3d_layer_picture(
         return Ok(None);
     }
 
-    let finished = drawer.finish_layer(
+    let finished = drawer.finish_layer_with_passes(
         encoder,
         &local_scene,
         &flat,
@@ -1060,6 +1353,7 @@ fn prepare_3d_layer_picture(
             strip_masks_and_blend: true,
         },
         None,
+        passes,
     )?;
     if finished.is_empty() {
         return Ok(None);
@@ -1078,6 +1372,7 @@ fn prepare_3d_layer_picture(
     Ok(Some((pic, may_have_alpha)))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish_barrier_layer(
     drawer: &FrameDrawer<'_, '_>,
     encoder: &mut wgpu::CommandEncoder,
@@ -1086,10 +1381,11 @@ fn finish_barrier_layer(
     projected: (LayerPlacement, Source),
     frame: i64,
     omit_guide_layers: bool,
+    passes: Option<&PersistentScenePasses>,
 ) -> Result<Vec<(LayerPlacement, Source)>, String> {
     let mut raw = vec![projected];
     if layer.track_matte.is_some() {
-        raw = drawer.finish_layer(
+        raw = drawer.finish_layer_with_passes(
             encoder,
             scene,
             layer,
@@ -1101,6 +1397,7 @@ fn finish_barrier_layer(
                 strip_masks_and_blend: false,
             },
             None,
+            passes,
         )?;
         return Ok(raw);
     }
@@ -1133,4 +1430,55 @@ fn full_canvas_placement(canvas: (u32, u32), blend_mode: u32) -> LayerPlacement 
 pub fn camera_space_depth(camera: &Scene3dCameraState, world_pos: Vec3) -> f32 {
     let view = Mat4::from_cols_array(&camera.view);
     view.transform_point3(world_pos).z
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gltf_texture_has_alpha_distinguishes_opaque_and_translucent_textures() {
+        assert!(!gltf_texture_has_alpha(None));
+        let opaque = (2u32, 1u32, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+        assert!(!gltf_texture_has_alpha(Some(&opaque)));
+        let translucent = (2u32, 1u32, vec![255, 0, 0, 255, 0, 255, 0, 128]);
+        assert!(gltf_texture_has_alpha(Some(&translucent)));
+    }
+
+    #[test]
+    fn last_non_barrier_3d_bin_index_skips_isolated_barrier_bins() {
+        let project = editor_core::project::Project::parse(
+            r##"{"schemaVersion":"2.1","id":"p","name":"p","metadata":{"width":64,"height":36,"fps":30},"timeline":{"tracks":[{"id":"t1","name":"V1","kind":"video","order":0,"visible":true,"muted":false,"solo":false,"volume":0,"items":[]}],"items":[{"id":"s1","type":"shape","trackId":"t1","from":0,"durationInFrames":10,"shapeType":"rectangle","fillColor":"#ff0000","transform3d":{"is3d":true,"position":[0,0,0]}}],"transitions":[],"keyframes":[],"compositions":[]}}"##,
+        )
+        .expect("project");
+        let layer = &project.timeline.layers()[0];
+        let item = Bin3DItem {
+            draw_index: 0,
+            layer,
+            comp_id: None,
+            frame: 0,
+            world_matrix: Mat4::IDENTITY,
+            size: (16.0, 16.0),
+            opacity: 1.0,
+            blend_mode: 0,
+        };
+        let barrier_only = vec![RenderBin::Bin3D {
+            items: vec![item.clone()],
+            isolated_barrier: true,
+        }];
+        assert_eq!(last_non_barrier_3d_bin_index(&barrier_only), None);
+
+        let mixed = vec![
+            RenderBin::Bin3D {
+                items: vec![item.clone()],
+                isolated_barrier: false,
+            },
+            RenderBin::Bin3D {
+                items: vec![item],
+                isolated_barrier: true,
+            },
+        ];
+        assert_eq!(last_non_barrier_3d_bin_index(&mixed), Some(0));
+    }
 }

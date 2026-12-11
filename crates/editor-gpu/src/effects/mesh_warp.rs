@@ -7,6 +7,7 @@ use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
 use crate::working::{self, WorkingFormat};
 use std::sync::Mutex;
+use wgpu::util::DeviceExt;
 
 pub const MESH_WARP_WGSL: &str = include_str!("wgsl/mesh_warp.wgsl");
 pub const MESH_WARP_UNIFORM_BYTES: u64 = 112;
@@ -28,10 +29,6 @@ pub struct BezierWarpGpuParams {
 }
 
 struct MeshWarpCache {
-    vertex_buf: Option<wgpu::Buffer>,
-    vertex_cap_bytes: u64,
-    index_buf: Option<wgpu::Buffer>,
-    index_cap_bytes: u64,
     bezier_grid_sub: u32,
     bezier_vb: Option<wgpu::Buffer>,
     bezier_ib: Option<wgpu::Buffer>,
@@ -43,7 +40,6 @@ pub struct MeshWarpRenderer {
     pool: TexturePool,
     bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
-    uniform_buf: wgpu::Buffer,
     cache: Mutex<MeshWarpCache>,
 }
 
@@ -138,24 +134,12 @@ impl MeshWarpRenderer {
             cache: None,
         });
 
-        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("mesh-warp-uniforms"),
-            size: MESH_WARP_UNIFORM_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         Self {
             format,
             pool,
             bgl,
             pipeline,
-            uniform_buf,
             cache: Mutex::new(MeshWarpCache {
-                vertex_buf: None,
-                vertex_cap_bytes: 0,
-                index_buf: None,
-                index_cap_bytes: 0,
                 bezier_grid_sub: 0,
                 bezier_vb: None,
                 bezier_ib: None,
@@ -191,8 +175,13 @@ impl MeshWarpRenderer {
             return Ok(out_tex);
         }
 
+        let _ = queue;
         let uniform_bytes = pack_uniforms(&[[0.0; 2]; 12], opacity, false, is_identity);
-        queue.write_buffer(&self.uniform_buf, 0, &uniform_bytes);
+        let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh-warp-uniforms"),
+            contents: &uniform_bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
 
         let mut vbytes = Vec::with_capacity(vertices.len() * 16);
         for v in vertices {
@@ -206,6 +195,17 @@ impl MeshWarpRenderer {
             ibytes.extend_from_slice(&idx.to_le_bytes());
         }
 
+        let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh-warp-vb"),
+            contents: &vbytes,
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh-warp-ib"),
+            contents: &ibytes,
+            usage: wgpu::BufferUsages::INDEX,
+        });
+
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-warp-bg"),
             layout: &self.bgl,
@@ -216,42 +216,10 @@ impl MeshWarpRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: self.uniform_buf.as_entire_binding(),
+                    resource: uniform_buf.as_entire_binding(),
                 },
             ],
         });
-
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        let vb_need = (vbytes.len() as u64).max(16);
-        if cache.vertex_buf.is_none() || cache.vertex_cap_bytes < vb_need {
-            let cap = vb_need.next_power_of_two().max(4096);
-            cache.vertex_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("mesh-warp-vb"),
-                size: cap,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            cache.vertex_cap_bytes = cap;
-        }
-        let ib_need = (ibytes.len() as u64).max(12);
-        if cache.index_buf.is_none() || cache.index_cap_bytes < ib_need {
-            let cap = ib_need.next_power_of_two().max(4096);
-            cache.index_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("mesh-warp-ib"),
-                size: cap,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            cache.index_cap_bytes = cap;
-        }
-        let Some(ref vb) = cache.vertex_buf else {
-            return Err("mesh warp vertex buffer missing".to_string());
-        };
-        let Some(ref ib) = cache.index_buf else {
-            return Err("mesh warp index buffer missing".to_string());
-        };
-        queue.write_buffer(vb, 0, &vbytes);
-        queue.write_buffer(ib, 0, &ibytes);
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -272,8 +240,8 @@ impl MeshWarpRenderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &bg, &[]);
-            pass.set_vertex_buffer(0, vb.slice(0..vbytes.len() as u64));
-            pass.set_index_buffer(ib.slice(0..ibytes.len() as u64), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, vb.slice(..));
+            pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
         }
 
@@ -300,9 +268,14 @@ impl MeshWarpRenderer {
             .pool
             .take(device, "bezier-warp-out", (w, h), self.format, usage);
 
+        let _ = queue;
         let sub = params.subdivisions.clamp(1, 128);
         let uniform_bytes = pack_uniforms(&params.points, params.opacity, true, params.is_identity);
-        queue.write_buffer(&self.uniform_buf, 0, &uniform_bytes);
+        let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("bezier-warp-uniforms"),
+            contents: &uniform_bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
 
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bezier-warp-bg"),
@@ -314,7 +287,7 @@ impl MeshWarpRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: self.uniform_buf.as_entire_binding(),
+                    resource: uniform_buf.as_entire_binding(),
                 },
             ],
         });
@@ -345,20 +318,16 @@ impl MeshWarpRenderer {
                     }
                 }
             }
-            let vb = device.create_buffer(&wgpu::BufferDescriptor {
+            let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bezier-warp-unit-vb"),
-                size: vbytes.len() as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
+                contents: &vbytes,
+                usage: wgpu::BufferUsages::VERTEX,
             });
-            let ib = device.create_buffer(&wgpu::BufferDescriptor {
+            let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bezier-warp-unit-ib"),
-                size: ibytes.len() as u64,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
+                contents: &ibytes,
+                usage: wgpu::BufferUsages::INDEX,
             });
-            queue.write_buffer(&vb, 0, &vbytes);
-            queue.write_buffer(&ib, 0, &ibytes);
             cache.bezier_vb = Some(vb);
             cache.bezier_ib = Some(ib);
             cache.bezier_grid_sub = sub;
@@ -418,4 +387,106 @@ fn pack_uniforms(
         bytes[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
     }
     bytes
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::device::Gpu;
+    use crate::working::pictures::{read_picture_rgba32f, upload_rgba32f_picture};
+
+    #[test]
+    fn gpu_08_mesh_warp_two_draws_in_one_encoder_do_not_alias() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let renderer = MeshWarpRenderer::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            TexturePool::default(),
+        );
+        let (w, h) = (16u32, 16u32);
+        let mut pixels = vec![[0.0f32; 4]; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                pixels[(y * w + x) as usize] = if x < w / 2 {
+                    [1.0, 0.0, 0.0, 1.0]
+                } else {
+                    [0.0, 0.0, 1.0, 1.0]
+                };
+            }
+        }
+        let (_, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &pixels);
+        let verts_red = [
+            MeshWarpGpuVertex {
+                dst_pos: [0.0, 0.0],
+                src_uv: [0.1, 0.1],
+            },
+            MeshWarpGpuVertex {
+                dst_pos: [1.0, 0.0],
+                src_uv: [0.3, 0.1],
+            },
+            MeshWarpGpuVertex {
+                dst_pos: [1.0, 1.0],
+                src_uv: [0.3, 0.9],
+            },
+            MeshWarpGpuVertex {
+                dst_pos: [0.0, 1.0],
+                src_uv: [0.1, 0.9],
+            },
+        ];
+        let verts_blue = [
+            MeshWarpGpuVertex {
+                dst_pos: [0.0, 0.0],
+                src_uv: [0.7, 0.1],
+            },
+            MeshWarpGpuVertex {
+                dst_pos: [1.0, 0.0],
+                src_uv: [0.9, 0.1],
+            },
+            MeshWarpGpuVertex {
+                dst_pos: [1.0, 1.0],
+                src_uv: [0.9, 0.9],
+            },
+            MeshWarpGpuVertex {
+                dst_pos: [0.0, 1.0],
+                src_uv: [0.7, 0.9],
+            },
+        ];
+        let indices = [0u32, 1, 2, 0, 2, 3];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_a = renderer
+            .render_mesh(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &verts_red,
+                &indices,
+                1.0,
+                false,
+            )
+            .expect("mesh A");
+        let out_b = renderer
+            .render_mesh(
+                &gpu.device,
+                &gpu.queue,
+                &mut enc,
+                &src,
+                (w, h),
+                &verts_blue,
+                &indices,
+                1.0,
+                false,
+            )
+            .expect("mesh B");
+        gpu.queue.submit([enc.finish()]);
+        let pa = read_picture_rgba32f(&gpu, &Picture::from_pooled(out_a), w, h);
+        let pb = read_picture_rgba32f(&gpu, &Picture::from_pooled(out_b), w, h);
+        let ca = pa[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        let cb = pb[(h as usize / 2) * (w as usize) + (w as usize / 2)];
+        assert!(ca[0] > 0.9 && ca[2] < 0.1, "mesh draw A aliased: {ca:?}");
+        assert!(cb[2] > 0.9 && cb[0] < 0.1, "mesh draw B mismatch: {cb:?}");
+    }
 }

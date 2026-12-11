@@ -60,17 +60,46 @@ impl FrameDrawer<'_, '_> {
         omit_guide_layers: bool,
         on_pre_style_canvas: Option<PreStyleCanvasHook<'_>>,
     ) -> Result<(LayerPlacement, Source), String> {
+        self.finish_effects_and_styles_with_passes(
+            encoder,
+            scene,
+            layer,
+            drawn,
+            effects,
+            styled_opacity,
+            frame,
+            omit_guide_layers,
+            on_pre_style_canvas,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_effects_and_styles_with_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        drawn: (LayerPlacement, Source),
+        effects: &[Effect],
+        styled_opacity: f32,
+        frame: i64,
+        omit_guide_layers: bool,
+        on_pre_style_canvas: Option<PreStyleCanvasHook<'_>>,
+        passes: Option<&crate::render_graph::PersistentScenePasses>,
+    ) -> Result<(LayerPlacement, Source), String> {
         if !any_enabled(&layer.layer_styles) {
             if effects.is_empty() {
                 return Ok(drawn);
             }
-            let (after, source) = self.effected(
+            let (after, source) = self.effected_with_passes(
                 encoder,
                 scene,
                 layer,
                 drawn,
                 effects,
                 (frame, omit_guide_layers),
+                passes,
             )?;
             if let (Some(hook), Source::Drawn(pic)) = (on_pre_style_canvas, &source) {
                 hook(encoder, pic);
@@ -84,13 +113,14 @@ impl FrameDrawer<'_, '_> {
         let canvas = if effects.is_empty() {
             canvas
         } else {
-            self.run_effect_chain(
+            self.run_effect_chain_with_passes(
                 encoder,
                 scene,
                 &layer.id,
                 &canvas,
                 effects,
                 (frame, omit_guide_layers),
+                passes,
             )?
         };
         if let Some(hook) = on_pre_style_canvas {

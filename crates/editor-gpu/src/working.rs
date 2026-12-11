@@ -255,6 +255,28 @@ mod tests {
             size,
             flow.flow_size,
         );
+        // 2.1.0 renderers compile and initialize cleanly in Float32 without FLOAT32_BLENDABLE.
+        let pool = crate::pool::TexturePool::default();
+        crate::scene3d::Scene3dRenderer::new(&no_blending.device, canvas, float32, pool.clone());
+        crate::effects::particles::ParticleRenderer::new(
+            &no_blending.device,
+            canvas,
+            float32,
+            pool.clone(),
+        );
+        crate::effects::puppet::PuppetRenderer::new(
+            &no_blending.device,
+            canvas,
+            float32,
+            pool.clone(),
+        );
+        crate::effects::mesh_warp::MeshWarpRenderer::new(
+            &no_blending.device,
+            canvas,
+            float32,
+            pool.clone(),
+        );
+        crate::effects::liquify::LiquifyRenderer::new(&no_blending.device, canvas, float32, pool);
         gpu.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("the device");

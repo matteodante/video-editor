@@ -1,10 +1,163 @@
 use crate::keyframes::{ItemKeyframes, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform};
-use crate::project::{MaskShapeKind, MaskVertex};
-use crate::shape_ops::{ShapeModifier, evaluate_shape_modifiers};
+use crate::project::{MaskShapeKind, MaskVertex, MetadataValue};
+use crate::shape_ops::{
+    MergePathsMode, MergePathsModifier, OffsetLineJoin, OffsetPathsModifier, PathPointKind,
+    RepeaterComposite, RepeaterModifier, RoundCornersModifier, ShapeModifier, WigglePathsModifier,
+    ZigZagModifier, evaluate_shape_modifiers,
+};
 use crate::transforms::ResolvedTransform;
 use editor_types::property::PropertyId;
 use editor_types::text::{PathVerb, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
+
+/// Parse procedural shape modifiers from `Layer::metadata` (`shapeModifiers` or `shape_modifiers`).
+pub fn shape_modifiers_from_metadata(metadata: Option<&MetadataValue>) -> Vec<ShapeModifier> {
+    let Some(MetadataValue::Object(root)) = metadata else {
+        return Vec::new();
+    };
+    let Some(MetadataValue::Array(items)) = root
+        .get("shapeModifiers")
+        .or_else(|| root.get("shape_modifiers"))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for entry in items {
+        let MetadataValue::Object(map) = entry else {
+            continue;
+        };
+        let get_f64 = |k1: &str, k2: &str, default: f64| -> f64 {
+            map.get(k1)
+                .or_else(|| map.get(k2))
+                .and_then(MetadataValue::as_f64)
+                .filter(|v| v.is_finite())
+                .unwrap_or(default)
+        };
+        let get_bool = |k: &str, default: bool| -> bool {
+            match map.get(k) {
+                Some(MetadataValue::Bool(b)) => *b,
+                _ => default,
+            }
+        };
+        let get_vec2 = |k: &str, default: [f64; 2]| -> [f64; 2] {
+            match map.get(k) {
+                Some(MetadataValue::Array(a)) if a.len() >= 2 => [
+                    a[0].as_f64()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(default[0]),
+                    a[1].as_f64()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(default[1]),
+                ],
+                _ => default,
+            }
+        };
+        let get_str = |k1: &str, k2: &str| -> Option<&str> {
+            map.get(k1)
+                .or_else(|| map.get(k2))
+                .and_then(MetadataValue::as_str)
+        };
+        let kind = map
+            .get("kind")
+            .and_then(MetadataValue::as_str)
+            .unwrap_or("");
+        let enabled = get_bool("enabled", true);
+        let modifier = match kind {
+            "repeater" => {
+                let def = RepeaterModifier::default();
+                let composite = match get_str("composite", "composite") {
+                    Some("below") => RepeaterComposite::Below,
+                    _ => RepeaterComposite::Above,
+                };
+                ShapeModifier::Repeater(RepeaterModifier {
+                    enabled,
+                    copies: get_f64("copies", "copies", def.copies),
+                    offset: get_f64("offset", "offset", def.offset),
+                    anchor: get_vec2("anchor", def.anchor),
+                    position: get_vec2("position", def.position),
+                    scale: get_vec2("scale", def.scale),
+                    rotation: get_f64("rotation", "rotation", def.rotation),
+                    start_opacity: get_f64("startOpacity", "start_opacity", def.start_opacity),
+                    end_opacity: get_f64("endOpacity", "end_opacity", def.end_opacity),
+                    composite,
+                })
+            }
+            "wigglePaths" | "wiggle_paths" => {
+                let def = WigglePathsModifier::default();
+                let points = match get_str("points", "points") {
+                    Some("smooth") => PathPointKind::Smooth,
+                    _ => PathPointKind::Corner,
+                };
+                ShapeModifier::WigglePaths(WigglePathsModifier {
+                    enabled,
+                    size: get_f64("size", "size", def.size),
+                    detail: get_f64("detail", "detail", def.detail),
+                    points,
+                    wiggles_per_second: get_f64(
+                        "wigglesPerSecond",
+                        "wiggles_per_second",
+                        def.wiggles_per_second,
+                    ),
+                    correlation: get_f64("correlation", "correlation", def.correlation),
+                    temporal_phase: get_f64("temporalPhase", "temporal_phase", def.temporal_phase),
+                    spatial_phase: get_f64("spatialPhase", "spatial_phase", def.spatial_phase),
+                    seed: get_f64("seed", "seed", def.seed as f64).max(0.0) as u64,
+                })
+            }
+            "zigZag" | "zig_zag" => {
+                let def = ZigZagModifier::default();
+                let points = match get_str("points", "points") {
+                    Some("smooth") => PathPointKind::Smooth,
+                    _ => PathPointKind::Corner,
+                };
+                ShapeModifier::ZigZag(ZigZagModifier {
+                    enabled,
+                    size: get_f64("size", "size", def.size),
+                    ridges_per_segment: get_f64(
+                        "ridgesPerSegment",
+                        "ridges_per_segment",
+                        def.ridges_per_segment,
+                    ),
+                    points,
+                })
+            }
+            "roundCorners" | "round_corners" => {
+                let def = RoundCornersModifier::default();
+                ShapeModifier::RoundCorners(RoundCornersModifier {
+                    enabled,
+                    radius: get_f64("radius", "radius", def.radius),
+                })
+            }
+            "offsetPaths" | "offset_paths" => {
+                let def = OffsetPathsModifier::default();
+                let line_join = match get_str("lineJoin", "line_join") {
+                    Some("round") => OffsetLineJoin::Round,
+                    Some("bevel") => OffsetLineJoin::Bevel,
+                    _ => OffsetLineJoin::Miter,
+                };
+                ShapeModifier::OffsetPaths(OffsetPathsModifier {
+                    enabled,
+                    amount: get_f64("amount", "amount", def.amount),
+                    line_join,
+                    miter_limit: get_f64("miterLimit", "miter_limit", def.miter_limit),
+                })
+            }
+            "mergePaths" | "merge_paths" => {
+                let mode = match get_str("mode", "mode") {
+                    Some("merge") => MergePathsMode::Merge,
+                    Some("subtract") => MergePathsMode::Subtract,
+                    Some("intersect") => MergePathsMode::Intersect,
+                    Some("exclude") => MergePathsMode::Exclude,
+                    _ => MergePathsMode::Add,
+                };
+                ShapeModifier::MergePaths(MergePathsModifier { enabled, mode })
+            }
+            _ => continue,
+        };
+        out.push(modifier);
+    }
+    out
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeLinearGradient {
@@ -1200,6 +1353,54 @@ mod tests {
         assert!(
             (fs[0] - ne[0]).abs() < 0.5 && (fe[0] - ns[0]).abs() < 0.5,
             "flip_h should swap horizontal gradient endpoints: normal=({ns:?}..{ne:?}), flipped=({fs:?}..{fe:?})"
+        );
+    }
+
+    #[test]
+    fn gpu_03_shape_modifiers_from_metadata_parses_all_six_kinds() {
+        use std::collections::BTreeMap;
+
+        let obj = |pairs: &[(&str, MetadataValue)]| -> MetadataValue {
+            let mut m = BTreeMap::new();
+            for (k, v) in pairs {
+                m.insert((*k).to_owned(), v.clone());
+            }
+            MetadataValue::Object(m)
+        };
+        let list = MetadataValue::Array(vec![
+            obj(&[
+                ("kind", MetadataValue::String("repeater".into())),
+                ("copies", MetadataValue::Number(3.0)),
+            ]),
+            obj(&[("kind", MetadataValue::String("wigglePaths".into()))]),
+            obj(&[("kind", MetadataValue::String("zigZag".into()))]),
+            obj(&[
+                ("kind", MetadataValue::String("roundCorners".into())),
+                ("radius", MetadataValue::Number(8.0)),
+            ]),
+            obj(&[
+                ("kind", MetadataValue::String("offsetPaths".into())),
+                ("amount", MetadataValue::Number(4.0)),
+            ]),
+            obj(&[
+                ("kind", MetadataValue::String("mergePaths".into())),
+                ("mode", MetadataValue::String("subtract".into())),
+            ]),
+        ]);
+        let meta = obj(&[("shapeModifiers", list)]);
+        let mods = shape_modifiers_from_metadata(Some(&meta));
+        assert_eq!(mods.len(), 6);
+        assert!(matches!(mods[0], ShapeModifier::Repeater(ref r) if (r.copies - 3.0).abs() < 1e-6));
+        assert!(matches!(mods[1], ShapeModifier::WigglePaths(_)));
+        assert!(matches!(mods[2], ShapeModifier::ZigZag(_)));
+        assert!(
+            matches!(mods[3], ShapeModifier::RoundCorners(ref r) if (r.radius - 8.0).abs() < 1e-6)
+        );
+        assert!(
+            matches!(mods[4], ShapeModifier::OffsetPaths(ref o) if (o.amount - 4.0).abs() < 1e-6)
+        );
+        assert!(
+            matches!(mods[5], ShapeModifier::MergePaths(ref m) if m.mode == MergePathsMode::Subtract)
         );
     }
 }

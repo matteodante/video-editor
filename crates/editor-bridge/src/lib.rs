@@ -18,8 +18,8 @@ pub mod transcribe;
 
 use bridge_ops::{
     ViewportAttachment, ViewportKey, ViewportStreamRegistry, apply_command_json,
-    check_journal_recovery, discard_journal_file, fps_to_rate, merge_media_paths,
-    readback_row_and_size, redo_to_json, undo_to_json, validate_viewport_dimensions,
+    check_journal_recovery, discard_journal_file, fps_to_rate, merge_media_paths, redo_to_json,
+    undo_to_json, validate_viewport_dimensions,
 };
 use editor_core::preview::viewport_preview_render_size;
 use editor_core::project::{Project, RenderProject};
@@ -3276,7 +3276,7 @@ pub fn render_project_frame(
     if let Some(m) = media {
         merged.extend(m);
     }
-    let resolved_media = files_of(Some(merged));
+    let mut resolved_media = files_of(Some(merged));
 
     let dev = EngineDevice::new().map_err(reason)?;
     let gpu = &dev.gpu;
@@ -3321,19 +3321,21 @@ pub fn render_project_frame(
         }
     }
 
-    // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+    // Match working texture format to the adapter's capabilities (`Rgba16Float` when
+    // `FLOAT32_FILTERABLE` is unavailable) and widen to f32 only at CPU readback.
     let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
     let videos =
         Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
     let color =
         editor_engine::color_kit::kit_for(&gpu.device, &project, &videos).map_err(reason)?;
+    editor_engine::color_kit::insert_color_config_path(&project, &mut resolved_media);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
         videos.frame_from_path(e, l, k, p, t)
     };
     let orig_path = |m: &str| videos.original_path(m);
     let stage_provider = registered_stage_provider();
-    let format = wgpu::TextureFormat::Rgba32Float;
+    let format = editor_engine::export::rgba_canvas_format(&gpu.device, working);
     let retime = editor_engine::retime::RetimePasses::new(working);
     let kit = VideoKit {
         frames: &frames,
@@ -3355,8 +3357,15 @@ pub fn render_project_frame(
         registered_color_spaces(),
     )
     .map_err(reason)?;
-    let effect_kit = effects.kit();
-    let texts = Texts::new(&gpu.device, format);
+    let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
+        editor_engine::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
+    };
+    let effect_kit = effects.kit_with_plan(&effect_plan);
+    let texts = Texts::with_font_book(
+        &gpu.device,
+        format,
+        editor_engine::fonts::BundledFontBook::shared().clone(),
+    );
     let text_kit = texts.kit(&gpu.queue);
     let lotties = LottieKit::new(lottie_files);
     let lottie_frames =
@@ -3366,6 +3375,8 @@ pub fn render_project_frame(
     let transitions =
         Transitions::with_pool(&gpu.device, format, working, pool.clone()).map_err(reason)?;
     let transition_kit = transitions.kit();
+    let scene_passes =
+        editor_engine::render_graph::PersistentScenePasses::new(format, working, pool.clone());
     let pin = PinWarper::with_pool(&gpu.device, format, pool);
     let drawer = FrameDrawer {
         device: &gpu.device,
@@ -3381,13 +3392,21 @@ pub fn render_project_frame(
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: Some(&kit),
-        media_paths: None,
+        media_paths: Some(&resolved_media),
         node_cache: None,
         color: color.as_ref(),
     };
 
+    let (width, height) = (project.width.max(2), project.height.max(2));
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let placed = match drawer.layers(&mut encoder, i64::from(frame)) {
+    let (placed, _) = match drawer.layers_with_passes(
+        &mut encoder,
+        i64::from(frame),
+        (project.width, project.height),
+        false,
+        Default::default(),
+        Some(&scene_passes),
+    ) {
         Ok(p) => p,
         Err(e) => {
             drop(encoder);
@@ -3404,7 +3423,6 @@ pub fn render_project_frame(
         }
     };
 
-    let (width, height) = (project.width.max(2), project.height.max(2));
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("mcp render canvas"),
         size: wgpu::Extent3d {
@@ -3427,7 +3445,9 @@ pub fn render_project_frame(
             editor_engine::color_kit::OutputTarget::Sdr,
         )
         .map_err(reason)?;
-    let (row, size) = readback_row_and_size(width, height);
+    let bpp = editor_engine::export::readback_bytes_per_pixel(format);
+    let row = (u64::from(width) * u64::from(bpp)).next_multiple_of(256) as u32;
+    let size = u64::from(row) * u64::from(height);
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("mcp render readback"),
         size,
@@ -3459,15 +3479,12 @@ pub fn render_project_frame(
         .map_err(reason)?;
     rx.recv().map_err(reason)?.map_err(reason)?;
     let data = slice.get_mapped_range().map_err(reason)?;
-    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-    for y in 0..height {
-        for x in 0..width * 4 {
-            let at = y as usize * row as usize + x as usize * 4;
-            let bytes = [data[at], data[at + 1], data[at + 2], data[at + 3]];
-            let v = f32::from_le_bytes(bytes) * 255.0;
-            pixels.push(v.round().clamp(0.0, 255.0) as u8);
-        }
-    }
+    let rgba_f32 =
+        editor_engine::export::decode_rgba_readback_to_f32(format, &data, width, height, row);
+    let pixels: Vec<u8> = rgba_f32
+        .into_iter()
+        .map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
+        .collect();
     let layer_count = resolved.len() as u32;
     drop(data);
     buffer.unmap();
@@ -3651,6 +3668,7 @@ pub fn compute_shot_color_match(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bridge_ops::readback_row_and_size;
 
     #[test]
     fn readback_row_and_size_does_not_overflow_at_16k() {

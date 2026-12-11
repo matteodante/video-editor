@@ -49,6 +49,7 @@ struct DrawUniforms {
 @group(1) @binding(0) var<uniform> draw_u: DrawUniforms;
 @group(1) @binding(1) var base_color_tex: texture_2d<f32>;
 @group(1) @binding(2) var base_color_sampler: sampler;
+@group(2) @binding(0) var base_tex: texture_2d<f32>;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -195,13 +196,12 @@ fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f
     return 1.0 - darkness * (1.0 - pcf);
 }
 
-@fragment
-fn fs_pbr(in: VsOut) -> @location(0) vec4<f32> {
+fn shade_pbr_premul(in: VsOut) -> vec4<f32> {
     let tex_sample = textureSample(base_color_tex, base_color_sampler, in.uv);
     let base_rgba = tex_sample * draw_u.base_color * in.vert_color;
     let alpha = clamp(base_rgba.a, 0.0, 1.0) * clamp(draw_u.pbr_params.w, 0.0, 1.0);
     if (alpha <= draw_u.emissive_cutoff.w) {
-        discard;
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
     }
 
     let albedo = max(base_rgba.rgb, vec3<f32>(0.0));
@@ -317,4 +317,25 @@ fn fs_pbr(in: VsOut) -> @location(0) vec4<f32> {
     let lit_rgb = direct + ambient + ibl + draw_u.emissive_cutoff.rgb;
     let tone_rgb = clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let tone_rgb = max(lit_rgb, vec3<f32>(0.0));
     return vec4<f32>(tone_rgb * alpha, alpha);
+}
+
+@fragment
+fn fs_pbr(in: VsOut) -> @location(0) vec4<f32> {
+    let src = shade_pbr_premul(in);
+    if (src.a < 0.0) {
+        discard;
+    }
+    return src;
+}
+
+@fragment
+fn fs_pbr_blend(in: VsOut) -> @location(0) vec4<f32> {
+    let src = shade_pbr_premul(in);
+    if (src.a < 0.0) {
+        discard;
+    }
+    let dims = vec2<i32>(textureDimensions(base_tex));
+    let coord = clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), dims - vec2<i32>(1));
+    let dst = textureLoad(base_tex, coord, 0);
+    return src + dst * (1.0 - src.a);
 }

@@ -964,6 +964,8 @@ pub fn export_project_with_alpha_hooks(
         let transitions =
             crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
         let transition_kit = transitions.kit();
+        let scene_passes =
+            crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
         let pin =
             editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
         let drawer = FrameDrawer {
@@ -1010,10 +1012,10 @@ pub fn export_project_with_alpha_hooks(
         }
 
         struct EncodedPayload {
-            surface: EncoderSurface,
+            surface: Option<EncoderSurface>,
             index: i64,
             audio: Vec<f32>,
-            ready: platform::Ready,
+            ready: Option<platform::Ready>,
         }
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Option<EncodedPayload>>(platform::DEPTH);
         let enc_cancel = Arc::new(AtomicBool::new(false));
@@ -1034,11 +1036,16 @@ pub fn export_project_with_alpha_hooks(
                                 encoder.cancel();
                                 return Err("export cancelled".to_string());
                             }
-                            if let Err(e) = item.ready.wait() {
+                            if let Some(ready) = item.ready
+                                && let Err(e) = ready.wait()
+                            {
                                 encoder.cancel();
                                 return Err(e);
                             }
-                            if let Err(e) = encoder.send(item.surface, item.index) {
+                            let had_surface = item.surface.is_some();
+                            if let Some(surface) = item.surface
+                                && let Err(e) = encoder.send(surface, item.index)
+                            {
                                 encoder.cancel();
                                 return Err(e.to_string());
                             }
@@ -1048,7 +1055,7 @@ pub fn export_project_with_alpha_hooks(
                                 encoder.cancel();
                                 return Err(e.to_string());
                             }
-                            if issued < total_frames {
+                            if had_surface && issued < total_frames {
                                 match encoder.surface() {
                                     Ok(next_s) => {
                                         if recycle_tx.send(next_s).is_err() {
@@ -1126,10 +1133,10 @@ pub fn export_project_with_alpha_hooks(
                     continue;
                 };
                 let payload = EncodedPayload {
-                    surface,
+                    surface: Some(surface),
                     index: item.index,
                     audio: item.audio,
-                    ready,
+                    ready: Some(ready),
                 };
                 if ready_tx.send(Some(payload)).is_err() {
                     return Err("encoder thread terminated early".into());
@@ -1167,6 +1174,13 @@ pub fn export_project_with_alpha_hooks(
             }
         };
 
+        let mut pdc_audio = audio_mixer
+            .as_ref()
+            .map(|m| PdcAudioCompensator::new(m.total_pdc_latency_samples() as usize));
+        let mut last_sample_end =
+            ((range.start as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128)
+                as u64;
+
         for (index, n) in range.clone().enumerate() {
             if cancel.load(Ordering::Acquire) {
                 return Err(abort_cleanup(
@@ -1203,12 +1217,15 @@ pub fn export_project_with_alpha_hooks(
 
             compositor.pool().advance_frame();
             let mut commands = gpu.device.create_command_encoder(&Default::default());
-            let placed = match if size == (project.width, project.height) {
-                drawer.layers_for_export(&mut commands, n)
-            } else {
-                drawer.layers_at_for_export(&mut commands, n, size)
-            } {
-                Ok(p) => p,
+            let placed = match drawer.layers_with_passes(
+                &mut commands,
+                n,
+                size,
+                true,
+                Default::default(),
+                Some(&scene_passes),
+            ) {
+                Ok((p, _)) => p,
                 Err(e) => {
                     drop(commands);
                     return Err(abort_cleanup(
@@ -1257,17 +1274,16 @@ pub fn export_project_with_alpha_hooks(
                 ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;
             let sample_end = (((n + 1) as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
                 / rate.num as u128) as u64;
+            last_sample_end = sample_end;
             let n_samples = sample_end.saturating_sub(sample_start) as usize;
-            let mut audio_chunk = if audio_mixer.is_some() && n_samples > 0 {
-                vec![0.0_f32; n_samples * 2]
+            let audio_chunk = if let (Some(mixer), Some(pdc)) =
+                (audio_mixer.as_mut(), pdc_audio.as_mut())
+                && n_samples > 0
+            {
+                pdc.mix_compensated(mixer, sample_start, n_samples)
             } else {
                 Vec::new()
             };
-            if let Some(ref mut mixer) = audio_mixer
-                && n_samples > 0
-            {
-                mixer.mix_block(sample_start, &mut audio_chunk, 1.0, false);
-            }
 
             let submitted = pipeline.submit(
                 gpu,
@@ -1364,6 +1380,30 @@ pub fn export_project_with_alpha_hooks(
             ));
         }
 
+        if let (Some(mixer), Some(pdc)) = (audio_mixer.as_mut(), pdc_audio.as_mut()) {
+            let tail = pdc.flush_tail(mixer, last_sample_end);
+            if !tail.is_empty()
+                && ready_tx
+                    .send(Some(EncodedPayload {
+                        surface: None,
+                        index: total_frames as i64,
+                        audio: tail,
+                        ready: None,
+                    }))
+                    .is_err()
+            {
+                return Err(abort_cleanup(
+                    videos,
+                    in_flight,
+                    ready_tx,
+                    recycle_rx,
+                    &enc_cancel,
+                    enc_thread,
+                    "encoder thread terminated early".into(),
+                ));
+            }
+        }
+
         let _ = ready_tx.send(None);
         drop(ready_tx);
         drop(recycle_rx);
@@ -1410,8 +1450,13 @@ fn export_rgba_pipeline(
     progress: &mut dyn FnMut(ExportProgress),
 ) -> Result<ExportSummary, String> {
     let export_pool = TexturePool::with_budget_bytes(budget.export_texture_pool_bytes);
-    let working = crate::kits::working_format_for(&gpu.device, project.working_format);
-    let canvas_format = wgpu::TextureFormat::Rgba32Float;
+    let requested_working = if options.codec == ExportCodec::OpenExrSequence32f {
+        editor_gpu::working::WorkingFormat::Float32
+    } else {
+        project.working_format
+    };
+    let working = crate::kits::working_format_for(&gpu.device, requested_working);
+    let canvas_format = rgba_canvas_format(&gpu.device, working);
     let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
 
     let mut all_media_paths = files.clone();
@@ -1508,6 +1553,8 @@ fn export_rgba_pipeline(
     let transitions =
         crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
     let transition_kit = transitions.kit();
+    let scene_passes =
+        crate::render_graph::PersistentScenePasses::new(canvas_format, working, pool.clone());
     let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, canvas_format, pool);
     let drawer = FrameDrawer {
         device: &gpu.device,
@@ -1544,7 +1591,8 @@ fn export_rgba_pipeline(
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let row_bytes = (size.0 * 16).next_multiple_of(256);
+    let bpp = readback_bytes_per_pixel(canvas_format);
+    let row_bytes = (size.0 * bpp).next_multiple_of(256);
     let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("export rgba readback"),
         size: u64::from(row_bytes) * u64::from(size.1),
@@ -1563,7 +1611,7 @@ fn export_rgba_pipeline(
     }
 
     struct SwVideoPayload {
-        rgba: Vec<f32>,
+        rgba: Option<Vec<f32>>,
         audio: Vec<f32>,
         index: i64,
     }
@@ -1590,8 +1638,9 @@ fn export_rgba_pipeline(
                                 enc.cancel();
                                 return Err("export cancelled".to_string());
                             }
-                            if let Err(e) = enc
-                                .send_rgba_f32(&item.rgba, size.0, size.1, item.index, alpha_mode)
+                            if let Some(ref rgba) = item.rgba
+                                && let Err(e) =
+                                    enc.send_rgba_f32(rgba, size.0, size.1, item.index, alpha_mode)
                             {
                                 enc.cancel();
                                 return Err(e.to_string());
@@ -1635,6 +1684,15 @@ fn export_rgba_pipeline(
     let mut done_frames = 0usize;
     let mut seq_bytes = 0u64;
     let mut seq_audio_samples = Vec::<f32>::new();
+    let mut pdc_audio = audio_mixer
+        .as_ref()
+        .map(|m| PdcAudioCompensator::new(m.total_pdc_latency_samples() as usize));
+    let mut last_sample_end = ((range.start as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
+        / rate.num as u128) as u64;
+    let is_openexr = matches!(
+        options.codec,
+        ExportCodec::OpenExrSequence16f | ExportCodec::OpenExrSequence32f
+    );
 
     for (index, n) in range.clone().enumerate() {
         if cancel.load(Ordering::Acquire) {
@@ -1643,12 +1701,15 @@ fn export_rgba_pipeline(
         }
         compositor.pool().advance_frame();
         let mut commands = gpu.device.create_command_encoder(&Default::default());
-        let placed = match if size == (project.width, project.height) {
-            drawer.layers_for_export(&mut commands, n)
-        } else {
-            drawer.layers_at_for_export(&mut commands, n, size)
-        } {
-            Ok(p) => p,
+        let placed = match drawer.layers_with_passes(
+            &mut commands,
+            n,
+            size,
+            true,
+            Default::default(),
+            Some(&scene_passes),
+        ) {
+            Ok((p, _)) => p,
             Err(e) => {
                 drop(commands);
                 videos.abandon();
@@ -1663,7 +1724,21 @@ fn export_rgba_pipeline(
                 return Err(abort_sw(&mut enc_channel, e));
             }
         };
-        let comp_res = if alpha_mode.preserves_alpha() {
+        let comp_res = if is_openexr && color.is_some() {
+            // Color-managed OpenEXR exports preserve scene-linear working-space values without
+            // baking an SDR display view transform or sRGB OETF.
+            if alpha_mode.preserves_alpha() {
+                compositor.encode_picture_layers(&gpu.device, &mut commands, &canvas, &layers);
+                Ok(())
+            } else {
+                drawer.composite_over_background(
+                    &mut commands,
+                    &canvas,
+                    project.background,
+                    &layers,
+                )
+            }
+        } else if alpha_mode.preserves_alpha() {
             composite_transparent_frame(
                 &gpu.device,
                 &gpu.queue,
@@ -1700,7 +1775,14 @@ fn export_rgba_pipeline(
         gpu.queue.submit([commands.finish()]);
         videos.retire(&gpu.queue);
 
-        let rgba = match readback_rgba_f32(&gpu.device, &readback, size.0, size.1, row_bytes) {
+        let rgba = match readback_rgba_f32(
+            &gpu.device,
+            &readback,
+            size.0,
+            size.1,
+            row_bytes,
+            canvas_format,
+        ) {
             Ok(buf) => buf,
             Err(e) => {
                 videos.abandon();
@@ -1712,22 +1794,21 @@ fn export_rgba_pipeline(
             ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;
         let sample_end = (((n + 1) as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
             / rate.num as u128) as u64;
+        last_sample_end = sample_end;
         let n_samples = sample_end.saturating_sub(sample_start) as usize;
-        let mut audio_chunk = if audio_mixer.is_some() && n_samples > 0 {
-            vec![0.0_f32; n_samples * 2]
+        let audio_chunk = if let (Some(mixer), Some(pdc)) =
+            (audio_mixer.as_mut(), pdc_audio.as_mut())
+            && n_samples > 0
+        {
+            pdc.mix_compensated(mixer, sample_start, n_samples)
         } else {
             Vec::new()
         };
-        if let Some(ref mut mixer) = audio_mixer
-            && n_samples > 0
-        {
-            mixer.mix_block(sample_start, &mut audio_chunk, 1.0, false);
-        }
 
         if let Some((ref tx, _, _)) = enc_channel {
             if tx
                 .send(Some(SwVideoPayload {
-                    rgba,
+                    rgba: Some(rgba),
                     audio: audio_chunk,
                     index: index as i64,
                 }))
@@ -1787,7 +1868,21 @@ fn export_rgba_pipeline(
 
     drop(videos);
 
+    let trailing_audio =
+        if let (Some(mixer), Some(pdc)) = (audio_mixer.as_mut(), pdc_audio.as_mut()) {
+            pdc.flush_tail(mixer, last_sample_end)
+        } else {
+            Vec::new()
+        };
+
     if let Some((tx, _, handle)) = enc_channel.take() {
+        if !trailing_audio.is_empty() {
+            let _ = tx.send(Some(SwVideoPayload {
+                rgba: None,
+                audio: trailing_audio,
+                index: total_frames as i64,
+            }));
+        }
         let _ = tx.send(None);
         drop(tx);
         let encode_summary = handle
@@ -1806,6 +1901,10 @@ fn export_rgba_pipeline(
             loudness: audio_mixer.as_ref().map(AudioMixer::loudness),
             working_format: working,
         });
+    }
+
+    if !trailing_audio.is_empty() {
+        seq_audio_samples.extend_from_slice(&trailing_audio);
     }
 
     // Write optional WAV audio sidecar for image sequences.
@@ -1871,6 +1970,151 @@ fn composite_transparent_frame(
     kit.to_target(device, queue, encoder, &view, canvas, target)
 }
 
+/// Selects the canvas and intermediate texture format for RGBA readback pipelines
+/// (`export_rgba_pipeline`, `EngineApi::render_frame_rgba`, MCP `render_project_frame`).
+/// Uses `Rgba32Float` whenever the adapter supports `FLOAT32_FILTERABLE` so high-bit-depth exports
+/// (12-bit ProRes 4444, 16-bit PNG, OpenEXR) and cached-vs-uncached comparisons keep full 32-bit
+/// precision, and falls back to `editor_gpu::working::texture_format(working)` (`Rgba16Float`) on
+/// adapters lacking `FLOAT32_FILTERABLE` so filterable bindings never fail wgpu validation.
+pub fn rgba_canvas_format(
+    device: &wgpu::Device,
+    working: editor_gpu::working::WorkingFormat,
+) -> wgpu::TextureFormat {
+    if editor_gpu::working::supported(device, editor_gpu::working::WorkingFormat::Float32) {
+        wgpu::TextureFormat::Rgba32Float
+    } else {
+        editor_gpu::working::texture_format(working)
+    }
+}
+
+/// Bytes per pixel for GPU readback of a working texture format (`Rgba32Float` = 16, `Rgba16Float` = 8).
+pub fn readback_bytes_per_pixel(format: wgpu::TextureFormat) -> u32 {
+    match format {
+        wgpu::TextureFormat::Rgba32Float => 16,
+        wgpu::TextureFormat::Rgba16Float => 8,
+        _ => 4,
+    }
+}
+
+/// Decodes mapped GPU readback bytes from `Rgba32Float` or `Rgba16Float` into packed `f32` RGBA samples.
+pub fn decode_rgba_readback_to_f32(
+    format: wgpu::TextureFormat,
+    mapped: &[u8],
+    width: u32,
+    height: u32,
+    row_bytes: u32,
+) -> Vec<f32> {
+    let row_floats = (width as usize) * 4;
+    let mut out = Vec::with_capacity(row_floats * (height as usize));
+    for y in 0..height as usize {
+        let start = y * (row_bytes as usize);
+        match format {
+            wgpu::TextureFormat::Rgba32Float => {
+                let end = start + row_floats * 4;
+                for chunk in mapped[start..end].as_chunks::<4>().0 {
+                    out.push(f32::from_le_bytes(*chunk));
+                }
+            }
+            wgpu::TextureFormat::Rgba16Float => {
+                let end = start + row_floats * 2;
+                for chunk in mapped[start..end].as_chunks::<2>().0 {
+                    out.push(exr::prelude::f16::from_bits(u16::from_le_bytes(*chunk)).to_f32());
+                }
+            }
+            _ => {
+                let end = start + row_floats;
+                for &b in &mapped[start..end] {
+                    out.push(f32::from(b) / 255.0);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Stateful offline audio PDC compensator: discards the first `L = total_pdc_latency_samples()`
+/// stereo frames of plugin/DSP pre-roll and flushes `L` trailing stereo frames after the final
+/// video frame so exported audio stays sample-accurate with video.
+pub(crate) struct PdcAudioCompensator {
+    known_latency: usize,
+    pending_discard: usize,
+    total_flush: usize,
+}
+
+impl PdcAudioCompensator {
+    pub(crate) fn new(initial_latency_samples: usize) -> Self {
+        Self {
+            known_latency: initial_latency_samples,
+            pending_discard: initial_latency_samples,
+            total_flush: initial_latency_samples,
+        }
+    }
+
+    pub(crate) fn apply_chunk(&mut self, buf: Vec<f32>, current_latency: usize) -> Vec<f32> {
+        let n_samples = buf.len() / 2;
+        if current_latency > self.known_latency {
+            let delta = current_latency - self.known_latency;
+            self.known_latency = current_latency;
+            self.pending_discard += delta;
+            self.total_flush += delta;
+        }
+        if self.pending_discard == 0 {
+            return buf;
+        }
+        let drop_frames = self.pending_discard.min(n_samples);
+        self.pending_discard -= drop_frames;
+        if drop_frames == n_samples {
+            Vec::new()
+        } else {
+            buf[(drop_frames * 2)..].to_vec()
+        }
+    }
+
+    pub(crate) fn mix_compensated(
+        &mut self,
+        mixer: &mut AudioMixer,
+        sample_start: u64,
+        n_samples: usize,
+    ) -> Vec<f32> {
+        if n_samples == 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0.0_f32; n_samples * 2];
+        mixer.mix_block(sample_start, &mut buf, 1.0, false);
+        let cur = mixer.total_pdc_latency_samples() as usize;
+        self.apply_chunk(buf, cur)
+    }
+
+    pub(crate) fn flush_tail(&mut self, mixer: &mut AudioMixer, mut sample_pos: u64) -> Vec<f32> {
+        let cur = mixer.total_pdc_latency_samples() as usize;
+        if cur > self.known_latency {
+            let delta = cur - self.known_latency;
+            self.known_latency = cur;
+            self.pending_discard += delta;
+            self.total_flush += delta;
+        }
+        if self.total_flush == 0 {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(self.total_flush * 2);
+        let mut remaining = self.total_flush;
+        self.total_flush = 0;
+        while remaining > 0 {
+            let chunk_frames = remaining.min(4096);
+            let mut buf = vec![0.0_f32; chunk_frames * 2];
+            mixer.mix_block(sample_pos, &mut buf, 1.0, false);
+            sample_pos = sample_pos.saturating_add(chunk_frames as u64);
+            let drop_frames = self.pending_discard.min(chunk_frames);
+            self.pending_discard -= drop_frames;
+            if drop_frames < chunk_frames {
+                out.extend_from_slice(&buf[(drop_frames * 2)..]);
+            }
+            remaining -= chunk_frames;
+        }
+        out
+    }
+}
+
 #[cfg(any(target_os = "macos", windows))]
 fn readback_rgba_f32(
     device: &wgpu::Device,
@@ -1878,6 +2122,7 @@ fn readback_rgba_f32(
     width: u32,
     height: u32,
     row_bytes: u32,
+    format: wgpu::TextureFormat,
 ) -> Result<Vec<f32>, String> {
     let slice = buffer.slice(..);
     let (tx, rx) = mpsc::channel();
@@ -1893,15 +2138,7 @@ fn readback_rgba_f32(
     let mapped = slice
         .get_mapped_range()
         .map_err(|e| format!("gpu readback range failed: {e}"))?;
-    let row_floats = (width as usize) * 4;
-    let mut out = Vec::with_capacity(row_floats * (height as usize));
-    for y in 0..height as usize {
-        let start = y * (row_bytes as usize);
-        let end = start + row_floats * 4;
-        for chunk in mapped[start..end].as_chunks::<4>().0 {
-            out.push(f32::from_le_bytes(*chunk));
-        }
-    }
+    let out = decode_rgba_readback_to_f32(format, &mapped, width, height, row_bytes);
     drop(mapped);
     buffer.unmap();
     Ok(out)
@@ -2089,5 +2326,83 @@ mod tests {
         assert_eq!(bt2020_500.max_luminance_10000, 5_000_000);
         assert_eq!(bt2020_500.max_cll, 500);
         assert_eq!(bt2020_500.max_fall, 200);
+    }
+
+    #[test]
+    fn aud_08_pdc_compensator_discards_leading_and_flushes_trailing_samples() {
+        let latency = 5usize;
+        let total_samples = 16usize;
+        let mut comp = PdcAudioCompensator::new(latency);
+        let delayed_sample = |out_idx: usize| -> [f32; 2] {
+            if out_idx < latency {
+                [0.0, 0.0]
+            } else {
+                let src = out_idx - latency;
+                if src < total_samples {
+                    [src as f32 + 1.0, -(src as f32 + 1.0)]
+                } else {
+                    [0.0, 0.0]
+                }
+            }
+        };
+        let mut collected = Vec::new();
+        let mut cursor = 0usize;
+        for _ in 0..4 {
+            let mut chunk = Vec::with_capacity(8);
+            for _ in 0..4 {
+                chunk.extend_from_slice(&delayed_sample(cursor));
+                cursor += 1;
+            }
+            collected.extend_from_slice(&comp.apply_chunk(chunk, latency));
+        }
+        let remaining = comp.total_flush;
+        assert_eq!(remaining, latency);
+        let mut tail_raw = Vec::with_capacity(remaining * 2);
+        for _ in 0..remaining {
+            tail_raw.extend_from_slice(&delayed_sample(cursor));
+            cursor += 1;
+        }
+        collected.extend_from_slice(&comp.apply_chunk(tail_raw, latency));
+        assert_eq!(collected.len(), total_samples * 2);
+        for i in 0..total_samples {
+            assert_eq!(collected[i * 2], i as f32 + 1.0, "sample {i} L misaligned");
+            assert_eq!(
+                collected[i * 2 + 1],
+                -(i as f32 + 1.0),
+                "sample {i} R misaligned"
+            );
+        }
+    }
+
+    #[test]
+    fn gpu_02_decode_rgba_readback_widens_rgba16f_and_preserves_rgba32f() {
+        let (w, h) = (2u32, 2u32);
+        let expected: Vec<f32> = vec![
+            0.25, 0.5, 1.0, 1.0, 2.0, 0.0, 0.75, 0.5, 0.125, 0.25, 0.5, 1.0, 4.0, 1.5, 0.0, 1.0,
+        ];
+        let row16 = 256u32;
+        let mut buf16 = vec![0u8; (row16 * h) as usize];
+        for y in 0..h as usize {
+            for x in 0..(w as usize * 4) {
+                let bits = exr::prelude::f16::from_f32(expected[y * w as usize * 4 + x]).to_bits();
+                let at = y * row16 as usize + x * 2;
+                buf16[at..at + 2].copy_from_slice(&bits.to_le_bytes());
+            }
+        }
+        let dec16 =
+            decode_rgba_readback_to_f32(wgpu::TextureFormat::Rgba16Float, &buf16, w, h, row16);
+        assert_eq!(dec16, expected);
+
+        let row32 = 256u32;
+        let mut buf32 = vec![0u8; (row32 * h) as usize];
+        for y in 0..h as usize {
+            for x in 0..(w as usize * 4) {
+                let at = y * row32 as usize + x * 4;
+                buf32[at..at + 4].copy_from_slice(&expected[y * w as usize * 4 + x].to_le_bytes());
+            }
+        }
+        let dec32 =
+            decode_rgba_readback_to_f32(wgpu::TextureFormat::Rgba32Float, &buf32, w, h, row32);
+        assert_eq!(dec32, expected);
     }
 }

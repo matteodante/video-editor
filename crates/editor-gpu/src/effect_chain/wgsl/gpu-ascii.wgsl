@@ -148,12 +148,12 @@ fn asciiLoadTexel(coord: vec2i, texSize: vec2i) -> vec4f {
 }
 
 fn asciiAdjustColor(color: vec3f, contrast: f32, brightness: f32) -> vec3f {
-  return clamp((color - 0.5) * contrast + 0.5 + vec3f(brightness), vec3f(0.0), vec3f(1.0));
+  return clamp((color - 0.5) * contrast + 0.5 + vec3f(brightness), vec3f(0.0), vec3f(1.0)); // float32: return max((color - 0.5) * contrast + 0.5 + vec3f(brightness), vec3f(0.0));
 }
 
 fn asciiApplySaturation(color: vec3f, saturation: f32) -> vec3f {
   let gray = vec3f(luminance601(color));
-  return clamp(gray + (color - gray) * saturation, vec3f(0.0), vec3f(1.0));
+  return clamp(gray + (color - gray) * saturation, vec3f(0.0), vec3f(1.0)); // float32: return max(gray + (color - gray) * saturation, vec3f(0.0));
 }
 
 fn asciiSegmentDistance(p: vec2f, a: vec2f, b: vec2f) -> f32 {

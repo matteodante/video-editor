@@ -442,6 +442,10 @@ impl<'a> GraphBuilder<'a> {
     /// hashes as it did before colour management existed.
     fn salt(&self, h: &mut Sha256) {
         h.u32_le(self.format_tag);
+        if self.project.working_format != editor_types::WorkingFormat::Float16 {
+            h.tag(b"working_format");
+            h.str(self.project.working_format.as_str());
+        }
         if let Some(color) = &self.project.color_management {
             // v2: invalidates disk-cache entries written before picked/effect colour parameters
             // entered the working space and includes custom `.ocio` file content fingerprints.
@@ -1114,6 +1118,10 @@ impl<'a> GraphBuilder<'a> {
         }
         hash_effects(&mut h, effects);
         hash_layer_styles(&mut h, &layer.layer_styles);
+        if let Some(meta) = &layer.metadata {
+            h.tag(b"layer_metadata");
+            hash_metadata_value(&mut h, meta);
+        }
         h.option_hash(subcomp_hash);
         match &layer.content {
             Content::Null => h.u8(0),
@@ -2290,6 +2298,40 @@ fn hash_shadow_range(h: &mut Sha256, sr: &ShadowRange) {
     h.str(&sr.job_id);
     h.i64_le(sr.start_frame);
     h.i64_le(sr.end_frame);
+}
+
+fn hash_metadata_value(h: &mut Sha256, val: &crate::project::MetadataValue) {
+    use crate::project::MetadataValue;
+    match val {
+        MetadataValue::Null => h.u8(0),
+        MetadataValue::Bool(b) => {
+            h.u8(1);
+            h.bool(*b);
+        }
+        MetadataValue::Number(n) => {
+            h.u8(2);
+            h.f64_le(*n);
+        }
+        MetadataValue::String(s) => {
+            h.u8(3);
+            h.str(s);
+        }
+        MetadataValue::Array(items) => {
+            h.u8(4);
+            h.u64_le(items.len() as u64);
+            for item in items {
+                hash_metadata_value(h, item);
+            }
+        }
+        MetadataValue::Object(map) => {
+            h.u8(5);
+            h.u64_le(map.len() as u64);
+            for (k, v) in map {
+                h.str(k);
+                hash_metadata_value(h, v);
+            }
+        }
+    }
 }
 
 /// Pure-Rust SHA-256 implementation (FIPS 180-4) with zero external crate dependencies
@@ -3469,5 +3511,47 @@ mod tests {
         };
         assert_eq!(hashes(&plain, &HashMap::new()), hashes(&plain, &fp_a));
         assert_ne!(hashes(&managed, &fp_a), hashes(&managed, &fp_b));
+    }
+
+    #[test]
+    fn gpu_10_working_format_changes_render_graph_hashes() {
+        use crate::project::SCHEMA_VERSION;
+        use editor_types::WorkingFormat;
+        use serde_json::json;
+
+        let doc = json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "id": "wf",
+            "name": "wf",
+            "metadata": {"width": 64, "height": 36, "fps": 30, "backgroundColor": "#000000"},
+            "timeline": {
+                "tracks": [{"id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []}],
+                "items": [{"id": "s1", "type": "shape", "trackId": "t1", "from": 0, "durationInFrames": 10, "shapeType": "rectangle", "fillColor": "#ffffff"}],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        });
+        let p16 = Project::parse(&doc.to_string()).expect("p16");
+        let mut p32 = p16.clone();
+        p32.working_format = WorkingFormat::Float32;
+        let h16: Vec<ContentHash> =
+            compile_render_graph(&p16, 0, (64, 36), 1, false, &HashMap::new())
+                .expect("g16")
+                .nodes
+                .iter()
+                .map(|n| n.hash)
+                .collect();
+        let h32: Vec<ContentHash> =
+            compile_render_graph(&p32, 0, (64, 36), 1, false, &HashMap::new())
+                .expect("g32")
+                .nodes
+                .iter()
+                .map(|n| n.hash)
+                .collect();
+        assert_ne!(
+            h16, h32,
+            "switching working_format must invalidate render-graph hashes"
+        );
     }
 }

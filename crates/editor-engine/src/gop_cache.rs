@@ -19,7 +19,7 @@ use editor_gpu::viewport::{Blit, Presentation};
 use editor_gpu::working::{self, WorkingFormat};
 use editor_media::decode::{SoftwareDecoder, VideoDecoder};
 use editor_types::compose::LayerPlacement;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -28,6 +28,9 @@ const PTS_TOLERANCE: f64 = 1e-4;
 /// Maximum distance (in frames) below an in-flight prefetch target for which the foreground producer waits
 /// on the background prefetch instead of starting a redundant decode.
 const IN_FLIGHT_WAIT_SPAN: usize = 240;
+/// Maximum GPU frame-conversion submissions kept in flight simultaneously during a GOP decode,
+/// bounding transient GPU memory and decoder surface pressure.
+const MAX_IN_FLIGHT_SUBMISSIONS: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ViewerGopStats {
@@ -91,6 +94,8 @@ pub(crate) struct CacheState {
     stop: bool,
     prefetch_target: Option<usize>,
     in_flight_target: Option<usize>,
+    current_frame: Option<usize>,
+    scanning_backward: bool,
 }
 
 impl CacheState {
@@ -107,7 +112,82 @@ impl CacheState {
             stop: false,
             prefetch_target: None,
             in_flight_target: None,
+            current_frame: None,
+            scanning_backward: false,
         }
+    }
+
+    fn set_cursor(&mut self, frame: usize, backward: bool) {
+        self.current_frame = Some(frame);
+        self.scanning_backward = backward;
+    }
+
+    fn pick_victim(&self, gop_start: usize, gop_end: usize, is_prefetch: bool) -> Option<usize> {
+        if self.scanning_backward
+            && let Some(cur) = self.current_frame
+        {
+            // 1. Evict already-passed frames strictly above the current cursor first (furthest first).
+            if let Some((&k, _)) = self
+                .frames
+                .iter()
+                .filter(|(k, _)| **k > cur && (**k < gop_start || **k >= gop_end))
+                .max_by_key(|(k, _)| **k)
+            {
+                return Some(k);
+            }
+            // 2. Evict frames strictly older than the GOP being inserted (furthest below gop_start).
+            if let Some((&k, _)) = self
+                .frames
+                .iter()
+                .filter(|(k, _)| **k < gop_start)
+                .min_by_key(|(k, _)| **k)
+            {
+                return Some(k);
+            }
+            if is_prefetch {
+                // 3a. Background prefetch of an earlier GOP must never evict upcoming frames of
+                //     the active GOP (`gop_end..=cur`). Evict the earliest frame inside the
+                //     prefetch GOP first so the tail right below the active GOP stays resident.
+                return self
+                    .frames
+                    .iter()
+                    .filter(|(k, _)| **k >= gop_start && **k < gop_end)
+                    .min_by_key(|(k, _)| **k)
+                    .map(|(&k, _)| k);
+            }
+            // 3b. Foreground backward GOP decode: evict any remaining frame outside this GOP,
+            //     then the earliest frame inside this GOP (furthest from `cur`).
+            if let Some((&k, _)) = self
+                .frames
+                .iter()
+                .filter(|(k, _)| **k < gop_start || **k >= gop_end)
+                .min_by_key(|(_, e)| e.last_used)
+            {
+                return Some(k);
+            }
+            return self.frames.iter().min_by_key(|(k, _)| **k).map(|(&k, _)| k);
+        }
+
+        if let Some(cur) = self.current_frame
+            && let Some((&k, _)) = self
+                .frames
+                .iter()
+                .filter(|(k, _)| **k < cur && (**k < gop_start || **k >= gop_end))
+                .min_by_key(|(k, _)| **k)
+        {
+            return Some(k);
+        }
+        self.frames
+            .iter()
+            .filter(|(k, _)| **k < gop_start || **k >= gop_end)
+            .min_by_key(|(_, e)| e.last_used)
+            .map(|(&k, _)| k)
+            .or_else(|| {
+                self.frames
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(&k, _)| k)
+            })
     }
 
     fn next_tick(&mut self) -> u64 {
@@ -133,6 +213,7 @@ impl CacheState {
         gop_start: usize,
         gop_end: usize,
         bytes: usize,
+        is_prefetch: bool,
     ) {
         if self.max_bytes == 0 || bytes > self.max_bytes {
             return;
@@ -142,22 +223,10 @@ impl CacheState {
             self.bytes = self.bytes.saturating_sub(existing.bytes);
         }
         while self.bytes + bytes > self.max_bytes {
-            // Prefer evicting frames outside the GOP currently being inserted so a GOP decode never
-            // evicts its own earlier frames unless the single GOP exceeds the entire budget.
-            let victim = self
-                .frames
-                .iter()
-                .filter(|(k, _)| **k < gop_start || **k >= gop_end)
-                .min_by_key(|(_, e)| e.last_used)
-                .map(|(k, _)| *k)
-                .or_else(|| {
-                    self.frames
-                        .iter()
-                        .min_by_key(|(_, e)| e.last_used)
-                        .map(|(k, _)| *k)
-                });
-            let Some(key) = victim else {
-                break;
+            let Some(key) = self.pick_victim(gop_start, gop_end, is_prefetch) else {
+                // No safe victim (e.g. budget is held entirely by upcoming active-GOP frames
+                // during background prefetch): preserve upcoming frames instead of thrashing.
+                return;
             };
             if let Some(removed) = self.frames.remove(&key) {
                 self.bytes = self.bytes.saturating_sub(removed.bytes);
@@ -264,7 +333,7 @@ fn render_decoded_frame(
     decoded: Frame,
     render_size: (u32, u32),
     cache_format: wgpu::TextureFormat,
-) -> Result<Arc<wgpu::Texture>, String> {
+) -> Result<(Arc<wgpu::Texture>, wgpu::SubmissionIndex), String> {
     let info = *decoded.info();
     let conversion =
         Conversion::display_referred(info.format, info.color).map_err(|e| e.to_string())?;
@@ -339,9 +408,9 @@ fn render_decoded_frame(
         Presentation::Sdr,
     )
     .map_err(|e| e.to_string())?;
-    queue.submit([encoder.finish()]);
+    let submission = queue.submit([encoder.finish()]);
     lease.retire(queue);
-    Ok(Arc::new(cached))
+    Ok((Arc::new(cached), submission))
 }
 
 fn open_decoder(importer: &Importer, path: &Path, surface_cap: usize) -> Result<Decoder, String> {
@@ -365,12 +434,24 @@ fn decode_gop_with_decoder(
     decoder: &mut Decoder,
     path: &Path,
     seconds: f64,
+    should_stop: impl Fn() -> bool,
     mut on_event: impl FnMut(Option<Frame>) -> Result<(), String>,
 ) -> Result<(Option<f64>, bool), String> {
+    if should_stop() {
+        return Err("viewer GOP cache stopped".into());
+    }
     if let Decoder::Hardware(d) = decoder {
-        match d.decode_gop_through(seconds, |f| on_event(Some(Frame::Hardware(f)))) {
+        match d.decode_gop_through(seconds, |f| {
+            if should_stop() {
+                return Err("viewer GOP cache stopped".into());
+            }
+            on_event(Some(Frame::Hardware(f)))
+        }) {
             Ok(res) => return Ok(res),
             Err(hw_err) => {
+                if should_stop() {
+                    return Err("viewer GOP cache stopped".into());
+                }
                 // Hardware decoders (e.g. macOS VideoToolbox on open-GOP B-frame seeks) can
                 // fail mid-stream with -12909; fall back to software decoding cleanly.
                 on_event(None)?;
@@ -386,7 +467,12 @@ fn decode_gop_with_decoder(
     }
     match decoder {
         Decoder::Software { decoder, .. } => decoder
-            .decode_gop_through(seconds, |f| on_event(Some(Frame::Memory(f))))
+            .decode_gop_through(seconds, |f| {
+                if should_stop() {
+                    return Err("viewer GOP cache stopped".into());
+                }
+                on_event(Some(Frame::Memory(f)))
+            })
             .map_err(|e| e.to_string()),
         Decoder::Hardware(_) => Err("hardware decoder failed to switch to software".into()),
     }
@@ -497,14 +583,22 @@ fn populate_gop_into_cache(
 ) -> Result<(Option<Arc<wgpu::Texture>>, usize, usize), String> {
     let target_seconds = target_frame as f64 / config.fps;
     let mut rendered: Vec<(f64, Arc<wgpu::Texture>)> = Vec::new();
-    let (next_pts, eof) =
-        decode_gop_with_decoder(decoder, &config.path, target_seconds, |event| {
+    let mut in_flight: VecDeque<wgpu::SubmissionIndex> =
+        VecDeque::with_capacity(MAX_IN_FLIGHT_SUBMISSIONS + 1);
+    let should_stop = || shared.0.lock().unwrap_or_else(|e| e.into_inner()).stop;
+    let (next_pts, eof) = decode_gop_with_decoder(
+        decoder,
+        &config.path,
+        target_seconds,
+        should_stop,
+        |event| {
             let Some(frame) = event else {
                 rendered.clear();
+                in_flight.clear();
                 return Ok(());
             };
             let pts_s = frame.info().pts as f64 * frame.info().time_base.as_f64();
-            let tex = render_decoded_frame(
+            let (tex, submission) = render_decoded_frame(
                 device,
                 queue,
                 importer,
@@ -517,12 +611,26 @@ fn populate_gop_into_cache(
                 config.cache_format,
             )?;
             rendered.push((pts_s, tex));
-            if rendered.len().is_multiple_of(4) {
-                let _ = device.poll(wgpu::PollType::Poll);
+            in_flight.push_back(submission);
+            if in_flight.len() >= MAX_IN_FLIGHT_SUBMISSIONS
+                && let Some(oldest) = in_flight.pop_front()
+            {
+                let _ = device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(oldest),
+                    timeout: None,
+                });
             }
             Ok(())
-        })?;
-    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        },
+    )?;
+    if let Some(last) = in_flight.pop_back() {
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: Some(last),
+            timeout: None,
+        });
+    } else {
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    }
     let decoded_count = rendered.len();
     let (gop_start, gop_end, mapped) = map_gop_frames_to_indices(
         &rendered,
@@ -534,6 +642,7 @@ fn populate_gop_into_cache(
     );
     let frame_bytes = config.bytes_per_frame();
     let mut target_tex = None;
+    let (mut eff_start, mut eff_end) = (gop_start, gop_end);
     let (lock, cv) = &**shared;
     {
         let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -541,18 +650,46 @@ fn populate_gop_into_cache(
         if is_prefetch && !mapped.is_empty() {
             state.prefetched_gops += 1;
         }
-        for (idx, tex) in mapped {
-            if idx == target_frame {
-                target_tex = Some(Arc::clone(&tex));
+        for (idx, tex) in &mapped {
+            if *idx == target_frame {
+                target_tex = Some(Arc::clone(tex));
             }
-            state.insert_frame(idx, tex, gop_start, gop_end, frame_bytes);
+            state.insert_frame(
+                *idx,
+                Arc::clone(tex),
+                gop_start,
+                gop_end,
+                frame_bytes,
+                is_prefetch,
+            );
+        }
+        // Record the effective resident `[gop_start, gop_end)` on surviving entries so that when a
+        // large GOP is partially evicted to fit `max_bytes`, midpoint prefetch triggers relative to
+        // what is actually resident instead of the evicted keyframe.
+        let mut min_resident = usize::MAX;
+        let mut max_resident = 0usize;
+        for (idx, _) in &mapped {
+            if state.frames.contains_key(idx) {
+                min_resident = min_resident.min(*idx);
+                max_resident = max_resident.max(*idx + 1);
+            }
+        }
+        if min_resident < max_resident {
+            eff_start = min_resident;
+            eff_end = max_resident;
+            for (idx, _) in &mapped {
+                if let Some(entry) = state.frames.get_mut(idx) {
+                    entry.gop_start = eff_start;
+                    entry.gop_end = eff_end;
+                }
+            }
         }
         if is_prefetch {
             state.in_flight_target = None;
             cv.notify_all();
         }
     }
-    Ok((target_tex, gop_start, gop_end))
+    Ok((target_tex, eff_start, eff_end))
 }
 
 struct PrefetchWorker {
@@ -632,11 +769,14 @@ fn run_prefetch_worker(gpu: Gpu, config: GopCacheConfig, shared: SharedGopState)
             true,
         );
         if res.is_err() {
-            // If hardware decode failed mid-stream, fall back cleanly on next job.
-            decoder = None;
             let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
             st.in_flight_target = None;
             cv.notify_all();
+            if st.stop {
+                return;
+            }
+            // If hardware decode failed mid-stream, fall back cleanly on next job.
+            decoder = None;
         }
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         importer.flush();
@@ -732,6 +872,12 @@ impl ViewerGopCache {
         n: usize,
     ) -> Result<Arc<wgpu::Texture>, String> {
         let backward = self.last_frame.is_some_and(|prev| n < prev);
+        {
+            let (lock, _) = &*self.shared;
+            lock.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .set_cursor(n, backward);
+        }
 
         // 1. Check GOP cache (O(1) hit).
         if let Some((tex, gop_start, gop_end)) = self.lookup(n) {
@@ -812,7 +958,7 @@ impl ViewerGopCache {
         let Some(frame) = shown else {
             return Err(format!("viewer decoder returned no frame at index {n}"));
         };
-        let tex = render_decoded_frame(
+        let (tex, _sub) = render_decoded_frame(
             &self.gpu.device,
             &self.gpu.queue,
             importer,
@@ -829,7 +975,7 @@ impl ViewerGopCache {
             let (lock, _) = &*self.shared;
             let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
             st.decoded_frames += 1;
-            st.insert_frame(n, Arc::clone(&tex), n, n + 1, frame_bytes);
+            st.insert_frame(n, Arc::clone(&tex), n, n + 1, frame_bytes, false);
         }
         self.last_frame = Some(n);
         Ok(tex)
@@ -900,7 +1046,7 @@ impl ViewerGopCache {
         let Some(frame) = newest else {
             return Ok(None);
         };
-        let tex = render_decoded_frame(
+        let (tex, _sub) = render_decoded_frame(
             &self.gpu.device,
             &self.gpu.queue,
             importer,
@@ -917,7 +1063,7 @@ impl ViewerGopCache {
             let (lock, _) = &*self.shared;
             let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
             st.decoded_frames += stepped.max(1);
-            st.insert_frame(n, Arc::clone(&tex), n, n + 1, frame_bytes);
+            st.insert_frame(n, Arc::clone(&tex), n, n + 1, frame_bytes, false);
         }
         self.fg_sequential_at = Some(n);
         Ok(Some(tex))
@@ -951,3 +1097,65 @@ impl Drop for ViewerGopCache {
 /// Ensures `Policy` stays referenced if future callers pass decode policies into `ViewerGopCache`.
 #[allow(dead_code)]
 const _DEFAULT_POLICY: Policy = Policy::Fallback;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_05_backward_eviction_evicts_passed_frames_and_preserves_upcoming_active_gop() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let dummy_tex = Arc::new(gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gop-evict-test"),
+            size: wgpu::Extent3d {
+                width: 4,
+                height: 4,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        }));
+        let frame_bytes = 64usize;
+        // Budget fits 12 frames total.
+        let mut st = CacheState::new(frame_bytes * 12);
+        // Active GOP [50..60) decoded at backward cursor 59 -> stepped down to 54.
+        st.set_cursor(59, true);
+        for idx in 50..60 {
+            st.insert_frame(idx, Arc::clone(&dummy_tex), 50, 60, frame_bytes, false);
+        }
+        st.set_cursor(54, true);
+
+        // Background prefetch inserts previous GOP [40..50).
+        for idx in 40..50 {
+            st.insert_frame(idx, Arc::clone(&dummy_tex), 40, 50, frame_bytes, true);
+        }
+
+        // All 5 upcoming active-GOP frames [50..=54] must still be resident!
+        for upcoming in 50..=54 {
+            assert!(
+                st.frames.contains_key(&upcoming),
+                "upcoming active-GOP frame {upcoming} was evicted during prefetch!"
+            );
+        }
+        // All 5 already-passed frames [55..60) must have been evicted first!
+        for passed in 55..60 {
+            assert!(
+                !st.frames.contains_key(&passed),
+                "already-passed frame {passed} should have been evicted first"
+            );
+        }
+        // The remaining 7 slots must hold the tail of the prefetched GOP [43..=49] closest to 50.
+        for prefetched in 43..=49 {
+            assert!(
+                st.frames.contains_key(&prefetched),
+                "tail prefetched frame {prefetched} should remain resident"
+            );
+        }
+        assert_eq!(st.frames.len(), 12);
+    }
+}

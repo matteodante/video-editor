@@ -1837,13 +1837,17 @@ pub fn shape_frame_with_modifiers(
 ) -> Result<Option<(LayerPlacement, editor_types::text::TextPaint)>, ProjectError> {
     let node = layer_node(scene, layer);
     let mut resolved = graph::world_of(scene, &layer.id, node, frame as f64, scene.fps);
-    resolved = crate::auto_orient::apply_auto_orient(
-        resolved,
-        node.keyframes,
-        frame as f64 - node.from,
-        scene.fps,
-        auto_orient,
-    );
+    if layer.auto_orient != auto_orient
+        && auto_orient == crate::auto_orient::AutoOrientMode::AlongPath
+    {
+        resolved = crate::auto_orient::apply_auto_orient(
+            resolved,
+            node.keyframes,
+            frame as f64 - node.from,
+            scene.fps,
+            auto_orient,
+        );
+    }
     scene.to_canvas(&mut resolved);
     if resolved.width.is_nan()
         || resolved.height.is_nan()
@@ -1950,15 +1954,32 @@ fn shape_frame_inner(
     };
     let (_, _, uniform) = scene.scale();
     let animated = graph::shape_style(scene, layer, style, frame as f64, scene.fps);
-    let paint = shape_paint_with_flip(
-        &animated,
-        &resolved,
-        paint_canvas,
-        uniform,
-        1.0,
-        flip_h,
-        flip_v,
-    );
+    let modifiers = crate::shape::shape_modifiers_from_metadata(layer.metadata.as_ref());
+    let paint = if modifiers.is_empty() {
+        shape_paint_with_flip(
+            &animated,
+            &resolved,
+            paint_canvas,
+            uniform,
+            1.0,
+            flip_h,
+            flip_v,
+        )
+    } else {
+        let time_seconds = (frame - layer.from) as f64 / scene.fps.max(1.0);
+        crate::shape::shape_paint_stack(
+            &animated,
+            &[],
+            &modifiers,
+            &resolved,
+            paint_canvas,
+            uniform,
+            1.0,
+            flip_h,
+            flip_v,
+            time_seconds,
+        )
+    };
     if paint.draws.is_empty() {
         return Ok(None);
     }

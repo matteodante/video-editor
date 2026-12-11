@@ -13,7 +13,10 @@ use crate::ram_cache::{
     EvictPolicy, InsertOutcome, MemoryBudget, PreviewRamCache, RamCacheStatus, RamPreviewState,
     encode_bgra_to_ycbcr420,
 };
-use crate::render_graph::TwoTierNodeCache;
+use crate::render_graph::multicam::{
+    MulticamAngleFrame, MulticamGridLayout, MulticamGridSpec, render_multicam_grid_into,
+};
+use crate::render_graph::{PersistentScenePasses, Scene3dViewOptions, TwoTierNodeCache};
 use crate::reverse_audio::{ReverseAudio, ReverseClock, is_reverse_speed};
 use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place};
 use crate::schedule::{Action, Request, Scheduler, Span};
@@ -156,6 +159,8 @@ enum Message {
     ConfigureScopes(ScopeConfig),
     Document(u64, Box<RenderProject>, HashMap<String, PathBuf>),
     Proxies(HashMap<String, PathBuf>),
+    CameraView(Scene3dViewOptions),
+    MulticamView(Option<MulticamGridLayout>),
 }
 
 #[derive(Default)]
@@ -1215,6 +1220,11 @@ where
                     return Err(EngineError(msg));
                 }
             }
+            Request::RamPreview { .. } if self.ram_cache.is_none() => {
+                return Err(EngineError(
+                    "RAM preview is unavailable for this viewport format".into(),
+                ));
+            }
             _ => {}
         }
         enum AudioAction {
@@ -1578,6 +1588,25 @@ where
         true
     }
 
+    /// Updates the 3D multi-camera view preset (`ActiveCamera`, `Top`, `Front`, `CustomView1`..`3`)
+    /// and wireframe/frustum overlays for live 3D playback.
+    pub fn set_camera_view(&self, options: Scene3dViewOptions) -> Result<(), EngineError> {
+        let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
+        requests
+            .1
+            .send(Message::CameraView(options))
+            .map_err(|_| EngineError("the producer has stopped".into()))
+    }
+
+    /// Enables or disables live multicam grid compositing (`2x2` / `3x3`) for the multicam viewport stream.
+    pub fn set_multicam_view(&self, layout: Option<MulticamGridLayout>) -> Result<(), EngineError> {
+        let requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
+        requests
+            .1
+            .send(Message::MulticamView(layout))
+            .map_err(|_| EngineError("the producer has stopped".into()))
+    }
+
     /// Snapshot of this viewer's decoded GOP cache statistics (zeros for non-viewer playbacks).
     pub fn gop_cache_stats(&self) -> gop_cache::ViewerGopStats {
         self.gop_state
@@ -1757,6 +1786,8 @@ pub trait Maker {
         Err(EngineError("a clip's playback takes no document".into()))
     }
     fn set_proxies(&mut self, _proxies: HashMap<String, PathBuf>) {}
+    fn set_camera_view(&mut self, _options: Scene3dViewOptions) {}
+    fn set_multicam_view(&mut self, _layout: Option<MulticamGridLayout>) {}
     fn reprioritize_stage_prewarms(&mut self, _playhead: i64) {}
     fn ram_hashes(&self) -> Option<Vec<u64>> {
         None
@@ -1836,6 +1867,10 @@ struct ProjectMaker<'a> {
     output: OutputTarget,
     /// The viewport shows extended range (a `Rgba16Float` presenter), so a colour-managed project renders PQ for it.
     hdr_view: bool,
+    /// Active 3D multi-camera view options (`ActiveCamera` by default).
+    camera_view: Scene3dViewOptions,
+    /// When `Some`, renders the active multicam sequence as a 2x2 or 3x3 grid via `render_multicam_grid_into`.
+    multicam_layout: Option<MulticamGridLayout>,
 }
 
 impl ProjectMaker<'_> {
@@ -1905,6 +1940,12 @@ impl Maker for ProjectMaker<'_> {
     ) -> Result<(), EngineError> {
         let kits = self.kits();
         kits.compositor.pool().advance_frame();
+        if let Some(layout) = self.multicam_layout
+            && self.try_render_multicam(encoder, n as i64, picture, layout, &kits.compositor)?
+        {
+            self.prewarm_upcoming_clips(n as i64);
+            return Ok(());
+        }
         let videos = self.videos;
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
@@ -1959,8 +2000,15 @@ impl Maker for ProjectMaker<'_> {
             node_cache: Some(&self.node_cache),
             color: self.color.as_deref(),
         };
-        let placed = drawer
-            .layers_at(encoder, n as i64, self.size)
+        let (placed, _) = drawer
+            .layers_with_passes(
+                encoder,
+                n as i64,
+                self.size,
+                false,
+                self.camera_view,
+                Some(&kits.passes),
+            )
             .map_err(EngineError)?;
         let layers = drawer.resolve(&placed).map_err(EngineError)?;
         drawer
@@ -2071,6 +2119,14 @@ impl Maker for ProjectMaker<'_> {
         self.videos.set_proxies(proxies);
     }
 
+    fn set_camera_view(&mut self, options: Scene3dViewOptions) {
+        self.camera_view = options;
+    }
+
+    fn set_multicam_view(&mut self, layout: Option<MulticamGridLayout>) {
+        self.multicam_layout = layout;
+    }
+
     fn reprioritize_stage_prewarms(&mut self, playhead: i64) {
         self.last_prewarm_playhead = playhead;
         let Some(provider) = &self.stage_provider else {
@@ -2128,6 +2184,8 @@ impl ProjectMaker<'_> {
         if working == self.kits().working {
             return Ok(());
         }
+        self.node_cache.clear_vram();
+        self.kits().passes.clear_caches();
         self.kits().compositor.pool().clear();
         if working == self.kits.working {
             self.switched = None;
@@ -2141,6 +2199,74 @@ impl ProjectMaker<'_> {
         self.videos.set_working_format(working);
         self.retime = crate::retime::RetimePasses::for_preview(working);
         Ok(())
+    }
+
+    fn try_render_multicam(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: i64,
+        picture: &wgpu::Texture,
+        layout: MulticamGridLayout,
+        compositor: &Compositor,
+    ) -> Result<bool, EngineError> {
+        let draws = self.project.timeline.draws_at(frame);
+        let mut active_mc = None;
+        for draw in draws {
+            if let editor_core::project::Draw::Layer(layer) = draw
+                && let Ok(Some(mc)) = editor_core::multicam::MulticamSequence::from_layer_metadata(
+                    layer.metadata.as_ref(),
+                )
+            {
+                active_mc = Some((layer, mc));
+                break;
+            }
+        }
+        let Some((layer, mc)) = active_mc else {
+            return Ok(false);
+        };
+        let active_angle = mc.active_angle_at(frame);
+        let effective_layout = if mc.angles.len() > layout.capacity() {
+            MulticamGridLayout::for_angle_count(mc.angles.len())
+        } else {
+            layout
+        };
+        let spec = MulticamGridSpec::new(effective_layout, self.size, active_angle);
+        let fps = self.project.fps.max(1.0);
+        let local_frame = (frame - layer.from).max(0);
+        let mut decoded: Vec<(usize, Rc<Picture>, (u32, u32))> = Vec::new();
+        for (idx, angle) in mc
+            .angles
+            .iter()
+            .take(effective_layout.capacity())
+            .enumerate()
+        {
+            let angle_frame = (local_frame + angle.sync_offset_frames).max(0);
+            let seconds = (angle_frame as f64) / fps;
+            let key = format!("multicam:{}:{idx}", layer.id);
+            if let Ok(Some(vf)) = self.videos.frame(encoder, &key, &angle.media_id, seconds) {
+                decoded.push((idx, vf.picture, vf.size));
+            } else if let Some((pic, sz)) = self.pictures.get(&angle.media_id) {
+                decoded.push((idx, Rc::new(pic.clone()), *sz));
+            }
+        }
+        let angle_frames: Vec<MulticamAngleFrame<'_>> = decoded
+            .iter()
+            .map(|(idx, pic, sz)| MulticamAngleFrame {
+                angle_index: *idx,
+                picture: pic.as_ref(),
+                source_size: *sz,
+            })
+            .collect();
+        render_multicam_grid_into(
+            self.device,
+            self.queue,
+            encoder,
+            compositor,
+            picture,
+            &spec,
+            &angle_frames,
+        );
+        Ok(true)
     }
 
     fn prewarm_upcoming_clips(&self, frame: i64) {
@@ -2362,6 +2488,7 @@ struct ProjectKits {
     effects: Effects,
     texts: Texts,
     transitions: Transitions,
+    passes: PersistentScenePasses,
     blit_bgra: Option<Blit>,
     blit_rgba: Option<Blit>,
 }
@@ -2545,6 +2672,7 @@ impl ProjectKits {
             effects,
             texts,
             transitions,
+            passes: PersistentScenePasses::new(PICTURE, working, pool),
             blit_bgra: Some(Blit::new(device, wgpu::TextureFormat::Bgra8Unorm)),
             blit_rgba: Some(Blit::new(device, wgpu::TextureFormat::Rgba8Unorm)),
         })
@@ -2573,6 +2701,7 @@ impl ProjectKits {
     }
 
     fn park(mut self) {
+        self.passes.clear_caches();
         self.compositor.pool().clear();
         self.texts.clear_cache();
         self.effects.clear_data_cache();
@@ -2682,6 +2811,8 @@ fn serve_project<P: FramePresenter>(
         output: OutputTarget::Sdr,
         hdr_view: presenter.lock().unwrap_or_else(|e| e.into_inner()).format()
             == wgpu::TextureFormat::Rgba16Float,
+        camera_view: Scene3dViewOptions::default(),
+        multicam_layout: None,
     };
     let mut maker = maker;
     if let Err(e) = maker.sync_color() {
@@ -2975,6 +3106,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     /// One step of a reverse play: draw the frame under the reverse clock once it changes, else wait a moment for it
     /// (or for a message). When the clock stops (frame 0, or a stop) the last frame stays and the play ends.
     fn reverse(&mut self) -> Result<(), Gone> {
+        if self.scheduler.frames() == 0 {
+            self.shared.reverse.stop();
+            self.reverse_drawn = None;
+            self.scheduler.submit(Request::Stop);
+            return Ok(());
+        }
         let clock = Arc::clone(&self.shared.reverse);
         let manual = {
             let guard = self
@@ -3103,8 +3240,14 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                         if let Some(gop) = &mut self.gop_cache {
                             gop.clear();
                         }
-                        if len > 0 {
-                            self.scheduler.set_frames(len as usize);
+                        self.scheduler.set_frames(len.max(0) as usize);
+                        if len <= 0 {
+                            self.shared.reverse.stop();
+                            self.reverse_drawn = None;
+                        } else if let Some(drawn) = self.reverse_drawn
+                            && drawn >= len as usize
+                        {
+                            self.reverse_drawn = Some((len as usize).saturating_sub(1));
                         }
                         self.sync_ram_hashes();
                     }
@@ -3126,7 +3269,30 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 }
                 false
             }
+            Message::CameraView(options) => {
+                self.maker.set_camera_view(options);
+                drop(self.stills.drain());
+                if self.scheduler.is_stopped()
+                    && let Some(n) = self.last_scope_frame
+                {
+                    self.scheduler.submit(Request::Seek(n));
+                }
+                false
+            }
+            Message::MulticamView(layout) => {
+                self.maker.set_multicam_view(layout);
+                drop(self.stills.drain());
+                if self.scheduler.is_stopped()
+                    && let Some(n) = self.last_scope_frame
+                {
+                    self.scheduler.submit(Request::Seek(n));
+                }
+                false
+            }
             Message::Request(number, request) => {
+                if matches!(request, Request::RamPreview { .. }) && self.ram_cache.is_none() {
+                    return false;
+                }
                 if self.scheduler.is_ram_preview() && !matches!(request, Request::RamPreview { .. })
                 {
                     let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
@@ -4254,6 +4420,8 @@ mod tests {
             color: None,
             failed_color: None,
             shared: None,
+            camera_view: Scene3dViewOptions::default(),
+            multicam_layout: None,
             output: OutputTarget::Sdr,
             hdr_view: false,
         };

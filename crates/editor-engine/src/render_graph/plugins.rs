@@ -564,6 +564,133 @@ pub fn resolve_wasm_property_binding(
     Some((property_id, canonical_key))
 }
 
+/// Returns true when an effect `kind` represents an OpenFX 1.5 plugin effect (`ofx.<pluginId>`).
+pub fn is_ofx_effect_kind(kind: &str) -> bool {
+    kind.starts_with("ofx.")
+}
+
+/// Returns true when an effect `kind` represents a sandboxed Wasmtime plugin effect (`wasm.<pluginId>`).
+pub fn is_wasm_effect_kind(kind: &str) -> bool {
+    kind.starts_with("wasm.")
+}
+
+/// Builds an [`OfxNodeRenderSpec`] from a timeline [`editor_core::effects::Effect`].
+pub fn build_ofx_spec_from_effect(
+    layer_id: &str,
+    effect: &editor_core::effects::Effect,
+    time_sec: f64,
+    size: (u32, u32),
+) -> OfxNodeRenderSpec {
+    use editor_core::effects::Param;
+    let plugin_id = match effect.params.get("pluginId") {
+        Some(Param::Text(s)) if !s.is_empty() => s.clone(),
+        _ => effect
+            .kind
+            .strip_prefix("ofx.")
+            .unwrap_or(&effect.kind)
+            .to_owned(),
+    };
+    let plugin_name = match effect.params.get("pluginName") {
+        Some(Param::Text(s)) if !s.is_empty() => s.clone(),
+        _ => plugin_id.clone(),
+    };
+    let bundle_path = match effect.params.get("bundlePath") {
+        Some(Param::Text(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let bypassed = matches!(effect.params.get("bypassed"), Some(Param::Bool(true)))
+        || matches!(effect.params.get("enabled"), Some(Param::Bool(false)));
+    let mut parameters = BTreeMap::new();
+    for (k, v) in &effect.params {
+        if matches!(
+            k.as_str(),
+            "pluginId" | "pluginName" | "bundlePath" | "bypassed" | "enabled"
+        ) {
+            continue;
+        }
+        let val = match v {
+            Param::Number(n) => OfxParamValue::Double(*n),
+            Param::Bool(b) => OfxParamValue::Boolean(*b),
+            Param::Text(s) => {
+                if let Ok(rgba) = serde_json::from_str::<[f64; 4]>(s) {
+                    OfxParamValue::Rgba(rgba)
+                } else if let Ok(rgb) = serde_json::from_str::<[f64; 3]>(s) {
+                    OfxParamValue::Rgb(rgb)
+                } else if let Ok(p2) = serde_json::from_str::<[f64; 2]>(s) {
+                    OfxParamValue::Double2D(p2)
+                } else {
+                    OfxParamValue::String(s.clone())
+                }
+            }
+        };
+        parameters.insert(k.clone(), val);
+    }
+    OfxNodeRenderSpec {
+        instance_id: format!("{layer_id}:{}", effect.id),
+        layer_id: layer_id.to_owned(),
+        plugin_id,
+        plugin_name,
+        bundle_path,
+        bypassed,
+        time: time_sec,
+        width: size.0.max(1),
+        height: size.1.max(1),
+        parameters,
+    }
+}
+
+/// Builds a [`WasmNodeRenderSpec`] from a timeline [`editor_core::effects::Effect`].
+pub fn build_wasm_spec_from_effect(
+    layer_id: &str,
+    effect: &editor_core::effects::Effect,
+    time_sec: f64,
+    size: (u32, u32),
+) -> WasmNodeRenderSpec {
+    use editor_core::effects::Param;
+    let plugin_id = match effect.params.get("pluginId") {
+        Some(Param::Text(s)) if !s.is_empty() => s.clone(),
+        _ => effect
+            .kind
+            .strip_prefix("wasm.")
+            .unwrap_or(&effect.kind)
+            .to_owned(),
+    };
+    let bypassed = matches!(effect.params.get("bypassed"), Some(Param::Bool(true)))
+        || matches!(effect.params.get("enabled"), Some(Param::Bool(false)));
+    let mut parameters = BTreeMap::new();
+    for (k, v) in &effect.params {
+        if matches!(
+            k.as_str(),
+            "pluginId" | "pluginName" | "wasmPath" | "bypassed" | "enabled"
+        ) {
+            continue;
+        }
+        let val = match v {
+            Param::Number(n) => WasmParamValue::Float(*n as f32),
+            Param::Bool(b) => WasmParamValue::Bool(*b),
+            Param::Text(s) => {
+                if let Ok(rgba) = serde_json::from_str::<[f32; 4]>(s) {
+                    WasmParamValue::Color(rgba)
+                } else if let Ok(rgb) = serde_json::from_str::<[f32; 3]>(s) {
+                    WasmParamValue::Color([rgb[0], rgb[1], rgb[2], 1.0])
+                } else {
+                    continue;
+                }
+            }
+        };
+        parameters.insert(k.clone(), val);
+    }
+    WasmNodeRenderSpec {
+        instance_id: format!("{layer_id}:{}", effect.id),
+        plugin_id,
+        bypassed,
+        time_sec: time_sec as f32,
+        width: size.0.max(1),
+        height: size.1.max(1),
+        parameters,
+    }
+}
+
 #[cfg(test)]
 mod wasm_pool_tests {
     use super::*;

@@ -263,13 +263,9 @@ pub struct ParticleRenderer {
     additive_tex: PipelinePair,
     composite_bgl: wgpu::BindGroupLayout,
     composite_pipeline: wgpu::RenderPipeline,
-    /// Reusable GPU particle storage buffer sized to `particle_capacity` elements.
+    /// Last simulated GPU particle storage buffer (retained for readback/metrics).
     particle_buf: Option<wgpu::Buffer>,
     particle_capacity: u32,
-    /// Reusable compute uniform buffer.
-    sim_uniform_buf: wgpu::Buffer,
-    /// Reusable render uniform buffer.
-    render_uniform_buf: wgpu::Buffer,
 }
 
 impl ParticleRenderer {
@@ -558,19 +554,6 @@ impl ParticleRenderer {
             cache: None,
         });
 
-        let sim_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("particles sim uniform"),
-            size: std::mem::size_of::<ParticleSimUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let render_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("particles render uniform"),
-            size: std::mem::size_of::<ParticleRenderUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         Self {
             format,
             working,
@@ -589,8 +572,6 @@ impl ParticleRenderer {
             composite_pipeline,
             particle_buf: None,
             particle_capacity: 0,
-            sim_uniform_buf,
-            render_uniform_buf,
         }
     }
 
@@ -606,47 +587,53 @@ impl ParticleRenderer {
         &self.pool
     }
 
-    /// Bytes currently allocated in the reusable particle state storage buffer.
+    /// Bytes currently allocated in the last simulated particle state storage buffer.
     pub fn particle_buffer_bytes(&self) -> u64 {
         u64::from(self.particle_capacity) * (std::mem::size_of::<ParticleStateGpu>() as u64)
     }
 
-    fn ensure_particle_buffer(&mut self, device: &wgpu::Device, required: u32) {
-        let clamped = required.clamp(1, MAX_GPU_PARTICLES);
-        if self.particle_buf.is_none() || self.particle_capacity < clamped {
-            let new_cap = clamped.next_power_of_two().min(MAX_GPU_PARTICLES);
-            let byte_size = u64::from(new_cap) * (std::mem::size_of::<ParticleStateGpu>() as u64);
-            let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("particles state storage"),
-                size: byte_size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            });
-            self.particle_buf = Some(buf);
-            self.particle_capacity = new_cap;
-        }
-    }
-
-    /// Dispatches the deterministic WGSL compute simulation for `sim` into the internal GPU buffer.
+    /// Dispatches the deterministic WGSL compute simulation for `sim` into a fresh GPU buffer
+    /// (avoiding `queue.write_buffer` aliasing across multiple emitters in one `CommandEncoder`).
     /// Returns the number of particle slots dispatched (`0..=MAX_GPU_PARTICLES`).
     pub fn encode_simulate(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         sim: &ParticleSimUniforms,
     ) -> u32 {
+        let (count, pbuf) = self.encode_simulate_into_new_buffer(device, encoder, sim);
+        if let Some(buf) = pbuf {
+            self.particle_capacity = count.clamp(1, MAX_GPU_PARTICLES);
+            self.particle_buf = Some(buf);
+        }
+        count
+    }
+
+    fn encode_simulate_into_new_buffer(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        sim: &ParticleSimUniforms,
+    ) -> (u32, Option<wgpu::Buffer>) {
         let count = sim.counts_and_seed[0].min(MAX_GPU_PARTICLES);
         if count == 0 {
-            return 0;
+            return (0, None);
         }
         let mut sim_clamped = *sim;
         sim_clamped.counts_and_seed[0] = count;
-        queue.write_buffer(&self.sim_uniform_buf, 0, &sim_clamped.to_bytes());
-        self.ensure_particle_buffer(device, count);
-        let Some(pbuf) = self.particle_buf.as_ref() else {
-            return 0;
-        };
+        let sim_uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("particles sim uniform"),
+            contents: &sim_clamped.to_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let byte_size = u64::from(count) * (std::mem::size_of::<ParticleStateGpu>() as u64);
+        let pbuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("particles state storage"),
+            size: byte_size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
 
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("particles sim bg"),
@@ -654,7 +641,7 @@ impl ParticleRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.sim_uniform_buf.as_entire_binding(),
+                    resource: sim_uniform_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -671,7 +658,7 @@ impl ParticleRenderer {
         cpass.set_pipeline(&self.sim_pipeline);
         cpass.set_bind_group(0, &bg, &[]);
         cpass.dispatch_workgroups(workgroups, 1, 1);
-        count
+        (count, Some(pbuf))
     }
 
     /// Simulates and renders particles into `color_target` (premultiplied RGBA) with optional
@@ -707,7 +694,11 @@ impl ParticleRenderer {
             request.sim.counts_and_seed[3],
             request.opacity_scale,
         );
-        queue.write_buffer(&self.render_uniform_buf, 0, &render_uniforms.to_bytes());
+        let render_uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("particles render uniform"),
+            contents: &render_uniforms.to_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
 
         let Some(pbuf) = self.particle_buf.as_ref() else {
             return;
@@ -718,7 +709,7 @@ impl ParticleRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.render_uniform_buf.as_entire_binding(),
+                    resource: render_uniform_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -834,7 +825,8 @@ impl ParticleRenderer {
         // 2) Composite accumulated particles over `color_target` into a fresh pooled target.
         let out_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC;
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST;
         let next_color = self.pool.take(
             device,
             "particles fp32 composite out",
@@ -996,5 +988,129 @@ mod tests {
         );
         assert_eq!(r32.pool().live_bytes(), 0);
         assert_eq!(r32.particle_buffer_bytes(), 0);
+    }
+
+    #[test]
+    fn gpu_08_particles_two_emitters_in_one_encoder_do_not_alias() {
+        use crate::working::pictures::read_picture_rgba32f;
+        use editor_types::scene3d::CameraViewPreset;
+        let gpu = Gpu::new(true).expect("GPU");
+        let pool = TexturePool::default();
+        let mut renderer = ParticleRenderer::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            pool.clone(),
+        );
+        let (w, h) = (32u32, 32u32);
+        let cam = Scene3dCamera {
+            view: glam::Mat4::IDENTITY.to_cols_array(),
+            projection: glam::Mat4::IDENTITY.to_cols_array(),
+            view_proj: glam::Mat4::IDENTITY.to_cols_array(),
+            eye_world: [0.0, 0.0, -5.0],
+            near_plane: 0.1,
+            far_plane: 100.0,
+            focal_length_px: 100.0,
+            dof_enabled: false,
+            focus_distance: 5.0,
+            aperture: 0.0,
+            blur_level: 0.0,
+            f_stop: 2.8,
+            is_orthographic: true,
+            view_preset: CameraViewPreset::ActiveCamera,
+        };
+        let mk_sim = |color: [f32; 4]| ParticleSimUniforms {
+            counts_and_seed: [64, 7, 0, 0],
+            curve_counts: [1, 1, 8, 0],
+            timing: [1.0, 60.0, 2.0, 0.0],
+            sim_params: [1.0 / 30.0, 0.0, 0.0, 0.0],
+            emitter_origin: [0.0, 0.0, 0.0, 0.0],
+            emitter_dir: [0.0, 0.0, 1.0, 0.0],
+            shape_extents: [0.0, 0.0, 0.0, 0.0],
+            gravity_drag: [0.0, 0.0, 0.0, 0.0],
+            turbulence: [0.0, 0.0, 0.0, 0.0],
+            size_stops: [[0.0, 12.0, 0.0, 0.0]; 8],
+            color_times: [[0.0; 4]; 4],
+            color_values: [color; 16],
+        };
+        let target_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST;
+        let mut target_a = pool.take(
+            &gpu.device,
+            "particle test a",
+            (w, h),
+            wgpu::TextureFormat::Rgba32Float,
+            target_usage,
+        );
+        let mut target_b = pool.take(
+            &gpu.device,
+            "particle test b",
+            (w, h),
+            wgpu::TextureFormat::Rgba32Float,
+            target_usage,
+        );
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        for t in [&target_a, &target_b] {
+            let _ = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: t.view(),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        let req_a = ParticleDrawRequest {
+            sim: mk_sim([1.0, 0.0, 0.0, 1.0]),
+            camera: &cam,
+            fps: 30.0,
+            motion_blur_stretch: 0.0,
+            blend_mode: ParticleBlendGpu::Alpha,
+            opacity_scale: 1.0,
+            custom_sprite: None,
+        };
+        let req_b = ParticleDrawRequest {
+            sim: mk_sim([0.0, 1.0, 0.0, 1.0]),
+            ..req_a
+        };
+        renderer.simulate_and_render_into(
+            &gpu.device,
+            &gpu.queue,
+            &mut enc,
+            &mut target_a,
+            None,
+            (w, h),
+            &req_a,
+        );
+        renderer.simulate_and_render_into(
+            &gpu.device,
+            &gpu.queue,
+            &mut enc,
+            &mut target_b,
+            None,
+            (w, h),
+            &req_b,
+        );
+        gpu.queue.submit([enc.finish()]);
+        let pa = read_picture_rgba32f(&gpu, &Picture::from_pooled(target_a), w, h);
+        let pb = read_picture_rgba32f(&gpu, &Picture::from_pooled(target_b), w, h);
+        let max_red_a = pa.iter().map(|p| p[0]).fold(0.0_f32, f32::max);
+        let max_green_a = pa.iter().map(|p| p[1]).fold(0.0_f32, f32::max);
+        let max_green_b = pb.iter().map(|p| p[1]).fold(0.0_f32, f32::max);
+        assert!(
+            max_red_a > 0.5 && max_green_a < 0.05,
+            "emitter A aliased with emitter B: max_r={max_red_a} max_g={max_green_a}"
+        );
+        assert!(
+            max_green_b > 0.5,
+            "emitter B did not render green: {max_green_b}"
+        );
     }
 }

@@ -271,11 +271,12 @@ struct ViewerTransform {
     opacity: u8,
 }
 
-/// A viewer's own small memory budget: three viewers next to the program must not claim the program's caches.
+/// A viewer's own bounded memory budget: three viewers next to the program must not claim the
+/// program's caches, while keeping enough GPU frame cache for at least two preview-size GOPs.
 pub fn viewer_budget(host: MemoryBudget) -> MemoryBudget {
     MemoryBudget {
         ram_cache_bytes: host.ram_cache_bytes.min(128 * MIB),
-        video_frame_cache_bytes: host.video_frame_cache_bytes.min(48 * MIB),
+        video_frame_cache_bytes: host.video_frame_cache_bytes.min(256 * MIB),
         max_decoders: host.max_decoders.min(2),
         texture_pool_bytes: host.texture_pool_bytes.min((96 * MIB) as u64),
         ..host

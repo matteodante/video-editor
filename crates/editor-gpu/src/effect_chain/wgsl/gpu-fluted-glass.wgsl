@@ -426,7 +426,7 @@ fn flutedGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   color = mix(color, shadowColor.rgb * shadowColor.a, 0.5 * shadows);
   color += 0.5 * pow(shadows, 0.5) * shadowColor.rgb;
   opacity += shadows;
-  color = clamp(color, vec3f(0.0), vec3f(1.0));
+  color = clamp(color, vec3f(0.0), vec3f(1.0)); // float32: color = max(color, vec3f(0.0));
   opacity = clamp(opacity, 0.0, 1.0);
 
   color += image.rgb * (1.0 - opacity) * frame;
