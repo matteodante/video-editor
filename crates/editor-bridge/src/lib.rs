@@ -5,6 +5,7 @@
 
 pub mod bridge_ops;
 pub mod captions;
+pub mod multicam;
 pub mod render_queue;
 pub mod tracker;
 pub mod transcribe;

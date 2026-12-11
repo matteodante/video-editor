@@ -20,6 +20,7 @@ pub mod composition;
 pub mod effects;
 mod io;
 pub mod keyframes;
+pub mod multicam;
 pub mod nle_trim;
 pub mod templates;
 pub mod timeline;
@@ -431,6 +432,24 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "tracking",
         description: "Bake a planar-tracked closed mask polygon into animated maskPath keyframes",
         mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "createMulticamSequence",
+        domain: "multicam",
+        description: "Create a synchronized multicam composition and timeline clip from camera angles",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "switchMulticamAngle",
+        domain: "multicam",
+        description: "Record a live multicam angle cut, roll an existing cut point, or change multicam audio routing",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "flattenMulticam",
+        domain: "multicam",
+        description: "Losslessly expand a multicam clip onto standard timeline tracks with exact source offsets and continuous audio",
+        mutates_timeline: true,
     },
 ];
 
@@ -1014,6 +1033,49 @@ pub enum Command {
         #[serde(default)]
         timeline_frames: bool,
     },
+    CreateMulticamSequence {
+        #[serde(default)]
+        composition_id: Option<String>,
+        sequence_id: String,
+        item_id: String,
+        track_id: String,
+        #[serde(default)]
+        name: String,
+        from: i64,
+        duration_in_frames: i64,
+        angles: Vec<crate::multicam::MulticamAngle>,
+        #[serde(default)]
+        audio_mode: crate::multicam::MulticamAudioMode,
+        #[serde(default)]
+        sync_method: crate::multicam::MulticamSyncMethod,
+        #[serde(default)]
+        active_angle: usize,
+        #[serde(default)]
+        replace_item_ids: Vec<String>,
+    },
+    SwitchMulticamAngle {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        timeline_frame: i64,
+        #[serde(default)]
+        angle_index: Option<usize>,
+        #[serde(default)]
+        roll_cut_index: Option<usize>,
+        #[serde(default)]
+        audio_mode: Option<crate::multicam::MulticamAudioMode>,
+    },
+    FlattenMulticam {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        video_track_id: Option<String>,
+        #[serde(default)]
+        audio_track_id: Option<String>,
+        #[serde(default)]
+        id_prefix: Option<String>,
+    },
 }
 
 impl Command {
@@ -1084,6 +1146,9 @@ impl Command {
             Self::ApplyPointTrack { .. } => "applyPointTrack",
             Self::ApplyPlanarTrack { .. } => "applyPlanarTrack",
             Self::ApplyMaskTrack { .. } => "applyMaskTrack",
+            Self::CreateMulticamSequence { .. } => "createMulticamSequence",
+            Self::SwitchMulticamAngle { .. } => "switchMulticamAngle",
+            Self::FlattenMulticam { .. } => "flattenMulticam",
         }
     }
 
@@ -1155,7 +1220,10 @@ impl Command {
             | Self::SlideTrim { composition_id, .. }
             | Self::ApplyPointTrack { composition_id, .. }
             | Self::ApplyPlanarTrack { composition_id, .. }
-            | Self::ApplyMaskTrack { composition_id, .. } => composition_id.as_deref(),
+            | Self::ApplyMaskTrack { composition_id, .. }
+            | Self::CreateMulticamSequence { composition_id, .. }
+            | Self::SwitchMulticamAngle { composition_id, .. }
+            | Self::FlattenMulticam { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1422,6 +1490,8 @@ pub(crate) enum InverseOp {
         undo: Box<nle_trim::NleUndo>,
     },
     RestoreTrackBinding(Box<track::TrackBindingSnapshot>),
+    RestoreMulticam(Box<multicam::MulticamUndoSnapshot>),
+    RestoreMulticamSwitch(Box<multicam::MulticamSwitchSnapshot>),
 }
 
 #[derive(Clone, Debug)]
@@ -1554,6 +1624,9 @@ pub(crate) fn execute(
         Command::ApplyPointTrack { .. }
         | Command::ApplyPlanarTrack { .. }
         | Command::ApplyMaskTrack { .. } => track::exec(project, cmd, &mut delta)?,
+        Command::CreateMulticamSequence { .. }
+        | Command::SwitchMulticamAngle { .. }
+        | Command::FlattenMulticam { .. } => multicam::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1627,6 +1700,16 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("measuredLufs", "measured_lufs"),
         ("truePeakLimitDbtp", "true_peak_limit_dbtp"),
         ("measuredTruePeakDbtp", "measured_true_peak_dbtp"),
+        ("sequenceId", "sequence_id"),
+        ("trackId", "track_id"),
+        ("audioMode", "audio_mode"),
+        ("syncMethod", "sync_method"),
+        ("activeAngle", "active_angle"),
+        ("replaceItemIds", "replace_item_ids"),
+        ("timelineFrame", "timeline_frame"),
+        ("angleIndex", "angle_index"),
+        ("rollCutIndex", "roll_cut_index"),
+        ("idPrefix", "id_prefix"),
     ];
     FIELD_ALIASES
 }
@@ -1687,5 +1770,8 @@ pub(crate) fn apply_inverse(
         }
         InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreTrackBinding(_) => track::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreMulticam(_) | InverseOp::RestoreMulticamSwitch(_) => {
+            multicam::apply_inverse(project, inv, delta_command)
+        }
     }
 }

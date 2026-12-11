@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "Criar sequência multicâmera",
+      "subtitle": "Sincronize ângulos de câmera por forma de onda de áudio ou timecode SMPTE embutido.",
+      "defaultName": "Sequência Multicâmera",
+      "sequenceName": "Nome da sequência",
+      "methodLabel": "Método de sincronização",
+      "anglesHeading": "Ângulos de câmera ({{count}})",
+      "syncedInMs": "Sincronizado em {{ms}} ms",
+      "confidence": "{{percent}}% de precisão"
+    },
+    "syncMethod": {
+      "audio": "Forma de onda de áudio (FFT)",
+      "audioDescription": "Alinha ângulos automaticamente via correlação cruzada acústica GCC-PHAT.",
+      "timecode": "Timecode SMPTE",
+      "timecodeDescription": "Alinha ângulos com precisão de quadro usando timecode embutido."
+    },
+    "audioMode": {
+      "label": "Roteamento de áudio",
+      "followVideo": "Áudio acompanha o vídeo",
+      "lockedMaster": "Travar áudio na Câmera 1",
+      "lockedAngle": "Áudio travado: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "Layout da grade multicâmera",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "Monitor Multicâmera",
+      "liveCutting": "Corte ao vivo",
+      "standby": "Em espera",
+      "cutCount": "{{count}} cortes",
+      "switchToAngle": "Alternar para o ângulo {{number}}: {{label}}",
+      "emptyAngle": "Ângulo {{number}} (Vazio)",
+      "programBadge": "PGM",
+      "shortcutHint": "Pressione 1–9 ou clique em uma câmera para cortar ao vivo",
+      "activeAngleStatus": "Ativa: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "Cancelar",
+      "analyzeSync": "Analisar e sincronizar",
+      "syncing": "Sincronizando...",
+      "createMulticam": "Criar multicâmera",
+      "flattenToTracks": "Achatar para faixas"
+    }
+  }
+}

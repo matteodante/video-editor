@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "マルチカムシーケンスを作成",
+      "subtitle": "音声波形または埋め込みSMPTEタイムコードでカメラアングルを同期します。",
+      "defaultName": "マルチカムシーケンス",
+      "sequenceName": "シーケンス名",
+      "methodLabel": "同期方式",
+      "anglesHeading": "カメラアングル ({{count}})",
+      "syncedInMs": "{{ms}} ms で同期完了",
+      "confidence": "一致率 {{percent}}%"
+    },
+    "syncMethod": {
+      "audio": "音声波形 (FFT)",
+      "audioDescription": "GCC-PHAT 音響相互相関でアングルを自動同期します。",
+      "timecode": "SMPTE タイムコード",
+      "timecodeDescription": "埋め込みドロップ/ノンドロップタイムコードでフレーム単位に同期します。"
+    },
+    "audioMode": {
+      "label": "音声ルーティング",
+      "followVideo": "映像に連動",
+      "lockedMaster": "カメラ 1 に音声を固定",
+      "lockedAngle": "音声固定: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "マルチカムグリッド",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "マルチカムモニター",
+      "liveCutting": "ライブカット",
+      "standby": "待機中",
+      "cutCount": "{{count}} カット",
+      "switchToAngle": "アングル {{number}} に切り替え: {{label}}",
+      "emptyAngle": "アングル {{number}} (空)",
+      "programBadge": "PGM",
+      "shortcutHint": "1〜9 キーまたはセルのクリックでライブカット",
+      "activeAngleStatus": "選択中: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "キャンセル",
+      "analyzeSync": "解析して同期",
+      "syncing": "同期中...",
+      "createMulticam": "マルチカム作成",
+      "flattenToTracks": "トラックに展開"
+    }
+  }
+}

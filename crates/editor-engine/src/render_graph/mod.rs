@@ -2,6 +2,7 @@ pub mod cache;
 pub mod executor;
 mod layer_inputs;
 mod matte;
+pub mod multicam;
 mod precomp;
 mod styles;
 

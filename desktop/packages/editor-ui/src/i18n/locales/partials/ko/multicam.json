@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "멀티캠 시퀀스 만들기",
+      "subtitle": "오디오 파형 또는 내장 SMPTE 타임코드로 카메라 앵글을 동기화합니다.",
+      "defaultName": "멀티캠 시퀀스",
+      "sequenceName": "시퀀스 이름",
+      "methodLabel": "동기화 방식",
+      "anglesHeading": "카메라 앵글 ({{count}})",
+      "syncedInMs": "{{ms}} ms 만에 동기화됨",
+      "confidence": "신뢰도 {{percent}}%"
+    },
+    "syncMethod": {
+      "audio": "오디오 파형 (FFT)",
+      "audioDescription": "GCC-PHAT 음향 상호상관으로 카메라 앵글을 자동 정렬합니다.",
+      "timecode": "SMPTE 타임코드",
+      "timecodeDescription": "내장 드롭/논드롭 타임코드로 프레임 단위로 정확히 정렬합니다."
+    },
+    "audioMode": {
+      "label": "오디오 라우팅",
+      "followVideo": "비디오 따라가기",
+      "lockedMaster": "오디오를 카메라 1에 고정",
+      "lockedAngle": "오디오 고정: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "멀티캠 그리드 레이아웃",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "멀티캠 모니터",
+      "liveCutting": "라이브 컷",
+      "standby": "대기",
+      "cutCount": "{{count}} 컷",
+      "switchToAngle": "앵글 {{number}}(으)로 전환: {{label}}",
+      "emptyAngle": "앵글 {{number}} (비어 있음)",
+      "programBadge": "PGM",
+      "shortcutHint": "1–9 키를 누르거나 셀을 클릭해 실시간 컷 전환",
+      "activeAngleStatus": "활성: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "취소",
+      "analyzeSync": "분석 및 동기화",
+      "syncing": "동기화 중...",
+      "createMulticam": "멀티캠 만들기",
+      "flattenToTracks": "트랙으로 펼치기"
+    }
+  }
+}
