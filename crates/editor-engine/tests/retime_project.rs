@@ -391,3 +391,82 @@ fn vector_blur_honors_high_detail_and_avoids_phase_half_snap() {
         "discontinuous jump across phase=0.5: pre={step_pre:.6}, to_half={step_to_half:.6}, across_half={step_across_half:.6}"
     );
 }
+
+#[test]
+fn reversed_video_renders_frames_back_to_front() {
+    let gpu = Gpu::new(true).expect("GPU with validation");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+
+    let make_json = |reversed: bool| {
+        let rev_field = if reversed {
+            r#""isReversed": true,"#
+        } else {
+            ""
+        };
+        format!(
+            r##"{{
+  "schemaVersion": "2.1",
+  "id": "rev-test",
+  "name": "rev-test",
+  "metadata": {{ "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" }},
+  "timeline": {{
+    "tracks": [{{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }}],
+    "items": [{{
+      "id": "v0",
+      "trackId": "t0",
+      "from": 0,
+      "durationInFrames": 30,
+      "type": "video",
+      "mediaId": "m",
+      "sourceWidth": 256,
+      "sourceHeight": 144,
+      "sourceFps": 30,
+      "sourceStart": 0,
+      "sourceEnd": 30,
+      "sourceDuration": 60,
+      "embeddedAudioMuted": true,
+      {rev_field}
+      "speed": 1,
+      "transform": {{ "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }}
+    }}],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": []
+  }}
+}}"##
+        )
+    };
+
+    let fwd_proj = Project::parse(&make_json(false)).expect("forward project");
+    let rev_proj = Project::parse(&make_json(true)).expect("reversed project");
+
+    let fwd = render_project_pixels(&gpu, &fwd_proj, &clip, &[0, 14, 29], false);
+    let rev = render_project_pixels(&gpu, &rev_proj, &clip, &[0, 15, 29], false);
+
+    // Reversed frame 0 maps to source frame 29 (matching forward frame 29).
+    let rev0_vs_fwd29 = mean_abs_rgb_diff(&rev[0], &fwd[2]);
+    let rev0_vs_fwd0 = mean_abs_rgb_diff(&rev[0], &fwd[0]);
+    assert!(
+        rev0_vs_fwd29 < 1e-4,
+        "reversed frame 0 should match forward frame 29 (diff={rev0_vs_fwd29})"
+    );
+    assert!(
+        rev0_vs_fwd0 > 1e-2,
+        "test fixture frames 0 and 29 should differ (diff={rev0_vs_fwd0})"
+    );
+
+    // Reversed frame 15 maps to source frame 14 (matching forward frame 14).
+    let rev15_vs_fwd14 = mean_abs_rgb_diff(&rev[1], &fwd[1]);
+    assert!(
+        rev15_vs_fwd14 < 1e-4,
+        "reversed frame 15 should match forward frame 14 (diff={rev15_vs_fwd14})"
+    );
+
+    // Reversed frame 29 maps to source frame 0 (matching forward frame 0).
+    let rev29_vs_fwd0 = mean_abs_rgb_diff(&rev[2], &fwd[0]);
+    assert!(
+        rev29_vs_fwd0 < 1e-4,
+        "reversed frame 29 should match forward frame 0 (diff={rev29_vs_fwd0})"
+    );
+}

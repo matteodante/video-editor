@@ -319,7 +319,9 @@ pub(super) fn exec(
                 right_item_id: new_item_id.clone(),
                 old_duration: split_restore.old_duration,
                 old_timing_duration: split_restore.old_timing_duration,
+                old_source_start: split_restore.old_source_start,
                 old_source_end: split_restore.old_source_end,
+                old_embedded_audio_source_start: split_restore.old_embedded_audio_source_start,
                 old_origin_id: split_restore.old_origin_id,
             })
         }
@@ -655,7 +657,9 @@ pub(super) fn apply_inverse(
             right_item_id,
             old_duration,
             old_timing_duration,
+            old_source_start,
             old_source_end,
+            old_embedded_audio_source_start,
             old_origin_id,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
@@ -684,10 +688,20 @@ pub(super) fn apply_inverse(
                         embedded_audio.fade_out = fade_out;
                     }
                 }
-                if let Content::Video { clip, .. } = &mut left.content {
+                if let Content::Video {
+                    clip,
+                    embedded_audio,
+                    ..
+                } = &mut left.content
+                {
                     clip.duration_in_frames = *old_duration as f64;
                     clip.timing.duration_in_frames = *old_timing_duration;
+                    clip.timing.source_start = *old_source_start;
+                    clip.span_source_start = old_source_start.unwrap_or(0.0);
                     clip.timing.source_end = *old_source_end;
+                    if let Some(ea_ss) = *old_embedded_audio_source_start {
+                        embedded_audio.source_start_exact = ea_ss;
+                    }
                 }
             } else if let Some(left) = tl.audio.iter_mut().find(|a| a.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
@@ -1419,8 +1433,10 @@ const NO_AUDIO_FADE: (f64, f64, f64) = (0.0, 0.0, 0.52);
 struct SplitSpanRestore {
     old_duration: i64,
     old_timing_duration: Option<f64>,
-    /// The left piece's source out point before the split (video clips).
+    /// The left piece's source in/out points before the split (video clips).
+    old_source_start: Option<f64>,
     old_source_end: Option<f64>,
+    old_embedded_audio_source_start: Option<f64>,
     old_origin_id: Option<String>,
     full_span: (i64, i64),
 }
@@ -1435,9 +1451,23 @@ fn split_item(
     if let Some(pos) = tl.layers.iter().position(|l| l.id == item_id) {
         let old_from = tl.layers[pos].from;
         let old_duration = tl.layers[pos].duration_in_frames;
-        let (old_timing_duration, old_source_end) = match &tl.layers[pos].content {
-            Content::Video { clip, .. } => (clip.timing.duration_in_frames, clip.timing.source_end),
-            _ => (None, None),
+        let (
+            old_timing_duration,
+            old_source_start,
+            old_source_end,
+            old_embedded_audio_source_start,
+        ) = match &tl.layers[pos].content {
+            Content::Video {
+                clip,
+                embedded_audio,
+                ..
+            } => (
+                clip.timing.duration_in_frames,
+                clip.timing.source_start,
+                clip.timing.source_end,
+                Some(embedded_audio.source_start_exact),
+            ),
+            _ => (None, None, None, None),
         };
         let old_end = old_from
             .checked_add(old_duration)
@@ -1463,24 +1493,56 @@ fn split_item(
         right.duration_in_frames = right_dur;
         right.fade_in_seconds = 0.0;
         right.origin_id = Some(origin.clone());
+        let mut reversed_left_bounds: Option<(f64, f64)> = None;
         if let Content::Video {
             clip,
             embedded_audio,
             ..
         } = &mut right.content
         {
-            let next_src = fraction_to_f64(
-                &clip_source_position(&clip.timing, left_dur, to_rate(project_fps)).position,
-            );
-            clip.timing.source_start = Some(next_src);
-            clip.timing.speed_curve = None;
-            clip.timing.remainder = None;
-            clip.from = split_frame;
-            clip.span_from = split_frame;
-            clip.span_source_start = next_src;
-            clip.duration_in_frames = right_dur as f64;
-            clip.timing.duration_in_frames = Some(right_dur as f64);
-            embedded_audio.source_start_exact = next_src;
+            if clip.timing.reversed {
+                let source_fps = clip.source_fps.unwrap_or(project_fps);
+                let speed = clip.timing.speed.unwrap_or(1.0);
+                let base_start = clip.timing.source_start.unwrap_or(0.0);
+                let total_src = crate::time::timeline_to_source_frames(
+                    old_duration as f64,
+                    speed,
+                    project_fps,
+                    source_fps,
+                );
+                let left_src = crate::time::timeline_to_source_frames(
+                    left_dur as f64,
+                    speed,
+                    project_fps,
+                    source_fps,
+                );
+                let rev_end = clip.timing.source_end.unwrap_or(base_start + total_src);
+                let split_src = (rev_end - left_src).max(0.0);
+                reversed_left_bounds = Some((split_src, rev_end));
+                clip.timing.source_start = Some(base_start);
+                clip.timing.source_end = Some(split_src);
+                clip.timing.speed_curve = None;
+                clip.timing.remainder = None;
+                clip.from = split_frame;
+                clip.span_from = split_frame;
+                clip.span_source_start = base_start;
+                clip.duration_in_frames = right_dur as f64;
+                clip.timing.duration_in_frames = Some(right_dur as f64);
+                embedded_audio.source_start_exact = base_start;
+            } else {
+                let next_src = fraction_to_f64(
+                    &clip_source_position(&clip.timing, left_dur, to_rate(project_fps)).position,
+                );
+                clip.timing.source_start = Some(next_src);
+                clip.timing.speed_curve = None;
+                clip.timing.remainder = None;
+                clip.from = split_frame;
+                clip.span_from = split_frame;
+                clip.span_source_start = next_src;
+                clip.duration_in_frames = right_dur as f64;
+                clip.timing.duration_in_frames = Some(right_dur as f64);
+                embedded_audio.source_start_exact = next_src;
+            }
             if embedded_audio.fade_in.0 > 0.0 {
                 embedded_audio.fade_in = NO_AUDIO_FADE;
             }
@@ -1527,7 +1589,12 @@ fn split_item(
         {
             clip.duration_in_frames = left_dur as f64;
             clip.timing.duration_in_frames = Some(left_dur as f64);
-            if !clip.timing.reversed {
+            if let Some((left_start, left_end)) = reversed_left_bounds {
+                clip.timing.source_start = Some(left_start);
+                clip.span_source_start = left_start;
+                clip.timing.source_end = Some(left_end);
+                embedded_audio.source_start_exact = left_start;
+            } else if !clip.timing.reversed {
                 let capped_end = match (right_source_start, clip.source_duration) {
                     (Some(end), Some(len)) if len.is_finite() && len >= 1.0 => Some(end.min(len)),
                     (end, _) => end,
@@ -1542,7 +1609,9 @@ fn split_item(
         return Ok(SplitSpanRestore {
             old_duration,
             old_timing_duration,
+            old_source_start,
             old_source_end,
+            old_embedded_audio_source_start,
             old_origin_id,
             full_span: (old_from, old_end),
         });
@@ -1592,7 +1661,9 @@ fn split_item(
         return Ok(SplitSpanRestore {
             old_duration,
             old_timing_duration: None,
+            old_source_start: None,
             old_source_end: None,
+            old_embedded_audio_source_start: None,
             old_origin_id,
             full_span: (old_from, old_end),
         });

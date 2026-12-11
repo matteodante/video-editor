@@ -312,12 +312,24 @@ describe('a change the open session refuses', () => {
     expect(stored.find((i) => i.id === 'clip-a')?.isReversed ?? false).toBe(false)
   })
 
-  it('refuses to reverse a video clip up front, before the conform, and lets audio and unreverse through', () => {
-    expect(isReversingVideoRefused(['clip-a'])).toBe(true)
+  it('reverses video clips directly under the native session without opening the web conform dialog', () => {
+    expect(isReversingVideoRefused(['clip-a'])).toBe(false)
     reverseItems(['clip-a'])
-    expect(warnings()).toEqual([i18n.t('sessionRefusal.reverseVideoUnavailable')])
     expect(useReverseConformDialogStore.getState().request).toBeNull()
+    expect((useItemsStore.getState().itemById['clip-a'] as { isReversed?: boolean }).isReversed).toBe(true)
+
+    reverseItems(['clip-a'])
     expect((useItemsStore.getState().itemById['clip-a'] as { isReversed?: boolean }).isReversed ?? false).toBe(false)
+
+    // Reversing a clip that has motionBlur strips motionBlur cleanly so the native session accepts it.
+    useItemsStore.getState().setItems([clip('clip-mb', 0, { motionBlur: { shutterDegrees: 180 } })])
+    reverseItems(['clip-mb'])
+    const reversedMb = useItemsStore.getState().itemById['clip-mb'] as {
+      isReversed?: boolean
+      motionBlur?: unknown
+    }
+    expect(reversedMb.isReversed).toBe(true)
+    expect(reversedMb.motionBlur).toBeUndefined()
 
     useItemsStore.getState().setItems([
       clip('clip-a', 0, { isReversed: true }),

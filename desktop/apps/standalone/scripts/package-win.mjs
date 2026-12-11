@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appVersion } from './app-version.mjs'
 import { writeBuildInfo } from './build-info.mjs'
 import { releaseCargoEnv } from './release-cargo-env.mjs'
+import { scanPackagedBundle } from './scan-bundle.mjs'
 
 if (process.platform !== 'win32') {
   console.error('package:win only runs on Windows')
@@ -309,7 +310,8 @@ if (probed.mediaType !== 'video' || !probed.width) {
   throw new Error(`Unexpected packaged probe output: ${probeOut}`)
 }
 
-console.log('6/6 Summarizing packaged bundle...')
+console.log('6/6 Scanning and summarizing packaged bundle...')
+scanPackagedBundle(appBundle, { repoRoot })
 const totalMb = (dirSizeBytes(appBundle) / (1024 * 1024)).toFixed(1)
 const addonKb = Math.round(statSync(packagedAddon).size / 1024)
 console.log(`package:win: OK (${appBundle}, size=${totalMb}MB, addon=${addonKb}KB)`)

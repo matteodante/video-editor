@@ -1211,6 +1211,7 @@ fn viewer_gop_config(
     }
     let editor_core::project::Content::Video {
         media_id,
+        clip,
         input_color,
         look,
         stabilization,
@@ -1222,7 +1223,10 @@ fn viewer_gop_config(
     else {
         return None;
     };
-    if input_color.is_some()
+    if clip.timing.reversed
+        || clip.timing.speed.is_some_and(|s| (s - 1.0).abs() > 1e-6)
+        || clip.timing.speed_curve.is_some()
+        || input_color.is_some()
         || look.is_some()
         || stabilization.is_some()
         || motion_blur.is_some()

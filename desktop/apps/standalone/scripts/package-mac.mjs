@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { appVersion } from './app-version.mjs'
 import { writeBuildInfo } from './build-info.mjs'
 import { releaseCargoEnv } from './release-cargo-env.mjs'
+import { scanPackagedBundle } from './scan-bundle.mjs'
 
 if (process.platform !== 'darwin') {
   console.error('package:mac only runs on macOS')
@@ -422,9 +423,10 @@ for (const unusedKey of [
   spawnSync('plutil', ['-remove', unusedKey, plist], { stdio: 'ignore' })
 }
 
-console.log('6/6 Ad-hoc signing and verifying unsigned bundle...')
+console.log('6/6 Ad-hoc signing, verifying, and scanning bundle...')
 execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], { stdio: 'inherit' })
 execFileSync('codesign', ['--verify', '--deep', '--strict', appBundle], { stdio: 'inherit' })
+scanPackagedBundle(appBundle, { repoRoot })
 
 const bundleBytes = execFileSync('du', ['-sh', appBundle], { encoding: 'utf8' }).trim().split(/\s+/)[0]
 console.log(

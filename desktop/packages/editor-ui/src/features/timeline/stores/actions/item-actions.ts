@@ -860,17 +860,10 @@ function reverseTargets(ids: string[]): TimelineItem[] {
 }
 
 /**
- * Whether reversing `ids` would reverse a video item where the engine draws the project: its
- * project reader refuses a reversed video item, so the reverse could only be refused after its
- * conform. Unreversing is never refused.
+ * Reversed video clips are rendered directly by the native v2 engine without a web conform pass.
  */
-export function isReversingVideoRefused(ids: string[]): boolean {
-  if (typeof window === 'undefined' || !window.editorHost?.session) return false
-  const targets = reverseTargets(ids)
-  return (
-    targets.some((item) => item.type === 'video') &&
-    !targets.every((item) => item.isReversed === true)
-  )
+export function isReversingVideoRefused(_ids: string[]): boolean {
+  return false
 }
 
 export function reverseItems(ids: string[]): void {
@@ -879,12 +872,9 @@ export function reverseItems(ids: string[]): void {
 
   if (reversibleItems.length === 0) return
   const shouldReverse = !reversibleItems.every((item) => item.isReversed === true)
-  if (shouldReverse && isReversingVideoRefused(ids)) {
-    toast.warning(i18n.t('sessionRefusal.reverseVideoUnavailable'))
-    return
-  }
   if (shouldReverse && refuseReversingCleanedClips(reversibleItems)) return
-  if (shouldReverse) {
+  const hasNativeSession = typeof window !== 'undefined' && Boolean(window.editorHost?.session)
+  if (shouldReverse && !hasNativeSession) {
     const videoItems = reversibleItems.filter((item) => item.type === 'video')
     if (videoItems.length > 0) {
       useReverseConformDialogStore.getState().open({

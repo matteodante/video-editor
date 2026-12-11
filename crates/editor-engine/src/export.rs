@@ -907,7 +907,8 @@ pub fn export_project_with_alpha_hooks(
                         clip,
                         motion_blur,
                         ..
-                    } if clip.timing.speed.is_some_and(|s| s < 0.0)
+                    } if clip.timing.reversed
+                        || clip.timing.speed.is_some_and(|s| s < 0.0)
                         || clip.timing.speed_curve.is_some()
                         || motion_blur.is_some()
                 )
@@ -1501,7 +1502,8 @@ fn export_rgba_pipeline(
                     clip,
                     motion_blur,
                     ..
-                } if clip.timing.speed.is_some_and(|s| s < 0.0)
+                } if clip.timing.reversed
+                    || clip.timing.speed.is_some_and(|s| s < 0.0)
                     || clip.timing.speed_curve.is_some()
                     || motion_blur.is_some()
             )

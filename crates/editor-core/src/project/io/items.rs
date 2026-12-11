@@ -627,9 +627,15 @@ fn video_content(
             )));
         }
     };
-    if flag(map, "isReversed", what)? == Some(true) {
+    let is_reversed = flag(map, "isReversed", what)? == Some(true);
+    if is_reversed && speed_curve.is_some() {
         return Err(refuse(format!(
-            "{what} is reversed, which v2 does not draw yet"
+            "{what} is reversed and has a speed curve, which cannot be combined"
+        )));
+    }
+    if is_reversed && motion_blur.is_some() {
+        return Err(refuse(format!(
+            "{what} is reversed and has motion blur, which cannot be combined"
         )));
     }
     let positive = |key: &str| -> Result<Option<f64>, ProjectError> {
@@ -660,8 +666,8 @@ fn video_content(
             speed: positive("speed")?,
             speed_curve,
             remainder,
+            reversed: is_reversed,
             duration_in_frames: Some(duration as f64),
-            ..Default::default()
         },
         from,
         span_from: from,
@@ -693,7 +699,7 @@ fn video_content(
         fade_in: fade("In")?,
         fade_out: fade("Out")?,
         speed: clip.timing.speed.unwrap_or(1.0),
-        is_reversed: false,
+        is_reversed,
         pitch_semitones,
         source_start_exact: span_source_start.max(0.0),
         source_fps,

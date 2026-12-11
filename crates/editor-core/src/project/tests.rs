@@ -696,7 +696,14 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
             r#", "sourceFrameOffset": {"num": 5, "den": 4}"#,
             "`sourceFrameOffset`",
         ),
-        (r#", "isReversed": true"#, "reversed"),
+        (
+            r#", "isReversed": true, "embeddedAudioMuted": true, "speedCurve": {"keys": [{"frame": 0, "speed": 2.0}, {"frame": 10, "speed": 0.5}]}"#,
+            "reversed",
+        ),
+        (
+            r#", "isReversed": true, "motionBlur": {"shutterDegrees": 180}"#,
+            "reversed",
+        ),
         (r#", "fadeIn": -0.5"#, "not a non-negative number"),
         (r#", "fadeOut": -0.1"#, "not a non-negative number"),
         (r#", "speed": 0"#, "not a positive number"),
@@ -723,6 +730,20 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
         "",
     );
     let parsed = Project::parse(&valid_smooth).expect("valid speedCurve and motionBlur parse");
+
+    let valid_reversed = project(&VIDEO.replace("}", r#", "isReversed": true}"#), "");
+    let rev_parsed = Project::parse(&valid_reversed).expect("reversed video parses");
+    match &rev_parsed.timeline.layers()[0].content {
+        Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } => {
+            assert!(clip.timing.reversed);
+            assert!(embedded_audio.is_reversed);
+        }
+        other => panic!("expected video layer, got {other:?}"),
+    }
     let Content::Video {
         clip, motion_blur, ..
     } = &parsed.layers_at(7)[0].content
@@ -2261,4 +2282,106 @@ fn colour_management_round_trips_hashes_and_stays_the_engines() {
         "workingSpace": "ACEScg", "display": "sRGB - Display", "view": "Raw", "hdrView": "Raw"}}}]}"##;
     let (patched, _) = io::apply_compat_json_patch(&default, None, sneaky).unwrap();
     assert_eq!(patched.color_management, None);
+}
+
+#[test]
+fn reversed_video_split_preserves_source_bounds_audio_and_undo() {
+    use crate::commands::Command;
+    use crate::project::Content;
+    use crate::session::Session;
+
+    let item = r#"{
+        "id": "v1", "trackId": "track-0", "from": 0, "durationInFrames": 60,
+        "type": "video", "mediaId": "m1", "src": "file:///a.mp4",
+        "sourceStart": 10, "sourceEnd": 70, "sourceFps": 24, "isReversed": true
+    }"#;
+    let p = Project::parse(&project(item, "")).unwrap();
+    let mut session = Session::new(p, 0);
+    session
+        .apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "v1".into(),
+                split_frame: 20,
+                new_item_id: "v2".into(),
+            },
+            None,
+        )
+        .unwrap();
+
+    // Left piece (frames 0..20) plays reversed source frames 69..50 -> [50, 70]
+    let left = session
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .find(|l| l.id == "v1")
+        .unwrap();
+    let right = session
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .find(|l| l.id == "v2")
+        .unwrap();
+    if let Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &left.content
+    {
+        assert_eq!(clip.timing.source_start, Some(50.0));
+        assert_eq!(clip.timing.source_end, Some(70.0));
+        assert_eq!(embedded_audio.source_start_exact, 50.0);
+    } else {
+        panic!("expected left video");
+    }
+    // Right piece (frames 20..60) plays reversed source frames 49..10 -> [10, 50]
+    if let Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &right.content
+    {
+        assert_eq!(clip.timing.source_start, Some(10.0));
+        assert_eq!(clip.timing.source_end, Some(50.0));
+        assert_eq!(embedded_audio.source_start_exact, 10.0);
+    } else {
+        panic!("expected right video");
+    }
+
+    // Undo restores original bounds [10, 70] and embedded audio start 10
+    session.undo(None).unwrap();
+    assert_eq!(session.project().timeline.layers.len(), 1);
+    let restored = &session.project().timeline.layers[0];
+    assert_eq!(restored.duration_in_frames, 60);
+    if let Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &restored.content
+    {
+        assert_eq!(clip.timing.source_start, Some(10.0));
+        assert_eq!(clip.timing.source_end, Some(70.0));
+        assert_eq!(embedded_audio.source_start_exact, 10.0);
+    } else {
+        panic!("expected restored video");
+    }
+}
+
+#[test]
+fn reversed_video_embedded_audio_anchors_at_source_end() {
+    // Video has sourceStart=0, sourceEnd=60, duration=30 -> video renders 59..30,
+    // so embedded audio must anchor its reversed window at [30..60], not [0..30].
+    let item = r#"{
+        "id": "v1", "trackId": "track-0", "from": 0, "durationInFrames": 30,
+        "type": "video", "mediaId": "m1", "src": "file:///a.mp4",
+        "sourceStart": 0, "sourceEnd": 60, "sourceFps": 24, "isReversed": true
+    }"#;
+    let p = Project::parse(&project(item, "")).unwrap();
+    let audio = p.audio().unwrap().clips;
+    assert_eq!(audio.len(), 1);
+    assert!(audio[0].is_reversed);
+    assert!((audio[0].source_start_exact - 30.0).abs() < 1e-6);
+    assert_eq!(audio[0].source_start, 30);
 }

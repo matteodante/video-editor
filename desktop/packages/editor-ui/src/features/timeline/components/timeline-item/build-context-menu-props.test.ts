@@ -175,14 +175,14 @@ describe('buildTimelineItemContextMenuProps reverse', () => {
   const video = { id: 'v0', type: 'video', trackId: 't1', from: 0, durationInFrames: 60, label: 'Clip', mediaId: 'm' } as TimelineItem
   const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
 
-  it('shows Reverse refused on a video clip where the engine draws the project, and Unreverse as usual', () => {
+  it('allows Reverse and Unreverse on a video clip where the engine draws the project', () => {
     useSelectionStore.getState().clearSelection()
     g.window ??= {}
     const host = g.window.editorHost
     g.window.editorHost = { ...(host ?? {}), session: {} as HostBridge['session'] }
     try {
       useItemsStore.getState().setItems([video])
-      expect(buildTimelineItemContextMenuProps(makeMenuParams(video)).mediaActions?.reverseRefused).toBe(true)
+      expect(buildTimelineItemContextMenuProps(makeMenuParams(video)).mediaActions?.reverseRefused).toBe(false)
       const reversed = { ...video, isReversed: true } as TimelineItem
       useItemsStore.getState().setItems([reversed])
       expect(

@@ -1864,7 +1864,9 @@ pub(crate) enum InverseOp {
         right_item_id: String,
         old_duration: i64,
         old_timing_duration: Option<f64>,
+        old_source_start: Option<f64>,
         old_source_end: Option<f64>,
+        old_embedded_audio_source_start: Option<f64>,
         old_origin_id: Option<String>,
     },
     RestoreRippleDelete {

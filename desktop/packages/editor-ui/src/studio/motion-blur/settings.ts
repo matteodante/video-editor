@@ -79,6 +79,10 @@ export function canHoldMotionBlur(item: TimelineItem): boolean {
 export function normalizeMotionBlurField(item: TimelineItem): void {
   const carrier = item as { motionBlur?: unknown }
   if (!('motionBlur' in carrier)) return
+  if (!canHoldMotionBlur(item)) {
+    delete carrier.motionBlur
+    return
+  }
   const normalized = normalizeMotionBlur(carrier.motionBlur)
   if (normalized === undefined) {
     delete carrier.motionBlur

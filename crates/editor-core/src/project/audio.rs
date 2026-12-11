@@ -212,6 +212,7 @@ fn collect_timeline_audio(
         for layer in timeline.layers.iter().filter(|l| l.track_id == track.id) {
             match &layer.content {
                 Content::Video {
+                    clip,
                     media_id,
                     embedded_audio,
                     ..
@@ -248,17 +249,31 @@ fn collect_timeline_audio(
                             .round() as i64
                     };
                     let mapped_dur = (mapped_end - mapped_from).max(1);
+                    let source_fps = embedded_audio.source_fps.unwrap_or(timeline_fps);
+                    let audio_source_start_exact = if clip.timing.reversed {
+                        if let Some(se) = clip.timing.source_end {
+                            let needed = crate::time::timeline_to_source_frames(
+                                layer.duration_in_frames as f64,
+                                embedded_audio.speed,
+                                timeline_fps,
+                                source_fps,
+                            );
+                            (se - needed).max(0.0)
+                        } else {
+                            embedded_audio.source_start_exact
+                        }
+                    } else {
+                        embedded_audio.source_start_exact
+                    };
                     local_clips.push(AudioClip {
                         id: qualify_id(id_prefix.as_deref(), &layer.id),
                         track_id: layer.track_id.clone(),
                         media_id: media_id.clone(),
                         from: mapped_from,
                         duration_in_frames: mapped_dur,
-                        source_start: embedded_audio.source_start_exact.floor() as i64,
-                        source_start_exact: embedded_audio.source_start_exact,
-                        source_rate: crate::time::to_rate(
-                            embedded_audio.source_fps.unwrap_or(timeline_fps),
-                        ),
+                        source_start: audio_source_start_exact.floor() as i64,
+                        source_start_exact: audio_source_start_exact,
+                        source_rate: crate::time::to_rate(source_fps),
                         volume_db: embedded_audio.volume + track_volume,
                         volume_keyframes: lane,
                         fade_in: Fade::new(

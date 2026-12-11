@@ -702,8 +702,7 @@ fn video_window<'c>(
     id: &str,
 ) -> Result<VideoWindow<'c>, SessionError> {
     let timing = &clip.timing;
-    // The project reader refuses reversed video clips (v2 does not draw them yet), so none
-    // reaches a session; the reversed mapping anchors at `sourceEnd`, which this window does not.
+    // The reversed mapping anchors at `sourceEnd`, which `VideoWindow` does not yet support.
     if timing.reversed {
         return Err(invalid(format!(
             "clip `{id}` is reversed; editorial trims cannot re-time it"
