@@ -2,6 +2,23 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.1",
+      "date": "2026-12-11",
+      "groups": {
+        "changed": [
+          {
+            "title": "UI craft polish across inspector, media library, hotkey editor, changelog, and error surfaces: sentence-case section headers, unified single-accent theme discipline, tabular numerals on live readouts, and functional icons"
+          },
+          {
+            "title": "Restored accessible keyboard focus rings across the desktop interface and replaced layout-thrashing or looping animations with crisp compositor transitions"
+          },
+          {
+            "title": "Improved CJK typography rules (zh-Hans language tagging, strict Japanese/Chinese line breaking, Korean keep-all wrapping, looser body line height, and no synthetic italic slanting) and localized remaining UI strings across all 10 languages"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.0",
       "date": "2026-12-11",
       "groups": {
