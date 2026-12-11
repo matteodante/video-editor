@@ -15,7 +15,7 @@
   <p>
     <a href="#download">Download</a> &nbsp;·&nbsp;
     <a href="#zero-hassle-setup-with-claude-code">Claude Code Setup</a> &nbsp;·&nbsp;
-    <a href="#see-it-in-action-before--after">Before &amp; After</a> &nbsp;·&nbsp;
+    <a href="#see-it-in-action">Features &amp; Demos</a> &nbsp;·&nbsp;
     <a href="#why-video-editor-where-it-beats-others">Why Video Editor?</a> &nbsp;·&nbsp;
     <a href="#everything-built-in">All Features</a> &nbsp;·&nbsp;
     <a href="#ai-agent-control-mcp--cli">AI &amp; CLI</a> &nbsp;·&nbsp;
@@ -69,45 +69,45 @@ Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/S
 
 ---
 
-## See It In Action (Before &amp; After)
+## See It In Action
 
-Every comparison below is rendered **directly by Video Editor's native Rust/wgpu GPU engine** on the exact same source clip — zero external plugins, zero intermediate files.
+Every workspace and before/after below is rendered **directly by Video Editor's native Rust/wgpu GPU engine** — zero external plugins, zero intermediate files.
 
-### 1. Smooth Slow Motion (`0.15x` GPU Optical Flow)
+### 1. Pro Workspaces — Editing, Live GPU Color Scopes, 3D &amp; 48 kHz Audio Mixer
+
+Cut on a 60 fps multi-track timeline with 3/4-point Insert/Overwrite, Ripple/Roll/Slip/Slide trim, Multicam, Nested Precomps, and local Whisper text-based cuts — then switch seamlessly to **Color** (RGB Parade, Waveform, Vectorscope, Wheels &amp; Curves), **Motion / 3D**, and **Audio** (48 kHz Track Mixer, Submix Buses, Voice Isolation &amp; CLAP/VST3/AU plugins):
+
+![Video Editor 2.1 Color Workspace with RGB Parade, Real 3D Particles, and 48 kHz Audio Mixer](docs/media/banner-color-3d.jpg)
+
+### 2. True 10-bit Color Grading, ACES 2.0 &amp; Bloom
+
+Turn flat camera log footage into finished cinema color using Color Wheels, RGB/Luma Curves, Hue Curves, `.cube` 3D LUTs, OpenColorIO ACES 2.0, and GPU glow in one float16/float32 pass.
+
+![Original footage vs 10-bit GPU Color Grade and Bloom](docs/media/compare-color-grade.webp)
+
+### 3. Real 3D Extruded Titles, Lights &amp; 50,000 GPU Particles
+
+No round-trip to After Effects: extrude 3D text and shapes with bevels, import `.glb` PBR models, light the scene with soft shadows, and simulate up to 50k GPU particles on the same timeline.
+
+![Original clip vs 3D Extruded Text, Lights, and GPU Particles](docs/media/compare-3d-particles.webp)
+
+### 4. Kinetic Text Animators, Layer Styles &amp; Motion Graphics
+
+Animate titles letter by letter with stackable Text Animators, Text-on-Path, HarfBuzz international shaping, Drop Shadow, Outer Glow, AE-compatible Expressions, and procedural vector shapes.
+
+![Original clip vs Kinetic Text Animators and Layer Styles](docs/media/compare-motion-fx.webp)
+
+### 5. Smooth Slow Motion (`0.15x` GPU Optical Flow)
 
 Slow down any shot without choppy frame repeats. Normally locked behind $295+ Studio editions or paid Twixtor plugins — **built in and free**.
 
 ![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
 
-### 2. Cinematic 180° Vector Motion Blur (No Paid RSMB Plugin)
+### 6. Cinematic 180° Vector Motion Blur (No Paid RSMB Plugin)
 
 Natural bidirectional GPU motion blur for fast camera moves and speed ramps — **zero paid plugins required**.
 
 ![Original vs 180-degree GPU Vector Motion Blur](docs/media/compare-rsmb.webp)
-
-### 3. True 10-bit Color Grading, ACES 2.0 &amp; Bloom
-
-Turn flat footage into finished cinema color using Color Wheels, Hue Curves, `.cube` LUTs, OpenColorIO ACES 2.0, and GPU glow in one pass.
-
-![Original footage vs 10-bit GPU Color Grade and Bloom](docs/media/compare-color-grade.webp)
-
-### 4. Real 3D Extruded Titles, Lights &amp; 50,000 GPU Particles
-
-No round-trip to After Effects: extrude 3D text and shapes with bevels, import `.glb` models, light the scene with soft shadows, and simulate up to 50k GPU particles on the same timeline.
-
-![Original clip vs 3D Extruded Text, Lights, and GPU Particles](docs/media/compare-3d-particles.webp)
-
-### 5. Kinetic Text Animators &amp; Layer Styles
-
-Animate titles letter by letter with stackable Text Animators, Text-on-Path, HarfBuzz international shaping, Drop Shadow, Outer Glow, and procedural vector shapes.
-
-![Original clip vs Kinetic Text Animators and Layer Styles](docs/media/compare-motion-fx.webp)
-
-### 6. Dedicated Desktop Workspaces (Color Scopes, 3D &amp; Audio Mixer)
-
-Switch between **Editing**, **Color** (live GPU RGB Parade, Waveform, Vectorscope, Wheels &amp; Curves), **Motion / 3D**, and **Audio** (48 kHz Track Mixer, Submix Buses, Voice Isolation &amp; LUFS) without leaving the app:
-
-![Video Editor 2.1 Color Workspace with RGB Parade, Real 3D Particles, and 48 kHz Audio Mixer](docs/media/banner-color-3d.jpg)
 
 ---
 
@@ -170,8 +170,6 @@ Tell Claude Code what you want in plain English — *"detect the music beats, cu
 
 <p align="center"><sub><strong>Edited by the agent, inside Video Editor</strong> — our launch video was assembled beat-synced via MCP (<code>beats</code> → <code>run</code> → <code>frame</code> → <code>export</code>), zooming out straight from the live Preview to reveal the editor and Claude Code session.</sub></p>
 
-![Claude Code MCP terminal controlling Video Editor 2.1 live timeline](docs/media/banner-ai-mcp.jpg)
-
 ```mermaid
 flowchart LR
   A["Your prompt in Claude Code"] --> B["probe & beats\n(inspect clips + detect BPM)"]
@@ -223,19 +221,10 @@ Every number below is the median of repeated runs on real hardware, and **every 
 
 <!-- /bench:headline -->
 
-### Export speed (4K 59.94 fps multi-clip timeline — shorter bar is faster)
+<details>
+<summary><strong>Full per-machine benchmark tables (Apple M4 &amp; RTX 5070 Ti)</strong></summary>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-speed-dark.svg">
-  <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The summary table below has the same numbers." src="docs/media/chart-competitors-speed-light.svg" width="100%">
-</picture>
-
-### Peak memory (shorter bar uses less RAM)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
-  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The summary table above has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="100%">
-</picture>
+<br/>
 
 <!-- bench:summary -->
 
@@ -268,20 +257,7 @@ Where another editor finishes sooner:
 
 <!-- /bench:tradeoff -->
 
-<details>
-<summary><strong>More benchmarks (vs ffmpeg alone &amp; GPU FX export speed)</strong></summary>
-
-<br/>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-export-speed-dark.svg">
-  <img alt="Bar chart of frames per second for a graded 4K 10-bit export next to ffmpeg alone on the hardware encoder and ffmpeg alone on a CPU encoder, for each measured machine. The list below has the same numbers." src="docs/media/chart-export-speed-light.svg" width="100%">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-effects-dark.svg">
-  <img alt="Frames per second for a full export with an optical-flow speed ramp and 180 degree motion blur, for each measured machine. The list below has the same numbers." src="docs/media/chart-effects-light.svg" width="100%">
-</picture>
+**Export throughput vs `ffmpeg` alone &amp; GPU FX:**
 
 <!-- bench:ceiling -->
 
@@ -292,7 +268,7 @@ Where another editor finishes sooner:
 
 <!-- /bench:ceiling -->
 
-Run the benchmark on your own machine (generates its own 4K test clips): `node scripts/bench-competitors.mjs --runs=5`. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+Reproduce on your own machine (generates its own 4K test clips): `node scripts/bench-competitors.mjs --runs=5`. Full methodology &amp; SVG charts live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 </details>
 
