@@ -276,6 +276,10 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "static LIVE_LEASES: AtomicUsize",
     ),
     (
+        "crates/editor-gpu/src/compositing/mod.rs",
+        "static NEXT_PICTURE_ID: AtomicU64",
+    ),
+    (
         "crates/editor-gpu/src/interop/d3d11.rs",
         "static DECODER_DEVICE: Mutex<Option<DecoderDevice>>",
     ),
