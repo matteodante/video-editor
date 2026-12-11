@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="docs/media/logo.svg" width="76" height="76" alt="Video Editor logo" />
+  <img src="docs/media/logo.svg" width="112" height="112" alt="Video Editor logo" />
   <h1>Video Editor</h1>
-  <p><strong>Free, local, true 10-bit GPU video editor for Mac &amp; Windows.<br/>Edit by hand like a pro, or let Claude Code edit for you.</strong></p>
+  <p><strong>The open-source, true 10-bit GPU video editor for Mac &amp; Windows.<br/>Fast, local, zero subscriptions — edit by hand or let Claude Code edit for you.</strong></p>
 
   <p>
     <a href="https://github.com/matteodante/video-editor/releases/latest"><img src="https://img.shields.io/github/v/release/matteodante/video-editor?style=flat-square&color=111111&labelColor=222222&label=Release" alt="Latest Release" /></a>
@@ -27,9 +27,24 @@
 
 ![Video Editor 2.1 desktop UI editing a 60 fps multi-track timeline](docs/media/editor-ui-hero.jpg)
 
-| No Subscriptions | 100% Local &amp; Private | No Paid Plugins Needed | Human + AI Native |
-| :--- | :--- | :--- | :--- |
-| Free desktop app. No watermarks, no 4K/10-bit paywalls, no accounts. | Runs on your Metal or DirectX 12 GPU. Your footage never leaves your machine. | Optical-flow slow-mo, 180° motion blur, 3D titles, particles &amp; ACES 2.0 built in. | Edit manually on a 60 fps timeline, or let Claude Code cut, grade &amp; export via MCP. |
+Video Editor is the open-source alternative to paid desktop NLEs and subscription editors. Built from scratch in **Rust + Metal (macOS) / DirectX 12 (Windows)**, it combines full editorial cutting, 10-bit ACES 2.0 color grading, 3D titles &amp; GPU particles, optical-flow slow motion, 180° motion blur, pro audio mixing, local Whisper captions, and native **Claude Code (MCP)** control in one fast local app.
+
+Use Video Editor for **YouTube videos, Reels/TikToks, client commercials, log footage grading, 3D motion graphics, multicam podcasts, and automated AI-driven video workflows** — with zero watermarks, zero cloud lock-in, and zero paid plugins.
+
+## Three Ways to Work
+
+| Mode | Best for | How it works |
+| :--- | :--- | :--- |
+| **Desktop App** | Manual pro editing, grading, 3D &amp; sound mixing | Open the native app, drop clips on the 60 fps GPU timeline, switch between Editing / Color / Motion / Audio workspaces, and export true 10-bit. |
+| **AI Agent (Claude Code / MCP)** | Fast rough cuts, beat-synced edits, batch tasks | Paste the setup prompt below, then describe what you want in plain English — the agent cuts, grades, inspects real GPU frames, and exports for you. |
+| **Headless CLI (`editor`)** | Automated pipelines, CI renders, server scripts | Run any of the 18 native subcommands (`probe`, `apply`, `render`, `export`, `transcribe`, `interchange`) without opening a window. |
+
+## Get Started in 60 Seconds
+
+1. **Download** the installer for your OS below (no account or login required).
+2. **Import your clips** — drag footage onto the timeline (plays natively on Metal / DX12).
+3. **Edit by hand or connect Claude Code** — click **AI Agents › Connect Claude &amp; Cursor** in the top menu, or paste the one-line setup prompt below.
+4. **Export in true 10-bit** — HEVC Main 10, ProRes 422/4444, H.264, AV1, DNxHR, or OpenEXR.
 
 ---
 
@@ -320,6 +335,15 @@ See [ORIGINS.md](ORIGINS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md
 </details>
 
 ---
+
+## Contributing
+
+Contributions, bug reports, feature ideas, and plugins are always welcome:
+
+- **Report bugs or request features:** [Open an issue](https://github.com/matteodante/video-editor/issues) with repro steps or a sample clip.
+- **Build plugins or extensions:** See [docs/EXTENDING.md](docs/EXTENDING.md) for OpenFX 1.5, sandboxed WASM effects, CLAP/VST3/AU audio plugins, and desktop extension hooks.
+- **Improve translations:** The UI ships in 10 languages (`EN, IT, ES, FR, DE, PT-BR, TR, JA, KO, ZH`).
+- **Contribute code:** Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and run `cargo xtask verify` before opening a PR.
 
 ## Sponsors &amp; Built With This Engine
 
