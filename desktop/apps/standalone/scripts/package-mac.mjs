@@ -290,7 +290,7 @@ const fontsourceDst = path.join(resourcesDir, 'fonts/@fontsource')
 for (const slug of readdirSync(fontsourceSrc)) {
   const srcFilesDir = path.join(fontsourceSrc, slug, 'files')
   if (!existsSync(srcFilesDir)) continue
-  const woffs = readdirSync(srcFilesDir).filter((name) => /-latin-.*-normal\.woff$/.test(name))
+  const woffs = readdirSync(srcFilesDir).filter((name) => /-normal\.woff$/.test(name))
   if (woffs.length === 0) continue
   const dstFilesDir = path.join(fontsourceDst, slug, 'files')
   mkdirSync(dstFilesDir, { recursive: true })

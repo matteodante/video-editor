@@ -10,6 +10,8 @@
 
 Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 1 keeps it out).
 
+The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-party test data, not editor code: no origin above fits them, and `THIRD_PARTY_NOTICES.md` and that folder's `SOURCES.txt` record where they come from.
+
 | Path | Origin | From |
 |---|---|---|
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
@@ -17,6 +19,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-color/` | `v2` | colour management over the vendored static OpenColorIO: the C++ shim and its FFI, pinned built-in and file configs, processors, LUT baking on a shaped lattice with tetrahedral lookup |
 | `crates/editor-cli/src/captions.rs` | `v2` | `editor transcribe`, `editor captions` (a transcript as the timeline plays it, as SRT, WebVTT or ASS) and `editor subtitles` (format conversion) |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
+| `crates/editor-core/src/text_animator.rs` | `v2` | stackable text animators (range and wiggly selectors, per-character transforms, colours, opacity, blur) and text on a path |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
 | `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |
@@ -99,8 +102,11 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
+| `crates/editor-engine/tests/text_preset_regression.rs` | `v2` | digests of the text presets' and static text's `TextPaint`, captured before text animators, BiDi and font fallback joined the pipeline |
+| `crates/editor-engine/tests/text_unicode.rs` | `v2` | mixed-direction Latin/Arabic/Han lines, per-cluster font fallback, COLR v1/sbix/CBDT colour emoji and variable weights through layout, paint and the GPU text painter, with closed fixture font books and goldens |
+| `crates/editor-engine/tests/support/` | `v2` | what the engine text tests share: fixture font books, layout and paint, text painter readback, golden comparison |
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |
-| `crates/editor-engine/tests/goldens/` | `v2` | deterministic `256x144` golden PNG fixtures for `visual_golden` and the `audio_mix.json` mixer fingerprint for `audio_mix_golden` |
+| `crates/editor-engine/tests/goldens/` | `v2` | deterministic golden PNG fixtures for `visual_golden` (`256x144`) and the `text_*.png` goldens for `text_unicode`, and the `audio_mix.json` mixer fingerprint for `audio_mix_golden` |
 | `crates/editor-engine/tests/audio_mix_golden.rs` | `v2` | mixer regression fingerprint of a bus-less project (track volume, mute, solo, fades, keyframes, EQ, ducking, crossfade, master EQ) |
 | `crates/editor-engine/tests/audio_mixer_graph.rs` | `v2` | the bus graph on generated DC multichannel WAVs: 8-channel routing matrix, buses, pre/post-fader sends, automation block-size invariance, live fader hand-over, zero-allocation mixing, decoder open-ahead |
 | `crates/editor-engine/tests/audio_mixer_perf.rs` | `v2` | ignored release perf check: a 16-track, 4-bus generated project played through the output device, worker mix time per 512-frame block and ring underruns |
@@ -110,11 +116,14 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-ffmpeg-sys/` | `v2` | |
 | `crates/editor-vision/` | `v2` | local inference: ONNX Runtime (`ort`, MIT OR Apache-2.0) loaded from a pinned dylib, SHA-256 pinned model manifests and a store that verifies then renames, Whisper (weights MIT) speech to text with OpenAI's timestamp rules and voiced-frame word timing |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
-| `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
+| `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); BiDi by `unicode-bidi`, grapheme clusters by `unicode-segmentation`, bitmap glyphs decoded by `png` (MIT/Apache-2.0), `line.rs`, `cluster.rs`, `color.rs` and `bitmap.rs` written here; the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
+| `crates/editor-text/tests/fonts/test-bitmap-sbix.ttf` | `v2` | drawn by `scripts/build-text-test-fonts.py` from code alone |
+| `crates/editor-text/tests/fonts/test-bitmap-cbdt.ttf` | `v2` | drawn by `scripts/build-text-test-fonts.py` from code alone |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |
 | `crates/editor-gpu/src/input_color.rs` | `v2` | extensible `InputColorSpace` + `ColorSpaceRegistry` hook with built-in color-space standards |
 | `crates/editor-gpu/src/hdr.rs` | `v2` | PQ (SMPTE ST 2084), HLG (ITU-R BT.2100 / ARIB STD-B67) and the BT.2390 EETF written from the specifications, as `f64` oracles and the WGSL they check |
 | `crates/editor-gpu/src/working.rs` | `v2` | the project working format (`Rgba16Float` or `Rgba32Float` intermediates) and the per-line `// float32:` shader variants it selects |
+| `crates/editor-gpu/src/text/` | `v2` | colour glyphs through vello clips, blend layers and gradients; bitmap glyphs from a bounded texture cache; blurred groups in a decimated atlas (separable Gaussian, instanced composite); their pixel tests and frame benchmark |
 | `crates/editor-gpu/tests/wgsl_validate.rs` | `v2` | CPU `naga` WGSL parser/validator and 16-byte uniform layout alignment checks |
 | `crates/editor-gpu/src/scopes/` | `0.1.11` | `studio/src/infrastructure/gpu-scopes/` concepts rebuilt natively on pre-blit half-float frames |
 | `crates/editor-gpu/src/effects/flow.rs` | `0.1.11` | `studio/src/studio/optical-flow/` (dispatches and uniforms transliterated) |
@@ -391,6 +400,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-ignore-store.test.ts` | `v2` | Vitest specs scoping transcript delete-marked counts and commits to panel-shown clips |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `scripts/` | `v2` | |
+| `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
 | `scripts/check-transcript-cuts.mjs` | `v2` | end-to-end text-based cut check through the `editor` CLI: transcribe, delete sentences and pauses, write SRT, export, transcribe the export |
 | `scripts/transcript-cut-judge.mjs` | `v2` | judges a text-based cut from its export's transcript and SRT (deleted sentences gone, kept ones heard, duration, caption offsets), shared by the CLI and desktop live checks |

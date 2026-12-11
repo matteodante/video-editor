@@ -214,6 +214,9 @@ pub struct TextStyle {
     pub inline: bool,
     pub preset: bool,
     pub motion: Option<crate::text_motion::TextMotionSpec>,
+    /// Stacked over the preset motion, top to bottom.
+    pub animators: Vec<crate::text_animator::TextAnimator>,
+    pub path: Option<crate::text_animator::TextPath>,
 }
 
 impl TextStyle {
@@ -238,6 +241,23 @@ impl TextStyle {
         }
         if let Some((width, _)) = &mut out.stroke {
             *width *= uniform;
+        }
+        for animator in &mut out.animators {
+            let p = &mut animator.properties;
+            if let Some(position) = &mut p.position {
+                position[0] *= scale_x;
+                position[1] *= scale_y;
+            }
+            if let Some(tracking) = &mut p.tracking {
+                *tracking *= uniform;
+            }
+            if let Some(blur) = &mut p.blur {
+                *blur *= uniform;
+            }
+        }
+        if let Some(path) = &mut out.path {
+            path.first_margin *= uniform;
+            path.last_margin *= uniform;
         }
         out
     }
@@ -823,6 +843,8 @@ mod tests {
             inline: true,
             preset: false,
             motion: None,
+            animators: Vec::new(),
+            path: None,
         };
         let laid = layout(&style, 50.0, 200.0, &MonoMeasurer);
         assert!(
@@ -891,6 +913,8 @@ mod tests {
             inline: true,
             preset: false,
             motion: None,
+            animators: Vec::new(),
+            path: None,
         };
         let laid = layout(&style, 500.0, 200.0, &MonoMeasurer);
         assert_eq!(laid.lines.len(), 1);

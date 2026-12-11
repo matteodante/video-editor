@@ -2082,6 +2082,13 @@ fn hash_text_style(h: &mut Sha256, style: &TextStyle) {
     } else {
         h.u8(0);
     }
+    // Only when present, so a title without them keeps the key it had before animators existed.
+    if !style.animators.is_empty() {
+        h.str(&format!("{:?}", style.animators));
+    }
+    if let Some(path) = &style.path {
+        h.str(&format!("{path:?}"));
+    }
 }
 
 fn hash_shape_style(h: &mut Sha256, style: &ShapeStyle) {
