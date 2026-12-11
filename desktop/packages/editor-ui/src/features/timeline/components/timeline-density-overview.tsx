@@ -45,7 +45,7 @@ function getBucketColorClasses(item: TimelineItem): string {
     case 'shape':
       return 'bg-timeline-shape/40 border-timeline-shape'
     case 'adjustment':
-      return 'bg-violet-950/80 border-violet-500/70'
+      return 'bg-zinc-800/80 border-zinc-500/70'
     default:
       return 'bg-muted border-border'
   }

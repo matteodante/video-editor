@@ -25,8 +25,8 @@ const ITEM_COLOR_CLASSES: Partial<Record<TimelineItemType['type'], string>> = {
   image: 'bg-timeline-image/30 border-timeline-image',
   text: 'bg-timeline-text/30 border-timeline-text',
   shape: 'bg-timeline-shape/30 border-timeline-shape',
-  adjustment: 'bg-purple-500/30 border-purple-400',
-  composition: 'bg-violet-600/40 border-violet-400',
+  adjustment: 'bg-zinc-700/55 border-zinc-400/70',
+  composition: 'bg-zinc-800/75 border-zinc-500/70',
 }
 
 export interface ItemMetadata {

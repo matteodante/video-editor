@@ -1196,7 +1196,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 </button>
               </div>
               {hasAdjustmentItems && (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground bg-purple-500/10 rounded border border-purple-500/20">
+                <div className="px-2 py-1.5 text-xs text-muted-foreground bg-secondary/60 rounded border border-border">
                   {t('editor.clipPanel.adjustmentLayerHint')}
                 </div>
               )}
