@@ -37,7 +37,7 @@
       "encoding": "Encoding…",
       "finalizing": "Finalizing…",
       "framesLabel": "Frames",
-      "keepTabOpen": "Keep this tab open until the export finishes.",
+      "keepTabOpen": "Keep the app open until the export finishes.",
       "preparing": "Preparing…",
       "rendering": "Rendering…"
     },
@@ -159,7 +159,7 @@
     "preflight": {
       "checking": "Checking export preflight…",
       "title": "Export preflight",
-      "workerPath": "Worker path",
+      "workerPath": "Native Engine",
       "smartCopyPath": "Smart copy path",
       "fallback": "Main-thread fallback",
       "checks": {
@@ -174,9 +174,9 @@
         },
         "video-codec-unavailable": {
           "title": "Selected format cannot be encoded",
-          "detail": "This browser cannot encode the selected export settings.",
+          "detail": "The native exporter cannot encode the selected export settings.",
           "detailWithError": "{{error}}",
-          "fix": "Choose a different format/codec or try a recent Chromium browser."
+          "fix": "Choose a different format or codec supported by this system."
         },
         "audio-export-ready": {
           "title": "Audio export ready",
@@ -190,7 +190,7 @@
         },
         "video-codec-supported": {
           "title": "Video codec supported",
-          "detail": "{{codec}} can be encoded as {{container}} in this browser."
+          "detail": "{{codec}} can be encoded as {{container}} by the native engine."
         },
         "smart-copy-ready": {
           "title": "Smart copy ready",
@@ -198,26 +198,26 @@
         },
         "audio-codec-supported": {
           "title": "Audio codec supported",
-          "detail": "{{codec}} audio can be encoded in {{container}} in this browser."
+          "detail": "{{codec}} audio can be encoded in {{container}} by the native engine."
         },
         "audio-codec-unavailable": {
           "title": "Audio codec unavailable",
-          "detail": "This browser cannot encode {{codec}} audio for {{container}}.",
-          "fix": "Choose WebM or MKV to use Opus audio, or update to a supported browser."
+          "detail": "The native exporter cannot encode {{codec}} audio for {{container}}.",
+          "fix": "Choose a different container or audio codec supported by this system."
         },
         "worker-unavailable-fallback": {
-          "title": "Worker export unavailable",
-          "detail": "This browser/session cannot start export workers, so rendering will run on the main thread.",
-          "fix": "Keep the tab focused and avoid heavy interaction during export."
+          "title": "Background render unavailable",
+          "detail": "Background rendering is unavailable in this session, so export will run in compatibility mode.",
+          "fix": "Keep the window open and avoid heavy interaction during export."
         },
         "worker-animated-image-fallback": {
-          "title": "Animated images require main-thread export",
-          "detail": "GIF/WebP image items cannot render in the export worker yet. Video Editor will fall back automatically.",
-          "fix": "For faster worker export, replace animated images with video clips before exporting."
+          "title": "Animated images use compatibility rendering",
+          "detail": "GIF/WebP image items use the compatibility render path automatically.",
+          "fix": "For faster hardware export, replace animated images with video clips before exporting."
         },
         "worker-audio-context-fallback": {
-          "title": "Audio mix requires main-thread fallback",
-          "detail": "OfflineAudioContext is not available in the export worker, so audio rendering will run on the main thread."
+          "title": "Audio mix uses compatibility rendering",
+          "detail": "Hardware audio mixdown is unavailable here, so audio rendering will use the compatibility path."
         },
         "missing-media-blocks-export": {
           "title": "Missing media blocks export",
@@ -237,8 +237,8 @@
           "fix": "Export a shorter in/out range first if you want a quick validation render."
         },
         "worker-export-ready": {
-          "title": "Worker export path ready",
-          "detail": "The export worker can render this composition without a known main-thread fallback."
+          "title": "Native Engine ready",
+          "detail": "The native engine is ready to render and encode this composition directly to disk."
         }
       }
     }

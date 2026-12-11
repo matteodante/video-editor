@@ -54,7 +54,7 @@
         "invalid": "此文件不是有效的 .cube 调色：{{detail}}",
         "read": "无法读取 .cube 文件。",
         "store": "无法将调色库保存到工作区文件夹。",
-        "unavailable": "此浏览器无法打开文件选择器；请将 .cube 文件拖到调色库中。"
+        "unavailable": "无法打开文件选择器；请将 .cube 文件直接拖放到库中。"
       }
     },
     "mixed": "混合"
@@ -91,7 +91,8 @@
     "saveAria": "保存项目",
     "export": "导出",
     "exportVideo": "导出视频",
-    "downloadProjectZip": "下载项目 (.zip)"
+    "downloadProjectZip": "下载项目 (.zip)",
+    "tools": "工具"
   },
   "unsavedChanges": {
     "title": "未保存的更改",
@@ -270,10 +271,10 @@
       "reference": "参考"
     },
     "groupBlurbs": {
-      "start": "设置浏览器、工作区、项目和编辑器布局。",
+      "start": "设置工作区、项目和编辑器布局。",
       "coreEditing": "导入媒体、在时间线上剪切、预览并调整片段属性。",
       "creativeTools": "文字、形状与蒙版、音频、效果、调色、转场、关键帧、动画、场景和本地 AI。",
-      "output": "从浏览器导出文件并管理排队的渲染任务。"
+      "output": "使用原生引擎导出文件并管理渲染队列。"
     },
     "related": "相关页面",
     "notFoundTitle": "未找到文档页面",

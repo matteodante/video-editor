@@ -37,7 +37,7 @@
       "encoding": "Codieren…",
       "finalizing": "Wird abgeschlossen…",
       "framesLabel": "Bilder",
-      "keepTabOpen": "Lass diesen Tab geöffnet, bis der Export abgeschlossen ist.",
+      "keepTabOpen": "Lass die App geöffnet, bis der Export abgeschlossen ist.",
       "preparing": "Vorbereiten…",
       "rendering": "Rendern…"
     },
@@ -159,7 +159,7 @@
     "preflight": {
       "checking": "Export-Vorabprüfung läuft…",
       "title": "Export-Vorabprüfung",
-      "workerPath": "Worker-Pfad",
+      "workerPath": "Native Engine",
       "smartCopyPath": "Pfad: Intelligentes Kopieren",
       "fallback": "Fallback im Hauptthread",
       "checks": {
@@ -174,9 +174,9 @@
         },
         "video-codec-unavailable": {
           "title": "Ausgewähltes Format kann nicht kodiert werden",
-          "detail": "Dieser Browser kann die ausgewählten Exporteinstellungen nicht kodieren.",
+          "detail": "Der native Exporter kann die ausgewählten Exporteinstellungen nicht codieren.",
           "detailWithError": "{{error}}",
-          "fix": "Wähle ein anderes Format/einen anderen Codec oder verwende einen aktuellen Chromium-Browser."
+          "fix": "Wähle ein anderes Format oder einen anderen Codec, der auf diesem System unterstützt wird."
         },
         "audio-export-ready": {
           "title": "Audioexport bereit",
@@ -190,7 +190,7 @@
         },
         "video-codec-supported": {
           "title": "Videocodec unterstützt",
-          "detail": "{{codec}} kann in diesem Browser als {{container}} kodiert werden."
+          "detail": "{{codec}} kann von der nativen Engine als {{container}} codiert werden."
         },
         "smart-copy-ready": {
           "title": "Intelligentes Kopieren bereit",
@@ -198,26 +198,26 @@
         },
         "audio-codec-supported": {
           "title": "Audiocodec unterstützt",
-          "detail": "{{codec}}-Audio kann in diesem Browser in {{container}} kodiert werden."
+          "detail": "{{codec}}-Audio kann von der nativen Engine in {{container}} codiert werden."
         },
         "audio-codec-unavailable": {
           "title": "Audiocodec nicht verfügbar",
-          "detail": "Dieser Browser kann {{codec}}-Audio für {{container}} nicht kodieren.",
-          "fix": "Wähle WebM oder MKV für Opus-Audio oder aktualisiere auf einen unterstützten Browser."
+          "detail": "Der native Exporter kann kein {{codec}}-Audio für {{container}} codieren.",
+          "fix": "Wähle einen anderen Container oder Audio-Codec, der von diesem System unterstützt wird."
         },
         "worker-unavailable-fallback": {
-          "title": "Worker-Export nicht verfügbar",
-          "detail": "Dieser Browser oder diese Sitzung kann keine Export-Worker starten, daher läuft das Rendering im Hauptthread.",
-          "fix": "Lass den Tab im Fokus und vermeide während des Exports aufwendige Interaktionen."
+          "title": "Hintergrund-Rendering nicht verfügbar",
+          "detail": "Hintergrund-Rendering ist in dieser Sitzung nicht verfügbar, daher läuft der Export im Kompatibilitätsmodus.",
+          "fix": "Lass das Fenster geöffnet und vermeide intensive Aktionen während des Exports."
         },
         "worker-animated-image-fallback": {
-          "title": "Animierte Bilder benötigen Export im Hauptthread",
-          "detail": "GIF-/WebP-Bildelemente können im Export-Worker noch nicht gerendert werden. Video Editor wechselt automatisch zum Fallback.",
-          "fix": "Ersetze animierte Bilder vor dem Export durch Videoclips, um einen schnelleren Worker-Export zu ermöglichen."
+          "title": "Animierte Bilder nutzen Kompatibilitäts-Rendering",
+          "detail": "GIF-/WebP-Bildelemente verwenden automatisch den Kompatibilitäts-Renderpfad.",
+          "fix": "Für schnelleren Hardware-Export ersetze animierte Bilder vor dem Export durch Videoclips."
         },
         "worker-audio-context-fallback": {
-          "title": "Audiomix benötigt Fallback im Hauptthread",
-          "detail": "OfflineAudioContext ist im Export-Worker nicht verfügbar, daher läuft das Audio-Rendering im Hauptthread."
+          "title": "Audio-Mix nutzt Kompatibilitäts-Rendering",
+          "detail": "Hardware-Audio-Mixdown ist hier nicht verfügbar, daher nutzt das Audio-Rendering den Kompatibilitätspfad."
         },
         "missing-media-blocks-export": {
           "title": "Fehlende Medien blockieren den Export",
@@ -237,8 +237,8 @@
           "fix": "Exportiere zuerst einen kürzeren In/Out-Bereich, wenn du schnell validieren möchtest."
         },
         "worker-export-ready": {
-          "title": "Worker-Exportpfad bereit",
-          "detail": "Der Export-Worker kann diese Komposition ohne bekannten Fallback zum Hauptthread rendern."
+          "title": "Native Engine bereit",
+          "detail": "Die native Engine ist bereit, diese Komposition direkt auf die Festplatte zu rendern und zu codieren."
         }
       }
     }

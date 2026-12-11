@@ -935,8 +935,8 @@
       "seek": "탐색",
       "dialogTitle": "텍스트에서 오디오 생성",
       "dialogDescription": "음성을 생성하고 텍스트 클립 위치에 삽입합니다.",
-      "kokoroUnsupported": "이 브라우저에서는 WebGPU를 사용할 수 없습니다. Kokoro TTS에는 Chrome 113+, Edge 113+ 또는 Safari 26+가 필요합니다.",
-      "mossUnsupported": "이 브라우저에서는 브라우저 관리 저장소를 사용할 수 없습니다. MOSS 다국어 TTS는 최신 Chromium 브라우저에서 가장 잘 작동합니다.",
+      "kokoroUnsupported": "이 GPU에서는 WebGPU 가속을 사용할 수 없습니다. Kokoro TTS에는 WebGPU 지원 그래픽 어댑터가 필요합니다.",
+      "mossUnsupported": "이 세션에서는 로컬 모델 캐시 저장소를 사용할 수 없습니다. MOSS 다국어 TTS에는 로컬 앱 저장소가 필요합니다.",
       "engine": "엔진",
       "engineSupportDetails": "TTS 엔진 지원 정보",
       "kokoroDescription": "WebGPU 기반 영어 음성입니다.",
@@ -957,17 +957,17 @@
       "errors": {
         "openProject": "오디오를 생성하기 전에 프로젝트를 여세요.",
         "enterText": "합성할 텍스트를 입력하세요.",
-        "kokoroUnsupported": "Kokoro TTS에는 WebGPU가 필요합니다. Chrome 113+, Edge 113+ 또는 Safari 26+를 사용해 보세요.",
-        "mossUnsupported": "MOSS 다국어 TTS에는 브라우저 관리 저장소가 필요합니다. 최신 Chromium 브라우저를 사용해 보세요.",
+        "kokoroUnsupported": "Kokoro TTS에는 WebGPU 가속이 필요합니다. GPU 드라이버와 하드웨어 가속 설정을 확인하세요.",
+        "mossUnsupported": "MOSS 다국어 TTS에는 로컬 모델 캐시 저장소가 필요합니다.",
         "generateFailed": "음성을 생성하지 못했습니다.",
         "insertFailed": "오디오를 저장하고 삽입하지 못했습니다.",
-        "supertonicUnsupported": "이 브라우저에서는 로컬 Supertonic TTS 런타임을 실행할 수 없습니다. 최신 Chrome 또는 Edge를 사용해 보세요."
+        "supertonicUnsupported": "이 시스템에서는 로컬 Supertonic TTS 런타임을 사용할 수 없습니다."
       },
       "notifications": {
         "addedAndLinked": "\"{{fileName}}\"을(를) 타임라인에 추가하고 텍스트와 연결했습니다.",
         "savedNoTrack": "\"{{fileName}}\"을(를) 저장했지만 사용 가능한 오디오 트랙이 없습니다."
       },
-      "supertonicUnsupported": "이 브라우저에서는 로컬 Supertonic TTS 런타임을 실행할 수 없습니다. 최신 Chrome 또는 Edge를 사용해 보세요.",
+      "supertonicUnsupported": "이 시스템에서는 로컬 Supertonic TTS 런타임을 사용할 수 없습니다.",
       "supertonicDescription": "WebGPU 또는 WASM에서 실행되는 31개 언어 로컬 ONNX 음성입니다.",
       "supertonicOption": "Supertonic 3 (31개 언어, 로컬 ONNX)",
       "language": "언어",
@@ -978,19 +978,19 @@
       "textToSpeech": "텍스트 음성 변환",
       "collapseTextToSpeech": "텍스트 음성 변환 접기",
       "expandTextToSpeech": "텍스트 음성 변환 펼치기",
-      "runsLocally": "{{runtime}}은(는) 브라우저에서 {{backend}}로 로컬 실행됩니다.",
+      "runsLocally": "{{runtime}}은(는) 이 기기에서 {{backend}}을(를) 사용해 로컬로 실행됩니다.",
       "history": "기록 ({{count}}) - {{size}}",
       "clearAll": "모두 지우기",
       "musicGeneration": "음악 생성",
       "collapseMusicGeneration": "음악 생성 접기",
       "expandMusicGeneration": "음악 생성 펼치기",
       "musicGenerationInfo": "음악 생성 정보",
-      "musicgenDescription": "Transformers.js를 통해 Xenova의 브라우저용 MusicGen 모델을 사용합니다. 첫 다운로드는 크지만 이후에는 로컬에 캐시됩니다.",
+      "musicgenDescription": "Transformers.js를 통해 로컬 MusicGen 모델을 사용합니다. 첫 다운로드는 크지만 이후에는 로컬에 캐시됩니다.",
       "musicgenPromptHint": "장르, 분위기, 템포, 악기 구성을 입력하세요. 짧은 클립일수록 훨씬 빠르게 끝납니다.",
       "musicgenLicense": "MusicGen으로 생성한 음악은 비상업적 용도로만 사용할 수 있습니다(CC BY-NC 4.0).",
       "supertonicLicense": "Supertonic 음성은 OpenRAIL-M 라이선스를 따르며, 일부 용도가 금지됩니다.",
       "modelLicenseLink": "라이선스",
-      "musicgenUnsupported": "이 브라우저에서는 WebGPU를 사용할 수 없습니다. MusicGen에는 Chrome 113+, Edge 113+ 또는 Safari 26+가 필요합니다.",
+      "musicgenUnsupported": "이 GPU에서는 WebGPU 가속을 사용할 수 없습니다. MusicGen에는 WebGPU 지원 그래픽 어댑터가 필요합니다.",
       "prompt": "프롬프트",
       "presets": "프리셋",
       "musicPromptPlaceholder": "생성할 음악의 종류를 설명하세요...",
@@ -1005,7 +1005,7 @@
       "progressPreparingMusic": "로컬 음악 생성을 준비 중...",
       "errors": {
         "describeMusic": "생성할 음악을 설명하세요.",
-        "musicgenUnsupported": "MusicGen에는 WebGPU가 필요합니다. Chrome 113+, Edge 113+ 또는 Safari 26+를 사용해 보세요.",
+        "musicgenUnsupported": "MusicGen에는 WebGPU 가속이 필요합니다. GPU 드라이버와 하드웨어 가속 설정을 확인하세요.",
         "generateMusicFailed": "음악을 생성하지 못했습니다.",
         "saveAudioFailed": "오디오를 미디어 라이브러리에 저장하지 못했습니다."
       },
@@ -1013,7 +1013,7 @@
         "savedToLibrary": "\"{{fileName}}\"이(가) 미디어 라이브러리에 저장되었습니다.",
         "savedAndAdded": "\"{{fileName}}\"이(가) 저장되어 타임라인에 추가되었습니다."
       },
-      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Video Editor에 오신 것을 환영합니다. 이 음성은 컴퓨터에서 로컬로 생성되었습니다.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi 칠",
         "lofiChillPrompt": "따뜻한 lo-fi 비트, 먼지 느낌의 드럼, 부드러운 베이스, 꿈같은 신스 리드",

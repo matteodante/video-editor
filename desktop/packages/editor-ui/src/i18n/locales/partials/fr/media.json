@@ -317,8 +317,8 @@
       "video": "Vidéo"
     },
     "unsupportedCodec": {
-      "bodyMultiple": "{{count}} fichiers utilisent des codecs que votre navigateur ne peut pas décoder. Ils risquent de ne pas se lire correctement.",
-      "bodySingle": "Ce fichier utilise un codec que votre navigateur ne peut pas décoder. Il risque de ne pas se lire correctement.",
+      "bodyMultiple": "{{count}} fichiers utilisent des codecs que le moteur ne peut pas décoder. Ils risquent de ne pas être lus correctement.",
+      "bodySingle": "Ce fichier utilise un codec que le moteur ne peut pas décoder. Il risque de ne pas être lu correctement.",
       "cancelImport": "Annuler l'importation",
       "importAnyway": "Importer quand même",
       "note": "Convertissez-les en MP4 (H.264/AAC) ou WebM pour une meilleure compatibilité.",

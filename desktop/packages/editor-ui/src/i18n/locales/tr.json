@@ -54,7 +54,7 @@
         "invalid": "Bu dosya geçerli bir .cube görünümü değil: {{detail}}",
         "read": ".cube dosyası okunamadı.",
         "store": "Görünüm kitaplığı çalışma alanı klasörüne kaydedilemedi.",
-        "unavailable": "Bu tarayıcı dosya seçici açamıyor; .cube dosyasını kitaplığa bırakın."
+        "unavailable": "Dosya seçici açılamadı; bunun yerine .cube dosyasını kütüphaneye bırakın."
       }
     },
     "mixed": "Karışık"
@@ -91,7 +91,8 @@
     "saveAria": "Projeyi kaydet",
     "export": "Dışa Aktar",
     "exportVideo": "Videoyu Dışa Aktar",
-    "downloadProjectZip": "Projeyi İndir (.zip)"
+    "downloadProjectZip": "Projeyi İndir (.zip)",
+    "tools": "Araçlar"
   },
   "unsavedChanges": {
     "title": "Kaydedilmemiş Değişiklikler",
@@ -270,10 +271,10 @@
       "reference": "Başvuru"
     },
     "groupBlurbs": {
-      "start": "Tarayıcıyı, çalışma alanını, projeleri ve editör düzenini ayarlayın.",
+      "start": "Çalışma alanını, projeleri ve düzenleyici yerleşimini ayarlayın.",
       "coreEditing": "Medya içe aktarın, zaman çizelgesinde kesin, önizleyin ve klip özelliklerini ayarlayın.",
       "creativeTools": "Metin, şekiller ve maskeler, ses, efektler, renk, geçişler, anahtar kareler, animasyon, sahneler ve yerel yapay zekâ.",
-      "output": "Dosyaları tarayıcıdan dışa aktarın ve kuyruktaki işleri yönetin."
+      "output": "Yerel motorla dosya dışa aktarın ve kuyruktaki render işlemlerini yönetin."
     },
     "related": "İlgili",
     "notFoundTitle": "Belge sayfası bulunamadı",

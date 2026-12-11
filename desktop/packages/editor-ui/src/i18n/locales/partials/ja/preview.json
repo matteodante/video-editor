@@ -98,7 +98,7 @@
       "noCompatibleTrack": "このドロップに使えるロック解除済みの互換トラックがありません。",
       "unableToLoadMedia": "ドロップしたメディアを読み込めませんでした。",
       "mediaNoLongerAvailable": "ドロップしたメディアはもう利用できません。",
-      "dragDropUnsupported": "このブラウザーはドラッグ＆ドロップに対応していません。Chrome または Edge を使用してください。",
+      "dragDropUnsupported": "ここではドラッグ＆ドロップによる読み込みは利用できません。代わりに「読み込み」ボタンを使用してください。",
       "filesRejected": "一部のファイルが拒否されました: {{errors}}",
       "dropAudioOnTimeline": "音声はタイムラインにドロップしてください。",
       "unableToInspectVideo": "ドロップした動画を検査できませんでした。",

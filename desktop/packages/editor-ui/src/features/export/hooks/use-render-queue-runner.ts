@@ -3,7 +3,6 @@ import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { getEditorExtensions } from '@/extensions'
 import { getNextQueuedJob, useRenderQueueStore } from '../stores/render-queue-store'
 import type { RenderJob } from '../stores/render-queue-store'
-import type { ClientRenderResult } from '../deps/renderer'
 import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
 import { registerJobController, unregisterJobController } from '../utils/render-queue-control'
 import { prepareSubtitleExport, writeSubtitleSidecar } from '../utils/export-subtitles'
@@ -29,7 +28,6 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
   })
 
   const controller = new AbortController()
-  let temporaryResult: ClientRenderResult | null = null
   registerJobController(job.id, controller)
   store.markRendering(job.id)
 
@@ -139,7 +137,6 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
       ...(job.audioCodec ? { audioCodec: job.audioCodec } : {}),
       ...(job.hdr ? { hdr: job.hdr } : {}),
     })
-    temporaryResult = result
     if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
 
     if (result.directOutput) {
@@ -187,14 +184,7 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
       event.failure(err)
     }
   } finally {
-    try {
-      if (temporaryResult) {
-        const { releaseTemporaryExportOutput } = await import('../deps/renderer')
-        await releaseTemporaryExportOutput(temporaryResult)
-      }
-    } finally {
-      unregisterJobController(job.id)
-    }
+    unregisterJobController(job.id)
   }
 }
 

@@ -282,7 +282,7 @@
     "importTooltip": "加载 .cube 3D LUT 文件",
     "importFailed": "无法读取此 .cube 文件",
     "intensity": "强度",
-    "unsupportedBrowser": "导入 LUT 需要基于 Chromium 的浏览器"
+    "unsupportedBrowser": "文件选择器不可用。请尝试重新打开应用或直接拖放 .cube 文件。"
   },
   "names": {
     "gpu-hue-curves": "色相曲线",

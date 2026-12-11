@@ -54,7 +54,7 @@
         "invalid": "Ce fichier n'est pas un look .cube valide : {{detail}}",
         "read": "Le fichier .cube n'a pas pu être lu.",
         "store": "La bibliothèque de looks n'a pas pu être enregistrée dans le dossier d'espace de travail.",
-        "unavailable": "Ce navigateur ne peut pas ouvrir de sélecteur de fichiers ; déposez le fichier .cube dans la bibliothèque."
+        "unavailable": "Impossible d’ouvrir le sélecteur de fichiers ; déposez le fichier .cube dans la bibliothèque."
       }
     },
     "mixed": "Mixte"
@@ -91,7 +91,8 @@
     "saveAria": "Enregistrer le projet",
     "export": "Exporter",
     "exportVideo": "Exporter la vidéo",
-    "downloadProjectZip": "Télécharger le projet (.zip)"
+    "downloadProjectZip": "Télécharger le projet (.zip)",
+    "tools": "Outils"
   },
   "unsavedChanges": {
     "title": "Modifications non enregistrées",
@@ -270,10 +271,10 @@
       "reference": "Référence"
     },
     "groupBlurbs": {
-      "start": "Configurez le navigateur, l'espace de travail, les projets et la disposition de l'éditeur.",
+      "start": "Configurez l’espace de travail, les projets et la disposition de l’éditeur.",
       "coreEditing": "Importez des médias, coupez sur la timeline, prévisualisez et réglez les propriétés des clips.",
       "creativeTools": "Texte, formes et masques, audio, effets, couleur, transitions, images clés, animation, scènes et IA locale.",
-      "output": "Exportez des fichiers depuis le navigateur et gérez les rendus en file d'attente."
+      "output": "Exportez des fichiers avec le moteur natif et gérez la file de rendu."
     },
     "related": "Voir aussi",
     "notFoundTitle": "Page de documentation introuvable",

@@ -1,6 +1,5 @@
 import type { ExportSettings, ExtendedExportSettings, SubtitleExportMode } from '@/types/export'
-import { DEFAULT_PROJECT_HEIGHT } from '@/shared/projects/defaults'
-import type { ExportOutputDestination } from '@/studio/export-file/writable'
+import type { ExportOutputDestination } from '@/studio/export-file/destination'
 import { resolveVideoBitrate } from './video-bitrate'
 
 type ClientVideoCodec = 'avc' | 'hevc' | 'vp8' | 'vp9' | 'av1'
@@ -44,7 +43,6 @@ export interface ClientRenderResult {
   mimeType: string
   duration: number
   fileSize: number
-  temporaryOutput?: import('./export-output-target').TemporaryExportOutput
   directOutput?: true
   subtitleSidecar?: { filename: string; content: string }
 }
@@ -95,18 +93,34 @@ const DEFAULT_VIDEO_CODEC_BY_CONTAINER: Record<ClientVideoContainer, ExportVideo
 
 const DEFAULT_FALLBACK_CODEC_ORDER: ClientCodec[] = ['avc', 'hevc', 'vp9', 'vp8', 'av1']
 
-let mediabunnyEncodeApiPromise: Promise<
-  Pick<typeof import('mediabunny'), 'canEncodeVideo'>
-> | null = null
-
-function getMediabunnyEncodeApi() {
-  if (!mediabunnyEncodeApiPromise) {
-    mediabunnyEncodeApiPromise = import('mediabunny').then(({ canEncodeVideo }) => ({
-      canEncodeVideo,
-    }))
+export function mapNativeCapabilitiesToClientCodecs(codecs: readonly string[]): ClientCodec[] {
+  const supported = new Set<ClientCodec>()
+  for (const raw of codecs) {
+    const codec = raw.trim().toLowerCase()
+    if (codec === 'h264' || codec === 'avc') supported.add('avc')
+    else if (codec === 'hevc' || codec === 'hevc_main10' || codec === 'h265') supported.add('hevc')
+    else if (codec === 'vp9' || codec === 'webm_vp9_alpha') supported.add('vp9')
+    else if (codec === 'vp8') supported.add('vp8')
+    else if (codec === 'av1') supported.add('av1')
   }
+  return DEFAULT_FALLBACK_CODEC_ORDER.filter((codec) => supported.has(codec))
+}
 
-  return mediabunnyEncodeApiPromise
+export function isNativeAudioCodecSupported(
+  audioCodec: ClientAudioCodec,
+  audioCodecs: readonly string[],
+): boolean {
+  const normalized = new Set(audioCodecs.map((codec) => codec.trim().toLowerCase()))
+  switch (audioCodec) {
+    case 'aac':
+      return normalized.has('aac')
+    case 'opus':
+      return normalized.has('opus')
+    case 'mp3':
+      return normalized.has('mp3')
+    case 'pcm-s16':
+      return normalized.has('pcm_s16le') || normalized.has('pcm_s24le')
+  }
 }
 
 export function getCompatibleVideoCodecs(container: ClientVideoContainer): ExportVideoCodec[] {
@@ -204,41 +218,14 @@ function isAudioOnlyContainer(container: ClientContainer): container is ClientAu
   return ['mp3', 'wav', 'aac'].includes(container)
 }
 
-async function isCodecSupported(
-  codec: ClientCodec,
-  options: CodecSupportCheckOptions,
-): Promise<boolean> {
-  const { canEncodeVideo } = await getMediabunnyEncodeApi()
-
-  try {
-    return await canEncodeVideo(codec, {
-      width: options.width,
-      height: options.height,
-      bitrate: options.bitrate,
-    })
-  } catch {
-    return false
-  }
-}
-
 export async function getSupportedCodecs(
-  widthOrOptions: number | CodecSupportCheckOptions,
-  height?: number,
+  _widthOrOptions?: number | CodecSupportCheckOptions,
+  _height?: number,
 ): Promise<ClientCodec[]> {
-  const options: CodecSupportCheckOptions =
-    typeof widthOrOptions === 'number'
-      ? { width: widthOrOptions, height: height ?? DEFAULT_PROJECT_HEIGHT }
-      : widthOrOptions
-  const codecs: ClientCodec[] = ['avc', 'hevc', 'vp8', 'vp9', 'av1']
-  const supported: ClientCodec[] = []
-
-  for (const codec of codecs) {
-    if (await isCodecSupported(codec, options)) {
-      supported.push(codec)
-    }
-  }
-
-  return supported
+  const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
+  if (!exportBridge) return []
+  const caps = await exportBridge.capabilities()
+  return mapNativeCapabilitiesToClientCodecs(caps.codecs)
 }
 
 export type OutputFastStart = false | 'in-memory' | 'reserve'

@@ -16,7 +16,9 @@ export {
   getPreferredContainerForCodec,
   getSupportedCodecs,
   getVideoBitrateForQuality,
+  isNativeAudioCodecSupported,
   mapExportCodecToClientCodec,
+  mapNativeCapabilitiesToClientCodecs,
   mapToClientSettings,
   selectFallbackVideoCodec,
   validateSettings,
@@ -29,6 +31,5 @@ export {
   resolveClientSettings,
   runRender,
 } from '../utils/native-render-pipeline'
-export { releaseTemporaryExportOutput } from '@/infrastructure/export/export-output-target'
 export { chooseExportDestination, writeBlobToDestination, containerForMimeType } from '@/studio/export-file/destination'
 export type { ExportDestination } from '@/studio/export-file/destination'

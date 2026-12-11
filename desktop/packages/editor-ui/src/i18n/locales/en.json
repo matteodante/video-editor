@@ -54,7 +54,7 @@
         "invalid": "This file is not a valid .cube look: {{detail}}",
         "read": "The .cube file could not be read.",
         "store": "The looks library could not be saved in the workspace folder.",
-        "unavailable": "This browser cannot open a file picker; drop the .cube file into the library instead."
+        "unavailable": "Could not open the file picker; drop the .cube file into the library instead."
       }
     },
     "mixed": "Mixed"
@@ -91,7 +91,8 @@
     "saveAria": "Save project",
     "export": "Export",
     "exportVideo": "Export Video",
-    "downloadProjectZip": "Download Project (.zip)"
+    "downloadProjectZip": "Download Project (.zip)",
+    "tools": "Tools"
   },
   "unsavedChanges": {
     "title": "Unsaved Changes",
@@ -270,10 +271,10 @@
       "reference": "Reference"
     },
     "groupBlurbs": {
-      "start": "Set up the browser, workspace, projects, and editor layout.",
+      "start": "Set up the workspace, projects, and editor layout.",
       "coreEditing": "Import media, cut on the timeline, preview, and adjust clip properties.",
       "creativeTools": "Text, shapes and masks, audio, effects, color, transitions, keyframes, animation, scenes, and local AI.",
-      "output": "Export files from the browser and manage queued renders."
+      "output": "Export files with the native engine and manage queued renders."
     },
     "related": "Related",
     "notFoundTitle": "Docs page not found",

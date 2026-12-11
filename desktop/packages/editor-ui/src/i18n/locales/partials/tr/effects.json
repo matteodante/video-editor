@@ -280,7 +280,7 @@
     "importTooltip": "Bir .cube 3D LUT dosyası yükleyin",
     "importFailed": "Bu .cube dosyası okunamadı",
     "intensity": "Yoğunluk",
-    "unsupportedBrowser": "LUT içe aktarma Chromium tabanlı bir tarayıcı gerektirir"
+    "unsupportedBrowser": "Dosya seçici kullanılamıyor. Uygulamayı yeniden açmayı veya .cube dosyasını doğrudan bırakmayı deneyin."
   },
   "names": {
     "gpu-hue-curves": "Ton Eğrileri",

@@ -282,7 +282,7 @@
     "importTooltip": ".cube 3D LUT 파일을 불러옵니다",
     "importFailed": "이 .cube 파일을 읽을 수 없습니다",
     "intensity": "강도",
-    "unsupportedBrowser": "LUT 가져오기에는 Chromium 기반 브라우저가 필요합니다"
+    "unsupportedBrowser": "파일 선택 창을 사용할 수 없습니다. 앱을 다시 열거나 .cube 파일을 직접 끌어다 놓으세요."
   },
   "names": {
     "gpu-hue-curves": "색조 곡선",

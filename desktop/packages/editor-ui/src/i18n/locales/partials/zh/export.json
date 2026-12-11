@@ -37,7 +37,7 @@
       "encoding": "正在编码…",
       "finalizing": "正在完成…",
       "framesLabel": "帧",
-      "keepTabOpen": "请保持此标签页打开，直至导出完成。",
+      "keepTabOpen": "导出完成前请保持应用打开。",
       "preparing": "正在准备…",
       "rendering": "正在渲染…"
     },
@@ -159,7 +159,7 @@
     "preflight": {
       "checking": "正在检查导出预检…",
       "title": "导出预检",
-      "workerPath": "Worker 路径",
+      "workerPath": "原生引擎",
       "smartCopyPath": "智能拷贝路径",
       "fallback": "主线程回退",
       "checks": {
@@ -174,9 +174,9 @@
         },
         "video-codec-unavailable": {
           "title": "无法编码所选格式",
-          "detail": "此浏览器无法编码所选导出设置。",
+          "detail": "原生导出器无法编码所选的导出设置。",
           "detailWithError": "{{error}}",
-          "fix": "请选择其他格式/编解码器，或尝试较新的 Chromium 浏览器。"
+          "fix": "请选择此系统支持的其他格式或编解码器。"
         },
         "audio-export-ready": {
           "title": "音频导出已就绪",
@@ -190,7 +190,7 @@
         },
         "video-codec-supported": {
           "title": "支持视频编解码器",
-          "detail": "{{codec}} 可在此浏览器中编码为 {{container}}。"
+          "detail": "原生引擎可将 {{codec}} 编码为 {{container}}。"
         },
         "smart-copy-ready": {
           "title": "智能拷贝已就绪",
@@ -198,26 +198,26 @@
         },
         "audio-codec-supported": {
           "title": "支持音频编解码器",
-          "detail": "此浏览器可将 {{codec}} 音频编码到 {{container}}。"
+          "detail": "原生引擎可在 {{container}} 中编码 {{codec}} 音频。"
         },
         "audio-codec-unavailable": {
           "title": "音频编解码器不可用",
-          "detail": "此浏览器无法为 {{container}} 编码 {{codec}} 音频。",
-          "fix": "请选择 WebM 或 MKV 以使用 Opus 音频，或更新到受支持的浏览器。"
+          "detail": "原生导出器无法为 {{container}} 编码 {{codec}} 音频。",
+          "fix": "请选择此系统支持的其他容器或音频编解码器。"
         },
         "worker-unavailable-fallback": {
-          "title": "Worker 导出不可用",
-          "detail": "此浏览器/会话无法启动导出 worker，因此渲染将在主线程运行。",
-          "fix": "导出期间保持标签页处于焦点，并避免繁重操作。"
+          "title": "后台渲染不可用",
+          "detail": "当前会话无法使用后台渲染，导出将在兼容模式下运行。",
+          "fix": "导出期间请保持窗口打开，避免执行繁重操作。"
         },
         "worker-animated-image-fallback": {
-          "title": "动画图片需要主线程导出",
-          "detail": "GIF/WebP 图片项目尚无法在导出 worker 中渲染。Video Editor 将自动回退。",
-          "fix": "如需更快的 worker 导出，请在导出前将动画图片替换为视频片段。"
+          "title": "动态图像将使用兼容渲染路径",
+          "detail": "GIF/WebP 图像项将自动使用兼容渲染路径。",
+          "fix": "为获得更快的硬件导出速度，请在导出前将动态图像替换为视频片段。"
         },
         "worker-audio-context-fallback": {
-          "title": "音频混音需要主线程回退",
-          "detail": "导出 worker 中无法使用 OfflineAudioContext，因此音频渲染将在主线程运行。"
+          "title": "音频混音将使用兼容渲染路径",
+          "detail": "此处无法使用硬件音频混缩，音频渲染将使用兼容路径。"
         },
         "missing-media-blocks-export": {
           "title": "缺失媒体会阻止导出",
@@ -237,8 +237,8 @@
           "fix": "如果想快速验证，请先导出较短的入点/出点范围。"
         },
         "worker-export-ready": {
-          "title": "Worker 导出路径已就绪",
-          "detail": "导出 worker 可以渲染此合成，且没有已知的主线程回退。"
+          "title": "原生引擎已就绪",
+          "detail": "原生引擎已就绪，可将此合成直接渲染并编码到磁盘。"
         }
       }
     }

@@ -98,7 +98,7 @@
       "noCompatibleTrack": "Nessuna traccia compatibile e sbloccata disponibile per questo rilascio.",
       "unableToLoadMedia": "Impossibile caricare il media rilasciato.",
       "mediaNoLongerAvailable": "Il media rilasciato non è più disponibile.",
-      "dragDropUnsupported": "Il trascinamento non è supportato da questo browser. Usa Chrome o Edge.",
+      "dragDropUnsupported": "L’importazione tramite trascinamento non è disponibile qui. Usa invece il pulsante Importa.",
       "filesRejected": "Alcuni file sono stati rifiutati: {{errors}}",
       "dropAudioOnTimeline": "Rilascia l'audio sulla timeline.",
       "unableToInspectVideo": "Impossibile analizzare il video rilasciato.",

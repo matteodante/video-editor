@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "这将永久删除 {{count}} 个项目以及仅由它们引用的所有媒体。此操作无法撤销。",
       "deleteForeverConfirmDescription": "这将永久删除\"{{name}}\"以及仅由它引用的所有媒体。此操作无法撤销。"
     },
-    "legacyMigration": {
-      "migratedToast": "已迁移 {{projects}} 个项目和 {{media}} 个媒体项",
-      "migrationFailed": "迁移失败",
-      "storageCleared": "已清除旧版浏览器存储",
-      "storageClearFailed": "清除旧版存储失败",
-      "preparing": "正在准备迁移...",
-      "counts": "{{total}} 个中的 {{processed}} 个",
-      "runningHint": "对于大型库，这可能需要一点时间。请不要关闭此标签页。",
-      "completeTitle": "迁移完成",
-      "completeSummary": "{{projects}} 个项目，{{media}} 个媒体，{{thumbnails}} 个缩略图，{{transcripts}} 个转录",
-      "errorsLogged_one": "已记录 {{count}} 个错误",
-      "errorsLogged_other": "已记录 {{count}} 个错误",
-      "deleteStorage": "删除旧版存储",
-      "deleteStorageConfirmTitle": "删除旧版浏览器存储？",
-      "deleteStorageConfirmDescription": "这将从此浏览器中永久删除旧的 IndexedDB 数据库（<code>video-editor-db</code>）。你的工作区文件夹不受影响。仅在确认迁移成功后才执行此操作。",
-      "promptTitle": "发现旧版项目",
-      "promptDescription": "在迁移到工作区文件夹之前的现有项目位于此浏览器的 IndexedDB 中。将它们导入你的工作区，以便与新项目一起查看。",
-      "migrate": "迁移"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "重试成功——所有项目均已迁移。",
       "retryStillFailing_one": "重试已完成，但仍有 {{count}} 个项目失败。",
@@ -178,20 +159,14 @@
       "retryHint": "重试以复制旧数据库中仍缺失的内容。"
     },
     "workspaceGate": {
-      "unsupportedBrowser": "不支持的浏览器",
-      "unsupportedBrowserDescription": "Video Editor 的工作区文件夹存储需要基于 Chromium 的浏览器（Chrome、Edge、Brave、Arc）。Firefox 和 Safari 尚不支持 File System Access API。",
       "pickTitle": "选择你的工作区文件夹",
       "pickDescription": "Video Editor 将你的所有项目、媒体和缓存作为普通文件存储在你控制的文件夹中。选择磁盘上的任意文件夹——你的项目将存放在那里。",
       "chooseFolder": "选择文件夹",
       "workspaceGuide": "工作区指南",
       "pickTip": "提示：选择 Dropbox、iCloud 或 Google Drive 中的文件夹，可在多个设备间同步项目。你可以稍后移动它。",
-      "reconnectTitle": "重新连接你的工作区",
-      "reconnectDescription": "我们需要再次访问 <code>{{name}}</code> 的权限。这会在浏览器会话之间自动进行。",
       "chooseDifferentFolder": "选择其他文件夹",
-      "reconnect": "重新连接",
       "folderPermissionDenied": "未授予权限。请选择一个文件夹并允许读写访问后继续。",
       "folderPickFailed": "Video Editor 无法打开该文件夹。请尝试选择一个可编辑的普通文件夹，并授予读写访问权限。",
-      "reconnectPermissionDenied": "权限被拒绝。请重新连接工作区或选择其他文件夹。",
       "temporaryFolder": "此文件夹是系统临时文件夹：系统可能会将其删除，您的项目也会随之丢失。请选择其他文件夹。",
       "unreachableFolder": "无法打开工作区文件夹“{{name}}”：它已被移动、重命名或删除，或无法写入。请选择一个文件夹。"
     },
@@ -199,7 +174,6 @@
       "title": "此文件夹已在另一个 Video Editor 窗口中打开",
       "heldSince": "{{holder}}从 {{time}} 起一直打开着此文件夹。",
       "holderDesktop": "这台 Mac 上的 Video Editor 应用",
-      "holderWeb": "一个 Video Editor 浏览器窗口",
       "stale": "它已超过一分钟没有发出信号，因此不再运行。你可以接管。",
       "takeOver": "接管",
       "readOnly": "此工作区已在另一个窗口中打开；在此处所做的更改不会被保存",
@@ -265,11 +239,6 @@
       "createInSubfolder": "在 <code>{{folder}}</code> 子文件夹中创建",
       "mediaWillBeSavedTo": "媒体将保存到：",
       "startImport": "开始导入"
-    },
-    "desktopNotice": {
-      "message": "桌面应用支持 10 位母版、AI 代理，并且没有浏览器限制。",
-      "link": "获取桌面应用",
-      "dismiss": "关闭"
     },
     "settings": {
       "localInference": {

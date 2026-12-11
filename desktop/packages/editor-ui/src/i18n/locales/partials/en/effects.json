@@ -280,7 +280,7 @@
     "importTooltip": "Load a .cube 3D LUT file",
     "importFailed": "Could not read this .cube file",
     "intensity": "Intensity",
-    "unsupportedBrowser": "LUT import needs a Chromium-based browser"
+    "unsupportedBrowser": "File picker is unavailable. Try reopening the app or dropping the .cube file directly."
   },
   "names": {
     "gpu-hue-curves": "Hue Curves",

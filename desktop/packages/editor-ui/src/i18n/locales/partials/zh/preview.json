@@ -98,7 +98,7 @@
       "noCompatibleTrack": "没有可用于此拖放的未锁定兼容轨道。",
       "unableToLoadMedia": "无法加载拖放的媒体。",
       "mediaNoLongerAvailable": "拖放的媒体已不可用。",
-      "dragDropUnsupported": "此浏览器不支持拖放。请使用 Chrome 或 Edge。",
+      "dragDropUnsupported": "此处不支持拖放导入。请改用“导入”按钮。",
       "filesRejected": "部分文件被拒绝：{{errors}}",
       "dropAudioOnTimeline": "请将音频拖放到时间线。",
       "unableToInspectVideo": "无法检查拖放的视频。",

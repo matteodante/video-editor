@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { CUBE_MAX_SIZE, type CubeEntryOrder } from '@/studio/color/cube'
+import { readNativeTextFile } from '@/studio/desktop/bridge'
 import { countClipsUsingLook } from './usage'
 import { useLooksStore, type LooksFailure } from './store'
 import type { LookEntry } from './types'
@@ -85,6 +86,22 @@ export function LooksLibraryDialog({
   }
 
   const pickFile = async () => {
+    const nativeFiles = typeof window !== 'undefined' ? window.editorHost?.files : undefined
+    if (nativeFiles) {
+      let pickedPath: string | null
+      try {
+        pickedPath = await nativeFiles.pickOpenFile({
+          filters: [{ name: '3D LUT', extensions: ['cube'] }],
+        })
+      } catch {
+        return
+      }
+      if (!pickedPath) return
+      const fileName = pickedPath.split(/[/\\]/).pop() ?? pickedPath
+      await importText(fileName, readNativeTextFile(pickedPath))
+      return
+    }
+
     if (typeof window.showOpenFilePicker !== 'function') {
       report({ code: 'unavailable' })
       return

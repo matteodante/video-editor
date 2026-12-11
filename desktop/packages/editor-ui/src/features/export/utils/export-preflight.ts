@@ -1,3 +1,4 @@
+import type { ExportCapabilities } from '@editor/host-bridge'
 import type { CompositionInputProps, ExtendedExportSettings } from '@/types/export'
 import type { TimelineTrack } from '@/types/timeline'
 import { framesToSeconds } from '@/shared/utils/time-utils'
@@ -7,6 +8,8 @@ import type { ClientCodec, ClientExportSettings, ClientVideoContainer } from '..
 import {
   getPreferredContainerForCodec,
   getSupportedCodecs,
+  isNativeAudioCodecSupported,
+  mapNativeCapabilitiesToClientCodecs,
   mapToClientSettings,
   selectFallbackVideoCodec,
   validateSettings,
@@ -133,6 +136,7 @@ async function resolveSettingsForPreflight(
   settings: ExtendedExportSettings,
   fps: number,
   supportedVideoCodecs?: ClientCodec[],
+  nativeCapabilities?: ExportCapabilities | null,
 ): Promise<{
   clientSettings?: ClientExportSettings
   codecFallback?: ClientCodec
@@ -159,11 +163,13 @@ async function resolveSettingsForPreflight(
 
   const codecs =
     supportedVideoCodecs ??
-    (await getSupportedCodecs({
-      width: clientSettings.resolution.width,
-      height: clientSettings.resolution.height,
-      bitrate: clientSettings.videoBitrate,
-    }))
+    (nativeCapabilities
+      ? mapNativeCapabilitiesToClientCodecs(nativeCapabilities.codecs)
+      : await getSupportedCodecs({
+          width: clientSettings.resolution.width,
+          height: clientSettings.resolution.height,
+          bitrate: clientSettings.videoBitrate,
+        }))
 
   if (codecs.includes(clientSettings.codec)) {
     return { clientSettings, supportedVideoCodecs: codecs }
@@ -184,24 +190,24 @@ async function resolveSettingsForPreflight(
 
   if (settings.videoContainer) {
     return {
-      error: `The selected ${settings.videoContainer.toUpperCase()} format is not supported in this browser. Try a different format or codec.`,
+      error: `The selected ${settings.videoContainer.toUpperCase()} format is not supported by the native exporter. Try a different format or codec.`,
       supportedVideoCodecs: codecs,
     }
   }
 
-  const browserFallback = selectFallbackVideoCodec(codecs)
-  if (!browserFallback) {
+  const fallbackCodec = selectFallbackVideoCodec(codecs)
+  if (!fallbackCodec) {
     return {
-      error: 'No supported video codecs available in this browser',
+      error: 'No supported video codecs are available in the native exporter',
       supportedVideoCodecs: codecs,
     }
   }
 
-  clientSettings.codec = browserFallback
-  clientSettings.container = getPreferredContainerForCodec(browserFallback)
+  clientSettings.codec = fallbackCodec
+  clientSettings.container = getPreferredContainerForCodec(fallbackCodec)
   const postFallbackValidation = validateSettings(clientSettings)
   return postFallbackValidation.valid
-    ? { clientSettings, codecFallback: browserFallback, supportedVideoCodecs: codecs }
+    ? { clientSettings, codecFallback: fallbackCodec, supportedVideoCodecs: codecs }
     : { error: postFallbackValidation.error, supportedVideoCodecs: codecs }
 }
 
@@ -209,17 +215,20 @@ async function assessVideoAudioCodec(
   clientSettings: ClientExportSettings,
   tracks: TimelineTrack[],
   audioEncoderSupported?: boolean,
+  nativeCapabilities?: ExportCapabilities | null,
 ): Promise<ExportPreflightCheck | null> {
   if (clientSettings.mode !== 'video' || !hasAudibleItem(tracks)) return null
 
   const audioCodec = getDefaultAudioCodec(clientSettings.container)
   const isSupported =
     audioEncoderSupported ??
-    (await ensureAudioEncoderSupport(audioCodec, {
-      bitrate: clientSettings.audioBitrate ?? 192_000,
-      numberOfChannels: 2,
-      sampleRate: 48_000,
-    }))
+    (nativeCapabilities
+      ? isNativeAudioCodecSupported(audioCodec, nativeCapabilities.audioCodecs)
+      : await ensureAudioEncoderSupport(audioCodec, {
+          bitrate: clientSettings.audioBitrate ?? 192_000,
+          numberOfChannels: 2,
+          sampleRate: 48_000,
+        }))
   const detailParams = {
     codec: audioCodec.toUpperCase(),
     container: clientSettings.container.toUpperCase(),
@@ -250,11 +259,12 @@ async function resolveSettingsForAssessment(
   fps: number,
   supportedVideoCodecs: ClientCodec[] | undefined,
   smartCopyActive: boolean,
+  nativeCapabilities: ExportCapabilities | null,
 ): Promise<ResolvedPreflightSettings> {
   if (smartCopyActive) {
     return { clientSettings: mapRequestedClientSettings(settings, fps).clientSettings }
   }
-  return resolveSettingsForPreflight(settings, fps, supportedVideoCodecs)
+  return resolveSettingsForPreflight(settings, fps, supportedVideoCodecs, nativeCapabilities)
 }
 
 function appendFormatReadinessCheck(
@@ -318,12 +328,23 @@ function appendFormatReadinessCheck(
 function appendRenderPathCheck(options: {
   checks: ExportPreflightCheck[]
   smartCopyActive: boolean
+  nativeExportAvailable: boolean
   workerAvailable: boolean
   settings: ClientExportSettings
   tracks: TimelineTrack[]
   offlineAudioContextAvailable: boolean
 }): ExportPreflightResult['predictedRenderPath'] {
   if (options.smartCopyActive) return 'smart-copy'
+
+  if (options.nativeExportAvailable) {
+    options.checks.push({
+      id: 'worker-export-ready',
+      severity: 'ok',
+      titleKey: 'export.preflight.checks.worker-export-ready.title',
+      detailKey: 'export.preflight.checks.worker-export-ready.detail',
+    })
+    return 'worker'
+  }
 
   if (!options.workerAvailable) {
     options.checks.push({
@@ -393,11 +414,16 @@ export async function assessExportPreflight({
   const checks: ExportPreflightCheck[] = []
   const estimatedDurationSeconds = framesToSeconds(durationFrames, fps)
   const smartCopyActive = settings.smartCopy !== false && smartCopyAssessment?.eligible === true
+  const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
+  const nativeCapabilities = exportBridge
+    ? await exportBridge.capabilities().catch(() => null)
+    : null
   const resolved = await resolveSettingsForAssessment(
     settings,
     fps,
     supportedVideoCodecs,
     smartCopyActive,
+    nativeCapabilities,
   )
   const tracks = composition.tracks ?? []
   const referencedMediaIds = collectTimelineMediaIds(tracks)
@@ -468,6 +494,7 @@ export async function assessExportPreflight({
       resolved.clientSettings,
       tracks,
       audioEncoderSupported,
+      nativeCapabilities,
     )
     if (audioCodecCheck) checks.push(audioCodecCheck)
   }
@@ -475,6 +502,7 @@ export async function assessExportPreflight({
   const predictedRenderPath = appendRenderPathCheck({
     checks,
     smartCopyActive,
+    nativeExportAvailable: Boolean(exportBridge),
     workerAvailable,
     settings: resolved.clientSettings,
     tracks,

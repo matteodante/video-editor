@@ -23,9 +23,9 @@
     "headphonesHint": "Verwende Kopfhörer, damit der Ton der Zeitleiste nicht vom Mikrofon aufgenommen wird.",
     "fileNamePrefix": "voiceover",
     "errors": {
-      "unsupported": "Die Mikrofonaufnahme wird von diesem Browser nicht unterstützt.",
+      "unsupported": "Mikrofonaufnahmen sind auf diesem System nicht verfügbar.",
       "noProject": "Öffne ein Projekt, bevor du aufnimmst.",
-      "permissionDenied": "Der Mikrofonzugriff wurde blockiert. Erlaube den Mikrofonzugriff in deinem Browser und versuche es erneut.",
+      "permissionDenied": "Der Mikrofonzugriff wurde blockiert. Erlaube den Mikrofonzugriff in den Systemeinstellungen und versuche es erneut.",
       "noDevice": "Es wurde kein Mikrofon gefunden. Schließe ein Mikrofon an und versuche es erneut.",
       "deviceBusy": "Das Mikrofon wird von einer anderen App verwendet.",
       "startFailed": "Die Aufnahme konnte nicht gestartet werden. Bitte versuche es erneut.",

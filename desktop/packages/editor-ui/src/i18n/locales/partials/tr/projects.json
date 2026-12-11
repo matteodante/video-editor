@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "Bu işlem {{count}} projeyi ve yalnızca onların referans verdiği medyaları kalıcı olarak siler. Bu işlem geri alınamaz.",
       "deleteForeverConfirmDescription": "Bu işlem \"{{name}}\" projesini ve yalnızca onun referans verdiği medyaları kalıcı olarak siler. Bu işlem geri alınamaz."
     },
-    "legacyMigration": {
-      "migratedToast": "{{projects}} proje ve {{media}} medya öğesi taşındı",
-      "migrationFailed": "Taşıma başarısız",
-      "storageCleared": "Eski tarayıcı depolaması temizlendi",
-      "storageClearFailed": "Eski depolama temizlenemedi",
-      "preparing": "Taşıma hazırlanıyor...",
-      "counts": "{{processed}} / {{total}}",
-      "runningHint": "Büyük arşivlerde bu biraz sürebilir. Lütfen bu sekmeyi kapatmayın.",
-      "completeTitle": "Taşıma tamamlandı",
-      "completeSummary": "{{projects}} proje, {{media}} medya, {{thumbnails}} küçük resim, {{transcripts}} transkript",
-      "errorsLogged_one": "{{count}} hata kaydedildi",
-      "errorsLogged_other": "{{count}} hata kaydedildi",
-      "deleteStorage": "Eski depolamayı sil",
-      "deleteStorageConfirmTitle": "Eski tarayıcı depolaması silinsin mi?",
-      "deleteStorageConfirmDescription": "Bu, eski IndexedDB veritabanını (<code>video-editor-db</code>) bu tarayıcıdan kalıcı olarak siler. Çalışma alanı klasörünüz etkilenmez. Bunu yalnızca taşımanın başarılı olduğunu doğruladıktan sonra yapın.",
-      "promptTitle": "Eski projeler bulundu",
-      "promptDescription": "Çalışma alanı klasörü geçişinden önceki mevcut projeler bu tarayıcının IndexedDB'sinde. Yeni projelerinizle birlikte görebilmek için onları çalışma alanınıza taşıyın.",
-      "migrate": "Taşı"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "Yeniden deneme başarılı; tüm öğeler taşındı.",
       "retryStillFailing_one": "Yeniden deneme tamamlandı, {{count}} öğe hâlâ başarısız.",
@@ -177,26 +158,15 @@
       "failedCount_other": "{{count}} öğe taşınamadı",
       "retryHint": "Eski veritabanında hâlâ eksik kalanları kopyalamak için yeniden deneyin."
     },
-    "desktopNotice": {
-      "message": "Masaüstü uygulaması 10 bit master dosyaları, yapay zekâ ajanı ve tarayıcı sınırı olmayan bir deneyim sunar.",
-      "link": "Masaüstü uygulamasını edin",
-      "dismiss": "Kapat"
-    },
     "workspaceGate": {
-      "unsupportedBrowser": "Desteklenmeyen tarayıcı",
-      "unsupportedBrowserDescription": "Video Editor çalışma alanı klasörü depolaması için Chromium tabanlı bir tarayıcı (Chrome, Edge, Brave, Arc) gerektirir. Firefox ve Safari henüz File System Access API'yi desteklemiyor.",
       "pickTitle": "Çalışma alanı klasörünüzü seçin",
       "pickDescription": "Video Editor tüm projelerinizi, medyanızı ve önbelleklerinizi kontrol ettiğiniz bir klasörde düz dosyalar olarak saklar. Diskte herhangi bir klasör seçin; projeleriniz orada yaşar.",
       "chooseFolder": "Klasör seç",
       "workspaceGuide": "Çalışma alanı kılavuzu",
       "pickTip": "İpucu: projeleri cihazlar arasında eşitlemek için Dropbox, iCloud veya Google Drive içinde bir klasör seçin. Daha sonra taşıyabilirsiniz.",
-      "reconnectTitle": "Çalışma alanınızı yeniden bağlayın",
-      "reconnectDescription": "<code>{{name}}</code> klasörüne tekrar erişim iznine ihtiyacımız var. Bu, tarayıcı oturumları arasında otomatik olarak olur.",
       "chooseDifferentFolder": "Farklı bir klasör seç",
-      "reconnect": "Yeniden bağlan",
       "folderPermissionDenied": "İzin verilmedi. Devam etmek için bir klasör seçin ve okuma/yazma erişimine izin verin.",
       "folderPickFailed": "Video Editor bu klasörü açamadı. Düzenleyebileceğiniz normal bir klasör deneyin ve okuma/yazma erişimine izin verin.",
-      "reconnectPermissionDenied": "İzin reddedildi. Çalışma alanını yeniden bağlayın veya farklı bir klasör seçin.",
       "temporaryFolder": "Bu klasör geçici bir sistem klasörü: sistem onu silebilir ve projeleriniz de onunla birlikte gider. Başka bir klasör seçin.",
       "unreachableFolder": "“{{name}}” çalışma klasörü açılamadı: taşınmış, yeniden adlandırılmış ya da silinmiş veya yazılamıyor. Bir klasör seçin."
     },
@@ -204,7 +174,6 @@
       "title": "Bu klasör başka bir Video Editor penceresinde açık",
       "heldSince": "{{holder}} bu klasörü {{time}} tarihinden beri açık tutuyor.",
       "holderDesktop": "Bu Mac’teki Video Editor uygulaması",
-      "holderWeb": "Bir Video Editor tarayıcı penceresi",
       "stale": "Bir dakikadan uzun süredir sinyal vermiyor, yani artık çalışmıyor. Devralabilirsiniz.",
       "takeOver": "Devral",
       "readOnly": "Bu çalışma alanı başka bir pencerede açık; burada yapılan değişiklikler kaydedilmez",

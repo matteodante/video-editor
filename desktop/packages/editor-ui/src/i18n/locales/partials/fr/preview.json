@@ -98,7 +98,7 @@
       "noCompatibleTrack": "Aucune piste compatible déverrouillée n'est disponible pour ce dépôt.",
       "unableToLoadMedia": "Impossible de charger le média déposé.",
       "mediaNoLongerAvailable": "Le média déposé n'est plus disponible.",
-      "dragDropUnsupported": "Le glisser-déposer n'est pas pris en charge par ce navigateur. Utilisez Chrome ou Edge.",
+      "dragDropUnsupported": "L’importation par glisser-déposer n’est pas disponible ici. Utilisez le bouton Importer.",
       "filesRejected": "Certains fichiers ont été refusés : {{errors}}",
       "dropAudioOnTimeline": "Déposez plutôt l'audio sur la timeline.",
       "unableToInspectVideo": "Impossible d'inspecter la vidéo déposée.",

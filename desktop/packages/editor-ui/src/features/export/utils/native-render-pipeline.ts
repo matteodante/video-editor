@@ -33,10 +33,7 @@ import { withoutSubtitleItems } from './export-subtitles'
 import {
   getAudioBitrateForQuality,
   getDefaultAudioCodec,
-  getPreferredContainerForCodec,
-  getSupportedCodecs,
   mapToClientSettings,
-  selectFallbackVideoCodec,
   validateSettings,
   type ClientAudioContainer,
   type ClientCodec,
@@ -97,49 +94,14 @@ export async function resolveClientSettings(
   settings: ExportSettings | ExtendedExportSettings,
   fps: number,
 ): Promise<ResolvedClientSettings> {
-  const extended = isExtendedSettings(settings)
-  const videoContainer = extended ? settings.videoContainer : undefined
   const { clientSettings, exportMode, renderWholeProject } = mapRequestedClientSettings(settings, fps)
 
-  let codecFallback: ClientCodec | undefined
   if (exportMode === 'video') {
     const validation = validateSettings(clientSettings)
     if (!validation.valid) throw new Error(validation.error)
-
-    const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
-    if (exportBridge) {
-      return { clientSettings, exportMode, renderWholeProject, codecFallback }
-    }
-
-    const supportedCodecs = await getSupportedCodecs({
-      width: clientSettings.resolution.width,
-      height: clientSettings.resolution.height,
-      bitrate: clientSettings.videoBitrate,
-    })
-
-    if (!supportedCodecs.includes(clientSettings.codec)) {
-      const containerFallback = selectFallbackVideoCodec(
-        supportedCodecs,
-        clientSettings.container as ClientVideoContainer,
-      )
-      if (containerFallback) {
-        clientSettings.codec = containerFallback
-        codecFallback = containerFallback
-      } else if (videoContainer) {
-        throw new Error(
-          `The selected ${videoContainer.toUpperCase()} format is not supported here. Try a different format or codec.`,
-        )
-      } else {
-        const browserFallback = selectFallbackVideoCodec(supportedCodecs)
-        if (!browserFallback) throw new Error('No supported video codecs available')
-        clientSettings.codec = browserFallback
-        clientSettings.container = getPreferredContainerForCodec(browserFallback)
-        codecFallback = browserFallback
-      }
-    }
   }
 
-  return { clientSettings, exportMode, renderWholeProject, codecFallback }
+  return { clientSettings, exportMode, renderWholeProject }
 }
 
 export interface NativePayloadSnapshot {

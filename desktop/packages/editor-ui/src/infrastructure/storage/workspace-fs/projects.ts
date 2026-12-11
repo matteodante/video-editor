@@ -12,7 +12,6 @@ import {
   WorkspaceFileCorruptError,
 } from './fs-primitives'
 import { PROJECTS_DIR, projectDir, projectJsonPath, projectTrashedMarkerPath } from './paths'
-import { describeStorageEnvironment } from './storage-environment'
 import {
   readWorkspaceIndex,
   sortIndexEntries,
@@ -106,7 +105,7 @@ export async function getAllProjects(): Promise<Project[]> {
     }
     return projects
   } catch (error) {
-    logger.error('getAllProjects failed', { environment: describeStorageEnvironment() }, error)
+    logger.error('getAllProjects failed', error)
     throw new Error('Failed to load projects from workspace', { cause: error })
   }
 }

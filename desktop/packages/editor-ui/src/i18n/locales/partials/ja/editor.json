@@ -935,8 +935,8 @@
       "seek": "シーク",
       "dialogTitle": "テキストから音声を生成",
       "dialogDescription": "音声を生成してテキストクリップの位置に挿入します。",
-      "kokoroUnsupported": "このブラウザでは WebGPU を利用できません。Kokoro TTS には Chrome 113+、Edge 113+、または Safari 26+ が必要です。",
-      "mossUnsupported": "このブラウザではブラウザ管理ストレージを利用できません。MOSS 多言語 TTS は新しい Chromium ブラウザで最適に動作します。",
+      "kokoroUnsupported": "この GPU では WebGPU アクセラレーションを利用できません。Kokoro TTS には WebGPU 対応グラフィックアダプターが必要です。",
+      "mossUnsupported": "このセッションではローカルモデルキャッシュストレージを利用できません。MOSS 多言語 TTS にはローカルアプリストレージが必要です。",
       "engine": "エンジン",
       "engineSupportDetails": "TTS エンジンの対応状況",
       "kokoroDescription": "WebGPU の英語音声。",
@@ -957,17 +957,17 @@
       "errors": {
         "openProject": "音声を生成する前にプロジェクトを開いてください。",
         "enterText": "合成するテキストを入力してください。",
-        "kokoroUnsupported": "Kokoro TTS には WebGPU が必要です。Chrome 113+、Edge 113+、または Safari 26+ をお試しください。",
-        "mossUnsupported": "MOSS 多言語 TTS にはブラウザ管理ストレージが必要です。新しい Chromium ブラウザをお試しください。",
+        "kokoroUnsupported": "Kokoro TTS には WebGPU アクセラレーションが必要です。GPU ドライバーとハードウェアアクセラレーション設定を確認してください。",
+        "mossUnsupported": "MOSS 多言語 TTS にはローカルモデルキャッシュストレージが必要です。",
         "generateFailed": "音声を生成できませんでした。",
         "insertFailed": "音声を保存して挿入できませんでした。",
-        "supertonicUnsupported": "このブラウザーではローカルの Supertonic TTS ランタイムを実行できません。最新の Chrome または Edge をお試しください。"
+        "supertonicUnsupported": "このシステムではローカル Supertonic TTS ランタイムを利用できません。"
       },
       "notifications": {
         "addedAndLinked": "\"{{fileName}}\" をタイムラインに追加し、テキストとリンクしました。",
         "savedNoTrack": "\"{{fileName}}\" を保存しましたが、利用可能な音声トラックがありません。"
       },
-      "supertonicUnsupported": "このブラウザーではローカルの Supertonic TTS ランタイムを実行できません。最新の Chrome または Edge をお試しください。",
+      "supertonicUnsupported": "このシステムではローカル Supertonic TTS ランタイムを利用できません。",
       "supertonicDescription": "WebGPU または WASM 上で動作する 31 言語対応のローカル ONNX 音声。",
       "supertonicOption": "Supertonic 3（31 言語、ローカル ONNX）",
       "language": "言語",
@@ -978,19 +978,19 @@
       "textToSpeech": "テキスト読み上げ",
       "collapseTextToSpeech": "テキスト読み上げを折りたたむ",
       "expandTextToSpeech": "テキスト読み上げを展開",
-      "runsLocally": "{{runtime}} はブラウザ内で {{backend}} を使ってローカル実行されます。",
+      "runsLocally": "{{runtime}} はこのデバイス上で {{backend}} を使用してローカル実行されます。",
       "history": "履歴 ({{count}}) - {{size}}",
       "clearAll": "すべてクリア",
       "musicGeneration": "音楽生成",
       "collapseMusicGeneration": "音楽生成を折りたたむ",
       "expandMusicGeneration": "音楽生成を展開",
       "musicGenerationInfo": "音楽生成情報",
-      "musicgenDescription": "Transformers.js 経由で、Xenova のブラウザ対応 MusicGen モデルを使用します。初回ダウンロードは大きめですが、その後はローカルにキャッシュされます。",
+      "musicgenDescription": "Transformers.js 経由でローカルの MusicGen モデルを使用します。初回ダウンロードは大きくなりますが、以降はローカルにキャッシュされます。",
       "musicgenPromptHint": "ジャンル、ムード、テンポ、楽器編成を指定してください。短いクリップほどかなり速く完了します。",
       "musicgenLicense": "MusicGen で生成した音楽は非商用利用のみ可能です（CC BY-NC 4.0）。",
       "supertonicLicense": "Supertonic の音声は OpenRAIL-M ライセンスの下にあり、一部の用途が禁止されています。",
       "modelLicenseLink": "ライセンス",
-      "musicgenUnsupported": "このブラウザでは WebGPU を利用できません。MusicGen には Chrome 113+、Edge 113+、または Safari 26+ が必要です。",
+      "musicgenUnsupported": "この GPU では WebGPU アクセラレーションを利用できません。MusicGen には WebGPU 対応グラフィックアダプターが必要です。",
       "prompt": "プロンプト",
       "presets": "プリセット",
       "musicPromptPlaceholder": "生成したい音楽の種類を説明してください...",
@@ -1005,7 +1005,7 @@
       "progressPreparingMusic": "ローカル音楽生成を準備中...",
       "errors": {
         "describeMusic": "生成したい音楽を説明してください。",
-        "musicgenUnsupported": "MusicGen には WebGPU が必要です。Chrome 113+、Edge 113+、または Safari 26+ をお試しください。",
+        "musicgenUnsupported": "MusicGen には WebGPU アクセラレーションが必要です。GPU ドライバーとハードウェアアクセラレーション設定を確認してください。",
         "generateMusicFailed": "音楽を生成できませんでした。",
         "saveAudioFailed": "メディアライブラリに音声を保存できませんでした。"
       },
@@ -1013,7 +1013,7 @@
         "savedToLibrary": "\"{{fileName}}\" をメディアライブラリに保存しました。",
         "savedAndAdded": "\"{{fileName}}\" を保存してタイムラインに追加しました。"
       },
-      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Video Editor へようこそ。この音声はお使いのコンピューター上でローカル生成されました。",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi チル",
         "lofiChillPrompt": "温かい lo-fi ビート、ダスティなドラム、メロウなベース、夢のようなシンセリード",

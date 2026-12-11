@@ -317,8 +317,8 @@
       "video": "视频"
     },
     "unsupportedCodec": {
-      "bodyMultiple": "{{count}} 个文件使用了浏览器无法解码的编解码器，可能无法正常播放。",
-      "bodySingle": "此文件使用了浏览器无法解码的编解码器，可能无法正常播放。",
+      "bodyMultiple": "{{count}} 个文件使用了引擎无法解码的编解码器，可能无法正常播放。",
+      "bodySingle": "此文件使用了引擎无法解码的编解码器，可能无法正常播放。",
       "cancelImport": "取消导入",
       "importAnyway": "仍然导入",
       "note": "为获得更好的兼容性，请转换为 MP4 (H.264/AAC) 或 WebM。",

@@ -98,7 +98,7 @@
       "noCompatibleTrack": "Bu bırakma için kilidi açık uyumlu iz yok.",
       "unableToLoadMedia": "Bırakılan medya yüklenemedi.",
       "mediaNoLongerAvailable": "Bırakılan medya artık kullanılamıyor.",
-      "dragDropUnsupported": "Bu tarayıcıda sürükle-bırak desteklenmiyor. Chrome veya Edge kullanın.",
+      "dragDropUnsupported": "Sürükle-bırak ile içe aktarma burada kullanılamıyor. Bunun yerine İçe Aktar düğmesini kullanın.",
       "filesRejected": "Bazı dosyalar reddedildi: {{errors}}",
       "dropAudioOnTimeline": "Sesi bunun yerine zaman çizelgesine bırakın.",
       "unableToInspectVideo": "Bırakılan video incelenemedi.",

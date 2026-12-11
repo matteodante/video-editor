@@ -98,7 +98,7 @@
       "noCompatibleTrack": "No hay una pista compatible desbloqueada disponible para este elemento.",
       "unableToLoadMedia": "No se pudo cargar el medio soltado.",
       "mediaNoLongerAvailable": "El medio soltado ya no está disponible.",
-      "dragDropUnsupported": "Arrastrar y soltar no es compatible con este navegador. Usa Chrome o Edge.",
+      "dragDropUnsupported": "La importación mediante arrastrar y soltar no está disponible aquí. Usa el botón Importar.",
       "filesRejected": "Se rechazaron algunos archivos: {{errors}}",
       "dropAudioOnTimeline": "Suelta el audio en la línea de tiempo.",
       "unableToInspectVideo": "No se pudo inspeccionar el vídeo soltado.",

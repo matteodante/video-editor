@@ -23,9 +23,9 @@
     "headphonesHint": "使用耳机，避免麦克风录入时间轴音频。",
     "fileNamePrefix": "voiceover",
     "errors": {
-      "unsupported": "此浏览器不支持麦克风录制。",
+      "unsupported": "此系统不支持麦克风录音。",
       "noProject": "请先打开一个项目再进行录制。",
-      "permissionDenied": "麦克风访问已被阻止。请在浏览器中允许麦克风访问权限后重试。",
+      "permissionDenied": "麦克风访问被阻止。请在系统设置中允许麦克风权限后重试。",
       "noDevice": "未找到麦克风。请连接麦克风后重试。",
       "deviceBusy": "麦克风正被其他应用程序使用。",
       "startFailed": "无法开始录制。请重试。",

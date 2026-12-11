@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "{{count}}件のプロジェクトと、それらのみが参照しているメディアが完全に削除されます。この操作は元に戻せません。",
       "deleteForeverConfirmDescription": "「{{name}}」と、それのみが参照しているメディアが完全に削除されます。この操作は元に戻せません。"
     },
-    "legacyMigration": {
-      "migratedToast": "{{projects}}件のプロジェクトと{{media}}件のメディアアイテムを移行しました",
-      "migrationFailed": "移行に失敗しました",
-      "storageCleared": "旧ブラウザストレージをクリアしました",
-      "storageClearFailed": "旧ストレージのクリアに失敗しました",
-      "preparing": "移行を準備しています...",
-      "counts": "{{total}}件中{{processed}}件",
-      "runningHint": "大きなライブラリでは少し時間がかかることがあります。このタブを閉じないでください。",
-      "completeTitle": "移行が完了しました",
-      "completeSummary": "{{projects}}件のプロジェクト、{{media}}件のメディア、{{thumbnails}}件のサムネイル、{{transcripts}}件の文字起こし",
-      "errorsLogged_one": "{{count}}件のエラーを記録しました",
-      "errorsLogged_other": "{{count}}件のエラーを記録しました",
-      "deleteStorage": "旧ストレージを削除",
-      "deleteStorageConfirmTitle": "旧ブラウザストレージを削除しますか？",
-      "deleteStorageConfirmDescription": "このブラウザから古いIndexedDBデータベース（<code>video-editor-db</code>）を完全に削除します。ワークスペースフォルダには影響しません。移行が成功したことを確認してから実行してください。",
-      "promptTitle": "旧プロジェクトが見つかりました",
-      "promptDescription": "ワークスペースフォルダへの移行以前の既存プロジェクトが、このブラウザのIndexedDBにあります。新しいプロジェクトと並べて表示できるよう、ワークスペースに取り込んでください。",
-      "migrate": "移行"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "再試行に成功しました — すべてのアイテムを移行しました。",
       "retryStillFailing_one": "再試行が完了しましたが、{{count}}件のアイテムがまだ失敗しています。",
@@ -178,20 +159,14 @@
       "retryHint": "再試行して、旧データベースから不足しているものをコピーします。"
     },
     "workspaceGate": {
-      "unsupportedBrowser": "サポートされていないブラウザ",
-      "unsupportedBrowserDescription": "Video Editorのワークスペースフォルダストレージには、Chromiumベースのブラウザ（Chrome、Edge、Brave、Arc）が必要です。FirefoxとSafariはまだFile System Access APIをサポートしていません。",
       "pickTitle": "ワークスペースフォルダを選択",
       "pickDescription": "Video Editorは、すべてのプロジェクト、メディア、キャッシュを、あなたが管理するフォルダ内のプレーンファイルとして保存します。ディスク上の任意のフォルダを選んでください。プロジェクトはそこに保存されます。",
       "chooseFolder": "フォルダを選択",
       "workspaceGuide": "ワークスペースガイド",
       "pickTip": "ヒント: Dropbox、iCloud、Google Drive 内のフォルダを選ぶと、デバイス間でプロジェクトを同期できます。後で移動することもできます。",
-      "reconnectTitle": "ワークスペースを再接続",
-      "reconnectDescription": "<code>{{name}}</code>へ再びアクセスする許可が必要です。これはブラウザのセッション間で自動的に行われます。",
       "chooseDifferentFolder": "別のフォルダを選択",
-      "reconnect": "再接続",
       "folderPermissionDenied": "権限が付与されませんでした。続行するにはフォルダーを選択し、読み書きアクセスを許可してください。",
       "folderPickFailed": "Video Editor はそのフォルダーを開けませんでした。編集できる通常のフォルダーを選び、読み書きアクセスを許可してください。",
-      "reconnectPermissionDenied": "権限が拒否されました。ワークスペースを再接続するか、別のフォルダーを選択してください。",
       "temporaryFolder": "このフォルダーはシステムの一時フォルダーです。システムに削除されることがあり、プロジェクトも一緒に失われます。別のフォルダーを選んでください。",
       "unreachableFolder": "ワークスペースフォルダ「{{name}}」を開けませんでした。移動、名前の変更、削除されたか、書き込みできません。フォルダを選んでください。"
     },
@@ -199,7 +174,6 @@
       "title": "このフォルダーは別の Video Editor ウィンドウで開かれています",
       "heldSince": "{{holder}}が{{time}}からこのフォルダーを開いています。",
       "holderDesktop": "この Mac 上の Video Editor アプリ",
-      "holderWeb": "Video Editor のブラウザーウィンドウ",
       "stale": "1 分以上応答がないため、実行されていません。引き継げます。",
       "takeOver": "引き継ぐ",
       "readOnly": "このワークスペースは別のウィンドウで開かれています。ここでの変更は保存されません",
@@ -265,11 +239,6 @@
       "createInSubfolder": "<code>{{folder}}</code>サブフォルダ内に作成",
       "mediaWillBeSavedTo": "メディアの保存先:",
       "startImport": "インポートを開始"
-    },
-    "desktopNotice": {
-      "message": "デスクトップアプリなら、10ビットのマスター、AIエージェントが使え、ブラウザの制限もありません。",
-      "link": "デスクトップアプリを入手",
-      "dismiss": "閉じる"
     },
     "settings": {
       "localInference": {

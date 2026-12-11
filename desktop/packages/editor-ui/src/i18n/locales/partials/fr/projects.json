@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "Cela supprimera définitivement {{count}} projet(s) et tous les médias qu'ils référencent exclusivement. Cette action est irréversible.",
       "deleteForeverConfirmDescription": "Cela supprimera définitivement « {{name}} » et tous les médias qu'il référence exclusivement. Cette action est irréversible."
     },
-    "legacyMigration": {
-      "migratedToast": "{{projects}} projet(s) et {{media}} élément(s) multimédia migrés",
-      "migrationFailed": "Échec de la migration",
-      "storageCleared": "Stockage hérité du navigateur effacé",
-      "storageClearFailed": "Échec de l'effacement du stockage hérité",
-      "preparing": "Préparation de la migration...",
-      "counts": "{{processed}} sur {{total}}",
-      "runningHint": "Cela peut prendre un moment pour les grandes bibliothèques. Ne fermez pas cet onglet.",
-      "completeTitle": "Migration terminée",
-      "completeSummary": "{{projects}} projet(s), {{media}} médias, {{thumbnails}} miniature(s), {{transcripts}} transcription(s)",
-      "errorsLogged_one": "{{count}} erreur consignée",
-      "errorsLogged_other": "{{count}} erreurs consignées",
-      "deleteStorage": "Supprimer le stockage hérité",
-      "deleteStorageConfirmTitle": "Supprimer le stockage hérité du navigateur ?",
-      "deleteStorageConfirmDescription": "Cela supprime définitivement l'ancienne base de données IndexedDB (<code>video-editor-db</code>) de ce navigateur. Votre dossier d'espace de travail n'est pas affecté. Ne faites cela qu'après avoir vérifié que la migration a réussi.",
-      "promptTitle": "Projets hérités trouvés",
-      "promptDescription": "Les projets existants antérieurs à la migration vers le dossier d'espace de travail se trouvent dans l'IndexedDB de ce navigateur. Importez-les dans votre espace de travail pour les voir aux côtés des nouveaux projets.",
-      "migrate": "Migrer"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "Nouvelle tentative réussie — tous les éléments ont été migrés.",
       "retryStillFailing_one": "Nouvelle tentative terminée avec {{count}} élément encore en échec.",
@@ -178,20 +159,14 @@
       "retryHint": "Réessayez pour copier tout ce qui manque encore dans l'ancienne base de données."
     },
     "workspaceGate": {
-      "unsupportedBrowser": "Navigateur non pris en charge",
-      "unsupportedBrowserDescription": "Video Editor nécessite un navigateur basé sur Chromium (Chrome, Edge, Brave, Arc) pour son stockage en dossier d'espace de travail. Firefox et Safari ne prennent pas encore en charge la File System Access API.",
       "pickTitle": "Choisissez votre dossier d'espace de travail",
       "pickDescription": "Video Editor stocke tous vos projets, médias et caches sous forme de fichiers simples dans un dossier que vous contrôlez. Choisissez n'importe quel dossier sur le disque — vos projets y résideront.",
       "chooseFolder": "Choisir un dossier",
       "workspaceGuide": "Guide de l'espace de travail",
       "pickTip": "Astuce : choisissez un dossier dans Dropbox, iCloud ou Google Drive pour synchroniser les projets entre appareils. Vous pourrez le déplacer plus tard.",
-      "reconnectTitle": "Reconnectez votre espace de travail",
-      "reconnectDescription": "Nous avons besoin de l'autorisation d'accéder à nouveau à <code>{{name}}</code>. Cela se produit automatiquement entre les sessions du navigateur.",
       "chooseDifferentFolder": "Choisir un autre dossier",
-      "reconnect": "Reconnecter",
       "folderPermissionDenied": "L’autorisation n’a pas été accordée. Choisissez un dossier et autorisez l’accès en lecture/écriture pour continuer.",
       "folderPickFailed": "Video Editor n’a pas pu ouvrir ce dossier. Essayez un dossier normal que vous pouvez modifier, puis autorisez l’accès en lecture/écriture.",
-      "reconnectPermissionDenied": "Autorisation refusée. Reconnectez l’espace de travail ou choisissez un autre dossier.",
       "temporaryFolder": "Ce dossier est un dossier système temporaire : le système peut le supprimer, et vos projets avec. Choisissez un autre dossier.",
       "unreachableFolder": "Le dossier de travail « {{name}} » n’a pas pu être ouvert : il a été déplacé, renommé ou supprimé, ou il n’est pas accessible en écriture. Choisissez un dossier."
     },
@@ -199,7 +174,6 @@
       "title": "Ce dossier est ouvert dans une autre fenêtre de Video Editor",
       "heldSince": "{{holder}} a ce dossier ouvert depuis {{time}}.",
       "holderDesktop": "L’application Video Editor sur ce Mac",
-      "holderWeb": "Une fenêtre de navigateur Video Editor",
       "stale": "Il n’a plus donné signe de vie depuis plus d’une minute : il ne fonctionne plus. Vous pouvez prendre le relais.",
       "takeOver": "Prendre le relais",
       "readOnly": "Cet espace de travail est ouvert dans une autre fenêtre ; les modifications faites ici ne sont pas enregistrées",
@@ -265,11 +239,6 @@
       "createInSubfolder": "Créer dans le sous-dossier <code>{{folder}}</code>",
       "mediaWillBeSavedTo": "Les médias seront enregistrés dans :",
       "startImport": "Démarrer l'importation"
-    },
-    "desktopNotice": {
-      "message": "L'application de bureau ajoute les masters 10 bits, l'agent IA et aucune limite du navigateur.",
-      "link": "Obtenir l'application de bureau",
-      "dismiss": "Fermer"
     },
     "settings": {
       "localInference": {

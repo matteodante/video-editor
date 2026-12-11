@@ -281,7 +281,7 @@
     "importTooltip": "Carregar um arquivo de LUT 3D .cube",
     "importFailed": "Não foi possível ler este arquivo .cube",
     "intensity": "Intensidade",
-    "unsupportedBrowser": "A importação de LUT requer um navegador baseado em Chromium"
+    "unsupportedBrowser": "O seletor de arquivos não está disponível. Reabra o aplicativo ou arraste o arquivo .cube diretamente."
   },
   "names": {
     "gpu-hue-curves": "Curvas de matiz",

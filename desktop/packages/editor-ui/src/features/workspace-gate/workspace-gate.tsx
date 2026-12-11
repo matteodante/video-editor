@@ -89,7 +89,6 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
       status={status}
       error={error}
       onPickFolder={handlePick}
-      onReconnect={handlePick}
     />
   )
 }

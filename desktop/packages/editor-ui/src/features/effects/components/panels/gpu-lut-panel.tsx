@@ -10,6 +10,7 @@ import {
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { createLogger } from '@/shared/logging/logger'
+import { readNativeTextFile } from '@/studio/desktop/bridge'
 import { getEffectDefinitionName } from '@/features/effects/utils/effect-i18n'
 import { EffectPanelHeaderRow } from './effect-panel-header-actions'
 import { ParamResetButton } from './param-reset-button'
@@ -60,6 +61,39 @@ export const GpuLutPanel = memo(function GpuLutPanel({
   const resetFileLabel = `${t('effects.panel.resetToDefaults')}: ${fileLabel}`
 
   const handleImport = useCallback(async () => {
+    const applyCubeText = (fileName: string, text: string) => {
+      const parsed = resampleCubeLut(parseCubeLut(text), MAX_EMBEDDED_LUT_SIZE)
+      onParamsBatchChange(effect.id, {
+        lutName: parsed.title ?? fileName.replace(/\.cube$/i, ''),
+        lutSize: String(parsed.size),
+        lutData: encodeLutData(parsed.data),
+      })
+      setImportError(null)
+    }
+
+    const nativeFiles = typeof window !== 'undefined' ? window.editorHost?.files : undefined
+    if (nativeFiles) {
+      let pickedPath: string | null
+      try {
+        pickedPath = await nativeFiles.pickOpenFile({
+          filters: [{ name: '3D LUT', extensions: ['cube'] }],
+        })
+      } catch {
+        return
+      }
+      if (!pickedPath) return
+
+      try {
+        const text = await readNativeTextFile(pickedPath)
+        const fileName = pickedPath.split(/[/\\]/).pop() ?? pickedPath
+        applyCubeText(fileName, text)
+      } catch (error) {
+        logger.warn('Failed to import .cube LUT:', error)
+        setImportError(t('effects.lut.importFailed'))
+      }
+      return
+    }
+
     if (typeof window.showOpenFilePicker !== 'function') {
       setImportError(t('effects.lut.unsupportedBrowser'))
       return
@@ -85,13 +119,7 @@ export const GpuLutPanel = memo(function GpuLutPanel({
 
     try {
       const file = await handle.getFile()
-      const parsed = resampleCubeLut(parseCubeLut(await file.text()), MAX_EMBEDDED_LUT_SIZE)
-      onParamsBatchChange(effect.id, {
-        lutName: parsed.title ?? file.name.replace(/\.cube$/i, ''),
-        lutSize: String(parsed.size),
-        lutData: encodeLutData(parsed.data),
-      })
-      setImportError(null)
+      applyCubeText(file.name, await file.text())
     } catch (error) {
       logger.warn('Failed to import .cube LUT:', error)
       setImportError(t('effects.lut.importFailed'))

@@ -317,8 +317,8 @@
       "video": "Video"
     },
     "unsupportedCodec": {
-      "bodyMultiple": "{{count}} dosya, tarayıcının çözemediği kodekler kullanıyor. Düzgün oynatılmayabilirler.",
-      "bodySingle": "Bu dosya, tarayıcının çözemediği bir kodek kullanıyor. Düzgün oynatılmayabilir.",
+      "bodyMultiple": "{{count}} dosya motorun çözemediği kodekler kullanıyor. Düzgün oynatılmayabilirler.",
+      "bodySingle": "Bu dosya motorun çözemediği bir kodek kullanıyor. Düzgün oynatılmayabilir.",
       "cancelImport": "İçe aktarmayı iptal et",
       "importAnyway": "Yine de içe aktar",
       "note": "Daha iyi uyumluluk için MP4 (H.264/AAC) ya da WebM biçimine dönüştür.",

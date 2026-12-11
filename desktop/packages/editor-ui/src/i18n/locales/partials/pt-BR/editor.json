@@ -935,8 +935,8 @@
       "seek": "Buscar",
       "dialogTitle": "Gerar áudio a partir de texto",
       "dialogDescription": "Gere fala e insira na posição do clipe de texto.",
-      "kokoroUnsupported": "WebGPU não está disponível neste navegador. Kokoro TTS precisa do Chrome 113+, Edge 113+ ou Safari 26+.",
-      "mossUnsupported": "O armazenamento gerenciado pelo navegador não está disponível. O MOSS TTS multilíngue funciona melhor em um navegador Chromium recente.",
+      "kokoroUnsupported": "A aceleração WebGPU não está disponível nesta GPU. O Kokoro TTS requer uma placa gráfica compatível com WebGPU.",
+      "mossUnsupported": "O armazenamento local de cache de modelos não está disponível nesta sessão. O MOSS TTS multilíngue requer armazenamento local do aplicativo.",
       "engine": "Motor",
       "engineSupportDetails": "Detalhes de suporte do motor TTS",
       "kokoroDescription": "Vozes em inglês no WebGPU.",
@@ -957,17 +957,17 @@
       "errors": {
         "openProject": "Abra um projeto antes de gerar áudio.",
         "enterText": "Digite algum texto para sintetizar.",
-        "kokoroUnsupported": "WebGPU é necessário para Kokoro TTS. Tente Chrome 113+, Edge 113+ ou Safari 26+.",
-        "mossUnsupported": "O armazenamento gerenciado pelo navegador é necessário para MOSS TTS multilíngue. Tente um navegador Chromium recente.",
+        "kokoroUnsupported": "A aceleração WebGPU é necessária para o Kokoro TTS. Verifique o driver da GPU e a aceleração de hardware.",
+        "mossUnsupported": "O armazenamento local de cache de modelos é necessário para o MOSS TTS multilíngue.",
         "generateFailed": "Falha ao gerar fala.",
         "insertFailed": "Falha ao salvar e inserir áudio.",
-        "supertonicUnsupported": "Este navegador não consegue executar o runtime local do Supertonic TTS. Tente uma versão recente do Chrome ou Edge."
+        "supertonicUnsupported": "O runtime local do Supertonic TTS não está disponível neste sistema."
       },
       "notifications": {
         "addedAndLinked": "\"{{fileName}}\" foi adicionado à linha do tempo e vinculado ao texto.",
         "savedNoTrack": "\"{{fileName}}\" foi salvo, mas nenhuma faixa de áudio está disponível."
       },
-      "supertonicUnsupported": "Este navegador não consegue executar o runtime local do Supertonic TTS. Tente uma versão recente do Chrome ou Edge.",
+      "supertonicUnsupported": "O runtime local do Supertonic TTS não está disponível neste sistema.",
       "supertonicDescription": "Vozes ONNX locais em 31 idiomas no WebGPU ou WASM.",
       "supertonicOption": "Supertonic 3 (31 idiomas, ONNX local)",
       "language": "Idioma",
@@ -978,19 +978,19 @@
       "textToSpeech": "Texto para fala",
       "collapseTextToSpeech": "Recolher texto para fala",
       "expandTextToSpeech": "Expandir texto para fala",
-      "runsLocally": "{{runtime}} roda localmente no navegador em {{backend}}.",
+      "runsLocally": "{{runtime}} é executado localmente neste dispositivo usando {{backend}}.",
       "history": "Histórico ({{count}}) - {{size}}",
       "clearAll": "Limpar tudo",
       "musicGeneration": "Geração de música",
       "collapseMusicGeneration": "Recolher geração de música",
       "expandMusicGeneration": "Expandir geração de música",
       "musicGenerationInfo": "Informações da geração de música",
-      "musicgenDescription": "Usa o modelo MusicGen da Xenova pronto para navegador via Transformers.js. O primeiro download é grande; depois ele fica em cache local.",
+      "musicgenDescription": "Usa o modelo local MusicGen via Transformers.js. O primeiro download é grande e depois fica em cache localmente.",
       "musicgenPromptHint": "Descreva gênero, clima, tempo e instrumentos. Clipes mais curtos terminam muito mais rápido.",
       "musicgenLicense": "A música gerada com o MusicGen é somente para uso não comercial (CC BY-NC 4.0).",
       "supertonicLicense": "A voz do Supertonic usa a licença OpenRAIL-M, que proíbe alguns usos.",
       "modelLicenseLink": "Licença",
-      "musicgenUnsupported": "WebGPU não está disponível neste navegador. MusicGen precisa do Chrome 113+, Edge 113+ ou Safari 26+.",
+      "musicgenUnsupported": "A aceleração WebGPU não está disponível nesta GPU. O MusicGen requer uma placa gráfica compatível com WebGPU.",
       "prompt": "Comando",
       "presets": "Predefinições",
       "musicPromptPlaceholder": "Descreva o tipo de música que você quer gerar...",
@@ -1005,7 +1005,7 @@
       "progressPreparingMusic": "Preparando geração local de música...",
       "errors": {
         "describeMusic": "Descreva a música que você quer gerar.",
-        "musicgenUnsupported": "WebGPU é necessário para MusicGen. Tente Chrome 113+, Edge 113+ ou Safari 26+.",
+        "musicgenUnsupported": "A aceleração WebGPU é necessária para o MusicGen. Verifique o driver da GPU e a aceleração de hardware.",
         "generateMusicFailed": "Não foi possível gerar a música.",
         "saveAudioFailed": "Não foi possível salvar o áudio na biblioteca de mídia."
       },
@@ -1013,7 +1013,7 @@
         "savedToLibrary": "\"{{fileName}}\" foi salvo na biblioteca de mídia.",
         "savedAndAdded": "\"{{fileName}}\" foi salvo e adicionado à linha do tempo."
       },
-      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Bem-vindo ao Video Editor. Esta voz foi gerada localmente no seu computador.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi tranquilo",
         "lofiChillPrompt": "Batida lo-fi quente com bateria vintage, baixo suave e lead de sintetizador sonhador",

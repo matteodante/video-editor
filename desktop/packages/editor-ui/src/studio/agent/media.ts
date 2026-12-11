@@ -6,7 +6,7 @@ import {
 } from '@/features/media-library/services/media-library-service'
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { createLogger } from '@/shared/logging/logger'
-import { getDesktopBridge, getHostBridge, type DesktopBridge } from '@/studio/desktop/bridge'
+import { getHostBridge } from '@/studio/desktop/bridge'
 import { studioError, type StudioError } from '../sdk/errors'
 import type { MediaImportOptions, MediaInfo, Studio } from '../sdk/types'
 
@@ -97,8 +97,8 @@ export async function importNamedPaths(
   if (!bridge) {
     throw importError(
       'UNSUPPORTED',
-      'importing by path needs the desktop app: this page has no window.dronecleanDesktop.mediaPaths',
-      'In a browser, pass FileSystemFileHandles: studio.media.import([handle]).',
+      'importing by path needs the desktop app: this page has no window.editorHost.files',
+      'Open the desktop app to import files by absolute path.',
     )
   }
 
@@ -259,10 +259,6 @@ function createDefaultEnvironment(
 ): MediaPathEnvironment {
   return {
     bridge() {
-      const bridge = getDesktopBridge() as
-        | (DesktopBridge & { readonly mediaPaths?: AgentMediaPathsBridge })
-        | undefined
-      if (bridge?.mediaPaths) return bridge.mediaPaths
       const files = getHostBridge()?.files
       if (!files) return undefined
       return {

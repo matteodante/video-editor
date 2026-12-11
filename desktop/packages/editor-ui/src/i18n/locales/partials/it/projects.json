@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "Verranno eliminati definitivamente {{count}} progetti e i media a cui fanno riferimento solo loro. Questa azione non può essere annullata.",
       "deleteForeverConfirmDescription": "Verranno eliminati definitivamente \"{{name}}\" e i media a cui fa riferimento solo lui. Questa azione non può essere annullata."
     },
-    "legacyMigration": {
-      "migratedToast": "Migrati {{projects}} progetti e {{media}} elementi multimediali",
-      "migrationFailed": "Migrazione non riuscita",
-      "storageCleared": "Archivio precedente del browser cancellato",
-      "storageClearFailed": "Impossibile cancellare l'archivio precedente",
-      "preparing": "Preparazione della migrazione...",
-      "counts": "{{processed}} di {{total}}",
-      "runningHint": "Con librerie grandi può richiedere un po' di tempo. Non chiudere questa scheda.",
-      "completeTitle": "Migrazione completata",
-      "completeSummary": "{{projects}} progetti, {{media}} media, {{thumbnails}} miniature, {{transcripts}} trascrizioni",
-      "errorsLogged_one": "{{count}} errore registrato",
-      "errorsLogged_other": "{{count}} errori registrati",
-      "deleteStorage": "Elimina l'archivio precedente",
-      "deleteStorageConfirmTitle": "Eliminare l'archivio precedente del browser?",
-      "deleteStorageConfirmDescription": "Questa azione elimina definitivamente il vecchio database IndexedDB (<code>video-editor-db</code>) da questo browser. La cartella del tuo spazio di lavoro non viene toccata. Fallo solo dopo aver verificato che la migrazione sia riuscita.",
-      "promptTitle": "Trovati progetti precedenti",
-      "promptDescription": "I progetti esistenti, precedenti alla migrazione alla cartella dello spazio di lavoro, si trovano nell'IndexedDB di questo browser. Portali nel tuo spazio di lavoro per vederli insieme ai nuovi progetti.",
-      "migrate": "Migra"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "Nuovo tentativo riuscito: tutti gli elementi sono stati migrati.",
       "retryStillFailing_one": "Nuovo tentativo completato, ma {{count}} elemento continua a non riuscire.",
@@ -178,20 +159,14 @@
       "retryHint": "Riprova per copiare ciò che manca ancora dal database precedente."
     },
     "workspaceGate": {
-      "unsupportedBrowser": "Browser non supportato",
-      "unsupportedBrowserDescription": "Video Editor richiede un browser basato su Chromium (Chrome, Edge, Brave, Arc) per salvare lo spazio di lavoro in una cartella. Firefox e Safari non supportano ancora la File System Access API.",
       "pickTitle": "Scegli la cartella del tuo spazio di lavoro",
       "pickDescription": "Video Editor salva tutti i tuoi progetti, i media e le cache come semplici file in una cartella che controlli tu. Scegli una cartella qualsiasi sul disco: i tuoi progetti vivranno lì.",
       "chooseFolder": "Scegli cartella",
       "workspaceGuide": "Guida allo spazio di lavoro",
       "pickTip": "Consiglio: scegli una cartella in Dropbox, iCloud o Google Drive per sincronizzare i progetti tra più dispositivi. Potrai spostarla in seguito.",
-      "reconnectTitle": "Ricollega il tuo spazio di lavoro",
-      "reconnectDescription": "Ci serve di nuovo il permesso di accedere a <code>{{name}}</code>. Succede automaticamente tra una sessione del browser e l'altra.",
       "chooseDifferentFolder": "Scegli un'altra cartella",
-      "reconnect": "Ricollega",
       "folderPermissionDenied": "Il permesso non è stato concesso. Scegli una cartella e consenti l'accesso in lettura e scrittura per continuare.",
       "folderPickFailed": "Video Editor non è riuscito ad aprire quella cartella. Prova con una cartella normale che puoi modificare, poi concedi l'accesso in lettura e scrittura.",
-      "reconnectPermissionDenied": "Il permesso è stato negato. Ricollega lo spazio di lavoro o scegli un'altra cartella.",
       "temporaryFolder": "Questa cartella è una cartella temporanea di sistema: il sistema potrebbe eliminarla, e i tuoi progetti con lei. Scegli un'altra cartella.",
       "unreachableFolder": "Impossibile aprire la cartella dello spazio di lavoro “{{name}}”: è stata spostata, rinominata o eliminata, oppure non è scrivibile. Scegli una cartella."
     },
@@ -199,7 +174,6 @@
       "title": "Questa cartella è aperta in un'altra finestra di Video Editor",
       "heldSince": "{{holder}} ha questa cartella aperta dalle {{time}}.",
       "holderDesktop": "L'app Video Editor su questo Mac",
-      "holderWeb": "Una finestra del browser con Video Editor",
       "stale": "Ha smesso di dare segnali da più di un minuto, quindi non è più in esecuzione. Puoi subentrare.",
       "takeOver": "Subentra",
       "readOnly": "Questo spazio di lavoro è aperto in un'altra finestra; le modifiche qui non vengono salvate",
@@ -265,11 +239,6 @@
       "createInSubfolder": "Crea nella sottocartella <code>{{folder}}</code>",
       "mediaWillBeSavedTo": "I media verranno salvati in:",
       "startImport": "Avvia importazione"
-    },
-    "desktopNotice": {
-      "message": "L'app desktop aggiunge master a 10 bit, l'agente IA e nessun limite del browser.",
-      "link": "Scarica l'app desktop",
-      "dismiss": "Chiudi"
     },
     "settings": {
       "localInference": {

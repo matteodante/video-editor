@@ -935,8 +935,8 @@
       "seek": "定位",
       "dialogTitle": "从文本生成音频",
       "dialogDescription": "生成语音并插入到文本剪辑的位置。",
-      "kokoroUnsupported": "此浏览器不支持 WebGPU. Kokoro TTS 需要 Chrome 113+, Edge 113+ 或 Safari 26+.",
-      "mossUnsupported": "此浏览器不支持浏览器管理的存储。MOSS 多语言 TTS 在较新的 Chromium 浏览器中效果最佳。",
+      "kokoroUnsupported": "此 GPU 不支持 WebGPU 加速。Kokoro TTS 需要支持 WebGPU 的图形适配器。",
+      "mossUnsupported": "当前会话无法使用本地模型缓存存储。MOSS 多语言 TTS 需要本地应用存储。",
       "engine": "引擎",
       "engineSupportDetails": "TTS 引擎支持详情",
       "kokoroDescription": "基于 WebGPU 的英语语音。",
@@ -957,17 +957,17 @@
       "errors": {
         "openProject": "生成音频前请先打开项目。",
         "enterText": "请输入要合成的文本。",
-        "kokoroUnsupported": "Kokoro TTS 需要 WebGPU. 请尝试 Chrome 113+, Edge 113+ 或 Safari 26+.",
-        "mossUnsupported": "MOSS 多语言 TTS 需要浏览器管理的存储。请尝试较新的 Chromium 浏览器。",
+        "kokoroUnsupported": "Kokoro TTS 需要 WebGPU 加速。请检查您的 GPU 驱动和硬件加速设置。",
+        "mossUnsupported": "MOSS 多语言 TTS 需要本地模型缓存存储。",
         "generateFailed": "无法生成语音。",
         "insertFailed": "无法保存并插入音频。",
-        "supertonicUnsupported": "此浏览器无法运行本地 Supertonic TTS 运行时。请使用最新版 Chrome 或 Edge。"
+        "supertonicUnsupported": "此系统不支持本地 Supertonic TTS 运行时。"
       },
       "notifications": {
         "addedAndLinked": "已将\"{{fileName}}\"添加到时间线并与文本链接。",
         "savedNoTrack": "已保存\"{{fileName}}\"，但没有可用的音频轨道。"
       },
-      "supertonicUnsupported": "此浏览器无法运行本地 Supertonic TTS 运行时。请使用最新版 Chrome 或 Edge。",
+      "supertonicUnsupported": "此系统不支持本地 Supertonic TTS 运行时。",
       "supertonicDescription": "在 WebGPU 或 WASM 上运行的 31 种语言本地 ONNX 语音。",
       "supertonicOption": "Supertonic 3（31 种语言，本地 ONNX）",
       "language": "语言",
@@ -978,19 +978,19 @@
       "textToSpeech": "文本转语音",
       "collapseTextToSpeech": "折叠文本转语音",
       "expandTextToSpeech": "展开文本转语音",
-      "runsLocally": "{{runtime}} 会在浏览器中通过 {{backend}} 本地运行。",
+      "runsLocally": "{{runtime}} 使用 {{backend}} 在此设备上本地运行。",
       "history": "历史记录 ({{count}}) - {{size}}",
       "clearAll": "全部清除",
       "musicGeneration": "音乐生成",
       "collapseMusicGeneration": "折叠音乐生成",
       "expandMusicGeneration": "展开音乐生成",
       "musicGenerationInfo": "音乐生成信息",
-      "musicgenDescription": "通过 Transformers.js 使用 Xenova 的浏览器版 MusicGen 模型。首次下载较大，之后会缓存在本地。",
+      "musicgenDescription": "通过 Transformers.js 使用本地 MusicGen 模型。首次下载体积较大，之后将保留在本地缓存中。",
       "musicgenPromptHint": "请描述流派、情绪、速度和乐器。较短的片段会完成得更快。",
       "musicgenLicense": "使用 MusicGen 生成的音乐仅限非商业用途（CC BY-NC 4.0）。",
       "supertonicLicense": "Supertonic 语音采用 OpenRAIL-M 许可，禁止某些用途。",
       "modelLicenseLink": "许可证",
-      "musicgenUnsupported": "此浏览器不支持 WebGPU. MusicGen 需要 Chrome 113+, Edge 113+ 或 Safari 26+.",
+      "musicgenUnsupported": "此 GPU 不支持 WebGPU 加速。MusicGen 需要支持 WebGPU 的图形适配器。",
       "prompt": "提示词",
       "presets": "预设",
       "musicPromptPlaceholder": "描述你想生成的音乐类型...",
@@ -1005,7 +1005,7 @@
       "progressPreparingMusic": "正在准备本地音乐生成...",
       "errors": {
         "describeMusic": "请描述你想生成的音乐。",
-        "musicgenUnsupported": "MusicGen 需要 WebGPU. 请尝试 Chrome 113+, Edge 113+ 或 Safari 26+.",
+        "musicgenUnsupported": "MusicGen 需要 WebGPU 加速。请检查您的 GPU 驱动和硬件加速设置。",
         "generateMusicFailed": "无法生成音乐。",
         "saveAudioFailed": "无法将音频保存到媒体库。"
       },
@@ -1013,7 +1013,7 @@
         "savedToLibrary": "已将\"{{fileName}}\"保存到媒体库。",
         "savedAndAdded": "已保存\"{{fileName}}\"并添加到时间线。"
       },
-      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "欢迎使用 Video Editor。此语音是在您的计算机上本地生成的。",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi 放松",
         "lofiChillPrompt": "温暖的 lo-fi 节拍，配有复古鼓点、柔和低音和梦幻合成器主旋律",

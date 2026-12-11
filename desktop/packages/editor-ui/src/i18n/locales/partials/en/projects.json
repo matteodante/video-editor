@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "This will permanently delete {{count}} project(s) and any media they exclusively reference. This action cannot be undone.",
       "deleteForeverConfirmDescription": "This will permanently delete \"{{name}}\" and any media it exclusively references. This action cannot be undone."
     },
-    "legacyMigration": {
-      "migratedToast": "Migrated {{projects}} project(s) and {{media}} media item(s)",
-      "migrationFailed": "Migration failed",
-      "storageCleared": "Legacy browser storage cleared",
-      "storageClearFailed": "Failed to clear legacy storage",
-      "preparing": "Preparing migration...",
-      "counts": "{{processed}} of {{total}}",
-      "runningHint": "This can take a moment for large libraries. Please don't close this tab.",
-      "completeTitle": "Migration complete",
-      "completeSummary": "{{projects}} project(s), {{media}} media, {{thumbnails}} thumbnail(s), {{transcripts}} transcript(s)",
-      "errorsLogged_one": "{{count}} error logged",
-      "errorsLogged_other": "{{count}} errors logged",
-      "deleteStorage": "Delete legacy storage",
-      "deleteStorageConfirmTitle": "Delete legacy browser storage?",
-      "deleteStorageConfirmDescription": "This permanently deletes the old IndexedDB database (<code>video-editor-db</code>) from this browser. Your workspace folder is unaffected. Only do this after you've verified the migration succeeded.",
-      "promptTitle": "Legacy projects found",
-      "promptDescription": "Existing projects from before the workspace folder migration are in this browser's IndexedDB. Bring them into your workspace so you can see them alongside new projects.",
-      "migrate": "Migrate"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "Retry succeeded — all items migrated.",
       "retryStillFailing_one": "Retry completed with {{count}} item still failing.",
@@ -178,20 +159,14 @@
       "retryHint": "Retry to copy anything still missing from the legacy database."
     },
     "workspaceGate": {
-      "unsupportedBrowser": "Unsupported browser",
-      "unsupportedBrowserDescription": "Video Editor requires a Chromium-based browser (Chrome, Edge, Brave, Arc) for its workspace folder storage. Firefox and Safari don't yet support the File System Access API.",
       "pickTitle": "Pick your workspace folder",
       "pickDescription": "Video Editor stores all your projects, media, and caches as plain files in a folder you control. Pick any folder on disk — your projects will live there.",
       "chooseFolder": "Choose folder",
       "workspaceGuide": "Workspace guide",
       "pickTip": "Tip: pick a folder in Dropbox, iCloud, or Google Drive to sync projects across devices. You can move it later.",
-      "reconnectTitle": "Reconnect your workspace",
-      "reconnectDescription": "We need permission to access <code>{{name}}</code> again. This happens automatically between browser sessions.",
       "chooseDifferentFolder": "Choose a different folder",
-      "reconnect": "Reconnect",
       "folderPermissionDenied": "Permission was not granted. Choose a folder and allow read/write access to continue.",
       "folderPickFailed": "Video Editor could not open that folder. Try a normal folder you can edit, then grant read/write access.",
-      "reconnectPermissionDenied": "Permission was denied. Reconnect the workspace or choose a different folder.",
       "temporaryFolder": "This folder is a temporary system folder: the system may delete it, and your projects with it. Choose another folder.",
       "unreachableFolder": "The workspace folder “{{name}}” could not be opened: it was moved, renamed or deleted, or it cannot be written. Choose a folder."
     },
@@ -199,7 +174,6 @@
       "title": "This folder is open in another Video Editor window",
       "heldSince": "{{holder}} has had this folder open since {{time}}.",
       "holderDesktop": "The Video Editor app on this Mac",
-      "holderWeb": "A Video Editor browser window",
       "stale": "It stopped signalling more than a minute ago, so it is no longer running. You can take over.",
       "takeOver": "Take over",
       "readOnly": "This workspace is open in another window; changes here are not saved",
@@ -265,11 +239,6 @@
       "createInSubfolder": "Create in <code>{{folder}}</code> subfolder",
       "mediaWillBeSavedTo": "Media will be saved to:",
       "startImport": "Start Import"
-    },
-    "desktopNotice": {
-      "message": "The desktop app adds 10-bit masters, the AI agent and no browser limits.",
-      "link": "Get the desktop app",
-      "dismiss": "Dismiss"
     },
     "settings": {
       "localInference": {

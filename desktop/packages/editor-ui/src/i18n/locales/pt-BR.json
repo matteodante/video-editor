@@ -54,7 +54,7 @@
         "invalid": "Este arquivo não é um look .cube válido: {{detail}}",
         "read": "Não foi possível ler o arquivo .cube.",
         "store": "Não foi possível salvar a biblioteca de looks na pasta do espaço de trabalho.",
-        "unavailable": "Este navegador não abre um seletor de arquivos; solte o arquivo .cube na biblioteca."
+        "unavailable": "Não foi possível abrir o seletor de arquivos; arraste o arquivo .cube para a biblioteca."
       }
     },
     "mixed": "Misto"
@@ -91,7 +91,8 @@
     "saveAria": "Salvar projeto",
     "export": "Exportar",
     "exportVideo": "Exportar vídeo",
-    "downloadProjectZip": "Baixar projeto (.zip)"
+    "downloadProjectZip": "Baixar projeto (.zip)",
+    "tools": "Ferramentas"
   },
   "unsavedChanges": {
     "title": "Alterações não salvas",
@@ -270,10 +271,10 @@
       "reference": "Referência"
     },
     "groupBlurbs": {
-      "start": "Configure o navegador, o espaço de trabalho, os projetos e o layout do editor.",
+      "start": "Configure o espaço de trabalho, os projetos e o layout do editor.",
       "coreEditing": "Importe mídia, corte na linha do tempo, visualize e ajuste as propriedades dos clipes.",
       "creativeTools": "Texto, formas e máscaras, áudio, efeitos, cor, transições, keyframes, animação, cenas e IA local.",
-      "output": "Exporte arquivos pelo navegador e gerencie as renderizações na fila."
+      "output": "Exporte arquivos com o motor nativo e gerencie a fila de renderização."
     },
     "related": "Relacionados",
     "notFoundTitle": "Página da documentação não encontrada",

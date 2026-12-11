@@ -935,8 +935,8 @@
       "seek": "Git",
       "dialogTitle": "Metinden ses oluştur",
       "dialogDescription": "Konuşma oluşturup metin klibinin konumuna ekleyin.",
-      "kokoroUnsupported": "Bu tarayıcıda WebGPU kullanılamıyor. Kokoro TTS için Chrome 113+, Edge 113+ veya Safari 26+ gerekir.",
-      "mossUnsupported": "Bu tarayıcıda tarayıcı tarafından yönetilen depolama kullanılamıyor. MOSS çok dilli TTS en iyi güncel bir Chromium tarayıcıda çalışır.",
+      "kokoroUnsupported": "Bu GPU’da WebGPU hızlandırması kullanılamıyor. Kokoro TTS, WebGPU destekli bir grafik bağdaştırıcısı gerektirir.",
+      "mossUnsupported": "Yerel model önbellek depolaması bu oturumda kullanılamıyor. MOSS çok dilli TTS yerel uygulama depolaması gerektirir.",
       "engine": "Motor",
       "engineSupportDetails": "TTS motoru destek ayrıntıları",
       "kokoroDescription": "WebGPU üzerinde İngilizce sesler.",
@@ -957,17 +957,17 @@
       "errors": {
         "openProject": "Ses oluşturmadan önce bir proje açın.",
         "enterText": "Sentezlemek için metin girin.",
-        "kokoroUnsupported": "Kokoro TTS için WebGPU gerekir. Chrome 113+, Edge 113+ veya Safari 26+ deneyin.",
-        "mossUnsupported": "MOSS çok dilli TTS için tarayıcı tarafından yönetilen depolama gerekir. Güncel bir Chromium tarayıcı deneyin.",
+        "kokoroUnsupported": "Kokoro TTS için WebGPU hızlandırması gereklidir. GPU sürücünüzü ve donanım hızlandırma ayarlarınızı kontrol edin.",
+        "mossUnsupported": "MOSS çok dilli TTS için yerel model önbellek depolaması gereklidir.",
         "generateFailed": "Konuşma oluşturulamadı.",
         "insertFailed": "Ses kaydedilip eklenemedi.",
-        "supertonicUnsupported": "Bu tarayıcı yerel Supertonic TTS çalışma zamanını çalıştıramıyor. Güncel bir Chrome veya Edge deneyin."
+        "supertonicUnsupported": "Yerel Supertonic TTS çalışma zamanı bu sistemde kullanılamıyor."
       },
       "notifications": {
         "addedAndLinked": "\"{{fileName}}\" zaman çizelgesine eklendi ve metinle bağlandı.",
         "savedNoTrack": "\"{{fileName}}\" kaydedildi ancak kullanılabilir ses izi yok."
       },
-      "supertonicUnsupported": "Bu tarayıcı yerel Supertonic TTS çalışma zamanını çalıştıramıyor. Güncel bir Chrome veya Edge deneyin.",
+      "supertonicUnsupported": "Yerel Supertonic TTS çalışma zamanı bu sistemde kullanılamıyor.",
       "supertonicDescription": "WebGPU veya WASM üzerinde 31 dilde yerel ONNX sesleri.",
       "supertonicOption": "Supertonic 3 (31 dil, yerel ONNX)",
       "language": "Dil",
@@ -978,19 +978,19 @@
       "textToSpeech": "Metinden Sese",
       "collapseTextToSpeech": "Metinden sese bölümünü daralt",
       "expandTextToSpeech": "Metinden sese bölümünü genişlet",
-      "runsLocally": "{{runtime}}, tarayıcıda {{backend}} üzerinde yerel çalışır.",
+      "runsLocally": "{{runtime}}, bu cihazda {{backend}} kullanılarak yerel olarak çalışır.",
       "history": "Geçmiş ({{count}}) - {{size}}",
       "clearAll": "Tümünü temizle",
       "musicGeneration": "Müzik Oluşturma",
       "collapseMusicGeneration": "Müzik oluşturmayı daralt",
       "expandMusicGeneration": "Müzik oluşturmayı genişlet",
       "musicGenerationInfo": "Müzik oluşturma bilgisi",
-      "musicgenDescription": "Transformers.js üzerinden Xenova'nın tarayıcıya hazır MusicGen modelini kullanır. İlk indirme büyüktür, sonra yerelde önbellekte kalır.",
+      "musicgenDescription": "Transformers.js üzerinden yerel MusicGen modelini kullanır. İlk indirme büyüktür, ardından yerel olarak önbelleğe alınır.",
       "musicgenPromptHint": "Tür, ruh hali, tempo ve enstrümantasyon içeren istem yazın. Daha kısa klipler çok daha hızlı biter.",
       "musicgenLicense": "MusicGen ile üretilen müzik yalnızca ticari olmayan kullanım içindir (CC BY-NC 4.0).",
       "supertonicLicense": "Supertonic sesi, bazı kullanımları yasaklayan OpenRAIL-M lisansı kapsamındadır.",
       "modelLicenseLink": "Lisans",
-      "musicgenUnsupported": "Bu tarayıcıda WebGPU kullanılamıyor. MusicGen için Chrome 113+, Edge 113+ veya Safari 26+ gerekir.",
+      "musicgenUnsupported": "Bu GPU’da WebGPU hızlandırması kullanılamıyor. MusicGen, WebGPU destekli bir grafik bağdaştırıcısı gerektirir.",
       "prompt": "İstem",
       "presets": "Ön Ayarlar",
       "musicPromptPlaceholder": "Oluşturmak istediğiniz müziği açıklayın...",
@@ -1005,7 +1005,7 @@
       "progressPreparingMusic": "Yerel müzik oluşturma hazırlanıyor...",
       "errors": {
         "describeMusic": "Oluşturmak istediğiniz müziği açıklayın.",
-        "musicgenUnsupported": "MusicGen için WebGPU gerekir. Chrome 113+, Edge 113+ veya Safari 26+ deneyin.",
+        "musicgenUnsupported": "MusicGen için WebGPU hızlandırması gereklidir. GPU sürücünüzü ve donanım hızlandırma ayarlarınızı kontrol edin.",
         "generateMusicFailed": "Müzik oluşturulamadı.",
         "saveAudioFailed": "Ses medya kitaplığına kaydedilemedi."
       },
@@ -1013,7 +1013,7 @@
         "savedToLibrary": "\"{{fileName}}\" medya kitaplığına kaydedildi.",
         "savedAndAdded": "\"{{fileName}}\" kaydedildi ve zaman çizelgesine eklendi."
       },
-      "defaultTtsPrompt": "Video Editor'ya hoş geldiniz. Bu ses tarayıcıda yerel olarak oluşturuldu.",
+      "defaultTtsPrompt": "Video Editor’a hoş geldiniz. Bu ses bilgisayarınızda yerel olarak oluşturuldu.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi Rahat",
         "lofiChillPrompt": "Tozlu davullar, yumuşak bas ve rüya gibi synth melodisiyle sıcak lo-fi beat",

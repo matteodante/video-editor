@@ -23,9 +23,9 @@
     "headphonesHint": "Usa auriculares para que el audio de la línea de tiempo no sea captado por el micrófono.",
     "fileNamePrefix": "voiceover",
     "errors": {
-      "unsupported": "La grabación con micrófono no es compatible con este navegador.",
+      "unsupported": "La grabación con micrófono no está disponible en este sistema.",
       "noProject": "Abre un proyecto antes de grabar.",
-      "permissionDenied": "Se bloqueó el acceso al micrófono. Permite el acceso al micrófono en tu navegador e inténtalo de nuevo.",
+      "permissionDenied": "Se bloqueó el acceso al micrófono. Permite el acceso al micrófono en la configuración del sistema e inténtalo de nuevo.",
       "noDevice": "No se encontró ningún micrófono. Conecta uno e inténtalo de nuevo.",
       "deviceBusy": "El micrófono está siendo usado por otra aplicación.",
       "startFailed": "No se pudo iniciar la grabación. Inténtalo de nuevo.",

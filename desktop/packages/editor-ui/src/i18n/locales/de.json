@@ -54,7 +54,7 @@
         "invalid": "Diese Datei ist kein gültiger .cube-Look: {{detail}}",
         "read": "Die .cube-Datei konnte nicht gelesen werden.",
         "store": "Die Looks-Bibliothek konnte nicht im Workspace-Ordner gespeichert werden.",
-        "unavailable": "Dieser Browser kann keinen Dateiauswahldialog öffnen; lege die .cube-Datei stattdessen in der Bibliothek ab."
+        "unavailable": "Die Dateiauswahl konnte nicht geöffnet werden; ziehe die .cube-Datei stattdessen in die Bibliothek."
       }
     },
     "mixed": "Gemischt"
@@ -91,7 +91,8 @@
     "saveAria": "Projekt speichern",
     "export": "Exportieren",
     "exportVideo": "Video exportieren",
-    "downloadProjectZip": "Projekt herunterladen (.zip)"
+    "downloadProjectZip": "Projekt herunterladen (.zip)",
+    "tools": "Werkzeuge"
   },
   "unsavedChanges": {
     "title": "Nicht gespeicherte Änderungen",
@@ -270,10 +271,10 @@
       "reference": "Referenz"
     },
     "groupBlurbs": {
-      "start": "Browser, Arbeitsbereich, Projekte und Editor-Layout einrichten.",
+      "start": "Richte Arbeitsbereich, Projekte und Editor-Layout ein.",
       "coreEditing": "Medien importieren, auf der Timeline schneiden, Vorschau ansehen und Clip-Eigenschaften anpassen.",
       "creativeTools": "Text, Formen und Masken, Audio, Effekte, Farbe, Übergänge, Keyframes, Animation, Szenen und lokale KI.",
-      "output": "Dateien aus dem Browser exportieren und Render-Warteschlangen verwalten."
+      "output": "Exportiere Dateien mit der nativen Engine und verwalte die Render-Warteschlange."
     },
     "related": "Verwandt",
     "notFoundTitle": "Dokumentationsseite nicht gefunden",

@@ -37,7 +37,7 @@
       "encoding": "Encodage…",
       "finalizing": "Finalisation…",
       "framesLabel": "Images",
-      "keepTabOpen": "Gardez cet onglet ouvert jusqu'à la fin de l'exportation.",
+      "keepTabOpen": "Gardez l’application ouverte jusqu’à la fin de l’exportation.",
       "preparing": "Préparation…",
       "rendering": "Rendu en cours…"
     },
@@ -159,7 +159,7 @@
     "preflight": {
       "checking": "Vérification préalable de l’exportation…",
       "title": "Vérification préalable de l’exportation",
-      "workerPath": "Chemin du worker",
+      "workerPath": "Moteur natif",
       "smartCopyPath": "Chemin de copie intelligente",
       "fallback": "Repli sur le thread principal",
       "checks": {
@@ -174,9 +174,9 @@
         },
         "video-codec-unavailable": {
           "title": "Le format sélectionné ne peut pas être encodé",
-          "detail": "Ce navigateur ne peut pas encoder les paramètres d’exportation sélectionnés.",
+          "detail": "L’exportateur natif ne peut pas encoder les paramètres d’exportation sélectionnés.",
           "detailWithError": "{{error}}",
-          "fix": "Choisissez un autre format/codec ou essayez un navigateur Chromium récent."
+          "fix": "Choisissez un autre format ou codec pris en charge par ce système."
         },
         "audio-export-ready": {
           "title": "Exportation audio prête",
@@ -190,7 +190,7 @@
         },
         "video-codec-supported": {
           "title": "Codec vidéo pris en charge",
-          "detail": "{{codec}} peut être encodé en {{container}} dans ce navigateur."
+          "detail": "{{codec}} peut être encodé en {{container}} par le moteur natif."
         },
         "smart-copy-ready": {
           "title": "Copie intelligente prête",
@@ -198,26 +198,26 @@
         },
         "audio-codec-supported": {
           "title": "Codec audio pris en charge",
-          "detail": "L’audio {{codec}} peut être encodé dans {{container}} avec ce navigateur."
+          "detail": "L’audio {{codec}} peut être encodé dans {{container}} par le moteur natif."
         },
         "audio-codec-unavailable": {
           "title": "Codec audio indisponible",
-          "detail": "Ce navigateur ne peut pas encoder l’audio {{codec}} pour {{container}}.",
-          "fix": "Choisissez WebM ou MKV pour utiliser l’audio Opus, ou mettez à jour votre navigateur."
+          "detail": "L’exportateur natif ne peut pas encoder l’audio {{codec}} pour {{container}}.",
+          "fix": "Choisissez un autre conteneur ou codec audio pris en charge par ce système."
         },
         "worker-unavailable-fallback": {
-          "title": "Exportation par worker indisponible",
-          "detail": "Ce navigateur ou cette session ne peut pas démarrer les workers d’exportation ; le rendu s’exécutera donc sur le thread principal.",
-          "fix": "Gardez l’onglet au premier plan et évitez les interactions lourdes pendant l’exportation."
+          "title": "Rendu en arrière-plan indisponible",
+          "detail": "Le rendu en arrière-plan est indisponible dans cette session ; l’exportation s’exécutera en mode de compatibilité.",
+          "fix": "Gardez la fenêtre ouverte et évitez les actions lourdes pendant l’exportation."
         },
         "worker-animated-image-fallback": {
-          "title": "Les images animées nécessitent l’exportation sur le thread principal",
-          "detail": "Les éléments GIF/WebP ne peuvent pas encore être rendus dans le worker d’exportation. Video Editor basculera automatiquement en repli.",
-          "fix": "Pour une exportation par worker plus rapide, remplacez les images animées par des clips vidéo avant d’exporter."
+          "title": "Les images animées utilisent le rendu de compatibilité",
+          "detail": "Les éléments GIF/WebP utilisent automatiquement le chemin de rendu de compatibilité.",
+          "fix": "Pour un export matériel plus rapide, remplacez les images animées par des clips vidéo avant d’exporter."
         },
         "worker-audio-context-fallback": {
-          "title": "Le mixage audio nécessite un repli sur le thread principal",
-          "detail": "OfflineAudioContext n’est pas disponible dans le worker d’exportation ; le rendu audio s’exécutera donc sur le thread principal."
+          "title": "Le mixage audio utilise le rendu de compatibilité",
+          "detail": "Le mixage audio matériel est indisponible ici ; le rendu audio utilisera le chemin de compatibilité."
         },
         "missing-media-blocks-export": {
           "title": "Les médias manquants bloquent l’exportation",
@@ -237,8 +237,8 @@
           "fix": "Exportez d’abord une plage d’entrée/sortie plus courte pour une validation rapide."
         },
         "worker-export-ready": {
-          "title": "Chemin d’exportation par worker prêt",
-          "detail": "Le worker d’exportation peut rendre cette composition sans repli connu sur le thread principal."
+          "title": "Moteur natif prêt",
+          "detail": "Le moteur natif est prêt à effectuer le rendu et l’encodage de cette composition directement sur le disque."
         }
       }
     }

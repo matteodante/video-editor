@@ -29,7 +29,6 @@ import { serializeSrt } from '@/shared/utils/subtitles'
 import {
   chooseExportDestination,
   containerForMimeType,
-  releaseTemporaryExportOutput,
   writeBlobToDestination,
   type ExportDestination,
 } from '../deps/renderer'
@@ -177,9 +176,7 @@ export function useClientRender(): UseClientRenderReturn {
       }
 
       try {
-        const previousResult = resultRef.current
         resultRef.current = null
-        void releaseTemporaryExportOutput(previousResult)
         setIsExporting(true)
         setProgress(0)
         setProgressMessage(undefined)
@@ -537,15 +534,12 @@ export function useClientRender(): UseClientRenderReturn {
     setStatus('idle')
     setError(null)
     setSavedTo(null)
-    const previousResult = resultRef.current
     resultRef.current = null
-    void releaseTemporaryExportOutput(previousResult)
     setResult(null)
   }, [])
 
   useEffect(
     () => () => {
-      void releaseTemporaryExportOutput(resultRef.current)
       resultRef.current = null
     },
     [],

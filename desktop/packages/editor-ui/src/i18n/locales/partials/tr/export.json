@@ -37,7 +37,7 @@
       "encoding": "Kodlanıyor…",
       "finalizing": "Tamamlanıyor…",
       "framesLabel": "Kareler",
-      "keepTabOpen": "Lütfen bu sekmeyi açık tutun.",
+      "keepTabOpen": "Dışa aktarma tamamlanana kadar uygulamayı açık tutun.",
       "preparing": "Hazırlanıyor…",
       "rendering": "İşleniyor…"
     },
@@ -159,7 +159,7 @@
     "preflight": {
       "checking": "Dışa aktarma ön denetimi yapılıyor…",
       "title": "Dışa aktarma ön denetimi",
-      "workerPath": "Worker yolu",
+      "workerPath": "Yerel Motor",
       "smartCopyPath": "Akıllı kopya yolu",
       "fallback": "Ana iş parçacığına geri dönüş",
       "checks": {
@@ -174,9 +174,9 @@
         },
         "video-codec-unavailable": {
           "title": "Seçilen biçim kodlanamıyor",
-          "detail": "Bu tarayıcı seçilen dışa aktarma ayarlarını kodlayamıyor.",
+          "detail": "Yerel dışa aktarıcı seçilen dışa aktarma ayarlarını kodlayamıyor.",
           "detailWithError": "{{error}}",
-          "fix": "Farklı bir biçim/kodek seçin veya güncel bir Chromium tarayıcı deneyin."
+          "fix": "Bu sistem tarafından desteklenen başka bir biçim veya kodek seçin."
         },
         "audio-export-ready": {
           "title": "Ses dışa aktarımı hazır",
@@ -190,7 +190,7 @@
         },
         "video-codec-supported": {
           "title": "Video kodeği destekleniyor",
-          "detail": "{{codec}} bu tarayıcıda {{container}} olarak kodlanabilir."
+          "detail": "{{codec}}, yerel motor tarafından {{container}} olarak kodlanabilir."
         },
         "smart-copy-ready": {
           "title": "Akıllı kopya hazır",
@@ -198,26 +198,26 @@
         },
         "audio-codec-supported": {
           "title": "Ses kodeği destekleniyor",
-          "detail": "{{codec}} ses bu tarayıcıda {{container}} içinde kodlanabilir."
+          "detail": "{{codec}} sesi yerel motor tarafından {{container}} içinde kodlanabilir."
         },
         "audio-codec-unavailable": {
           "title": "Ses kodeği kullanılamıyor",
-          "detail": "Bu tarayıcı {{container}} için {{codec}} ses kodlayamıyor.",
-          "fix": "Opus ses için WebM veya MKV seçin ya da desteklenen bir tarayıcıya güncelleyin."
+          "detail": "Yerel dışa aktarıcı {{container}} için {{codec}} sesini kodlayamıyor.",
+          "fix": "Bu sistem tarafından desteklenen başka bir kapsayıcı veya ses kodeği seçin."
         },
         "worker-unavailable-fallback": {
-          "title": "Worker ile dışa aktarma kullanılamıyor",
-          "detail": "Bu tarayıcı/oturum dışa aktarma worker’larını başlatamıyor, bu yüzden render ana iş parçacığında çalışacak.",
-          "fix": "Sekmeyi odakta tutun ve dışa aktarma sırasında ağır etkileşimlerden kaçının."
+          "title": "Arka planda render kullanılamıyor",
+          "detail": "Bu oturumda arka planda render kullanılamıyor, bu nedenle dışa aktarma uyumluluk modunda çalışacak.",
+          "fix": "Dışa aktarma sırasında pencereyi açık tutun ve yoğun işlemlerden kaçının."
         },
         "worker-animated-image-fallback": {
-          "title": "Animasyonlu görseller ana iş parçacığında dışa aktarma gerektirir",
-          "detail": "GIF/WebP görsel öğeleri henüz dışa aktarma worker’ında render edilemiyor. Video Editor otomatik olarak geri dönüş yolunu kullanacak.",
-          "fix": "Daha hızlı worker dışa aktarımı için, dışa aktarmadan önce animasyonlu görselleri video kliplerle değiştirin."
+          "title": "Hareketli görseller uyumluluk renderını kullanır",
+          "detail": "GIF/WebP görsel öğeleri otomatik olarak uyumluluk render yolunu kullanır.",
+          "fix": "Daha hızlı donanım dışa aktarımı için dışa aktarmadan önce hareketli görselleri video kliplerle değiştirin."
         },
         "worker-audio-context-fallback": {
-          "title": "Ses miksajı ana iş parçacığına geri dönüş gerektirir",
-          "detail": "OfflineAudioContext dışa aktarma worker’ında kullanılamıyor, bu nedenle ses render’ı ana iş parçacığında çalışacak."
+          "title": "Ses miksi uyumluluk renderını kullanır",
+          "detail": "Donanım ses miksi burada kullanılamıyor, bu nedenle ses renderı uyumluluk yolunu kullanacak."
         },
         "missing-media-blocks-export": {
           "title": "Eksik medya dışa aktarmayı engelliyor",
@@ -237,8 +237,8 @@
           "fix": "Hızlı doğrulama için önce daha kısa bir giriş/çıkış aralığı dışa aktarın."
         },
         "worker-export-ready": {
-          "title": "Worker dışa aktarma yolu hazır",
-          "detail": "Dışa aktarma worker’ı bu kompozisyonu bilinen bir ana iş parçacığı geri dönüşü olmadan render edebilir."
+          "title": "Yerel Motor hazır",
+          "detail": "Yerel motor bu kompozisyonu doğrudan diske işleyip kodlamaya hazır."
         }
       }
     }

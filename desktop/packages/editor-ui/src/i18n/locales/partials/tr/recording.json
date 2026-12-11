@@ -23,9 +23,9 @@
     "headphonesHint": "Zaman çizelgesi sesinin mikrofon tarafından yakalanmaması için kulaklık kullanın.",
     "fileNamePrefix": "voiceover",
     "errors": {
-      "unsupported": "Mikrofonla kayıt bu tarayıcıda desteklenmiyor.",
+      "unsupported": "Mikrofon kaydı bu sistemde kullanılamıyor.",
       "noProject": "Kayıt yapmadan önce bir proje açın.",
-      "permissionDenied": "Mikrofon erişimi engellendi. Tarayıcınızda mikrofon erişimine izin verip tekrar deneyin.",
+      "permissionDenied": "Mikrofon erişimi engellendi. Sistem ayarlarından mikrofon iznini verin ve tekrar deneyin.",
       "noDevice": "Mikrofon bulunamadı. Bir mikrofon bağlayıp tekrar deneyin.",
       "deviceBusy": "Mikrofon başka bir uygulama tarafından kullanılıyor.",
       "startFailed": "Kayıt başlatılamadı. Lütfen tekrar deneyin.",

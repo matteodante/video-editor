@@ -23,9 +23,9 @@
     "headphonesHint": "Utilisez un casque pour que l’audio de la chronologie ne soit pas capté par le micro.",
     "fileNamePrefix": "voiceover",
     "errors": {
-      "unsupported": "L’enregistrement au microphone n’est pas pris en charge par ce navigateur.",
+      "unsupported": "L’enregistrement par microphone n’est pas disponible sur ce système.",
       "noProject": "Ouvrez un projet avant d’enregistrer.",
-      "permissionDenied": "L’accès au microphone a été bloqué. Autorisez l’accès au micro dans votre navigateur et réessayez.",
+      "permissionDenied": "L’accès au microphone a été bloqué. Autorisez le microphone dans les réglages système et réessayez.",
       "noDevice": "Aucun microphone détecté. Connectez un micro et réessayez.",
       "deviceBusy": "Le microphone est utilisé par une autre application.",
       "startFailed": "Impossible de démarrer l’enregistrement. Veuillez réessayer.",

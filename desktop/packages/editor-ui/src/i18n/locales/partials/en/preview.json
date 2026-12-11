@@ -98,7 +98,7 @@
       "noCompatibleTrack": "No unlocked compatible track is available for this drop.",
       "unableToLoadMedia": "Unable to load dropped media.",
       "mediaNoLongerAvailable": "Dropped media is no longer available.",
-      "dragDropUnsupported": "Drag-drop is not supported in this browser. Use Chrome or Edge.",
+      "dragDropUnsupported": "Drag-and-drop import is unavailable here. Use the Import button instead.",
       "filesRejected": "Some files were rejected: {{errors}}",
       "dropAudioOnTimeline": "Drop audio on the timeline instead.",
       "unableToInspectVideo": "Unable to inspect dropped video.",

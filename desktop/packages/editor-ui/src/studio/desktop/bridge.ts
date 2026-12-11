@@ -13,7 +13,6 @@ export interface DesktopBridge {
 declare global {
   interface Window {
     editorHost?: HostBridge
-    dronecleanDesktop?: DesktopBridge
   }
 }
 
@@ -46,10 +45,19 @@ export function requireNativeFilesHost(): NativeFilesBridge {
   return files
 }
 
+/** Reads UTF-8 text from an absolute local file path returned by a native file picker via the local media protocol. */
+export async function readNativeTextFile(absPath: string): Promise<string> {
+  const files = requireNativeFilesHost()
+  const url = await files.mediaUrl(absPath)
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Failed to read native file (${response.status})`)
+  }
+  return response.text()
+}
+
 export function getDesktopBridge(): DesktopBridge | undefined {
   if (typeof window === 'undefined') return undefined
-  const bridge = window.dronecleanDesktop
-  if (bridge?.version === 1) return bridge
   const files = window.editorHost?.files
   if (files) {
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''

@@ -98,7 +98,7 @@
       "noCompatibleTrack": "Für dieses Ablegen ist keine entsperrte kompatible Spur verfügbar.",
       "unableToLoadMedia": "Abgelegtes Medium konnte nicht geladen werden.",
       "mediaNoLongerAvailable": "Das abgelegte Medium ist nicht mehr verfügbar.",
-      "dragDropUnsupported": "Drag-and-drop wird in diesem Browser nicht unterstützt. Verwende Chrome oder Edge.",
+      "dragDropUnsupported": "Import per Drag-and-Drop ist hier nicht verfügbar. Verwende stattdessen die Schaltfläche „Importieren“.",
       "filesRejected": "Einige Dateien wurden abgelehnt: {{errors}}",
       "dropAudioOnTimeline": "Lege Audio stattdessen auf der Timeline ab.",
       "unableToInspectVideo": "Abgelegtes Video konnte nicht geprüft werden.",

@@ -98,7 +98,7 @@
       "noCompatibleTrack": "이 드롭에 사용할 수 있는 잠금 해제된 호환 트랙이 없습니다.",
       "unableToLoadMedia": "드롭한 미디어를 불러올 수 없습니다.",
       "mediaNoLongerAvailable": "드롭한 미디어를 더 이상 사용할 수 없습니다.",
-      "dragDropUnsupported": "이 브라우저는 드래그 앤 드롭을 지원하지 않습니다. Chrome 또는 Edge를 사용하세요.",
+      "dragDropUnsupported": "여기서는 끌어다 놓기 가져오기를 사용할 수 없습니다. 대신 가져오기 버튼을 사용하세요.",
       "filesRejected": "일부 파일이 거부되었습니다: {{errors}}",
       "dropAudioOnTimeline": "오디오는 타임라인에 놓으세요.",
       "unableToInspectVideo": "드롭한 비디오를 검사할 수 없습니다.",

@@ -12,17 +12,14 @@ describe('askDesktopMicrophone', () => {
     }
   })
 
-  it('prefers window.editorHost.audio.requestMicrophone when available', async () => {
+  it('requests microphone access through window.editorHost.audio.requestMicrophone', async () => {
     const requestMicrophone = vi.fn(async () => 'granted' as const)
-    const legacyRequest = vi.fn(async () => 'denied' as const)
     ;(globalThis as { window?: unknown }).window = {
       editorHost: { audio: { requestMicrophone } },
-      dronecleanDesktop: { microphone: { request: legacyRequest } },
     }
 
     await expect(askDesktopMicrophone()).resolves.toBe('granted')
     expect(requestMicrophone).toHaveBeenCalledTimes(1)
-    expect(legacyRequest).not.toHaveBeenCalled()
   })
 
   it('returns denied from editorHost and null when editorHost rejects or is absent', async () => {

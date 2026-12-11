@@ -282,7 +282,7 @@
     "importTooltip": ".cube 形式の 3D LUT ファイルを読み込みます",
     "importFailed": "この .cube ファイルを読み込めませんでした",
     "intensity": "強度",
-    "unsupportedBrowser": "LUT の読み込みには Chromium ベースのブラウザが必要です"
+    "unsupportedBrowser": "ファイル選択ダイアログを使用できません。アプリを開き直すか、.cube ファイルを直接ドロップしてください。"
   },
   "names": {
     "gpu-hue-curves": "色相カーブ",

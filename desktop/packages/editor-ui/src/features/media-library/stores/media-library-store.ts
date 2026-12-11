@@ -701,7 +701,9 @@ if (!hotStore) {
       filmstripCache.setMediaPathResolver(resolveMediaDiskPath)
       waveformCache.setMediaPathResolver(resolveMediaDiskPath)
     })
-    .catch(() => {})
+    .catch((error) => {
+      logger.warn('[MediaLibraryStore] Failed to wire filmstrip/waveform media path resolvers:', error)
+    })
 }
 
 export const useFilteredMediaItems = () => {

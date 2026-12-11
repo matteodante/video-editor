@@ -1,5 +1,66 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyI18nOverrides, i18n, i18nReady, loadLanguageResources } from './index'
+import { SUPPORTED_LANGUAGE_CODES } from './languages'
+
+type LocaleTree = Record<string, unknown>
+
+const baseRawLocales = import.meta.glob<string>('./locales/*.json', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+})
+const partialRawLocales = import.meta.glob<string>('./locales/partials/*/*.json', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+})
+
+function isPlainObject(value: unknown): value is LocaleTree {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function collectLeafKeys(tree: LocaleTree, prefix = ''): string[] {
+  const keys: string[] = []
+  for (const [k, v] of Object.entries(tree)) {
+    const full = prefix ? `${prefix}.${k}` : k
+    if (isPlainObject(v)) keys.push(...collectLeafKeys(v, full))
+    else keys.push(full)
+  }
+  return keys
+}
+
+describe('i18n locale deduplication guard (ARCH2-05)', () => {
+  it('has zero duplicate leaf keys across base and partial JSON files in every locale', () => {
+    const collisions: string[] = []
+    for (const lang of SUPPORTED_LANGUAGE_CODES) {
+      const seen = new Map<string, string>()
+      const baseRel = `./locales/${lang}.json`
+      const baseRaw = baseRawLocales[baseRel]
+      expect(baseRaw).toBeDefined()
+      const baseSlice = JSON.parse(baseRaw ?? '{}') as LocaleTree
+      for (const key of collectLeafKeys(baseSlice)) {
+        seen.set(key, baseRel)
+      }
+      const prefix = `./locales/partials/${lang}/`
+      const partials = Object.entries(partialRawLocales)
+        .filter(([p]) => p.startsWith(prefix))
+        .sort(([a], [b]) => a.localeCompare(b))
+      for (const [rel, rawText] of partials) {
+        const raw = JSON.parse(rawText) as LocaleTree
+        const normalized = rel.endsWith('/effects.json') && !isPlainObject(raw.effects) ? { effects: raw } : raw
+        for (const key of collectLeafKeys(normalized)) {
+          const prev = seen.get(key)
+          if (prev !== undefined) {
+            collisions.push(`[${lang}] ${key}: ${prev} vs ${rel}`)
+          } else {
+            seen.set(key, rel)
+          }
+        }
+      }
+    }
+    expect(collisions).toEqual([])
+  })
+})
 
 describe('i18n overrides', () => {
   afterEach(() => {

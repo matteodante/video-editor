@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "Esto eliminará permanentemente {{count}} proyecto(s) y cualquier medio al que hagan referencia exclusivamente. Esta acción no se puede deshacer.",
       "deleteForeverConfirmDescription": "Esto eliminará permanentemente \"{{name}}\" y cualquier medio al que haga referencia exclusivamente. Esta acción no se puede deshacer."
     },
-    "legacyMigration": {
-      "migratedToast": "Se migraron {{projects}} proyecto(s) y {{media}} elemento(s) multimedia",
-      "migrationFailed": "La migración falló",
-      "storageCleared": "Almacenamiento heredado del navegador borrado",
-      "storageClearFailed": "No se pudo borrar el almacenamiento heredado",
-      "preparing": "Preparando la migración...",
-      "counts": "{{processed}} de {{total}}",
-      "runningHint": "Esto puede tardar un momento en bibliotecas grandes. No cierres esta pestaña.",
-      "completeTitle": "Migración completada",
-      "completeSummary": "{{projects}} proyecto(s), {{media}} medios, {{thumbnails}} miniatura(s), {{transcripts}} transcripción(es)",
-      "errorsLogged_one": "{{count}} error registrado",
-      "errorsLogged_other": "{{count}} errores registrados",
-      "deleteStorage": "Eliminar almacenamiento heredado",
-      "deleteStorageConfirmTitle": "¿Eliminar el almacenamiento heredado del navegador?",
-      "deleteStorageConfirmDescription": "Esto elimina permanentemente la antigua base de datos IndexedDB (<code>video-editor-db</code>) de este navegador. Tu carpeta de espacio de trabajo no se ve afectada. Hazlo solo después de verificar que la migración fue correcta.",
-      "promptTitle": "Proyectos heredados encontrados",
-      "promptDescription": "Los proyectos existentes anteriores a la migración a la carpeta de espacio de trabajo están en el IndexedDB de este navegador. Llévalos a tu espacio de trabajo para verlos junto a los nuevos proyectos.",
-      "migrate": "Migrar"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "El reintento tuvo éxito: todos los elementos se migraron.",
       "retryStillFailing_one": "El reintento se completó con {{count}} elemento que aún falla.",
@@ -178,20 +159,14 @@
       "retryHint": "Reintenta para copiar lo que aún falte de la base de datos heredada."
     },
     "workspaceGate": {
-      "unsupportedBrowser": "Navegador no compatible",
-      "unsupportedBrowserDescription": "Video Editor requiere un navegador basado en Chromium (Chrome, Edge, Brave, Arc) para su almacenamiento en carpeta de espacio de trabajo. Firefox y Safari aún no admiten la File System Access API.",
       "pickTitle": "Elige tu carpeta de espacio de trabajo",
       "pickDescription": "Video Editor almacena todos tus proyectos, medios y cachés como archivos sencillos en una carpeta que tú controlas. Elige cualquier carpeta del disco: tus proyectos vivirán allí.",
       "chooseFolder": "Elegir carpeta",
       "workspaceGuide": "Guía del espacio de trabajo",
       "pickTip": "Consejo: elige una carpeta en Dropbox, iCloud o Google Drive para sincronizar proyectos entre dispositivos. Puedes moverla más tarde.",
-      "reconnectTitle": "Vuelve a conectar tu espacio de trabajo",
-      "reconnectDescription": "Necesitamos permiso para acceder a <code>{{name}}</code> de nuevo. Esto ocurre automáticamente entre sesiones del navegador.",
       "chooseDifferentFolder": "Elegir otra carpeta",
-      "reconnect": "Reconectar",
       "folderPermissionDenied": "No se concedió el permiso. Elige una carpeta y permite acceso de lectura/escritura para continuar.",
       "folderPickFailed": "Video Editor no pudo abrir esa carpeta. Prueba una carpeta normal que puedas editar y concede acceso de lectura/escritura.",
-      "reconnectPermissionDenied": "Permiso denegado. Reconecta el espacio de trabajo o elige otra carpeta.",
       "temporaryFolder": "Esta carpeta es una carpeta temporal del sistema: el sistema puede borrarla, y tus proyectos con ella. Elige otra carpeta.",
       "unreachableFolder": "No se pudo abrir la carpeta de trabajo «{{name}}»: se movió, se renombró o se eliminó, o no se puede escribir en ella. Elige una carpeta."
     },
@@ -199,7 +174,6 @@
       "title": "Esta carpeta está abierta en otra ventana de Video Editor",
       "heldSince": "{{holder}} tiene esta carpeta abierta desde {{time}}.",
       "holderDesktop": "La app Video Editor en este Mac",
-      "holderWeb": "Una ventana del navegador de Video Editor",
       "stale": "Dejó de dar señal hace más de un minuto, así que ya no está en ejecución. Puedes tomar el control.",
       "takeOver": "Tomar el control",
       "readOnly": "Este espacio de trabajo está abierto en otra ventana; los cambios aquí no se guardan",
@@ -265,11 +239,6 @@
       "createInSubfolder": "Crear en la subcarpeta <code>{{folder}}</code>",
       "mediaWillBeSavedTo": "Los medios se guardarán en:",
       "startImport": "Iniciar importación"
-    },
-    "desktopNotice": {
-      "message": "La app de escritorio añade másteres de 10 bits, el agente de IA y ningún límite del navegador.",
-      "link": "Obtener la app de escritorio",
-      "dismiss": "Cerrar"
     },
     "settings": {
       "localInference": {

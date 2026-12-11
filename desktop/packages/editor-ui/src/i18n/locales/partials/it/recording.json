@@ -23,9 +23,9 @@
     "headphonesHint": "Usa le cuffie, così l'audio della timeline non viene catturato dal microfono.",
     "fileNamePrefix": "voce-fuori-campo",
     "errors": {
-      "unsupported": "La registrazione dal microfono non è supportata in questo browser.",
+      "unsupported": "La registrazione da microfono non è disponibile su questo sistema.",
       "noProject": "Apri un progetto prima di registrare.",
-      "permissionDenied": "L'accesso al microfono è stato bloccato. Consenti l'accesso al microfono nel browser e riprova.",
+      "permissionDenied": "L’accesso al microfono è stato bloccato. Consenti l’accesso al microfono nelle impostazioni di sistema e riprova.",
       "noDevice": "Nessun microfono trovato. Collega un microfono e riprova.",
       "deviceBusy": "Il microfono è in uso da un'altra app.",
       "startFailed": "Impossibile avviare la registrazione. Riprova.",

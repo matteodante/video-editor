@@ -148,25 +148,6 @@
       "emptyTrashConfirmDescription": "Isso excluirá permanentemente {{count}} projeto(s) e qualquer mídia que eles referenciem exclusivamente. Esta ação não pode ser desfeita.",
       "deleteForeverConfirmDescription": "Isso excluirá permanentemente \"{{name}}\" e qualquer mídia que ele referencie exclusivamente. Esta ação não pode ser desfeita."
     },
-    "legacyMigration": {
-      "migratedToast": "{{projects}} projeto(s) e {{media}} item(ns) de mídia migrados",
-      "migrationFailed": "Falha na migração",
-      "storageCleared": "Armazenamento antigo do navegador limpo",
-      "storageClearFailed": "Falha ao limpar o armazenamento antigo",
-      "preparing": "Preparando a migração...",
-      "counts": "{{processed}} de {{total}}",
-      "runningHint": "Isso pode levar um momento para bibliotecas grandes. Não feche esta aba.",
-      "completeTitle": "Migração concluída",
-      "completeSummary": "{{projects}} projeto(s), {{media}} mídias, {{thumbnails}} miniatura(s), {{transcripts}} transcrição(ões)",
-      "errorsLogged_one": "{{count}} erro registrado",
-      "errorsLogged_other": "{{count}} erros registrados",
-      "deleteStorage": "Excluir armazenamento antigo",
-      "deleteStorageConfirmTitle": "Excluir o armazenamento antigo do navegador?",
-      "deleteStorageConfirmDescription": "Isso exclui permanentemente o antigo banco de dados IndexedDB (<code>video-editor-db</code>) deste navegador. Sua pasta de área de trabalho não é afetada. Faça isso apenas depois de verificar que a migração foi bem-sucedida.",
-      "promptTitle": "Projetos antigos encontrados",
-      "promptDescription": "Projetos existentes anteriores à migração para a pasta de área de trabalho estão no IndexedDB deste navegador. Traga-os para sua área de trabalho para vê-los ao lado dos novos projetos.",
-      "migrate": "Migrar"
-    },
     "legacyMigrationErrors": {
       "retrySucceeded": "Nova tentativa bem-sucedida — todos os itens foram migrados.",
       "retryStillFailing_one": "Nova tentativa concluída com {{count}} item ainda falhando.",
@@ -178,20 +159,14 @@
       "retryHint": "Tente novamente para copiar tudo o que ainda falta do banco de dados antigo."
     },
     "workspaceGate": {
-      "unsupportedBrowser": "Navegador não compatível",
-      "unsupportedBrowserDescription": "O Video Editor requer um navegador baseado em Chromium (Chrome, Edge, Brave, Arc) para seu armazenamento em pasta de área de trabalho. Firefox e Safari ainda não oferecem suporte à File System Access API.",
       "pickTitle": "Escolha sua pasta de área de trabalho",
       "pickDescription": "O Video Editor armazena todos os seus projetos, mídias e caches como arquivos simples em uma pasta que você controla. Escolha qualquer pasta no disco — seus projetos viverão lá.",
       "chooseFolder": "Escolher pasta",
       "workspaceGuide": "Guia do espaço de trabalho",
       "pickTip": "Dica: escolha uma pasta no Dropbox, iCloud ou Google Drive para sincronizar projetos entre dispositivos. Você pode movê-la depois.",
-      "reconnectTitle": "Reconecte sua área de trabalho",
-      "reconnectDescription": "Precisamos de permissão para acessar <code>{{name}}</code> novamente. Isso acontece automaticamente entre as sessões do navegador.",
       "chooseDifferentFolder": "Escolher outra pasta",
-      "reconnect": "Reconectar",
       "folderPermissionDenied": "A permissão não foi concedida. Escolha uma pasta e permita acesso de leitura/gravação para continuar.",
       "folderPickFailed": "O Video Editor não conseguiu abrir essa pasta. Tente uma pasta normal que você possa editar e conceda acesso de leitura/gravação.",
-      "reconnectPermissionDenied": "Permissão negada. Reconecte o espaço de trabalho ou escolha outra pasta.",
       "temporaryFolder": "Esta pasta é uma pasta temporária do sistema: o sistema pode apagá-la, e seus projetos junto. Escolha outra pasta.",
       "unreachableFolder": "Não foi possível abrir a pasta de trabalho “{{name}}”: ela foi movida, renomeada ou excluída, ou não pode ser gravada. Escolha uma pasta."
     },
@@ -199,7 +174,6 @@
       "title": "Esta pasta está aberta em outra janela do Video Editor",
       "heldSince": "{{holder}} está com esta pasta aberta desde {{time}}.",
       "holderDesktop": "O aplicativo Video Editor neste Mac",
-      "holderWeb": "Uma janela do navegador do Video Editor",
       "stale": "Ele parou de enviar sinal há mais de um minuto, então não está mais em execução. Você pode assumir.",
       "takeOver": "Assumir",
       "readOnly": "Este espaço de trabalho está aberto em outra janela; as alterações feitas aqui não são salvas",
@@ -265,11 +239,6 @@
       "createInSubfolder": "Criar na subpasta <code>{{folder}}</code>",
       "mediaWillBeSavedTo": "As mídias serão salvas em:",
       "startImport": "Iniciar importação"
-    },
-    "desktopNotice": {
-      "message": "O app para desktop traz masters de 10 bits, o agente de IA e nenhum limite do navegador.",
-      "link": "Baixar o app para desktop",
-      "dismiss": "Fechar"
     },
     "settings": {
       "localInference": {

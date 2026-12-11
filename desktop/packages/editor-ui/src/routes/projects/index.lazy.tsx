@@ -1,10 +1,104 @@
 import { createLazyFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import type { NativeFilesBridge } from '@editor/host-bridge'
 import { toast } from 'sonner'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('ProjectsIndex')
+
+function joinNativePath(dirPath: string, child: string): string {
+  const sep = dirPath.includes('\\') ? '\\' : '/'
+  const trimmed = dirPath.replace(/[/\\]+$/, '')
+  return `${trimmed}${sep}${child}`
+}
+
+async function chunkToBytes(chunk: unknown): Promise<Uint8Array> {
+  if (chunk instanceof Uint8Array) return chunk
+  if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk)
+  if (ArrayBuffer.isView(chunk)) {
+    return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+  }
+  if (chunk instanceof Blob) {
+    return new Uint8Array(await chunk.arrayBuffer())
+  }
+  if (typeof chunk === 'string') {
+    return new TextEncoder().encode(chunk)
+  }
+  throw new TypeError('Unsupported write chunk type')
+}
+
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  let total = 0
+  for (const chunk of chunks) total += chunk.byteLength
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+function createNativeDirectoryHandle(
+  dirPath: string,
+  nativeFiles: NativeFilesBridge,
+): FileSystemDirectoryHandle {
+  const dirName = dirPath.split(/[/\\]/).filter(Boolean).pop() ?? dirPath
+
+  const createFileHandle = (filePath: string, fileName: string): FileSystemFileHandle => {
+    let lastWritten: Uint8Array | null = null
+    return {
+      kind: 'file',
+      name: fileName,
+      async getFile(): Promise<globalThis.File> {
+        if (lastWritten === null) {
+          throw new Error(`File ${fileName} has not been written yet`)
+        }
+        const copy = new Uint8Array(lastWritten.byteLength)
+        copy.set(lastWritten)
+        return new globalThis.File([copy.buffer], fileName)
+      },
+      async createWritable() {
+        const chunks: Uint8Array[] = []
+        return {
+          async write(data: unknown) {
+            chunks.push(await chunkToBytes(data))
+          },
+          async close() {
+            const combined = concatBytes(chunks)
+            await nativeFiles.writeBinaryFile(filePath, combined)
+            lastWritten = combined
+          },
+          async abort() {
+            chunks.length = 0
+          },
+        }
+      },
+    } as unknown as FileSystemFileHandle
+  }
+
+  return {
+    kind: 'directory',
+    name: dirName,
+    async getDirectoryHandle(name: string): Promise<FileSystemDirectoryHandle> {
+      return createNativeDirectoryHandle(joinNativePath(dirPath, name), nativeFiles)
+    },
+    async getFileHandle(
+      name: string,
+      options?: FileSystemGetFileOptions,
+    ): Promise<FileSystemFileHandle> {
+      const filePath = joinNativePath(dirPath, name)
+      if (!options?.create) {
+        const stats = await nativeFiles.statPaths([filePath])
+        if (!stats[filePath]) {
+          throw new DOMException(`File not found: ${name}`, 'NotFoundError')
+        }
+      }
+      return createFileHandle(filePath, name)
+    },
+  } as unknown as FileSystemDirectoryHandle
+}
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Plus, Upload, FolderOpen, File, BookOpen } from 'lucide-react'
@@ -107,6 +201,16 @@ function ProjectsIndex() {
 
   const handleSelectDestination = async () => {
     try {
+      const nativeFiles = typeof window !== 'undefined' ? window.editorHost?.files : undefined
+      if (nativeFiles) {
+        const pickedDir = await nativeFiles.pickDirectory()
+        if (!pickedDir) return
+        setDestinationDir(createNativeDirectoryHandle(pickedDir, nativeFiles))
+        setDestinationName(pickedDir)
+        setImportError(null)
+        return
+      }
+
       const dirHandle = await window.showDirectoryPicker({
         id: 'freecut-import',
         mode: 'readwrite',
@@ -188,10 +292,11 @@ function ProjectsIndex() {
 
   const getFullDestinationPath = (): string => {
     if (!destinationName) return ''
-    const parts = [destinationName]
+    const sep = destinationName.includes('\\') ? '\\' : '/'
+    const parts = [destinationName.replace(/[/\\]+$/, '')]
     if (useProjectsFolder) parts.push(PROJECTS_FOLDER_NAME)
     if (projectNameFromFile) parts.push(projectNameFromFile)
-    return parts.join('/')
+    return parts.join(sep)
   }
 
   const formatFileSize = (bytes: number): string => {
