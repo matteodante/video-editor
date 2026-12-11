@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "3D-Licht",
+      "remove": "Licht entfernen",
+      "type": "Lichttyp",
+      "kinds": {
+        "point": "Punktlicht",
+        "spot": "Spotlicht",
+        "directional": "Gerichtet",
+        "ambient": "Umgebungslicht"
+      },
+      "color": "Farbe",
+      "intensity": "Intensität",
+      "position": "Position",
+      "target": "Ziel",
+      "direction": "Richtung",
+      "coneAngle": "Kegelwinkel",
+      "coneFeather": "Kegelweichzeichnung",
+      "falloff": "Abnahme",
+      "falloffModes": {
+        "none": "Keine",
+        "smooth": "Weich",
+        "inverseSquareClamped": "Invers quadratisch begrenzt"
+      },
+      "castsShadows": "Wirft Schatten",
+      "shadowDarkness": "Schattendunkelheit",
+      "shadowDiffusion": "Schattendiffusion",
+      "shadowBias": "Schatten-Bias"
+    },
+    "extrusion": {
+      "title": "3D-Extrusion",
+      "enable": "Extrudieren",
+      "depth": "Extrusionstiefe",
+      "bevelStyle": "Fasenstil",
+      "bevelStyles": {
+        "none": "Keine",
+        "angular": "Winklig",
+        "concave": "Konkav",
+        "convex": "Konvex"
+      },
+      "bevelDepth": "Fasentiefe",
+      "bevelSegments": "Fasensegmente",
+      "frontMaterial": "Vorderseitenmaterial",
+      "bevelMaterial": "Fasenmaterial",
+      "sideMaterial": "Seitenmaterial"
+    },
+    "material": {
+      "baseColor": "Grundfarbe",
+      "metallic": "Metallisch",
+      "roughness": "Rauheit"
+    },
+    "gltf": {
+      "title": "3D-Modell (glTF / GLB)",
+      "pbrPreview": "PBR-Materialvorschau",
+      "scale": "Modellskalierung",
+      "iblIntensity": "IBL-Umgebung",
+      "baseColorTint": "Grundfarbtönung",
+      "castsShadows": "Wirft Schatten",
+      "receivesShadows": "Empfängt Schatten"
+    }
+  }
+}

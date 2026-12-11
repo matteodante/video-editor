@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import {
+  ExtrusionInspector,
+  GltfMaterialPanel,
+  LightInspector,
+  createDefaultExtrusion,
+  createDefaultGltfModel,
+  createDefaultLight3D,
+  hexToRgbUnit,
+  normalizeExtrusion,
+  normalizeGltfModel,
+  normalizeLight3D,
+  rgbUnitToHex,
+} from './index'
+
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const t = (key: string) => key
+  return { ...actual, useTranslation: () => ({ t, ready: true }) }
+})
+
+describe('scene3d lights, extrusion, and glTF UI', () => {
+  it('normalizes light, extrusion, glTF, and hex color helpers safely', () => {
+    expect(rgbUnitToHex([1, 0.5, 0])).toBe('#ff8000')
+    const [r, g, b] = hexToRgbUnit('#336699')
+    expect(r).toBeCloseTo(0.2, 2)
+    expect(g).toBeCloseTo(0.4, 2)
+    expect(b).toBeCloseTo(0.6, 2)
+
+    const clampedLight = normalizeLight3D({
+      ...createDefaultLight3D('l1', 'spot'),
+      intensity: -5,
+      coneAngleDeg: 360,
+      coneFeather: 2.5,
+      shadowDarkness: 4,
+      shadowDiffusion: 99,
+      shadowBias: 0.5,
+    })
+    expect(clampedLight.intensity).toBe(0)
+    expect(clampedLight.coneAngleDeg).toBe(178)
+    expect(clampedLight.coneFeather).toBe(1)
+    expect(clampedLight.shadowDarkness).toBe(1)
+    expect(clampedLight.shadowDiffusion).toBe(16)
+    expect(clampedLight.shadowBias).toBe(0.1)
+
+    const clampedExt = normalizeExtrusion({
+      ...createDefaultExtrusion(),
+      depth: -10,
+      bevelSegments: 99,
+      frontMaterial: {
+        ...createDefaultExtrusion().frontMaterial,
+        metallic: 2,
+        roughness: 0,
+      },
+    })
+    expect(clampedExt.depth).toBe(0)
+    expect(clampedExt.bevelSegments).toBe(16)
+    expect(clampedExt.frontMaterial.metallic).toBe(1)
+    expect(clampedExt.frontMaterial.roughness).toBe(0.04)
+
+    const clampedGltf = normalizeGltfModel({
+      ...createDefaultGltfModel('m-1'),
+      scale: -2,
+      iblIntensity: 20,
+      metallicOverride: 1.8,
+      roughnessOverride: 0.0,
+    })
+    expect(clampedGltf.scale).toBe(0.001)
+    expect(clampedGltf.iblIntensity).toBe(8)
+    expect(clampedGltf.metallicOverride).toBe(1)
+    expect(clampedGltf.roughnessOverride).toBe(0.04)
+  })
+
+  it('renders LightInspector with Spot cone, falloff, and shadow controls', () => {
+    const html = renderToStaticMarkup(
+      <LightInspector
+        light={createDefaultLight3D('spot-1', 'spot')}
+        onChange={() => {}}
+        onRemove={() => {}}
+      />,
+    )
+    expect(html).toContain('data-testid="scene3d-light-inspector"')
+    expect(html).toContain('data-testid="light-kind-select"')
+    expect(html).toContain('data-testid="light-color-input"')
+    expect(html).toContain('data-testid="light-cone-angle"')
+    expect(html).toContain('data-testid="light-cone-feather"')
+    expect(html).toContain('data-testid="light-casts-shadows"')
+    expect(html).toContain('data-testid="light-shadow-darkness"')
+    expect(html).toContain('data-testid="light-shadow-diffusion"')
+    expect(html).toContain('data-testid="light-remove-button"')
+
+    const ambientHtml = renderToStaticMarkup(
+      <LightInspector light={createDefaultLight3D('amb-1', 'ambient')} onChange={() => {}} />,
+    )
+    expect(ambientHtml).not.toContain('data-testid="light-casts-shadows"')
+    expect(ambientHtml).not.toContain('data-testid="light-cone-angle"')
+  })
+
+  it('renders ExtrusionInspector with bevel styles and Front/Bevel/Side PBR materials', () => {
+    const ext = { ...createDefaultExtrusion(), bevelStyle: 'convex' as const }
+    const html = renderToStaticMarkup(<ExtrusionInspector extrusion={ext} onChange={() => {}} />)
+    expect(html).toContain('data-testid="scene3d-extrusion-inspector"')
+    expect(html).toContain('data-testid="extrusion-depth-input"')
+    expect(html).toContain('data-testid="extrusion-bevel-style"')
+    expect(html).toContain('data-testid="extrusion-bevel-depth"')
+    expect(html).toContain('data-testid="extrusion-bevel-segments"')
+    expect(html).toContain('data-testid="extrusion-front-section"')
+    expect(html).toContain('data-testid="extrusion-bevel-section"')
+    expect(html).toContain('data-testid="extrusion-side-section"')
+  })
+
+  it('renders GltfMaterialPanel with PBR metallic, roughness, IBL, shadow, and swatch controls', () => {
+    const model = {
+      ...createDefaultGltfModel('hero-glb'),
+      metallicOverride: 0.75,
+      roughnessOverride: 0.2,
+    }
+    const html = renderToStaticMarkup(<GltfMaterialPanel model={model} onChange={() => {}} />)
+    expect(html).toContain('data-testid="scene3d-gltf-panel"')
+    expect(html).toContain('data-testid="gltf-pbr-preview-swatch"')
+    expect(html).toContain('data-testid="gltf-scale-input"')
+    expect(html).toContain('data-testid="gltf-ibl-intensity"')
+    expect(html).toContain('data-testid="gltf-metallic-input"')
+    expect(html).toContain('data-testid="gltf-roughness-input"')
+    expect(html).toContain('data-testid="gltf-casts-shadows"')
+    expect(html).toContain('data-testid="gltf-receives-shadows"')
+  })
+})

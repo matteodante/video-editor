@@ -6,11 +6,23 @@
 //! and mesh/puppet deformation in PR-31) render directly into the same [`Scene3dBinTarget`]
 //! color and `Depth32Float` attachments before [`Scene3dRenderer::finalize_bin`] applies DoF.
 
+pub mod extrude;
+pub mod gltf_pbr;
+pub mod lights;
+
 use crate::compositing::Picture;
 use crate::pool::{PooledTexture, TexturePool};
 use crate::working::{self, WorkingFormat};
-pub use editor_types::scene3d::Scene3dCameraState as Scene3dCamera;
+pub use editor_types::scene3d::{ResolvedLight3D, Scene3dCameraState as Scene3dCamera};
+pub use extrude::{
+    ExtrudedMesh, PbrVertex, extrude_contours, flatten_path_verbs, verify_watertight,
+};
 use glam::{Mat4, Vec3};
+pub use gltf_pbr::{GpuMesh, PbrDrawItem, PbrMaterialParams, PbrMeshRenderer};
+pub use lights::{
+    MAX_GPU_LIGHTS, MAX_SHADOW_MAPS, SHADOW_ATLAS_SIZE, ShadowAtlas, ShadowCaster, ShadowRenderer,
+    light_gizmo_wireframe,
+};
 use wgpu::util::DeviceExt;
 
 const QUAD3D_WGSL: &str = include_str!("shaders/quad3d.wgsl");
@@ -85,6 +97,7 @@ pub struct Scene3dRenderer {
     dof_pipeline: wgpu::RenderPipeline,
     unpremul_pipeline: wgpu::RenderPipeline,
     wire_pipeline: wgpu::RenderPipeline,
+    pbr: PbrMeshRenderer,
 }
 
 impl Scene3dRenderer {
@@ -451,6 +464,8 @@ impl Scene3dRenderer {
             cache: None,
         });
 
+        let pbr = PbrMeshRenderer::new(device, format, working);
+
         Self {
             format,
             working,
@@ -467,6 +482,7 @@ impl Scene3dRenderer {
             dof_pipeline,
             unpremul_pipeline,
             wire_pipeline,
+            pbr,
         }
     }
 
@@ -480,6 +496,49 @@ impl Scene3dRenderer {
 
     pub fn pool(&self) -> &TexturePool {
         &self.pool
+    }
+
+    pub fn pbr(&self) -> &PbrMeshRenderer {
+        &self.pbr
+    }
+
+    /// Renders a lit 3D bin combining optional unlit quads (when `lights.is_empty()`), PBR meshes
+    /// (extruded 3D text/shapes, glTF models, and lit 3D quads), shadow maps, wireframes, and DoF.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_lit_bin(
+        &self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        encoder: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+        camera: &Scene3dCamera,
+        lights: &[ResolvedLight3D],
+        unlit_quads: &[Scene3dQuad<'_>],
+        pbr_draws: &[PbrDrawItem<'_>],
+        wireframe: &[Scene3dWireVertex],
+        global_ibl_scale: f32,
+    ) -> Picture {
+        let mut target = self.begin_bin(device, size);
+        let cleared_by_quads = !unlit_quads.is_empty();
+        if cleared_by_quads {
+            self.draw_quads_into(device, encoder, &mut target, camera, unlit_quads);
+        }
+        self.pbr.draw_meshes_into(
+            device,
+            queue,
+            encoder,
+            &self.pool,
+            &target,
+            !cleared_by_quads,
+            camera,
+            lights,
+            pbr_draws,
+            global_ibl_scale,
+        );
+        if !wireframe.is_empty() {
+            self.draw_wireframe_into(device, encoder, &target, camera, wireframe);
+        }
+        self.finalize_bin(device, encoder, target, camera)
     }
 
     /// Acquires pooled color + `Depth32Float` targets for a 3D render bin.

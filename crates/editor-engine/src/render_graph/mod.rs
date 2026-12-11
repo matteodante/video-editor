@@ -18,5 +18,8 @@ pub use particles::{
 pub use plugins::{
     OfxNodeRenderSpec, OfxPluginPool, OfxPoolLimits, OfxPoolStats, resolve_ofx_worker_binary,
 };
-pub use scene3d::{Scene3dViewOptions, execute_scene_3d, execute_scene_3d_with_renderer};
+pub use scene3d::{
+    Scene3dAssetCache, Scene3dViewOptions, execute_scene_3d, execute_scene_3d_with_cache,
+    execute_scene_3d_with_renderer,
+};
 pub use warp::{WarpOp, WarpPass};

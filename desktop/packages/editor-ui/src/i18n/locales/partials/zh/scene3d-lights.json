@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "3D 灯光",
+      "remove": "移除灯光",
+      "type": "灯光类型",
+      "kinds": {
+        "point": "点光源",
+        "spot": "聚光灯",
+        "directional": "平行光",
+        "ambient": "环境光"
+      },
+      "color": "颜色",
+      "intensity": "强度",
+      "position": "位置",
+      "target": "目标点",
+      "direction": "方向",
+      "coneAngle": "锥角",
+      "coneFeather": "锥体羽化",
+      "falloff": "衰减",
+      "falloffModes": {
+        "none": "无",
+        "smooth": "平滑",
+        "inverseSquareClamped": "平方反比限制"
+      },
+      "castsShadows": "投射阴影",
+      "shadowDarkness": "阴影深度",
+      "shadowDiffusion": "阴影柔化",
+      "shadowBias": "阴影偏移"
+    },
+    "extrusion": {
+      "title": "3D 挤出",
+      "enable": "挤出",
+      "depth": "挤出深度",
+      "bevelStyle": "斜角样式",
+      "bevelStyles": {
+        "none": "无",
+        "angular": "棱角",
+        "concave": "凹面",
+        "convex": "凸面"
+      },
+      "bevelDepth": "斜角深度",
+      "bevelSegments": "斜角分段",
+      "frontMaterial": "正面材质",
+      "bevelMaterial": "斜角材质",
+      "sideMaterial": "侧面材质"
+    },
+    "material": {
+      "baseColor": "基础颜色",
+      "metallic": "金属度",
+      "roughness": "粗糙度"
+    },
+    "gltf": {
+      "title": "3D 模型 (glTF / GLB)",
+      "pbrPreview": "PBR 材质预览",
+      "scale": "模型缩放",
+      "iblIntensity": "IBL 环境光",
+      "baseColorTint": "基础色调",
+      "castsShadows": "投射阴影",
+      "receivesShadows": "接收阴影"
+    }
+  }
+}

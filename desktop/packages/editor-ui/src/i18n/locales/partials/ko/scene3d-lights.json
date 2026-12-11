@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "3D 조명",
+      "remove": "조명 제거",
+      "type": "조명 유형",
+      "kinds": {
+        "point": "포인트",
+        "spot": "스포트",
+        "directional": "방향성",
+        "ambient": "환경광"
+      },
+      "color": "색상",
+      "intensity": "강도",
+      "position": "위치",
+      "target": "대상",
+      "direction": "방향",
+      "coneAngle": "원뿔 각도",
+      "coneFeather": "원뿔 페더",
+      "falloff": "감쇠",
+      "falloffModes": {
+        "none": "없음",
+        "smooth": "부드럽게",
+        "inverseSquareClamped": "역제곱 제한"
+      },
+      "castsShadows": "그림자 생성",
+      "shadowDarkness": "그림자 농도",
+      "shadowDiffusion": "그림자 확산",
+      "shadowBias": "그림자 바이어스"
+    },
+    "extrusion": {
+      "title": "3D 돌출",
+      "enable": "돌출",
+      "depth": "돌출 깊이",
+      "bevelStyle": "베벨 스타일",
+      "bevelStyles": {
+        "none": "없음",
+        "angular": "각진형",
+        "concave": "오목형",
+        "convex": "볼록형"
+      },
+      "bevelDepth": "베벨 깊이",
+      "bevelSegments": "베벨 세그먼트",
+      "frontMaterial": "전면 재질",
+      "bevelMaterial": "베벨 재질",
+      "sideMaterial": "측면 재질"
+    },
+    "material": {
+      "baseColor": "기본 색상",
+      "metallic": "금속성",
+      "roughness": "거칠기"
+    },
+    "gltf": {
+      "title": "3D 모델 (glTF / GLB)",
+      "pbrPreview": "PBR 재질 미리보기",
+      "scale": "모델 크기",
+      "iblIntensity": "IBL 환경광",
+      "baseColorTint": "기본 색상 틴트",
+      "castsShadows": "그림자 생성",
+      "receivesShadows": "그림자 수신"
+    }
+  }
+}

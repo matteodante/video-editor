@@ -13,10 +13,11 @@ pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_over
 pub use types::{
     AdjustmentLayer, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode,
     CameraViewPreset, ClipLook, ColorManagement, Composition, Content, Controller,
-    CustomCameraOrbit, Draw, EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer,
-    MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, Scene3dCameraState,
-    ShadowPiece, ShadowRange, StabilizationSettings, Timeline, TrackMatte, TrackMatteMode,
-    Transform3D, TransitionDraw, TriangleDirection, WorkingFormat,
+    CustomCameraOrbit, Draw, EmbeddedAudio, ExtrusionBevelStyle, ExtrusionMaterial,
+    ExtrusionSettings, GltfModelRef, Layer, LayerStyle, Light3D, Light3DKind, LightFalloff,
+    MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project,
+    ResolvedLight3D, Scene3dCameraState, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
+    TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection, WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -346,6 +347,7 @@ impl Project {
             format!("{:?}", layer.transform).hash(hasher);
             format!("{:?}", layer.crop).hash(hasher);
             format!("{:?}", layer.transform_3d).hash(hasher);
+            format!("{:?}", timeline.extrusions.get(&layer.id)).hash(hasher);
             layer.collapse_transformations.hash(hasher);
             format!("{:?}", layer.layer_styles).hash(hasher);
             layer.is_guide.hash(hasher);
@@ -390,6 +392,10 @@ impl Project {
                 Content::Image { media_id } | Content::Lottie { media_id, .. } => {
                     resolved_media(media_id).hash(hasher);
                     format!("{:?}", layer.content).hash(hasher);
+                }
+                Content::GltfModel(model) => {
+                    resolved_media(&model.media_id).hash(hasher);
+                    format!("{:?}", model).hash(hasher);
                 }
                 _ => format!("{:?}", layer.content).hash(hasher),
             }
@@ -542,6 +548,13 @@ impl Project {
                 format!("{adj:?}{kf:?}").hash(hasher);
             });
             push_span(adj.from, adj.duration_in_frames, h);
+        }
+        for light in &self.timeline.lights {
+            let h = hash_of(&|hasher| {
+                "light3d".hash(hasher);
+                format!("{light:?}").hash(hasher);
+            });
+            push_span(light.from, light.duration_in_frames, h);
         }
 
         for win in &self.timeline.windows {

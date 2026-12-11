@@ -1056,6 +1056,8 @@ impl ProjectBuilder {
             last_end,
             audio_buses: Vec::new(),
             cameras: Vec::new(),
+            lights: Vec::new(),
+            extrusions: BTreeMap::new(),
         };
         let project = Project {
             width: self.width,

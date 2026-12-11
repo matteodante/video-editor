@@ -538,6 +538,17 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/features/editor/components/scene3d/` | `v2` | 3D Light inspector, 3D extrusion bevel inspector, glTF PBR material panel, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |

@@ -1,0 +1,320 @@
+// Cook-Torrance GGX PBR + procedural studio environment IBL + 3x3 PCF shadow atlas shader
+// for extruded 3D text/shapes, glTF 2.0 / GLB PBR meshes, and lit 3D quads.
+// Outputs premultiplied RGBA into the shared 3D bin color attachment alongside Depth32Float.
+
+const PI: f32 = 3.14159265359;
+
+struct LightEntry {
+    // xyz: world position, w: kind (0=Ambient, 1=Directional, 2=Point, 3=Spot)
+    pos_kind: vec4<f32>,
+    // xyz: normalized world direction (from light toward target), w: intensity
+    dir_intensity: vec4<f32>,
+    // rgb: linear color, w: falloff_mode (0=None, 1=Smooth, 2=InverseSquareClamped)
+    color_falloff: vec4<f32>,
+    // x: radius, y: falloff_distance, z: cone_cos_inner, w: cone_cos_outer
+    attenuation_cone: vec4<f32>,
+    // x: shadow_index (-1.0 if none, 0..3 atlas quadrant), y: shadow_darkness, z: shadow_diffusion, w: shadow_bias
+    shadow_params: vec4<f32>,
+    // x: u_offset, y: v_offset, z: u_scale, w: v_scale inside the 2x2 shadow atlas
+    atlas_rect: vec4<f32>,
+    // Light-space projection * view matrix (wgpu NDC Z in [0, 1])
+    shadow_vp: mat4x4<f32>,
+}
+
+struct SceneLightUniforms {
+    view_proj: mat4x4<f32>,
+    // xyz: camera eye world position, w: global IBL intensity multiplier
+    eye_and_ibl: vec4<f32>,
+    // x: active light count (0..8), y: 1.0 / atlas_w, z: 1.0 / atlas_h, w: shadow_atlas_enabled (>0.5)
+    counts_and_atlas: vec4<f32>,
+    lights: array<LightEntry, 8>,
+}
+
+struct DrawUniforms {
+    model: mat4x4<f32>,
+    normal_matrix: mat4x4<f32>,
+    base_color: vec4<f32>,
+    // x: metallic, y: roughness, z: ibl_intensity, w: opacity
+    pbr_params: vec4<f32>,
+    // rgb: emissive, w: alpha_cutoff
+    emissive_cutoff: vec4<f32>,
+    // x: receives_shadows (>0.5), y: double_sided (>0.5), z: unlit (>0.5), w: unused
+    flags: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> scene: SceneLightUniforms;
+@group(0) @binding(1) var shadow_atlas: texture_depth_2d;
+@group(0) @binding(2) var shadow_sampler: sampler_comparison;
+
+@group(1) @binding(0) var<uniform> draw_u: DrawUniforms;
+@group(1) @binding(1) var base_color_tex: texture_2d<f32>;
+@group(1) @binding(2) var base_color_sampler: sampler;
+
+struct VsIn {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+struct VsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) vert_color: vec4<f32>,
+}
+
+@vertex
+fn vs(in: VsIn) -> VsOut {
+    let world_h = draw_u.model * vec4<f32>(in.position, 1.0);
+    let world_pos = world_h.xyz;
+    let world_n = (draw_u.normal_matrix * vec4<f32>(in.normal, 0.0)).xyz;
+
+    var out: VsOut;
+    out.clip_pos = scene.view_proj * world_h;
+    out.world_pos = world_pos;
+    out.world_normal = world_n;
+    out.uv = in.uv;
+    out.vert_color = in.color;
+    return out;
+}
+
+fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
+    let a = roughness * roughness;
+    let a2 = max(a * a, 1.0e-5);
+    let denom = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * denom * denom, 1.0e-6);
+}
+
+fn geometry_schlick_ggx(n_dot_x: f32, roughness: f32) -> f32 {
+    let r = roughness + 1.0;
+    let k = (r * r) * 0.125;
+    return n_dot_x / max(n_dot_x * (1.0 - k) + k, 1.0e-5);
+}
+
+fn geometry_smith(n_dot_v: f32, n_dot_l: f32, roughness: f32) -> f32 {
+    return geometry_schlick_ggx(n_dot_v, roughness) * geometry_schlick_ggx(n_dot_l, roughness);
+}
+
+fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
+    let f = pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+    return f0 + (vec3<f32>(1.0) - f0) * f;
+}
+
+fn fresnel_schlick_roughness(cos_theta: f32, f0: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let f = pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+    return f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * f;
+}
+
+fn distance_attenuation(dist: f32, falloff_mode: f32, radius: f32, max_dist: f32) -> f32 {
+    if (falloff_mode < 0.5) {
+        return 1.0;
+    }
+    let safe_max = max(max_dist, radius + 1.0);
+    if (falloff_mode < 1.5) {
+        // Smooth window from radius to falloff_distance.
+        let t = clamp((dist - radius) / max(safe_max - radius, 1.0), 0.0, 1.0);
+        return 1.0 - t * t * (3.0 - 2.0 * t);
+    }
+    // InverseSquareClamped with smooth outer cutoff.
+    let ratio = dist / max(radius, 1.0);
+    let inv_sq = 1.0 / (1.0 + ratio * ratio);
+    let edge = clamp(1.0 - pow(dist / safe_max, 4.0), 0.0, 1.0);
+    return inv_sq * edge * edge;
+}
+
+// Analytical studio environment lighting (3-point softboxes + cool-warm hemisphere).
+// Note: in composition world coordinates, -Y is up.
+fn eval_studio_env(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let up = clamp(-dir.y, -1.0, 1.0);
+    let sky_t = clamp(up * 0.5 + 0.5, 0.0, 1.0);
+    let ground_col = vec3<f32>(0.08, 0.085, 0.10);
+    let horizon_col = vec3<f32>(0.22, 0.24, 0.28);
+    let zenith_col = vec3<f32>(0.42, 0.46, 0.54);
+    let base_hemi = mix(
+        mix(ground_col, horizon_col, smoothstep(0.0, 0.5, sky_t)),
+        zenith_col,
+        smoothstep(0.5, 1.0, sky_t),
+    );
+
+    let key_dir = normalize(vec3<f32>(0.45, -0.72, -0.52));
+    let rim_dir = normalize(vec3<f32>(-0.68, -0.45, 0.58));
+    let lobe_exp = mix(48.0, 2.0, roughness * roughness);
+    let key_lobe = pow(max(dot(dir, key_dir), 0.0), lobe_exp) * mix(1.4, 0.25, roughness);
+    let rim_lobe = pow(max(dot(dir, rim_dir), 0.0), lobe_exp * 0.7) * mix(0.75, 0.15, roughness);
+
+    return base_hemi
+        + vec3<f32>(1.0, 0.96, 0.90) * key_lobe
+        + vec3<f32>(0.72, 0.84, 1.0) * rim_lobe;
+}
+
+fn sample_shadow_pcf(light: LightEntry, world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
+    if (scene.counts_and_atlas.w < 0.5 || light.shadow_params.x < -0.5) {
+        return 1.0;
+    }
+    let clip = light.shadow_vp * vec4<f32>(world_pos, 1.0);
+    if (clip.w <= 1.0e-5) {
+        return 1.0;
+    }
+    let ndc = clip.xyz / clip.w;
+    if (ndc.x < -1.0 || ndc.x > 1.0 || ndc.y < -1.0 || ndc.y > 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0) {
+        return 1.0;
+    }
+
+    let local_u = ndc.x * 0.5 + 0.5;
+    let local_v = 0.5 - ndc.y * 0.5;
+    let rect = light.atlas_rect;
+    let inv_texel = scene.counts_and_atlas.yz;
+    let pad = inv_texel * 1.5;
+    let uv_min = rect.xy + pad;
+    let uv_max = rect.xy + rect.zw - pad;
+    let base_uv = clamp(rect.xy + vec2<f32>(local_u, local_v) * rect.zw, uv_min, uv_max);
+
+    let base_bias = max(light.shadow_params.w, 0.0005);
+    let slope_bias = max(base_bias * (1.0 - n_dot_l), base_bias * 0.35);
+    let depth_ref = clamp(ndc.z - slope_bias, 0.0, 1.0);
+    let spread = max(light.shadow_params.z, 0.5) * inv_texel;
+
+    // 3x3 PCF kernel clamped strictly inside this light's shadow-atlas quadrant.
+    var lit_sum: f32 = 0.0;
+    for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
+        for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
+            let offset = vec2<f32>(f32(dx), f32(dy)) * spread;
+            let tap_uv = clamp(base_uv + offset, uv_min, uv_max);
+            lit_sum = lit_sum + textureSampleCompareLevel(
+                shadow_atlas,
+                shadow_sampler,
+                tap_uv,
+                depth_ref,
+            );
+        }
+    }
+    let pcf = lit_sum / 9.0;
+    let darkness = clamp(light.shadow_params.y, 0.0, 1.0);
+    return 1.0 - darkness * (1.0 - pcf);
+}
+
+@fragment
+fn fs_pbr(in: VsOut) -> @location(0) vec4<f32> {
+    let tex_sample = textureSample(base_color_tex, base_color_sampler, in.uv);
+    let base_rgba = tex_sample * draw_u.base_color * in.vert_color;
+    let alpha = clamp(base_rgba.a, 0.0, 1.0) * clamp(draw_u.pbr_params.w, 0.0, 1.0);
+    if (alpha <= draw_u.emissive_cutoff.w) {
+        discard;
+    }
+
+    let albedo = max(base_rgba.rgb, vec3<f32>(0.0));
+    if (draw_u.flags.z > 0.5) {
+        let out_unlit = clamp(albedo + draw_u.emissive_cutoff.rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let out_unlit = max(albedo + draw_u.emissive_cutoff.rgb, vec3<f32>(0.0));
+        return vec4<f32>(out_unlit * alpha, alpha);
+    }
+
+    let n_len = length(in.world_normal);
+    var n = select(vec3<f32>(0.0, 0.0, -1.0), in.world_normal / n_len, n_len > 1.0e-5);
+    let view_vec = scene.eye_and_ibl.xyz - in.world_pos;
+    let v_len = length(view_vec);
+    let v = select(vec3<f32>(0.0, 0.0, -1.0), view_vec / v_len, v_len > 1.0e-5);
+    if (draw_u.flags.y > 0.5 && dot(n, v) < 0.0) {
+        n = -n;
+    }
+
+    let metallic = clamp(draw_u.pbr_params.x, 0.0, 1.0);
+    let roughness = clamp(draw_u.pbr_params.y, 0.04, 1.0);
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let n_dot_v = max(dot(n, v), 1.0e-4);
+
+    var direct = vec3<f32>(0.0);
+    var ambient = vec3<f32>(0.0);
+    let light_count = min(u32(round(scene.counts_and_atlas.x)), 8u);
+    let receives_shadows = draw_u.flags.x > 0.5;
+
+    for (var i: u32 = 0u; i < light_count; i = i + 1u) {
+        let light = scene.lights[i];
+        let kind = light.pos_kind.w;
+        let intensity = max(light.dir_intensity.w, 0.0);
+        if (intensity <= 1.0e-5) {
+            continue;
+        }
+        let light_col = light.color_falloff.rgb * intensity;
+
+        if (kind < 0.5) {
+            // Ambient light.
+            ambient = ambient + light_col * albedo * (1.0 - metallic * 0.5);
+            continue;
+        }
+
+        var l_dir = vec3<f32>(0.0, -1.0, 0.0);
+        var atten: f32 = 1.0;
+
+        if (kind < 1.5) {
+            // Directional light.
+            let dl = length(light.dir_intensity.xyz);
+            let fwd = select(vec3<f32>(0.0, 0.0, 1.0), light.dir_intensity.xyz / dl, dl > 1.0e-5);
+            l_dir = -fwd;
+        } else {
+            // Point or Spot light.
+            let to_light = light.pos_kind.xyz - in.world_pos;
+            let dist = max(length(to_light), 1.0e-4);
+            l_dir = to_light / dist;
+            atten = distance_attenuation(
+                dist,
+                light.color_falloff.w,
+                light.attenuation_cone.x,
+                light.attenuation_cone.y,
+            );
+            if (kind > 2.5) {
+                // Spot cone attenuation.
+                let dl = length(light.dir_intensity.xyz);
+                let spot_fwd = select(vec3<f32>(0.0, 0.0, 1.0), light.dir_intensity.xyz / dl, dl > 1.0e-5);
+                let cos_theta = dot(-l_dir, spot_fwd);
+                let cos_outer = light.attenuation_cone.w;
+                let cos_inner = max(light.attenuation_cone.z, cos_outer + 1.0e-4);
+                let cone_t = clamp((cos_theta - cos_outer) / (cos_inner - cos_outer), 0.0, 1.0);
+                atten = atten * cone_t * cone_t * (3.0 - 2.0 * cone_t);
+            }
+        }
+
+        let n_dot_l = max(dot(n, l_dir), 0.0);
+        if (n_dot_l <= 0.0 || atten <= 1.0e-5) {
+            continue;
+        }
+
+        var shadow_vis: f32 = 1.0;
+        if (receives_shadows) {
+            shadow_vis = sample_shadow_pcf(light, in.world_pos, n_dot_l);
+        }
+
+        let h_raw = v + l_dir;
+        let h_len = length(h_raw);
+        let h = select(n, h_raw / h_len, h_len > 1.0e-5);
+        let n_dot_h = max(dot(n, h), 0.0);
+        let h_dot_v = max(dot(h, v), 0.0);
+
+        let d = distribution_ggx(n_dot_h, roughness);
+        let g = geometry_smith(n_dot_v, n_dot_l, roughness);
+        let f = fresnel_schlick(h_dot_v, f0);
+        let spec = (d * g * f) / max(4.0 * n_dot_v * n_dot_l, 1.0e-4);
+        let k_d = (vec3<f32>(1.0) - f) * (1.0 - metallic);
+        let brdf = k_d * (albedo / PI) + spec;
+
+        direct = direct + brdf * light_col * atten * n_dot_l * shadow_vis;
+    }
+
+    // Procedural studio environment IBL (diffuse irradiance + roughness-modulated specular reflection).
+    let ibl_strength = max(draw_u.pbr_params.z * scene.eye_and_ibl.w, 0.0);
+    var ibl = vec3<f32>(0.0);
+    if (ibl_strength > 1.0e-5) {
+        let f_ibl = fresnel_schlick_roughness(n_dot_v, f0, roughness);
+        let k_d_ibl = (vec3<f32>(1.0) - f_ibl) * (1.0 - metallic);
+        let irradiance = eval_studio_env(n, 0.95);
+        let r_dir = reflect(-v, n);
+        let prefiltered = eval_studio_env(r_dir, roughness);
+        let env_spec_scale = mix(0.85, 0.25, roughness);
+        ibl = (k_d_ibl * irradiance * albedo + f_ibl * prefiltered * env_spec_scale) * ibl_strength;
+    }
+
+    let lit_rgb = direct + ambient + ibl + draw_u.emissive_cutoff.rgb;
+    let tone_rgb = clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0)); // float32: let tone_rgb = max(lit_rgb, vec3<f32>(0.0));
+    return vec4<f32>(tone_rgb * alpha, alpha);
+}

@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "3B Işık",
+      "remove": "Işığı Kaldır",
+      "type": "Işık Türü",
+      "kinds": {
+        "point": "Nokta",
+        "spot": "Spot",
+        "directional": "Yönlü",
+        "ambient": "Ortam"
+      },
+      "color": "Renk",
+      "intensity": "Yoğunluk",
+      "position": "Konum",
+      "target": "Hedef",
+      "direction": "Yön",
+      "coneAngle": "Koni Açısı",
+      "coneFeather": "Koni Yumuşatma",
+      "falloff": "Azalma",
+      "falloffModes": {
+        "none": "Yok",
+        "smooth": "Yumuşak",
+        "inverseSquareClamped": "Sınırlı Ters Kare"
+      },
+      "castsShadows": "Gölge Düşür",
+      "shadowDarkness": "Gölge Koyuluğu",
+      "shadowDiffusion": "Gölge Yayılımı",
+      "shadowBias": "Gölge Sapması"
+    },
+    "extrusion": {
+      "title": "3B Ekstrüzyon",
+      "enable": "Ekstrüde Et",
+      "depth": "Ekstrüzyon Derinliği",
+      "bevelStyle": "Eğim Stili",
+      "bevelStyles": {
+        "none": "Yok",
+        "angular": "Açılı",
+        "concave": "İçbükey",
+        "convex": "Dışbükey"
+      },
+      "bevelDepth": "Eğim Derinliği",
+      "bevelSegments": "Eğim Segmentleri",
+      "frontMaterial": "Ön Malzeme",
+      "bevelMaterial": "Eğim Malzemesi",
+      "sideMaterial": "Yan Malzeme"
+    },
+    "material": {
+      "baseColor": "Temel Renk",
+      "metallic": "Metalik",
+      "roughness": "Pürüzlülük"
+    },
+    "gltf": {
+      "title": "3B Model (glTF / GLB)",
+      "pbrPreview": "PBR Malzeme Önizlemesi",
+      "scale": "Model Ölçeği",
+      "iblIntensity": "IBL Ortamı",
+      "baseColorTint": "Temel Renk Tonu",
+      "castsShadows": "Gölge Düşür",
+      "receivesShadows": "Gölge Al"
+    }
+  }
+}

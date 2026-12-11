@@ -1,7 +1,8 @@
 use super::super::{
     ProjectError, refuse,
     types::{
-        AdjustmentLayer, AutoOrientMode, ClipLook, Content, Controller, EmbeddedAudio, Item, Layer,
+        AdjustmentLayer, AutoOrientMode, ClipLook, Content, Controller, EmbeddedAudio,
+        ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings, GltfModelRef, Item, Layer,
         MaskBooleanMode, MaskLayer, MaskShapeKind, MotionBlurSpec, ShadowPiece, ShadowRange,
         StabilizationSettings, TrackMatte, TrackMatteMode, TriangleDirection,
     },
@@ -45,6 +46,7 @@ const ITEM_KEYS: &[&str] = &[
     "sourceHeight",
     "transform",
     "transform3d",
+    "extrusion",
     "collapseTransformations",
     "crop",
     "blendMode",
@@ -133,6 +135,16 @@ const LOTTIE_ITEM_KEYS: &[&str] = &[
     "textOverrides",
     "colorOverrides",
     "slotOverrides",
+];
+
+const GLTF_ITEM_KEYS: &[&str] = &[
+    "scale",
+    "iblIntensity",
+    "castsShadows",
+    "receivesShadows",
+    "metallicOverride",
+    "roughnessOverride",
+    "baseColorTint",
 ];
 
 const MASK_KEYS: &[&str] = &[
@@ -980,7 +992,16 @@ pub(super) fn item(
     }
     if !matches!(
         kind,
-        "image" | "composition" | "text" | "lottie" | "video" | "shape" | "subtitle" | "null"
+        "image"
+            | "composition"
+            | "text"
+            | "lottie"
+            | "video"
+            | "shape"
+            | "subtitle"
+            | "gltf"
+            | "gltfModel"
+            | "null"
     ) {
         return Err(refuse(format!(
             "{what} is a {kind} item, which v2 does not draw yet"
@@ -993,6 +1014,7 @@ pub(super) fn item(
         "video" => VIDEO_ITEM_KEYS,
         "shape" => SHAPE_ITEM_KEYS,
         "subtitle" => SUBTITLE_ITEM_KEYS,
+        "gltf" | "gltfModel" => GLTF_ITEM_KEYS,
         _ => &[],
     };
     let keys: Vec<&str> = ITEM_KEYS
@@ -1000,8 +1022,10 @@ pub(super) fn item(
         .chain(own)
         .copied()
         .filter(|k| {
-            matches!(kind, "image" | "lottie" | "video" | "subtitle")
-                || !matches!(*k, "mediaId" | "sourceWidth" | "sourceHeight")
+            matches!(
+                kind,
+                "image" | "lottie" | "video" | "subtitle" | "gltf" | "gltfModel"
+            ) || !matches!(*k, "mediaId" | "sourceWidth" | "sourceHeight")
         })
         .collect();
     for key in map.keys() {
@@ -1051,6 +1075,7 @@ pub(super) fn item(
         "subtitle" => Content::Subtitle(Box::new(subtitle_segment(map, &what, warnings)?)),
         "lottie" => lottie_content(map, &what)?,
         "video" => video_content(map, &what, warnings)?,
+        "gltf" | "gltfModel" => gltf_content(map, &what)?,
         "null" => Content::Null,
         _ => Content::Image {
             media_id: string(map, "mediaId", &what)?.to_string(),
@@ -1167,4 +1192,152 @@ fn parse_track_matte(
             .ok_or_else(|| refuse(format!("{mwhat} has unknown `mode: {v}`")))?,
     };
     Ok(Some(TrackMatte { layer_id, mode }))
+}
+
+fn parse_f64_array<const N: usize>(
+    map: &Map<String, Value>,
+    key: &str,
+    default: [f64; N],
+    what: &str,
+) -> Result<[f64; N], ProjectError> {
+    match map.get(key).filter(|v| !v.is_null()) {
+        None => Ok(default),
+        Some(Value::Array(arr)) if arr.len() == N => {
+            let mut out = default;
+            for (i, v) in arr.iter().enumerate() {
+                out[i] = v
+                    .as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| refuse(format!("{what}.{key}[{i}] is not a finite number")))?;
+            }
+            Ok(out)
+        }
+        Some(v) => Err(refuse(format!(
+            "{what}.{key} is not a {N}-number array: {v}"
+        ))),
+    }
+}
+
+const EXTRUSION_KEYS: &[&str] = &[
+    "depth",
+    "bevelStyle",
+    "bevelDepth",
+    "bevelSegments",
+    "frontMaterial",
+    "bevelMaterial",
+    "sideMaterial",
+];
+
+const EXTRUSION_MATERIAL_KEYS: &[&str] = &[
+    "baseColor",
+    "metallic",
+    "roughness",
+    "emissive",
+    "castsShadows",
+    "receivesShadows",
+];
+
+fn parse_extrusion_material(
+    value: Option<&Value>,
+    default: ExtrusionMaterial,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<ExtrusionMaterial, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(default);
+    };
+    let m = object(v, what)?;
+    warn_unknown_keys(m, EXTRUSION_MATERIAL_KEYS, what, warnings);
+    Ok(ExtrusionMaterial {
+        base_color: parse_f64_array(m, "baseColor", default.base_color, what)?,
+        metallic: number(m, "metallic", what)?
+            .unwrap_or(default.metallic)
+            .clamp(0.0, 1.0),
+        roughness: number(m, "roughness", what)?
+            .unwrap_or(default.roughness)
+            .clamp(0.04, 1.0),
+        emissive: parse_f64_array(m, "emissive", default.emissive, what)?,
+        casts_shadows: flag(m, "castsShadows", what)?.unwrap_or(default.casts_shadows),
+        receives_shadows: flag(m, "receivesShadows", what)?.unwrap_or(default.receives_shadows),
+    })
+}
+
+pub(super) fn parse_extrusion(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<ExtrusionSettings>, ProjectError> {
+    let Some(v) = map.get("extrusion").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let ewhat = format!("{what}'s extrusion");
+    let em = object(v, &ewhat)?;
+    warn_unknown_keys(em, EXTRUSION_KEYS, &ewhat, warnings);
+    let defaults = ExtrusionSettings::default();
+    let depth = number(em, "depth", &ewhat)?
+        .unwrap_or(defaults.depth)
+        .max(0.0);
+    let bevel_style = match em.get("bevelStyle").and_then(Value::as_str) {
+        None => defaults.bevel_style,
+        Some(s) => ExtrusionBevelStyle::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{ewhat} has unknown `bevelStyle: {s}`")))?,
+    };
+    let bevel_depth = number(em, "bevelDepth", &ewhat)?
+        .unwrap_or(defaults.bevel_depth)
+        .max(0.0);
+    let bevel_segments = number(em, "bevelSegments", &ewhat)?
+        .map(|n| n.round().clamp(1.0, 16.0) as u32)
+        .unwrap_or(defaults.bevel_segments);
+    let front_material = parse_extrusion_material(
+        em.get("frontMaterial"),
+        defaults.front_material,
+        &format!("{ewhat}.frontMaterial"),
+        warnings,
+    )?;
+    let bevel_material = parse_extrusion_material(
+        em.get("bevelMaterial"),
+        defaults.bevel_material,
+        &format!("{ewhat}.bevelMaterial"),
+        warnings,
+    )?;
+    let side_material = parse_extrusion_material(
+        em.get("sideMaterial"),
+        defaults.side_material,
+        &format!("{ewhat}.sideMaterial"),
+        warnings,
+    )?;
+    Ok(Some(ExtrusionSettings {
+        depth,
+        bevel_style,
+        bevel_depth,
+        bevel_segments,
+        front_material,
+        bevel_material,
+        side_material,
+    }))
+}
+
+fn gltf_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
+    let media_id = string(map, "mediaId", what)?.to_string();
+    let mut model = GltfModelRef::with_defaults(media_id);
+    if let Some(s) = number(map, "scale", what)? {
+        model.scale = s.max(1e-4);
+    }
+    if let Some(ibl) = number(map, "iblIntensity", what)? {
+        model.ibl_intensity = ibl.max(0.0);
+    }
+    if let Some(c) = flag(map, "castsShadows", what)? {
+        model.casts_shadows = c;
+    }
+    if let Some(r) = flag(map, "receivesShadows", what)? {
+        model.receives_shadows = r;
+    }
+    if let Some(m) = number(map, "metallicOverride", what)? {
+        model.metallic_override = Some(m.clamp(0.0, 1.0));
+    }
+    if let Some(r) = number(map, "roughnessOverride", what)? {
+        model.roughness_override = Some(r.clamp(0.04, 1.0));
+    }
+    model.base_color_tint = parse_f64_array(map, "baseColorTint", model.base_color_tint, what)?;
+    Ok(Content::GltfModel(Box::new(model)))
 }

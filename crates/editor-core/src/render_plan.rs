@@ -1195,6 +1195,29 @@ impl<'a> GraphBuilder<'a> {
                 h.u8(7);
                 hash_subtitle(&mut h, seg);
             }
+            Content::GltfModel(model) => {
+                h.u8(8);
+                self.hash_media_ref(&mut h, &model.media_id);
+                h.f64_le(model.scale);
+                h.f64_le(model.ibl_intensity);
+                h.bool(model.casts_shadows);
+                h.bool(model.receives_shadows);
+                if let Some(m) = model.metallic_override {
+                    h.u8(1);
+                    h.f64_le(m);
+                } else {
+                    h.u8(0);
+                }
+                if let Some(r) = model.roughness_override {
+                    h.u8(1);
+                    h.f64_le(r);
+                } else {
+                    h.u8(0);
+                }
+                for c in model.base_color_tint {
+                    h.f64_le(c);
+                }
+            }
         }
         h.finish()
     }

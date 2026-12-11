@@ -28,6 +28,7 @@ pub mod property_registry;
 pub mod puppet;
 pub mod render_plan;
 pub mod scene3d;
+pub mod scene3d_lights;
 pub mod session;
 pub mod shape;
 pub mod shape_ops;

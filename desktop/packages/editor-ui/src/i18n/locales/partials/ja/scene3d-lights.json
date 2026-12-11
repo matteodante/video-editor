@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "3Dライト",
+      "remove": "ライトを削除",
+      "type": "ライトの種類",
+      "kinds": {
+        "point": "ポイント",
+        "spot": "スポット",
+        "directional": "指向性",
+        "ambient": "環境光"
+      },
+      "color": "カラー",
+      "intensity": "強度",
+      "position": "位置",
+      "target": "ターゲット",
+      "direction": "方向",
+      "coneAngle": "コーン角度",
+      "coneFeather": "コーンのぼかし",
+      "falloff": "減衰",
+      "falloffModes": {
+        "none": "なし",
+        "smooth": "スムーズ",
+        "inverseSquareClamped": "逆二乗クランプ"
+      },
+      "castsShadows": "シャドウを落とす",
+      "shadowDarkness": "シャドウの濃さ",
+      "shadowDiffusion": "シャドウの拡散",
+      "shadowBias": "シャドウバイアス"
+    },
+    "extrusion": {
+      "title": "3D押し出し",
+      "enable": "押し出し",
+      "depth": "押し出しの深さ",
+      "bevelStyle": "ベベルスタイル",
+      "bevelStyles": {
+        "none": "なし",
+        "angular": "角型",
+        "concave": "凹型",
+        "convex": "凸型"
+      },
+      "bevelDepth": "ベベルの深さ",
+      "bevelSegments": "ベベル分割数",
+      "frontMaterial": "前面マテリアル",
+      "bevelMaterial": "ベベルマテリアル",
+      "sideMaterial": "側面マテリアル"
+    },
+    "material": {
+      "baseColor": "ベースカラー",
+      "metallic": "メタリック",
+      "roughness": "ラフネス"
+    },
+    "gltf": {
+      "title": "3Dモデル (glTF / GLB)",
+      "pbrPreview": "PBRマテリアルプレビュー",
+      "scale": "モデルスケール",
+      "iblIntensity": "IBL環境光",
+      "baseColorTint": "ベースカラーティント",
+      "castsShadows": "シャドウを落とす",
+      "receivesShadows": "シャドウを受ける"
+    }
+  }
+}

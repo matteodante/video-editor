@@ -216,7 +216,11 @@ impl std::fmt::Debug for Scene<'_> {
 fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
     match layer.content {
         Content::Composition { width, height, .. } => Some((width, height)),
-        Content::Text(_) | Content::Shape(_) | Content::Subtitle(_) | Content::Null => None,
+        Content::Text(_)
+        | Content::Shape(_)
+        | Content::Subtitle(_)
+        | Content::GltfModel(_)
+        | Content::Null => None,
         Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => layer.source_size,
     }
 }
@@ -550,7 +554,7 @@ fn layer_placement_inner(
     let composition = match layer.content {
         Content::Composition { width, height, .. } => Some((width, height)),
         Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => None,
-        Content::Null => return Ok(None),
+        Content::Null | Content::GltfModel(_) => return Ok(None),
         Content::Text(_) | Content::Subtitle(_) => {
             return Err(refuse("is a text, which is drawn by `text_frame`"));
         }

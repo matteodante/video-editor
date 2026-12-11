@@ -1055,7 +1055,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         out: &mut Vec<(LayerPlacement, Source)>,
     ) -> Result<(), String> {
         match &layer.content {
-            Content::Null => {}
+            Content::Null | Content::GltfModel(_) => {}
             Content::Image { media_id } => {
                 let (picture, size) = (self.pictures)(media_id)
                     .ok_or_else(|| format!("the media `{media_id}` is not loaded"))?;

@@ -1,0 +1,224 @@
+export const LIGHT3D_KINDS = ['point', 'spot', 'directional', 'ambient'] as const
+export type Light3DKind = (typeof LIGHT3D_KINDS)[number]
+
+export const LIGHT_FALLOFF_MODES = ['none', 'smooth', 'inverseSquareClamped'] as const
+export type LightFalloffMode = (typeof LIGHT_FALLOFF_MODES)[number]
+
+export const EXTRUSION_BEVEL_STYLES = ['none', 'angular', 'concave', 'convex'] as const
+export type ExtrusionBevelStyle = (typeof EXTRUSION_BEVEL_STYLES)[number]
+
+export type Vec3 = readonly [number, number, number]
+export type RgbaColor = readonly [number, number, number, number]
+
+export interface Light3DState {
+  id: string
+  name: string
+  kind: Light3DKind
+  color: Vec3
+  intensity: number
+  falloff: LightFalloffMode
+  radius: number
+  falloffDistance: number
+  coneAngleDeg: number
+  coneFeather: number
+  castsShadows: boolean
+  shadowDarkness: number
+  shadowDiffusion: number
+  shadowBias: number
+  position: Vec3
+  target: Vec3
+  direction: Vec3
+  enabled: boolean
+}
+
+export interface ExtrusionMaterialState {
+  baseColor: RgbaColor
+  metallic: number
+  roughness: number
+  emissive: Vec3
+  castsShadows: boolean
+  receivesShadows: boolean
+}
+
+export interface ExtrusionSettingsState {
+  depth: number
+  bevelStyle: ExtrusionBevelStyle
+  bevelDepth: number
+  bevelSegments: number
+  frontMaterial: ExtrusionMaterialState
+  bevelMaterial: ExtrusionMaterialState
+  sideMaterial: ExtrusionMaterialState
+}
+
+export interface GltfModelState {
+  mediaId: string
+  scale: number
+  iblIntensity: number
+  castsShadows: boolean
+  receivesShadows: boolean
+  metallicOverride: number | null
+  roughnessOverride: number | null
+  baseColorTint: RgbaColor
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  if (!Number.isFinite(v)) return lo
+  return Math.min(hi, Math.max(lo, v))
+}
+
+export function rgbUnitToHex(rgb: readonly [number, number, number] | RgbaColor): string {
+  const toByte = (c: number) =>
+    Math.round(clamp(c, 0, 1) * 255)
+      .toString(16)
+      .padStart(2, '0')
+  return `#${toByte(rgb[0])}${toByte(rgb[1])}${toByte(rgb[2])}`
+}
+
+export function hexToRgbUnit(hex: string): [number, number, number] {
+  const clean = hex.trim().replace(/^#/, '')
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return [1, 1, 1]
+  }
+  const r = Number.parseInt(clean.slice(0, 2), 16) / 255
+  const g = Number.parseInt(clean.slice(2, 4), 16) / 255
+  const b = Number.parseInt(clean.slice(4, 6), 16) / 255
+  return [r, g, b]
+}
+
+export function createDefaultLight3D(id: string, kind: Light3DKind = 'spot'): Light3DState {
+  return {
+    id,
+    name: `${kind[0]!.toUpperCase()}${kind.slice(1)} Light`,
+    kind,
+    color: [1, 1, 1],
+    intensity: kind === 'ambient' ? 0.25 : 1.0,
+    falloff: 'smooth',
+    radius: 300,
+    falloffDistance: 2500,
+    coneAngleDeg: 55,
+    coneFeather: 0.25,
+    castsShadows: kind === 'spot' || kind === 'directional',
+    shadowDarkness: 0.85,
+    shadowDiffusion: 1.5,
+    shadowBias: 0.002,
+    position: [0, -400, -600],
+    target: [0, 0, 0],
+    direction: [0, 0.6, 0.8],
+    enabled: true,
+  }
+}
+
+export function normalizeLight3D(light: Light3DState): Light3DState {
+  const radius = Math.max(1, Number.isFinite(light.radius) ? light.radius : 300)
+  return {
+    ...light,
+    color: [clamp(light.color[0], 0, 16), clamp(light.color[1], 0, 16), clamp(light.color[2], 0, 16)],
+    intensity: Math.max(0, Number.isFinite(light.intensity) ? light.intensity : 0),
+    radius,
+    falloffDistance: Math.max(
+      radius + 1,
+      Number.isFinite(light.falloffDistance) ? light.falloffDistance : radius + 100,
+    ),
+    coneAngleDeg: clamp(light.coneAngleDeg, 1, 178),
+    coneFeather: clamp(light.coneFeather, 0, 1),
+    shadowDarkness: clamp(light.shadowDarkness, 0, 1),
+    shadowDiffusion: clamp(light.shadowDiffusion, 0, 16),
+    shadowBias: clamp(light.shadowBias, 0, 0.1),
+  }
+}
+
+export function createDefaultExtrusionMaterial(
+  overrides?: Partial<ExtrusionMaterialState>,
+): ExtrusionMaterialState {
+  return {
+    baseColor: [0.92, 0.92, 0.95, 1],
+    metallic: 0.1,
+    roughness: 0.45,
+    emissive: [0, 0, 0],
+    castsShadows: true,
+    receivesShadows: true,
+    ...overrides,
+  }
+}
+
+export function createDefaultExtrusion(): ExtrusionSettingsState {
+  return {
+    depth: 40,
+    bevelStyle: 'angular',
+    bevelDepth: 4,
+    bevelSegments: 4,
+    frontMaterial: createDefaultExtrusionMaterial(),
+    bevelMaterial: createDefaultExtrusionMaterial({
+      baseColor: [0.78, 0.8, 0.86, 1],
+      metallic: 0.35,
+      roughness: 0.35,
+    }),
+    sideMaterial: createDefaultExtrusionMaterial({
+      baseColor: [0.65, 0.68, 0.75, 1],
+      metallic: 0.25,
+      roughness: 0.5,
+    }),
+  }
+}
+
+export function normalizeExtrusionMaterial(mat: ExtrusionMaterialState): ExtrusionMaterialState {
+  return {
+    ...mat,
+    baseColor: [
+      clamp(mat.baseColor[0], 0, 1),
+      clamp(mat.baseColor[1], 0, 1),
+      clamp(mat.baseColor[2], 0, 1),
+      clamp(mat.baseColor[3], 0, 1),
+    ],
+    metallic: clamp(mat.metallic, 0, 1),
+    roughness: clamp(mat.roughness, 0.04, 1),
+    emissive: [
+      clamp(mat.emissive[0], 0, 16),
+      clamp(mat.emissive[1], 0, 16),
+      clamp(mat.emissive[2], 0, 16),
+    ],
+  }
+}
+
+export function normalizeExtrusion(ext: ExtrusionSettingsState): ExtrusionSettingsState {
+  return {
+    ...ext,
+    depth: Math.max(0, Number.isFinite(ext.depth) ? ext.depth : 0),
+    bevelDepth: Math.max(0, Number.isFinite(ext.bevelDepth) ? ext.bevelDepth : 0),
+    bevelSegments: Math.round(clamp(ext.bevelSegments, 1, 16)),
+    frontMaterial: normalizeExtrusionMaterial(ext.frontMaterial),
+    bevelMaterial: normalizeExtrusionMaterial(ext.bevelMaterial),
+    sideMaterial: normalizeExtrusionMaterial(ext.sideMaterial),
+  }
+}
+
+export function createDefaultGltfModel(mediaId: string): GltfModelState {
+  return {
+    mediaId,
+    scale: 1,
+    iblIntensity: 1,
+    castsShadows: true,
+    receivesShadows: true,
+    metallicOverride: null,
+    roughnessOverride: null,
+    baseColorTint: [1, 1, 1, 1],
+  }
+}
+
+export function normalizeGltfModel(model: GltfModelState): GltfModelState {
+  return {
+    ...model,
+    scale: Math.max(0.001, Number.isFinite(model.scale) ? model.scale : 1),
+    iblIntensity: clamp(model.iblIntensity, 0, 8),
+    metallicOverride:
+      model.metallicOverride === null ? null : clamp(model.metallicOverride, 0, 1),
+    roughnessOverride:
+      model.roughnessOverride === null ? null : clamp(model.roughnessOverride, 0.04, 1),
+    baseColorTint: [
+      clamp(model.baseColorTint[0], 0, 1),
+      clamp(model.baseColorTint[1], 0, 1),
+      clamp(model.baseColorTint[2], 0, 1),
+      clamp(model.baseColorTint[3], 0, 1),
+    ],
+  }
+}

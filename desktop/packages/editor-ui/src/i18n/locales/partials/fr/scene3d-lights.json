@@ -1,0 +1,63 @@
+{
+  "scene3dLights": {
+    "light": {
+      "title": "Lumière 3D",
+      "remove": "Supprimer la lumière",
+      "type": "Type de lumière",
+      "kinds": {
+        "point": "Ponctuelle",
+        "spot": "Projecteur",
+        "directional": "Directionnelle",
+        "ambient": "Ambiante"
+      },
+      "color": "Couleur",
+      "intensity": "Intensité",
+      "position": "Position",
+      "target": "Cible",
+      "direction": "Direction",
+      "coneAngle": "Angle du cône",
+      "coneFeather": "Contour progressif",
+      "falloff": "Atténuation",
+      "falloffModes": {
+        "none": "Aucune",
+        "smooth": "Douce",
+        "inverseSquareClamped": "Carré inverse limité"
+      },
+      "castsShadows": "Projette des ombres",
+      "shadowDarkness": "Obscurité de l'ombre",
+      "shadowDiffusion": "Diffusion de l'ombre",
+      "shadowBias": "Biais d'ombre"
+    },
+    "extrusion": {
+      "title": "Extrusion 3D",
+      "enable": "Extruder",
+      "depth": "Profondeur d'extrusion",
+      "bevelStyle": "Style de biseau",
+      "bevelStyles": {
+        "none": "Aucun",
+        "angular": "Angulaire",
+        "concave": "Concave",
+        "convex": "Convexe"
+      },
+      "bevelDepth": "Profondeur du biseau",
+      "bevelSegments": "Segments du biseau",
+      "frontMaterial": "Matériau avant",
+      "bevelMaterial": "Matériau du biseau",
+      "sideMaterial": "Matériau latéral"
+    },
+    "material": {
+      "baseColor": "Couleur de base",
+      "metallic": "Métallique",
+      "roughness": "Rugosité"
+    },
+    "gltf": {
+      "title": "Modèle 3D (glTF / GLB)",
+      "pbrPreview": "Aperçu matériau PBR",
+      "scale": "Échelle du modèle",
+      "iblIntensity": "Environnement IBL",
+      "baseColorTint": "Teinte de base",
+      "castsShadows": "Projette des ombres",
+      "receivesShadows": "Reçoit des ombres"
+    }
+  }
+}
