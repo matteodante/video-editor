@@ -31,6 +31,22 @@ Video Editor is the open-source alternative to paid desktop NLEs and subscriptio
 
 Use Video Editor for **YouTube videos, Reels/TikToks, client commercials, log footage grading, 3D motion graphics, multicam podcasts, and automated AI-driven video workflows** — with zero watermarks, zero cloud lock-in, and zero paid plugins.
 
+## Sponsored by
+
+<table>
+  <tr>
+    <td align="center" width="84">
+      <a href="https://droneclean.app">
+        <img src="docs/media/sponsor-mark.svg" width="52" height="52" alt="DroneClean Studio logo" />
+      </a>
+    </td>
+    <td>
+      <a href="https://droneclean.app"><strong>DroneClean Studio</strong></a> — <strong>The video editor made for people who fly drones.</strong><br/>
+      Built directly on top of this open-source <code>video-editor</code> engine, adding native Rust Gyroflow stabilization, DJI D-Log M color profiles, and one-click AI drone shadow removal. Free for Mac &amp; Windows → <a href="https://droneclean.app"><strong>droneclean.app</strong></a>
+    </td>
+  </tr>
+</table>
+
 ## Three Ways to Work
 
 | Mode | Best for | How it works |
@@ -317,10 +333,6 @@ Contributions, bug reports, feature ideas, and plugins are always welcome:
 - **Build plugins or extensions:** See [docs/EXTENDING.md](docs/EXTENDING.md) for OpenFX 1.5, sandboxed WASM effects, CLAP/VST3/AU audio plugins, and desktop extension hooks.
 - **Improve translations:** The UI ships in 10 languages (`EN, IT, ES, FR, DE, PT-BR, TR, JA, KO, ZH`).
 - **Contribute code:** Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and run `cargo xtask verify` before opening a PR.
-
-## Sponsors &amp; Built With This Engine
-
-Video Editor is sponsored by [**DroneClean**](https://droneclean.app). [**DroneClean Studio**](https://droneclean.app) extends `video-editor` with native Gyroflow stabilization, DJI color profiles, and optional AI shadow removal for drone &amp; FPV pilots.
 
 ## License
 
