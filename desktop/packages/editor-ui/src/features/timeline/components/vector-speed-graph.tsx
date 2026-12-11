@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
-import { Gauge, RotateCcw } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { ClipboardCopy, ClipboardPaste, Gauge, Link2, RotateCcw, Unlink2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { sampleVectorSpeedGraph } from '@/features/timeline/deps/keyframes'
+import {
+  DEFAULT_TEMPORAL_INFLUENCE,
+  copyVectorEase,
+  inferTemporalHandleLinkMode,
+  pasteEaseToVectorKeyframes,
+  updateTemporalEaseHandle,
+  type GraphEditorMode,
+  type HandleLinkMode,
+  type NormalizedEaseCurve,
+} from '@/features/keyframes'
 import type {
   TemporalEase,
   TemporalEaseHandle,
@@ -12,7 +23,6 @@ const GRAPH_WIDTH = 1000
 const GRAPH_HEIGHT = 360
 const GRAPH_PADDING_X = 28
 const GRAPH_PADDING_Y = 24
-const DEFAULT_INFLUENCE = 100 / 3
 
 function vectorDistance(left: VectorKeyframe, right: VectorKeyframe): number {
   return Math.hypot(right.value.x - left.value.x, right.value.y - left.value.y)
@@ -54,7 +64,7 @@ function NumberField({
   }
 
   return (
-    <label className="flex h-6 min-w-[122px] items-center rounded border border-border/60 bg-background/80 px-1.5 text-[9px]">
+    <label className="flex h-6 min-w-[116px] items-center rounded border border-border/60 bg-background/80 px-1.5 text-[9px]">
       <span className="mr-1 shrink-0 text-muted-foreground">{label}</span>
       <input
         ref={inputRef}
@@ -87,6 +97,10 @@ export function VectorSpeedGraph({
   resetLabel,
   onTemporalEaseCommit,
   onSelectKeyframe,
+  graphMode = 'speed',
+  onGraphModeChange,
+  copiedEase,
+  onCopyEase,
 }: {
   property: VectorAnimatableProperty
   label: string
@@ -96,12 +110,89 @@ export function VectorSpeedGraph({
   resetLabel: string
   onTemporalEaseCommit: (keyframeId: string, temporalEase: TemporalEase | undefined) => void
   onSelectKeyframe?: (keyframe: VectorKeyframe) => void
+  graphMode?: GraphEditorMode
+  onGraphModeChange?: (mode: GraphEditorMode) => void
+  copiedEase?: NormalizedEaseCurve | null
+  onCopyEase?: (curve: NormalizedEaseCurve) => void
 }) {
+  const { t } = useTranslation()
+  const svgRef = useRef<SVGSVGElement | null>(null)
+  const [draggingSide, setDraggingSide] = useState<'in' | 'out' | null>(null)
+  const [localCopiedEase, setLocalCopiedEase] = useState<NormalizedEaseCurve | null>(null)
+
   const currentIndex = Math.max(
     0,
     keyframes.findIndex((keyframe) => keyframe.id === currentKeyframeId),
   )
   const current = keyframes[currentIndex]
+  const previous = keyframes[currentIndex - 1]
+  const next = keyframes[currentIndex + 1]
+
+  const incomingFallbackSpeed = averageSegmentSpeed(previous, current, fps)
+  const outgoingFallbackSpeed = averageSegmentSpeed(current, next, fps)
+  const incomingFallback: TemporalEaseHandle = {
+    speed: incomingFallbackSpeed,
+    influence: DEFAULT_TEMPORAL_INFLUENCE,
+  }
+  const outgoingFallback: TemporalEaseHandle = {
+    speed: outgoingFallbackSpeed,
+    influence: DEFAULT_TEMPORAL_INFLUENCE,
+  }
+  const incoming: TemporalEaseHandle = current?.temporalEase?.in ?? incomingFallback
+  const outgoing: TemporalEaseHandle = current?.temporalEase?.out ?? outgoingFallback
+
+  const [linkMode, setLinkMode] = useState<HandleLinkMode>(() =>
+    inferTemporalHandleLinkMode(incoming, outgoing, Boolean(previous), Boolean(next)),
+  )
+
+  useEffect(() => {
+    setLinkMode(inferTemporalHandleLinkMode(incoming, outgoing, Boolean(previous), Boolean(next)))
+  }, [current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeCopiedEase = copiedEase ?? localCopiedEase
+
+  const commitHandle = useCallback(
+    (side: 'in' | 'out', field: keyof TemporalEaseHandle, value: number, altKey = false) => {
+      if (!current) return
+      const result = updateTemporalEaseHandle({
+        current: current.temporalEase,
+        incomingFallback,
+        outgoingFallback,
+        side,
+        field,
+        value,
+        hasPrevious: Boolean(previous),
+        hasNext: Boolean(next),
+        linkMode,
+        altKey,
+      })
+      if (result.linkMode !== linkMode) setLinkMode(result.linkMode)
+      onTemporalEaseCommit(current.id, result.temporalEase)
+    },
+    [current, incomingFallback, linkMode, next, onTemporalEaseCommit, outgoingFallback, previous],
+  )
+
+  const handleCopyEase = useCallback(() => {
+    if (!current) return
+    const curve = copyVectorEase(keyframes, current.id, fps, linkMode)
+    if (!curve) return
+    setLocalCopiedEase(curve)
+    onCopyEase?.(curve)
+  }, [current, fps, keyframes, linkMode, onCopyEase])
+
+  const handlePasteEase = useCallback(() => {
+    if (!current || !activeCopiedEase) return
+    const updates = pasteEaseToVectorKeyframes(
+      keyframes,
+      new Set([current.id]),
+      activeCopiedEase,
+      fps,
+    )
+    for (const update of updates) {
+      onTemporalEaseCommit(update.keyframeId, update.temporalEase)
+    }
+    setLinkMode(activeCopiedEase.linkMode)
+  }, [activeCopiedEase, current, fps, keyframes, onTemporalEaseCommit])
 
   if (keyframes.length < 2 || !current) {
     return (
@@ -113,24 +204,13 @@ export function VectorSpeedGraph({
           <Gauge className="mx-auto mb-2 h-5 w-5 text-muted-foreground/60" />
           <div className="text-xs font-medium text-foreground">{label}</div>
           <div className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-            Add at least two keyframes to shape velocity and influence over time.
+            {t('shapes.graph.emptySpeedState', {
+              defaultValue: 'Add at least two keyframes to shape velocity and influence over time.',
+            })}
           </div>
         </div>
       </div>
     )
-  }
-
-  const previous = keyframes[currentIndex - 1]
-  const next = keyframes[currentIndex + 1]
-  const incomingFallback = averageSegmentSpeed(previous, current, fps)
-  const outgoingFallback = averageSegmentSpeed(current, next, fps)
-  const incoming: TemporalEaseHandle = current.temporalEase?.in ?? {
-    speed: incomingFallback,
-    influence: DEFAULT_INFLUENCE,
-  }
-  const outgoing: TemporalEaseHandle = current.temporalEase?.out ?? {
-    speed: outgoingFallback,
-    influence: DEFAULT_INFLUENCE,
   }
 
   const samples = sampleVectorSpeedGraph(property, keyframes, fps)
@@ -149,6 +229,12 @@ export function VectorSpeedGraph({
     GRAPH_HEIGHT -
     GRAPH_PADDING_Y -
     (Math.max(0, speed) / maxSpeed) * (GRAPH_HEIGHT - GRAPH_PADDING_Y * 2)
+  const speedForY = (svgY: number) => {
+    const usable = GRAPH_HEIGHT - GRAPH_PADDING_Y * 2
+    const norm = (GRAPH_HEIGHT - GRAPH_PADDING_Y - svgY) / Math.max(1, usable)
+    return Math.max(0, norm * maxSpeed)
+  }
+
   const speedPath = samples
     .map(
       (sample, index) =>
@@ -163,51 +249,164 @@ export function VectorSpeedGraph({
     ? currentX + (xForFrame(next.frame) - currentX) * (outgoing.influence / 100)
     : currentX
 
-  const updateHandle = (side: 'in' | 'out', field: keyof TemporalEaseHandle, value: number) => {
-    const fallback = side === 'in' ? incoming : outgoing
-    const nextHandle = {
-      ...fallback,
-      [field]: field === 'influence' ? Math.max(0, Math.min(100, value)) : Math.max(0, value),
+  const clientToSvg = (event: ReactPointerEvent<SVGElement>) => {
+    const svg = svgRef.current
+    if (!svg) return null
+    const rect = svg.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * GRAPH_WIDTH,
+      y: ((event.clientY - rect.top) / rect.height) * GRAPH_HEIGHT,
     }
-    onTemporalEaseCommit(current.id, { ...current.temporalEase, [side]: nextHandle })
+  }
+
+  const applyHandleDrag = (side: 'in' | 'out', event: ReactPointerEvent<SVGElement>) => {
+    const pt = clientToSvg(event)
+    if (!pt) return
+    const nextSpeed = speedForY(pt.y)
+    let nextInfluence = side === 'in' ? incoming.influence : outgoing.influence
+    if (side === 'in' && previous) {
+      const span = Math.max(1, currentX - xForFrame(previous.frame))
+      nextInfluence = Math.max(0.1, Math.min(100, ((currentX - pt.x) / span) * 100))
+    } else if (side === 'out' && next) {
+      const span = Math.max(1, xForFrame(next.frame) - currentX)
+      nextInfluence = Math.max(0.1, Math.min(100, ((pt.x - currentX) / span) * 100))
+    }
+    const afterSpeed = updateTemporalEaseHandle({
+      current: current.temporalEase,
+      incomingFallback,
+      outgoingFallback,
+      side,
+      field: 'speed',
+      value: nextSpeed,
+      hasPrevious: Boolean(previous),
+      hasNext: Boolean(next),
+      linkMode,
+      altKey: event.altKey,
+    })
+    const finalResult = updateTemporalEaseHandle({
+      current: afterSpeed.temporalEase,
+      incomingFallback,
+      outgoingFallback,
+      side,
+      field: 'influence',
+      value: nextInfluence,
+      hasPrevious: Boolean(previous),
+      hasNext: Boolean(next),
+      linkMode: afterSpeed.linkMode,
+      altKey: event.altKey,
+    })
+    if (finalResult.linkMode !== linkMode) setLinkMode(finalResult.linkMode)
+    onTemporalEaseCommit(current.id, finalResult.temporalEase)
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background/20" data-testid="vector-speed-graph">
       <div className="flex min-h-9 flex-wrap items-center gap-1 border-b border-border/60 bg-background/75 px-2 py-1">
-        <div className="mr-2 flex min-w-24 items-center gap-1.5 text-[10px] font-medium text-foreground">
+        <div className="mr-1 flex min-w-20 items-center gap-1.5 text-[10px] font-medium text-foreground">
           <Gauge className="h-3 w-3 text-sky-400" />
           {label}
           <span className="text-muted-foreground">· {current.frame}f</span>
         </div>
+        {onGraphModeChange && (
+          <div className="mr-1 flex items-center rounded border border-border/60 bg-background/80 p-0.5 text-[9px]">
+            <button
+              type="button"
+              data-testid="speed-graph-mode-value"
+              aria-pressed={graphMode === 'value'}
+              className={`rounded px-1.5 py-0.5 ${graphMode === 'value' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              onClick={() => onGraphModeChange('value')}
+            >
+              {t('shapes.graph.valueGraph', { defaultValue: 'Value' })}
+            </button>
+            <button
+              type="button"
+              data-testid="speed-graph-mode-speed"
+              aria-pressed={graphMode === 'speed'}
+              className={`rounded px-1.5 py-0.5 ${graphMode === 'speed' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              onClick={() => onGraphModeChange('speed')}
+            >
+              {t('shapes.graph.speedGraph', { defaultValue: 'Speed' })}
+            </button>
+          </div>
+        )}
         <NumberField
-          label="In speed"
+          label={t('shapes.graph.inSpeed', { defaultValue: 'In speed' })}
           value={incoming.speed}
           suffix="/s"
           disabled={!previous}
-          onCommit={(value) => updateHandle('in', 'speed', value)}
+          onCommit={(value) => commitHandle('in', 'speed', value)}
         />
         <NumberField
-          label="In influence"
+          label={t('shapes.graph.inInfluence', { defaultValue: 'In influence' })}
           value={incoming.influence}
           suffix="%"
           disabled={!previous}
-          onCommit={(value) => updateHandle('in', 'influence', value)}
+          onCommit={(value) => commitHandle('in', 'influence', value)}
         />
         <NumberField
-          label="Out speed"
+          label={t('shapes.graph.outSpeed', { defaultValue: 'Out speed' })}
           value={outgoing.speed}
           suffix="/s"
           disabled={!next}
-          onCommit={(value) => updateHandle('out', 'speed', value)}
+          onCommit={(value) => commitHandle('out', 'speed', value)}
         />
         <NumberField
-          label="Out influence"
+          label={t('shapes.graph.outInfluence', { defaultValue: 'Out influence' })}
           value={outgoing.influence}
           suffix="%"
           disabled={!next}
-          onCommit={(value) => updateHandle('out', 'influence', value)}
+          onCommit={(value) => commitHandle('out', 'influence', value)}
         />
+        <button
+          type="button"
+          data-testid="speed-graph-link-toggle"
+          aria-pressed={linkMode === 'broken'}
+          aria-label={t(
+            linkMode === 'locked' ? 'shapes.graph.breakHandles' : 'shapes.graph.lockHandles',
+            {
+              defaultValue:
+                linkMode === 'locked'
+                  ? 'Break incoming/outgoing handles (Alt-drag)'
+                  : 'Lock incoming/outgoing handle continuity',
+            },
+          )}
+          title={t(
+            linkMode === 'locked' ? 'shapes.graph.breakHandles' : 'shapes.graph.lockHandles',
+            {
+              defaultValue:
+                linkMode === 'locked'
+                  ? 'Break incoming/outgoing handles (Alt-drag)'
+                  : 'Lock incoming/outgoing handle continuity',
+            },
+          )}
+          className={`flex h-6 w-6 items-center justify-center rounded border border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground ${linkMode === 'broken' ? 'bg-amber-500/20 text-amber-300 border-amber-500/50' : ''}`}
+          disabled={!previous || !next}
+          onClick={() => setLinkMode((prev) => (prev === 'locked' ? 'broken' : 'locked'))}
+        >
+          {linkMode === 'locked' ? <Link2 className="h-3 w-3" /> : <Unlink2 className="h-3 w-3" />}
+        </button>
+        <button
+          type="button"
+          data-testid="speed-graph-copy-ease"
+          aria-label={t('shapes.graph.copyEase', { defaultValue: 'Copy Ease' })}
+          title={t('shapes.graph.copyEase', { defaultValue: 'Copy Ease' })}
+          className="flex h-6 w-6 items-center justify-center rounded border border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={handleCopyEase}
+        >
+          <ClipboardCopy className="h-3 w-3" />
+        </button>
+        <button
+          type="button"
+          data-testid="speed-graph-paste-ease"
+          aria-label={t('shapes.graph.pasteEase', { defaultValue: 'Paste Ease' })}
+          title={t('shapes.graph.pasteEase', { defaultValue: 'Paste Ease' })}
+          className="flex h-6 w-6 items-center justify-center rounded border border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          disabled={!activeCopiedEase}
+          onClick={handlePasteEase}
+        >
+          <ClipboardPaste className="h-3 w-3" />
+        </button>
         <button
           type="button"
           aria-label={resetLabel}
@@ -221,10 +420,17 @@ export function VectorSpeedGraph({
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden bg-slate-950/45">
         <svg
+          ref={svgRef}
           aria-label={`${label} speed graph`}
-          className="h-full w-full"
+          className="h-full w-full select-none"
           preserveAspectRatio="none"
           viewBox={`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`}
+          onPointerMove={(event) => {
+            if (!draggingSide) return
+            applyHandleDrag(draggingSide, event)
+          }}
+          onPointerUp={() => setDraggingSide(null)}
+          onPointerCancel={() => setDraggingSide(null)}
         >
           {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
             const y = GRAPH_PADDING_Y + ratio * (GRAPH_HEIGHT - GRAPH_PADDING_Y * 2)
@@ -282,10 +488,18 @@ export function VectorSpeedGraph({
                 vectorEffect="non-scaling-stroke"
               />
               <circle
+                data-testid="speed-handle-in"
                 cx={incomingHandleX}
                 cy={yForSpeed(incoming.speed)}
-                r={4}
+                r={draggingSide === 'in' ? 6 : 5}
                 fill="rgb(250 204 21)"
+                className="cursor-ew-resize"
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                  setDraggingSide('in')
+                  applyHandleDrag('in', event)
+                }}
               />
             </>
           )}
@@ -300,10 +514,18 @@ export function VectorSpeedGraph({
                 vectorEffect="non-scaling-stroke"
               />
               <circle
+                data-testid="speed-handle-out"
                 cx={outgoingHandleX}
                 cy={yForSpeed(outgoing.speed)}
-                r={4}
+                r={draggingSide === 'out' ? 6 : 5}
                 fill="rgb(250 204 21)"
+                className="cursor-ew-resize"
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                  setDraggingSide('out')
+                  applyHandleDrag('out', event)
+                }}
               />
             </>
           )}

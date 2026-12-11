@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "Auto-orientamento lungo il tracciato",
+      "description": "Allinea automaticamente la rotazione alla tangente del tracciato di movimento"
+    },
+    "modifiers": {
+      "title": "Operatori forma",
+      "add": "Aggiungi operatore",
+      "empty": "Nessun operatore procedurale applicato. Aggiungine uno qui sopra.",
+      "toggle": "Attiva o disattiva operatore",
+      "moveUp": "Sposta operatore su",
+      "moveDown": "Sposta operatore giù",
+      "remove": "Rimuovi operatore",
+      "kinds": {
+        "repeater": "Ripetitore",
+        "wigglePaths": "Oscilla tracciati",
+        "zigZag": "Zig-Zag",
+        "roundCorners": "Arrotonda angoli",
+        "offsetPaths": "Scostamento tracciati",
+        "mergePaths": "Unisci tracciati"
+      }
+    },
+    "common": {
+      "points": "Punti",
+      "pointKinds": {
+        "corner": "Angolo",
+        "smooth": "Morbido"
+      }
+    },
+    "repeater": {
+      "copies": "Copie",
+      "offset": "Offset",
+      "positionX": "Posizione X",
+      "positionY": "Posizione Y",
+      "scale": "Scala",
+      "rotation": "Rotazione",
+      "startOpacity": "Opacità iniziale",
+      "endOpacity": "Opacità finale",
+      "composite": "Ordine",
+      "composites": {
+        "above": "Sopra",
+        "below": "Sotto"
+      }
+    },
+    "wigglePaths": {
+      "size": "Ampiezza",
+      "detail": "Dettaglio",
+      "wigglesPerSecond": "Oscillazioni / sec",
+      "correlation": "Correlazione",
+      "temporalPhase": "Fase temporale",
+      "spatialPhase": "Fase spaziale",
+      "seed": "Seed casuale"
+    },
+    "zigZag": {
+      "size": "Ampiezza",
+      "ridgesPerSegment": "Creste / segmento"
+    },
+    "roundCorners": {
+      "radius": "Raggio"
+    },
+    "offsetPaths": {
+      "amount": "Quantità",
+      "lineJoin": "Giunzione linea",
+      "miterLimit": "Limite angolo",
+      "joins": {
+        "miter": "Angolo",
+        "round": "Arrotondato",
+        "bevel": "Smussato"
+      }
+    },
+    "mergePaths": {
+      "mode": "Modalità booleana",
+      "modes": {
+        "merge": "Unisci",
+        "add": "Somma",
+        "subtract": "Sottrai",
+        "intersect": "Interseca",
+        "exclude": "Escludi"
+      }
+    },
+    "graph": {
+      "graphMode": "Modalità grafico",
+      "valueGraph": "Grafico valori",
+      "speedGraph": "Grafico velocità",
+      "inSpeed": "Vel. ingresso",
+      "inInfluence": "Infl. ingresso",
+      "outSpeed": "Vel. uscita",
+      "outInfluence": "Infl. uscita",
+      "breakHandles": "Scollega maniglie (Alt-trascina)",
+      "lockHandles": "Collega continuità maniglie",
+      "handlesLocked": "Collegate",
+      "handlesBroken": "Scollegate",
+      "copyEase": "Copia easing",
+      "pasteEase": "Incolla easing",
+      "easeCopied": "Curva easing copiata: {{summary}}",
+      "easePasted": "Curva easing applicata a {{count}} keyframe",
+      "emptySpeedState": "Aggiungi almeno due keyframe per modellare velocità e influenza nel tempo."
+    }
+  }
+}

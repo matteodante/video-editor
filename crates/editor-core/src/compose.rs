@@ -1505,6 +1505,76 @@ pub fn shape_frame(
     shape_frame_inner(scene, layer, style, frame, false)
 }
 
+/// Compose a shape layer with a stack of procedural shape operators and optional Auto-Orient Along Path.
+pub fn shape_frame_with_modifiers(
+    scene: &Scene,
+    layer: &Layer,
+    style: &ShapeStyle,
+    extra_shapes: &[(&MaskShapeKind, f64, f64, f64, f64)],
+    modifiers: &[crate::shape_ops::ShapeModifier],
+    auto_orient: crate::auto_orient::AutoOrientMode,
+    frame: i64,
+) -> Result<Option<(LayerPlacement, editor_types::text::TextPaint)>, ProjectError> {
+    let node = layer_node(scene, layer);
+    let mut resolved = graph::world_of(scene, &layer.id, node, frame as f64, scene.fps);
+    resolved = crate::auto_orient::apply_auto_orient(
+        resolved,
+        node.keyframes,
+        frame as f64 - node.from,
+        scene.fps,
+        auto_orient,
+    );
+    scene.to_canvas(&mut resolved);
+    if resolved.width.is_nan()
+        || resolved.height.is_nan()
+        || resolved.width <= 0.0
+        || resolved.height <= 0.0
+    {
+        return Ok(None);
+    }
+    let mut opacity = if (0.0..=1.0).contains(&resolved.opacity) {
+        resolved.opacity
+    } else {
+        1.0
+    };
+    opacity = faded_opacity(scene, layer, frame, opacity);
+    if opacity == 0.0 {
+        return Ok(None);
+    }
+    let (_, _, uniform) = scene.scale();
+    let animated = graph::shape_style(scene, layer, style, frame as f64, scene.fps);
+    let time_seconds = (frame - layer.from) as f64 / scene.fps.max(1.0);
+    let paint = crate::shape::shape_paint_stack(
+        &animated,
+        extra_shapes,
+        modifiers,
+        &resolved,
+        scene.canvas,
+        uniform,
+        1.0,
+        resolved.flip_horizontal,
+        resolved.flip_vertical,
+        time_seconds,
+    );
+    if paint.draws.is_empty() {
+        return Ok(None);
+    }
+    let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
+    let masks = mask_set(scene, layer, frame)?;
+    let placement = LayerPlacement {
+        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        media: [0.0, 0.0, w, h],
+        viewport: [0.0, 0.0, w, h],
+        opacity: opacity as f32,
+        blend_mode: layer.blend_mode,
+        rounded: None,
+        mip_level: 0,
+        feather: [0.0; 4],
+        masks,
+    };
+    Ok(Some((placement, paint)))
+}
+
 pub fn pre_pin_shape_frame(
     scene: &Scene,
     layer: &Layer,

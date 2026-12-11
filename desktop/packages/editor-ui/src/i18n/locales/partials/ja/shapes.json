@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "パスに沿って自動方向",
+      "description": "モーションパスの接線方向に合わせて回転を自動調整します"
+    },
+    "modifiers": {
+      "title": "シェイプオペレーター",
+      "add": "オペレーターを追加",
+      "empty": "プロシージャルオペレーターがありません。上から追加してください。",
+      "toggle": "オペレーターを切り替え",
+      "moveUp": "オペレーターを上へ移動",
+      "moveDown": "オペレーターを下へ移動",
+      "remove": "オペレーターを削除",
+      "kinds": {
+        "repeater": "リピーター",
+        "wigglePaths": "パスのウィグル",
+        "zigZag": "ジグザグ",
+        "roundCorners": "角を丸くする",
+        "offsetPaths": "パスのオフセット",
+        "mergePaths": "パスの結合"
+      }
+    },
+    "common": {
+      "points": "ポイント",
+      "pointKinds": {
+        "corner": "コーナー",
+        "smooth": "滑らか"
+      }
+    },
+    "repeater": {
+      "copies": "コピー数",
+      "offset": "オフセット",
+      "positionX": "位置 X",
+      "positionY": "位置 Y",
+      "scale": "スケール",
+      "rotation": "回転",
+      "startOpacity": "開始不透明度",
+      "endOpacity": "終了不透明度",
+      "composite": "コンポジット",
+      "composites": {
+        "above": "上",
+        "below": "下"
+      }
+    },
+    "wigglePaths": {
+      "size": "サイズ",
+      "detail": "詳細",
+      "wigglesPerSecond": "ウィグル / 秒",
+      "correlation": "相関",
+      "temporalPhase": "時間フェーズ",
+      "spatialPhase": "空間フェーズ",
+      "seed": "ランダムシード"
+    },
+    "zigZag": {
+      "size": "サイズ",
+      "ridgesPerSegment": "セグメントごとの折り返し"
+    },
+    "roundCorners": {
+      "radius": "半径"
+    },
+    "offsetPaths": {
+      "amount": "量",
+      "lineJoin": "ライン結合",
+      "miterLimit": "マイター制限",
+      "joins": {
+        "miter": "マイター",
+        "round": "ラウンド",
+        "bevel": "ベベル"
+      }
+    },
+    "mergePaths": {
+      "mode": "ブールモード",
+      "modes": {
+        "merge": "結合",
+        "add": "追加",
+        "subtract": "減算",
+        "intersect": "交差",
+        "exclude": "排他的論理和"
+      }
+    },
+    "graph": {
+      "graphMode": "グラフモード",
+      "valueGraph": "値グラフ",
+      "speedGraph": "速度グラフ",
+      "inSpeed": "入力速度",
+      "inInfluence": "入力影響度",
+      "outSpeed": "出力速度",
+      "outInfluence": "出力影響度",
+      "breakHandles": "ハンドルを分離 (Alt+ドラッグ)",
+      "lockHandles": "ハンドルの連続性をロック",
+      "handlesLocked": "連動",
+      "handlesBroken": "分離",
+      "copyEase": "イーズをコピー",
+      "pasteEase": "イーズをペースト",
+      "easeCopied": "イーズカーブをコピーしました: {{summary}}",
+      "easePasted": "{{count}} 個のキーフレームにイーズを適用しました",
+      "emptySpeedState": "速度と影響度を編集するにはキーフレームを2つ以上追加してください。"
+    }
+  }
+}

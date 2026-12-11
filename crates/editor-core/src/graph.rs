@@ -220,6 +220,25 @@ pub fn world(items: &dyn Items, id: &str, frame: f64, fps: f64) -> Option<Resolv
     Some(world_of(items, id, node, frame, fps))
 }
 
+/// Evaluate world transform with optional Auto-Orient Along Path tangent rotation applied.
+pub fn world_with_auto_orient(
+    items: &dyn Items,
+    id: &str,
+    frame: f64,
+    fps: f64,
+    mode: crate::auto_orient::AutoOrientMode,
+) -> Option<ResolvedTransform> {
+    let node = items.node(id)?;
+    let resolved = world_of(items, id, node, frame, fps);
+    Some(crate::auto_orient::apply_auto_orient(
+        resolved,
+        node.keyframes,
+        frame - node.from,
+        fps,
+        mode,
+    ))
+}
+
 pub fn world_of(
     items: &dyn Items,
     id: &str,

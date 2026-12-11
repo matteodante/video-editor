@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod audio_dsp;
+pub mod auto_orient;
 pub mod commands;
 pub mod compose;
 pub mod cube;
@@ -24,6 +25,7 @@ pub mod property_registry;
 pub mod render_plan;
 pub mod session;
 pub mod shape;
+pub mod shape_ops;
 pub mod subtitle;
 pub mod template;
 pub mod text;

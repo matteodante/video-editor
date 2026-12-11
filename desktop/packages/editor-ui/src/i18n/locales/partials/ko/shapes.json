@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "패스를 따라 자동 방향",
+      "description": "모션 패스의 접선 방향에 맞춰 회전을 자동으로 정렬합니다"
+    },
+    "modifiers": {
+      "title": "셰이프 연산자",
+      "add": "연산자 추가",
+      "empty": "적용된 절차적 연산자가 없습니다. 위에서 추가하세요.",
+      "toggle": "연산자 전환",
+      "moveUp": "연산자 위로 이동",
+      "moveDown": "연산자 아래로 이동",
+      "remove": "연산자 제거",
+      "kinds": {
+        "repeater": "리피터",
+        "wigglePaths": "패스 흔들기",
+        "zigZag": "지그재그",
+        "roundCorners": "모서리 둥글게",
+        "offsetPaths": "패스 오프셋",
+        "mergePaths": "패스 병합"
+      }
+    },
+    "common": {
+      "points": "포인트",
+      "pointKinds": {
+        "corner": "모서리",
+        "smooth": "부드럽게"
+      }
+    },
+    "repeater": {
+      "copies": "복사 수",
+      "offset": "오프셋",
+      "positionX": "위치 X",
+      "positionY": "위치 Y",
+      "scale": "크기",
+      "rotation": "회전",
+      "startOpacity": "시작 불투명도",
+      "endOpacity": "끝 불투명도",
+      "composite": "합성 순서",
+      "composites": {
+        "above": "위",
+        "below": "아래"
+      }
+    },
+    "wigglePaths": {
+      "size": "크기",
+      "detail": "세부 정보",
+      "wigglesPerSecond": "초당 흔들림",
+      "correlation": "상관관계",
+      "temporalPhase": "시간 위상",
+      "spatialPhase": "공간 위상",
+      "seed": "랜덤 시드"
+    },
+    "zigZag": {
+      "size": "크기",
+      "ridgesPerSegment": "세그먼트당 굴곡"
+    },
+    "roundCorners": {
+      "radius": "반경"
+    },
+    "offsetPaths": {
+      "amount": "양",
+      "lineJoin": "선 연결",
+      "miterLimit": "마이터 제한",
+      "joins": {
+        "miter": "마이터",
+        "round": "라운드",
+        "bevel": "베벨"
+      }
+    },
+    "mergePaths": {
+      "mode": "불리언 모드",
+      "modes": {
+        "merge": "병합",
+        "add": "합치기",
+        "subtract": "빼기",
+        "intersect": "교차",
+        "exclude": "제외"
+      }
+    },
+    "graph": {
+      "graphMode": "그래프 모드",
+      "valueGraph": "값 그래프",
+      "speedGraph": "속도 그래프",
+      "inSpeed": "진입 속도",
+      "inInfluence": "진입 영향",
+      "outSpeed": "진출 속도",
+      "outInfluence": "진출 영향",
+      "breakHandles": "핸들 분리 (Alt-드래그)",
+      "lockHandles": "핸들 연속성 잠금",
+      "handlesLocked": "연결됨",
+      "handlesBroken": "분리됨",
+      "copyEase": "이즈 복사",
+      "pasteEase": "이즈 붙여넣기",
+      "easeCopied": "이즈 커브 복사됨: {{summary}}",
+      "easePasted": "{{count}}개 키프레임에 이즈 커브 적용됨",
+      "emptySpeedState": "속도와 영향도를 편집하려면 키프레임을 2개 이상 추가하세요."
+    }
+  }
+}

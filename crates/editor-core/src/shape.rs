@@ -1,6 +1,7 @@
 use crate::keyframes::{ItemKeyframes, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform};
 use crate::project::{MaskShapeKind, MaskVertex};
+use crate::shape_ops::{ShapeModifier, evaluate_shape_modifiers};
 use crate::transforms::ResolvedTransform;
 use editor_types::property::PropertyId;
 use editor_types::text::{PathVerb, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
@@ -654,6 +655,215 @@ pub fn shape_paint_with_flip(
                         dash,
                     },
                     color: c,
+                    shadow: None,
+                });
+            }
+        }
+    }
+
+    TextPaint { draws }
+}
+
+/// Paint a shape style with an ordered stack of procedural shape operators (`Repeater`,
+/// `WigglePaths`, `ZigZag`, `RoundCorners`, `OffsetPaths`, `MergePaths`).
+#[allow(clippy::too_many_arguments)]
+pub fn shape_paint_with_modifiers(
+    style: &ShapeStyle,
+    modifiers: &[ShapeModifier],
+    resolved: &ResolvedTransform,
+    canvas: (f64, f64),
+    scale_uniform: f64,
+    opacity: f64,
+    flip_h: bool,
+    flip_v: bool,
+    time_seconds: f64,
+) -> TextPaint {
+    shape_paint_stack(
+        style,
+        &[],
+        modifiers,
+        resolved,
+        canvas,
+        scale_uniform,
+        opacity,
+        flip_h,
+        flip_v,
+        time_seconds,
+    )
+}
+
+/// Paint a primary shape plus optional secondary operand shapes through a stackable
+/// procedural modifier pipeline into GPU-ready `TextPaint` draws.
+#[allow(clippy::too_many_arguments)]
+pub fn shape_paint_stack(
+    style: &ShapeStyle,
+    extra_shapes: &[(&MaskShapeKind, f64, f64, f64, f64)],
+    modifiers: &[ShapeModifier],
+    resolved: &ResolvedTransform,
+    canvas: (f64, f64),
+    scale_uniform: f64,
+    opacity: f64,
+    flip_h: bool,
+    flip_v: bool,
+    time_seconds: f64,
+) -> TextPaint {
+    if modifiers.is_empty() && extra_shapes.is_empty() {
+        return shape_paint_with_flip(
+            style,
+            resolved,
+            canvas,
+            scale_uniform,
+            opacity,
+            flip_h,
+            flip_v,
+        );
+    }
+
+    let corner_radius = (style.corner_radius * scale_uniform).max(0.0);
+    let stroke_width = (style.stroke_width * scale_uniform).max(0.0);
+    let left = canvas.0 / 2.0 + resolved.x - resolved.width / 2.0;
+    let top = canvas.1 / 2.0 + resolved.y - resolved.height / 2.0;
+    let shape_box = ShapeBox {
+        shape: &style.shape,
+        left,
+        top,
+        width: resolved.width,
+        height: resolved.height,
+        rotation: resolved.rotation,
+        corner_radius,
+        aspect_locked: style.aspect_locked,
+    };
+    let shape_xform = ShapeTransform {
+        anchor_x: resolved.anchor_x,
+        anchor_y: resolved.anchor_y,
+        flip_h,
+        flip_v,
+    };
+    let closed = !matches!(style.shape, MaskShapeKind::Path(_)) || style.path_closed;
+    let primary_verbs = outline::shape_verbs_with_transform(&shape_box, closed, shape_xform);
+    if primary_verbs.is_empty() {
+        return TextPaint { draws: Vec::new() };
+    }
+
+    let mut base_paths = Vec::with_capacity(1 + extra_shapes.len());
+    base_paths.push(primary_verbs);
+    for &(extra_kind, dx, dy, ew, eh) in extra_shapes {
+        let extra_left = canvas.0 / 2.0 + resolved.x + dx - ew / 2.0;
+        let extra_top = canvas.1 / 2.0 + resolved.y + dy - eh / 2.0;
+        let extra_box = ShapeBox {
+            shape: extra_kind,
+            left: extra_left,
+            top: extra_top,
+            width: ew,
+            height: eh,
+            rotation: resolved.rotation,
+            corner_radius: 0.0,
+            aspect_locked: style.aspect_locked,
+        };
+        let extra_xform = ShapeTransform {
+            anchor_x: ew / 2.0,
+            anchor_y: eh / 2.0,
+            flip_h,
+            flip_v,
+        };
+        let extra_verbs = outline::shape_verbs_with_transform(&extra_box, true, extra_xform);
+        if !extra_verbs.is_empty() {
+            base_paths.push(extra_verbs);
+        }
+    }
+
+    let pivot = [left + resolved.anchor_x, top + resolved.anchor_y];
+    let instances = evaluate_shape_modifiers(&base_paths, modifiers, pivot, time_seconds);
+    let mut draws = Vec::with_capacity(instances.len() * 2);
+    let fill_enabled = !(matches!(style.shape, MaskShapeKind::Path(_)) && !style.path_closed)
+        && style.fill_enabled;
+
+    for inst in instances {
+        let inst_opacity = (opacity * inst.opacity).clamp(0.0, 1.0);
+        if inst_opacity <= 0.0 {
+            continue;
+        }
+        let verbs = inst.combined_verbs();
+        if verbs.is_empty() {
+            continue;
+        }
+
+        if fill_enabled {
+            if let Some(grad) = style.fill_gradient {
+                let rad = grad.angle_degrees.to_radians();
+                let (sin_g, cos_g) = rad.sin_cos();
+                let extent = 0.5 / cos_g.abs().max(sin_g.abs()).max(1e-6);
+                let u_start = (0.5 - cos_g * extent, 0.5 - sin_g * extent);
+                let u_end = (0.5 + cos_g * extent, 0.5 + sin_g * extent);
+                let cx = left + resolved.anchor_x;
+                let cy = top + resolved.anchor_y;
+                let sx = if flip_h { -1.0 } else { 1.0 };
+                let sy = if flip_v { -1.0 } else { 1.0 };
+                let (sin_r, cos_r) = resolved.rotation.to_radians().sin_cos();
+                let map_pt = |(ux, uy): (f64, f64)| -> [f32; 2] {
+                    let x = left + ux * resolved.width;
+                    let y = top + uy * resolved.height;
+                    let dx = (x - cx) * sx;
+                    let dy = (y - cy) * sy;
+                    [
+                        (cx + dx * cos_r - dy * sin_r) as f32,
+                        (cy + dx * sin_r + dy * cos_r) as f32,
+                    ]
+                };
+                draws.push(TextDraw {
+                    shape: TextShape::LinearGradientFill {
+                        path: verbs.clone(),
+                        start: map_pt(u_start),
+                        end: map_pt(u_end),
+                        start_color: colour(grad.start_color, inst_opacity),
+                        end_color: colour(grad.end_color, inst_opacity),
+                    },
+                    color: [1.0, 1.0, 1.0, inst_opacity as f32],
+                    shadow: None,
+                });
+            } else if let Some(rgb) = style.fill_color {
+                draws.push(TextDraw {
+                    shape: TextShape::Fill(verbs.clone()),
+                    color: colour(rgb, inst_opacity),
+                    shadow: None,
+                });
+            }
+        }
+
+        if style.stroke_enabled
+            && stroke_width > 0.0
+            && let Some(rgb) = style.stroke_color
+        {
+            let raw_start = style.trim_start.clamp(0.0, 100.0);
+            let raw_end = style.trim_end.clamp(0.0, 100.0);
+            let lo = raw_start.min(raw_end);
+            let hi = raw_start.max(raw_end);
+            let vis = hi - lo;
+            if vis > 0.0 {
+                let dash = if vis >= 100.0 {
+                    None
+                } else {
+                    let perimeter = path_arc_length(&verbs);
+                    if perimeter > 0.0 {
+                        let on = (vis / 100.0) * perimeter;
+                        let off = (perimeter - on).max(0.0);
+                        let dash_offset =
+                            -((lo / 100.0) * perimeter + (style.trim_offset / 360.0) * perimeter);
+                        Some(([on as f32, off as f32], dash_offset as f32))
+                    } else {
+                        None
+                    }
+                };
+                draws.push(TextDraw {
+                    shape: TextShape::VectorStroke {
+                        path: verbs,
+                        width: stroke_width as f32,
+                        cap: style.stroke_cap,
+                        join: style.stroke_join,
+                        miter_limit: style.stroke_miter_limit as f32,
+                        dash,
+                    },
+                    color: colour(rgb, inst_opacity),
                     shadow: None,
                 });
             }

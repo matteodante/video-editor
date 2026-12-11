@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "Orientation automatique sur la trajectoire",
+      "description": "Aligne automatiquement la rotation sur la tangente de la trajectoire"
+    },
+    "modifiers": {
+      "title": "Opérateurs de forme",
+      "add": "Ajouter un opérateur",
+      "empty": "Aucun opérateur procédural empilé. Ajoutez-en un ci-dessus.",
+      "toggle": "Activer/désactiver l'opérateur",
+      "moveUp": "Monter l'opérateur",
+      "moveDown": "Descendre l'opérateur",
+      "remove": "Supprimer l'opérateur",
+      "kinds": {
+        "repeater": "Répétition",
+        "wigglePaths": "Tremblement de tracés",
+        "zigZag": "Zig-Zag",
+        "roundCorners": "Coins arrondis",
+        "offsetPaths": "Décalage de tracés",
+        "mergePaths": "Fusionner les tracés"
+      }
+    },
+    "common": {
+      "points": "Points",
+      "pointKinds": {
+        "corner": "Sommet",
+        "smooth": "Lisse"
+      }
+    },
+    "repeater": {
+      "copies": "Copies",
+      "offset": "Décalage",
+      "positionX": "Position X",
+      "positionY": "Position Y",
+      "scale": "Échelle",
+      "rotation": "Rotation",
+      "startOpacity": "Opacité de début",
+      "endOpacity": "Opacité de fin",
+      "composite": "Empilement",
+      "composites": {
+        "above": "Au-dessus",
+        "below": "En dessous"
+      }
+    },
+    "wigglePaths": {
+      "size": "Taille",
+      "detail": "Détail",
+      "wigglesPerSecond": "Oscillations / sec",
+      "correlation": "Corrélation",
+      "temporalPhase": "Phase temporelle",
+      "spatialPhase": "Phase spatiale",
+      "seed": "Graine aléatoire"
+    },
+    "zigZag": {
+      "size": "Taille",
+      "ridgesPerSegment": "Crêtes / segment"
+    },
+    "roundCorners": {
+      "radius": "Rayon"
+    },
+    "offsetPaths": {
+      "amount": "Quantité",
+      "lineJoin": "Raccord de ligne",
+      "miterLimit": "Limite de pointe",
+      "joins": {
+        "miter": "Pointe",
+        "round": "Arrondi",
+        "bevel": "Biseau"
+      }
+    },
+    "mergePaths": {
+      "mode": "Mode booléen",
+      "modes": {
+        "merge": "Fusionner",
+        "add": "Additionner",
+        "subtract": "Soustraire",
+        "intersect": "Intersection",
+        "exclude": "Exclure"
+      }
+    },
+    "graph": {
+      "graphMode": "Mode graphique",
+      "valueGraph": "Graphique de valeurs",
+      "speedGraph": "Graphique de vitesse",
+      "inSpeed": "Vit. entrée",
+      "inInfluence": "Infl. entrée",
+      "outSpeed": "Vit. sortie",
+      "outInfluence": "Infl. sortie",
+      "breakHandles": "Dissocier les poignées (Alt-glisser)",
+      "lockHandles": "Verrouiller la continuité des poignées",
+      "handlesLocked": "Liées",
+      "handlesBroken": "Cassées",
+      "copyEase": "Copier l'lissage",
+      "pasteEase": "Coller le lissage",
+      "easeCopied": "Courbe copiée : {{summary}}",
+      "easePasted": "Courbe collée sur {{count}} image(s) clé",
+      "emptySpeedState": "Ajoutez au moins deux images clés pour ajuster la vitesse et l'influence."
+    }
+  }
+}
