@@ -416,8 +416,10 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
   const channelControls = (
     <div
       className={cn(
-        'flex items-center gap-1 justify-end',
-        isDock ? 'min-w-0 flex-nowrap' : 'flex-wrap',
+        'flex items-center',
+        isDock
+          ? 'min-w-0 flex-nowrap justify-start gap-0.5 overflow-x-auto'
+          : 'flex-wrap justify-end gap-1',
       )}
     >
       {CHANNELS.map((channel) => (
@@ -425,7 +427,7 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
           key={channel.key}
           variant={activeChannel === channel.key ? 'secondary' : 'outline'}
           size="sm"
-          className={cn('h-7 text-xs', isDock ? 'shrink-0 px-1.5' : 'px-2')}
+          className={cn('text-xs', isDock ? 'h-6 shrink-0 px-1.5 text-[11px]' : 'h-7 px-2')}
           onClick={() => setActiveChannel(channel.key)}
         >
           {t(channel.labelKey)}
@@ -434,7 +436,7 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
       <Button
         variant="ghost"
         size={isDock ? 'icon' : 'sm'}
-        className={cn('h-7 text-xs', isDock ? 'w-7 shrink-0' : 'px-2')}
+        className={cn('text-xs', isDock ? 'h-6 w-6 shrink-0' : 'h-7 px-2')}
         onClick={handleResetChannel}
         disabled={!effect.enabled}
         title={resetChannelLabel}
@@ -465,8 +467,10 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
 
       {showBody &&
         (isDock ? (
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-2">
-            <span className="text-xs text-muted-foreground">{t('effects.curves.channel')}</span>
+          <div className="flex h-9 shrink-0 items-center justify-between gap-1.5 overflow-hidden px-2">
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              {t('effects.curves.channel')}
+            </span>
             {channelControls}
           </div>
         ) : (

@@ -516,45 +516,45 @@ export const ColorGradeSection = memo(function ColorGradeSection({
   )
 
   const gradeActions = (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Button
         variant="outline"
         size="sm"
-        className="h-7 min-w-[5.75rem] flex-1 text-xs"
+        className="h-7 min-w-0 max-w-full flex-1 overflow-hidden px-2 text-xs"
         onClick={handleCopyGrade}
         disabled={!canCopyGrade}
         title={t('timeline.contextMenu.copyGrade')}
       >
-        <Copy className="mr-1 h-3 w-3" />
-        {t('timeline.contextMenu.copyGrade')}
+        <Copy className="mr-1 h-3 w-3 shrink-0" />
+        <span className="truncate">{t('timeline.contextMenu.copyGrade')}</span>
       </Button>
       <Button
         variant="outline"
         size="sm"
-        className="h-7 min-w-[5.75rem] flex-1 text-xs"
+        className="h-7 min-w-0 max-w-full flex-1 overflow-hidden px-2 text-xs"
         onClick={handlePasteGrade}
         disabled={!hasCopiedGrade}
         title={t('timeline.contextMenu.pasteGrade')}
       >
-        <ClipboardPaste className="mr-1 h-3 w-3" />
-        {t('timeline.contextMenu.pasteGrade')}
+        <ClipboardPaste className="mr-1 h-3 w-3 shrink-0" />
+        <span className="truncate">{t('timeline.contextMenu.pasteGrade')}</span>
       </Button>
       {onCreateAdjustmentLayer && (
         <Button
           variant="outline"
           size="sm"
-          className="h-7 min-w-[7.5rem] flex-1 text-xs"
+          className="h-7 min-w-0 max-w-full flex-1 overflow-hidden px-2 text-xs"
           onClick={onCreateAdjustmentLayer}
           title={t('effects.colorPanel.adjustmentLayerTooltip')}
         >
-          <Layers className="mr-1 h-3 w-3" />
-          {t('effects.colorPanel.adjustmentLayer')}
+          <Layers className="mr-1 h-3 w-3 shrink-0" />
+          <span className="truncate">{t('effects.colorPanel.adjustmentLayer')}</span>
         </Button>
       )}
       <Button
         variant="outline"
         size="sm"
-        className="h-7 px-2"
+        className="h-7 shrink-0 px-2"
         onClick={() => setPresetNameDraft((current) => (current === null ? '' : null))}
         disabled={gradeEffects.length === 0}
         title={savePresetLabel}
@@ -674,9 +674,9 @@ export const ColorGradeSection = memo(function ColorGradeSection({
   if (layout === 'dock') {
     return (
       <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[3px] border border-border/70 bg-background/35">
-        <div className="grid shrink-0 gap-2 border-b border-border/70 p-2 lg:grid-cols-[minmax(220px,1fr)_minmax(180px,0.75fr)]">
-          {compareControls}
-          {gradeActions}
+        <div className="grid shrink-0 grid-cols-1 items-center gap-1.5 border-b border-border/70 px-2 py-1.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div className="min-w-0 overflow-hidden">{compareControls}</div>
+          <div className="min-w-0 overflow-hidden">{gradeActions}</div>
         </div>
         {presetNameInput}
         {gradeGallery}

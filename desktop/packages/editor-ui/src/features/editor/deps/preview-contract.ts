@@ -21,3 +21,31 @@ export { usePowerWindowEditorStore } from '@/features/preview/stores/power-windo
 export { useSpatialEffectEditorStore } from '@/features/preview/stores/spatial-effect-editor-store'
 export { useThrottledFrame } from '@/features/preview/hooks/use-throttled-frame'
 export { useItemsStore } from '@/features/preview/deps/timeline-store'
+export {
+  Scene3DInspector,
+  createDefaultCamera3D,
+  createDefaultTransform3D,
+  useScene3DViewportStore,
+  type Camera3DState,
+  type Transform3DState,
+} from '@/features/preview/components/gizmos3d'
+export {
+  WarpInspector,
+  usePuppetWarpStore,
+} from '@/features/preview/components/puppet'
+export {
+  TrackerControls,
+  useTrackerStore,
+  buildApplyMaskTrackCommand,
+  buildApplyPlanarTrackCommand,
+  buildApplyPointTrackCommand,
+  quadToTuple,
+  type TrackerBindTarget,
+  type TrackerDirection,
+} from '@/features/preview/components/tracker'
+export {
+  CameraTrackerPanel,
+  useCameraTrackerStore,
+  buildApplyCameraSolveCommand,
+  type CameraTrackerContextAction,
+} from '@/features/preview/components/camera-tracker'

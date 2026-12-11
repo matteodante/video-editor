@@ -39,10 +39,10 @@ function clamp(value: number, min: number, max: number): number {
 const MAX_WHEEL_SIZE = 100
 const MAX_DOCK_WHEEL_SIZE = 200
 const MIN_WHEEL_SIZE = 64
-const MIN_DOCK_WHEEL_SIZE = 48
+const MIN_DOCK_WHEEL_SIZE = 44
 const GRID_GAP_PX = 4
-const DOCK_WHEEL_GRID_GAP_PX = 28
-const DOCK_WHEEL_EXTRAS_PX = 76
+const DOCK_WHEEL_GRID_GAP_PX = 12
+const DOCK_WHEEL_EXTRAS_PX = 96
 const PUCK_RADIUS_PX = 4
 const DOCK_RING_THICKNESS = 5
 const DOCK_RING_GAP = 3
@@ -925,48 +925,50 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     return (
       <div
         key={key}
-        className="grid min-w-0 grid-cols-[minmax(3.75rem,1fr)_3.75rem_1rem] items-center gap-x-0.5"
+        className="flex min-w-[4.5rem] flex-col gap-0.5 overflow-hidden"
       >
         <span
-          className="min-w-0 whitespace-nowrap text-right text-[10px] text-muted-foreground"
+          className="block w-full truncate text-center text-[10px] leading-tight text-muted-foreground"
           title={label}
         >
           {label}
         </span>
-        <span className="flex min-w-0 flex-col items-center">
-          <DockNumberInput
-            ariaLabel={label}
-            name={`dock-${key}`}
-            value={formatWheelDisplayValue(display, toWheelDisplay(display, value))}
-            min={typeof param.min === 'number' ? toWheelDisplay(display, param.min) : undefined}
-            max={typeof param.max === 'number' ? toWheelDisplay(display, param.max) : undefined}
-            step={display.step}
-            decimals={display.decimals}
-            disabled={!effect.enabled}
-            onLive={(raw) => updateParamFromDisplay(key, display, raw, 'live')}
-            onCommit={(raw) => updateParamFromDisplay(key, display, raw, 'commit')}
-            className="h-6 w-full rounded-[2px] border border-black/80 bg-black/75 px-1 text-center font-mono text-[11px] tabular-nums text-foreground shadow-inner focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          />
-          <span
-            aria-hidden="true"
-            className={cn(
-              'mt-0.5 h-0.5 w-8 rounded-full bg-gradient-to-r',
-              getDockParamAccent(key),
-            )}
-          />
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-4 w-4 flex-shrink-0 text-muted-foreground hover:text-foreground"
-          onClick={() => emitCommitParam(key, param.default)}
-          disabled={!effect.enabled || Object.is(value, param.default)}
-          title={resetLabel}
-          aria-label={resetLabel}
-        >
-          <RotateCcw className="h-2.5 w-2.5" />
-        </Button>
+        <div className="flex min-w-0 items-center gap-0.5">
+          <span className="flex min-w-0 flex-1 flex-col items-center">
+            <DockNumberInput
+              ariaLabel={label}
+              name={`dock-${key}`}
+              value={formatWheelDisplayValue(display, toWheelDisplay(display, value))}
+              min={typeof param.min === 'number' ? toWheelDisplay(display, param.min) : undefined}
+              max={typeof param.max === 'number' ? toWheelDisplay(display, param.max) : undefined}
+              step={display.step}
+              decimals={display.decimals}
+              disabled={!effect.enabled}
+              onLive={(raw) => updateParamFromDisplay(key, display, raw, 'live')}
+              onCommit={(raw) => updateParamFromDisplay(key, display, raw, 'commit')}
+              className="h-5 w-full min-w-0 rounded-[2px] border border-black/80 bg-black/75 px-1 text-center font-mono text-[10px] tabular-nums text-foreground shadow-inner focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+            <span
+              aria-hidden="true"
+              className={cn(
+                'mt-0.5 h-0.5 w-7 rounded-full bg-gradient-to-r',
+                getDockParamAccent(key),
+              )}
+            />
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-4 w-4 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={() => emitCommitParam(key, param.default)}
+            disabled={!effect.enabled || Object.is(value, param.default)}
+            title={resetLabel}
+            aria-label={resetLabel}
+          >
+            <RotateCcw className="h-2.5 w-2.5" />
+          </Button>
+        </div>
       </div>
     )
   }
@@ -988,7 +990,7 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     const chipMin = displayMin - display.scale
     const chipMax = displayMax + display.scale
     const chipClass =
-      'h-5 w-full rounded-[2px] border border-black/80 bg-black/75 px-1 text-center font-mono text-[10px] leading-5 tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+      'h-5 w-full min-w-0 rounded-[2px] border border-black/80 bg-black/75 px-0.5 text-center font-mono text-[9px] leading-5 tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
 
     const updateLevelFromDisplay = (rawValue: string, mode: 'live' | 'commit') => {
       const next = Number(rawValue)
@@ -1020,8 +1022,8 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     }
 
     return (
-      <div className="w-full max-w-[13rem] px-1">
-        <div className={cn('grid gap-1', masterChip ? 'grid-cols-4' : 'grid-cols-3')}>
+      <div className="w-full max-w-[14rem] px-0.5">
+        <div className={cn('grid gap-0.5', masterChip ? 'grid-cols-4' : 'grid-cols-3')}>
           {masterChip && (
             <span className="flex min-w-0 flex-col items-center">
               <DockNumberInput
@@ -1143,9 +1145,9 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
         (isDock ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div
-              className="grid shrink-0 items-center gap-x-3 border-b border-border/70 px-4 py-1.5"
+              className="grid shrink-0 items-center gap-x-2 overflow-x-auto border-b border-border/70 px-2.5 py-1"
               style={{
-                gridTemplateColumns: `auto repeat(${DOCK_TOP_PARAMS.length}, minmax(0, 1fr))`,
+                gridTemplateColumns: `auto repeat(${DOCK_TOP_PARAMS.length}, minmax(4.5rem, 1fr))`,
               }}
             >
               <div className="flex items-center gap-0.5 pr-1">
@@ -1210,8 +1212,8 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
               </div>
               {DOCK_TOP_PARAMS.map(renderDockNumberControl)}
             </div>
-            <div ref={wheelGridRef} className="min-h-0 flex-1 overflow-hidden px-6 py-3">
-              <div className="grid min-h-full grid-cols-[repeat(4,minmax(3rem,1fr))] items-center gap-7">
+            <div ref={wheelGridRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-2">
+              <div className="grid min-h-full grid-cols-[repeat(4,minmax(3rem,1fr))] items-center gap-3">
                 {DOCK_WHEEL_DESCRIPTORS.map((desc) => (
                   <WheelControl
                     key={desc.labelKey}
@@ -1248,9 +1250,9 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
               </div>
             </div>
             <div
-              className="grid shrink-0 items-center gap-x-3 border-t border-border/70 px-4 py-1.5"
+              className="grid shrink-0 items-center gap-x-2 overflow-x-auto border-t border-border/70 px-2.5 py-1"
               style={{
-                gridTemplateColumns: `repeat(${DOCK_BOTTOM_PARAMS.length}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${DOCK_BOTTOM_PARAMS.length}, minmax(4.5rem, 1fr))`,
               }}
             >
               {DOCK_BOTTOM_PARAMS.map(renderDockNumberControl)}

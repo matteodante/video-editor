@@ -11,7 +11,9 @@ import {
 } from '@/components/ui/select'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
 import { useItemsStore } from '@/features/effects/deps/timeline-contract'
+import { useProjectStore } from '@/features/effects/deps/projects-contract'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import { useColorMatchReferenceStore } from '@/features/effects/stores/color-match-reference-store'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { cn } from '@/shared/ui/cn'
 import { getEffectDefinitionName, getEffectParamLabel } from '@/features/effects/utils/effect-i18n'
@@ -78,7 +80,11 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
   const { t } = useTranslation()
   const [collapsed, setCollapsed] = useState(collapsible)
   const [matching, setMatching] = useState(false)
-  const [referenceFrame, setReferenceFrame] = useState<ShotColorMatchFrame | null>(null)
+  const currentProjectId = useProjectStore((s) => s.currentProject?.id ?? null)
+  const referenceFrame = useColorMatchReferenceStore(
+    (s) => s.referenceFramesByProject[currentProjectId ?? '__default__'] ?? null,
+  )
+  const setStoredReferenceFrame = useColorMatchReferenceStore((s) => s.setReferenceFrame)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
   const timelineItems = useItemsStore((s) => s.items)
@@ -121,9 +127,13 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
       setStatusMessage(t('effects.colorMatch.captureUnavailable'))
       return
     }
-    setReferenceFrame({ data: frame.data, width: frame.width, height: frame.height })
+    setStoredReferenceFrame(currentProjectId, {
+      data: frame.data,
+      width: frame.width,
+      height: frame.height,
+    })
     setStatusMessage(t('effects.colorMatch.referenceCaptured'))
-  }, [t])
+  }, [currentProjectId, setStoredReferenceFrame, t])
 
   const handleMatchColor = useCallback(async () => {
     if (!effect.enabled || matching) return
@@ -133,7 +143,11 @@ export const GpuColorMatchPanel = memo(function GpuColorMatchPanel({
       if (onComputeMatch) {
         const result = await onComputeMatch(referenceClipId, referenceFrame)
         if (!result) {
-          setStatusMessage(t('effects.colorMatch.matchFailed'))
+          setStatusMessage(
+            referenceFrame || referenceClipId
+              ? t('effects.colorMatch.matchFailed')
+              : t('effects.colorMatch.captureReferenceFirst'),
+          )
           return
         }
         onParamsBatchChange(effect.id, shotColorMatchToParams(result))

@@ -79,6 +79,7 @@
     "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | {{clips}} クリップ | {{media}} メディア | 不明 {{missing}}",
     "whatsNew": "新着情報",
     "whatsNewAria": "新着情報",
+    "userGuide": "ユーザーガイド",
     "settings": "設定",
     "keyboardShortcuts": "キーボードショートカット",
     "keyboardShortcutsAria": "キーボードショートカット",

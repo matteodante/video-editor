@@ -23,7 +23,7 @@ interface TextSectionProps {
   canvas: CanvasSettings
 }
 
-type TextSectionSlot = 'content' | 'effects' | 'animation'
+type TextSectionSlot = 'content' | 'effects' | 'animation' | 'animators'
 
 interface TextSectionComposerProps extends TextSectionProps {
   slots: TextSectionSlot[]
@@ -34,7 +34,7 @@ export function TextContentSection(props: TextSectionProps) {
 }
 
 export function TextStyleSection(props: TextSectionProps) {
-  return <TextSectionComposer {...props} slots={['effects']} />
+  return <TextSectionComposer {...props} slots={['effects', 'animators']} />
 }
 
 export function TextEffectsSection(props: TextSectionProps) {
@@ -172,6 +172,7 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
   const showContentSection = slots.includes('content')
   const showEffectSection = slots.includes('effects')
   const showAnimationSection = slots.includes('animation')
+  const showAnimatorsOnly = slots.includes('animators') && !showAnimationSection
 
   return (
     <>
@@ -326,6 +327,12 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
             onStrokeColorLiveChange={handleStrokeColorLiveChange}
           />
         </PropertySection>
+      )}
+
+      {showAnimatorsOnly && (
+        <div className="pt-2" data-testid="single-text-animator-section">
+          <TextAnimatorPanel items={textItems} />
+        </div>
       )}
 
       {showAnimationSection && (

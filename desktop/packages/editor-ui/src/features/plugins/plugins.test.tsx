@@ -211,7 +211,7 @@ describe('OpenFX command and PropertyRegistry helpers', () => {
       op: 'updateEffectParam',
       item_id: 'clip-1',
       effect_id: 'fx-1',
-      param_key: 'gain',
+      param: 'gain',
       value: 2.0,
     })
     expect(buildToggleOfxEffectCommand('clip-1', 'fx-1', false)).toEqual({

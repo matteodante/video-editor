@@ -83,6 +83,7 @@ import { IoDragReadout } from '@/shared/timeline/io-range'
 import { SessionRecoveryDialog } from './session-recovery-dialog'
 import { SessionRefusalNotice } from './session-refusal-notice'
 import { importAudioMixerHost, useMixerStore } from '@/features/editor/deps/audio-mixer'
+import { useWorkspacesStore } from '@/features/workspaces'
 const logger = createLogger('Editor')
 const LazyTimeline = lazy(() => importTimeline().then(({ Timeline }) => ({ default: Timeline })))
 const LazyColorGradingDock = lazy(() =>
@@ -413,10 +414,53 @@ export const LoadedEditor = memo(function LoadedEditor({
   const propertiesFullColumn = useEditorStore((s) => s.propertiesFullColumn)
   const mediaFullColumn = useEditorStore((s) => s.mediaFullColumn)
   const workspace = useEditorStore((s) => s.workspace)
+  const activeWorkspaceId = useWorkspacesStore((s) => s.activeWorkspaceId)
+  const builtinLayouts = useWorkspacesStore((s) => s.builtinLayouts)
+  const customWorkspaces = useWorkspacesStore((s) => s.customWorkspaces)
+  const activeDockLayout =
+    customWorkspaces.find((w) => w.id === activeWorkspaceId)?.layout ??
+    builtinLayouts[activeWorkspaceId as keyof typeof builtinLayouts] ??
+    builtinLayouts.edit
+  const timelineVisible = !activeDockLayout.hiddenPanels.includes('timeline')
+  const audioMixerVisible = !activeDockLayout.hiddenPanels.includes('audio-mixer')
+  const mediaPanelVisible = !activeDockLayout.hiddenPanels.includes('media')
   const isMaskEditingActive = useMaskEditorStore((s) => s.isEditing)
   const hasRefreshedMigrationStateRef = useRef(false)
   const timelinePanelRef = useRef<ImperativePanelHandle>(null)
   const previousWorkspaceRef = useRef(workspace)
+  const previousAudioMixerVisibleRef = useRef<boolean | null>(null)
+
+  useEffect(() => {
+    useWorkspacesStore.getState().hydrateFromStorage()
+  }, [])
+
+  useEffect(() => {
+    return useEditorStore.subscribe((state, prev) => {
+      if (
+        state.sidebarWidth === prev.sidebarWidth &&
+        state.rightSidebarWidth === prev.rightSidebarWidth
+      ) {
+        return
+      }
+      const ws = useWorkspacesStore.getState()
+      const currentSizes = ws.getActiveLayout().sizes
+      if (
+        currentSizes.leftWidth !== state.sidebarWidth ||
+        currentSizes.rightWidth !== state.rightSidebarWidth
+      ) {
+        ws.setZoneSizes({
+          leftWidth: state.sidebarWidth,
+          rightWidth: state.rightSidebarWidth,
+        })
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    if (previousAudioMixerVisibleRef.current === audioMixerVisible) return
+    previousAudioMixerVisibleRef.current = audioMixerVisible
+    useMixerStore.getState().setPanelOpen(audioMixerVisible)
+  }, [audioMixerVisible])
 
   const isSavingRef = useRef(false)
 
@@ -731,7 +775,7 @@ export const LoadedEditor = memo(function LoadedEditor({
       {/* Main Layout: Full-height sidebar + vertical split */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Sidebar - Media Library (full column mode) */}
-        {mediaFullColumn && !hidesDefaultSidebars && (
+        {mediaFullColumn && (!hidesDefaultSidebars || mediaPanelVisible) && (
           <InteractionLockRegion locked={isMaskEditingActive}>
             <ErrorBoundary level="feature">
               <MediaSidebar />
@@ -747,9 +791,11 @@ export const LoadedEditor = memo(function LoadedEditor({
                 <PreviewArea project={project} />
               </ErrorBoundary>
             </div>
-            <Suspense fallback={null}>
-              <LazyColorTimelineNavigator />
-            </Suspense>
+            {timelineVisible && (
+              <Suspense fallback={null}>
+                <LazyColorTimelineNavigator />
+              </Suspense>
+            )}
             <InteractionLockRegion
               locked={isMaskEditingActive}
               className="h-[37%] min-h-[288px] max-h-[39vh] shrink-0"
@@ -763,15 +809,16 @@ export const LoadedEditor = memo(function LoadedEditor({
           </div>
         ) : (
           <ResizablePanelGroup
+            key={timelineVisible ? 'with-timeline' : 'without-timeline'}
             direction="vertical"
             className="flex-1 min-w-0"
-            autoSaveId="editor:timeline-layout"
+            autoSaveId={timelineVisible ? 'editor:timeline-layout' : undefined}
           >
             {/* Top - Preview + Properties (inline mode) */}
             <ResizablePanel
-              defaultSize={100 - editorLayout.timelineDefaultSize}
-              minSize={100 - editorLayout.timelineMaxSize}
-              maxSize={100 - editorLayout.timelineMinSize}
+              defaultSize={timelineVisible ? 100 - editorLayout.timelineDefaultSize : 100}
+              minSize={timelineVisible ? 100 - editorLayout.timelineMaxSize : 100}
+              maxSize={timelineVisible ? 100 - editorLayout.timelineMinSize : 100}
             >
               <div className="h-full flex overflow-hidden relative">
                 {/* Left Sidebar - Media Library (inline with preview) */}
@@ -803,35 +850,39 @@ export const LoadedEditor = memo(function LoadedEditor({
               </div>
             </ResizablePanel>
 
-            <ResizableHandle
-              withHandle
-              className={isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
-            />
+            {timelineVisible && (
+              <>
+                <ResizableHandle
+                  withHandle
+                  className={isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
+                />
 
-            {/* Bottom - Timeline */}
-            <ResizablePanel
-              ref={timelinePanelRef}
-              defaultSize={editorLayout.timelineDefaultSize}
-              minSize={editorLayout.timelineMinSize}
-              maxSize={editorLayout.timelineMaxSize}
-            >
-              <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
-                <ErrorBoundary level="feature">
-                  <div className="h-full flex overflow-hidden">
-                    <div className="min-w-0 flex-1">
-                      {isMotionWorkspace ? (
-                        <MotionTimelineDock project={project} />
-                      ) : (
-                        <Suspense fallback={null}>
-                          <LazyTimeline duration={timelineDuration} />
-                        </Suspense>
-                      )}
-                    </div>
-                    <AudioMeterPanel />
-                  </div>
-                </ErrorBoundary>
-              </InteractionLockRegion>
-            </ResizablePanel>
+                {/* Bottom - Timeline */}
+                <ResizablePanel
+                  ref={timelinePanelRef}
+                  defaultSize={editorLayout.timelineDefaultSize}
+                  minSize={editorLayout.timelineMinSize}
+                  maxSize={editorLayout.timelineMaxSize}
+                >
+                  <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
+                    <ErrorBoundary level="feature">
+                      <div className="h-full flex overflow-hidden">
+                        <div className="min-w-0 flex-1">
+                          {isMotionWorkspace ? (
+                            <MotionTimelineDock project={project} />
+                          ) : (
+                            <Suspense fallback={null}>
+                              <LazyTimeline duration={timelineDuration} />
+                            </Suspense>
+                          )}
+                        </div>
+                        <AudioMeterPanel />
+                      </div>
+                    </ErrorBoundary>
+                  </InteractionLockRegion>
+                </ResizablePanel>
+              </>
+            )}
           </ResizablePanelGroup>
         )}
 

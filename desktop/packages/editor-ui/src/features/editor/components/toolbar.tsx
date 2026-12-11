@@ -10,13 +10,16 @@ import {
   Download,
   FileInput,
   FolderArchive,
+  Grid2x2,
   Keyboard,
   ListVideo,
+  Plug,
   Save,
   Settings,
   Sparkles,
   Video,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -44,6 +47,14 @@ import { useItemsStore, useTimelineSettingsStore } from '@/features/editor/deps/
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { CaptionsDialog, captionsBridge, type CaptionsDialogMode } from '@/features/captions'
 import { SecondMonitorControl } from '@/features/workspaces'
+import { useMulticamStore } from '@/features/multicam'
+import type { AeImportReport, WasmPluginDescriptor } from '@/features/plugins'
+import { getHostBridge } from '@/studio/desktop/bridge'
+import {
+  ToolbarFeatureDialogs,
+  mapAeReport,
+  mapWasmDescriptor,
+} from './toolbar-feature-dialogs'
 
 const SAVE_ANIMATION_MIN_MS = 1800
 
@@ -96,6 +107,13 @@ export const Toolbar = memo(function Toolbar({
   const [showWhatsNewDialog, setShowWhatsNewDialog] = useState(false)
   const [hasUnseenWhatsNew, setHasUnseenWhatsNew] = useState(false)
   const [captionsDialogMode, setCaptionsDialogMode] = useState<CaptionsDialogMode | null>(null)
+  const [interchangeMode, setInterchangeMode] = useState<'export' | 'import' | null>(null)
+  const [showOfxManager, setShowOfxManager] = useState(false)
+  const [wasmCandidate, setWasmCandidate] = useState<{
+    path: string
+    plugin: WasmPluginDescriptor
+  } | null>(null)
+  const [aeReport, setAeReport] = useState<AeImportReport | null>(null)
   const hasCaptionFiles = captionsBridge() !== null
   const [isSaveAnimating, setIsSaveAnimating] = useState(false)
   const [saveAnimationKey, setSaveAnimationKey] = useState(0)
@@ -132,6 +150,85 @@ export const Toolbar = memo(function Toolbar({
   const openWhatsNew = () => {
     setHasUnseenWhatsNew(false)
     setShowWhatsNewDialog(true)
+  }
+
+  const handlePickWasmPlugin = async () => {
+    const host = getHostBridge()
+    if (!host?.plugins || !host.files) {
+      toast.error(t('interchange.errors.engineUnavailable'))
+      return
+    }
+    const wasmPath = await host.files.pickOpenFile({
+      filters: [{ name: 'WebAssembly Plugin', extensions: ['wasm'] }],
+    })
+    if (!wasmPath) return
+    try {
+      const descriptor = await host.plugins.validateWasmPlugin(wasmPath, { register: false })
+      setWasmCandidate({ path: wasmPath, plugin: mapWasmDescriptor(descriptor) })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleImportAeBridge = async () => {
+    const host = getHostBridge()
+    if (!host?.plugins) {
+      toast.error(t('interchange.errors.engineUnavailable'))
+      return
+    }
+    const jsonText = await new Promise<string | null>((resolve, reject) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = '.json,application/json'
+      input.style.display = 'none'
+      let settled = false
+      const finish = (value: string | null, err?: unknown) => {
+        if (settled) return
+        settled = true
+        input.remove()
+        if (err !== undefined) reject(err)
+        else resolve(value)
+      }
+      input.addEventListener('change', () => {
+        const file = input.files?.[0]
+        if (!file) {
+          finish(null)
+          return
+        }
+        void file.text().then(
+          (text) => finish(text),
+          (err) => finish(null, err),
+        )
+      })
+      input.addEventListener('cancel', () => finish(null))
+      document.body.appendChild(input)
+      input.click()
+    }).catch((err: unknown) => {
+      toast.error(err instanceof Error ? err.message : String(err))
+      return null
+    })
+    if (jsonText === null) return
+    try {
+      const result = await host.plugins.importAeBridgeJson(jsonText || '{}', project.name)
+      setAeReport(mapAeReport(result.report))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleOpenUserGuide = () => {
+    const docsUrl =
+      typeof window !== 'undefined' ? new URL('/docs', window.location.href).toString() : '/docs'
+    const host = getHostBridge()
+    if (docsUrl.startsWith('https://') && host?.shell?.openExternal) {
+      void host.shell.openExternal(docsUrl)
+      return
+    }
+    const opened =
+      typeof window !== 'undefined' ? window.open(docsUrl, '_blank', 'noopener,noreferrer') : null
+    if (!opened && !host) {
+      void navigate({ to: '/docs' })
+    }
   }
 
   const handleBackClick = () => {
@@ -233,25 +330,36 @@ export const Toolbar = memo(function Toolbar({
 
       <CaptionsDialog mode={captionsDialogMode} onClose={() => setCaptionsDialogMode(null)} />
 
+      <ToolbarFeatureDialogs
+        project={project}
+        interchangeMode={interchangeMode}
+        onCloseInterchange={() => setInterchangeMode(null)}
+        ofxManagerOpen={showOfxManager}
+        onCloseOfxManager={() => setShowOfxManager(false)}
+        wasmCandidate={wasmCandidate}
+        onCloseWasmCandidate={() => setWasmCandidate(null)}
+        aeReport={aeReport}
+        onCloseAeReport={() => setAeReport(null)}
+      />
+
       <div className="flex items-center gap-1.5">
-        {import.meta.env.VITE_SHOW_DEBUG_PANEL !== 'false' && (
+        {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEBUG_PANEL === 'true') && (
           <DebugPopover projectId={projectId} />
         )}
 
         <Separator orientation="vertical" className="h-5" />
 
         {/* Utility */}
-        <Button variant="outline" size="icon" className="h-7 w-7" asChild>
-          <a
-            href="/docs"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-tooltip="User Guide"
-            data-tooltip-side="bottom"
-            aria-label="User Guide"
-          >
-            <BookOpen className="h-4 w-4" />
-          </a>
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-7 w-7"
+          onClick={handleOpenUserGuide}
+          data-tooltip={t('toolbar.userGuide', { defaultValue: 'User Guide' })}
+          data-tooltip-side="bottom"
+          aria-label={t('toolbar.userGuide', { defaultValue: 'User Guide' })}
+        >
+          <BookOpen className="h-4 w-4" />
         </Button>
         <Button
           variant="outline"
@@ -382,6 +490,60 @@ export const Toolbar = memo(function Toolbar({
                 </DropdownMenuItem>
               </>
             )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => setInterchangeMode('export')}
+              className="gap-2"
+              data-testid="toolbar-interchange-export-entry"
+            >
+              <Download className="h-4 w-4" />
+              {t('interchange.modes.export')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => setInterchangeMode('import')}
+              className="gap-2"
+              data-testid="toolbar-interchange-import-entry"
+            >
+              <FileInput className="h-4 w-4" />
+              {t('interchange.modes.import')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                void handleImportAeBridge()
+              }}
+              className="gap-2"
+              data-testid="toolbar-ae-import-entry"
+            >
+              <FileInput className="h-4 w-4" />
+              {t('wasmAe.aeImportDialog.title')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => useMulticamStore.getState().openSyncDialog()}
+              className="gap-2"
+              data-testid="toolbar-multicam-sync-entry"
+            >
+              <Grid2x2 className="h-4 w-4" />
+              {t('multicam.syncDialog.title')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => setShowOfxManager(true)}
+              className="gap-2"
+              data-testid="toolbar-ofx-plugins-entry"
+            >
+              <Plug className="h-4 w-4" />
+              {t('plugins.manager.title')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                void handlePickWasmPlugin()
+              }}
+              className="gap-2"
+              data-testid="toolbar-wasm-install-entry"
+            >
+              <Plug className="h-4 w-4" />
+              {t('wasmAe.installDialog.title')}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

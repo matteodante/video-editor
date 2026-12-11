@@ -23,6 +23,13 @@ import { ErrorBoundary } from '@/components/error-boundary'
 import { useTranslation } from 'react-i18next'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { ShuttleIndicator } from '@/shared/ui/shuttle-indicator'
+import { useSessionStore } from '@/features/editor/deps/timeline-store'
+import { MulticamGridMonitor, useMulticamStore } from '@/features/multicam'
+import { useSelectionStore } from '@/shared/state/selection'
+import { ParticleEmitterOverlay } from './particles'
+import { useParticleEmitterUiStore } from './properties-sidebar/clip-panel/particles-section'
+import { dispatchItemFieldPatch } from './properties-sidebar/clip-panel/item-patch'
+import type { EditorCommand } from '@editor/host-bridge'
 
 interface PreviewAreaProps {
   project: {
@@ -302,6 +309,18 @@ export const PreviewArea = memo(function PreviewArea({
   const sourcePreviewMediaId = useEditorStore((s) => s.sourcePreviewMediaId)
   const colorScopesOpen = useEditorStore((s) => s.colorScopesOpen)
   const workspace = useEditorStore((s) => s.workspace)
+  const multicamItemId = useMulticamStore((s) => s.activeItemId)
+  const multicamSequence = useMulticamStore((s) => s.sequence)
+  const multicamLayout = useMulticamStore((s) => s.layout)
+  const multicamMonitorOpen = useMulticamStore((s) => s.isMonitorOpen)
+  const multicamLiveCutArmed = useMulticamStore((s) => s.liveCutArmed)
+  const currentFrame = usePlaybackStore((s) => s.currentFrame)
+  const isPlaying = usePlaybackStore((s) => s.isPlaying)
+  const selectedItemId = useSelectionStore((s) => s.selectedItemIds[0] ?? null)
+  const activeParticleConfig = useParticleEmitterUiStore((s) =>
+    selectedItemId && s.enabledByItemId[selectedItemId] ? s.configsByItemId[selectedItemId] : null,
+  )
+  const showSourceMonitor = !!sourcePreviewMediaId && workspace !== 'color'
   const scopesPanelOpen = workspace === 'color' && colorScopesOpen
 
   const [sourceSplitPercent, setSourceSplitPercent] = useState(PREVIEW_SOURCE_SPLIT_DEFAULT_PERCENT)
@@ -337,7 +356,7 @@ export const PreviewArea = memo(function PreviewArea({
 
   const availableForSourceProgram = 100 - displayedScopesSplitPercent
   const proportionalSource = (sourceSplitPercent / 100) * availableForSourceProgram
-  const displayedSourceSplitPercent = sourcePreviewMediaId
+  const displayedSourceSplitPercent = showSourceMonitor
     ? Math.max(
         PREVIEW_SIDE_PANEL_MIN_PERCENT,
         Math.min(availableForSourceProgram - PREVIEW_SIDE_PANEL_MIN_PERCENT, proportionalSource),
@@ -488,7 +507,7 @@ export const PreviewArea = memo(function PreviewArea({
     }
   }, [])
 
-  const hasSidePanels = !!sourcePreviewMediaId || scopesPanelOpen
+  const hasSidePanels = showSourceMonitor || scopesPanelOpen
   const previewChrome: PreviewChrome = workspace === 'color' ? 'color' : 'edit'
   const programPanelPercent = Math.max(
     0,
@@ -502,7 +521,7 @@ export const PreviewArea = memo(function PreviewArea({
       role="region"
       aria-label="Preview area"
     >
-      {sourcePreviewMediaId && (
+      {showSourceMonitor && sourcePreviewMediaId && (
         <>
           <InteractionLockRegion
             locked={isMaskEditingActive}
@@ -553,12 +572,98 @@ export const PreviewArea = memo(function PreviewArea({
             className="flex-1 min-h-0 relative overflow-hidden"
             aria-label="Preview canvas region"
           >
-            <ProgramPreviewSurface
-              project={liveProject}
-              containerSize={containerSize}
-              suspendOverlay={isPanelDragging}
-              chrome={previewChrome}
-            />
+            {multicamMonitorOpen && multicamSequence && multicamItemId ? (
+              <div className="relative h-full w-full" data-testid="preview-multicam-grid-host">
+                <MulticamGridMonitor
+                  itemId={multicamItemId}
+                  sequence={multicamSequence}
+                  layout={multicamLayout}
+                  currentFrame={currentFrame}
+                  isPlaying={isPlaying}
+                  liveCutArmed={multicamLiveCutArmed}
+                  onLayoutChange={(nextLayout) => useMulticamStore.getState().setLayout(nextLayout)}
+                  onSwitchAngle={(cmd) => {
+                    if (typeof cmd.angleIndex === 'number') {
+                      useMulticamStore.getState().recordCutLocal(cmd.timelineFrame, cmd.angleIndex)
+                    }
+                    const typed: EditorCommand = {
+                      op: 'switchMulticamAngle',
+                      composition_id: cmd.compositionId,
+                      item_id: cmd.itemId,
+                      timeline_frame: cmd.timelineFrame,
+                      angle_index: cmd.angleIndex,
+                      audio_mode: cmd.audioMode,
+                    }
+                    void useSessionStore
+                      .getState()
+                      .dispatchCommand(typed, { type: 'SWITCH_MULTICAM_ANGLE' })
+                  }}
+                  onAudioModeChange={(cmd) => {
+                    if (cmd.audioMode) {
+                      useMulticamStore.getState().setAudioMode(cmd.audioMode)
+                    }
+                    const typed: EditorCommand = {
+                      op: 'switchMulticamAngle',
+                      composition_id: cmd.compositionId,
+                      item_id: cmd.itemId,
+                      timeline_frame: cmd.timelineFrame,
+                      angle_index: cmd.angleIndex,
+                      audio_mode: cmd.audioMode,
+                    }
+                    void useSessionStore
+                      .getState()
+                      .dispatchCommand(typed, { type: 'SET_MULTICAM_AUDIO_MODE' })
+                  }}
+                  onFlatten={(cmd) => {
+                    const typed: EditorCommand = {
+                      op: 'flattenMulticam',
+                      composition_id: cmd.compositionId,
+                      item_id: cmd.itemId,
+                      video_track_id: cmd.videoTrackId,
+                      audio_track_id: cmd.audioTrackId,
+                    }
+                    void useSessionStore
+                      .getState()
+                      .dispatchCommand(typed, { type: 'FLATTEN_MULTICAM' })
+                    useMulticamStore.getState().closeMonitor()
+                  }}
+                >
+                  <ProgramPreviewSurface
+                    project={liveProject}
+                    containerSize={containerSize}
+                    suspendOverlay={isPanelDragging}
+                    chrome={previewChrome}
+                  />
+                </MulticamGridMonitor>
+              </div>
+            ) : (
+              <ProgramPreviewSurface
+                project={liveProject}
+                containerSize={containerSize}
+                suspendOverlay={isPanelDragging}
+                chrome={previewChrome}
+              />
+            )}
+            {selectedItemId && activeParticleConfig && containerSize.width > 0 && containerSize.height > 0 && (
+              <div
+                className="pointer-events-none absolute inset-0 z-10"
+                data-testid="preview-particle-emitter-overlay-host"
+              >
+                <ParticleEmitterOverlay
+                  viewportSize={[containerSize.width, containerSize.height]}
+                  canvasSize={[liveProject.width, liveProject.height]}
+                  config={activeParticleConfig}
+                  onChange={(next) => {
+                    useParticleEmitterUiStore.getState().setConfig(selectedItemId, next)
+                    void dispatchItemFieldPatch(
+                      selectedItemId,
+                      { particleSystem: next },
+                      { type: 'UPDATE_PARTICLE_SYSTEM', payload: { id: selectedItemId } },
+                    )
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {isPenModeActive ? (
@@ -679,21 +784,19 @@ export const PreviewArea = memo(function PreviewArea({
 
                 {/* Playback controls row */}
                 <div
-                  className="@container border-t border-border panel-header relative flex items-center px-3 overflow-hidden"
+                  className="@container border-t border-border panel-header flex items-center justify-between gap-2 px-2.5 overflow-hidden"
                   style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
                 >
-                  <div className="flex flex-shrink-0 items-center gap-2">
+                  <div className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
                     <TimecodeDisplay fps={fps} totalFrames={totalFrames} />
                     <ProgramShuttleIndicator />
                   </div>
 
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="flex items-center gap-2.5 pointer-events-auto">
-                      <PlaybackControls totalFrames={totalFrames} fps={fps} />
-                    </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <PlaybackControls totalFrames={totalFrames} fps={fps} />
                   </div>
 
-                  <div className="ml-auto flex-shrink-0">
+                  <div className="flex shrink-0 items-center">
                     <PreviewZoomControls />
                   </div>
                 </div>

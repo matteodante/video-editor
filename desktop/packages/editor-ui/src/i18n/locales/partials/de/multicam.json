@@ -8,7 +8,8 @@
       "methodLabel": "Synchronisationsmethode",
       "anglesHeading": "Kamerawinkel ({{count}})",
       "syncedInMs": "Synchronisiert in {{ms}} ms",
-      "confidence": "{{percent}}% Genauigkeit"
+      "confidence": "{{percent}}% Genauigkeit",
+      "needTwoAngles": "Wähle mindestens zwei Video- oder Audioclips mit lokalen Mediendateien zum Synchronisieren aus."
     },
     "syncMethod": {
       "audio": "Audio-Wellenform (FFT)",

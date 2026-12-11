@@ -79,6 +79,7 @@
     "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | {{clips}} Clips | {{media}} Medien | {{missing}} fehlend",
     "whatsNew": "Neuigkeiten",
     "whatsNewAria": "Neuigkeiten",
+    "userGuide": "Benutzerhandbuch",
     "settings": "Einstellungen",
     "keyboardShortcuts": "Tastenkürzel",
     "keyboardShortcutsAria": "Tastenkürzel",

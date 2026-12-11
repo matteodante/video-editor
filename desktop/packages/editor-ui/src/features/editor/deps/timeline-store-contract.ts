@@ -70,6 +70,7 @@ export {
 } from '@/features/timeline/stores/actions/composition-actions'
 export {
   addEffect,
+  updateEffect,
   addItem,
   addItemOnNewTrack,
   addTransition,

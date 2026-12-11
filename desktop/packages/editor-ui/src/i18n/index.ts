@@ -61,7 +61,7 @@ const resources = {
   },
 }
 
-void i18n
+const i18nInitPromise = i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
@@ -158,13 +158,19 @@ export async function changeAppLanguage(lang: string): Promise<void> {
 }
 
 export const i18nReady: Promise<void> = (async () => {
+  await i18nInitPromise
   const persistedLanguage =
     typeof localStorage === 'undefined' ? null : localStorage.getItem(I18N_STORAGE_KEY)
   const detectedLanguage = typeof navigator === 'undefined' ? DEFAULT_LANGUAGE : navigator.language
   const initial = resolveSupportedLanguage(
     persistedLanguage ?? detectedLanguage,
   )
-  if (initial !== DEFAULT_LANGUAGE) await loadLanguageResources(initial)
+  if (initial !== DEFAULT_LANGUAGE) {
+    await loadLanguageResources(initial)
+    await i18n.changeLanguage(initial)
+  } else {
+    syncDocumentLanguage(DEFAULT_LANGUAGE)
+  }
 })().catch((err) => {
   log.error('Failed to preload language resources', err)
 })

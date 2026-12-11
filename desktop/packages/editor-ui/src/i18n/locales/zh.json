@@ -79,6 +79,7 @@
     "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | {{clips}} 个片段 | {{media}} 个媒体 | 缺失 {{missing}} 个",
     "whatsNew": "新功能",
     "whatsNewAria": "新功能",
+    "userGuide": "用户指南",
     "settings": "设置",
     "keyboardShortcuts": "键盘快捷键",
     "keyboardShortcutsAria": "键盘快捷键",

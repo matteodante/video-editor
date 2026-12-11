@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
@@ -60,6 +60,21 @@ function errorMessageOf(error: unknown): string {
     .replace(/^(?:Error:\s*)+/, '')
 }
 
+function resolveClosestInterchangeFps(fps: number): number {
+  let best: number = INTERCHANGE_FPS_OPTIONS[0] ?? 30
+  let bestDiff = Math.abs(fps - best)
+  for (const option of INTERCHANGE_FPS_OPTIONS) {
+    const diff = Math.abs(fps - option)
+    if (diff < bestDiff) {
+      best = option
+      bestDiff = diff
+    }
+  }
+  return best
+}
+
+const EMPTY_INTERCHANGE_WARNINGS: readonly InterchangeWarning[] = []
+
 export function TimelineInterchangeDialog({
   open,
   initialMode = 'export',
@@ -68,7 +83,7 @@ export function TimelineInterchangeDialog({
   defaultFps = 30,
   defaultWidth = 1920,
   defaultHeight = 1080,
-  initialWarnings = [],
+  initialWarnings = EMPTY_INTERCHANGE_WARNINGS,
   onClose,
   onExport,
   onImport,
@@ -80,9 +95,22 @@ export function TimelineInterchangeDialog({
   const [dropFrame, setDropFrame] = useState(false)
   const [sampleRate, setSampleRate] = useState<44100 | 48000 | 96000>(48000)
   const [includeEmbeddedAudio, setIncludeEmbeddedAudio] = useState(true)
-  const [importFps, setImportFps] = useState(defaultFps)
+  const [importFps, setImportFps] = useState(() => resolveClosestInterchangeFps(defaultFps))
   const [warnings, setWarnings] = useState<InterchangeWarning[]>([...initialWarnings])
   const [status, setStatus] = useState<TransferStatus>({ kind: 'idle' })
+  const prevOpenRef = useRef(false)
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current
+    prevOpenRef.current = open
+    if (!open || wasOpen) return
+    setMode(initialMode)
+    setFormat(initialFormat)
+    setSequenceName(defaultSequenceName)
+    setImportFps(resolveClosestInterchangeFps(defaultFps))
+    setWarnings([...initialWarnings])
+    setStatus({ kind: 'idle' })
+  }, [open, initialMode, initialFormat, defaultSequenceName, defaultFps, initialWarnings])
 
   const activeDescriptor =
     INTERCHANGE_FORMATS.find((f) => f.id === format) ?? INTERCHANGE_FORMATS[0]!

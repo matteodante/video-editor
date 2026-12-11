@@ -53,6 +53,11 @@ import { TimeRemapSection } from './time-remap-section'
 import { GifSection } from './gif-section'
 import { LottieSection } from './lottie-section'
 import { ShapeSection } from './shape-section'
+import { ShapeModifiersSection } from './shape-modifiers-section'
+import { Scene3DSection } from './scene3d-section'
+import { ParticlesSection } from './particles-section'
+import { VfxTrackingWarpSection } from './vfx-tracking-warp-section'
+import { RotoKeyerSection } from './roto-keyer-section'
 import { CornerPinSection } from './corner-pin-section'
 import { TrackMatteSection } from '../../masks'
 import { ExpressionControlsInspector } from '@/features/editor/deps/keyframes'
@@ -701,6 +706,8 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 </Suspense>
               )}
               {hasShapeItems && <ShapeSection items={selectedItems} />}
+              {hasVisualItems && <ShapeModifiersSection items={visualItems} />}
+              {hasVisualItems && <Scene3DSection items={visualItems} />}
               {(hasSubtitleItems || hasVirtualSubtitleItems) && (
                 <Suspense fallback={null}>
                   <LazySubtitleSection items={selectedItems} canvas={canvas} />
@@ -786,6 +793,9 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 </div>
               )}
               <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />
+              <RotoKeyerSection items={visualItems} />
+              <ParticlesSection items={visualItems} />
+              <VfxTrackingWarpSection items={visualItems} canvas={canvas} />
               <LayerStylesSection items={selectedItems} />
               {/* Text style + animation only share the Effects tab for mixed
                   selections; a pure-text selection has dedicated Text /

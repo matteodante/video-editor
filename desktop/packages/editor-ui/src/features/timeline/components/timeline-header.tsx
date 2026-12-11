@@ -370,7 +370,7 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
         isSameZoomLevel(liveZoomLevelRef.current, sliderCommitBaseZoom)))
 
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div className="flex shrink-0 items-center justify-end gap-1">
       <Button
         variant="ghost"
         size="icon"
@@ -407,7 +407,7 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
         min={0}
         max={1}
         step={0.005}
-        className="w-24"
+        className="w-16 @min-[960px]:w-24"
         aria-label={t('timeline.header.zoomSlider')}
       />
 
@@ -477,24 +477,27 @@ export const TimelineHeader = memo(function TimelineHeader({
 
   return (
     <div
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border px-3"
+      className="@container grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden border-b border-border px-2.5"
       style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineHeaderHeight }}
       role="toolbar"
       aria-label={t('timeline.header.controls')}
     >
       {/* Left: Title */}
-      <div className="flex min-w-0 items-center gap-2.5">
-        <h2 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground flex items-center gap-2">
-          <Film className="w-3 h-3" />
-          {t('timeline.header.title')}
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5">
+        <h2
+          className="text-xs font-semibold tracking-wide uppercase text-muted-foreground flex items-center gap-1.5"
+          title={t('timeline.header.title')}
+        >
+          <Film className="w-3 h-3 shrink-0" />
+          <span className="hidden @min-[920px]:inline">{t('timeline.header.title')}</span>
         </h2>
       </div>
 
       {/* Middle: Timeline Controls */}
       <div className="min-w-0 overflow-x-auto overflow-y-hidden">
-        <div className="flex w-max min-w-full items-center justify-center gap-2.5">
+        <div className="flex w-max min-w-full items-center justify-start @min-[1120px]:justify-center gap-1.5">
           {/* Timeline Tools */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <Button
               variant="ghost"
               size="icon"
@@ -607,7 +610,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             ) : null}
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-1.5" />
+          <Separator orientation="vertical" className="h-5 mx-0.5" />
 
           {/* Undo/Redo */}
           <div className="flex items-center gap-1">
@@ -652,7 +655,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             </Button>
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-1.5" />
+          <Separator orientation="vertical" className="h-5 mx-0.5" />
 
           {/* In/Out Points */}
           <div className="flex items-center gap-1">
@@ -695,7 +698,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             </Button>
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-1.5" />
+          <Separator orientation="vertical" className="h-5 mx-0.5" />
 
           {/* Markers */}
           <div className="flex items-center gap-1">
@@ -740,14 +743,14 @@ export const TimelineHeader = memo(function TimelineHeader({
             </Button>
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-1.5" />
+          <Separator orientation="vertical" className="h-5 mx-0.5" />
 
           {/* Microphone voiceover */}
           <MicRecordControl />
 
           <SmoothEditControl />
 
-          <Separator orientation="vertical" className="h-5 mx-1.5" />
+          <Separator orientation="vertical" className="h-5 mx-0.5" />
 
           {/* Snap Toggle */}
           <Button
@@ -791,7 +794,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Volume2 className="w-3.5 h-3.5" />
           </Button>
 
-          <Separator orientation="vertical" className="h-5 mx-1.5" />
+          <Separator orientation="vertical" className="h-5 mx-0.5" />
 
           <InlineKeyframesToggle isOpen={inlineKeyframesOpen} onToggle={toggleEditKeyframePanel} />
 

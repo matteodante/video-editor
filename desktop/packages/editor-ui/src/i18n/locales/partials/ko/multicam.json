@@ -8,7 +8,8 @@
       "methodLabel": "동기화 방식",
       "anglesHeading": "카메라 앵글 ({{count}})",
       "syncedInMs": "{{ms}} ms 만에 동기화됨",
-      "confidence": "신뢰도 {{percent}}%"
+      "confidence": "신뢰도 {{percent}}%",
+      "needTwoAngles": "동기화하려면 로컬 미디어 파일이 있는 비디오 또는 오디오 클립을 두 개 이상 선택하세요."
     },
     "syncMethod": {
       "audio": "오디오 파형 (FFT)",

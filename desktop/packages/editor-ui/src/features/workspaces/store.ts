@@ -102,13 +102,21 @@ function syncEditorFromLayout(basePreset: WorkspacePresetId, layout: DockLayout)
   if (editor.workspace !== basePreset) {
     editor.setWorkspace(basePreset)
   }
-  const hasLeft = layout.zones.left.length > 0
-  const hasRight = layout.zones.right.length > 0
+  const mediaVisible = !layout.hiddenPanels.includes('media')
+  const propertiesVisible = !layout.hiddenPanels.includes('properties')
   const scopesVisible = !layout.hiddenPanels.includes('scopes')
-  editor.setLeftSidebarOpen(hasLeft)
-  editor.setRightSidebarOpen(hasRight)
-  editor.setSidebarWidth(layout.sizes.leftWidth)
-  editor.setRightSidebarWidth(layout.sizes.rightWidth)
+  if (editor.leftSidebarOpen !== mediaVisible) {
+    editor.setLeftSidebarOpen(mediaVisible)
+  }
+  if (editor.rightSidebarOpen !== propertiesVisible) {
+    editor.setRightSidebarOpen(propertiesVisible)
+  }
+  if (editor.sidebarWidth !== layout.sizes.leftWidth) {
+    editor.setSidebarWidth(layout.sizes.leftWidth)
+  }
+  if (editor.rightSidebarWidth !== layout.sizes.rightWidth) {
+    editor.setRightSidebarWidth(layout.sizes.rightWidth)
+  }
   if (editor.colorScopesOpen !== scopesVisible) {
     editor.setColorScopesOpen(scopesVisible)
   }
@@ -284,6 +292,8 @@ export const useWorkspacesStore = create<WorkspacesStoreState>((set, get) => {
         builtinLayouts: loaded.builtinLayouts,
         customWorkspaces: loaded.customWorkspaces,
       })
+      const { basePreset, layout } = resolveActive(loaded)
+      syncEditorFromLayout(basePreset, layout)
     },
   }
 })

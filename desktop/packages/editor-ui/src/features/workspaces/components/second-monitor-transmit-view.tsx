@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { StreamInfo } from '@editor/host-bridge'
 import { VideoViewport } from '@/VideoViewport'
+import { resolveViewportStream } from '@/viewport/stream'
 import { getHostBridge } from '@/studio/desktop/bridge'
+
+interface TransmitStreamIdentity {
+  generation: number
+  hdr: boolean
+}
+
+function readStreamGeneration(info: StreamInfo): number | null {
+  const candidate = (info as StreamInfo & { generation?: unknown }).generation
+  return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : null
+}
 
 /**
  * Clean, zero-chrome video transmit surface rendered inside the dedicated second-monitor
@@ -15,6 +27,44 @@ export function SecondMonitorTransmitView() {
     height: typeof window !== 'undefined' ? Math.max(1, window.innerHeight) : 1080,
   }))
   const [showHint, setShowHint] = useState(false)
+  const [streamIdentity, setStreamIdentity] = useState<TransmitStreamIdentity>({
+    generation: 0,
+    hdr: false,
+  })
+
+  useEffect(() => {
+    if (!host) return
+    let active = true
+    const stream = resolveViewportStream(host, undefined, 'second-monitor')
+
+    const syncStreamInfo = () => {
+      void stream
+        .info()
+        .then((info) => {
+          if (!active) return
+          const nextHdr = Boolean(info.hdr)
+          const nextGen = readStreamGeneration(info)
+          setStreamIdentity((prev) => {
+            const resolvedGen = nextGen ?? (prev.hdr !== nextHdr ? prev.generation + 1 : prev.generation)
+            if (prev.generation === resolvedGen && prev.hdr === nextHdr) return prev
+            return { generation: resolvedGen, hdr: nextHdr }
+          })
+        })
+        .catch(() => {
+          // Stream may not be open yet while project is loading.
+        })
+    }
+
+    syncStreamInfo()
+    const unsubState = host.secondMonitor?.onStateChange?.(() => syncStreamInfo())
+    const pollId = window.setInterval(syncStreamInfo, 1000)
+
+    return () => {
+      active = false
+      unsubState?.()
+      window.clearInterval(pollId)
+    }
+  }, [host])
 
   useEffect(() => {
     const onResize = () => {
@@ -60,10 +110,11 @@ export function SecondMonitorTransmitView() {
       data-testid="second-monitor-transmit-view"
     >
       <VideoViewport
+        key={`${streamIdentity.generation}-${streamIdentity.hdr ? 'hdr' : 'sdr'}`}
         host={host}
         width={size.width}
         height={size.height}
-        playing
+        playing={false}
         streamKey="second-monitor"
       />
       {showHint && (

@@ -8,7 +8,8 @@
       "methodLabel": "Senkronizasyon Yöntemi",
       "anglesHeading": "Kamera Açıları ({{count}})",
       "syncedInMs": "{{ms}} ms içinde senkronize edildi",
-      "confidence": "%{{percent}} eşleşme"
+      "confidence": "%{{percent}} eşleşme",
+      "needTwoAngles": "Senkronize etmek için yerel medya dosyalarına sahip en az iki video veya ses klibi seçin."
     },
     "syncMethod": {
       "audio": "Ses Dalga Formu (FFT)",

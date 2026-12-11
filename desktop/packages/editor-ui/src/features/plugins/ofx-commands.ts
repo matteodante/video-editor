@@ -1,19 +1,9 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type { OfxParamDescriptor, OfxParamValue, OfxPluginDescriptor } from './types'
 
-export interface SetOfxEffectParamCommand {
-  readonly op: 'updateEffectParam'
-  readonly item_id: string
-  readonly effect_id: string
-  readonly param_key: string
-  readonly value: number | boolean | string
-}
+export type SetOfxEffectParamCommand = Extract<EditorCommand, { op: 'updateEffectParam' }>
 
-export interface ToggleOfxEffectCommand {
-  readonly op: 'setEffectEnabled'
-  readonly item_id: string
-  readonly effect_id: string
-  readonly enabled: boolean
-}
+export type ToggleOfxEffectCommand = Extract<EditorCommand, { op: 'setEffectEnabled' }>
 
 /**
  * Sanitizes an OpenFX plugin identifier into the colon-free `gpu_effect_type` segment matching
@@ -68,7 +58,7 @@ export function buildSetOfxParamCommand(
     op: 'updateEffectParam',
     item_id: itemId,
     effect_id: effectId,
-    param_key: paramName,
+    param: paramName,
     value: serializeOfxParamForSession(value),
   }
 }

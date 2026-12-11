@@ -137,5 +137,5 @@ export function dispatchAudioPluginCommand(
   command: AudioPluginSessionCommand,
   label: string,
 ): Promise<boolean> {
-  return runMixerCommand(command as unknown as EditorCommand, label)
+  return runMixerCommand(command as EditorCommand, label)
 }

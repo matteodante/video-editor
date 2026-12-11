@@ -1,0 +1,426 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import type { HostBridge } from '@editor/host-bridge'
+import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
+import { localeTranslator, localeTree } from '@/i18n/test-locale-trees'
+import type { ShapeItem, TextItem, VideoItem } from '@/types/timeline'
+import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import {
+  SecondMonitorTransmitView,
+  useWorkspacesStore,
+  WorkspaceManagerBar,
+} from '@/features/workspaces'
+import { useColorMatchReferenceStore } from '@/features/effects/stores/color-match-reference-store'
+import { computeShotColorMatchWithHost } from '@/features/effects/utils/native-shot-color-match'
+import { OfxEffectsHost } from '@/features/effects/components/ofx-effects-host'
+import { createPreviewTransportController } from '@/features/preview/components/video-preview'
+import { TextStyleSection } from './properties-sidebar/clip-panel/text-section'
+import { ShapeModifiersSection } from './properties-sidebar/clip-panel/shape-modifiers-section'
+import { Scene3DSection } from './properties-sidebar/clip-panel/scene3d-section'
+import { ParticlesSection } from './properties-sidebar/clip-panel/particles-section'
+import { VfxTrackingWarpSection } from './properties-sidebar/clip-panel/vfx-tracking-warp-section'
+import { RotoKeyerSection } from './properties-sidebar/clip-panel/roto-keyer-section'
+import { buildItemFieldPatchJson } from './properties-sidebar/clip-panel/item-patch'
+import { useScene3DViewportStore } from '@/features/editor/deps/preview'
+import { useSessionStore } from '@/features/editor/deps/timeline-store'
+
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const t = localeTranslator('en')
+  return { ...actual, useTranslation: () => ({ t, ready: true }) }
+})
+
+const CANVAS = { width: 1920, height: 1080, fps: 30 }
+
+const SAMPLE_TEXT_ITEM: TextItem = {
+  id: 'text-1',
+  type: 'text',
+  trackId: 'track-1',
+  from: 0,
+  durationInFrames: 90,
+  label: 'Title Text',
+  text: 'Hello World',
+  color: '#ffffff',
+  fontSize: 64,
+}
+
+const SAMPLE_SHAPE_ITEM: ShapeItem = {
+  id: 'shape-1',
+  type: 'shape',
+  trackId: 'track-1',
+  from: 0,
+  durationInFrames: 90,
+  label: 'Rect Shape',
+  shapeType: 'rectangle',
+  fillColor: '#3b82f6',
+}
+
+const SAMPLE_VIDEO_ITEM: VideoItem = {
+  id: 'video-1',
+  type: 'video',
+  trackId: 'track-1',
+  from: 0,
+  durationInFrames: 120,
+  label: 'Clip 1',
+  mediaId: 'media-1',
+  src: '',
+  effects: [
+    {
+      id: 'fx-chroma',
+      enabled: true,
+      effect: {
+        type: 'gpu-effect',
+        gpuEffectType: 'gpu-chroma-key',
+        params: {
+          viewMode: 'final',
+          screenSoftness: 0.2,
+          clipBlack: 0,
+          clipWhite: 1,
+          spillSuppression: 0.5,
+          edgeChoke: 0,
+        },
+      },
+    },
+    {
+      id: 'fx-luma',
+      enabled: true,
+      effect: {
+        type: 'gpu-effect',
+        gpuEffectType: 'gpu-luma-key',
+        params: {
+          thresholdLow: 0.1,
+          thresholdHigh: 0.5,
+          softness: 0.1,
+          invert: false,
+          viewMode: 'final',
+        },
+      },
+    },
+    {
+      id: 'fx-ofx',
+      enabled: true,
+      effect: {
+        type: 'gpu-effect',
+        gpuEffectType: 'ofx.org.editor.gain',
+        params: { gain: 1.5 },
+      },
+    },
+  ],
+}
+
+afterEach(() => {
+  usePlaybackStore.getState().pause()
+  usePlaybackStore.getState().setCurrentFrame(0)
+  usePreviewBridgeStore.setState({ captureFrameImageData: null })
+  useColorMatchReferenceStore.getState().clearReferenceFrame('proj-a')
+  if (typeof window !== 'undefined') {
+    delete (window as { editorHost?: HostBridge }).editorHost
+  }
+})
+
+describe('UX-02: single text selection reaches TextAnimatorPanel', () => {
+  it('renders Text Animators and Text on Path inside TextStyleSection for a single text item', () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <TextStyleSection items={[SAMPLE_TEXT_ITEM]} canvas={CANVAS} />
+      </TooltipProvider>,
+    )
+    expect(html).toContain('data-testid="single-text-animator-section"')
+    expect(html).toContain('Text Animators')
+    expect(html).toContain('Text on Path')
+  })
+})
+
+describe('UX-01 / ARCH-01: mounted 2.1.0 inspector sections render cleanly', () => {
+  it('mounts ShapeModifiersSection, Scene3DSection, ParticlesSection, VfxTrackingWarpSection, RotoKeyerSection, and OfxEffectsHost', () => {
+    const shapesHtml = renderToStaticMarkup(<ShapeModifiersSection items={[SAMPLE_SHAPE_ITEM]} />)
+    expect(shapesHtml).toContain('data-testid="clip-shape-modifiers-section"')
+    expect(shapesHtml).toContain('Auto-Orient')
+
+    const videoShapeClosedHtml = renderToStaticMarkup(
+      <ShapeModifiersSection items={[SAMPLE_VIDEO_ITEM]} />,
+    )
+    expect(videoShapeClosedHtml).toContain('data-state="closed"')
+
+    const scene3dHtml = renderToStaticMarkup(<Scene3DSection items={[SAMPLE_VIDEO_ITEM]} />)
+    expect(scene3dHtml).toContain('3D')
+
+    const particlesHtml = renderToStaticMarkup(<ParticlesSection items={[SAMPLE_VIDEO_ITEM]} />)
+    expect(particlesHtml).toContain('Particles')
+
+    const vfxHtml = renderToStaticMarkup(
+      <VfxTrackingWarpSection items={[SAMPLE_VIDEO_ITEM]} canvas={CANVAS} />,
+    )
+    expect(vfxHtml).toContain('Tracker')
+
+    const rotoHtml = renderToStaticMarkup(<RotoKeyerSection items={[SAMPLE_VIDEO_ITEM]} />)
+    expect(rotoHtml).toContain('data-testid="chroma-key-matte-controls"')
+    expect(rotoHtml).toContain('data-testid="keyer-view-selector"')
+    expect(rotoHtml).toContain('data-testid="luma-key-panel"')
+
+    const ofxHtml = renderToStaticMarkup(
+      <OfxEffectsHost
+        itemId={SAMPLE_VIDEO_ITEM.id}
+        effects={SAMPLE_VIDEO_ITEM.effects ?? []}
+        onParamChange={vi.fn()}
+        onToggleEnabled={vi.fn()}
+      />,
+    )
+    expect(ofxHtml).toContain('data-testid="ofx-effects-host"')
+    expect(ofxHtml).toContain('org.editor.gain')
+  })
+})
+
+describe('UX-07: dockable workspaces sync and menu truthfulness', () => {
+  it('syncs editor store on hydrateFromStorage and removes non-functional drag zones from WorkspaceManagerBar', () => {
+    useWorkspacesStore.getState().selectWorkspace('color')
+    // Drift editor store intentionally, then hydrateFromStorage must reconcile it.
+    useEditorStore.getState().setLeftSidebarOpen(true)
+    useEditorStore.getState().setColorScopesOpen(false)
+    useWorkspacesStore.getState().hydrateFromStorage()
+    expect(useEditorStore.getState().workspace).toBe('color')
+    expect(useEditorStore.getState().leftSidebarOpen).toBe(false)
+    expect(useEditorStore.getState().colorScopesOpen).toBe(true)
+
+    useWorkspacesStore.getState().selectWorkspace('edit')
+    useWorkspacesStore.getState().togglePanel('timeline')
+    expect(useWorkspacesStore.getState().getActiveLayout().hiddenPanels).toContain('timeline')
+    useWorkspacesStore.getState().togglePanel('timeline')
+    expect(useWorkspacesStore.getState().getActiveLayout().hiddenPanels).not.toContain('timeline')
+
+    const html = renderToStaticMarkup(<WorkspaceManagerBar />)
+    expect(html).not.toContain('workspace-dock-zones')
+  })
+})
+
+describe('UX-08: Shot Color Match project-scoped reference store & native bridge', () => {
+  it('preserves captured reference frame per project and prefers HostBridge native solver', async () => {
+    const refData = new Uint8ClampedArray([100, 120, 140, 255, 80, 90, 100, 255])
+    const srcData = new Uint8ClampedArray([50, 60, 70, 255, 40, 45, 50, 255])
+    useColorMatchReferenceStore.getState().setReferenceFrame('proj-a', {
+      data: refData,
+      width: 2,
+      height: 1,
+    })
+    expect(useColorMatchReferenceStore.getState().getReferenceFrame('proj-a')?.width).toBe(2)
+
+    usePreviewBridgeStore.setState({
+      captureFrameImageData: async () =>
+        ({ data: srcData, width: 2, height: 1 }) as unknown as ImageData,
+    })
+
+    const nativeSpy = vi.fn().mockResolvedValue({
+      slopeR: 1.25,
+      slopeG: 1.15,
+      slopeB: 1.05,
+      offsetR: 0.02,
+      offsetG: 0.01,
+      offsetB: -0.01,
+      powerR: 1.0,
+      powerG: 1.0,
+      powerB: 1.0,
+      saturation: 1.1,
+      lift: [0, 0, 0],
+      gamma: [1, 1, 1],
+      gain: [1, 1, 1],
+      sourceLumaMean: 0.25,
+      referenceLumaMean: 0.5,
+      sampleCount: 2,
+    })
+    if (typeof window !== 'undefined') {
+      ;(window as { editorHost?: Partial<HostBridge> }).editorHost = {
+        color: {
+          builtinConfigs: async () => [],
+          describeConfig: async () => ({
+            config: '',
+            workingSpaces: [],
+            displays: [],
+            pq: false,
+            hlg: false,
+          }),
+          computeShotColorMatch: nativeSpy,
+        },
+      }
+    }
+
+    const res = await computeShotColorMatchWithHost(
+      '',
+      useColorMatchReferenceStore.getState().getReferenceFrame('proj-a'),
+    )
+    expect(res).not.toBeNull()
+    if (typeof window !== 'undefined') {
+      expect(nativeSpy).toHaveBeenCalledTimes(1)
+      expect(res?.slopeR).toBe(1.25)
+    } else {
+      expect(res?.sampleCount).toBe(2)
+    }
+  })
+})
+
+describe('GPU-06: SecondMonitorTransmitView', () => {
+  it('renders cleanly when HostBridge is absent', () => {
+    const html = renderToStaticMarkup(<SecondMonitorTransmitView />)
+    expect(html).toContain('Waiting for video stream')
+  })
+})
+
+describe('DATA-43: native playback re-anchors on explicit seek epoch while playing', () => {
+  it('calls playback.play on external setCurrentFrame during active playback but ignores syncInternalFrame', () => {
+    const play = vi.fn()
+    const stop = vi.fn()
+    const seek = vi.fn()
+    const controller = createPreviewTransportController({
+      playback: { play, stop, seek },
+      streamRate: { num: 30, den: 1 },
+      totalFramesRef: { current: 300 },
+      effectiveFpsRef: { current: 30 },
+      setPlayingSync: vi.fn(),
+    })
+
+    usePlaybackStore.getState().setCurrentFrame(10)
+    usePlaybackStore.getState().play()
+    const dispose = controller.init()
+    expect(play).toHaveBeenCalledTimes(1)
+    expect(play).toHaveBeenLastCalledWith(10, { end: 300 })
+
+    // Internal presented-frame sync must NOT re-anchor playback.
+    controller.syncInternalFrame(11)
+    expect(play).toHaveBeenCalledTimes(1)
+
+    // External seek (e.g. clicking a word in Transcript Editor) MUST re-anchor playback.
+    usePlaybackStore.getState().setCurrentFrame(120)
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(play).toHaveBeenLastCalledWith(120, { end: 300 })
+
+    dispose()
+  })
+})
+
+describe('i18n 10-locale completeness for new toolbar keys', () => {
+  it('defines non-empty translations across all 10 supported locales for all PR-F2 wired keys', () => {
+    const requiredKeys = [
+      'toolbar.userGuide',
+      'interchange.modes.export',
+      'interchange.modes.import',
+      'puppet.title',
+      'multicam.syncDialog.needTwoAngles',
+      'shapes.modifiers.title',
+      'particles.title',
+      'scene3d.inspector.layerTitle',
+      'scene3d.inspector.cameraTitle',
+      'scene3dLights.light.title',
+      'tracker.title',
+      'cameraTracker.title',
+      'plugins.manager.title',
+      'wasmAe.installDialog.title',
+      'wasmAe.aeImportDialog.title',
+    ] as const
+
+    for (const lang of SUPPORTED_LANGUAGE_CODES) {
+      const tree = localeTree(lang) as Record<string, unknown>
+      for (const key of requiredKeys) {
+        let cur: unknown = tree
+        for (const part of key.split('.')) {
+          cur =
+            cur && typeof cur === 'object' && part in (cur as Record<string, unknown>)
+              ? (cur as Record<string, unknown>)[part]
+              : undefined
+        }
+        expect(
+          typeof cur === 'string' && cur.trim().length > 0,
+          `${lang}: ${key} must be a non-empty translation`,
+        ).toBe(true)
+      }
+    }
+  })
+})
+
+describe('applyJsonPatch item helper (Rust apply_compat_json_patch envelope)', () => {
+  it('emits { ops: [{ op: "upsert", in: "items", value }] } merging onto lastCommittedDoc item', () => {
+    const prevDoc = useSessionStore.getState().lastCommittedDoc
+    try {
+      useSessionStore.setState({
+        lastCommittedDoc: {
+          metadata: { width: 1920, height: 1080, fps: 30 },
+          timeline: {
+            tracks: [{ id: 'track-1', name: 'V1', kind: 'video', order: 0 }],
+            items: [
+              {
+                id: 'shape-1',
+                type: 'shape',
+                trackId: 'track-1',
+                from: 0,
+                durationInFrames: 90,
+                shapeType: 'rectangle',
+                fillColor: '#3b82f6',
+              },
+            ],
+            compositions: [
+              {
+                id: 'comp-sub',
+                name: 'Sub',
+                tracks: [],
+                items: [
+                  {
+                    id: 'sub-item-1',
+                    type: 'shape',
+                    trackId: 'sub-t1',
+                    from: 10,
+                    durationInFrames: 45,
+                    shapeType: 'ellipse',
+                  },
+                ],
+              },
+            ],
+          },
+        } as unknown as NonNullable<typeof prevDoc>,
+      })
+
+      const rootPatchJson = buildItemFieldPatchJson(
+        'shape-1',
+        { autoOrient: 'along-path' },
+        SAMPLE_SHAPE_ITEM,
+        null,
+      )
+      expect(rootPatchJson).not.toBeNull()
+      const rootParsed = JSON.parse(rootPatchJson!) as {
+        ops: Array<{ op: string; in: string; composition?: string; value: Record<string, unknown> }>
+      }
+      expect(rootParsed.ops).toHaveLength(1)
+      expect(rootParsed.ops[0]?.op).toBe('upsert')
+      expect(rootParsed.ops[0]?.in).toBe('items')
+      expect(rootParsed.ops[0]?.composition).toBeUndefined()
+      expect(rootParsed.ops[0]?.value.id).toBe('shape-1')
+      expect(rootParsed.ops[0]?.value.type).toBe('shape')
+      expect(rootParsed.ops[0]?.value.fillColor).toBe('#3b82f6')
+      expect(rootParsed.ops[0]?.value.autoOrient).toBe('along-path')
+
+      const compPatchJson = buildItemFieldPatchJson(
+        'sub-item-1',
+        { autoOrient: 'toward-camera' },
+        null,
+        'comp-sub',
+      )
+      expect(compPatchJson).not.toBeNull()
+      const compParsed = JSON.parse(compPatchJson!) as {
+        ops: Array<{ op: string; in: string; composition?: string; value: Record<string, unknown> }>
+      }
+      expect(compParsed.ops).toHaveLength(1)
+      expect(compParsed.ops[0]?.composition).toBe('comp-sub')
+      expect(compParsed.ops[0]?.value.shapeType).toBe('ellipse')
+      expect(compParsed.ops[0]?.value.autoOrient).toBe('toward-camera')
+    } finally {
+      useSessionStore.setState({ lastCommittedDoc: prevDoc })
+    }
+  })
+
+  it('keeps Scene3D viewport store snapshot referentially stable for missing item ids', () => {
+    const state = useScene3DViewportStore.getState()
+    const first = state.layerTransformsByItemId['unregistered-clip']
+    const second = state.layerTransformsByItemId['unregistered-clip']
+    expect(Object.is(first, second)).toBe(true)
+  })
+})

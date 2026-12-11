@@ -8,7 +8,8 @@
       "methodLabel": "Metodo di sincronizzazione",
       "anglesHeading": "Inquadrature ({{count}})",
       "syncedInMs": "Sincronizzato in {{ms}} ms",
-      "confidence": "Aggancio {{percent}}%"
+      "confidence": "Aggancio {{percent}}%",
+      "needTwoAngles": "Seleziona almeno due clip video o audio con file multimediali locali da sincronizzare."
     },
     "syncMethod": {
       "audio": "Forma d'onda audio (FFT)",

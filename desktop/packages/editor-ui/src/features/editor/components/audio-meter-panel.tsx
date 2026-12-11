@@ -247,7 +247,20 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     Map<string, AudioMeterWaveform | null>
   >(new Map())
   const meterVisualRootRef = useRef<HTMLDivElement | null>(null)
+  const scaleContainerRef = useRef<HTMLDivElement | null>(null)
+  const [compactScale, setCompactScale] = useState(false)
   const statusTextRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const el = scaleContainerRef.current
+    if (!el) return
+    const update = () => setCompactScale(el.clientHeight > 0 && el.clientHeight < 140)
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [panelMode, mixerFloating])
   const lastStatusTextRef = useRef<string | null>(null)
   const nativeTelemetryActiveRef = useRef(false)
   const targetPercentRef = useRef({ left: 0, right: 0 })
@@ -1126,7 +1139,10 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
           className="flex min-w-0 items-center justify-between gap-1 border-b border-border bg-secondary/20 px-1.5"
           style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineTracksHeaderHeight }}
         >
-          <span className="min-w-0 text-xs text-muted-foreground font-mono uppercase tracking-[0.12em]">
+          <span
+            className="min-w-0 truncate text-xs text-muted-foreground font-mono uppercase tracking-[0.12em]"
+            title={t('editor.audioMeters.meters')}
+          >
             {t('editor.audioMeters.meters')}
           </span>
           {modeDropdown}
@@ -1140,8 +1156,11 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
 
             <div className="flex h-[calc(100%-2.75rem)] items-stretch gap-3">
               {/* Scale marks */}
-              <div className="relative flex-1 min-w-0">
-                {AUDIO_METER_SCALE_MARKS.map((mark) => {
+              <div ref={scaleContainerRef} className="relative flex-1 min-w-0">
+                {(compactScale
+                  ? AUDIO_METER_SCALE_MARKS.filter((m: number) => m === 0 || m === -10 || m === -20 || m === -40)
+                  : AUDIO_METER_SCALE_MARKS
+                ).map((mark) => {
                   const bottom = `${dbMarkToPercent(mark)}%`
                   return (
                     <div key={mark} className="absolute inset-x-0" style={{ bottom }}>

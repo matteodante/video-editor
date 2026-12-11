@@ -52,6 +52,8 @@ import {
   getResolvedGpuEffectForFrame,
 } from '@/features/effects/utils/effect-keyframes'
 import { useKeyframesByItemId } from '../hooks/use-keyframes-by-item-id'
+import { computeShotColorMatchWithHost } from '../utils/native-shot-color-match'
+import { OfxEffectsHost } from './ofx-effects-host'
 
 interface EffectsSectionProps {
   items: TimelineItem[]
@@ -739,6 +741,14 @@ export const EffectsSection = memo(function EffectsSection({
 
   const effectList = (
     <div className="space-y-0">
+      {items[0] && (
+        <OfxEffectsHost
+          itemId={items[0].id}
+          effects={effects}
+          onParamChange={handleGpuParamChange}
+          onToggleEnabled={handleToggle}
+        />
+      )}
       {effects.map((effect, effectIndex) => {
         if (effect.effect.type === 'gpu-effect') {
           ensureSecondaryColorEffectsRegistered()
@@ -793,6 +803,7 @@ export const EffectsSection = memo(function EffectsSection({
                 onMove={handleMoveEffect}
                 canMoveUp={effectIndex > 0}
                 canMoveDown={effectIndex < effects.length - 1}
+                onComputeMatch={computeShotColorMatchWithHost}
               />
             )
           }

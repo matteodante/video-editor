@@ -8,7 +8,8 @@
       "methodLabel": "同期方式",
       "anglesHeading": "カメラアングル ({{count}})",
       "syncedInMs": "{{ms}} ms で同期完了",
-      "confidence": "一致率 {{percent}}%"
+      "confidence": "一致率 {{percent}}%",
+      "needTwoAngles": "同期するには、ローカルメディアファイルを持つ2つ以上のビデオまたはオーディオクリップを選択してください。"
     },
     "syncMethod": {
       "audio": "音声波形 (FFT)",

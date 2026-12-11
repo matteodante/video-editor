@@ -8,7 +8,8 @@
       "methodLabel": "同步方式",
       "anglesHeading": "机位列表 ({{count}})",
       "syncedInMs": "同步耗时 {{ms}} ms",
-      "confidence": "匹配度 {{percent}}%"
+      "confidence": "匹配度 {{percent}}%",
+      "needTwoAngles": "请选择至少两个包含本地媒体文件的视频或音频片段以进行同步。"
     },
     "syncMethod": {
       "audio": "音频波形 (FFT)",

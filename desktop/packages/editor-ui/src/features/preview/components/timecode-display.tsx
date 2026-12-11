@@ -76,8 +76,8 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
     <button
       type="button"
       data-testid="program-time"
-      className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
-      style={{ width: reservedDisplayWidth }}
+      className="inline-flex min-w-0 max-w-full items-center gap-1 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm whitespace-nowrap"
+      style={{ maxWidth: reservedDisplayWidth }}
       onClick={() => setShowFrames((prev) => !prev)}
     >
       <span ref={currentTimeRef} className="text-primary font-semibold">
@@ -85,8 +85,8 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
           ? formatFrameNumber(getVisibleFrame())
           : formatTimecodeCompact(getVisibleFrame(), fps)}
       </span>
-      <span className="text-muted-foreground">/</span>
-      <span>
+      <span className="hidden @min-[420px]:inline text-muted-foreground">/</span>
+      <span className="hidden @min-[420px]:inline">
         {showFrames ? formatFrameNumber(lastFrame) : formatTimecodeCompact(lastFrame, fps)}
       </span>
     </button>

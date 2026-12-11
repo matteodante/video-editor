@@ -20,6 +20,7 @@ import { CornerPinContainer } from '@/features/preview/components/corner-pin-con
 import { PowerWindowOverlayContainer } from '@/features/preview/components/power-window-overlay'
 import { SpatialEffectPointOverlayContainer } from '@/features/preview/components/spatial-effect-point-overlay'
 import { TextPathOverlayContainer } from '@/features/preview/components/text-path-overlay'
+import { VfxOverlaysContainer } from '@/features/preview/components/vfx-overlays-container'
 import { useTransformStableItemsSnapshot } from '@/features/preview/hooks/use-transform-stable-items-snapshot'
 import { usePreviewViewModel } from '@/features/preview/hooks/use-preview-view-model'
 import { mergeLiveItemPreview } from '@/features/preview/hooks/use-preview-composition-model'
@@ -428,12 +429,24 @@ export function createPreviewTransportController(params: PreviewTransportControl
 
   let lastSought = -1
   let reverse: ReverseShuttle | null = null
+  let internalFrameSyncDepth = 0
   let inFlightRedraw: {
     frame: number
     startedAt: number
     pending: boolean
     timer: ReturnType<typeof setTimeout> | null
   } | null = null
+
+  const syncInternalFrame = (frame: number) => {
+    const pb = usePlaybackStore.getState()
+    if (frame === pb.currentFrame) return
+    internalFrameSyncDepth += 1
+    try {
+      pb.setCurrentFrame(frame)
+    } finally {
+      internalFrameSyncDepth -= 1
+    }
+  }
 
   const clearInFlightRedraw = () => {
     if (!inFlightRedraw) return
@@ -490,7 +503,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
       const fps = effectiveFpsRef.current > 0 ? effectiveFpsRef.current : (streamRate.num / streamRate.den || 30)
       pos = Math.max(0, pos + pb.playbackRate * fps * dt)
       const nextFrame = Math.max(0, Math.round(pos))
-      if (nextFrame !== pb.currentFrame) pb.setCurrentFrame(nextFrame)
+      syncInternalFrame(nextFrame)
       seek(nextFrame)
       if (pos <= 0) {
         pb.pause()
@@ -507,7 +520,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     reverse.frame = frame
     const pb = usePlaybackStore.getState()
     if (!pb.isPlaying || pb.playbackRate >= 0) return
-    if (frame !== pb.currentFrame) pb.setCurrentFrame(frame)
+    syncInternalFrame(frame)
     if (frame <= 0) {
       emit?.('transport.auto_pause_start', { n: frame })
       pb.pause()
@@ -585,6 +598,15 @@ export function createPreviewTransportController(params: PreviewTransportControl
     const unsubscribe = usePlaybackStore.subscribe((s, previous) => {
       if (s.isPlaying && (!previous.isPlaying || s.playbackRate !== previous.playbackRate)) {
         start(s.currentFrame, s.playbackRate)
+      } else if (
+        s.isPlaying &&
+        previous.isPlaying &&
+        internalFrameSyncDepth === 0 &&
+        s.currentFrameEpoch !== previous.currentFrameEpoch
+      ) {
+        // Re-anchor active native playback when an explicit external seek happens
+        // (e.g. clicking a word in the Transcript Editor or jumping on the ruler).
+        start(s.currentFrame, s.playbackRate)
       } else if (!s.isPlaying && previous.isPlaying) {
         stopReverseShuttle()
         setPlayingSync(false)
@@ -618,6 +640,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     init,
     redraw,
     notePresented,
+    syncInternalFrame,
     seek,
     start,
     dispose: () => {
@@ -988,6 +1011,7 @@ const PreviewBase = memo(function PreviewBase({
   const hdrCapable = useHdrCapabilities().pq
   const playingControlRef = useRef<((playing: boolean) => void) | null>(null)
   const notePresentedRef = useRef<((frame: number) => void) | null>(null)
+  const syncInternalFrameRef = useRef<((frame: number) => void) | null>(null)
 
   useEffect(() => {
     const bridge = usePreviewBridgeStore.getState()
@@ -1350,10 +1374,12 @@ const PreviewBase = memo(function PreviewBase({
     })
     redraw.current = controller.redraw
     notePresentedRef.current = controller.notePresented
+    syncInternalFrameRef.current = controller.syncInternalFrame
     const cleanup = controller.init()
     return () => {
       redraw.current = null
       notePresentedRef.current = null
+      syncInternalFrameRef.current = null
       cleanup()
     }
   }, [host, stream, ready, emit])
@@ -1363,7 +1389,11 @@ const PreviewBase = memo(function PreviewBase({
     notePresentedRef.current?.(presented.n)
     const playback = usePlaybackStore.getState()
     if (!playback.isPlaying || playback.playbackRate <= 0) return
-    if (presented.n !== playback.currentFrame) playback.setCurrentFrame(presented.n)
+    if (syncInternalFrameRef.current) {
+      syncInternalFrameRef.current(presented.n)
+    } else if (presented.n !== playback.currentFrame) {
+      playback.setCurrentFrame(presented.n)
+    }
     if (presented.n >= totalFramesRef.current - 1) {
       emit('transport.auto_pause_end', { n: presented.n, totalFrames: totalFramesRef.current })
       playback.pause()
@@ -1394,6 +1424,14 @@ const PreviewBase = memo(function PreviewBase({
       )}
       {chrome === 'edit' && !isMaskEditing && !isCornerPinEditing && (
         <TextPathOverlayContainer
+          containerRect={playerContainerRect}
+          playerSize={playerSize}
+          projectSize={projectSize}
+          zoom={zoom}
+        />
+      )}
+      {chrome === 'edit' && (
+        <VfxOverlaysContainer
           containerRect={playerContainerRect}
           playerSize={playerSize}
           projectSize={projectSize}
@@ -1455,6 +1493,7 @@ const PreviewBase = memo(function PreviewBase({
                 onPresented={onPresented}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
                 onRealtimeFallbehind={(info) => {
+                  if (stream.hdr) return
                   if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
                   const pb = usePlaybackStore.getState()
                   if (!pb.isPlaying || pb.playbackRate !== 1) return

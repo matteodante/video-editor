@@ -30,6 +30,11 @@ import {
 } from '../model/mixer-model'
 import { useMixerStore } from '../stores/mixer-store'
 import { DspRackControl } from './dsp'
+import {
+  PluginInsertRack,
+  type AudioPluginSlotView,
+  type ScannedAudioPlugin,
+} from './plugins'
 import { LaneSlider } from './lane-slider'
 import { LoudnessReadout, type LoudnessField } from './loudness-readout'
 import { PeakMeter } from './peak-meter'
@@ -44,6 +49,17 @@ interface MixerStripProps {
   allStrips: readonly { id: string; name: string }[]
   playing: boolean
   fps: number
+  pluginSlots?: readonly AudioPluginSlotView[]
+  pluginCatalog?: readonly ScannedAudioPlugin[]
+  compensatedLatencySamples?: number
+  onAddPlugin?: (stripId: string, plugin: ScannedAudioPlugin) => void
+  onRemovePlugin?: (stripId: string, slotId: string) => void
+  onTogglePluginBypass?: (stripId: string, slotId: string, bypassed: boolean) => void
+  onReorderPlugins?: (stripId: string, order: string[]) => void
+  onChangePluginParam?: (stripId: string, slotId: string, paramId: number, value: number) => void
+  onTogglePluginGui?: (stripId: string, slot: AudioPluginSlotView) => void
+  onReloadPluginSlot?: (stripId: string, slotId: string) => void
+  onOpenPluginScanner?: () => void
 }
 
 export const MixerStrip = memo(function MixerStrip({
@@ -52,6 +68,17 @@ export const MixerStrip = memo(function MixerStrip({
   allStrips,
   playing,
   fps,
+  pluginSlots = [],
+  pluginCatalog = [],
+  compensatedLatencySamples,
+  onAddPlugin,
+  onRemovePlugin,
+  onTogglePluginBypass,
+  onReorderPlugins,
+  onChangePluginParam,
+  onTogglePluginGui,
+  onReloadPluginSlot,
+  onOpenPluginScanner,
 }: MixerStripProps) {
   const { t } = useTranslation()
   const automationMode = useMixerStore((s) => s.automationModes[strip.id] ?? 'read')
@@ -265,6 +292,31 @@ export const MixerStrip = memo(function MixerStrip({
           dsp={strip.dsp}
           sidechainOptions={sidechainOptions}
         />
+
+        {onAddPlugin &&
+          onRemovePlugin &&
+          onTogglePluginBypass &&
+          onReorderPlugins &&
+          onChangePluginParam &&
+          onTogglePluginGui &&
+          onReloadPluginSlot &&
+          onOpenPluginScanner && (
+            <PluginInsertRack
+              stripId={strip.id}
+              stripName={strip.name}
+              slots={pluginSlots}
+              catalog={pluginCatalog}
+              compensatedBusLatencySamples={compensatedLatencySamples}
+              onAddPlugin={onAddPlugin}
+              onRemovePlugin={onRemovePlugin}
+              onToggleBypass={onTogglePluginBypass}
+              onReorderPlugins={onReorderPlugins}
+              onChangeParam={onChangePluginParam}
+              onToggleGui={onTogglePluginGui}
+              onReloadSlot={onReloadPluginSlot}
+              onOpenScanner={onOpenPluginScanner}
+            />
+          )}
 
         <div className="grid grid-cols-2 gap-0.5" role="group" aria-label={t('audioMixer.automation.mode')}>
           {(['read', 'touch'] as const).map((mode) => (

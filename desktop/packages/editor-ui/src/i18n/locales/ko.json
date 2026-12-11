@@ -79,6 +79,7 @@
     "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | 클립 {{clips}}개 | 미디어 {{media}}개 | 누락 {{missing}}개",
     "whatsNew": "새 소식",
     "whatsNewAria": "새 소식",
+    "userGuide": "사용자 가이드",
     "settings": "설정",
     "keyboardShortcuts": "키보드 단축키",
     "keyboardShortcutsAria": "키보드 단축키",

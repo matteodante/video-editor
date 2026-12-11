@@ -518,6 +518,7 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
         />
       </div>
       <textarea
+        dir="auto"
         value={parsed.plainText}
         onChange={(event) => handlePlainTextChange(event.target.value)}
         rows={2}

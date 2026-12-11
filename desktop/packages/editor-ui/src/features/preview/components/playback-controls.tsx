@@ -229,7 +229,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="flex-shrink-0"
+          className="hidden @min-[360px]:inline-flex flex-shrink-0"
           style={btnSize}
           onClick={handleGoToStart}
           data-tooltip={t('preview.controls.goToStartTooltip')}
@@ -278,7 +278,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="flex-shrink-0"
+          className="hidden @min-[360px]:inline-flex flex-shrink-0"
           style={btnSize}
           onClick={handleGoToEnd}
           data-tooltip={t('preview.controls.goToEndTooltip')}

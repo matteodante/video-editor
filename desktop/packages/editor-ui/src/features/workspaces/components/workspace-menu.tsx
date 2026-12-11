@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, type DragEvent } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BookmarkPlus,
@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
-  GripVertical,
   Layers,
   LayoutGrid,
   Palette,
@@ -20,9 +19,9 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/shared/ui/cn'
-import { DOCK_PANEL_IDS, DOCK_ZONE_IDS, isDockPanelId } from '../presets'
+import { DOCK_PANEL_IDS } from '../presets'
 import { useWorkspacesStore } from '../store'
-import type { DockPanelId, DockZoneId, WorkspacePresetId } from '../types'
+import type { DockPanelId, WorkspacePresetId } from '../types'
 
 const PRESET_TABS: readonly {
   readonly id: WorkspacePresetId
@@ -44,22 +43,12 @@ const PANEL_LABEL_KEY: Record<DockPanelId, string> = {
   'audio-mixer': 'workspaces.panels.audioMixer',
 }
 
-const ZONE_LABEL_KEY: Record<DockZoneId, string> = {
-  left: 'workspaces.zones.left',
-  center: 'workspaces.zones.center',
-  right: 'workspaces.zones.right',
-  bottom: 'workspaces.zones.bottom',
-}
-
-const DND_MIME = 'application/x-editor-dock-panel'
-
 export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
   const { t } = useTranslation()
   const activeWorkspaceId = useWorkspacesStore((s) => s.activeWorkspaceId)
   const builtinLayouts = useWorkspacesStore((s) => s.builtinLayouts)
   const customWorkspaces = useWorkspacesStore((s) => s.customWorkspaces)
   const selectWorkspace = useWorkspacesStore((s) => s.selectWorkspace)
-  const movePanel = useWorkspacesStore((s) => s.movePanel)
   const togglePanel = useWorkspacesStore((s) => s.togglePanel)
   const resetActiveWorkspace = useWorkspacesStore((s) => s.resetActiveWorkspace)
   const saveCustomWorkspace = useWorkspacesStore((s) => s.saveCustomWorkspace)
@@ -67,8 +56,6 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [newName, setNewName] = useState('')
-  const [draggingPanel, setDraggingPanel] = useState<DockPanelId | null>(null)
-  const [dragOverZone, setDragOverZone] = useState<DockZoneId | null>(null)
 
   const activeCustom = customWorkspaces.find((w) => w.id === activeWorkspaceId) ?? null
   const activeLayout = activeCustom
@@ -81,38 +68,6 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
     saveCustomWorkspace(trimmed)
     setNewName('')
   }, [newName, saveCustomWorkspace])
-
-  const handleDragStart = useCallback((panelId: DockPanelId, event: DragEvent<HTMLDivElement>) => {
-    setDraggingPanel(panelId)
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData(DND_MIME, panelId)
-    event.dataTransfer.setData('text/plain', panelId)
-  }, [])
-
-  const handleDragEnd = useCallback(() => {
-    setDraggingPanel(null)
-    setDragOverZone(null)
-  }, [])
-
-  const handleDragOverZone = useCallback((zone: DockZoneId, event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'move'
-    setDragOverZone(zone)
-  }, [])
-
-  const handleDropZone = useCallback(
-    (zone: DockZoneId, event: DragEvent<HTMLDivElement>) => {
-      event.preventDefault()
-      const raw = event.dataTransfer.getData(DND_MIME) || event.dataTransfer.getData('text/plain')
-      const panelId = isDockPanelId(raw) ? raw : draggingPanel
-      if (panelId) {
-        movePanel(panelId, zone)
-      }
-      setDraggingPanel(null)
-      setDragOverZone(null)
-    },
-    [draggingPanel, movePanel],
-  )
 
   return (
     <div className="flex items-center gap-1">
@@ -173,7 +128,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
             <ChevronDown className="h-3 w-3" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="center" sideOffset={8} className="w-[340px] p-3">
+        <PopoverContent align="center" sideOffset={8} className="w-[320px] p-3">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -191,58 +146,8 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
               </Button>
             </div>
 
-            <p className="text-[11px] text-muted-foreground">{t('workspaces.dragHint')}</p>
-
-            {/* Interactive drag-and-drop dock zones */}
-            <div className="grid grid-cols-2 gap-2" data-testid="workspace-dock-zones">
-              {DOCK_ZONE_IDS.map((zoneId) => {
-                const panels = activeLayout.zones[zoneId]
-                const isOver = dragOverZone === zoneId
-                return (
-                  <div
-                    key={zoneId}
-                    data-testid={`dock-zone-${zoneId}`}
-                    onDragOver={(e) => handleDragOverZone(zoneId, e)}
-                    onDragLeave={() => setDragOverZone((cur) => (cur === zoneId ? null : cur))}
-                    onDrop={(e) => handleDropZone(zoneId, e)}
-                    className={cn(
-                      'min-h-[62px] rounded-md border border-dashed p-1.5 transition-colors',
-                      isOver
-                        ? 'border-primary bg-primary/10'
-                        : 'border-border bg-muted/30',
-                    )}
-                  >
-                    <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                      {t(ZONE_LABEL_KEY[zoneId])}
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {panels.length === 0 ? (
-                        <span className="text-[11px] italic text-muted-foreground/70">
-                          {t('workspaces.emptyZone')}
-                        </span>
-                      ) : (
-                        panels.map((panelId) => (
-                          <div
-                            key={panelId}
-                            draggable
-                            data-testid={`dock-panel-${panelId}`}
-                            onDragStart={(e) => handleDragStart(panelId, e)}
-                            onDragEnd={handleDragEnd}
-                            className="flex cursor-grab items-center gap-1 rounded bg-background px-1.5 py-0.5 text-[11px] font-medium shadow-xs border border-border active:cursor-grabbing"
-                          >
-                            <GripVertical className="h-3 w-3 text-muted-foreground" />
-                            <span>{t(PANEL_LABEL_KEY[panelId])}</span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
             {/* Panel visibility toggles */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                 {t('workspaces.panelsTitle')}
               </div>
@@ -257,6 +162,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
                       variant={visible ? 'secondary' : 'outline'}
                       className="h-6 gap-1 px-2 text-[11px]"
                       data-testid={`toggle-panel-${panelId}`}
+                      aria-pressed={visible}
                       onClick={() => togglePanel(panelId)}
                     >
                       {visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
