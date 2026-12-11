@@ -1044,6 +1044,7 @@ name = "editor-core"
 version = "0.0.0"
 dependencies = [
  "editor-types",
+ "glam",
  "num-bigint",
  "num-integer",
  "num-traits",
@@ -1070,6 +1071,7 @@ dependencies = [
  "editor-types",
  "editor-vision",
  "exr",
+ "glam",
  "libc",
  "png",
  "proptest",
@@ -1093,6 +1095,7 @@ name = "editor-gpu"
 version = "0.0.0"
 dependencies = [
  "editor-types",
+ "glam",
  "naga",
  "objc2",
  "objc2-core-foundation",
@@ -1434,6 +1437,12 @@ dependencies = [
  "log",
  "xml-rs",
 ]
+
+[[package]]
+name = "glam"
+version = "0.30.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19fc433e8437a212d1b6f1e68c7824af3aed907da60afa994e7f542d18d12aa9"
 
 [[package]]
 name = "glifo"

@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "Visualização da câmera 3D",
+      "activeCamera": "Câmera ativa",
+      "top": "Superior",
+      "bottom": "Inferior",
+      "front": "Frontal",
+      "back": "Traseira",
+      "left": "Esquerda",
+      "right": "Direita",
+      "customView1": "Visualização personalizada 1",
+      "customView2": "Visualização personalizada 2",
+      "customView3": "Visualização personalizada 3"
+    },
+    "layout": {
+      "single": "1 visualização",
+      "twoUpActiveTop": "2 telas Ativa + Superior"
+    },
+    "gizmos": {
+      "overlayLabel": "Gizmo de transformação 3D",
+      "translate": "Mover",
+      "rotate": "Girar",
+      "scale": "Escalar"
+    },
+    "cameraNav": {
+      "orbit": "Orbitar",
+      "pan": "Panorâmica",
+      "dolly": "Aproximar",
+      "reset": "Redefinir"
+    },
+    "inspector": {
+      "layerTitle": "Camada 3D",
+      "cameraTitle": "Câmera 3D",
+      "enable3d": "Camada 3D",
+      "collapseTransformations": "Recolher transformações",
+      "position": "Posição",
+      "anchor": "Ponto de ancoragem",
+      "scale": "Escala",
+      "rotation": "Rotação",
+      "orientation": "Orientação"
+    },
+    "camera": {
+      "oneNode": "Câmera de um nó",
+      "twoNode": "Câmera de dois nós",
+      "pointOfInterest": "Ponto de interesse",
+      "focalLength": "Distância focal (mm)"
+    },
+    "dof": {
+      "enable": "Profundidade de campo",
+      "focusDistance": "Distância de foco",
+      "aperture": "Abertura",
+      "blurLevel": "Nível de desfoque",
+      "fStop": "Número F"
+    }
+  }
+}

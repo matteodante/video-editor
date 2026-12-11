@@ -1083,6 +1083,7 @@ impl<'a> GraphBuilder<'a> {
         }
         hash_transform_props(&mut h, layer.transform.as_ref());
         hash_transform_3d(&mut h, &layer.transform_3d);
+        h.u8(u8::from(layer.collapse_transformations));
         hash_crop(&mut h, layer.crop.as_ref());
         hash_pin(&mut h, layer.pin.as_ref());
         hash_transform_override(&mut h, layer.live.as_ref());

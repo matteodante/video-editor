@@ -11,11 +11,12 @@ pub use collect::{
 };
 pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_overlay};
 pub use types::{
-    AdjustmentLayer, AutoOrientMode, ClipLook, ColorManagement, Composition, Content, Controller,
-    Draw, EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
-    MetadataValue, MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings,
-    Timeline, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection,
-    WorkingFormat,
+    AdjustmentLayer, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode,
+    CameraViewPreset, ClipLook, ColorManagement, Composition, Content, Controller,
+    CustomCameraOrbit, Draw, EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer,
+    MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, Scene3dCameraState,
+    ShadowPiece, ShadowRange, StabilizationSettings, Timeline, TrackMatte, TrackMatteMode,
+    Transform3D, TransitionDraw, TriangleDirection, WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -287,6 +288,7 @@ impl Project {
             format!("{:?}", layer.transform).hash(hasher);
             format!("{:?}", layer.crop).hash(hasher);
             format!("{:?}", layer.transform_3d).hash(hasher);
+            layer.collapse_transformations.hash(hasher);
             format!("{:?}", layer.layer_styles).hash(hasher);
             layer.is_guide.hash(hasher);
             format!("{:?}", layer.auto_orient).hash(hasher);

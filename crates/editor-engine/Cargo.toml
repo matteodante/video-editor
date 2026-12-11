@@ -11,6 +11,7 @@ description = "The v2 engine's render path for a clip: decode ahead, staging, th
 editor-types.workspace = true
 editor-core.workspace = true
 editor-gpu.workspace = true
+glam = "0.30"
 editor-media.workspace = true
 editor-text.workspace = true
 editor-lottie = { path = "../editor-lottie" }

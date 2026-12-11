@@ -7,6 +7,7 @@ pub mod blend;
 pub mod compose;
 pub mod layer;
 pub mod property;
+pub mod scene3d;
 pub mod text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

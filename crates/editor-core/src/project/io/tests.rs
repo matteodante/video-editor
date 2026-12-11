@@ -1298,3 +1298,36 @@ fn text_animators_and_text_path_roundtrip_and_omit_when_empty() {
     assert_eq!(ts1.animators[0].selectors.len(), 2);
     assert!(ts1.path.is_some());
 }
+
+#[test]
+fn cameras_are_engine_owned_through_json_patches_and_round_trip() {
+    let json = project(
+        r#"{"id": "c0", "type": "shape", "trackId": "track-0", "from": 0, "durationInFrames": 30,
+            "shapeType": "rectangle", "collapseTransformations": true,
+            "transform3d": {"is3d": true, "position": [0, 0, 120]}}"#,
+        r#", "cameras": [{"id": "cam1", "name": "Main", "trackId": "track-0", "from": 0, "durationInFrames": 30,
+            "mode": "twoNode", "position": [0, 0, -900], "pointOfInterest": [0, 0, 0],
+            "dof": {"enabled": true, "focusDistance": 900, "aperture": 35, "blurLevel": 1.0, "fStop": 2.0}}]"#,
+    );
+    let parsed = Project::parse(&json).expect("parse camera project");
+    assert_eq!(parsed.timeline.cameras().len(), 1);
+    assert!(
+        parsed
+            .timeline
+            .layer("c0")
+            .unwrap()
+            .collapse_transformations
+    );
+
+    // Apply a JSON patch that edits metadata without mentioning cameras: engine cameras stay preserved.
+    let (patched, patched_json) = apply_compat_json_patch(
+        &parsed,
+        None,
+        r#"{"ops": [{"op": "set", "key": "metadata", "value": {"width": 640, "height": 360, "fps": 30}}]}"#,
+    )
+    .expect("patch");
+    assert_eq!(patched.timeline.cameras(), parsed.timeline.cameras());
+    let reparsed = Project::parse(&patched_json).expect("reparse patched");
+    assert_eq!(reparsed.timeline.cameras(), parsed.timeline.cameras());
+    assert!(reparsed.timeline.cameras()[0].dof.enabled);
+}

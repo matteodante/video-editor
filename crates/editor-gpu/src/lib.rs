@@ -13,6 +13,7 @@ pub mod input_color;
 pub mod interop;
 pub mod pool;
 pub mod reduce;
+pub mod scene3d;
 pub mod scopes;
 pub mod stage;
 pub mod styles;

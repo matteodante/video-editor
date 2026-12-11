@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "3B Kamera Görünümü",
+      "activeCamera": "Aktif Kamera",
+      "top": "Üst",
+      "bottom": "Alt",
+      "front": "Ön",
+      "back": "Arka",
+      "left": "Sol",
+      "right": "Sağ",
+      "customView1": "Özel Görünüm 1",
+      "customView2": "Özel Görünüm 2",
+      "customView3": "Özel Görünüm 3"
+    },
+    "layout": {
+      "single": "1 Görünüm",
+      "twoUpActiveTop": "2 Görünüm Aktif + Üst"
+    },
+    "gizmos": {
+      "overlayLabel": "3B Dönüşüm Gizmosu",
+      "translate": "Taşı",
+      "rotate": "Döndür",
+      "scale": "Ölçekle"
+    },
+    "cameraNav": {
+      "orbit": "Yörünge",
+      "pan": "Kaydır",
+      "dolly": "Yakınlaştır",
+      "reset": "Sıfırla"
+    },
+    "inspector": {
+      "layerTitle": "3B Katman",
+      "cameraTitle": "3B Kamera",
+      "enable3d": "3B Katman",
+      "collapseTransformations": "Dönüşümleri Daralt",
+      "position": "Konum",
+      "anchor": "Dayanak Noktası",
+      "scale": "Ölçek",
+      "rotation": "Döndürme",
+      "orientation": "Yönelim"
+    },
+    "camera": {
+      "oneNode": "Tek Düğümlü Kamera",
+      "twoNode": "Çift Düğümlü Kamera",
+      "pointOfInterest": "İlgi Noktası",
+      "focalLength": "Odak Uzaklığı (mm)"
+    },
+    "dof": {
+      "enable": "Alan Derinliği",
+      "focusDistance": "Odak Mesafesi",
+      "aperture": "Diyafram",
+      "blurLevel": "Bulanıklık Düzeyi",
+      "fStop": "F-Değeri"
+    }
+  }
+}

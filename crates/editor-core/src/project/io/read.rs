@@ -1,7 +1,10 @@
 use super::super::{
     ProjectError, SCHEMA_VERSION, refuse,
     timeline::validate_timeline,
-    types::{ColorManagement, Composition, Item, Project, Timeline, Track, WorkingFormat},
+    types::{
+        Camera3D, CameraDepthOfField, CameraNodeMode, ColorManagement, Composition, Item, Project,
+        Timeline, Track, WorkingFormat,
+    },
 };
 use super::audio::{audio_bus, audio_eq_from_value, routing};
 use super::helpers::{
@@ -45,6 +48,7 @@ const TIMELINE_KEYS: &[&str] = &[
     "masterBusDb",
     "busAudioEq",
     "audioBuses",
+    "cameras",
     "currentFrame",
     "zoomLevel",
     "scrollPosition",
@@ -89,6 +93,7 @@ const COMPOSITION_KEYS: &[&str] = &[
     "inPoint",
     "outPoint",
     "busAudioEq",
+    "cameras",
 ];
 
 const TRANSITION_KEYS: &[&str] = &[
@@ -557,6 +562,15 @@ fn timeline_body(
             audio_buses.push(audio_bus(v, warnings)?);
         }
     }
+    let mut cameras = Vec::new();
+    if let Some(entries) = map.get("cameras").filter(|v| !v.is_null()) {
+        for v in entries
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `cameras` is not a list")))?
+        {
+            cameras.push(parse_camera_3d(v, warnings)?);
+        }
+    }
     let timeline = Timeline {
         tracks,
         layers,
@@ -569,7 +583,134 @@ fn timeline_body(
         audio,
         last_end,
         audio_buses,
+        cameras,
     };
     validate_timeline(&timeline, what)?;
     Ok(timeline)
+}
+
+const CAMERA_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "trackId",
+    "from",
+    "durationInFrames",
+    "mode",
+    "position",
+    "pointOfInterest",
+    "orientation",
+    "rotation",
+    "focalLengthMm",
+    "filmSizeMm",
+    "zoomPx",
+    "nearPlane",
+    "farPlane",
+    "dof",
+    "parentId",
+    "enabled",
+];
+
+const CAMERA_DOF_KEYS: &[&str] = &["enabled", "focusDistance", "aperture", "blurLevel", "fStop"];
+
+fn parse_vec3(
+    map: &Map<String, Value>,
+    key: &str,
+    default: [f64; 3],
+    what: &str,
+) -> Result<[f64; 3], ProjectError> {
+    match map.get(key).filter(|v| !v.is_null()) {
+        None => Ok(default),
+        Some(Value::Array(arr)) if arr.len() == 3 => Ok([
+            arr[0]
+                .as_f64()
+                .ok_or_else(|| refuse(format!("{what}.{key}[0] is not a number")))?,
+            arr[1]
+                .as_f64()
+                .ok_or_else(|| refuse(format!("{what}.{key}[1] is not a number")))?,
+            arr[2]
+                .as_f64()
+                .ok_or_else(|| refuse(format!("{what}.{key}[2] is not a number")))?,
+        ]),
+        Some(v) => Err(refuse(format!("{what}.{key} is not [x, y, z]: {v}"))),
+    }
+}
+
+fn parse_camera_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Camera3D, ProjectError> {
+    let map = object(value, "a 3D camera")?;
+    let id = string(map, "id", "a 3D camera")?.to_owned();
+    let what = format!("camera `{id}`");
+    warn_unknown_keys(map, CAMERA_KEYS, &what, warnings);
+    let name = map
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("Camera")
+        .to_owned();
+    let track_id = map
+        .get("trackId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let from = map.get("from").and_then(Value::as_i64).unwrap_or(0);
+    let duration_in_frames = map
+        .get("durationInFrames")
+        .and_then(Value::as_i64)
+        .unwrap_or(i64::MAX / 4)
+        .max(1);
+    let mode = match map.get("mode").and_then(Value::as_str) {
+        None => CameraNodeMode::TwoNode,
+        Some(s) => CameraNodeMode::from_str_id(s)
+            .ok_or_else(|| refuse(format!("{what}: unknown camera mode `{s}`")))?,
+    };
+    let focal_length_mm = number(map, "focalLengthMm", &what)?
+        .unwrap_or(50.0)
+        .max(1.0);
+    let film_size_mm = number(map, "filmSizeMm", &what)?.unwrap_or(36.0).max(1.0);
+    let zoom_px = number(map, "zoomPx", &what)?.filter(|z| z.is_finite() && *z > 0.0);
+    let near_plane = number(map, "nearPlane", &what)?.unwrap_or(1.0).max(0.01);
+    let far_plane = number(map, "farPlane", &what)?
+        .unwrap_or(100_000.0)
+        .max(near_plane + 1.0);
+    let dof = match map.get("dof").filter(|v| !v.is_null()) {
+        None => CameraDepthOfField::default(),
+        Some(v) => {
+            let dwhat = format!("{what}'s dof");
+            let dmap = object(v, &dwhat)?;
+            warn_unknown_keys(dmap, CAMERA_DOF_KEYS, &dwhat, warnings);
+            CameraDepthOfField {
+                enabled: flag(dmap, "enabled", &dwhat)?.unwrap_or(false),
+                focus_distance: number(dmap, "focusDistance", &dwhat)?
+                    .unwrap_or(1000.0)
+                    .max(1.0),
+                aperture: number(dmap, "aperture", &dwhat)?.unwrap_or(30.0).max(0.0),
+                blur_level: number(dmap, "blurLevel", &dwhat)?.unwrap_or(1.0).max(0.0),
+                f_stop: number(dmap, "fStop", &dwhat)?.unwrap_or(2.8).max(0.1),
+            }
+        }
+    };
+    let parent_id = map
+        .get("parentId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let enabled = flag(map, "enabled", &what)?.unwrap_or(true);
+    Ok(Camera3D {
+        id,
+        name,
+        track_id,
+        from,
+        duration_in_frames,
+        mode,
+        position: parse_vec3(map, "position", [0.0, 0.0, -1000.0], &what)?,
+        point_of_interest: parse_vec3(map, "pointOfInterest", [0.0, 0.0, 0.0], &what)?,
+        orientation: parse_vec3(map, "orientation", [0.0, 0.0, 0.0], &what)?,
+        rotation: parse_vec3(map, "rotation", [0.0, 0.0, 0.0], &what)?,
+        focal_length_mm,
+        film_size_mm,
+        zoom_px,
+        near_plane,
+        far_plane,
+        dof,
+        parent_id,
+        enabled,
+    })
 }

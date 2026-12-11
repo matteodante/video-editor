@@ -31,6 +31,9 @@ pub fn media_fingerprints_from_paths(
 }
 
 /// Evaluates `drawer` at `(frame, size)` through a validated DAG [`RenderGraph`] and optional [`TwoTierNodeCache`].
+///
+/// 2D-only scenes bypass the 3D compositor with zero extra passes; scenes containing active 3D
+/// layers dispatch to [`crate::render_graph::scene3d::execute_scene_3d`].
 pub fn execute_scene<'d, 'a, 'k>(
     drawer: &'d FrameDrawer<'a, 'k>,
     encoder: &mut wgpu::CommandEncoder,
@@ -38,6 +41,16 @@ pub fn execute_scene<'d, 'a, 'k>(
     size: (u32, u32),
     omit_guide_layers: bool,
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+    if crate::render_graph::scene3d::has_3d_layers(drawer, frame, size, omit_guide_layers) {
+        return crate::render_graph::scene3d::execute_scene_3d(
+            drawer,
+            encoder,
+            frame,
+            size,
+            omit_guide_layers,
+            crate::render_graph::scene3d::Scene3dViewOptions::default(),
+        );
+    }
     // A float32 project's passes draw other pixels than a float16 one's on the same canvas format; float16 keeps
     // the tags (and so the cached nodes) it had before working formats existed.
     let working = match drawer.compositor.working() {
