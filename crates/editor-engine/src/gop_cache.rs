@@ -365,16 +365,15 @@ fn decode_gop_with_decoder(
     decoder: &mut Decoder,
     path: &Path,
     seconds: f64,
-    mut on_reset: impl FnMut(),
-    mut on_frame: impl FnMut(Frame) -> Result<(), String>,
+    mut on_event: impl FnMut(Option<Frame>) -> Result<(), String>,
 ) -> Result<(Option<f64>, bool), String> {
     if let Decoder::Hardware(d) = decoder {
-        match d.decode_gop_through(seconds, |f| on_frame(Frame::Hardware(f))) {
+        match d.decode_gop_through(seconds, |f| on_event(Some(Frame::Hardware(f)))) {
             Ok(res) => return Ok(res),
             Err(hw_err) => {
                 // Hardware decoders (e.g. macOS VideoToolbox on open-GOP B-frame seeks) can
                 // fail mid-stream with -12909; fall back to software decoding cleanly.
-                on_reset();
+                on_event(None)?;
                 let refusal = format!("hardware GOP decode failed ({hw_err})");
                 let sw = SoftwareDecoder::open(path)
                     .map_err(|e| format!("{refusal}; software fallback failed to open: {e}"))?;
@@ -387,9 +386,9 @@ fn decode_gop_with_decoder(
     }
     match decoder {
         Decoder::Software { decoder, .. } => decoder
-            .decode_gop_through(seconds, |f| on_frame(Frame::Memory(f)))
+            .decode_gop_through(seconds, |f| on_event(Some(Frame::Memory(f))))
             .map_err(|e| e.to_string()),
-        Decoder::Hardware(_) => unreachable!("hardware branch returned or switched to software"),
+        Decoder::Hardware(_) => Err("hardware decoder failed to switch to software".into()),
     }
 }
 
@@ -419,7 +418,7 @@ fn sample_and_ahead_with_decoder(
                 .map_err(|e| e.to_string())?;
             Ok((s.map(Frame::Memory), a.map(Frame::Memory)))
         }
-        Decoder::Hardware(_) => unreachable!("hardware branch returned or switched to software"),
+        Decoder::Hardware(_) => Err("hardware decoder failed to switch to software".into()),
     }
 }
 
@@ -498,12 +497,12 @@ fn populate_gop_into_cache(
 ) -> Result<(Option<Arc<wgpu::Texture>>, usize, usize), String> {
     let target_seconds = target_frame as f64 / config.fps;
     let mut rendered: Vec<(f64, Arc<wgpu::Texture>)> = Vec::new();
-    let (next_pts, eof) = decode_gop_with_decoder(
-        decoder,
-        &config.path,
-        target_seconds,
-        || rendered.clear(),
-        |frame| {
+    let (next_pts, eof) =
+        decode_gop_with_decoder(decoder, &config.path, target_seconds, |event| {
+            let Some(frame) = event else {
+                rendered.clear();
+                return Ok(());
+            };
             let pts_s = frame.info().pts as f64 * frame.info().time_base.as_f64();
             let tex = render_decoded_frame(
                 device,
@@ -522,8 +521,7 @@ fn populate_gop_into_cache(
                 let _ = device.poll(wgpu::PollType::Poll);
             }
             Ok(())
-        },
-    )?;
+        })?;
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
     let decoded_count = rendered.len();
     let (gop_start, gop_end, mapped) = map_gop_frames_to_indices(
