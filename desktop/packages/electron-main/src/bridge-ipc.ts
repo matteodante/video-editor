@@ -1,0 +1,310 @@
+import type { HandlerDetails, IpcMain, WindowOpenHandlerResponse } from 'electron'
+import path from 'node:path'
+import type {
+  AudioPluginProbeOptions,
+  AudioPluginScanOptions,
+  ComputeGroundPlaneRequest,
+  InterchangeOptionsInfo,
+  NativeRenderQueueJobSpec,
+  OfxScanOptions,
+  PdcStripInput,
+  SolveCameraTrackRequest,
+  SyncMulticamAudioRequest,
+  SyncMulticamTimecodeRequest,
+  TrackMaskRequest,
+  TrackPlanarRequest,
+  TrackPointRequest,
+  WasmValidateOptions,
+} from '@editor/host-bridge'
+import {
+  AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
+  AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL,
+  AUDIO_PLUGINS_PROBE_CHANNEL,
+  AUDIO_PLUGINS_SCAN_CHANNEL,
+  COLOR_COMPUTE_SHOT_MATCH_CHANNEL,
+  INTERCHANGE_EXPORT_CHANNEL,
+  INTERCHANGE_EXPORT_FILE_CHANNEL,
+  INTERCHANGE_IMPORT_CHANNEL,
+  INTERCHANGE_IMPORT_FILE_CHANNEL,
+  MULTICAM_GRID_HIT_TEST_CHANNEL,
+  MULTICAM_SYNC_AUDIO_CHANNEL,
+  MULTICAM_SYNC_TIMECODE_CHANNEL,
+  PLUGINS_GET_OFX_PARAMS_CHANNEL,
+  PLUGINS_IMPORT_AE_BRIDGE_JSON_CHANNEL,
+  PLUGINS_LIST_OFX_CHANNEL,
+  PLUGINS_LIST_WASM_CHANNEL,
+  PLUGINS_OFX_CRASH_EVENTS_CHANNEL,
+  PLUGINS_RELOAD_OFX_CHANNEL,
+  PLUGINS_SCAN_OFX_CHANNEL,
+  PLUGINS_VALIDATE_WASM_CHANNEL,
+  RENDER_QUEUE_CANCEL_CHANNEL,
+  RENDER_QUEUE_CLEAR_ALL_CHANNEL,
+  RENDER_QUEUE_CLEAR_COMPLETED_CHANNEL,
+  RENDER_QUEUE_ENQUEUE_CHANNEL,
+  RENDER_QUEUE_MOVE_JOB_CHANNEL,
+  RENDER_QUEUE_REMOVE_CHANNEL,
+  RENDER_QUEUE_REORDER_CHANNEL,
+  RENDER_QUEUE_RETRY_CHANNEL,
+  RENDER_QUEUE_SET_PAUSED_CHANNEL,
+  RENDER_QUEUE_SNAPSHOT_CHANNEL,
+  ROTO_CAPABILITIES_CHANNEL,
+  ROTO_INSTALL_MODEL_PART_CHANNEL,
+  ROTO_MODEL_STATUS_CHANNEL,
+  ROTO_PROMPT_HASH_CHANNEL,
+  ROTO_REMOVE_MODEL_CHANNEL,
+  TRACKER_COMPUTE_GROUND_PLANE_CHANNEL,
+  TRACKER_MASK_CHANNEL,
+  TRACKER_PLANAR_CHANNEL,
+  TRACKER_POINT_CHANNEL,
+  TRACKER_SOLVE_CAMERA_CHANNEL,
+} from './channels'
+import type { EngineHost } from './engine-host'
+
+function toUint8Array(raw: unknown, label: string): Uint8Array {
+  if (raw instanceof Uint8Array) return raw
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw)
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+  }
+  if (Array.isArray(raw)) return new Uint8Array(raw as number[])
+  throw new Error(`${label} must be a Uint8Array`)
+}
+
+export function registerExtendedBridgeIpc(options: {
+  readonly ipcMain: Pick<IpcMain, 'handle'>
+  readonly getHost: () => EngineHost | null
+  readonly modelsRoot: string
+}): void {
+  const { ipcMain, getHost, modelsRoot } = options
+  const requireHost = (): EngineHost => {
+    const h = getHost()
+    if (!h) throw new Error('EngineHost is not initialized')
+    return h
+  }
+
+  // Native persistent Render Queue
+  ipcMain.handle(RENDER_QUEUE_SNAPSHOT_CHANNEL, () => requireHost().renderQueueSnapshot())
+  ipcMain.handle(RENDER_QUEUE_ENQUEUE_CHANNEL, (_e, spec: NativeRenderQueueJobSpec) => {
+    const normalized: NativeRenderQueueJobSpec = {
+      ...spec,
+      outPath: path.resolve(spec.outPath),
+      ...(spec.sidecarSrtPath ? { sidecarSrtPath: path.resolve(spec.sidecarSrtPath) } : {}),
+    }
+    return requireHost().renderQueueEnqueue(normalized)
+  })
+  ipcMain.handle(RENDER_QUEUE_REMOVE_CHANNEL, (_e, jobId: string) =>
+    requireHost().renderQueueRemove(String(jobId ?? '')),
+  )
+  ipcMain.handle(RENDER_QUEUE_REORDER_CHANNEL, (_e, jobId: string, newIndex: number) =>
+    requireHost().renderQueueReorder(String(jobId ?? ''), Number(newIndex ?? 0)),
+  )
+  ipcMain.handle(RENDER_QUEUE_MOVE_JOB_CHANNEL, (_e, jobId: string, delta: number) =>
+    requireHost().renderQueueMoveJob(String(jobId ?? ''), Number(delta ?? 0)),
+  )
+  ipcMain.handle(RENDER_QUEUE_SET_PAUSED_CHANNEL, (_e, paused: boolean) =>
+    requireHost().renderQueueSetPaused(Boolean(paused)),
+  )
+  ipcMain.handle(RENDER_QUEUE_CANCEL_CHANNEL, (_e, jobId: string) =>
+    requireHost().renderQueueCancel(String(jobId ?? '')),
+  )
+  ipcMain.handle(RENDER_QUEUE_RETRY_CHANNEL, (_e, jobId: string) =>
+    requireHost().renderQueueRetry(String(jobId ?? '')),
+  )
+  ipcMain.handle(RENDER_QUEUE_CLEAR_COMPLETED_CHANNEL, () => requireHost().renderQueueClearCompleted())
+  ipcMain.handle(RENDER_QUEUE_CLEAR_ALL_CHANNEL, () => requireHost().renderQueueClearAll())
+
+  // Native Shot Color Match
+  ipcMain.handle(COLOR_COMPUTE_SHOT_MATCH_CHANNEL, (_e, sourceRgba: unknown, referenceRgba: unknown) =>
+    requireHost().computeShotColorMatch(
+      toUint8Array(sourceRgba, 'sourceRgba'),
+      toUint8Array(referenceRgba, 'referenceRgba'),
+    ),
+  )
+
+  // Audio Plugins (CLAP / VST3 / AU)
+  ipcMain.handle(AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL, () =>
+    requireHost().audioPluginDefaultSearchPaths(),
+  )
+  ipcMain.handle(AUDIO_PLUGINS_SCAN_CHANNEL, (_e, scanOptions?: AudioPluginScanOptions) =>
+    requireHost().scanAudioPlugins(scanOptions),
+  )
+  ipcMain.handle(
+    AUDIO_PLUGINS_PROBE_CHANNEL,
+    (_e, pluginPath: string, probeOptions?: AudioPluginProbeOptions) =>
+      requireHost().probeAudioPlugin(path.resolve(String(pluginPath ?? '')), probeOptions),
+  )
+  ipcMain.handle(AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL, (_e, strips: readonly PdcStripInput[]) =>
+    requireHost().computeAudioPdc(Array.isArray(strips) ? strips : []),
+  )
+
+  // OpenFX 1.5, Sandboxed Wasmtime Plugins & AE Bridge Import
+  ipcMain.handle(PLUGINS_SCAN_OFX_CHANNEL, (_e, scanOptions?: OfxScanOptions) =>
+    requireHost().scanOfxPlugins(scanOptions),
+  )
+  ipcMain.handle(PLUGINS_LIST_OFX_CHANNEL, () => requireHost().listOfxPlugins())
+  ipcMain.handle(PLUGINS_GET_OFX_PARAMS_CHANNEL, (_e, pluginId: string, bundlePath?: string) =>
+    requireHost().getOfxPluginParams(
+      String(pluginId ?? ''),
+      typeof bundlePath === 'string' && bundlePath.length > 0 ? path.resolve(bundlePath) : undefined,
+    ),
+  )
+  ipcMain.handle(PLUGINS_RELOAD_OFX_CHANNEL, (_e, instanceId: string) =>
+    requireHost().reloadOfxPlugin(String(instanceId ?? '')),
+  )
+  ipcMain.handle(PLUGINS_OFX_CRASH_EVENTS_CHANNEL, (_e, drain?: boolean) =>
+    requireHost().ofxCrashEvents(typeof drain === 'boolean' ? drain : undefined),
+  )
+  ipcMain.handle(
+    PLUGINS_VALIDATE_WASM_CHANNEL,
+    (_e, wasmPath: string, validateOptions?: WasmValidateOptions) =>
+      requireHost().validateWasmPlugin(path.resolve(String(wasmPath ?? '')), validateOptions),
+  )
+  ipcMain.handle(PLUGINS_LIST_WASM_CHANNEL, () => requireHost().listWasmPlugins())
+  ipcMain.handle(
+    PLUGINS_IMPORT_AE_BRIDGE_JSON_CHANNEL,
+    (_e, aeBridgeJson: string, projectNameOverride?: string) =>
+      requireHost().importAeBridgeJson(
+        String(aeBridgeJson ?? ''),
+        typeof projectNameOverride === 'string' ? projectNameOverride : undefined,
+      ),
+  )
+
+  // Editorial Interchange (OTIO / FCPXML / EDL / AAF)
+  ipcMain.handle(
+    INTERCHANGE_EXPORT_CHANNEL,
+    (_e, projectJson: string, format: string, opts?: InterchangeOptionsInfo) =>
+      requireHost().interchangeExport(String(projectJson ?? ''), String(format ?? ''), opts),
+  )
+  ipcMain.handle(
+    INTERCHANGE_IMPORT_CHANNEL,
+    (_e, bytes: unknown, format: string, opts?: InterchangeOptionsInfo) =>
+      requireHost().interchangeImport(toUint8Array(bytes, 'bytes'), String(format ?? ''), opts),
+  )
+  ipcMain.handle(
+    INTERCHANGE_EXPORT_FILE_CHANNEL,
+    (_e, projectJson: string, outPath: string, format?: string, opts?: InterchangeOptionsInfo) =>
+      requireHost().interchangeExportFile(
+        String(projectJson ?? ''),
+        path.resolve(String(outPath ?? '')),
+        typeof format === 'string' ? format : undefined,
+        opts,
+      ),
+  )
+  ipcMain.handle(
+    INTERCHANGE_IMPORT_FILE_CHANNEL,
+    (_e, inPath: string, format?: string, opts?: InterchangeOptionsInfo) =>
+      requireHost().interchangeImportFile(
+        path.resolve(String(inPath ?? '')),
+        typeof format === 'string' ? format : undefined,
+        opts,
+      ),
+  )
+
+  // Multicam Sync & Grid Hit-Test
+  ipcMain.handle(MULTICAM_SYNC_AUDIO_CHANNEL, (_e, req: SyncMulticamAudioRequest) =>
+    requireHost().syncMulticamAudio({
+      ...req,
+      mediaPaths: Array.isArray(req.mediaPaths) ? req.mediaPaths.map((p) => path.resolve(String(p))) : [],
+    }),
+  )
+  ipcMain.handle(MULTICAM_SYNC_TIMECODE_CHANNEL, (_e, req: SyncMulticamTimecodeRequest) =>
+    requireHost().syncMulticamTimecode(req),
+  )
+  ipcMain.handle(MULTICAM_GRID_HIT_TEST_CHANNEL, (_e, layout: string, nx: number, ny: number) =>
+    requireHost().multicamGridHitTest(String(layout ?? ''), Number(nx ?? 0), Number(ny ?? 0)),
+  )
+
+  // 2D & 3D Trackers
+  ipcMain.handle(TRACKER_POINT_CHANNEL, (_e, req: TrackPointRequest) =>
+    requireHost().trackPoint({ ...req, mediaPath: path.resolve(String(req.mediaPath ?? '')) }),
+  )
+  ipcMain.handle(TRACKER_PLANAR_CHANNEL, (_e, req: TrackPlanarRequest) =>
+    requireHost().trackPlanar({ ...req, mediaPath: path.resolve(String(req.mediaPath ?? '')) }),
+  )
+  ipcMain.handle(TRACKER_MASK_CHANNEL, (_e, req: TrackMaskRequest) =>
+    requireHost().trackMask({ ...req, mediaPath: path.resolve(String(req.mediaPath ?? '')) }),
+  )
+  ipcMain.handle(TRACKER_SOLVE_CAMERA_CHANNEL, (_e, req: SolveCameraTrackRequest) =>
+    requireHost().solveCameraTrack({ ...req, mediaPath: path.resolve(String(req.mediaPath ?? '')) }),
+  )
+  ipcMain.handle(TRACKER_COMPUTE_GROUND_PLANE_CHANNEL, (_e, req: ComputeGroundPlaneRequest) =>
+    requireHost().computeGroundPlane(req),
+  )
+
+  // Roto (SAM 2.1 ONNX Model Store) & Capabilities
+  ipcMain.handle(ROTO_MODEL_STATUS_CHANNEL, () => requireHost().rotoModelStatus(modelsRoot))
+  ipcMain.handle(ROTO_INSTALL_MODEL_PART_CHANNEL, (_e, fileName: string) =>
+    requireHost().rotoInstallModelPart(modelsRoot, String(fileName ?? '')),
+  )
+  ipcMain.handle(ROTO_REMOVE_MODEL_CHANNEL, () => requireHost().rotoRemoveModel(modelsRoot))
+  ipcMain.handle(ROTO_PROMPT_HASH_CHANNEL, (_e, promptsJson: string) =>
+    requireHost().rotoPromptHash(String(promptsJson ?? '')),
+  )
+  ipcMain.handle(ROTO_CAPABILITIES_CHANNEL, () => requireHost().rotoCapabilities())
+}
+
+/**
+ * Window open policy for the main desktop BrowserWindow (UX-04):
+ * - External `https://` URLs open in the OS browser via `shell.openExternal` and return `{ action: 'deny' }`.
+ * - Blank popout windows (`about:blank` / empty URL) for `WindowPortal` (e.g. detached Audio EQ) are allowed
+ *   with hardened `webPreferences` so opener DOM portals keep working cleanly.
+ * - Same-origin `${appScheme}://app/...` URLs (e.g. `<a href="/docs" target="_blank">`) open in a clean
+ *   secondary app window with the same preload and security flags.
+ * - Every other protocol (`http:`, `file:`, `javascript:`, `data:`, malformed URLs) is strictly denied.
+ */
+export function createWindowOpenHandler(options: {
+  readonly appScheme: string
+  readonly preloadPath: string
+  readonly openExternal: (url: string) => Promise<void>
+  readonly onExternalError?: (url: string, error: unknown) => void
+}): (details: Pick<HandlerDetails, 'url'>) => WindowOpenHandlerResponse {
+  const expectedProtocol = `${options.appScheme.toLowerCase()}:`
+  return (details) => {
+    const rawUrl = typeof details.url === 'string' ? details.url.trim() : ''
+    if (rawUrl === '' || rawUrl === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          autoHideMenuBar: true,
+          backgroundColor: '#111111',
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        },
+      }
+    }
+
+    let parsed: URL
+    try {
+      parsed = new URL(rawUrl)
+    } catch {
+      return { action: 'deny' }
+    }
+
+    if (parsed.protocol === 'https:') {
+      const safeUrl = parsed.toString()
+      void Promise.resolve(options.openExternal(safeUrl)).catch((error: unknown) => {
+        options.onExternalError?.(safeUrl, error)
+      })
+      return { action: 'deny' }
+    }
+
+    if (parsed.protocol.toLowerCase() === expectedProtocol && parsed.hostname.toLowerCase() === 'app') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          autoHideMenuBar: true,
+          backgroundColor: '#111111',
+          webPreferences: {
+            preload: options.preloadPath,
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        },
+      }
+    }
+
+    return { action: 'deny' }
+  }
+}

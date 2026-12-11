@@ -37,6 +37,7 @@ import {
   MEDIA_PROXY_PROGRESS_CHANNEL,
   PLAY_CHANNEL,
   PLAY_REVERSE_CHANNEL,
+  RENDER_QUEUE_SNAPSHOT_EVENT_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
@@ -70,8 +71,14 @@ import {
   type SessionApplyCommandRequest,
   type ViewportAttachRequest,
 } from './channels'
+import { createWindowOpenHandler, registerExtendedBridgeIpc } from './bridge-ipc'
 import { EngineHost } from './engine-host'
 import { setSecondMonitorFrameTarget } from './frames'
+import {
+  PLUGIN_WINDOW_CHANNELS,
+  PluginWindowManager,
+  registerPluginWindowIpc,
+} from './plugin-windows'
 import { registerProjectCollectIpc } from './project-collect-ipc'
 import {
   forwardSecondMonitorState,
@@ -228,6 +235,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
   let host: EngineHost | null = null
   let secondMonitor: SecondMonitorController | null = null
+  let pluginWindows: PluginWindowManager | null = null
   let liveLog: LiveLog | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
   const stopWatchdog = () => {
@@ -245,6 +253,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
   app.on('window-all-closed', () => {
     stopWatchdog()
+    pluginWindows?.dispose()
+    pluginWindows = null
     secondMonitor?.dispose()
     secondMonitor = null
     liveLog?.write('main', 'session.closing')
@@ -338,7 +348,23 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         backgroundThrottling: false,
       },
     })
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const windowOpenHandler = createWindowOpenHandler({
+      appScheme: options.scheme,
+      preloadPath: options.preloadPath,
+      openExternal: (url) => shell.openExternal(url),
+      onExternalError: (url, error) => {
+        liveLog?.write(
+          'main',
+          'window.open_external_error',
+          { url, message: error instanceof Error ? error.message : String(error) },
+          'warn',
+        )
+      },
+    })
+    win.webContents.setWindowOpenHandler(windowOpenHandler)
+    win.webContents.on('did-create-window', (childWin) => {
+      childWin.webContents.setWindowOpenHandler(windowOpenHandler)
+    })
     if (options.enableAgentSetupMenu) {
       installApplicationMenu(win, options.uiDir)
     }
@@ -393,6 +419,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     host = new EngineHost({
       workerScript: options.workerScript,
       addonPath: options.addonPath,
+      renderQueueStorePath: path.join(app.getPath('userData'), 'render-queue.json'),
       getTargetFrame: () => (win.isDestroyed() ? null : win.webContents.mainFrame),
       onCommandError: (what, message) => {
         console.error(`[engine] ${what}: ${message}`)
@@ -426,8 +453,63 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       onSessionRecovered: (event) => {
         if (!win.isDestroyed()) win.webContents.send(SESSION_RECOVERED_EVENT_CHANNEL, event)
       },
+      onRenderQueueSnapshot: (snapshot) => {
+        if (!win.isDestroyed()) win.webContents.send(RENDER_QUEUE_SNAPSHOT_EVENT_CHANNEL, snapshot)
+      },
     })
     host.start()
+    registerExtendedBridgeIpc({
+      ipcMain,
+      getHost: () => host,
+      modelsRoot,
+    })
+    pluginWindows = new PluginWindowManager({
+      createWindow: (winOpts) =>
+        new BrowserWindow({
+          width: winOpts.width,
+          height: winOpts.height,
+          title: winOpts.title,
+          resizable: winOpts.resizable,
+          minimizable: winOpts.minimizable,
+          maximizable: winOpts.maximizable,
+          autoHideMenuBar: winOpts.autoHideMenuBar,
+          backgroundColor: winOpts.backgroundColor,
+          ...(winIcon && existsSync(winIcon) ? { icon: winIcon } : {}),
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        }),
+      hostAdapter: {
+        attachPluginGui: async (params) => {
+          if (!host) throw new Error('EngineHost is not initialized')
+          return host.audioPluginOpenWindow({
+            stripId: params.stripId,
+            slotId: params.slotId,
+            pluginName: params.pluginName,
+            platform: params.platform,
+            handle: params.nativeHandle,
+            width: params.width,
+            height: params.height,
+            resizable: params.resizable,
+          })
+        },
+        resizePluginGui: async (params) => {
+          if (!host) return
+          await host.audioPluginResizeWindow(params)
+        },
+        detachPluginGui: async (params) => {
+          if (!host) return
+          await host.audioPluginCloseWindow(params).catch(() => {})
+        },
+      },
+      onWindowClosed: (info) => {
+        if (!win.isDestroyed()) {
+          win.webContents.send(PLUGIN_WINDOW_CHANNELS.closedEvent, info)
+        }
+      },
+    })
+    registerPluginWindowIpc({ ipcMain, manager: pluginWindows })
     registerViewerIpc({ ipcMain, getHost: () => host })
     registerProjectCollectIpc({
       ipcMain,
@@ -759,6 +841,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     watchdogTimer.unref()
     win.on('closed', () => {
       stopWatchdog()
+      pluginWindows?.dispose()
+      pluginWindows = null
       secondMonitor?.dispose()
       secondMonitor = null
     })

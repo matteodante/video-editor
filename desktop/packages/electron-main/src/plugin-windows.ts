@@ -55,7 +55,7 @@ export interface PluginContainerWindowLike {
   close(): void
   destroy(): void
   setContentSize(width: number, height: number): void
-  getContentSize(): [number, number]
+  getContentSize(): number[]
   getNativeWindowHandle(): Buffer
   on(event: 'closed' | 'resize', listener: () => void): void
 }
@@ -205,7 +205,7 @@ export class PluginWindowManager {
 
     win.on('resize', () => {
       if (win.isDestroyed() || this.windows.get(key) !== managed) return
-      const [nextW, nextH] = win.getContentSize()
+      const [nextW = managed.width, nextH = managed.height] = win.getContentSize()
       if (nextW === managed.width && nextH === managed.height) return
       managed.width = clampDimension(nextW, managed.width, MIN_WIDTH, MAX_WIDTH)
       managed.height = clampDimension(nextH, managed.height, MIN_HEIGHT, MAX_HEIGHT)

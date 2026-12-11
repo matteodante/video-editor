@@ -2,12 +2,21 @@ import { contextBridge, ipcRenderer, sharedTexture, webUtils } from 'electron'
 import {
   classifySessionError,
   isViewportKey,
+  type AeBridgeImportResult,
   type AtomicWriteOptions,
+  type AudioPluginDescriptor,
+  type AudioPluginProbeOptions,
+  type AudioPluginScanOptions,
+  type AudioPluginScanReport,
+  type AudioPluginWindowOpenRequest,
+  type AudioPluginWindowState,
   type AudioTelemetry,
+  type CameraSolveResult,
   type CloudAuthRequestOptions,
   type CloudAuthResponse,
   type CloudAuthStatus,
   type ColorConfigDescription,
+  type ComputeGroundPlaneRequest,
   type DesktopMicrophoneAccess,
   type EditorCommand,
   type EngineFrame,
@@ -17,8 +26,16 @@ import {
   type ExpressionReport,
   type ExportJobRequest,
   type ExportProgress,
+  type GroundPlaneAlignment,
+  type GroundPlaneFit,
   type HostBridge,
+  type InterchangeExportResult,
+  type InterchangeFormatName,
+  type InterchangeImportResult,
+  type InterchangeOptionsInfo,
+  type InterchangeWarningInfo,
   type JournalStatus,
+  type MaskTrackCurve,
   type MediaFilmstripTile,
   type MediaViewerInfo,
   type MediaViewerKey,
@@ -28,15 +45,34 @@ import {
   type MediaWaveformResult,
   type MemoryReservation,
   type ModelDownloadProgress,
+  type MulticamGridLayoutName,
+  type MulticamSyncResult,
   type NativeFileInfo,
+  type NativeRenderQueueJob,
+  type NativeRenderQueueJobSpec,
+  type NativeRenderQueueSnapshot,
   type NativeSaveFileFilter,
   type NativeTranscript,
+  type OfxCrashEventInfo,
+  type OfxParamDescriptorInfo,
+  type OfxPluginDescriptorInfo,
+  type OfxReloadResult,
+  type OfxScanOptions,
+  type OfxScanReportInfo,
+  type PdcPlan,
+  type PdcStripInput,
+  type PlanarTrackCurve,
+  type PointTrackCurve,
   type ProjectCollectRequest,
   type ProjectCollectSummary,
   type RamCacheStatus,
+  type RotoCapabilities,
+  type RotoModelStatus,
   type ScopeConfigureOptions,
   type SecondMonitorOpenOptions,
   type SecondMonitorState,
+  type ShotColorMatchResult,
+  type SolveCameraTrackRequest,
   type SourceSpan,
   type ScopeEngineFrame,
   type SessionDelta,
@@ -47,17 +83,26 @@ import {
   type StreamInfo,
   type SubtitleCue,
   type SubtitleFileFormat,
+  type SyncMulticamAudioRequest,
+  type SyncMulticamTimecodeRequest,
+  type TrackMaskRequest,
+  type TrackPlanarRequest,
+  type TrackPointRequest,
   type TranscribeProgress,
   type TranscribeRequest,
   type TranscriptionModel,
   type TransmitDisplayInfo,
+  type TwoPointTrackCurve,
   type ViewportAttachment,
   type ViewportFrame,
   type ViewportKey,
+  type WasmPluginDescriptorInfo,
+  type WasmValidateOptions,
   type WorkspaceDirEntry,
   type WorkspaceEntryStat,
   type WorkspaceState,
 } from '@editor/host-bridge'
+import { PLUGIN_WINDOW_CHANNELS } from './plugin-windows'
 import {
   AI_CANCEL_MODEL_DOWNLOAD_CHANNEL,
   AI_DOWNLOAD_MODEL_CHANNEL,
@@ -69,6 +114,10 @@ import {
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
+  AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
+  AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL,
+  AUDIO_PLUGINS_PROBE_CHANNEL,
+  AUDIO_PLUGINS_SCAN_CHANNEL,
   AUDIO_RELEASE_MIXER_LIVE_CHANNEL,
   AUDIO_REQUEST_MICROPHONE_CHANNEL,
   AUDIO_SET_MIXER_LIVE_CHANNEL,
@@ -103,11 +152,48 @@ import {
   ENGINE_RAM_PREVIEW_CHANNEL,
   ENGINE_START_AUDIO_CHANNEL,
   COLOR_BUILTIN_CONFIGS_CHANNEL,
+  COLOR_COMPUTE_SHOT_MATCH_CHANNEL,
   COLOR_DESCRIBE_CONFIG_CHANNEL,
   EXPORT_CANCEL_CHANNEL,
   EXPORT_CAPABILITIES_CHANNEL,
   EXPORT_PROGRESS_CHANNEL,
   EXPORT_START_CHANNEL,
+  INTERCHANGE_EXPORT_CHANNEL,
+  INTERCHANGE_EXPORT_FILE_CHANNEL,
+  INTERCHANGE_IMPORT_CHANNEL,
+  INTERCHANGE_IMPORT_FILE_CHANNEL,
+  MULTICAM_GRID_HIT_TEST_CHANNEL,
+  MULTICAM_SYNC_AUDIO_CHANNEL,
+  MULTICAM_SYNC_TIMECODE_CHANNEL,
+  PLUGINS_GET_OFX_PARAMS_CHANNEL,
+  PLUGINS_IMPORT_AE_BRIDGE_JSON_CHANNEL,
+  PLUGINS_LIST_OFX_CHANNEL,
+  PLUGINS_LIST_WASM_CHANNEL,
+  PLUGINS_OFX_CRASH_EVENTS_CHANNEL,
+  PLUGINS_RELOAD_OFX_CHANNEL,
+  PLUGINS_SCAN_OFX_CHANNEL,
+  PLUGINS_VALIDATE_WASM_CHANNEL,
+  RENDER_QUEUE_CANCEL_CHANNEL,
+  RENDER_QUEUE_CLEAR_ALL_CHANNEL,
+  RENDER_QUEUE_CLEAR_COMPLETED_CHANNEL,
+  RENDER_QUEUE_ENQUEUE_CHANNEL,
+  RENDER_QUEUE_MOVE_JOB_CHANNEL,
+  RENDER_QUEUE_REMOVE_CHANNEL,
+  RENDER_QUEUE_REORDER_CHANNEL,
+  RENDER_QUEUE_RETRY_CHANNEL,
+  RENDER_QUEUE_SET_PAUSED_CHANNEL,
+  RENDER_QUEUE_SNAPSHOT_CHANNEL,
+  RENDER_QUEUE_SNAPSHOT_EVENT_CHANNEL,
+  ROTO_CAPABILITIES_CHANNEL,
+  ROTO_INSTALL_MODEL_PART_CHANNEL,
+  ROTO_MODEL_STATUS_CHANNEL,
+  ROTO_PROMPT_HASH_CHANNEL,
+  ROTO_REMOVE_MODEL_CHANNEL,
+  TRACKER_COMPUTE_GROUND_PLANE_CHANNEL,
+  TRACKER_MASK_CHANNEL,
+  TRACKER_PLANAR_CHANNEL,
+  TRACKER_POINT_CHANNEL,
+  TRACKER_SOLVE_CAMERA_CHANNEL,
   FILES_MEDIA_URL_CHANNEL,
   FILES_PICK_DIR_CHANNEL,
   FILES_PICK_MEDIA_CHANNEL,
@@ -225,6 +311,10 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   const deltaSubscribers = new Set<(delta: SessionDelta) => void>()
   const recoveredSubscribers = new Set<(event: SessionRecoveredEvent) => void>()
   const secondMonitorSubscribers = new Set<(state: SecondMonitorState) => void>()
+  const renderQueueSubscribers = new Set<(snapshot: NativeRenderQueueSnapshot) => void>()
+  const pluginWindowClosedSubscribers = new Set<
+    (info: { readonly stripId: string; readonly slotId: string }) => void
+  >()
   ipcRenderer.on(ENGINE_CACHE_STATUS_EVENT_CHANNEL, (_e, status: RamCacheStatus) => {
     if (!status) return
     for (const cb of cacheStatusSubscribers) cb(status)
@@ -241,6 +331,17 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     if (!state) return
     for (const cb of secondMonitorSubscribers) cb(state)
   })
+  ipcRenderer.on(RENDER_QUEUE_SNAPSHOT_EVENT_CHANNEL, (_e, snapshot: NativeRenderQueueSnapshot) => {
+    if (!snapshot) return
+    for (const cb of renderQueueSubscribers) cb(snapshot)
+  })
+  ipcRenderer.on(
+    PLUGIN_WINDOW_CHANNELS.closedEvent,
+    (_e, info: { readonly stripId: string; readonly slotId: string }) => {
+      if (!info) return
+      for (const cb of pluginWindowClosedSubscribers) cb(info)
+    },
+  )
   const proxyProgressSubscribers = new Map<string, Set<(progress: number) => void>>()
   ipcRenderer.on(MEDIA_PROXY_PROGRESS_CHANNEL, (_e, payload: { mediaId?: unknown; progress?: unknown }) => {
     const mediaId = String(payload?.mediaId ?? '')
@@ -762,11 +863,52 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(EXPORT_PROGRESS_CHANNEL, jobId) as Promise<ExportProgress>,
       cancel: (jobId: string) =>
         ipcRenderer.invoke(EXPORT_CANCEL_CHANNEL, jobId) as Promise<boolean>,
+      renderQueue: {
+        snapshot: () =>
+          ipcRenderer.invoke(RENDER_QUEUE_SNAPSHOT_CHANNEL) as Promise<NativeRenderQueueSnapshot>,
+        list: async () => {
+          const snap = (await ipcRenderer.invoke(
+            RENDER_QUEUE_SNAPSHOT_CHANNEL,
+          )) as NativeRenderQueueSnapshot
+          return snap.jobs
+        },
+        enqueue: (spec: NativeRenderQueueJobSpec) =>
+          ipcRenderer.invoke(RENDER_QUEUE_ENQUEUE_CHANNEL, spec) as Promise<NativeRenderQueueJob>,
+        remove: (jobId: string) =>
+          ipcRenderer.invoke(RENDER_QUEUE_REMOVE_CHANNEL, jobId) as Promise<boolean>,
+        reorder: (jobId: string, newIndex: number) =>
+          ipcRenderer.invoke(RENDER_QUEUE_REORDER_CHANNEL, jobId, newIndex) as Promise<boolean>,
+        moveJob: (jobId: string, delta: number) =>
+          ipcRenderer.invoke(RENDER_QUEUE_MOVE_JOB_CHANNEL, jobId, delta) as Promise<boolean>,
+        pause: () => ipcRenderer.invoke(RENDER_QUEUE_SET_PAUSED_CHANNEL, true) as Promise<void>,
+        resume: () => ipcRenderer.invoke(RENDER_QUEUE_SET_PAUSED_CHANNEL, false) as Promise<void>,
+        setPaused: (paused: boolean) =>
+          ipcRenderer.invoke(RENDER_QUEUE_SET_PAUSED_CHANNEL, paused) as Promise<void>,
+        cancel: (jobId: string) =>
+          ipcRenderer.invoke(RENDER_QUEUE_CANCEL_CHANNEL, jobId) as Promise<boolean>,
+        retry: (jobId: string) =>
+          ipcRenderer.invoke(RENDER_QUEUE_RETRY_CHANNEL, jobId) as Promise<boolean>,
+        clearCompleted: () =>
+          ipcRenderer.invoke(RENDER_QUEUE_CLEAR_COMPLETED_CHANNEL) as Promise<number>,
+        clearAll: () => ipcRenderer.invoke(RENDER_QUEUE_CLEAR_ALL_CHANNEL) as Promise<number>,
+        subscribe: (listener: (snapshot: NativeRenderQueueSnapshot) => void) => {
+          renderQueueSubscribers.add(listener)
+          return () => {
+            renderQueueSubscribers.delete(listener)
+          }
+        },
+      },
     },
     color: {
       builtinConfigs: () => ipcRenderer.invoke(COLOR_BUILTIN_CONFIGS_CHANNEL) as Promise<string[]>,
       describeConfig: (config: string) =>
         ipcRenderer.invoke(COLOR_DESCRIBE_CONFIG_CHANNEL, config) as Promise<ColorConfigDescription>,
+      computeShotColorMatch: (sourceRgba: Uint8Array, referenceRgba: Uint8Array) =>
+        ipcRenderer.invoke(
+          COLOR_COMPUTE_SHOT_MATCH_CHANNEL,
+          sourceRgba,
+          referenceRgba,
+        ) as Promise<ShotColorMatchResult>,
     },
     stabilization: {
       methods: () =>
@@ -843,6 +985,156 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           secondMonitorSubscribers.delete(listener)
         }
       },
+    },
+    audioPlugins: {
+      defaultSearchPaths: () =>
+        ipcRenderer.invoke(AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL) as Promise<readonly string[]>,
+      scan: (scanOptions?: AudioPluginScanOptions) =>
+        ipcRenderer.invoke(AUDIO_PLUGINS_SCAN_CHANNEL, scanOptions) as Promise<AudioPluginScanReport>,
+      probe: (pluginPath: string, probeOptions?: AudioPluginProbeOptions) =>
+        ipcRenderer.invoke(
+          AUDIO_PLUGINS_PROBE_CHANNEL,
+          pluginPath,
+          probeOptions,
+        ) as Promise<readonly AudioPluginDescriptor[]>,
+      computePdc: (strips: readonly PdcStripInput[]) =>
+        ipcRenderer.invoke(AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL, strips) as Promise<PdcPlan>,
+      openWindow: (request: AudioPluginWindowOpenRequest) =>
+        ipcRenderer.invoke(PLUGIN_WINDOW_CHANNELS.open, request) as Promise<AudioPluginWindowState>,
+      resizeWindow: (stripId: string, slotId: string, width: number, height: number) =>
+        ipcRenderer.invoke(PLUGIN_WINDOW_CHANNELS.resize, {
+          stripId,
+          slotId,
+          width,
+          height,
+        }) as Promise<AudioPluginWindowState | null>,
+      closeWindow: (stripId: string, slotId: string) =>
+        ipcRenderer.invoke(PLUGIN_WINDOW_CHANNELS.close, { stripId, slotId }) as Promise<boolean>,
+      closeAllWindows: () =>
+        ipcRenderer.invoke(PLUGIN_WINDOW_CHANNELS.closeAll) as Promise<number>,
+      listWindows: () =>
+        ipcRenderer.invoke(PLUGIN_WINDOW_CHANNELS.list) as Promise<readonly AudioPluginWindowState[]>,
+      onWindowClosed: (listener: (info: { readonly stripId: string; readonly slotId: string }) => void) => {
+        pluginWindowClosedSubscribers.add(listener)
+        return () => {
+          pluginWindowClosedSubscribers.delete(listener)
+        }
+      },
+    },
+    plugins: {
+      scanOfxPlugins: (scanOptions?: OfxScanOptions) =>
+        ipcRenderer.invoke(PLUGINS_SCAN_OFX_CHANNEL, scanOptions) as Promise<OfxScanReportInfo>,
+      listOfxPlugins: () =>
+        ipcRenderer.invoke(PLUGINS_LIST_OFX_CHANNEL) as Promise<readonly OfxPluginDescriptorInfo[]>,
+      getOfxPluginParams: (pluginId: string, bundlePath?: string) =>
+        ipcRenderer.invoke(
+          PLUGINS_GET_OFX_PARAMS_CHANNEL,
+          pluginId,
+          bundlePath,
+        ) as Promise<readonly OfxParamDescriptorInfo[]>,
+      reloadOfxPlugin: (instanceId: string) =>
+        ipcRenderer.invoke(PLUGINS_RELOAD_OFX_CHANNEL, instanceId) as Promise<OfxReloadResult>,
+      ofxCrashEvents: (drain?: boolean) =>
+        ipcRenderer.invoke(PLUGINS_OFX_CRASH_EVENTS_CHANNEL, drain) as Promise<readonly OfxCrashEventInfo[]>,
+      validateWasmPlugin: (wasmPath: string, validateOptions?: WasmValidateOptions) =>
+        ipcRenderer.invoke(
+          PLUGINS_VALIDATE_WASM_CHANNEL,
+          wasmPath,
+          validateOptions,
+        ) as Promise<WasmPluginDescriptorInfo>,
+      listWasmPlugins: () =>
+        ipcRenderer.invoke(PLUGINS_LIST_WASM_CHANNEL) as Promise<readonly WasmPluginDescriptorInfo[]>,
+      importAeBridgeJson: (aeBridgeJson: string, projectNameOverride?: string) =>
+        ipcRenderer.invoke(
+          PLUGINS_IMPORT_AE_BRIDGE_JSON_CHANNEL,
+          aeBridgeJson,
+          projectNameOverride,
+        ) as Promise<AeBridgeImportResult>,
+    },
+    interchange: {
+      export: async (
+        projectJson: string,
+        format: InterchangeFormatName | string,
+        interchangeOptions?: InterchangeOptionsInfo,
+      ) => {
+        const res = (await ipcRenderer.invoke(
+          INTERCHANGE_EXPORT_CHANNEL,
+          projectJson,
+          format,
+          interchangeOptions,
+        )) as InterchangeExportResult
+        return {
+          ...res,
+          bytes: res.bytes instanceof Uint8Array ? res.bytes : new Uint8Array(res.bytes),
+        }
+      },
+      import: (
+        bytes: Uint8Array,
+        format: InterchangeFormatName | string,
+        interchangeOptions?: InterchangeOptionsInfo,
+      ) =>
+        ipcRenderer.invoke(
+          INTERCHANGE_IMPORT_CHANNEL,
+          bytes,
+          format,
+          interchangeOptions,
+        ) as Promise<InterchangeImportResult>,
+      exportFile: (
+        projectJson: string,
+        outPath: string,
+        format?: InterchangeFormatName | string,
+        interchangeOptions?: InterchangeOptionsInfo,
+      ) =>
+        ipcRenderer.invoke(
+          INTERCHANGE_EXPORT_FILE_CHANNEL,
+          projectJson,
+          outPath,
+          format,
+          interchangeOptions,
+        ) as Promise<readonly InterchangeWarningInfo[]>,
+      importFile: (
+        inPath: string,
+        format?: InterchangeFormatName | string,
+        interchangeOptions?: InterchangeOptionsInfo,
+      ) =>
+        ipcRenderer.invoke(
+          INTERCHANGE_IMPORT_FILE_CHANNEL,
+          inPath,
+          format,
+          interchangeOptions,
+        ) as Promise<InterchangeImportResult>,
+    },
+    multicam: {
+      syncAudio: (request: SyncMulticamAudioRequest) =>
+        ipcRenderer.invoke(MULTICAM_SYNC_AUDIO_CHANNEL, request) as Promise<MulticamSyncResult>,
+      syncTimecode: (request: SyncMulticamTimecodeRequest) =>
+        ipcRenderer.invoke(MULTICAM_SYNC_TIMECODE_CHANNEL, request) as Promise<MulticamSyncResult>,
+      gridHitTest: (layout: MulticamGridLayoutName, nx: number, ny: number) =>
+        ipcRenderer.invoke(MULTICAM_GRID_HIT_TEST_CHANNEL, layout, nx, ny) as Promise<number | null>,
+    },
+    tracker: {
+      trackPoint: (request: TrackPointRequest) =>
+        ipcRenderer.invoke(TRACKER_POINT_CHANNEL, request) as Promise<PointTrackCurve | TwoPointTrackCurve>,
+      trackPlanar: (request: TrackPlanarRequest) =>
+        ipcRenderer.invoke(TRACKER_PLANAR_CHANNEL, request) as Promise<PlanarTrackCurve>,
+      trackMask: (request: TrackMaskRequest) =>
+        ipcRenderer.invoke(TRACKER_MASK_CHANNEL, request) as Promise<MaskTrackCurve>,
+      solveCameraTrack: (request: SolveCameraTrackRequest) =>
+        ipcRenderer.invoke(TRACKER_SOLVE_CAMERA_CHANNEL, request) as Promise<CameraSolveResult>,
+      computeGroundPlane: (request: ComputeGroundPlaneRequest) =>
+        ipcRenderer.invoke(
+          TRACKER_COMPUTE_GROUND_PLANE_CHANNEL,
+          request,
+        ) as Promise<GroundPlaneAlignment | GroundPlaneFit>,
+    },
+    roto: {
+      modelStatus: () => ipcRenderer.invoke(ROTO_MODEL_STATUS_CHANNEL) as Promise<RotoModelStatus>,
+      installModelPart: (fileName: string) =>
+        ipcRenderer.invoke(ROTO_INSTALL_MODEL_PART_CHANNEL, fileName) as Promise<void>,
+      removeModel: () => ipcRenderer.invoke(ROTO_REMOVE_MODEL_CHANNEL) as Promise<boolean>,
+      promptHash: (promptsJson: string) =>
+        ipcRenderer.invoke(ROTO_PROMPT_HASH_CHANNEL, promptsJson) as Promise<string>,
+      capabilities: () => ipcRenderer.invoke(ROTO_CAPABILITIES_CHANNEL) as Promise<RotoCapabilities>,
     },
     diagnostics: {
       record(kind, value) {

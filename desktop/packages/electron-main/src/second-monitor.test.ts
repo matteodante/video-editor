@@ -179,7 +179,8 @@ describe('SecondMonitorController & IPC', () => {
     expect(opened.fullscreen).toBe(true)
     expect(created).toHaveLength(1)
     expect(created[0]?.loadedUrls[0]).toBe('editor://app/transmit')
-    expect(attached[0]?.key).toBe('second-monitor')
+    // GPU-06: frames.ts fans out program frames zero-copy; no redundant second-monitor surface ring is allocated.
+    expect(attached).toHaveLength(0)
     expect(activeFrameGetter).not.toBeNull()
 
     // Disconnecting the active secondary display tears down the window cleanly.
@@ -188,7 +189,7 @@ describe('SecondMonitorController & IPC', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(controller.getState().open).toBe(false)
     expect(activeFrameGetter).toBeNull()
-    expect(detached).toContain('second-monitor')
+    expect(detached).toHaveLength(0)
     expect(created[0]?.isDestroyed()).toBe(true)
 
     // Single-display graceful open defaults to windowed transmit.

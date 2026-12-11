@@ -5,21 +5,61 @@ import {
   isViewportKey,
   TransportTimeoutError,
   WorkerExitedError,
+  type AeBridgeImportResult,
+  type AudioPluginDescriptor,
+  type AudioPluginProbeOptions,
+  type AudioPluginScanOptions,
+  type AudioPluginScanReport,
   type AudioTelemetry,
+  type CameraSolveResult,
   type ColorConfigDescription,
+  type ComputeGroundPlaneRequest,
   type EditorCommand,
+  type GroundPlaneAlignment,
+  type GroundPlaneFit,
+  type InterchangeExportResult,
+  type InterchangeImportResult,
+  type InterchangeOptionsInfo,
+  type InterchangeWarningInfo,
   type JournalStatus,
+  type MaskTrackCurve,
   type MediaViewerInfo,
   type MediaViewerKey,
   type MediaViewerSpec,
   type MediaViewerTelemetry,
+  type MulticamSyncResult,
+  type NativeRenderQueueJob,
+  type NativeRenderQueueJobSpec,
+  type NativeRenderQueueSnapshot,
+  type OfxCrashEventInfo,
+  type OfxParamDescriptorInfo,
+  type OfxPluginDescriptorInfo,
+  type OfxReloadResult,
+  type OfxScanOptions,
+  type OfxScanReportInfo,
+  type PdcPlan,
+  type PdcStripInput,
+  type PlanarTrackCurve,
   type PlayOptions,
+  type PointTrackCurve,
   type RamCacheStatus,
+  type RotoCapabilities,
+  type RotoModelStatus,
   type SessionDelta,
   type SessionRecoveredEvent,
   type SessionSnapshot,
+  type ShotColorMatchResult,
+  type SolveCameraTrackRequest,
+  type SyncMulticamAudioRequest,
+  type SyncMulticamTimecodeRequest,
+  type TrackMaskRequest,
+  type TrackPlanarRequest,
+  type TrackPointRequest,
+  type TwoPointTrackCurve,
   type ViewportAttachment,
   type ViewportKey,
+  type WasmPluginDescriptorInfo,
+  type WasmValidateOptions,
 } from '@editor/host-bridge'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -91,6 +131,87 @@ export function ensureWindowsAddonRuntimeEnv(
   }
 }
 
+const PLUGIN_WORKER_BINS = [
+  { envVar: 'EDITOR_AUDIO_WORKER_BIN', binName: 'editor-audio-worker' },
+  { envVar: 'EDITOR_OFX_WORKER_BIN', binName: 'editor-ofx-worker' },
+] as const
+
+/**
+ * Resolves packaged (`resources/app/bin/`, `resources/bin/`, adjacent `bin/`) and development
+ * (`CARGO_TARGET_DIR`, ancestor `target/{release,debug}`) paths for out-of-process Rust plugin
+ * workers (`editor-audio-worker`, `editor-ofx-worker`) so Electron `utilityProcess` children
+ * always pass `EDITOR_AUDIO_WORKER_BIN` and `EDITOR_OFX_WORKER_BIN`.
+ */
+export function resolvePluginWorkerBinEnv(
+  addonPath: string,
+  options?: {
+    execPath?: string
+    resourcesPath?: string
+    env?: NodeJS.ProcessEnv
+    platform?: NodeJS.Platform
+    existsSync?: (p: string) => boolean
+  },
+): Record<string, string> {
+  const platform = options?.platform ?? process.platform
+  const pathApi = platform === 'win32' ? path.win32 : path.posix
+  const suffix = platform === 'win32' ? '.exe' : ''
+  const env = options?.env ?? process.env
+  const fileExists = options?.existsSync ?? fs.existsSync
+  const execDir = pathApi.dirname(options?.execPath ?? process.execPath)
+  const addonDir = pathApi.dirname(addonPath)
+  const resourcesPath =
+    options?.resourcesPath ??
+    (typeof (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath === 'string'
+      ? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+      : undefined)
+
+  const resolved: Record<string, string> = {}
+  for (const { envVar, binName } of PLUGIN_WORKER_BINS) {
+    const existing = env[envVar]?.trim()
+    if (existing && fileExists(existing)) {
+      resolved[envVar] = existing
+      continue
+    }
+    const fileName = `${binName}${suffix}`
+    const candidates: string[] = []
+    if (resourcesPath) {
+      candidates.push(pathApi.join(resourcesPath, 'app', 'bin', fileName))
+      candidates.push(pathApi.join(resourcesPath, 'bin', fileName))
+    }
+    candidates.push(
+      pathApi.join(addonDir, 'bin', fileName),
+      pathApi.resolve(addonDir, '../bin', fileName),
+      pathApi.join(addonDir, fileName),
+      pathApi.join(execDir, fileName),
+    )
+    const cargoTarget = env.CARGO_TARGET_DIR?.trim()
+    if (cargoTarget) {
+      candidates.push(
+        pathApi.join(cargoTarget, 'release', fileName),
+        pathApi.join(cargoTarget, 'debug', fileName),
+      )
+    }
+    let cursor = addonDir
+    for (let depth = 0; depth < 6; depth += 1) {
+      candidates.push(
+        pathApi.join(cursor, 'target', 'release', fileName),
+        pathApi.join(cursor, 'target', 'debug', fileName),
+        pathApi.join(cursor, 'video-editor', 'target', 'release', fileName),
+        pathApi.join(cursor, 'video-editor', 'target', 'debug', fileName),
+      )
+      const parent = pathApi.dirname(cursor)
+      if (parent === cursor) break
+      cursor = parent
+    }
+
+    const found = candidates.find((cand) => fileExists(cand))
+    if (found) {
+      resolved[envVar] = found
+    }
+  }
+  return resolved
+}
+
 export interface EngineOpenParams {
   project: string
   revision: number
@@ -157,6 +278,9 @@ export interface EngineHostOptions {
   onCacheStatus?: (status: RamCacheStatus) => void
   onSessionDelta?: (delta: SessionDelta) => void
   onSessionRecovered?: (event: SessionRecoveredEvent) => void
+  onRenderQueueSnapshot?: (snapshot: NativeRenderQueueSnapshot) => void
+  /** Persistent JSON store file path for the native Rust `EngineRenderQueue`. */
+  renderQueueStorePath?: string
   onDiag?: (
     source: 'engine' | 'worker' | 'rust',
     event: string,
@@ -313,7 +437,13 @@ export class EngineHost {
   private consecutiveCrashes = 0
   private workerReadyAt = 0
   private lastProxies: Record<string, string> = {}
-  private activeSession: { journalPath: string; projectJson: string; media?: Record<string, string> } | null = null
+  private sessionEpoch = 0
+  private activeSession: {
+    journalPath: string
+    projectJson: string
+    savedProjectPath?: string
+    media?: Record<string, string>
+  } | null = null
   private inFlightSlots = new Map<
     string,
     { openGen: number; slot: number; generation: number; n: number; request: number; sentAt: number; release: () => void }
@@ -330,6 +460,7 @@ export class EngineHost {
   private lastFrameAt: number | null = null
   private viewers = new Map<MediaViewerKey, ViewerRecord>()
   private viewerOps = new Map<MediaViewerKey, Promise<void>>()
+  private pendingViewerGenerations = new Map<MediaViewerKey, number>()
   private viewerGeneration = 0
   private viewerSlotsOut = new Map<string, { viewportKey: MediaViewerKey; release: () => void }>()
 
@@ -365,8 +496,16 @@ export class EngineHost {
     if (this.readyPromise && this.child) return this.readyPromise
 
     const startupTimeoutMs = Math.max(1, this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS)
+    const workerBins = resolvePluginWorkerBinEnv(this.options.addonPath)
     const child = utilityProcess.fork(this.options.workerScript, [], {
-      env: { ...process.env, EDITOR_ENGINE_ADDON: this.options.addonPath },
+      env: {
+        ...process.env,
+        ...workerBins,
+        EDITOR_ENGINE_ADDON: this.options.addonPath,
+        ...(this.options.renderQueueStorePath
+          ? { EDITOR_RENDER_QUEUE_STORE: this.options.renderQueueStorePath }
+          : {}),
+      },
       stdio: 'pipe',
     })
     let stderrBuf = ''
@@ -467,8 +606,15 @@ export class EngineHost {
           return
         }
         if (msg.type === 'sessionDelta') {
-          if (Number(msg.openGeneration) === this.activeOpenGeneration && msg.delta) {
+          const deltaEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : null
+          if (msg.delta && (deltaEpoch === null || deltaEpoch === this.sessionEpoch)) {
             this.options.onSessionDelta?.(msg.delta as SessionDelta)
+          }
+          return
+        }
+        if (msg.type === 'renderQueueSnapshot') {
+          if (msg.snapshot) {
+            this.options.onRenderQueueSnapshot?.(msg.snapshot as NativeRenderQueueSnapshot)
           }
           return
         }
@@ -589,11 +735,23 @@ export class EngineHost {
           undoDepth = Number(recovered.undoDepth ?? 0)
           redoDepth = Number(recovered.redoDepth ?? 0)
         } catch {
+          let fallbackJson = this.activeSession.projectJson
+          if (this.activeSession.savedProjectPath) {
+            try {
+              const savedText = fs.readFileSync(this.activeSession.savedProjectPath, 'utf8')
+              if (savedText.trim().length > 0) {
+                fallbackJson = savedText
+              }
+            } catch {
+              // Saved project file unavailable; use last known in-memory snapshot.
+            }
+          }
+          projectJson = fallbackJson
           const opened = await this.sendWorkerRequest(
             child,
             {
               type: 'openWithJournal',
-              projectJson: this.activeSession.projectJson,
+              projectJson: fallbackJson,
               journalPath: this.activeSession.journalPath,
               media: this.activeSession.media,
             },
@@ -668,6 +826,9 @@ export class EngineHost {
     const entry = this.viewportTables.get(viewportKey)
     if (openGen !== this.activeOpenGeneration || !entry || !this.activeInfo) {
       this.framesDroppedStaleGen += 1
+      if (openGen > this.activeOpenGeneration && this.child && this.workerReady) {
+        this.post(this.releaseMessageFor(viewportKey, openGen, slot, generation))
+      }
       this.options.onDiag?.('engine', 'frame.drop', {
         reason: 'staleGen',
         viewportKey,
@@ -778,9 +939,14 @@ export class EngineHost {
   private handleScopeFrame(msg: Record<string, unknown>): void {
     const openGen = Number(msg.openGeneration)
     const entry = this.viewportTables.get('scopes')
-    if (openGen !== this.activeOpenGeneration || !entry) return
     const slot = Number(msg.slot)
     const generation = Number(msg.generation)
+    if (openGen !== this.activeOpenGeneration || !entry) {
+      if (openGen > this.activeOpenGeneration && this.child && this.workerReady) {
+        this.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
+      }
+      return
+    }
     const target = this.options.getTargetFrame()
     if (!target) {
       this.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
@@ -836,8 +1002,17 @@ export class EngineHost {
     const request = Number(msg.request)
     const n = Number(msg.n)
     // A frame from a playback this host has retired: the worker closes that playback, so nothing goes back to it.
+    // A frame from an open currently in flight arriving before `viewerOpened` is processed still holds a live ring slot and must be released.
     if (!record || !record.table || record.generation !== viewerGeneration || !isMediaViewerKey(rawKey)) {
       if (record) record.framesDroppedStaleGen += 1
+      if (
+        isMediaViewerKey(rawKey) &&
+        this.pendingViewerGenerations.get(rawKey) === viewerGeneration &&
+        this.child &&
+        this.workerReady
+      ) {
+        this.post({ type: 'releaseViewer', viewportKey: rawKey, viewerGeneration, slot, generation })
+      }
       return
     }
     const viewportKey = rawKey
@@ -957,6 +1132,7 @@ export class EngineHost {
     fromRecovery: boolean,
   ): Promise<MediaViewerInfo> {
     const generation = ++this.viewerGeneration
+    this.pendingViewerGenerations.set(key, generation)
     if (previous) this.retireViewer(key, previous)
     const startedAt = absNow()
     this.options.onDiag?.('engine', 'viewer.open.start', {
@@ -1051,6 +1227,10 @@ export class EngineHost {
         'error',
       )
       throw error
+    } finally {
+      if (this.pendingViewerGenerations.get(key) === generation) {
+        this.pendingViewerGenerations.delete(key)
+      }
     }
   }
 
@@ -1254,6 +1434,7 @@ export class EngineHost {
     this.activeOpenGeneration = 0
     this.activeInfo = null
     this.forgetSlotsOut()
+    this.clearViewportTables()
     if (!options.fromRecovery) {
       this.lastRequest = 0
     }
@@ -1336,34 +1517,40 @@ export class EngineHost {
         this.post({ type: 'setMonitorAudio', ...this.lastMonitor })
       }
 
-      let replayedRevision = openedRevision
-      if (
-        this.lastSnapshot &&
-        (this.snapshotVersion !== openedSnapshotVersion ||
-          this.lastSnapshot.revision > openedRevision ||
-          this.lastSnapshot.text !== params.project)
-      ) {
-        this.post({
-          type: 'snapshot',
-          text: this.lastSnapshot.text,
-          revision: this.lastSnapshot.revision,
-          media: this.lastSnapshot.media,
-        })
-        replayedRevision = this.lastSnapshot.revision
-      }
-      for (const patch of this.patchesSinceSnapshot) {
-        if (patch.revision > replayedRevision) {
+      const usedSession = res.usedSession === true || this.activeSession !== null
+      if (!usedSession) {
+        let replayedRevision = openedRevision
+        if (
+          this.lastSnapshot &&
+          (this.snapshotVersion !== openedSnapshotVersion ||
+            this.lastSnapshot.revision > openedRevision ||
+            this.lastSnapshot.text !== params.project)
+        ) {
           this.post({
-            type: 'patch',
-            text: patch.text,
-            revision: patch.revision,
-            media: patch.media,
+            type: 'snapshot',
+            text: this.lastSnapshot.text,
+            revision: this.lastSnapshot.revision,
+            media: this.lastSnapshot.media,
           })
-          replayedRevision = patch.revision
+          replayedRevision = this.lastSnapshot.revision
+        }
+        for (const patch of this.patchesSinceSnapshot) {
+          if (patch.revision > replayedRevision) {
+            this.post({
+              type: 'patch',
+              text: patch.text,
+              revision: patch.revision,
+              media: patch.media,
+            })
+            replayedRevision = patch.revision
+          }
         }
       }
       return info
     } catch (error) {
+      this.activeOpenGeneration = 0
+      this.activeInfo = null
+      this.clearViewportTables()
       this.options.onDiag?.(
         'engine',
         'open.err',
@@ -1989,6 +2176,7 @@ export class EngineHost {
   }
 
   async closeSession(): Promise<void> {
+    this.sessionEpoch += 1
     this.lastSnapshot = null
     this.patchesSinceSnapshot = []
     this.activeSession = null
@@ -2005,17 +2193,20 @@ export class EngineHost {
     if (this.activeSession && media && Object.keys(media).length > 0) {
       this.activeSession.media = { ...this.activeSession.media, ...media }
     }
-    const res = await this.request({ type: 'applyCommand', commandJson, baseRevision, media }, 15000)
+    const res = await this.request(
+      { type: 'applyCommand', commandJson, baseRevision, media, sessionEpoch: this.sessionEpoch },
+      15000,
+    )
     return res.delta as SessionDelta
   }
 
   async undo(compositionId?: string): Promise<SessionDelta> {
-    const res = await this.request({ type: 'undo', compositionId }, 15000)
+    const res = await this.request({ type: 'undo', compositionId, sessionEpoch: this.sessionEpoch }, 15000)
     return res.delta as SessionDelta
   }
 
   async redo(compositionId?: string): Promise<SessionDelta> {
-    const res = await this.request({ type: 'redo', compositionId }, 15000)
+    const res = await this.request({ type: 'redo', compositionId, sessionEpoch: this.sessionEpoch }, 15000)
     return res.delta as SessionDelta
   }
 
@@ -2050,6 +2241,17 @@ export class EngineHost {
 
   async saveProject(destination: string, uiMetadataJson?: string): Promise<number> {
     const res = await this.request({ type: 'saveProject', destination, uiMetadataJson }, 15000)
+    if (this.activeSession) {
+      const updatedJson =
+        typeof res.projectJson === 'string' && res.projectJson.length > 0
+          ? res.projectJson
+          : this.activeSession.projectJson
+      this.activeSession = {
+        ...this.activeSession,
+        savedProjectPath: destination,
+        projectJson: updatedJson,
+      }
+    }
     return Number(res.revision ?? 0)
   }
 
@@ -2058,6 +2260,7 @@ export class EngineHost {
     journalPath: string,
     media?: Record<string, string>,
   ): Promise<number> {
+    this.sessionEpoch += 1
     const clonedMedia = media ? { ...media } : undefined
     const candidate = { journalPath, projectJson, media: clonedMedia }
     this.activeSession = candidate
@@ -2079,6 +2282,7 @@ export class EngineHost {
   }
 
   async recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number> {
+    this.sessionEpoch += 1
     const clonedMedia = media ? { ...media } : undefined
     const res = await this.request({ type: 'recoverJournal', journalPath, media: clonedMedia }, 15000)
     const rev = Number(res.revision ?? 0)
@@ -2093,10 +2297,363 @@ export class EngineHost {
 
   async discardJournal(journalPath: string): Promise<boolean> {
     if (this.activeSession?.journalPath === journalPath) {
+      this.sessionEpoch += 1
       this.activeSession = null
     }
     const res = await this.request({ type: 'discardJournal', journalPath }, 10000)
     return Boolean(res.removed)
+  }
+
+  // -------------------------------------------------------------------------
+  // Native Render Queue, Shot Match, Audio/OFX/Wasm Plugins, Interchange,
+  // Multicam, Tracking & Roto N-API Bridges
+  // -------------------------------------------------------------------------
+
+  async renderQueueSnapshot(): Promise<NativeRenderQueueSnapshot> {
+    const res = await this.request(
+      { type: 'renderQueueSnapshot', storePath: this.options.renderQueueStorePath },
+      15000,
+    )
+    return res.snapshot as NativeRenderQueueSnapshot
+  }
+
+  async renderQueueEnqueue(spec: NativeRenderQueueJobSpec): Promise<NativeRenderQueueJob> {
+    const res = await this.request(
+      { type: 'renderQueueEnqueue', storePath: this.options.renderQueueStorePath, spec },
+      30000,
+    )
+    return res.job as NativeRenderQueueJob
+  }
+
+  async renderQueueRemove(jobId: string): Promise<boolean> {
+    const res = await this.request(
+      { type: 'renderQueueRemove', storePath: this.options.renderQueueStorePath, jobId },
+      10000,
+    )
+    return Boolean(res.removed)
+  }
+
+  async renderQueueReorder(jobId: string, newIndex: number): Promise<boolean> {
+    const res = await this.request(
+      { type: 'renderQueueReorder', storePath: this.options.renderQueueStorePath, jobId, newIndex },
+      10000,
+    )
+    return Boolean(res.reordered)
+  }
+
+  async renderQueueMoveJob(jobId: string, delta: number): Promise<boolean> {
+    const res = await this.request(
+      { type: 'renderQueueMoveJob', storePath: this.options.renderQueueStorePath, jobId, delta },
+      10000,
+    )
+    return Boolean(res.moved)
+  }
+
+  async renderQueueSetPaused(paused: boolean): Promise<void> {
+    await this.request(
+      { type: 'renderQueueSetPaused', storePath: this.options.renderQueueStorePath, paused },
+      10000,
+    )
+  }
+
+  async renderQueueCancel(jobId: string): Promise<boolean> {
+    const res = await this.request(
+      { type: 'renderQueueCancel', storePath: this.options.renderQueueStorePath, jobId },
+      10000,
+    )
+    return Boolean(res.cancelled)
+  }
+
+  async renderQueueRetry(jobId: string): Promise<boolean> {
+    const res = await this.request(
+      { type: 'renderQueueRetry', storePath: this.options.renderQueueStorePath, jobId },
+      10000,
+    )
+    return Boolean(res.retried)
+  }
+
+  async renderQueueClearCompleted(): Promise<number> {
+    const res = await this.request(
+      { type: 'renderQueueClearCompleted', storePath: this.options.renderQueueStorePath },
+      10000,
+    )
+    return Number(res.cleared ?? 0)
+  }
+
+  async renderQueueClearAll(): Promise<number> {
+    const res = await this.request(
+      { type: 'renderQueueClearAll', storePath: this.options.renderQueueStorePath },
+      10000,
+    )
+    return Number(res.cleared ?? 0)
+  }
+
+  async computeShotColorMatch(
+    sourceRgba: Uint8Array,
+    referenceRgba: Uint8Array,
+  ): Promise<ShotColorMatchResult> {
+    const res = await this.request({ type: 'computeShotColorMatch', sourceRgba, referenceRgba }, 30000)
+    return res.result as ShotColorMatchResult
+  }
+
+  async audioPluginDefaultSearchPaths(): Promise<readonly string[]> {
+    const res = await this.request({ type: 'audioPluginDefaultSearchPaths' }, 10000)
+    return Array.isArray(res.paths) ? (res.paths as string[]) : []
+  }
+
+  async scanAudioPlugins(options?: AudioPluginScanOptions): Promise<AudioPluginScanReport> {
+    const res = await this.request(
+      {
+        type: 'scanAudioPlugins',
+        extraDirs: options?.extraDirs ? [...options.extraDirs] : undefined,
+        includeDefaults: options?.includeDefaults,
+        outOfProcess: options?.outOfProcess,
+      },
+      120000,
+    )
+    return res.report as AudioPluginScanReport
+  }
+
+  async probeAudioPlugin(
+    pluginPath: string,
+    options?: AudioPluginProbeOptions,
+  ): Promise<readonly AudioPluginDescriptor[]> {
+    const res = await this.request(
+      {
+        type: 'probeAudioPlugin',
+        path: pluginPath,
+        format: options?.format,
+        outOfProcess: options?.outOfProcess,
+      },
+      30000,
+    )
+    return Array.isArray(res.plugins) ? (res.plugins as AudioPluginDescriptor[]) : []
+  }
+
+  async computeAudioPdc(strips: readonly PdcStripInput[]): Promise<PdcPlan> {
+    const res = await this.request({ type: 'computeAudioPdc', strips: [...strips] }, 10000)
+    return res.plan as PdcPlan
+  }
+
+  async audioPluginOpenWindow(params: {
+    readonly stripId: string
+    readonly slotId: string
+    readonly pluginName: string
+    readonly platform: string
+    readonly handle: string
+    readonly width?: number
+    readonly height?: number
+    readonly resizable?: boolean
+  }): Promise<{ width: number; height: number; resizable: boolean }> {
+    const res = await this.request({ type: 'audioPluginOpenWindow', ...params }, 15000)
+    const rec = (res.record ?? {}) as Record<string, unknown>
+    return {
+      width: Number(rec.width ?? params.width ?? 800),
+      height: Number(rec.height ?? params.height ?? 520),
+      resizable: Boolean(rec.resizable ?? params.resizable ?? true),
+    }
+  }
+
+  async audioPluginResizeWindow(params: {
+    readonly stripId: string
+    readonly slotId: string
+    readonly width: number
+    readonly height: number
+  }): Promise<void> {
+    await this.request({ type: 'audioPluginResizeWindow', ...params }, 10000)
+  }
+
+  async audioPluginCloseWindow(params: { readonly stripId: string; readonly slotId: string }): Promise<boolean> {
+    const res = await this.request({ type: 'audioPluginCloseWindow', ...params }, 10000)
+    return Boolean(res.closed)
+  }
+
+  async audioPluginListWindows(): Promise<readonly Record<string, unknown>[]> {
+    const res = await this.request({ type: 'audioPluginListWindows' }, 10000)
+    return Array.isArray(res.windows) ? (res.windows as Record<string, unknown>[]) : []
+  }
+
+  async scanOfxPlugins(options?: OfxScanOptions): Promise<OfxScanReportInfo> {
+    const res = await this.request(
+      {
+        type: 'scanOfxPlugins',
+        extraDirs: options?.extraDirs ? [...options.extraDirs] : undefined,
+        includeDefaults: options?.includeDefaults,
+        outOfProcess: options?.outOfProcess,
+      },
+      120000,
+    )
+    return res.report as OfxScanReportInfo
+  }
+
+  async listOfxPlugins(): Promise<readonly OfxPluginDescriptorInfo[]> {
+    const res = await this.request({ type: 'listOfxPlugins' }, 15000)
+    return Array.isArray(res.plugins) ? (res.plugins as OfxPluginDescriptorInfo[]) : []
+  }
+
+  async getOfxPluginParams(
+    pluginId: string,
+    bundlePath?: string,
+  ): Promise<readonly OfxParamDescriptorInfo[]> {
+    const res = await this.request({ type: 'getOfxPluginParams', pluginId, bundlePath }, 30000)
+    return Array.isArray(res.params) ? (res.params as OfxParamDescriptorInfo[]) : []
+  }
+
+  async reloadOfxPlugin(instanceId: string): Promise<OfxReloadResult> {
+    const res = await this.request({ type: 'reloadOfxPlugin', instanceId }, 15000)
+    return res.result as OfxReloadResult
+  }
+
+  async ofxCrashEvents(drain?: boolean): Promise<readonly OfxCrashEventInfo[]> {
+    const res = await this.request({ type: 'ofxCrashEvents', drain }, 10000)
+    return Array.isArray(res.events) ? (res.events as OfxCrashEventInfo[]) : []
+  }
+
+  async validateWasmPlugin(
+    wasmPath: string,
+    options?: WasmValidateOptions,
+  ): Promise<WasmPluginDescriptorInfo> {
+    const res = await this.request(
+      {
+        type: 'validateWasmPlugin',
+        wasmPath,
+        register: options?.register,
+        maxMemoryBytes: options?.maxMemoryBytes,
+        maxFuelPerFrame: options?.maxFuelPerFrame,
+      },
+      30000,
+    )
+    return res.plugin as WasmPluginDescriptorInfo
+  }
+
+  async listWasmPlugins(): Promise<readonly WasmPluginDescriptorInfo[]> {
+    const res = await this.request({ type: 'listWasmPlugins' }, 15000)
+    return Array.isArray(res.plugins) ? (res.plugins as WasmPluginDescriptorInfo[]) : []
+  }
+
+  async importAeBridgeJson(
+    aeBridgeJson: string,
+    projectNameOverride?: string,
+  ): Promise<AeBridgeImportResult> {
+    const res = await this.request({ type: 'importAeBridgeJson', aeBridgeJson, projectNameOverride }, 60000)
+    return res.result as AeBridgeImportResult
+  }
+
+  async interchangeExport(
+    projectJson: string,
+    format: string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<InterchangeExportResult> {
+    const res = await this.request({ type: 'interchangeExport', projectJson, format, options }, 60000)
+    const raw = res.result as { format: string; bytes: Uint8Array | Buffer | number[]; warnings: InterchangeWarningInfo[] }
+    const bytes =
+      raw.bytes instanceof Uint8Array
+        ? raw.bytes
+        : new Uint8Array(raw.bytes)
+    return { format: raw.format, bytes, warnings: raw.warnings ?? [] }
+  }
+
+  async interchangeImport(
+    bytes: Uint8Array,
+    format: string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<InterchangeImportResult> {
+    const res = await this.request({ type: 'interchangeImport', bytes, format, options }, 60000)
+    return res.result as InterchangeImportResult
+  }
+
+  async interchangeExportFile(
+    projectJson: string,
+    outPath: string,
+    format?: string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<readonly InterchangeWarningInfo[]> {
+    const res = await this.request(
+      { type: 'interchangeExportFile', projectJson, outPath, format, options },
+      60000,
+    )
+    return Array.isArray(res.warnings) ? (res.warnings as InterchangeWarningInfo[]) : []
+  }
+
+  async interchangeImportFile(
+    inPath: string,
+    format?: string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<InterchangeImportResult> {
+    const res = await this.request({ type: 'interchangeImportFile', inPath, format, options }, 60000)
+    return res.result as InterchangeImportResult
+  }
+
+  async syncMulticamAudio(request: SyncMulticamAudioRequest): Promise<MulticamSyncResult> {
+    const res = await this.request(
+      { type: 'syncMulticamAudio', requestJson: JSON.stringify(request) },
+      180000,
+    )
+    return res.result as MulticamSyncResult
+  }
+
+  async syncMulticamTimecode(request: SyncMulticamTimecodeRequest): Promise<MulticamSyncResult> {
+    const res = await this.request(
+      { type: 'syncMulticamTimecode', requestJson: JSON.stringify(request) },
+      30000,
+    )
+    return res.result as MulticamSyncResult
+  }
+
+  async multicamGridHitTest(layout: string, nx: number, ny: number): Promise<number | null> {
+    const res = await this.request({ type: 'multicamGridHitTest', layout, nx, ny }, 10000)
+    return typeof res.angle === 'number' ? res.angle : null
+  }
+
+  async trackPoint(request: TrackPointRequest): Promise<PointTrackCurve | TwoPointTrackCurve> {
+    const res = await this.request({ type: 'trackPoint', requestJson: JSON.stringify(request) }, 600000)
+    return res.curve as PointTrackCurve | TwoPointTrackCurve
+  }
+
+  async trackPlanar(request: TrackPlanarRequest): Promise<PlanarTrackCurve> {
+    const res = await this.request({ type: 'trackPlanar', requestJson: JSON.stringify(request) }, 600000)
+    return res.curve as PlanarTrackCurve
+  }
+
+  async trackMask(request: TrackMaskRequest): Promise<MaskTrackCurve> {
+    const res = await this.request({ type: 'trackMask', requestJson: JSON.stringify(request) }, 600000)
+    return res.curve as MaskTrackCurve
+  }
+
+  async solveCameraTrack(request: SolveCameraTrackRequest): Promise<CameraSolveResult> {
+    const res = await this.request({ type: 'solveCameraTrack', requestJson: JSON.stringify(request) }, 600000)
+    return res.result as CameraSolveResult
+  }
+
+  async computeGroundPlane(
+    request: ComputeGroundPlaneRequest,
+  ): Promise<GroundPlaneAlignment | GroundPlaneFit> {
+    const res = await this.request({ type: 'computeGroundPlane', requestJson: JSON.stringify(request) }, 60000)
+    return res.result as GroundPlaneAlignment | GroundPlaneFit
+  }
+
+  async rotoModelStatus(modelsRoot: string): Promise<RotoModelStatus> {
+    const res = await this.request({ type: 'rotoModelStatus', modelsRoot }, 15000)
+    return res.status as RotoModelStatus
+  }
+
+  async rotoInstallModelPart(modelsRoot: string, fileName: string): Promise<void> {
+    await this.request({ type: 'rotoInstallModelPart', modelsRoot, fileName }, 120000)
+  }
+
+  async rotoRemoveModel(modelsRoot: string): Promise<boolean> {
+    const res = await this.request({ type: 'rotoRemoveModel', modelsRoot }, 30000)
+    return Boolean(res.removed)
+  }
+
+  async rotoPromptHash(promptsJson: string): Promise<string> {
+    const res = await this.request({ type: 'rotoPromptHash', promptsJson }, 10000)
+    return String(res.hash ?? '')
+  }
+
+  async rotoCapabilities(): Promise<RotoCapabilities> {
+    const res = await this.request({ type: 'rotoCapabilities' }, 10000)
+    return res.capabilities as RotoCapabilities
   }
 
   async attachViewport(

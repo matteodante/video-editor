@@ -163,10 +163,45 @@ interface NativeMediaViewerDescription {
   ring: number
 }
 
+interface NativeRenderQueue {
+  snapshot(): Record<string, unknown>
+  enqueue(req: Record<string, unknown>): Record<string, unknown>
+  remove(jobId: string): boolean
+  reorder(jobId: string, newIndex: number): boolean
+  moveJob(jobId: string, delta: number): boolean
+  setPaused(paused: boolean): void
+  cancel(jobId: string): boolean
+  retry(jobId: string): boolean
+  clearCompleted(): number
+  clearAll(): number
+  subscribe(callback: (eventJson: string) => void): void
+  close(): void
+}
+
+interface NativeAudioPluginWindowHost {
+  openWindow(
+    stripId: string,
+    slotId: string,
+    pluginName: string,
+    platform: string,
+    handle: string,
+    width?: number,
+    height?: number,
+    resizable?: boolean,
+  ): Record<string, unknown>
+  resizeWindow(stripId: string, slotId: string, width: number, height: number): Record<string, unknown>
+  closeWindow(stripId: string, slotId: string): boolean
+  closeAll(): number
+  openCount(): number
+  listWindows(): Record<string, unknown>[]
+}
+
 interface EngineAddon {
   prewarmPlayback?(): void
   gpuDeviceLost?(): boolean
   EngineSession?: new () => NativeSession
+  EngineRenderQueue?: new (storePath: string) => NativeRenderQueue
+  AudioPluginWindowHost?: new () => NativeAudioPluginWindowHost
   openViewportForSession?(session: NativeSession, opts: Record<string, unknown>): NativePlayback
   openProject(description: Record<string, unknown>): NativePlayback
   openMediaViewer?(description: NativeMediaViewerDescription): NativePlayback
@@ -253,6 +288,66 @@ interface EngineAddon {
     mediaFiles?: Record<string, string>
     extraSidecars?: string[]
   }): Record<string, unknown>
+  computeShotColorMatch?(sourceRgba: Buffer, referenceRgba: Buffer): Record<string, unknown>
+  audioPluginDefaultSearchPaths?(): string[]
+  scanAudioPlugins?(
+    extraDirs?: string[],
+    includeDefaults?: boolean,
+    outOfProcess?: boolean,
+  ): Record<string, unknown>
+  probeAudioPlugin?(path: string, format?: string, outOfProcess?: boolean): unknown[]
+  computeAudioPdc?(strips: unknown[]): Record<string, unknown>
+  scanOfxPlugins?(
+    extraDirs?: string[],
+    includeDefaults?: boolean,
+    outOfProcess?: boolean,
+  ): Record<string, unknown>
+  listOfxPlugins?(): unknown[]
+  getOfxPluginParams?(pluginId: string, bundlePath?: string): unknown[]
+  reloadOfxPlugin?(instanceId: string): Record<string, unknown>
+  ofxCrashEvents?(drain?: boolean): unknown[]
+  validateWasmPlugin?(
+    wasmPath: string,
+    register?: boolean,
+    maxMemoryBytes?: number,
+    maxFuelPerFrame?: number,
+  ): Record<string, unknown>
+  listWasmPlugins?(): unknown[]
+  importAeBridgeJson?(aeBridgeJson: string, projectNameOverride?: string): Record<string, unknown>
+  interchangeExport?(
+    projectJson: string,
+    format: string,
+    options?: Record<string, unknown>,
+  ): { format: string; bytes: Buffer; warnings: unknown[] }
+  interchangeImport?(
+    bytes: Buffer,
+    format: string,
+    options?: Record<string, unknown>,
+  ): Record<string, unknown>
+  interchangeExportFile?(
+    projectJson: string,
+    outPath: string,
+    format?: string,
+    options?: Record<string, unknown>,
+  ): unknown[]
+  interchangeImportFile?(
+    inPath: string,
+    format?: string,
+    options?: Record<string, unknown>,
+  ): Record<string, unknown>
+  syncMulticamAudio?(requestJson: string): string
+  syncMulticamTimecode?(requestJson: string): string
+  multicamGridHitTest?(layout: string, nx: number, ny: number): number | null
+  trackPoint?(requestJson: string): string
+  trackPlanar?(requestJson: string): string
+  trackMask?(requestJson: string): string
+  solveCameraTrack?(requestJson: string): string
+  computeGroundPlane?(requestJson: string): string
+  rotoModelStatus?(modelsRoot: string): Record<string, unknown>
+  rotoInstallModelPart?(modelsRoot: string, fileName: string): void
+  rotoRemoveModel?(modelsRoot: string): boolean
+  rotoPromptHash?(promptsJson: string): string
+  rotoCapabilities?(): Record<string, unknown>
 }
 
 const addonPath = process.env.EDITOR_ENGINE_ADDON
@@ -278,6 +373,111 @@ let connectedAt = 0
 let lastCacheVersion = -1
 let lastCacheActive = false
 let cachePollTimer: ReturnType<typeof setInterval> | null = null
+let renderQueue: NativeRenderQueue | null = null
+let renderQueueStorePath: string | null = null
+let audioPluginWindowHost: NativeAudioPluginWindowHost | null = null
+const pendingRenderQueueSidecars = new Map<
+  string,
+  { path: string; content: string; overwrite: boolean }
+>()
+
+function toBuffer(raw: unknown, label: string): Buffer {
+  if (Buffer.isBuffer(raw)) return raw
+  if (raw instanceof Uint8Array) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw)
+  if (ArrayBuffer.isView(raw)) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
+  if (Array.isArray(raw)) return Buffer.from(raw as number[])
+  throw new Error(`${label} must be a byte buffer`)
+}
+
+function defaultSidecarSrtPath(outPath: string): string {
+  const parsed = path.parse(outPath)
+  return path.join(parsed.dir, `${parsed.name}.srt`)
+}
+
+async function writeSidecarFile(targetPath: string, content: string, overwrite: boolean): Promise<void> {
+  const resolved = path.resolve(targetPath)
+  await fs.mkdir(path.dirname(resolved), { recursive: true })
+  let dest = resolved
+  if (!overwrite) {
+    const parsed = path.parse(resolved)
+    let attempt = 1
+    while (true) {
+      try {
+        await fs.access(dest)
+        attempt += 1
+        dest = path.join(parsed.dir, `${parsed.name} (${attempt})${parsed.ext || '.srt'}`)
+      } catch {
+        break
+      }
+    }
+  }
+  const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`
+  await fs.writeFile(tmp, content, 'utf8')
+  await fs.rename(tmp, dest)
+}
+
+function flushCompletedSidecars(snapshot: Record<string, unknown>): void {
+  if (pendingRenderQueueSidecars.size === 0) return
+  const jobs = Array.isArray(snapshot.jobs) ? (snapshot.jobs as Array<Record<string, unknown>>) : []
+  for (const job of jobs) {
+    const id = typeof job.id === 'string' ? job.id : ''
+    if (!id) continue
+    const pending = pendingRenderQueueSidecars.get(id)
+    if (!pending) continue
+    const status = String(job.status ?? '')
+    if (status === 'completed') {
+      pendingRenderQueueSidecars.delete(id)
+      void writeSidecarFile(pending.path, pending.content, pending.overwrite).catch((err: unknown) => {
+        process.stderr.write(
+          `[engine-worker] failed to write sidecar SRT for job ${id}: ${err instanceof Error ? err.message : String(err)}\n`,
+        )
+      })
+    } else if (status === 'cancelled') {
+      pendingRenderQueueSidecars.delete(id)
+    }
+  }
+}
+
+function emitRenderQueueSnapshot(): void {
+  if (!renderQueue) return
+  try {
+    const snapshot = renderQueue.snapshot()
+    flushCompletedSidecars(snapshot)
+    port.postMessage({ type: 'renderQueueSnapshot', snapshot })
+  } catch {
+    // Queue may be closing during shutdown.
+  }
+}
+
+function ensureRenderQueue(storePathRaw?: unknown): NativeRenderQueue {
+  if (renderQueue) return renderQueue
+  if (typeof addon.EngineRenderQueue !== 'function') {
+    throw new Error('EngineRenderQueue is not supported by this native addon')
+  }
+  const candidate =
+    typeof storePathRaw === 'string' && storePathRaw.trim().length > 0
+      ? storePathRaw.trim()
+      : renderQueueStorePath ??
+        process.env.EDITOR_RENDER_QUEUE_STORE ??
+        path.join(os.tmpdir(), 'video-editor-render-queue.json')
+  renderQueueStorePath = candidate
+  const queue = new addon.EngineRenderQueue(candidate)
+  queue.subscribe(() => {
+    emitRenderQueueSnapshot()
+  })
+  renderQueue = queue
+  return queue
+}
+
+function ensureAudioPluginWindowHost(): NativeAudioPluginWindowHost {
+  if (audioPluginWindowHost) return audioPluginWindowHost
+  if (typeof addon.AudioPluginWindowHost !== 'function') {
+    throw new Error('AudioPluginWindowHost is not supported by this native addon')
+  }
+  audioPluginWindowHost = new addon.AudioPluginWindowHost()
+  return audioPluginWindowHost
+}
 
 function syncPlaybackWithSession(extraMedia?: Record<string, string>): void {
   if (!playback || !session || typeof playback.syncFromSession !== 'function') return
@@ -512,7 +712,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             })
           })
           playback = p
-          reply({ type: 'opened', info, openGeneration: myGen, closedReport, phases })
+          reply({ type: 'opened', info, openGeneration: myGen, usedSession, closedReport, phases })
           startCachePolling()
           emitCacheStatus(true)
         } catch (err) {
@@ -632,7 +832,8 @@ port.on('message', async (event: Electron.MessageEvent) => {
           throw new Error('applyCommand: the engine session is not open')
         }
         const delta = JSON.parse(deltaJson) as Record<string, unknown>
-        port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
+        const sessionEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined
+        port.postMessage({ type: 'sessionDelta', openGeneration: generation, sessionEpoch, delta })
         reply({ type: 'applyCommandResult', delta })
         break
       }
@@ -648,7 +849,8 @@ port.on('message', async (event: Electron.MessageEvent) => {
           throw new Error('undo: the engine session is not open')
         }
         const delta = JSON.parse(deltaJson) as Record<string, unknown>
-        port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
+        const sessionEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined
+        port.postMessage({ type: 'sessionDelta', openGeneration: generation, sessionEpoch, delta })
         reply({ type: 'undoResult', delta })
         break
       }
@@ -664,7 +866,8 @@ port.on('message', async (event: Electron.MessageEvent) => {
           throw new Error('redo: the engine session is not open')
         }
         const delta = JSON.parse(deltaJson) as Record<string, unknown>
-        port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
+        const sessionEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined
+        port.postMessage({ type: 'sessionDelta', openGeneration: generation, sessionEpoch, delta })
         reply({ type: 'redoResult', delta })
         break
       }
@@ -723,14 +926,25 @@ port.on('message', async (event: Electron.MessageEvent) => {
         const uiMetadataJson =
           typeof msg.uiMetadataJson === 'string' ? msg.uiMetadataJson : undefined
         let rev: number
+        let projectJson: string | undefined
         if (session) {
           rev = session.saveProject(destination, uiMetadataJson)
+          if (typeof session.projectJson === 'function') {
+            projectJson = session.projectJson()
+          }
         } else if (playback && typeof playback.saveProject === 'function') {
           rev = playback.saveProject(destination)
+          if (typeof playback.projectJson === 'function') {
+            projectJson = playback.projectJson()
+          }
         } else {
           throw new Error('saveProject: the engine session is not open')
         }
-        reply({ type: 'saveProjectResult', revision: rev })
+        reply({
+          type: 'saveProjectResult',
+          revision: rev,
+          ...(projectJson !== undefined ? { projectJson } : {}),
+        })
         break
       }
       case 'openWithJournal': {
@@ -1220,6 +1434,21 @@ port.on('message', async (event: Electron.MessageEvent) => {
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
         const viewerReports = msg.viewers === true ? [...viewers.keys()].map(closeViewer) : []
+        if (msg.viewers === true) {
+          if (renderQueue) {
+            try {
+              renderQueue.close()
+            } catch {}
+            renderQueue = null
+          }
+          if (audioPluginWindowHost) {
+            try {
+              audioPluginWindowHost.closeAll()
+            } catch {}
+            audioPluginWindowHost = null
+          }
+          pendingRenderQueueSidecars.clear()
+        }
         reply({ type: 'closed', closedReport, viewerReports, counts: addon.engineCounts() })
         break
       }
@@ -1289,6 +1518,423 @@ port.on('message', async (event: Electron.MessageEvent) => {
             : undefined,
         })
         reply({ type: 'collectProjectFilesResult', summary })
+        break
+      }
+      case 'renderQueueSnapshot': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const snapshot = queue.snapshot()
+        flushCompletedSidecars(snapshot)
+        reply({ type: 'renderQueueSnapshotResult', snapshot })
+        break
+      }
+      case 'renderQueueEnqueue': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const rawSpec = (msg.spec ?? {}) as Record<string, unknown>
+        const {
+          sidecarSrtPath: rawSidecarPath,
+          sidecarSrtContent: rawSidecarContent,
+          ...nativeSpec
+        } = rawSpec
+        const job = queue.enqueue(nativeSpec)
+        const jobId = typeof job.id === 'string' ? job.id : ''
+        if (jobId && typeof rawSidecarContent === 'string' && rawSidecarContent.length > 0) {
+          const outPath = String(nativeSpec.outPath ?? '')
+          const sidecarPath =
+            typeof rawSidecarPath === 'string' && rawSidecarPath.trim().length > 0
+              ? rawSidecarPath.trim()
+              : defaultSidecarSrtPath(outPath)
+          pendingRenderQueueSidecars.set(jobId, {
+            path: sidecarPath,
+            content: rawSidecarContent,
+            overwrite: nativeSpec.overwrite !== false,
+          })
+        }
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueEnqueueResult', job })
+        break
+      }
+      case 'renderQueueRemove': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const jobId = String(msg.jobId ?? '')
+        pendingRenderQueueSidecars.delete(jobId)
+        const removed = queue.remove(jobId)
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueRemoveResult', removed })
+        break
+      }
+      case 'renderQueueReorder': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const reordered = queue.reorder(String(msg.jobId ?? ''), Number(msg.newIndex ?? 0))
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueReorderResult', reordered })
+        break
+      }
+      case 'renderQueueMoveJob': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const moved = queue.moveJob(String(msg.jobId ?? ''), Number(msg.delta ?? 0))
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueMoveJobResult', moved })
+        break
+      }
+      case 'renderQueueSetPaused': {
+        const queue = ensureRenderQueue(msg.storePath)
+        queue.setPaused(Boolean(msg.paused))
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueSetPausedResult' })
+        break
+      }
+      case 'renderQueueCancel': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const jobId = String(msg.jobId ?? '')
+        pendingRenderQueueSidecars.delete(jobId)
+        const cancelled = queue.cancel(jobId)
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueCancelResult', cancelled })
+        break
+      }
+      case 'renderQueueRetry': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const retried = queue.retry(String(msg.jobId ?? ''))
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueRetryResult', retried })
+        break
+      }
+      case 'renderQueueClearCompleted': {
+        const queue = ensureRenderQueue(msg.storePath)
+        const cleared = queue.clearCompleted()
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueClearCompletedResult', cleared })
+        break
+      }
+      case 'renderQueueClearAll': {
+        const queue = ensureRenderQueue(msg.storePath)
+        pendingRenderQueueSidecars.clear()
+        const cleared = queue.clearAll()
+        emitRenderQueueSnapshot()
+        reply({ type: 'renderQueueClearAllResult', cleared })
+        break
+      }
+      case 'computeShotColorMatch': {
+        if (typeof addon.computeShotColorMatch !== 'function') {
+          throw new Error('computeShotColorMatch is not supported by this native addon')
+        }
+        const sourceBuf = toBuffer(msg.sourceRgba, 'sourceRgba')
+        const referenceBuf = toBuffer(msg.referenceRgba, 'referenceRgba')
+        const result = addon.computeShotColorMatch(sourceBuf, referenceBuf)
+        reply({ type: 'computeShotColorMatchResult', result })
+        break
+      }
+      case 'audioPluginDefaultSearchPaths': {
+        if (typeof addon.audioPluginDefaultSearchPaths !== 'function') {
+          throw new Error('audioPluginDefaultSearchPaths is not supported by this native addon')
+        }
+        reply({ type: 'audioPluginDefaultSearchPathsResult', paths: addon.audioPluginDefaultSearchPaths() })
+        break
+      }
+      case 'scanAudioPlugins': {
+        if (typeof addon.scanAudioPlugins !== 'function') {
+          throw new Error('scanAudioPlugins is not supported by this native addon')
+        }
+        const extraDirs = Array.isArray(msg.extraDirs) ? msg.extraDirs.map(String) : undefined
+        const includeDefaults = typeof msg.includeDefaults === 'boolean' ? msg.includeDefaults : undefined
+        const outOfProcess = typeof msg.outOfProcess === 'boolean' ? msg.outOfProcess : undefined
+        const report = addon.scanAudioPlugins(extraDirs, includeDefaults, outOfProcess)
+        reply({ type: 'scanAudioPluginsResult', report })
+        break
+      }
+      case 'probeAudioPlugin': {
+        if (typeof addon.probeAudioPlugin !== 'function') {
+          throw new Error('probeAudioPlugin is not supported by this native addon')
+        }
+        const plugins = addon.probeAudioPlugin(
+          String(msg.path ?? ''),
+          typeof msg.format === 'string' ? msg.format : undefined,
+          typeof msg.outOfProcess === 'boolean' ? msg.outOfProcess : undefined,
+        )
+        reply({ type: 'probeAudioPluginResult', plugins })
+        break
+      }
+      case 'computeAudioPdc': {
+        if (typeof addon.computeAudioPdc !== 'function') {
+          throw new Error('computeAudioPdc is not supported by this native addon')
+        }
+        const plan = addon.computeAudioPdc(Array.isArray(msg.strips) ? msg.strips : [])
+        reply({ type: 'computeAudioPdcResult', plan })
+        break
+      }
+      case 'audioPluginOpenWindow': {
+        const hostWin = ensureAudioPluginWindowHost()
+        const record = hostWin.openWindow(
+          String(msg.stripId ?? ''),
+          String(msg.slotId ?? ''),
+          String(msg.pluginName ?? ''),
+          String(msg.platform ?? ''),
+          String(msg.handle ?? ''),
+          typeof msg.width === 'number' ? msg.width : undefined,
+          typeof msg.height === 'number' ? msg.height : undefined,
+          typeof msg.resizable === 'boolean' ? msg.resizable : undefined,
+        )
+        reply({ type: 'audioPluginOpenWindowResult', record })
+        break
+      }
+      case 'audioPluginResizeWindow': {
+        const hostWin = ensureAudioPluginWindowHost()
+        const record = hostWin.resizeWindow(
+          String(msg.stripId ?? ''),
+          String(msg.slotId ?? ''),
+          Number(msg.width ?? 0),
+          Number(msg.height ?? 0),
+        )
+        reply({ type: 'audioPluginResizeWindowResult', record })
+        break
+      }
+      case 'audioPluginCloseWindow': {
+        const closed = audioPluginWindowHost
+          ? audioPluginWindowHost.closeWindow(String(msg.stripId ?? ''), String(msg.slotId ?? ''))
+          : false
+        reply({ type: 'audioPluginCloseWindowResult', closed })
+        break
+      }
+      case 'audioPluginListWindows': {
+        const windows = audioPluginWindowHost ? audioPluginWindowHost.listWindows() : []
+        reply({ type: 'audioPluginListWindowsResult', windows })
+        break
+      }
+      case 'scanOfxPlugins': {
+        if (typeof addon.scanOfxPlugins !== 'function') {
+          throw new Error('scanOfxPlugins is not supported by this native addon')
+        }
+        const extraDirs = Array.isArray(msg.extraDirs) ? msg.extraDirs.map(String) : undefined
+        const includeDefaults = typeof msg.includeDefaults === 'boolean' ? msg.includeDefaults : undefined
+        const outOfProcess = typeof msg.outOfProcess === 'boolean' ? msg.outOfProcess : undefined
+        const report = addon.scanOfxPlugins(extraDirs, includeDefaults, outOfProcess)
+        reply({ type: 'scanOfxPluginsResult', report })
+        break
+      }
+      case 'listOfxPlugins': {
+        if (typeof addon.listOfxPlugins !== 'function') {
+          throw new Error('listOfxPlugins is not supported by this native addon')
+        }
+        reply({ type: 'listOfxPluginsResult', plugins: addon.listOfxPlugins() })
+        break
+      }
+      case 'getOfxPluginParams': {
+        if (typeof addon.getOfxPluginParams !== 'function') {
+          throw new Error('getOfxPluginParams is not supported by this native addon')
+        }
+        const params = addon.getOfxPluginParams(
+          String(msg.pluginId ?? ''),
+          typeof msg.bundlePath === 'string' ? msg.bundlePath : undefined,
+        )
+        reply({ type: 'getOfxPluginParamsResult', params })
+        break
+      }
+      case 'reloadOfxPlugin': {
+        if (typeof addon.reloadOfxPlugin !== 'function') {
+          throw new Error('reloadOfxPlugin is not supported by this native addon')
+        }
+        reply({ type: 'reloadOfxPluginResult', result: addon.reloadOfxPlugin(String(msg.instanceId ?? '')) })
+        break
+      }
+      case 'ofxCrashEvents': {
+        if (typeof addon.ofxCrashEvents !== 'function') {
+          throw new Error('ofxCrashEvents is not supported by this native addon')
+        }
+        const events = addon.ofxCrashEvents(typeof msg.drain === 'boolean' ? msg.drain : undefined)
+        reply({ type: 'ofxCrashEventsResult', events })
+        break
+      }
+      case 'validateWasmPlugin': {
+        if (typeof addon.validateWasmPlugin !== 'function') {
+          throw new Error('validateWasmPlugin is not supported by this native addon')
+        }
+        const plugin = addon.validateWasmPlugin(
+          String(msg.wasmPath ?? ''),
+          typeof msg.register === 'boolean' ? msg.register : undefined,
+          typeof msg.maxMemoryBytes === 'number' ? msg.maxMemoryBytes : undefined,
+          typeof msg.maxFuelPerFrame === 'number' ? msg.maxFuelPerFrame : undefined,
+        )
+        reply({ type: 'validateWasmPluginResult', plugin })
+        break
+      }
+      case 'listWasmPlugins': {
+        if (typeof addon.listWasmPlugins !== 'function') {
+          throw new Error('listWasmPlugins is not supported by this native addon')
+        }
+        reply({ type: 'listWasmPluginsResult', plugins: addon.listWasmPlugins() })
+        break
+      }
+      case 'importAeBridgeJson': {
+        if (typeof addon.importAeBridgeJson !== 'function') {
+          throw new Error('importAeBridgeJson is not supported by this native addon')
+        }
+        const result = addon.importAeBridgeJson(
+          String(msg.aeBridgeJson ?? ''),
+          typeof msg.projectNameOverride === 'string' ? msg.projectNameOverride : undefined,
+        )
+        reply({ type: 'importAeBridgeJsonResult', result })
+        break
+      }
+      case 'interchangeExport': {
+        if (typeof addon.interchangeExport !== 'function') {
+          throw new Error('interchangeExport is not supported by this native addon')
+        }
+        const opts =
+          msg.options && typeof msg.options === 'object' ? (msg.options as Record<string, unknown>) : undefined
+        const res = addon.interchangeExport(String(msg.projectJson ?? ''), String(msg.format ?? ''), opts)
+        reply({
+          type: 'interchangeExportResult',
+          result: {
+            format: res.format,
+            bytes: new Uint8Array(res.bytes.buffer, res.bytes.byteOffset, res.bytes.byteLength),
+            warnings: res.warnings,
+          },
+        })
+        break
+      }
+      case 'interchangeImport': {
+        if (typeof addon.interchangeImport !== 'function') {
+          throw new Error('interchangeImport is not supported by this native addon')
+        }
+        const opts =
+          msg.options && typeof msg.options === 'object' ? (msg.options as Record<string, unknown>) : undefined
+        const bytesBuf = toBuffer(msg.bytes, 'bytes')
+        const result = addon.interchangeImport(bytesBuf, String(msg.format ?? ''), opts)
+        reply({ type: 'interchangeImportResult', result })
+        break
+      }
+      case 'interchangeExportFile': {
+        if (typeof addon.interchangeExportFile !== 'function') {
+          throw new Error('interchangeExportFile is not supported by this native addon')
+        }
+        const opts =
+          msg.options && typeof msg.options === 'object' ? (msg.options as Record<string, unknown>) : undefined
+        const warnings = addon.interchangeExportFile(
+          String(msg.projectJson ?? ''),
+          String(msg.outPath ?? ''),
+          typeof msg.format === 'string' ? msg.format : undefined,
+          opts,
+        )
+        reply({ type: 'interchangeExportFileResult', warnings })
+        break
+      }
+      case 'interchangeImportFile': {
+        if (typeof addon.interchangeImportFile !== 'function') {
+          throw new Error('interchangeImportFile is not supported by this native addon')
+        }
+        const opts =
+          msg.options && typeof msg.options === 'object' ? (msg.options as Record<string, unknown>) : undefined
+        const result = addon.interchangeImportFile(
+          String(msg.inPath ?? ''),
+          typeof msg.format === 'string' ? msg.format : undefined,
+          opts,
+        )
+        reply({ type: 'interchangeImportFileResult', result })
+        break
+      }
+      case 'syncMulticamAudio': {
+        if (typeof addon.syncMulticamAudio !== 'function') {
+          throw new Error('syncMulticamAudio is not supported by this native addon')
+        }
+        const resultJson = addon.syncMulticamAudio(String(msg.requestJson ?? ''))
+        reply({ type: 'syncMulticamAudioResult', result: JSON.parse(resultJson) })
+        break
+      }
+      case 'syncMulticamTimecode': {
+        if (typeof addon.syncMulticamTimecode !== 'function') {
+          throw new Error('syncMulticamTimecode is not supported by this native addon')
+        }
+        const resultJson = addon.syncMulticamTimecode(String(msg.requestJson ?? ''))
+        reply({ type: 'syncMulticamTimecodeResult', result: JSON.parse(resultJson) })
+        break
+      }
+      case 'multicamGridHitTest': {
+        if (typeof addon.multicamGridHitTest !== 'function') {
+          throw new Error('multicamGridHitTest is not supported by this native addon')
+        }
+        const angle = addon.multicamGridHitTest(
+          String(msg.layout ?? ''),
+          Number(msg.nx ?? 0),
+          Number(msg.ny ?? 0),
+        )
+        reply({ type: 'multicamGridHitTestResult', angle: typeof angle === 'number' ? angle : null })
+        break
+      }
+      case 'trackPoint': {
+        if (typeof addon.trackPoint !== 'function') {
+          throw new Error('trackPoint is not supported by this native addon')
+        }
+        const curveJson = addon.trackPoint(String(msg.requestJson ?? ''))
+        reply({ type: 'trackPointResult', curve: JSON.parse(curveJson) })
+        break
+      }
+      case 'trackPlanar': {
+        if (typeof addon.trackPlanar !== 'function') {
+          throw new Error('trackPlanar is not supported by this native addon')
+        }
+        const curveJson = addon.trackPlanar(String(msg.requestJson ?? ''))
+        reply({ type: 'trackPlanarResult', curve: JSON.parse(curveJson) })
+        break
+      }
+      case 'trackMask': {
+        if (typeof addon.trackMask !== 'function') {
+          throw new Error('trackMask is not supported by this native addon')
+        }
+        const curveJson = addon.trackMask(String(msg.requestJson ?? ''))
+        reply({ type: 'trackMaskResult', curve: JSON.parse(curveJson) })
+        break
+      }
+      case 'solveCameraTrack': {
+        if (typeof addon.solveCameraTrack !== 'function') {
+          throw new Error('solveCameraTrack is not supported by this native addon')
+        }
+        const solveJson = addon.solveCameraTrack(String(msg.requestJson ?? ''))
+        reply({ type: 'solveCameraTrackResult', result: JSON.parse(solveJson) })
+        break
+      }
+      case 'computeGroundPlane': {
+        if (typeof addon.computeGroundPlane !== 'function') {
+          throw new Error('computeGroundPlane is not supported by this native addon')
+        }
+        const fitJson = addon.computeGroundPlane(String(msg.requestJson ?? ''))
+        reply({ type: 'computeGroundPlaneResult', result: JSON.parse(fitJson) })
+        break
+      }
+      case 'rotoModelStatus': {
+        if (typeof addon.rotoModelStatus !== 'function') {
+          throw new Error('rotoModelStatus is not supported by this native addon')
+        }
+        reply({ type: 'rotoModelStatusResult', status: addon.rotoModelStatus(String(msg.modelsRoot ?? '')) })
+        break
+      }
+      case 'rotoInstallModelPart': {
+        if (typeof addon.rotoInstallModelPart !== 'function') {
+          throw new Error('rotoInstallModelPart is not supported by this native addon')
+        }
+        addon.rotoInstallModelPart(String(msg.modelsRoot ?? ''), String(msg.fileName ?? ''))
+        reply({ type: 'rotoInstallModelPartResult' })
+        break
+      }
+      case 'rotoRemoveModel': {
+        if (typeof addon.rotoRemoveModel !== 'function') {
+          throw new Error('rotoRemoveModel is not supported by this native addon')
+        }
+        const removed = addon.rotoRemoveModel(String(msg.modelsRoot ?? ''))
+        reply({ type: 'rotoRemoveModelResult', removed })
+        break
+      }
+      case 'rotoPromptHash': {
+        if (typeof addon.rotoPromptHash !== 'function') {
+          throw new Error('rotoPromptHash is not supported by this native addon')
+        }
+        reply({ type: 'rotoPromptHashResult', hash: addon.rotoPromptHash(String(msg.promptsJson ?? '')) })
+        break
+      }
+      case 'rotoCapabilities': {
+        if (typeof addon.rotoCapabilities !== 'function') {
+          throw new Error('rotoCapabilities is not supported by this native addon')
+        }
+        reply({ type: 'rotoCapabilitiesResult', capabilities: addon.rotoCapabilities() })
         break
       }
       default:

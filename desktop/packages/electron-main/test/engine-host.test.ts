@@ -99,6 +99,7 @@ import {
 import {
   EngineHost,
   ensureWindowsAddonRuntimeEnv,
+  resolvePluginWorkerBinEnv,
   type EngineOpenParams,
 } from '../src/engine-host'
 
@@ -1594,6 +1595,309 @@ describe('EngineHost media viewers', () => {
     expect(child.posted.some((m) => m.type === 'closeViewer' && m.viewportKey === 'trim-in')).toBe(true)
     await flush()
 
+    await host.closeAndShutdown()
+  })
+
+  it('resolves EDITOR_AUDIO_WORKER_BIN and EDITOR_OFX_WORKER_BIN for packaged and dev layouts (ARCH-04)', () => {
+    const packagedWin = resolvePluginWorkerBinEnv(
+      'C:\\App\\resources\\app\\electron\\editor_bridge.node',
+      {
+        platform: 'win32',
+        execPath: 'C:\\App\\Video Editor.exe',
+        resourcesPath: 'C:\\App\\resources',
+        env: {},
+        existsSync: (p) =>
+          p === 'C:\\App\\resources\\app\\bin\\editor-audio-worker.exe' ||
+          p === 'C:\\App\\resources\\app\\bin\\editor-ofx-worker.exe',
+      },
+    )
+    expect(packagedWin).toEqual({
+      EDITOR_AUDIO_WORKER_BIN: 'C:\\App\\resources\\app\\bin\\editor-audio-worker.exe',
+      EDITOR_OFX_WORKER_BIN: 'C:\\App\\resources\\app\\bin\\editor-ofx-worker.exe',
+    })
+
+    const devMac = resolvePluginWorkerBinEnv(
+      '/repo/video-editor/desktop/packages/electron-main/editor_bridge.node',
+      {
+        platform: 'darwin',
+        execPath: '/usr/local/bin/electron',
+        env: {},
+        existsSync: (p) =>
+          p === '/repo/video-editor/target/release/editor-audio-worker' ||
+          p === '/repo/video-editor/target/debug/editor-ofx-worker',
+      },
+    )
+    expect(devMac).toEqual({
+      EDITOR_AUDIO_WORKER_BIN: '/repo/video-editor/target/release/editor-audio-worker',
+      EDITOR_OFX_WORKER_BIN: '/repo/video-editor/target/debug/editor-ofx-worker',
+    })
+
+    const envOverride = resolvePluginWorkerBinEnv('/app/addon.node', {
+      platform: 'darwin',
+      env: {
+        EDITOR_AUDIO_WORKER_BIN: '/custom/audio-worker',
+        EDITOR_OFX_WORKER_BIN: '/custom/ofx-worker',
+      },
+      existsSync: (p) => p === '/custom/audio-worker' || p === '/custom/ofx-worker',
+    })
+    expect(envOverride).toEqual({
+      EDITOR_AUDIO_WORKER_BIN: '/custom/audio-worker',
+      EDITOR_OFX_WORKER_BIN: '/custom/ofx-worker',
+    })
+  })
+
+  it('delivers sessionDelta before open and during openInFlight via sessionEpoch, skips legacy replay when session active, and preserves saved project on recovery fallback (ARCH-07)', async () => {
+    const receivedDeltas: unknown[] = []
+    let releaseSecondOpen: (() => void) | null = null
+    let openCount = 0
+    let recoverShouldFail = true
+    const reopenedPayloads: string[] = []
+
+    forkBehavior = (child, idx) => {
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          reopenedPayloads.push(String(msg.projectJson ?? ''))
+          queueMicrotask(() => child.emitMessage({ type: 'openWithJournalResult', id: msg.id, revision: 1 }))
+        } else if (msg.type === 'saveProject') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'saveProjectResult',
+              id: msg.id,
+              revision: 5,
+              projectJson: '{"saved":true,"rev":5}',
+            }),
+          )
+        } else if (msg.type === 'recoverJournal') {
+          queueMicrotask(() => {
+            if (recoverShouldFail) {
+              child.emitMessage({ type: 'error', id: msg.id, message: 'journal locked' })
+            } else {
+              child.emitMessage({ type: 'recoverJournalResult', id: msg.id, revision: 5, projectJson: '{"saved":true,"rev":5}' })
+            }
+          })
+        } else if (msg.type === 'applyCommand') {
+          const delta = {
+            revision: 2,
+            command: 'setProjectMetadata',
+            compositionId: null,
+            changes: ['metadata'],
+            affectedItemIds: [],
+            affectedFrameRanges: [],
+          }
+          queueMicrotask(() => {
+            child.emitMessage({
+              type: 'sessionDelta',
+              openGeneration: 99, // intentionally mismatched with activeOpenGeneration === 0
+              sessionEpoch: msg.sessionEpoch,
+              delta,
+            })
+            child.emitMessage({ type: 'applyCommandResult', id: msg.id, delta })
+          })
+        } else if (msg.type === 'open') {
+          openCount += 1
+          const myOpen = openCount
+          const finish = () =>
+            child.emitMessage({
+              type: 'opened',
+              id: msg.id,
+              info: mockInfo,
+              openGeneration: myOpen,
+              usedSession: true,
+              closedReport: null,
+            })
+          if (myOpen === 2) {
+            releaseSecondOpen = finish
+          } else {
+            queueMicrotask(finish)
+          }
+        } else if (msg.type === 'cacheStatus') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'cacheStatusResult',
+              id: msg.id,
+              status: {
+                cachedRanges: [],
+                cachedFrames: 0,
+                budgetBytes: 0,
+                usedBytes: 0,
+                active: false,
+                state: 'idle',
+                currentFrame: null,
+                rangeStart: 0,
+                rangeEnd: 0,
+                totalFrames: 120,
+                version: 0,
+              },
+            }),
+          )
+        } else if (msg.type === 'close') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'closed',
+              id: msg.id,
+              closedReport: null,
+              counts: { threads: 0, decoders: 0, leases: 0 },
+            }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9300 + idx))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 5,
+      onSessionDelta: (d) => receivedDeltas.push(d),
+    })
+
+    // 1. Open session before any viewport open() -> applyCommand delta must NOT be dropped!
+    await host.openWithJournal('{"initial":true}', '/tmp/test.journal')
+    await host.applyCommand({ op: 'setProjectMetadata', master_bus_db: -2 })
+    expect(receivedDeltas).toHaveLength(1)
+
+    // 2. Save project -> updates activeSession.projectJson
+    await host.saveProject('/tmp/nonexistent-saved-project.json')
+
+    // 3. First viewport open completes, then a legacy snapshot is recorded while a session is active.
+    await host.open(baseOpenParams({ project: '{"initial":true}', revision: 1 }))
+    host.documentSnapshot('{"staleLegacySnapshot":true}', 99)
+
+    // 4. Start second open (held in flight -> activeOpenGeneration === 0): applyCommand delta must still arrive!
+    const open2 = host.open(baseOpenParams({ project: '{"initial":true}', revision: 2 }))
+    await vi.waitFor(() => expect(releaseSecondOpen).not.toBeNull())
+    await host.applyCommand({ op: 'setProjectMetadata', master_bus_db: -4 })
+    expect(receivedDeltas).toHaveLength(2)
+    releaseSecondOpen!()
+    await open2
+
+    // No legacy snapshot replay should be posted after open2 when activeSession/usedSession is active.
+    const child0 = forkedChildren[0]!
+    const open2Idx = child0.posted.findLastIndex((m) => m.type === 'open')
+    const legacyReplaysAfterOpen2 = child0.posted
+      .slice(open2Idx + 1)
+      .filter((m) => m.type === 'snapshot' || m.type === 'patch')
+    expect(legacyReplaysAfterOpen2).toHaveLength(0)
+
+    // 5. Simulate worker crash with journal fallback -> must reopen with saved JSON, NOT initial JSON!
+    child0.emitExit(1)
+    await host.waitRecovery()
+    expect(reopenedPayloads[reopenedPayloads.length - 1]).toBe('{"saved":true,"rev":5}')
+
+    await host.closeAndShutdown()
+  })
+
+  it('clears previous SurfaceTables at start/failure of openInternal and releases early frames/scopes arriving before opened ack (GPU-13)', async () => {
+    let secondOpenShouldReject = true
+    let openCounter = 0
+
+    forkBehavior = (child, idx) => {
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'open') {
+          openCounter += 1
+          const myOpen = openCounter
+          queueMicrotask(() => {
+            if (myOpen === 2 && secondOpenShouldReject) {
+              // Emit early frame & scopeFrame from generation 2 BEFORE rejecting/acking!
+              child.emitMessage({
+                type: 'frame',
+                viewportKey: 'program',
+                openGeneration: 2,
+                n: 0,
+                tick: 0,
+                revision: 1,
+                request: 1,
+                slot: 3,
+                generation: 7,
+              })
+              child.emitMessage({
+                type: 'scopeFrame',
+                viewportKey: 'scopes',
+                openGeneration: 2,
+                mode: 'parade',
+                slot: 1,
+                generation: 4,
+              })
+              child.emitMessage({ type: 'error', id: msg.id, message: 'open failed' })
+              return
+            }
+            child.emitMessage({
+              type: 'opened',
+              id: msg.id,
+              info: mockInfo,
+              openGeneration: myOpen,
+              closedReport: null,
+            })
+          })
+        } else if (msg.type === 'cacheStatus') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'cacheStatusResult',
+              id: msg.id,
+              status: {
+                cachedRanges: [],
+                cachedFrames: 0,
+                budgetBytes: 0,
+                usedBytes: 0,
+                active: false,
+                state: 'idle',
+                currentFrame: null,
+                rangeStart: 0,
+                rangeEnd: 0,
+                totalFrames: 120,
+                version: 0,
+              },
+            }),
+          )
+        } else if (msg.type === 'close') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'closed',
+              id: msg.id,
+              closedReport: null,
+              counts: { threads: 0, decoders: 0, leases: 0 },
+            }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9400 + idx))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+
+    await host.open(baseOpenParams())
+    expect(surfaceTables.length).toBeGreaterThanOrEqual(1)
+    const firstProgramTable = surfaceTables[0]!
+    expect(firstProgramTable.cleared).toBe(false)
+
+    // Second open fails after emitting early gen-2 frame + scopeFrame while activeOpenGeneration === 0.
+    await expect(host.open(baseOpenParams({ revision: 2 }))).rejects.toThrow('open failed')
+    // Previous SurfaceTable MUST have been cleared so NT/IOSurface handles never leak!
+    expect(firstProgramTable.cleared).toBe(true)
+
+    // Early gen-2 ring slots MUST have been released back to the worker!
+    const child = forkedChildren[0]!
+    expect(
+      child.posted.some(
+        (m) => m.type === 'release' && m.openGeneration === 2 && m.slot === 3 && m.generation === 7,
+      ),
+    ).toBe(true)
+    expect(
+      child.posted.some(
+        (m) => m.type === 'releaseScope' && m.openGeneration === 2 && m.slot === 1 && m.generation === 4,
+      ),
+    ).toBe(true)
+
+    secondOpenShouldReject = false
     await host.closeAndShutdown()
   })
 })

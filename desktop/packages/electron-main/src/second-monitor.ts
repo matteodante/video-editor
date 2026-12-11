@@ -63,7 +63,7 @@ export interface SecondMonitorControllerDeps {
   readonly transmitUrl: string
   readonly preloadPath: string
   readonly title?: string
-  readonly getHost: () => SecondMonitorHost | null
+  readonly getHost?: () => SecondMonitorHost | null
   readonly setFrameTarget: (getter: (() => WebFrameMain | null) | null) => void
   readonly onStateChange?: (state: SecondMonitorState) => void
 }
@@ -122,8 +122,9 @@ function computeWindowBounds(
 }
 
 /**
- * Owns the dedicated second-monitor video transmit window, its `second-monitor` SurfaceTable
- * viewport attachment, display hotplug teardown, and clean shutdown with the main window.
+ * Owns the dedicated second-monitor video transmit window, display hotplug teardown, and clean
+ * shutdown with the main window. Program frames fan out zero-copy via `frames.ts` without
+ * allocating a redundant secondary GPU surface ring.
  */
 export class SecondMonitorController {
   private readonly deps: SecondMonitorControllerDeps
@@ -216,7 +217,6 @@ export class SecondMonitorController {
       this.transmitWin.setFullScreen(fullscreen)
       this.transmitWin.setBounds(bounds)
       this.transmitWin.focus()
-      await this.attachSecondMonitorViewport(target, bounds)
       return this.emitState()
     }
 
@@ -242,7 +242,6 @@ export class SecondMonitorController {
         this.activeDisplayId = null
         this.activeFullscreen = false
         this.deps.setFrameTarget(null)
-        void this.detachSecondMonitorViewport()
         if (!this.disposed) {
           this.emitState()
         }
@@ -250,7 +249,6 @@ export class SecondMonitorController {
     })
 
     await win.loadURL(this.deps.transmitUrl)
-    await this.attachSecondMonitorViewport(target, bounds)
     return this.emitState()
   }
 
@@ -263,7 +261,6 @@ export class SecondMonitorController {
     if (win && !win.isDestroyed()) {
       win.close()
     }
-    await this.detachSecondMonitorViewport()
     return this.emitState()
   }
 
@@ -292,32 +289,6 @@ export class SecondMonitorController {
     this.activeFullscreen = false
     if (win && !win.isDestroyed()) {
       win.destroy()
-    }
-    void this.detachSecondMonitorViewport()
-  }
-
-  private async attachSecondMonitorViewport(
-    display: TransmitDisplayInfo,
-    bounds: { width: number; height: number },
-  ): Promise<void> {
-    const host = this.deps.getHost()
-    if (!host) return
-    const width = Math.max(2, Math.round(bounds.width * display.scaleFactor))
-    const height = Math.max(2, Math.round(bounds.height * display.scaleFactor))
-    try {
-      await host.attachViewport('second-monitor', width, height)
-    } catch {
-      // Engine may not be open yet; frames will fan out as soon as playback starts.
-    }
-  }
-
-  private async detachSecondMonitorViewport(): Promise<void> {
-    const host = this.deps.getHost()
-    if (!host) return
-    try {
-      await host.detachViewport('second-monitor')
-    } catch {
-      // Ignore if engine is already closed.
     }
   }
 }

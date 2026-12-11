@@ -1,5 +1,6 @@
 export {
   classifySessionError,
+  EDITOR_COMMAND_OPS,
   EngineRefusalError,
   isTransportSessionError,
   isViewportKey,
@@ -10,25 +11,60 @@ export {
   WorkerExitedError,
 } from './session'
 export type {
+  AnimatorPropertiesSpecCommand,
+  AudioPluginFormatName,
+  AudioPluginSlotCommand,
   AutomationLaneName,
   AutomationPointCommand,
+  Camera3dPatchCommand,
+  CameraDofPatchCommand,
   ChangeKind,
-  ColorManagement,
+  ChannelStripDspCommand,
+  ChannelStripDspPatchCommand,
   ChannelTargetCommand,
+  ColorManagement,
   CommandPropertyValue,
+  CompressorConfigCommand,
   CropPatch,
+  DeEsserConfigCommand,
+  DspProcessorKindName,
   EditNewTrack,
   EditorCommand,
+  EditorCommandOp,
+  EqBandTypeName,
   EvaluatedItemAtFrame,
   EvaluatedTransformSnapshot,
   ExpressionControlKindName,
   ExpressionDiagnostic,
   ExpressionReport,
   ExpressionReportValue,
+  ExtrusionMaterialSpecCommand,
+  ExtrusionSettingsSpecCommand,
+  GroundPlaneSpawnKindCommand,
+  GroundPlaneSpawnSpecCommand,
   JournalStatus,
+  Light3dPatchCommand,
+  LimiterConfigCommand,
+  LoudnessNormalizerConfigCommand,
+  MaskTrackCurve,
+  MaskTrackSample,
+  MulticamAngleCommand,
+  MulticamAudioModeCommand,
+  MulticamSyncMethodName,
   NewLayerKind,
   NewLayerSpec,
   NewTransitionSpec,
+  NoiseGateConfigCommand,
+  ParametricEqBandConfigCommand,
+  ParametricEqConfigCommand,
+  PlanarQuad,
+  PlanarTrackConfigCommand,
+  PlanarTrackCurve,
+  PlanarTrackSample,
+  PointTrackBindTargetCommand,
+  PointTrackConfigCommand,
+  PointTrackCurve,
+  PointTrackSourceCommand,
   PromotedControlCommand,
   SessionBridge,
   SessionDelta,
@@ -36,14 +72,40 @@ export type {
   SessionErrorKind,
   SessionRecoveredEvent,
   SessionSnapshot,
+  SolvedCameraKeyframeCommand,
   TemplateControlValue,
+  TextAnimatorSpecCommand,
+  TextPathSpecCommand,
+  TextPathVertexSpecCommand,
+  TextSelectorSpecCommand,
+  TrackDirectionName,
+  TrackPathVertex,
+  TrackPointSample,
+  Transform3dPatchCommand,
   TransformPatch,
+  TwoPointSample,
+  TwoPointTrackCurve,
   ViewportAttachment,
   ViewportFrame,
   ViewportKey,
   ViewportStreamBridge,
+  VoiceIsolationConfigCommand,
 } from './session'
-import type { SessionBridge, ViewportKey, ViewportStreamBridge } from './session'
+import type {
+  MaskTrackCurve,
+  MulticamSyncMethodName,
+  PlanarQuad,
+  PlanarTrackConfigCommand,
+  PlanarTrackCurve,
+  PointTrackConfigCommand,
+  PointTrackCurve,
+  SessionBridge,
+  TrackDirectionName,
+  TrackPathVertex,
+  TwoPointTrackCurve,
+  ViewportKey,
+  ViewportStreamBridge,
+} from './session'
 
 export type {
   AnimatablePropertiesExtension,
@@ -81,6 +143,12 @@ export interface HostBridge {
   readonly captions?: CaptionsBridge
   readonly projectCollect?: ProjectCollectBridge
   readonly secondMonitor?: SecondMonitorBridge
+  readonly audioPlugins?: AudioPluginsBridge
+  readonly plugins?: PluginsBridge
+  readonly interchange?: InterchangeBridge
+  readonly multicam?: MulticamBridge
+  readonly tracker?: TrackerBridge
+  readonly roto?: RotoBridge
   readonly diagnostics?: HostDiagnostics
 }
 
@@ -380,6 +448,8 @@ export interface ExportJobRequest {
   readonly fromFrame?: number
   readonly toFrame?: number
   readonly overwrite?: boolean
+  /** Alpha channel delivery mode for alpha-capable codecs (`prores_4444`, `vp9`, `png`, `exr`). */
+  readonly alphaMode?: 'none' | 'straight' | 'premultiplied'
   /** Export the colour-managed project as HDR through its HDR view: 10-bit HEVC (`hevc_main10`) tagged BT.2020 PQ or HLG. */
   readonly hdr?: 'pq' | 'hlg'
 }
@@ -429,10 +499,106 @@ export interface ColorConfigDescription {
   readonly hlg: boolean
 }
 
+export interface ShotColorMatchResult {
+  readonly slopeR: number
+  readonly slopeG: number
+  readonly slopeB: number
+  readonly offsetR: number
+  readonly offsetG: number
+  readonly offsetB: number
+  readonly powerR: number
+  readonly powerG: number
+  readonly powerB: number
+  readonly saturation: number
+  readonly lift: readonly number[]
+  readonly gamma: readonly number[]
+  readonly gain: readonly number[]
+  readonly sourceLumaMean: number
+  readonly referenceLumaMean: number
+  readonly sampleCount: number
+}
+
 export interface ColorBridge {
   /** The built-in OpenColorIO configs, by their versioned `ocio://` URIs. */
   builtinConfigs(): Promise<readonly string[]>
   describeConfig(config: string): Promise<ColorConfigDescription>
+  /** Native Rust CDL/lift-gamma-gain shot color match over RGBA8 pixel buffers. */
+  computeShotColorMatch?(sourceRgba: Uint8Array, referenceRgba: Uint8Array): Promise<ShotColorMatchResult>
+}
+
+export interface NativeRenderQueueJobSpec {
+  readonly name: string
+  readonly projectId?: string
+  readonly projectJson: string
+  readonly mediaFiles: Record<string, string>
+  readonly outPath: string
+  readonly codec: string
+  readonly audioCodec: string
+  readonly alphaMode?: 'none' | 'straight' | 'premultiplied'
+  readonly hdr?: 'pq' | 'hlg'
+  readonly width?: number
+  readonly height?: number
+  readonly bitsPerPixel?: number
+  readonly bitRate?: number
+  readonly audioBitRate?: number
+  readonly fromFrame?: number
+  readonly toFrame?: number
+  readonly overwrite?: boolean
+  /** Optional absolute path for a sidecar `.srt` written atomically when the job completes. */
+  readonly sidecarSrtPath?: string
+  /** Optional SRT file body written beside `outPath` (or to `sidecarSrtPath`) when the job completes. */
+  readonly sidecarSrtContent?: string
+}
+
+export interface NativeRenderQueueJob {
+  readonly id: string
+  readonly name: string
+  readonly projectId?: string | null
+  readonly outPath: string
+  readonly codec: string
+  readonly audioCodec: string
+  readonly alphaMode: string
+  readonly hdr?: string | null
+  readonly width?: number | null
+  readonly height?: number | null
+  readonly fromFrame?: number | null
+  readonly toFrame?: number | null
+  readonly status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | string
+  readonly doneFrames: number
+  readonly totalFrames: number
+  readonly progress: number
+  readonly fps: number
+  readonly elapsedMs: number
+  readonly etaMs?: number | null
+  readonly bytes: number
+  readonly error?: string | null
+  readonly createdAtMs: number
+  readonly startedAtMs?: number | null
+  readonly finishedAtMs?: number | null
+}
+
+export interface NativeRenderQueueSnapshot {
+  readonly version: number
+  readonly paused: boolean
+  readonly activeJobId?: string | null
+  readonly jobs: readonly NativeRenderQueueJob[]
+}
+
+export interface NativeRenderQueueBridge {
+  snapshot(): Promise<NativeRenderQueueSnapshot>
+  list?(): Promise<readonly NativeRenderQueueJob[]>
+  enqueue(spec: NativeRenderQueueJobSpec): Promise<NativeRenderQueueJob>
+  remove(jobId: string): Promise<boolean>
+  reorder(jobId: string, newIndex: number): Promise<boolean>
+  moveJob(jobId: string, delta: number): Promise<boolean>
+  pause?(): Promise<void>
+  resume?(): Promise<void>
+  setPaused(paused: boolean): Promise<void>
+  cancel(jobId: string): Promise<boolean>
+  retry(jobId: string): Promise<boolean>
+  clearCompleted(): Promise<number>
+  clearAll(): Promise<number>
+  subscribe?(listener: (snapshot: NativeRenderQueueSnapshot) => void): () => void
 }
 
 export interface ExportBridge {
@@ -440,6 +606,7 @@ export interface ExportBridge {
   start(request: ExportJobRequest): Promise<string>
   progress(jobId: string): Promise<ExportProgress>
   cancel(jobId: string): Promise<boolean>
+  readonly renderQueue?: NativeRenderQueueBridge
 }
 
 export interface AudioTelemetry {
@@ -475,6 +642,8 @@ export interface AudioStripTelemetry {
   /** The fader (dB) and pan (-1 to 1) the strip last played at, automation and live moves included. */
   readonly volumeDb: number
   readonly pan: number
+  /** Active dynamics gain reduction in dB (`>= 0`, 0 when idle). */
+  readonly gainReductionDb?: number
 }
 
 /** The master's BS.1770 loudness (LUFS) and maximum true-peak (dB TP); absent until measurable. */
@@ -859,4 +1028,560 @@ export interface EngineFrame {
   readonly request: number
   readonly fromCache?: boolean
   open(): VideoFrame
+}
+
+// ---------------------------------------------------------------------------
+// Out-of-process Audio Plugins (CLAP / VST3 / AU) & Native Plugin Windows
+// ---------------------------------------------------------------------------
+
+export interface AudioPluginParamInfo {
+  readonly id: number
+  readonly name: string
+  readonly min: number
+  readonly max: number
+  readonly defaultValue: number
+  readonly unit: string
+  readonly automatable: boolean
+}
+
+export interface AudioPluginDescriptor {
+  readonly id: string
+  readonly name: string
+  readonly vendor: string
+  readonly version: string
+  readonly format: string
+  readonly path: string
+  readonly category: string
+  readonly hasGui: boolean
+  readonly initialLatencySamples: number
+  readonly parameters: readonly AudioPluginParamInfo[]
+}
+
+export interface AudioPluginScanReport {
+  readonly plugins: readonly AudioPluginDescriptor[]
+  readonly scannedPaths: readonly string[]
+  readonly failedPaths: readonly string[]
+  readonly elapsedMs: number
+}
+
+export interface AudioPluginScanOptions {
+  readonly extraDirs?: readonly string[]
+  readonly includeDefaults?: boolean
+  readonly outOfProcess?: boolean
+}
+
+export interface AudioPluginProbeOptions {
+  readonly format?: string
+  readonly outOfProcess?: boolean
+}
+
+export interface PdcStripInput {
+  readonly insertLatencySamples: number
+  readonly output?: number | null
+  readonly sendTargets: readonly number[]
+}
+
+export interface PdcStripPlan {
+  readonly inputArrivalSamples: number
+  readonly outputLatencySamples: number
+  readonly outputDelaySamples: number
+  readonly sendDelaysSamples: readonly number[]
+}
+
+export interface PdcPlan {
+  readonly strips: readonly PdcStripPlan[]
+  readonly masterLatencySamples: number
+}
+
+export type NativePluginWindowPlatform = 'win32Hwnd' | 'cocoaNsView'
+
+export interface AudioPluginWindowOpenRequest {
+  readonly stripId: string
+  readonly slotId: string
+  readonly pluginId: string
+  readonly pluginName: string
+  readonly width?: number
+  readonly height?: number
+  readonly resizable?: boolean
+}
+
+export interface AudioPluginWindowState {
+  readonly windowId: string
+  readonly stripId: string
+  readonly slotId: string
+  readonly pluginId: string
+  readonly pluginName: string
+  readonly platform: NativePluginWindowPlatform
+  readonly nativeHandle: string
+  readonly width: number
+  readonly height: number
+  readonly resizable: boolean
+}
+
+export interface AudioPluginsBridge {
+  defaultSearchPaths(): Promise<readonly string[]>
+  scan(options?: AudioPluginScanOptions): Promise<AudioPluginScanReport>
+  probe(path: string, options?: AudioPluginProbeOptions): Promise<readonly AudioPluginDescriptor[]>
+  computePdc(strips: readonly PdcStripInput[]): Promise<PdcPlan>
+  openWindow(request: AudioPluginWindowOpenRequest): Promise<AudioPluginWindowState>
+  resizeWindow(
+    stripId: string,
+    slotId: string,
+    width: number,
+    height: number,
+  ): Promise<AudioPluginWindowState | null>
+  closeWindow(stripId: string, slotId: string): Promise<boolean>
+  closeAllWindows?(): Promise<number>
+  listWindows(): Promise<readonly AudioPluginWindowState[]>
+  onWindowClosed?(listener: (info: { readonly stripId: string; readonly slotId: string }) => void): () => void
+}
+
+// ---------------------------------------------------------------------------
+// OpenFX 1.5, Sandboxed Wasmtime Plugins & After Effects Bridge Import
+// ---------------------------------------------------------------------------
+
+export interface OfxGpuSupport {
+  readonly metal: boolean
+  readonly cuda: boolean
+  readonly opencl: boolean
+  readonly opengl: boolean
+}
+
+export interface OfxParamDescriptorInfo {
+  readonly name: string
+  readonly label: string
+  readonly scriptName: string
+  readonly hint: string
+  readonly paramType: string
+  readonly parentGroup?: string | null
+  readonly defaultJson?: string | null
+  readonly min?: number | null
+  readonly max?: number | null
+  readonly displayMin?: number | null
+  readonly displayMax?: number | null
+  readonly increment?: number | null
+  readonly choices: readonly string[]
+  readonly animatable: boolean
+  readonly secret: boolean
+  readonly enabled: boolean
+}
+
+export interface OfxPluginDescriptorInfo {
+  readonly id: string
+  readonly name: string
+  readonly grouping: string
+  readonly description: string
+  readonly version: string
+  readonly apiVersion: number
+  readonly bundlePath: string
+  readonly supportedContexts: readonly string[]
+  readonly gpu: OfxGpuSupport
+  readonly parameters: readonly OfxParamDescriptorInfo[]
+  readonly builtin: boolean
+}
+
+export interface OfxScanReportInfo {
+  readonly plugins: readonly OfxPluginDescriptorInfo[]
+  readonly scannedPaths: readonly string[]
+  readonly failedPaths: readonly string[]
+  readonly elapsedMs: number
+}
+
+export interface OfxCrashEventInfo {
+  readonly instanceId: string
+  readonly layerId: string
+  readonly pluginId: string
+  readonly pluginName: string
+  readonly reason: string
+  readonly crashCount: number
+  readonly exitCode?: number | null
+  readonly timestampMs: number
+}
+
+export interface OfxReloadResult {
+  readonly instanceId: string
+  readonly reloaded: boolean
+}
+
+export interface WasmParamDescriptorInfo {
+  readonly name: string
+  readonly label: string
+  readonly paramType: string
+  readonly defaultJson?: string | null
+  readonly min?: number | null
+  readonly max?: number | null
+  readonly step?: number | null
+  readonly animatable: boolean
+}
+
+export interface WasmSandboxGuaranteesInfo {
+  readonly zeroFilesystem: boolean
+  readonly zeroNetwork: boolean
+  readonly zeroImports: boolean
+  readonly maxMemoryBytes: number
+  readonly maxFuelPerFrame: number
+}
+
+export interface WasmPluginDescriptorInfo {
+  readonly id: string
+  readonly name: string
+  readonly version: string
+  readonly author: string
+  readonly description: string
+  readonly kind: string
+  readonly abiVersion: number
+  readonly sha256: string
+  readonly byteLen: number
+  readonly sandbox: WasmSandboxGuaranteesInfo
+  readonly parameters: readonly WasmParamDescriptorInfo[]
+  readonly builtin: boolean
+}
+
+export interface AeUnsupportedEffectInfo {
+  readonly compName: string
+  readonly layerId: string
+  readonly layerName: string
+  readonly effectName: string
+  readonly matchName: string
+}
+
+export interface AeImportWarningInfo {
+  readonly code: string
+  readonly severity: 'info' | 'warning' | string
+  readonly trackId?: string | null
+  readonly clipId?: string | null
+  readonly message: string
+}
+
+export interface AeImportReportInfo {
+  readonly projectName: string
+  readonly aeBridgeVersion: string
+  readonly afterEffectsVersion: string
+  readonly compositionsImported: number
+  readonly layersImported: number
+  readonly layers3d: number
+  readonly nullLayers: number
+  readonly textLayers: number
+  readonly shapeLayers: number
+  readonly adjustmentLayers: number
+  readonly masksImported: number
+  readonly camerasImported: number
+  readonly lightsImported: number
+  readonly keyframesImported: number
+  readonly expressionsImported: number
+  readonly expressionControlsImported: number
+  readonly unsupportedEffects: readonly AeUnsupportedEffectInfo[]
+  readonly warnings: readonly AeImportWarningInfo[]
+}
+
+export interface AeBridgeImportResult {
+  readonly projectJson: string
+  readonly report: AeImportReportInfo
+}
+
+export interface OfxScanOptions {
+  readonly extraDirs?: readonly string[]
+  readonly includeDefaults?: boolean
+  readonly outOfProcess?: boolean
+}
+
+export interface WasmValidateOptions {
+  readonly register?: boolean
+  readonly maxMemoryBytes?: number
+  readonly maxFuelPerFrame?: number
+}
+
+export interface PluginsBridge {
+  scanOfxPlugins(options?: OfxScanOptions): Promise<OfxScanReportInfo>
+  listOfxPlugins(): Promise<readonly OfxPluginDescriptorInfo[]>
+  getOfxPluginParams(pluginId: string, bundlePath?: string): Promise<readonly OfxParamDescriptorInfo[]>
+  reloadOfxPlugin(instanceId: string): Promise<OfxReloadResult>
+  ofxCrashEvents(drain?: boolean): Promise<readonly OfxCrashEventInfo[]>
+  validateWasmPlugin(wasmPath: string, options?: WasmValidateOptions): Promise<WasmPluginDescriptorInfo>
+  listWasmPlugins(): Promise<readonly WasmPluginDescriptorInfo[]>
+  importAeBridgeJson(aeBridgeJson: string, projectNameOverride?: string): Promise<AeBridgeImportResult>
+}
+
+// ---------------------------------------------------------------------------
+// Editorial Timeline Interchange (OTIO / FCPXML 1.10 / EDL / AAF)
+// ---------------------------------------------------------------------------
+
+export type InterchangeFormatName = 'otio' | 'fcpxml' | 'edl' | 'aaf'
+
+export interface InterchangeWarningInfo {
+  readonly code: string
+  readonly severity: 'info' | 'warning' | string
+  readonly trackId?: string | null
+  readonly clipId?: string | null
+  readonly message: string
+}
+
+export interface InterchangeOptionsInfo {
+  readonly name?: string
+  readonly defaultWidth?: number
+  readonly defaultHeight?: number
+  readonly defaultFps?: number
+  readonly dropFrame?: boolean
+  readonly sampleRate?: number
+  readonly includeEmbeddedAudio?: boolean
+}
+
+export interface InterchangeExportResult {
+  readonly format: string
+  readonly bytes: Uint8Array
+  readonly warnings: readonly InterchangeWarningInfo[]
+}
+
+export interface InterchangeImportResult {
+  readonly format: string
+  readonly name: string
+  readonly projectJson: string
+  readonly warnings: readonly InterchangeWarningInfo[]
+}
+
+export interface InterchangeBridge {
+  export(
+    projectJson: string,
+    format: InterchangeFormatName | string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<InterchangeExportResult>
+  import(
+    bytes: Uint8Array,
+    format: InterchangeFormatName | string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<InterchangeImportResult>
+  exportFile(
+    projectJson: string,
+    outPath: string,
+    format?: InterchangeFormatName | string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<readonly InterchangeWarningInfo[]>
+  importFile(
+    inPath: string,
+    format?: InterchangeFormatName | string,
+    options?: InterchangeOptionsInfo,
+  ): Promise<InterchangeImportResult>
+}
+
+// ---------------------------------------------------------------------------
+// Multicam Sync & Grid Hit-Test
+// ---------------------------------------------------------------------------
+
+export interface SyncMulticamAudioRequest {
+  readonly mediaPaths: readonly string[]
+  readonly timelineFps: number
+  readonly referenceIndex?: number
+}
+
+export interface TimecodeAngleInput {
+  readonly timecode: string
+  readonly fps?: number | null
+}
+
+export interface SyncMulticamTimecodeRequest {
+  readonly angles: readonly TimecodeAngleInput[]
+  readonly timelineFps: number
+  readonly referenceIndex?: number
+}
+
+export interface MulticamSyncAngleResult {
+  readonly angleIndex: number
+  readonly offsetFrames: number
+  readonly offsetSeconds: number
+  readonly confidence: number
+}
+
+export interface MulticamSyncResult {
+  readonly method: MulticamSyncMethodName
+  readonly referenceIndex: number
+  readonly offsets: readonly MulticamSyncAngleResult[]
+  readonly elapsedMs: number
+}
+
+export type MulticamGridLayoutName = '2x2' | '3x3' | string
+
+export interface MulticamBridge {
+  syncAudio(request: SyncMulticamAudioRequest): Promise<MulticamSyncResult>
+  syncTimecode(request: SyncMulticamTimecodeRequest): Promise<MulticamSyncResult>
+  gridHitTest(layout: MulticamGridLayoutName, nx: number, ny: number): Promise<number | null>
+}
+
+// ---------------------------------------------------------------------------
+// 2D Point / Planar / Mask Tracking & 3D Camera Tracking
+// ---------------------------------------------------------------------------
+
+export interface TrackPointRequest {
+  readonly mediaPath: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly referenceFrame: number
+  readonly position: readonly [number, number]
+  readonly secondaryPosition?: readonly [number, number] | null
+  readonly direction?: TrackDirectionName
+  readonly config?: Partial<PointTrackConfigCommand>
+}
+
+export interface TrackPlanarRequest {
+  readonly mediaPath: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly referenceFrame: number
+  readonly quad: PlanarQuad
+  readonly direction?: TrackDirectionName
+  readonly config?: Partial<PlanarTrackConfigCommand>
+}
+
+export interface TrackMaskRequest {
+  readonly mediaPath: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly referenceFrame: number
+  readonly vertices: readonly TrackPathVertex[]
+  readonly direction?: TrackDirectionName
+  readonly config?: Partial<PlanarTrackConfigCommand>
+}
+
+export type CameraFocalLengthMode =
+  | { readonly mode: 'auto' }
+  | { readonly mode: 'fixedMm'; readonly focalLengthMm: number }
+  | { readonly mode: 'fixedPx'; readonly focalLengthPx: number }
+
+export interface CameraSolveConfigInput {
+  readonly focalMode?: CameraFocalLengthMode
+  readonly filmSizeMm?: number
+  readonly maxFeatures?: number
+  readonly gridCols?: number
+  readonly gridRows?: number
+  readonly pyramidLevels?: number
+  readonly kltRadius?: number
+  readonly forwardBackwardThresholdPx?: number
+  readonly minZncc?: number
+  readonly reseedInterval?: number
+  readonly maxBaIterations?: number
+  readonly huberDeltaPx?: number
+  readonly initialFocalPxHint?: number | null
+}
+
+export interface SolveCameraTrackRequest {
+  readonly mediaPath: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly config?: CameraSolveConfigInput
+}
+
+export interface SolvedCameraPose {
+  readonly frame: number
+  readonly position: readonly [number, number, number]
+  readonly orientation: readonly [number, number, number]
+  readonly rotationW2c: readonly [number, number, number, number, number, number, number, number, number]
+  readonly translationW2c: readonly [number, number, number]
+  readonly reprojectionRmsPx: number
+  readonly inlierCount: number
+}
+
+export interface TrackObservation2D {
+  readonly frame: number
+  readonly position: readonly [number, number]
+  readonly reprojectionErrorPx: number
+}
+
+export interface SolvedTrackPoint3D {
+  readonly id: number
+  readonly position: readonly [number, number, number]
+  readonly meanReprojectionErrorPx: number
+  readonly observations: readonly TrackObservation2D[]
+}
+
+export interface CameraSolveResult {
+  readonly width: number
+  readonly height: number
+  readonly startFrame: number
+  readonly focalLengthPx: number
+  readonly focalLengthMm: number
+  readonly filmSizeMm: number
+  readonly principalPoint: readonly [number, number]
+  readonly rmsReprojectionErrorPx: number
+  readonly extractedTrackCount: number
+  readonly poses: readonly SolvedCameraPose[]
+  readonly points3d: readonly SolvedTrackPoint3D[]
+  readonly estimatedMemoryBytes: number
+}
+
+export interface PlaneTargetTransform {
+  readonly position: readonly [number, number, number]
+  readonly orientation: readonly [number, number, number]
+  readonly scale: readonly [number, number, number]
+}
+
+export interface GroundPlaneFit {
+  readonly origin: readonly [number, number, number]
+  readonly normal: readonly [number, number, number]
+  readonly right: readonly [number, number, number]
+  readonly up: readonly [number, number, number]
+  readonly forward: readonly [number, number, number]
+  readonly planeRmsError: number
+  readonly null3d: PlaneTargetTransform
+  readonly text3d: PlaneTargetTransform
+  readonly shadowCatcher: PlaneTargetTransform
+}
+
+export interface GroundPlaneAlignment {
+  readonly plane: GroundPlaneFit
+  readonly worldScale: number
+  readonly alignedSolve: CameraSolveResult
+}
+
+export interface ComputeGroundPlaneRequest {
+  readonly solve: CameraSolveResult
+  readonly pointIds?: readonly number[]
+  readonly selectedPoints?: readonly (readonly [number, number, number])[]
+  readonly targetWorldDistance?: number | null
+  readonly alignSolve?: boolean
+}
+
+export interface TrackerBridge {
+  trackPoint(request: TrackPointRequest): Promise<PointTrackCurve | TwoPointTrackCurve>
+  trackPlanar(request: TrackPlanarRequest): Promise<PlanarTrackCurve>
+  trackMask(request: TrackMaskRequest): Promise<MaskTrackCurve>
+  solveCameraTrack(request: SolveCameraTrackRequest): Promise<CameraSolveResult>
+  computeGroundPlane(request: ComputeGroundPlaneRequest): Promise<GroundPlaneAlignment | GroundPlaneFit>
+}
+
+// ---------------------------------------------------------------------------
+// Roto (SAM 2.1 ONNX Model Store) & Pluggable Inpaint Capabilities
+// ---------------------------------------------------------------------------
+
+export interface RotoModelFileInfo {
+  readonly name: string
+  readonly url: string
+  readonly sha256: string
+  readonly bytes: number
+}
+
+export interface RotoModelStatus {
+  readonly id: string
+  readonly label: string
+  readonly licence: string
+  readonly installed: boolean
+  readonly missing: readonly string[]
+  readonly downloadBytes: number
+  readonly installedBytes: number
+  readonly path: string
+  readonly files: readonly RotoModelFileInfo[]
+}
+
+export interface RotoCapabilities {
+  readonly defaultModelId: string
+  readonly customRotoProviderId?: string | null
+  readonly inpaintProviderId?: string | null
+  readonly inpaintProviderName?: string | null
+  readonly inpaintProviderRemote: boolean
+}
+
+export interface RotoBridge {
+  modelStatus(): Promise<RotoModelStatus>
+  installModelPart(fileName: string): Promise<void>
+  removeModel(): Promise<boolean>
+  promptHash(promptsJson: string): Promise<string>
+  capabilities(): Promise<RotoCapabilities>
 }
