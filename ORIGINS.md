@@ -490,6 +490,20 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/features/editor/components/shapes/` | `v2` | procedural shape modifier stack inspector (Repeater, Wiggle Paths, Zig-Zag, Round Corners, Offset Paths, Merge Paths) and Vitest specs |
+| `desktop/packages/editor-ui/src/features/keyframes/components/graph-editor-model.ts` | `v2` | Value/Speed Graph handle lock/break and Copy/Paste Ease model |
+| `desktop/packages/editor-ui/src/features/keyframes/components/graph-editor-model.test.ts` | `v2` | Vitest specs for Value/Speed Graph model |
+| `desktop/packages/editor-ui/src/features/keyframes/index.ts` | `v2` | public barrel for keyframes feature |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/shapes.json` | `v2` | procedural shape operators, Auto-Orient, and Value/Speed Graph strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
