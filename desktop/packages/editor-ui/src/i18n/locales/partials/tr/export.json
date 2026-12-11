@@ -148,7 +148,12 @@
       "presetDnxHrHq": "DNxHR HQ",
       "presetDnxHrHqx": "DNxHR HQX 10-bit",
       "presetDnxHr444": "DNxHR 444 10-bit",
-      "presetAv1": "AV1 Teslimat"
+      "presetAv1": "AV1 Teslimat",
+      "categoryAll": "Tümü",
+      "categoryWeb": "Web",
+      "categoryMaster": "Master",
+      "categoryAlpha": "Alfa",
+      "categorySequence": "Sekans"
     },
     "videoContainer": {
       "mp4": "Geniş uyumluluk, paylaşmak için ideal",

@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "Automatisch entlang Pfad ausrichten",
-      "description": "Rotation automatisch an der Tangente des Bewegungspfads ausrichten"
+      "description": "Rotation automatisch an der Tangente des Bewegungspfads ausrichten",
+      "off": "Aus",
+      "alongPath": "Entlang Pfad"
     },
     "modifiers": {
       "title": "Form-Operatoren",

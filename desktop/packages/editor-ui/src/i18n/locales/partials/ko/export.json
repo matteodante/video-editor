@@ -148,7 +148,12 @@
       "presetDnxHrHq": "DNxHR HQ",
       "presetDnxHrHqx": "DNxHR HQX 10비트",
       "presetDnxHr444": "DNxHR 444 10비트",
-      "presetAv1": "AV1 배포"
+      "presetAv1": "AV1 배포",
+      "categoryAll": "전체",
+      "categoryWeb": "웹",
+      "categoryMaster": "마스터",
+      "categoryAlpha": "알파",
+      "categorySequence": "시퀀스"
     },
     "videoContainer": {
       "mp4": "광범위한 지원, 공유에 적합",

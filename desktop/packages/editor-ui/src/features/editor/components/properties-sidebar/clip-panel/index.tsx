@@ -699,16 +699,16 @@ const CompactAutoOrientRow = memo(function CompactAutoOrientRow({
 
   return (
     <PropertySection
-      title={t('shapes.autoOrient.label')}
+      title={t('shapes.autoOrient.title')}
       icon={Compass}
       defaultOpen={mode !== 'off'}
     >
-      <PropertyRow label={t('shapes.autoOrient.label')}>
+      <PropertyRow label={t('shapes.autoOrient.title')}>
         <Select value={mode} onValueChange={handleChange}>
           <SelectTrigger
             className="h-7 text-xs"
             data-testid="clip-auto-orient-select"
-            aria-label={t('shapes.autoOrient.label')}
+            aria-label={t('shapes.autoOrient.title')}
           >
             <SelectValue />
           </SelectTrigger>

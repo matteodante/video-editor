@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "パスに沿って自動方向",
-      "description": "モーションパスの接線方向に合わせて回転を自動調整します"
+      "description": "モーションパスの接線方向に合わせて回転を自動調整します",
+      "off": "オフ",
+      "alongPath": "パスに沿う"
     },
     "modifiers": {
       "title": "シェイプオペレーター",

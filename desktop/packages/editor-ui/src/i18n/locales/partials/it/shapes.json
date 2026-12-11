@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "Auto-orientamento lungo il tracciato",
-      "description": "Allinea automaticamente la rotazione alla tangente del tracciato di movimento"
+      "description": "Allinea automaticamente la rotazione alla tangente del tracciato di movimento",
+      "off": "Disattivato",
+      "alongPath": "Lungo il tracciato"
     },
     "modifiers": {
       "title": "Operatori forma",

@@ -10,12 +10,12 @@ export type ExportPresetCategory = 'all' | 'web' | 'master' | 'alpha' | 'sequenc
 
 const CATEGORY_ORDER: readonly ExportPresetCategory[] = ['all', 'web', 'master', 'alpha', 'sequence']
 
-const CATEGORY_LABELS: Record<ExportPresetCategory, { key: string; fallback: string }> = {
-  all: { key: 'common.all', fallback: 'All' },
-  web: { key: 'export.settings.categoryWeb', fallback: 'Web' },
-  master: { key: 'export.settings.categoryMaster', fallback: 'Master' },
-  alpha: { key: 'export.settings.categoryAlpha', fallback: 'Alpha' },
-  sequence: { key: 'export.settings.categorySequence', fallback: 'Sequence' },
+const CATEGORY_LABELS: Record<ExportPresetCategory, string> = {
+  all: 'export.settings.categoryAll',
+  web: 'export.settings.categoryWeb',
+  master: 'export.settings.categoryMaster',
+  alpha: 'export.settings.categoryAlpha',
+  sequence: 'export.settings.categorySequence',
 }
 
 export function classifyExportPresetCategory(
@@ -96,7 +96,7 @@ export function ExportPresetGrid({
           >
             {availableCategories.map((cat) => {
               const selected = effectiveCategory === cat
-              const labelMeta = CATEGORY_LABELS[cat]
+              const labelKey = CATEGORY_LABELS[cat]
               return (
                 <button
                   key={cat}
@@ -111,7 +111,7 @@ export function ExportPresetGrid({
                       : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
                   }`}
                 >
-                  {t(labelMeta.key, { defaultValue: labelMeta.fallback })}
+                  {t(labelKey)}
                 </button>
               )
             })}

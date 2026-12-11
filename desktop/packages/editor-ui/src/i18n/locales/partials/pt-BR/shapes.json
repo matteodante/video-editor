@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "Orientação automática no caminho",
-      "description": "Alinha automaticamente a rotação à tangente do caminho de movimento"
+      "description": "Alinha automaticamente a rotação à tangente do caminho de movimento",
+      "off": "Desativado",
+      "alongPath": "Ao longo do caminho"
     },
     "modifiers": {
       "title": "Operadores de forma",

@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "Yol boyunca otomatik yönlendir",
-      "description": "Döndürmeyi hareket yolunun teğetine otomatik olarak hizalar"
+      "description": "Döndürmeyi hareket yolunun teğetine otomatik olarak hizalar",
+      "off": "Kapalı",
+      "alongPath": "Yol boyunca"
     },
     "modifiers": {
       "title": "Şekil Operatörleri",

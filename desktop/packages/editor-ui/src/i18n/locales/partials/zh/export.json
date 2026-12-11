@@ -148,7 +148,12 @@
       "presetDnxHrHq": "DNxHR HQ",
       "presetDnxHrHqx": "DNxHR HQX 10 位",
       "presetDnxHr444": "DNxHR 444 10 位",
-      "presetAv1": "AV1 交付"
+      "presetAv1": "AV1 交付",
+      "categoryAll": "全部",
+      "categoryWeb": "网络",
+      "categoryMaster": "母版",
+      "categoryAlpha": "Alpha",
+      "categorySequence": "序列"
     },
     "videoContainer": {
       "mp4": "兼容性广，适合分享",

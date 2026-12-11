@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "Auto-Orient Along Path",
-      "description": "Align rotation automatically with the spatial motion path tangent"
+      "description": "Align rotation automatically with the spatial motion path tangent",
+      "off": "Off",
+      "alongPath": "Along Path"
     },
     "modifiers": {
       "title": "Shape Operators",

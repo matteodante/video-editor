@@ -148,7 +148,12 @@
       "presetDnxHrHq": "DNxHR HQ",
       "presetDnxHrHqx": "DNxHR HQX 10 bits",
       "presetDnxHr444": "DNxHR 444 10 bits",
-      "presetAv1": "Entrega AV1"
+      "presetAv1": "Entrega AV1",
+      "categoryAll": "Todo",
+      "categoryWeb": "Web",
+      "categoryMaster": "Máster",
+      "categoryAlpha": "Alfa",
+      "categorySequence": "Secuencia"
     },
     "videoContainer": {
       "mp4": "Compatible con casi cualquier reproductor",

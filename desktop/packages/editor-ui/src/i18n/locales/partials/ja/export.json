@@ -148,7 +148,12 @@
       "presetDnxHrHq": "DNxHR HQ",
       "presetDnxHrHqx": "DNxHR HQX 10ビット",
       "presetDnxHr444": "DNxHR 444 10ビット",
-      "presetAv1": "AV1 配信"
+      "presetAv1": "AV1 配信",
+      "categoryAll": "すべて",
+      "categoryWeb": "Web",
+      "categoryMaster": "マスター",
+      "categoryAlpha": "アルファ",
+      "categorySequence": "シーケンス"
     },
     "videoContainer": {
       "mp4": "対応プレーヤーが多く、共有に最適",

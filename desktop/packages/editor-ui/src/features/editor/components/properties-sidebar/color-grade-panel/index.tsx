@@ -140,7 +140,7 @@ export const ColorGradePanel = memo(function ColorGradePanel({
                   )}
                 >
                   <Sparkles className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{t('effects.title')}</span>
+                  <span className="truncate">{t('effects.section.title')}</span>
                 </button>
                 <button
                   type="button"
@@ -156,7 +156,7 @@ export const ColorGradePanel = memo(function ColorGradePanel({
                   )}
                 >
                   <Diamond className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{t('timeline.keyframeEditor.colorsHeading')}</span>
+                  <span className="truncate">{t('timeline.keyframeEditor.legend.colorsHeading')}</span>
                 </button>
               </div>
               {compactRightTab === 'effects' ? (

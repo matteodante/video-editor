@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "패스를 따라 자동 방향",
-      "description": "모션 패스의 접선 방향에 맞춰 회전을 자동으로 정렬합니다"
+      "description": "모션 패스의 접선 방향에 맞춰 회전을 자동으로 정렬합니다",
+      "off": "끄기",
+      "alongPath": "패스 따라가기"
     },
     "modifiers": {
       "title": "셰이프 연산자",

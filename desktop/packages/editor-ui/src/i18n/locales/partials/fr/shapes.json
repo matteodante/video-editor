@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "Orientation automatique sur la trajectoire",
-      "description": "Aligne automatiquement la rotation sur la tangente de la trajectoire"
+      "description": "Aligne automatiquement la rotation sur la tangente de la trajectoire",
+      "off": "Désactivé",
+      "alongPath": "Sur la trajectoire"
     },
     "modifiers": {
       "title": "Opérateurs de forme",

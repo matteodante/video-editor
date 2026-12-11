@@ -2,7 +2,9 @@
   "shapes": {
     "autoOrient": {
       "title": "沿路径自动定向",
-      "description": "根据运动路径切线方向自动对齐旋转角度"
+      "description": "根据运动路径切线方向自动对齐旋转角度",
+      "off": "关闭",
+      "alongPath": "沿路径"
     },
     "modifiers": {
       "title": "形状运算符",

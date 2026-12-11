@@ -29,6 +29,8 @@ function shapesPartial(lang: string): Record<string, unknown> | undefined {
 const KEYS = [
   'shapes.autoOrient.title',
   'shapes.autoOrient.description',
+  'shapes.autoOrient.off',
+  'shapes.autoOrient.alongPath',
   'shapes.modifiers.title',
   'shapes.modifiers.add',
   'shapes.modifiers.empty',

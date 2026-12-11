@@ -317,10 +317,21 @@ describe('i18n 10-locale completeness for new toolbar keys', () => {
       'plugins.manager.title',
       'wasmAe.installDialog.title',
       'wasmAe.aeImportDialog.title',
+      'effects.section.title',
+      'timeline.keyframeEditor.legend.colorsHeading',
+      'shapes.autoOrient.title',
+      'shapes.autoOrient.off',
+      'shapes.autoOrient.alongPath',
+      'export.settings.categoryAll',
+      'export.settings.categoryWeb',
+      'export.settings.categoryMaster',
+      'export.settings.categoryAlpha',
+      'export.settings.categorySequence',
     ] as const
 
     for (const lang of SUPPORTED_LANGUAGE_CODES) {
       const tree = localeTree(lang) as Record<string, unknown>
+      const t = localeTranslator(lang)
       for (const key of requiredKeys) {
         let cur: unknown = tree
         for (const part of key.split('.')) {
@@ -333,6 +344,8 @@ describe('i18n 10-locale completeness for new toolbar keys', () => {
           typeof cur === 'string' && cur.trim().length > 0,
           `${lang}: ${key} must be a non-empty translation`,
         ).toBe(true)
+        const translated = t(key)
+        expect(translated, `${lang}: ${key} must not fall back to raw dot-path`).not.toBe(key)
       }
     }
   })
