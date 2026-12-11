@@ -24,14 +24,14 @@ OUT="$root/vendor/ffmpeg/macos-$arch"
 WORK="$root/vendor/ffmpeg/build"
 CONFIGURE="--enable-shared --disable-static --enable-pic --disable-autodetect --enable-videotoolbox --enable-audiotoolbox \
 --enable-zlib --enable-libvpx --enable-libdav1d --enable-libsvtav1 --enable-libopus --pkg-config-flags=--static \
---disable-programs --disable-doc --disable-network --install-name-dir=@rpath \
+--disable-programs --disable-doc --disable-debug --disable-network --install-name-dir=@rpath \
 --extra-cflags=-mmacosx-version-min=$MIN_MACOS --extra-ldflags=-mmacosx-version-min=$MIN_MACOS"
 # configure records its line in avcodec_configuration(); installing through NEUTRAL, a symlink to OUT, keeps the checkout
 # path out of the shipped dylibs. The codec libraries build and install as static libraries in DEPS, a neutral folder of
 # their own, and FFmpeg finds them only through DEPS's pkg-config folder, never a system or Homebrew copy.
 NEUTRAL=/tmp/video-editor-ffmpeg-macos
 DEPS=/tmp/video-editor-ffmpeg-macos-deps
-STAMP="$VERSION $SHA256 $CODEC_LIBS_STAMP neutral-prefix-v1 $CONFIGURE"
+STAMP="$VERSION $SHA256 $CODEC_LIBS_STAMP neutral-prefix-v1 strip-x-v1 $CONFIGURE"
 
 if [ -f "$OUT/lib/libavcodec.dylib" ] && [ "$(cat "$OUT/stamp.txt" 2>/dev/null)" = "$STAMP" ]; then
   echo "build-ffmpeg-shared: $OUT is already FFmpeg $VERSION built this way"
@@ -106,6 +106,9 @@ fi
 codec_libs_check_config "$SRC"
 for lib in "$OUT"/lib/*.dylib; do
   [ -L "$lib" ] && continue
+  # Strip local and debug symbols while preserving global symbols required for dynamic linking, then re-sign ad-hoc.
+  strip -x "$lib"
+  codesign --force --sign - "$lib"
   if otool -L "$lib" | tail -n +2 | grep -v -e '@rpath/' -e '/usr/lib/' -e '/System/Library/' >/dev/null; then
     echo "build-ffmpeg-shared: $lib links outside the system:" >&2
     otool -L "$lib" >&2

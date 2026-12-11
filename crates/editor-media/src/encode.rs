@@ -72,6 +72,65 @@ pub enum EncodeBackend {
     Nvenc(crate::decode::D3d11Device),
 }
 
+/// Static HDR10 metadata (SMPTE ST 2086 mastering display colour volume and CTA-861.3 content light level).
+///
+/// Chromaticity coordinates use SMPTE ST 2086 units of `1 / 50_000` (0.00002), and luminances use units of
+/// `1 / 10_000` cd/m² (0.0001 nits), matching both FFmpeg rationals and the ISO BMFF `mdcv` box without rounding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hdr10Metadata {
+    /// CIE 1931 xy chromaticity of mastering display primaries in `(R, G, B)` order (`1 / 50_000` units).
+    pub display_primaries_50000: [[u16; 2]; 3],
+    /// CIE 1931 xy chromaticity of the mastering display white point (`1 / 50_000` units).
+    pub white_point_50000: [u16; 2],
+    /// Minimum mastering display luminance in `1 / 10_000` cd/m² units (e.g. `50` = `0.005` cd/m²).
+    pub min_luminance_10000: u32,
+    /// Maximum mastering display luminance in `1 / 10_000` cd/m² units (e.g. `10_000_000` = `1000` cd/m²).
+    pub max_luminance_10000: u32,
+    /// Maximum Content Light Level (`MaxCLL`) in cd/m² (0 if unspecified).
+    pub max_cll: u32,
+    /// Maximum Frame-Average Light Level (`MaxFALL`) in cd/m² (0 if unspecified).
+    pub max_fall: u32,
+}
+
+impl Hdr10Metadata {
+    /// SMPTE ST 2086 Display P3 (D65) mastering display at `0.005..1000` cd/m² with `MaxCLL=1000`, `MaxFALL=400`.
+    pub const DISPLAY_P3_D65_1000_NITS: Self = Self {
+        display_primaries_50000: [
+            [34_000, 16_000], // Red   (0.680, 0.320)
+            [13_250, 34_500], // Green (0.265, 0.690)
+            [7_500, 3_000],   // Blue  (0.150, 0.060)
+        ],
+        white_point_50000: [15_635, 16_450], // D65 (0.3127, 0.3290)
+        min_luminance_10000: 50,             // 0.0050 cd/m²
+        max_luminance_10000: 10_000_000,     // 1000.0 cd/m²
+        max_cll: 1000,
+        max_fall: 400,
+    };
+
+    /// SMPTE ST 2086 BT.2020 (D65) mastering display at `0.005..1000` cd/m² with `MaxCLL=1000`, `MaxFALL=400`.
+    pub const BT2020_D65_1000_NITS: Self = Self {
+        display_primaries_50000: [
+            [35_400, 14_600], // Red   (0.708, 0.292)
+            [8_500, 39_850],  // Green (0.170, 0.797)
+            [6_550, 2_300],   // Blue  (0.131, 0.046)
+        ],
+        white_point_50000: [15_635, 16_450], // D65 (0.3127, 0.3290)
+        min_luminance_10000: 50,             // 0.0050 cd/m²
+        max_luminance_10000: 10_000_000,     // 1000.0 cd/m²
+        max_cll: 1000,
+        max_fall: 400,
+    };
+
+    /// Default HDR10 metadata when encoding BT.2020 + SMPTE ST 2084 PQ; `None` for SDR and HLG.
+    pub fn default_for_color(color: ColorInfo) -> Option<Self> {
+        if color.primaries == Primaries::Bt2020 && color.transfer == Transfer::Pq {
+            Some(Self::DISPLAY_P3_D65_1000_NITS)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct EncodeSettings {
     pub backend: EncodeBackend,
@@ -180,6 +239,7 @@ pub struct VideoEncoder {
     frames_ctx: *mut ff::AVBufferRef,
     packet: *mut ff::AVPacket,
     audio: Option<AudioEncoderState>,
+    hdr10: Option<Hdr10Metadata>,
     sw_format: editor_types::PixelFormat,
     path: PathBuf,
     frames: i64,
@@ -236,8 +296,152 @@ fn color_fields(color: ColorInfo) -> (u32, u32, u32, u32) {
     )
 }
 
+fn fill_mastering_display(dst: &mut ff::AVMasteringDisplayMetadata, meta: Hdr10Metadata) {
+    for (i, [x, y]) in meta.display_primaries_50000.into_iter().enumerate() {
+        dst.display_primaries[i][0] = ff::AVRational {
+            num: i32::from(x),
+            den: 50_000,
+        };
+        dst.display_primaries[i][1] = ff::AVRational {
+            num: i32::from(y),
+            den: 50_000,
+        };
+    }
+    dst.white_point[0] = ff::AVRational {
+        num: i32::from(meta.white_point_50000[0]),
+        den: 50_000,
+    };
+    dst.white_point[1] = ff::AVRational {
+        num: i32::from(meta.white_point_50000[1]),
+        den: 50_000,
+    };
+    dst.min_luminance = ff::AVRational {
+        num: meta.min_luminance_10000 as i32,
+        den: 10_000,
+    };
+    dst.max_luminance = ff::AVRational {
+        num: meta.max_luminance_10000 as i32,
+        den: 10_000,
+    };
+    dst.has_primaries = 1;
+    dst.has_luminance = 1;
+}
+
+unsafe fn attach_hdr10_coded_side_data(
+    sd: *mut *mut ff::AVPacketSideData,
+    nb_sd: *mut std::ffi::c_int,
+    meta: Hdr10Metadata,
+) -> Result<(), Error> {
+    unsafe {
+        if ff::av_packet_side_data_get(
+            *sd,
+            *nb_sd,
+            ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+        )
+        .is_null()
+        {
+            let mut size = 0usize;
+            let mdm = ff::av_mastering_display_metadata_alloc_size(&mut size);
+            if mdm.is_null() {
+                return Err(plain(
+                    "av_mastering_display_metadata_alloc_size",
+                    "out of memory",
+                ));
+            }
+            fill_mastering_display(&mut *mdm, meta);
+            let added = ff::av_packet_side_data_add(
+                sd,
+                nb_sd,
+                ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+                mdm.cast(),
+                size,
+                0,
+            );
+            if added.is_null() {
+                ff::av_free(mdm.cast());
+                return Err(plain(
+                    "av_packet_side_data_add(mastering_display)",
+                    "out of memory",
+                ));
+            }
+        }
+        if (meta.max_cll > 0 || meta.max_fall > 0)
+            && ff::av_packet_side_data_get(
+                *sd,
+                *nb_sd,
+                ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+            )
+            .is_null()
+        {
+            let mut size = 0usize;
+            let cll = ff::av_content_light_metadata_alloc(&mut size);
+            if cll.is_null() {
+                return Err(plain("av_content_light_metadata_alloc", "out of memory"));
+            }
+            (*cll).MaxCLL = meta.max_cll;
+            (*cll).MaxFALL = meta.max_fall;
+            let added = ff::av_packet_side_data_add(
+                sd,
+                nb_sd,
+                ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+                cll.cast(),
+                size,
+                0,
+            );
+            if added.is_null() {
+                ff::av_free(cll.cast());
+                return Err(plain(
+                    "av_packet_side_data_add(content_light_level)",
+                    "out of memory",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+unsafe fn attach_hdr10_frame_side_data(
+    frame: *mut ff::AVFrame,
+    meta: Hdr10Metadata,
+) -> Result<(), Error> {
+    unsafe {
+        let mdm = ff::av_mastering_display_metadata_create_side_data(frame);
+        if mdm.is_null() {
+            return Err(plain(
+                "av_mastering_display_metadata_create_side_data",
+                "out of memory",
+            ));
+        }
+        fill_mastering_display(&mut *mdm, meta);
+        if meta.max_cll > 0 || meta.max_fall > 0 {
+            let cll = ff::av_content_light_metadata_create_side_data(frame);
+            if cll.is_null() {
+                return Err(plain(
+                    "av_content_light_metadata_create_side_data",
+                    "out of memory",
+                ));
+            }
+            (*cll).MaxCLL = meta.max_cll;
+            (*cll).MaxFALL = meta.max_fall;
+        }
+        Ok(())
+    }
+}
+
 impl VideoEncoder {
     pub fn create(path: &Path, settings: &EncodeSettings) -> Result<Self, Error> {
+        Self::create_with_hdr_metadata(
+            path,
+            settings,
+            Hdr10Metadata::default_for_color(settings.color),
+        )
+    }
+
+    pub fn create_with_hdr_metadata(
+        path: &Path,
+        settings: &EncodeSettings,
+        hdr10: Option<Hdr10Metadata>,
+    ) -> Result<Self, Error> {
         if path.exists() {
             return Err(plain(
                 "create",
@@ -262,6 +466,7 @@ impl VideoEncoder {
             frames_ctx: ptr::null_mut(),
             packet: ptr::null_mut(),
             audio: None,
+            hdr10,
             sw_format,
             path: path.to_path_buf(),
             frames: 0,
@@ -431,6 +636,13 @@ impl VideoEncoder {
             (*c).color_trc = transfer as _;
             (*c).colorspace = matrix as _;
             (*c).color_range = range as _;
+            if let Some(meta) = hdr10 {
+                attach_hdr10_coded_side_data(
+                    &mut (*c).coded_side_data,
+                    &mut (*c).nb_coded_side_data,
+                    meta,
+                )?;
+            }
             if (*(*enc.output).oformat).flags & ff::AVFMT_GLOBALHEADER as i32 != 0 {
                 (*c).flags |= ff::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
             }
@@ -441,6 +653,13 @@ impl VideoEncoder {
             let r = ff::avcodec_parameters_from_context((*enc.stream).codecpar, c);
             if r < 0 {
                 return Err(err("avcodec_parameters_from_context", r));
+            }
+            if let Some(meta) = hdr10 {
+                attach_hdr10_coded_side_data(
+                    &mut (*(*enc.stream).codecpar).coded_side_data,
+                    &mut (*(*enc.stream).codecpar).nb_coded_side_data,
+                    meta,
+                )?;
             }
             (*enc.stream).time_base = (*c).time_base;
             (*enc.stream).avg_frame_rate = (*c).framerate;
@@ -510,6 +729,9 @@ impl VideoEncoder {
             (*f).color_trc = (*self.codec).color_trc;
             (*f).colorspace = (*self.codec).colorspace;
             (*f).color_range = (*self.codec).color_range;
+            if let Some(meta) = self.hdr10 {
+                attach_hdr10_frame_side_data(f, meta)?;
+            }
             // VideoToolbox fails every HLG frame (-12902) whose pixel buffer does not carry its colour, PQ or
             // not; SDR buffers stay untagged, as they always were.
             #[cfg(target_os = "macos")]
@@ -1070,5 +1292,103 @@ mod tests {
             drop(dec);
             let _ = std::fs::remove_file(&path);
         }
+    }
+
+    #[test]
+    fn default_hdr10_metadata_only_applies_to_bt2020_pq() {
+        let pq = ColorInfo {
+            primaries: Primaries::Bt2020,
+            transfer: Transfer::Pq,
+            matrix: Matrix::Bt2020Ncl,
+            range: Range::Limited,
+        };
+        assert_eq!(
+            Hdr10Metadata::default_for_color(pq),
+            Some(Hdr10Metadata::DISPLAY_P3_D65_1000_NITS)
+        );
+        let hlg = ColorInfo {
+            transfer: Transfer::Hlg,
+            ..pq
+        };
+        assert_eq!(Hdr10Metadata::default_for_color(hlg), None);
+        let sdr = ColorInfo {
+            primaries: Primaries::Bt709,
+            transfer: Transfer::Bt709,
+            matrix: Matrix::Bt709,
+            range: Range::Limited,
+        };
+        assert_eq!(Hdr10Metadata::default_for_color(sdr), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pq_writes_mastering_display_and_cll_side_data_while_sdr_writes_none() {
+        let pq_path = std::env::temp_dir().join(format!(
+            "editor-media-hdr10-meta-{}.mp4",
+            std::process::id()
+        ));
+        let sdr_path = std::env::temp_dir().join(format!(
+            "editor-media-sdr-no-hdr10-meta-{}.mp4",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&pq_path);
+        let _ = std::fs::remove_file(&sdr_path);
+
+        let custom = Hdr10Metadata {
+            max_cll: 1200,
+            max_fall: 350,
+            ..Hdr10Metadata::BT2020_D65_1000_NITS
+        };
+        let mut s = settings();
+        s.color = ColorInfo {
+            primaries: Primaries::Bt2020,
+            transfer: Transfer::Pq,
+            matrix: Matrix::Bt2020Ncl,
+            range: Range::Limited,
+        };
+        let mut enc = VideoEncoder::create_with_hdr_metadata(&pq_path, &s, Some(custom))
+            .expect("hevc_videotoolbox HDR10");
+        for i in 0..4 {
+            let surface = enc.surface().unwrap();
+            enc.send(surface, i).unwrap();
+        }
+        enc.finish().unwrap();
+
+        let probed = crate::probe::probe_video_color_metadata(&pq_path).unwrap();
+        let mdm = probed
+            .mastering_display
+            .expect("PQ stream must carry mastering display metadata");
+        assert!(mdm.has_primaries && mdm.has_luminance);
+        assert_eq!(
+            mdm.display_primaries[0],
+            [(35_400, 50_000), (14_600, 50_000)]
+        );
+        assert_eq!(
+            mdm.display_primaries[1],
+            [(8_500, 50_000), (39_850, 50_000)]
+        );
+        assert_eq!(mdm.display_primaries[2], [(6_550, 50_000), (2_300, 50_000)]);
+        assert_eq!(mdm.white_point, [(15_635, 50_000), (16_450, 50_000)]);
+        assert_eq!(mdm.min_luminance, (50, 10_000));
+        assert_eq!(mdm.max_luminance, (10_000_000, 10_000));
+        let cll = probed
+            .content_light_level
+            .expect("PQ stream must carry content light level metadata");
+        assert_eq!((cll.max_cll, cll.max_fall), (1200, 350));
+
+        let sdr = settings();
+        let mut enc = VideoEncoder::create(&sdr_path, &sdr).expect("hevc_videotoolbox SDR");
+        for i in 0..4 {
+            let surface = enc.surface().unwrap();
+            enc.send(surface, i).unwrap();
+        }
+        enc.finish().unwrap();
+
+        let probed_sdr = crate::probe::probe_video_color_metadata(&sdr_path).unwrap();
+        assert_eq!(probed_sdr.mastering_display, None);
+        assert_eq!(probed_sdr.content_light_level, None);
+
+        let _ = std::fs::remove_file(&pq_path);
+        let _ = std::fs::remove_file(&sdr_path);
     }
 }
