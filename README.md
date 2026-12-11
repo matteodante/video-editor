@@ -12,13 +12,13 @@
   </p>
 
   <p>
-    <a href="https://matteodante.github.io/video-editor/">Website</a> &nbsp;·&nbsp;
-    <a href="#download">Download</a> &nbsp;·&nbsp;
-    <a href="#let-claude-code-install-it-for-you">Claude Code Setup</a> &nbsp;·&nbsp;
-    <a href="#what-you-can-make">What You Can Make</a> &nbsp;·&nbsp;
-    <a href="#how-it-compares">How It Compares</a> &nbsp;·&nbsp;
-    <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
-    <a href="#features-plugins--automation">Features</a>
+    <a href="https://matteodante.github.io/video-editor/">🌐 Website</a> &nbsp;·&nbsp;
+    <a href="#download">⬇️ Download</a> &nbsp;·&nbsp;
+    <a href="#claude-code">🤖 Claude Code</a> &nbsp;·&nbsp;
+    <a href="#what-you-can-make">🎬 Showcase</a> &nbsp;·&nbsp;
+    <a href="#how-it-compares">⚖️ Compare</a> &nbsp;·&nbsp;
+    <a href="#benchmarks">⚡ Benchmarks</a> &nbsp;·&nbsp;
+    <a href="#features">🧩 Features</a>
   </p>
 </div>
 
@@ -28,7 +28,7 @@
 
 4K editing, 10-bit color, 3D titles, and pro audio in one fast local app. Free, open source, and offline.
 
-## Sponsored by
+## 💚 Sponsored by
 
 <table>
   <tr>
@@ -46,14 +46,18 @@
 
 ---
 
-## Download
+<a id="download"></a>
+
+## ⬇️ Download
 
 | Platform | Installer | First-launch note |
 | :--- | :--- | :--- |
-| **macOS** (Apple silicon) | [**Download DMG**](https://github.com/matteodante/video-editor/releases/latest) | Unsigned build: drag to **Applications**, open once, then **System Settings › Privacy &amp; Security › Open Anyway**. |
-| **Windows 10 / 11** (x64) | [**Download EXE**](https://github.com/matteodante/video-editor/releases/latest) | Unsigned build: if SmartScreen asks the first time, click **More info › Run anyway**. |
+| 🍎 **macOS** (Apple silicon) | [**Download DMG**](https://github.com/matteodante/video-editor/releases/latest) | Unsigned build: drag to **Applications**, open once, then **System Settings › Privacy &amp; Security › Open Anyway**. |
+| 🪟 **Windows 10 / 11** (x64) | [**Download EXE**](https://github.com/matteodante/video-editor/releases/latest) | Unsigned build: if SmartScreen asks the first time, click **More info › Run anyway**. |
 
-### Let Claude Code install it for you
+<a id="claude-code"></a>
+
+### 🤖 Let Claude Code install it for you
 
 Paste this into **Claude Code** (or **Cursor** / **Codex**) to install and connect everything automatically:
 
@@ -61,43 +65,45 @@ Paste this into **Claude Code** (or **Cursor** / **Codex**) to install and conne
 Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md and install Video Editor from https://github.com/matteodante/video-editor/releases/latest for my OS. Connect the MCP server and skill (or guide me to click AI Agents -> Connect Claude & Cursor inside the app), then verify everything works by running a quick probe test.
 ```
 
-> **Already installed the app?** Open the top menu and click **AI Agents › Connect Claude &amp; Cursor** — one click, zero terminal commands.
+> 💡 **Already installed the app?** Open the top menu and click **AI Agents › Connect Claude &amp; Cursor** — one click, zero terminal commands.
 
 ---
 
-## What You Can Make
+<a id="what-you-can-make"></a>
 
-### 60 fps editing
+## 🎬 What You Can Make
+
+### ⚡ 60 fps editing
 
 Cut 4K clips, sync multi-cam shoots, or edit interviews by deleting words.
 
 ![Video Editor 2.1 Color Workspace with RGB Parade, Real 3D Particles, and 48 kHz Audio Mixer](docs/media/banner-color-3d.jpg)
 
-### True 10-bit color
+### 🎨 True 10-bit color
 
 Grade log footage with Wheels, Curves, `.cube` LUTs, and live scopes.
 
 ![Original footage vs 10-bit GPU Color Grade and Bloom](docs/media/compare-color-grade.webp)
 
-### Real 3D &amp; particles
+### 🧊 Real 3D &amp; particles
 
 Extrude 3D titles, light scenes with soft shadows, and render 50k particles.
 
 ![Original clip vs 3D Extruded Text, Lights, and GPU Particles](docs/media/compare-3d-particles.webp)
 
-### Motion graphics
+### ✨ Motion graphics
 
 Animate headlines letter by letter with paths, shadows, and glows.
 
 ![Original clip vs Kinetic Text Animators and Layer Styles](docs/media/compare-motion-fx.webp)
 
-### Built-in audio studio
+### 🎛️ Built-in audio studio
 
 Mix tracks, isolate voices offline, and load CLAP, VST3, or AudioUnit plugins.
 
 ![Audio workspace with Track Mixer, Voice Isolation, and loudness meters](docs/media/workspace-audio.jpg)
 
-### Edit with Claude Code
+### 🤖 Edit with Claude Code
 
 Describe the cut—Claude Code edits to the beat, checks real frames, and exports.
 
@@ -105,7 +111,7 @@ Describe the cut—Claude Code edits to the beat, checks real frames, and export
 
 <p align="center"><sub><strong>Edited by Claude Code inside Video Editor</strong> — cut to the beat, then zoomed out of the live Preview.</sub></p>
 
-### Slow-mo &amp; 180° motion blur
+### 🎞️ Slow-mo &amp; 180° motion blur
 
 Smooth `0.15x` optical-flow slow motion and natural 180° motion blur—built in free.
 
@@ -115,26 +121,30 @@ Smooth `0.15x` optical-flow slow motion and natural 180° motion blur—built in
 
 ---
 
-## How It Compares
+<a id="how-it-compares"></a>
+
+## ⚖️ How It Compares
 
 Pro finishing tools locally, for free—at **5x–9x less memory** than peer open-source editors.
 
 | What matters when you edit | **Video Editor** | DaVinci Resolve Free | CapCut Free | Premiere + AE | Browser / Other OSS |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **True 4K 10-bit export** | **Free** | Limited on Win/Linux | Paid Pro | $35–$60/mo | Browser-bound or 8-bit |
-| **Smooth slow motion (Optical Flow)** | **Free** | Paid ($295 Studio) | Paid Pro | Paid plugins | Usually missing |
-| **Cinematic 180° motion blur** | **Free** | Paid ($295 Studio) | Paid Pro | Paid plugin ($100+) | Usually missing |
-| **3D titles, lights &amp; particles** | **Same timeline** | Separate Fusion page | Basic templates | Separate app (AE) | Rarely combined |
-| **Local transcription &amp; text cuts** | **Free &amp; offline** | Paid ($295 Studio) | Cloud limits | Cloud subscription | Rarely built in |
-| **AI agent editing (Claude Code)** | **Built in** | Studio scripting only | None | None | Limited or none |
-| **Memory used (4K export, Mac M4)** | **708 MB** | Heavy | Medium | Heavy | **3.5 – 6.6 GB** |
-| **Account, cloud, watermarks** | **None** | None | Account + watermarks | Mandatory account | Varies |
+| **True 4K 10-bit export** | ✅ **Free** | Limited on Win/Linux | Paid Pro | $35–$60/mo | Browser-bound or 8-bit |
+| **Smooth slow motion (Optical Flow)** | ✅ **Free** | Paid ($295 Studio) | Paid Pro | Paid plugins | Usually missing |
+| **Cinematic 180° motion blur** | ✅ **Free** | Paid ($295 Studio) | Paid Pro | Paid plugin ($100+) | Usually missing |
+| **3D titles, lights &amp; particles** | ✅ **Same timeline** | Separate Fusion page | Basic templates | Separate app (AE) | Rarely combined |
+| **Local transcription &amp; text cuts** | ✅ **Free &amp; offline** | Paid ($295 Studio) | Cloud limits | Cloud subscription | Rarely built in |
+| **AI agent editing (Claude Code)** | ✅ **Built in** | Studio scripting only | None | None | Limited or none |
+| **Memory used (4K export, Mac M4)** | ✅ **708 MB** | Heavy | Medium | Heavy | **3.5 – 6.6 GB** |
+| **Account, cloud, watermarks** | ✅ **None** | None | Account + watermarks | Mandatory account | Varies |
 
-> **When to use something else:** Resolve Studio for studio DI, Premiere/AE for `.prproj`/`.aep` handoffs, or a browser tool for quick trims.
+> 🧭 **When to use something else:** Resolve Studio for studio DI, Premiere/AE for `.prproj`/`.aep` handoffs, or a browser tool for quick trims.
 
 ---
 
-## Benchmarks
+<a id="benchmarks"></a>
+
+## ⚡ Benchmarks
 
 Median of repeated runs on real hardware, verified with `ffprobe` for true 10-bit output.
 
@@ -152,7 +162,7 @@ Median of repeated runs on real hardware, verified with `ffprobe` for true 10-bi
 <!-- /bench:headline -->
 
 <details>
-<summary><strong>Full per-machine benchmark tables (Apple M4 &amp; RTX 5070 Ti)</strong></summary>
+<summary><strong>📊 Full per-machine benchmark tables (Apple M4 &amp; RTX 5070 Ti)</strong></summary>
 
 <br/>
 
@@ -204,11 +214,13 @@ Reproduce on your own machine (generates its own 4K test clips): `node scripts/b
 
 ---
 
-## Features, Plugins &amp; Automation
+<a id="features"></a>
+
+## 🧩 Features, Plugins &amp; Automation
 
 Every major capability, what it does under the hood, and when to reach for it.
 
-### Editing &amp; Timeline
+### ✂️ Editing &amp; Timeline
 
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
@@ -221,7 +233,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | **Optical-flow speed ramps** | GPU optical-flow frame interpolation down to `0.15x` with curve control | Smooth slow motion and speed-ramped transitions |
 | **180° vector motion blur** | GPU motion-vector shutter blur in a single render pass | Making crisp drone, action, or retimed footage look cinematic |
 
-### Color, HDR &amp; Keying
+### 🎨 Color, HDR &amp; Keying
 
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
@@ -231,7 +243,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | **Live GPU scopes** | Real-time Waveform, RGB Parade, Vectorscope, and Histogram | Verifying exposure, white balance, and broadcast-safe levels |
 | **Chroma/Luma keyers &amp; Bezier masks** | Matte preview, spill suppression, and animated feathered masks | Green-screen composites, sky replacements, and selective FX |
 
-### 3D, Motion Graphics &amp; VFX
+### 🧊 3D, Motion Graphics &amp; VFX
 
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
@@ -243,7 +255,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | **Text Animators, Lottie &amp; Expressions** | Per-character range selectors, Text-on-Path, HarfBuzz BiDi/CJK shaping, Lottie playback, and AE-compatible JS expressions with Expression Controls | Reusable lower thirds, kinetic typography, and data-driven motion templates |
 | **67 GPU effects, 45 transitions &amp; 6 layer styles** | Built-in Glow, Film Grain, RGB Split, Fluted/Ripple Glass, CRT, VHS, Glitch, Drop/Inner Shadow, Bevel, and Stroke | Finishing looks and motion polish with zero paid plugins |
 
-### Audio &amp; Extensibility
+### 🎛️ Audio &amp; Extensibility
 
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
@@ -252,7 +264,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | **CLAP, VST3 &amp; AudioUnit plugins** | Out-of-process audio plugin hosting with automatic latency compensation (PDC) | Running your existing studio EQs, compressors, and reverbs safely |
 | **OpenFX 1.5 &amp; WASM video plugins** | Crash-isolated out-of-process OpenFX host and sandboxed Wasmtime GPU/CPU effects | Extending the effect library with third-party or custom code |
 
-### Export, Interchange &amp; Agent Automation
+### 📦 Export, Interchange &amp; Agent Automation
 
 | Feature | What it does | When to use it |
 | :--- | :--- | :--- |
@@ -265,7 +277,7 @@ Every major capability, what it does under the hood, and when to reach for it.
 | **10 interface languages** | Full localization in English, Italian, Spanish, French, German, Portuguese (BR), Turkish, Japanese, Korean, and Simplified Chinese | Working in your native language with proper CJK typography |
 
 <details>
-<summary><strong>Build from source (for contributors &amp; developers)</strong></summary>
+<summary><strong>🛠️ Build from source (for contributors &amp; developers)</strong></summary>
 
 ```sh
 # 1. Build vendored native libraries into vendor/
@@ -290,7 +302,7 @@ See [**User Guide**](docs/USER_GUIDE.md), [**Architecture**](docs/ARCHITECTURE.m
 
 ---
 
-## Contributing &amp; License
+## 🤝 Contributing &amp; License
 
 Bug reports, feature ideas, translations (10 languages included), plugins, and pull requests are always welcome — start with an [issue](https://github.com/matteodante/video-editor/issues) or [docs/EXTENDING.md](docs/EXTENDING.md).
 
