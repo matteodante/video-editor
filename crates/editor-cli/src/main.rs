@@ -1479,10 +1479,168 @@ fn structured_parse_error(reason: String) -> CliError {
     structured_session_error(SessionError::Parse { reason })
 }
 
+fn catalog_effects_json() -> Vec<serde_json::Value> {
+    use editor_types::property::PropertyKind;
+    use std::collections::BTreeMap;
+
+    let kind_label = |kind: PropertyKind| -> &'static str {
+        match kind {
+            PropertyKind::Scalar => "number",
+            PropertyKind::Vec2 => "vec2",
+            PropertyKind::Vec3 => "vec3",
+            PropertyKind::ColorRgba => "color",
+            PropertyKind::Path => "path",
+            PropertyKind::Bool => "boolean",
+            PropertyKind::Enum => "string",
+            PropertyKind::Text => "string",
+        }
+    };
+
+    let mut by_effect: BTreeMap<&'static str, Vec<serde_json::Value>> = BTreeMap::new();
+    for id in editor_core::effects::all_effect_ids() {
+        by_effect.entry(id).or_default();
+    }
+    for meta in editor_core::effects::all_param_metadata() {
+        by_effect
+            .entry(meta.effect_type)
+            .or_default()
+            .push(serde_json::json!({
+                "key": meta.param_key,
+                "type": kind_label(meta.kind),
+                "animatable": meta.animatable,
+            }));
+    }
+
+    by_effect
+        .into_iter()
+        .map(|(kind, params)| serde_json::json!({ "kind": kind, "params": params }))
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpCliSubcommandMeta {
+    name: &'static str,
+    domain: &'static str,
+    description: &'static str,
+    usage: &'static str,
+    mutates_files: bool,
+}
+
+const MCP_CLI_ALLOWLIST: &[McpCliSubcommandMeta] = &[
+    McpCliSubcommandMeta {
+        name: "interchange",
+        domain: "export",
+        description: "Export or import OTIO, FCPXML 1.10, CMX 3600 EDL, audio-stem AAF, or After Effects ExtendScript JSON",
+        usage: "interchange <export|import> <input> --out <output> [--format otio|fcpxml|edl|aaf|aebridge] [--name <title>] [--drop-frame] [--no-embedded-audio] [--sample-rate <hz>] [--fps <fps>] [--width W --height H]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "loudness",
+        domain: "audio",
+        description: "Measure ITU-R BS.1770 integrated LUFS, momentary/short-term max LUFS, and true peak dBTP of a media file",
+        usage: "loudness <file>",
+        mutates_files: false,
+    },
+    McpCliSubcommandMeta {
+        name: "transcribe",
+        domain: "audio",
+        description: "Transcribe speech locally with an already-installed Whisper ONNX model (downloads nothing)",
+        usage: "transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "captions",
+        domain: "audio",
+        description: "Write a transcript aligned to the cut project timeline as SRT, WebVTT, or ASS subtitles",
+        usage: "captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "subtitles",
+        domain: "audio",
+        description: "Convert subtitle files between SRT, WebVTT (.vtt), and ASS formats",
+        usage: "subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "template",
+        domain: "composition",
+        description: "Package a composition (and its nested comps and media) into a Motion Graphics Template JSON for `importTemplatePackage`",
+        usage: "template <project.json> --composition <id> [--name <name>] --out <file.json>",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "render-queue",
+        domain: "export",
+        description: "Manage and execute persistent native render queue jobs (list, enqueue, run, cancel, retry, remove, clear-completed)",
+        usage: "render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "proxy",
+        domain: "media",
+        description: "Generate a native hardware-accelerated edit proxy MP4 from a source video file",
+        usage: "proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "thumbnail",
+        domain: "media",
+        description: "Extract a single PNG thumbnail from a source media file at a given timestamp in seconds",
+        usage: "thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "filmstrip",
+        domain: "media",
+        description: "Extract evenly spaced PNG filmstrip thumbnails across a source media file into an output directory",
+        usage: "filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]",
+        mutates_files: true,
+    },
+    McpCliSubcommandMeta {
+        name: "waveform",
+        domain: "audio",
+        description: "Compute audio waveform amplitude peaks JSON for a source media file",
+        usage: "waveform <file> [--rate R]",
+        mutates_files: false,
+    },
+    McpCliSubcommandMeta {
+        name: "frame",
+        domain: "media",
+        description: "Extract a raw decoded source frame PNG from a single media file at a timestamp in seconds",
+        usage: "frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]",
+        mutates_files: true,
+    },
+];
+
 fn catalog_json_value() -> serde_json::Value {
     serde_json::json!({
         "schemaVersion": editor_core::project::SCHEMA_VERSION,
         "commands": Session::catalog(),
+        "cliOnlyCommands": [
+            {
+                "name": "setMarkers",
+                "domain": "timeline",
+                "description": "Replace timeline markers (sorted and deduplicated by frame) via `editor apply`",
+                "params": "{ markers: [{ id, frame, label?, color? }] }",
+                "mutatesTimeline": true,
+            }
+        ],
+        "cliSubcommands": MCP_CLI_ALLOWLIST,
+        "effects": catalog_effects_json(),
+        "layerStyles": [
+            "dropShadow",
+            "innerShadow",
+            "outerGlow",
+            "innerGlow",
+            "bevel",
+            "stroke"
+        ],
+        "transitions": {
+            "gpu": editor_core::transitions::GPU_TRANSITIONS,
+            "mask": editor_core::transitions::MASK_TRANSITIONS,
+        },
     })
 }
 
@@ -1921,7 +2079,56 @@ mod tests {
             assert_eq!(entry["name"], meta.name);
             assert_eq!(entry["domain"], meta.domain);
             assert_eq!(entry["description"], meta.description);
+            assert_eq!(entry["params"], meta.params);
+            assert!(
+                !meta.params.is_empty(),
+                "command `{}` must declare parameter metadata",
+                meta.name
+            );
             assert_eq!(entry["mutatesTimeline"], meta.mutates_timeline);
+        }
+        let effects = val["effects"].as_array().expect("effects array");
+        assert!(effects.len() >= 65, "expected 65+ GPU & warp effects");
+        assert!(effects.iter().any(|e| e["kind"] == "gpu-invert"));
+        assert!(effects.iter().any(|e| e["kind"] == "gpu-hue-curves"));
+        assert!(effects.iter().any(|e| e["kind"] == "gpu-liquify"));
+        let layer_styles = val["layerStyles"].as_array().expect("layerStyles array");
+        assert_eq!(layer_styles.len(), 6);
+        let gpu_tr = val["transitions"]["gpu"]
+            .as_array()
+            .expect("gpu transitions");
+        let mask_tr = val["transitions"]["mask"]
+            .as_array()
+            .expect("mask transitions");
+        assert!(gpu_tr.len() >= 20 && mask_tr.len() >= 20);
+        let cli_only = val["cliOnlyCommands"].as_array().expect("cliOnlyCommands");
+        assert!(cli_only.iter().any(|c| c["name"] == "setMarkers"));
+        let cli_subs = val["cliSubcommands"].as_array().expect("cliSubcommands");
+        assert_eq!(cli_subs.len(), MCP_CLI_ALLOWLIST.len());
+        for expected in [
+            "interchange",
+            "loudness",
+            "transcribe",
+            "captions",
+            "subtitles",
+            "template",
+            "render-queue",
+            "proxy",
+            "thumbnail",
+            "filmstrip",
+            "waveform",
+            "frame",
+        ] {
+            assert!(
+                cli_subs.iter().any(|s| s["name"] == expected),
+                "missing `{expected}` in cliSubcommands"
+            );
+        }
+        for excluded in ["apply", "render", "export"] {
+            assert!(
+                !cli_subs.iter().any(|s| s["name"] == excluded),
+                "`{excluded}` must use its dedicated MCP tool, not cliSubcommands"
+            );
         }
     }
 

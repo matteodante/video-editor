@@ -1,21 +1,38 @@
 ---
 name: video-editor
-description: Control the local Video Editor natively via 7 English-only MCP tools (catalog, search, probe, beats, run, frame, export) on schema 2.1 projects to inspect media, detect music beats, execute typed Rust Session commands (`editor apply` — editorial, 3D, tracking, multicam, audio DSP/plugins, expressions, templates), render PNG frames, and export HEVC Main 10 (SDR/HDR), H.264, ProRes 422/4444, WebM VP9 Alpha, DNxHR, AV1, or EXR/PNG sequences.
+description: Control the local Video Editor natively via 8 English-only MCP tools (catalog, search, probe, beats, run, frame, export, cli) on schema 2.1 projects to inspect media, detect music beats, execute typed Rust Session commands (`editor apply` — editorial, 3D, tracking, multicam, audio DSP/plugins, expressions, templates), render PNG frames, export HEVC Main 10 (SDR/HDR), H.264, ProRes 422/4444, WebM VP9 Alpha, DNxHR, AV1, or EXR/PNG sequences, and run allow-listed `editor` CLI utilities (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`).
 license: AGPL-3.0-or-later
 ---
 
 # Video Editor MCP Workflow
 
-Use this skill when inspecting media, detecting music beats, editing schema `2.1` projects, grading footage, checking frames, or exporting video with the `video-editor` MCP server or `editor` CLI. Always check native capabilities before spawning external `ffmpeg`, `ffprobe`, or Python/`librosa` commands.
+Use this skill when installing Video Editor, connecting its local MCP server, inspecting media, detecting music beats, editing schema `2.1` projects, grading footage, checking frames, or exporting video with the `video-editor` MCP server or `editor` CLI. Always check native capabilities before spawning external `ffmpeg`, `ffprobe`, or Python/`librosa` commands.
+
+## Installation & MCP Setup
+
+1. **Download & install** from `https://github.com/matteodante/video-editor/releases/latest`:
+   - **macOS (Apple silicon):** download the `.dmg`, mount it, and copy `Video Editor.app` into `/Applications`. The bundle is unsigned; on first launch allow it in System Settings › Privacy & Security › Open Anyway (or let the user click it).
+   - **Windows (x64):** download and run `Video-Editor-x64.exe` (installs per-user to `%LOCALAPPDATA%\Programs\Video Editor`; optionally check *Configure MCP & Agent Skill* during install).
+2. **Connect MCP + Skill** (works for Claude Code, Claude Desktop, Cursor, and Codex; no separate Node.js install required because the app ships its own Electron Node runtime):
+   - **Inside the app (one click):** open **AI Agents › Connect Claude & Cursor (MCP + Skill)**.
+   - **macOS command:**
+     `ELECTRON_RUN_AS_NODE=1 "/Applications/Video Editor.app/Contents/MacOS/Video Editor" "/Applications/Video Editor.app/Contents/Resources/app/mcp/setup-agent.mjs"`
+   - **Windows PowerShell command:**
+     `$env:ELECTRON_RUN_AS_NODE="1"; & "$env:LOCALAPPDATA\Programs\Video Editor\Video Editor.exe" "$env:LOCALAPPDATA\Programs\Video Editor\resources\app\mcp\setup-agent.mjs"`
+   - **From a source checkout:** `node scripts/setup-agent.mjs` (flags: `--clients=claude-code,claude-desktop,cursor,codex`, `--dry-run`, `--uninstall`).
+3. **Bundled native CLI paths** (for direct `editor` CLI invocation if needed):
+   - **macOS:** `/Applications/Video Editor.app/Contents/Resources/app/bin/editor`
+   - **Windows:** `%LOCALAPPDATA%\Programs\Video Editor\resources\app\bin\editor.exe`
+4. **Verify:** restart the AI client so it loads the `video-editor` MCP server, call `catalog` (expect 8 tools, 89 commands, 12 `cliSubcommands`, and 67 effects), and optionally call `probe` on a local media file.
 
 ## Available MCP Tools
 
-1. `catalog` — List built-in native capabilities, live Rust `Session` commands (`editor catalog --json` / `COMMAND_CATALOG`), and `studio.*` SDK reference methods with optional `category`, `namespace`, and `filter` parameters. Call this first instead of shelling out to external CLIs.
-2. `search` — Search built-in guides, synonyms (`twixtor`, `rsmb`, `beat`, `gyroflow`, etc.), and the SDK reference. Pass an empty query `""` to view top guides.
+1. `catalog` — List built-in native capabilities, live Rust `Session` commands with exact `params` schemas (`editor catalog --json` / `COMMAND_CATALOG` + `cliOnlyCommands` such as `setMarkers`), all 12 allow-listed `cli` subcommands (`cliSubcommands`), all 67 built-in GPU & warp effects with param keys/types, 6 layer styles (`dropShadow`, `innerShadow`, `outerGlow`, `innerGlow`, `bevel`, `stroke`), 44 transition presentations, and desktop UI `studio.*` SDK reference methods. Supports `category`, `namespace`, `filter`, `includeSdkMethods`, `includeCommands`, and `includeEffects`. Call this first instead of shelling out to external CLIs.
+2. `search` — Search built-in guides, capabilities, Rust `Session` commands (with `params`), `cli` subcommands, 67 GPU & warp effects, 44 transitions, 6 layer styles, and the SDK reference. Pass an empty query `""` to view top guides.
 3. `probe` — Inspect video, audio, or image files natively via Rust (`editor probe`): resolution, exact FPS, codecs, duration, sample rate, channels, decode path. Replaces `ffprobe` / `mediainfo`.
 4. `beats` — Detect music beats natively (low-band onset detector via native Rust audio decode, zero Python/`librosa`), estimate BPM, map beat timestamps to timeline frames, and optionally write sorted/deduplicated `project.timeline.markers` atomically through `editor apply` (supporting `baseRevision` and rotating backups).
 5. `run` — Execute typed Rust `Session` commands (`command` object or `commands` array) atomically against a `schemaVersion: "2.1"` `project.json` via `editor apply`, with rotating backups under `backups/` and optional `baseRevision` optimistic concurrency (`REVISION_CONFLICT` on stale writes). Supports all `COMMAND_CATALOG` ops:
-   - **Timeline, transforms & effects:** `addTrack`, `addLayer`, `moveItem`, `trimItem`, `splitClip`, `rippleDelete`, `setTransform`, `setCrop`, `setGuide`, `setBlendMode`, `addTransition`, `setKeyframe`, `addEffect`, `updateEffectParam` (accepts `number | boolean | string` values for GPU, OpenFX, WASM, and Warp effects), `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle`, `setTimeRemap`, `setProjectMetadata` (canvas, fps, background, master bus, `workingFormat`: `float16`/`float32`, and `colorManagement`: OpenColorIO `{config, workingSpace, display, view, hdrView}` or `null`), `applyJsonPatch`.
+   - **Timeline, transforms & effects:** `addTrack`, `addLayer`, `moveItem`, `trimItem`, `splitClip`, `rippleDelete`, `setTransform`, `setCrop`, `setGuide`, `setBlendMode`, `addTransition`, `setMarkers`, `setKeyframe`, `addEffect`, `updateEffectParam` (accepts `number | boolean | string` values for GPU, OpenFX, WASM, and Warp effects), `setEffectEnabled`, `reorderEffects`, `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle`, `removeLayerStyle`, `setTimeRemap`, `setProjectMetadata` (canvas, fps, background, master bus, `workingFormat`: `float16`/`float32`, and `colorManagement`: OpenColorIO `{config, workingSpace, display, view, hdrView}` or `null`), `applyJsonPatch` (`{ ops: [{ op: "upsert"|"remove", in: "items"|"tracks"|"transitions"|"keyframes"|"compositions", value?, id?, composition? } | { op: "set", key: "metadata"|"tracks"|"masterBusDb"|"busAudioEq", value }] }`).
    - **3D Compositor & Particles:** `setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `addNull3d`, `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel` (plus 3D GPU particles via `layer.metadata.particleSystem` through `applyJsonPatch`).
    - **Tracking (2D, Planar, Mask, 3D Camera):** `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, `applyCameraSolve`.
    - **Multicam:** `createMulticamSequence`, `switchMulticamAngle`, `flattenMulticam`.
@@ -25,13 +42,16 @@ Use this skill when inspecting media, detecting music beats, editing schema `2.1
    - Also supports `inspect: true` and `dryRun: true`.
 6. `frame` — Render any 0-based `frame` index natively via the Rust GPU engine and inspect the returned PNG before exporting. Set `full: true` to save a full-resolution PNG beside the project.
 7. `export` — Hardware/native-encode the full timeline or a `[from, to)` range: video codecs `hevc` / `hevc_main10` (10-bit P010 + optional HDR PQ/HLG), `h264`, `prores422` / `prores_422`, `prores422hq` / `prores_422_hq`, `prores_4444` (10-bit 4:4:4:4 alpha, macOS), `webm_vp9_alpha`, `dnxhr_hq` / `dnxhr_hqx` / `dnxhr_444`, `av1` (NVENC/SVT-AV1), and RGBA image sequences `exr_16f` / `exr_32f` / `png_8` / `png_16`; alpha modes `none` / `straight` / `premultiplied`; audio `aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`.
+8. `cli` — Invoke any allow-listed native `editor` CLI subcommand declared in `editor catalog --json` (`cliSubcommands`: `interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`) directly over MCP (`{ subcommand, args: [...] }`, zero shell interpolation). Dedicated tools (`run`, `frame`, `export`, `probe`, `beats`, `catalog`) remain preferred for their respective workflows.
 
 ## Native CLI (`editor apply`, `editor catalog`, `editor interchange`)
 
-- `editor catalog --json` — Dump the authoritative `COMMAND_CATALOG` (`schemaVersion: "2.1"`, `commands: [...]`).
-- `editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]` — Execute a single `Command` JSON object or a batch JSON array through `editor_core::session::Session`, rejecting stale `--base-revision` values with a structured `revisionConflict` error and writing atomically.
+- `editor catalog --json` — Dump the authoritative `COMMAND_CATALOG` (`schemaVersion: "2.1"`, `commands: [...]` with `params`, `cliOnlyCommands`, `effects`, `layerStyles`, `transitions`).
+- `editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]` — Execute a single `Command` JSON object (or `setMarkers`) or a batch JSON array through `editor_core::session::Session`, rejecting stale `--base-revision` values with a structured `revisionConflict` error and writing atomically.
 - `editor interchange export <project.json> --out <file.otio|.fcpxml|.edl|.aaf>` and `editor interchange import <file.otio|.fcpxml|.edl|.aaf|.json> --out <project.json>` — Pure-Rust OTIO, FCPXML 1.10, CMX 3600 EDL, audio-stem AAF, and AE ExtendScript JSON exchange.
+- `editor loudness <file>` — Measure integrated LUFS and true peak (ITU-R BS.1770) on any audio or video file.
 - `editor render-queue ...` — Inspect or run persistent native render queue jobs.
+- `editor template <project.json> --composition <id> [--name <name>] --out <file.json>` — Export a Motion Graphics Template package for `importTemplatePackage`.
 - Transcription and captions: `editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json>` transcribes locally with Whisper base files that are already installed (it downloads nothing); `editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>` writes that transcript as the cut timeline plays it; `editor subtitles <in> --out <out>` converts between SRT, WebVTT and ASS. Cut transcript sentences or pauses with `run` and `deleteSourceRanges`.
 
 ## Editorial edits

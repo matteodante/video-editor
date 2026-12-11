@@ -49,9 +49,9 @@ Usage:
   node scripts/setup-agent.mjs [options]
 
 Options:
-  --clients=<list>  Comma-separated: auto (default), all, claude-code, claude-desktop, cursor
-  --no-mcp          Install only the Agent Skill (skip MCP client JSON files)
-  --no-skill        Configure only MCP client JSON files (skip SKILL.md copy)
+  --clients=<list>  Comma-separated: auto (default), all, claude-code, claude-desktop, cursor, codex
+  --no-mcp          Install only the Agent Skill (skip MCP client config files)
+  --no-skill        Configure only MCP client config files (skip SKILL.md copy)
   --uninstall       Remove Video Editor MCP entries and installed SKILL.md copies
   --dry-run         Show planned changes without writing files
   -q, --quiet       Minimal output (for installer hooks)
@@ -133,10 +133,57 @@ function getClientDefinitions(home) {
     {
       id: 'cursor',
       label: 'Cursor',
+      format: 'json',
       configPath: path.join(home, '.cursor', 'mcp.json'),
       detect: () => existsSync(path.join(home, '.cursor')),
     },
+    {
+      id: 'codex',
+      label: 'Codex',
+      format: 'toml',
+      configPath: path.join(home, '.codex', 'config.toml'),
+      detect: () => existsSync(path.join(home, '.codex')),
+    },
   ]
+}
+
+function tomlString(value) {
+  return JSON.stringify(String(value))
+}
+
+function stripCodexMcpSection(raw, serverKey) {
+  const lines = raw.split(/\r?\n/)
+  const out = []
+  const sectionRe = new RegExp(`^\\s*\\[mcp_servers\\.(?:"${serverKey}"|${serverKey})(?:\\.env)?\\]\\s*$`)
+  const anyTableRe = /^\s*\[/
+  let skipping = false
+  for (const line of lines) {
+    if (sectionRe.test(line)) {
+      skipping = true
+      continue
+    }
+    if (skipping && anyTableRe.test(line)) {
+      skipping = false
+    }
+    if (!skipping) out.push(line)
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()
+}
+
+function renderCodexMcpSection(serverKey, mcpEntry) {
+  const lines = [
+    `[mcp_servers.${serverKey}]`,
+    `command = ${tomlString(mcpEntry.command)}`,
+    `args = [${mcpEntry.args.map(tomlString).join(', ')}]`,
+  ]
+  if (mcpEntry.env && Object.keys(mcpEntry.env).length > 0) {
+    lines.push('')
+    lines.push(`[mcp_servers.${serverKey}.env]`)
+    for (const [k, v] of Object.entries(mcpEntry.env)) {
+      lines.push(`${k} = ${tomlString(v)}`)
+    }
+  }
+  return lines.join('\n')
 }
 
 function getSkillTargets(home) {
@@ -188,6 +235,26 @@ function main() {
 
   if (!opts.noMcp) {
     for (const client of targetClients) {
+      if (client.format === 'toml') {
+        const existing = existsSync(client.configPath) ? readFileSync(client.configPath, 'utf8') : ''
+        const stripped = stripCodexMcpSection(existing, MCP_SERVER_KEY)
+        if (opts.uninstall) {
+          if (stripped === existing.trimEnd()) continue
+          writeWithBackup(client.configPath, stripped ? `${stripped}\n` : '', opts.dryRun)
+          if (!opts.quiet) {
+            console.log(`${opts.dryRun ? '[dry-run] ' : ''}Removed MCP "${MCP_SERVER_KEY}" from ${client.label}: ${client.configPath}`)
+          }
+          continue
+        }
+        const block = renderCodexMcpSection(MCP_SERVER_KEY, mcpEntry)
+        const nextText = stripped ? `${stripped}\n\n${block}\n` : `${block}\n`
+        writeWithBackup(client.configPath, nextText, opts.dryRun)
+        if (!opts.quiet) {
+          console.log(`${opts.dryRun ? '[dry-run] ' : ''}Configured MCP "${MCP_SERVER_KEY}" for ${client.label}: ${client.configPath}`)
+        }
+        continue
+      }
+
       let data
       try {
         data = readJsonObjectOrEmpty(client.configPath)
@@ -246,8 +313,8 @@ function main() {
   }
 
   if (!opts.quiet && !opts.uninstall && !opts.noMcp && targetClients.length === 0) {
-    console.log('No Claude Code, Claude Desktop, or Cursor config detected automatically.')
-    console.log('Pass --clients=claude-code,claude-desktop,cursor to create config files explicitly.')
+    console.log('No Claude Code, Claude Desktop, Cursor, or Codex config detected automatically.')
+    console.log('Pass --clients=claude-code,claude-desktop,cursor,codex to create config files explicitly.')
   }
 }
 

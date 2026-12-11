@@ -9,7 +9,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { detectBeats, detectBeatsFromFile, parseWavBuffer } from './beats.mjs'
-import { handleToolCall, resolveEditorCliBin, rustCommandMatchesCategory } from './tools.mjs'
+import { MCP_TOOLS, handleToolCall, resolveEditorCliBin, rustCommandMatchesCategory } from './tools.mjs'
 
 const execFileAsync = promisify(execFile)
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -238,7 +238,7 @@ test('initialize exposes instructions & tools/list includes catalog, probe, and 
 
     const list = await call('tools/list', {})
     const names = list.result.tools.map((t) => t.name)
-    assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export'])
+    assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export', 'cli'])
   })
 
   await withStdioServer({ EDITOR_MCP_INSTRUCTIONS: 'Custom agent directive' }, async ({ call }) => {
@@ -284,6 +284,62 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   const cliCatalog = JSON.parse(cliCatalogRaw)
   assert.equal(cliCatalog.schemaVersion, '2.1')
   assert.deepEqual(full.commands, cliCatalog.commands)
+  assert.ok(full.commands.every((cmd) => typeof cmd.params === 'string' && cmd.params.length > 0))
+  assert.ok(full.cliOnlyCommands.some((cmd) => cmd.name === 'setMarkers'))
+  assert.deepEqual(full.cliSubcommands, cliCatalog.cliSubcommands)
+  assert.equal(full.totalCliSubcommands, full.cliSubcommands.length)
+  assert.ok(full.totalCliSubcommands >= 12)
+  const cliTool = MCP_TOOLS.find((t) => t.name === 'cli')
+  assert.deepEqual(
+    cliTool.inputSchema.properties.subcommand.enum,
+    cliCatalog.cliSubcommands.map((s) => s.name),
+  )
+  assert.ok(full.totalEffects >= 65)
+  assert.ok(full.effects.some((fx) => fx.kind === 'gpu-hue-curves'))
+  assert.ok(full.effects.some((fx) => fx.kind === 'gpu-invert'))
+  const liquifyFx = full.effects.find((fx) => fx.kind === 'gpu-liquify')
+  assert.ok(liquifyFx && liquifyFx.params.some((p) => p.key === 'distortionPct') && liquifyFx.params.some((p) => p.key === 'filter'))
+  assert.ok(!liquifyFx.params.some((p) => p.key === 'opacity'))
+  const lutFx = full.effects.find((fx) => fx.kind === 'gpu-lut')
+  assert.ok(lutFx && lutFx.params.some((p) => p.key === 'lutSize') && lutFx.params.some((p) => p.key === 'lutData'))
+  const nsScene3d = JSON.parse((await handleToolCall('catalog', { namespace: 'scene3d', includeSdkMethods: false })).content[0].text)
+  assert.ok(nsScene3d.commands.length >= 10)
+  assert.equal(nsScene3d.totalEffects, 0)
+  assert.equal(nsScene3d.layerStyles.length, 0)
+  assert.equal(nsScene3d.transitions.gpu.length, 0)
+  const colorCat = JSON.parse((await handleToolCall('catalog', { category: 'color', includeSdkMethods: false })).content[0].text)
+  assert.ok(colorCat.effects.some((fx) => fx.kind === 'gpu-hue-curves'))
+  assert.ok(!colorCat.effects.some((fx) => fx.kind === 'gpu-liquify'))
+  assert.equal(full.layerStyles.length, 6)
+  assert.ok(full.transitions.gpu.length >= 20 && full.transitions.mask.length >= 20)
+  for (const cap of full.capabilities) {
+    assert.doesNotMatch(cap.howTo, /\bstudio\.(clips|effects|keyframes|project|markers)\./)
+  }
+
+  for (const cat of ['scene3d', 'tracking', 'multicam', 'text', 'timeline']) {
+    const catRes = await handleToolCall('catalog', { category: cat, includeSdkMethods: false })
+    const catData = JSON.parse(catRes.content[0].text)
+    assert.ok(catData.capabilities.length >= 1, `expected capability in category ${cat}`)
+    assert.ok(catData.commands.length >= 3, `expected Rust commands in category ${cat}`)
+  }
+  for (const q of [
+    'rippleTrim',
+    'gpu-hue-curves',
+    'deleteSourceRanges',
+    'colorManagement',
+    'float32',
+    'ocio',
+    'dropShadow',
+    'addCamera',
+    'multicam',
+    'setMarkers',
+    'loudness',
+    'render-queue',
+  ]) {
+    const sRes = await handleToolCall('search', { query: q, limit: 3 })
+    const sHits = JSON.parse(sRes.content[0].text).results
+    assert.ok(sHits.length > 0, `expected search results for "${q}"`)
+  }
 
   const noCommandsRes = await handleToolCall('catalog', { includeCommands: false })
   const noCommands = JSON.parse(noCommandsRes.content[0].text)
@@ -744,5 +800,108 @@ test('run executes typed Rust Session commands via editor apply, rejects stale b
     assert.equal(backups.length, 5)
   } finally {
     await fs.rm(workDir, { recursive: true, force: true })
+  }
+})
+
+test('cli tool forwards allow-listed editor subcommands from Rust catalog and rejects disallowed ones', async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-cli-tool-'))
+  try {
+    await assert.rejects(
+      handleToolCall('cli', { subcommand: 'apply', args: [] }),
+      (err) => err?.code === 'UNSUPPORTED_SUBCOMMAND' && /`run`/.test(err.message),
+    )
+    await assert.rejects(
+      handleToolCall('cli', { subcommand: 'export', args: [] }),
+      (err) => err?.code === 'UNSUPPORTED_SUBCOMMAND' && /`export`/.test(err.message),
+    )
+    await assert.rejects(
+      handleToolCall('cli', { subcommand: 'not-a-real-subcommand', args: [] }),
+      (err) => err?.code === 'UNSUPPORTED_SUBCOMMAND',
+    )
+
+    const projectPath = path.join(workDir, 'project.json')
+    const otioPath = path.join(workDir, 'timeline.otio')
+    const queueStore = path.join(workDir, 'queue.json')
+    await fs.writeFile(projectPath, JSON.stringify(makeBaseProject({ m0: '/tmp/clip.mp4' }), null, 2), 'utf8')
+
+    const icRes = await handleToolCall('cli', {
+      subcommand: 'interchange',
+      args: ['export', projectPath, '--out', otioPath],
+    })
+    const icPayload = JSON.parse(icRes.content[0].text)
+    assert.equal(icPayload.subcommand, 'interchange')
+    assert.equal(existsSync(otioPath), true)
+
+    const rqRes = await handleToolCall('cli', {
+      subcommand: 'render-queue',
+      args: ['list', '--store', queueStore],
+    })
+    const rqPayload = JSON.parse(rqRes.content[0].text)
+    assert.equal(rqPayload.subcommand, 'render-queue')
+
+    const { samples, sampleRate } = buildPulseSamples({ bpm: 120, durationSec: 2.0 })
+    const wavPath = path.join(workDir, 'tone.wav')
+    await fs.writeFile(wavPath, encodeWavPcm16(samples, sampleRate, 2))
+    const loudRes = await handleToolCall('cli', {
+      subcommand: 'loudness',
+      args: [wavPath],
+    })
+    const loudPayload = JSON.parse(loudRes.content[0].text)
+    assert.equal(loudPayload.subcommand, 'loudness')
+    assert.equal(typeof loudPayload.output, 'object')
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true })
+  }
+})
+
+test('setup-agent.mjs installs and uninstalls MCP configs and SKILL.md for Claude Code, Claude Desktop, Cursor, and Codex', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-setup-agent-'))
+  const setupScript = path.join(repoRoot, 'scripts', 'setup-agent.mjs')
+  try {
+    await fs.mkdir(path.join(fakeHome, '.claude'), { recursive: true })
+    await fs.mkdir(path.join(fakeHome, '.cursor'), { recursive: true })
+    await fs.mkdir(path.join(fakeHome, '.codex'), { recursive: true })
+    const claudeDesktopDir =
+      process.platform === 'win32'
+        ? path.join(fakeHome, 'AppData', 'Roaming', 'Claude')
+        : process.platform === 'darwin'
+          ? path.join(fakeHome, 'Library', 'Application Support', 'Claude')
+          : path.join(fakeHome, '.config', 'Claude')
+    await fs.mkdir(claudeDesktopDir, { recursive: true })
+    const codexConfigPath = path.join(fakeHome, '.codex', 'config.toml')
+    await fs.writeFile(codexConfigPath, 'model = "gpt-5"\n', 'utf8')
+
+    const env = {
+      ...process.env,
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      APPDATA: path.join(fakeHome, 'AppData', 'Roaming'),
+      XDG_CONFIG_HOME: path.join(fakeHome, '.config'),
+    }
+
+    await execFileAsync(process.execPath, [setupScript], { env })
+    await execFileAsync(process.execPath, [setupScript], { env })
+
+    const claudeJson = JSON.parse(await fs.readFile(path.join(fakeHome, '.claude.json'), 'utf8'))
+    assert.ok(claudeJson.mcpServers['video-editor'].args[0].endsWith('mcp-launcher.mjs'))
+    const desktopJson = JSON.parse(await fs.readFile(path.join(claudeDesktopDir, 'claude_desktop_config.json'), 'utf8'))
+    assert.ok(desktopJson.mcpServers['video-editor'])
+    const cursorJson = JSON.parse(await fs.readFile(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'))
+    assert.ok(cursorJson.mcpServers['video-editor'])
+    const codexToml = await fs.readFile(codexConfigPath, 'utf8')
+    assert.match(codexToml, /model = "gpt-5"/)
+    assert.equal((codexToml.match(/\[mcp_servers\.video-editor\]/g) ?? []).length, 1)
+    assert.equal(existsSync(path.join(fakeHome, '.agents', 'skills', 'video-editor', 'SKILL.md')), true)
+    assert.equal(existsSync(path.join(fakeHome, '.claude', 'skills', 'video-editor', 'SKILL.md')), true)
+
+    await execFileAsync(process.execPath, [setupScript, '--uninstall'], { env })
+    const claudeAfter = JSON.parse(await fs.readFile(path.join(fakeHome, '.claude.json'), 'utf8'))
+    assert.equal(claudeAfter.mcpServers['video-editor'], undefined)
+    const codexAfter = await fs.readFile(codexConfigPath, 'utf8')
+    assert.match(codexAfter, /model = "gpt-5"/)
+    assert.doesNotMatch(codexAfter, /\[mcp_servers\.video-editor\]/)
+    assert.equal(existsSync(path.join(fakeHome, '.agents', 'skills', 'video-editor', 'SKILL.md')), false)
+  } finally {
+    await fs.rm(fakeHome, { recursive: true, force: true })
   }
 })

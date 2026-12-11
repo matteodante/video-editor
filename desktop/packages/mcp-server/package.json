@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "description": "Headless zero-Chromium MCP stdio server (catalog, search, probe, beats, run, frame, export) powered by the native Rust engine",
+  "description": "Headless zero-Chromium MCP stdio server (catalog, search, probe, beats, run, frame, export, cli) powered by the native Rust engine",
   "type": "module",
   "bin": {
     "editor-mcp": "./src/index.mjs"

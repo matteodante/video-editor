@@ -178,7 +178,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/electron-main/src/viewer-ipc.ts` | `v2` | IPC channels and handlers for the keyed media viewers (`source`, `trim-in`, `trim-out`) |
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
-| `desktop/packages/mcp-server/` | `v2` | headless English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`) |
+| `desktop/packages/mcp-server/` | `v2` | headless English-only 8-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
 | `desktop/scripts/live-layer-styles.mjs` | `v2` | CDP live check of a nested title comp with layer styles, a cross-layer Displacement Map and Precomp Time Remapping (preview, playback, 4K export) |

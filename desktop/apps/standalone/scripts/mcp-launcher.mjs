@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -15,11 +15,26 @@ function firstExisting(candidates) {
 
 const cargoTargetDir = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : null
 
+function newestExisting(candidates) {
+  let best
+  let bestMtime = -1
+  for (const p of candidates) {
+    if (!p || !existsSync(p)) continue
+    const mtime = statSync(p).mtimeMs
+    if (mtime > bestMtime) {
+      best = p
+      bestMtime = mtime
+    }
+  }
+  return best
+}
+
 function findEditorCli() {
   if (process.env.EDITOR_CLI_BIN) return process.env.EDITOR_CLI_BIN
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  return firstExisting([
-    path.resolve(here, '../bin', exe),
+  const bundled = path.resolve(here, '../bin', exe)
+  if (existsSync(bundled)) return bundled
+  return newestExisting([
     ...(cargoTargetDir ? [path.join(cargoTargetDir, 'release', exe), path.join(cargoTargetDir, 'debug', exe)] : []),
     path.resolve(here, '../../../../target/release', exe),
     path.resolve(here, '../../../../target/debug', exe),

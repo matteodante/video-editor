@@ -70,7 +70,7 @@ function ffmpegRuntimeEnv() {
   return env
 }
 
-test('headless 7-tool MCP server speaks initialize, catalog, search, run, frame & export over stdio on schema 2.1', async () => {
+test('headless 8-tool MCP server speaks initialize, catalog, search, run, frame, export & cli over stdio on schema 2.1', async () => {
   const cli = findEditorCli()
   assert.ok(cli, 'expected built `editor` CLI binary in v2/target/{debug,release}')
 
@@ -147,7 +147,7 @@ test('headless 7-tool MCP server speaks initialize, catalog, search, run, frame 
 
       const list = await call('tools/list', {})
       const names = list.result.tools.map((t) => t.name)
-      assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export'])
+      assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export', 'cli'])
 
       const searchRes = await call('tools/call', { name: 'search', arguments: { query: 'tiktok' } })
       assert.ok(!searchRes.result.isError)

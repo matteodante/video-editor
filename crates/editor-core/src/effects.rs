@@ -1686,6 +1686,77 @@ pub fn passes_scaled(
     Some(out)
 }
 
+type WarpParamSpec = (&'static str, PropertyKind, bool);
+
+const WARP_EFFECT_PARAMS: &[(&str, &[WarpParamSpec])] = &[
+    (
+        "gpu-puppet",
+        &[
+            ("pins", PropertyKind::Text, false),
+            ("mesh", PropertyKind::Text, false),
+            ("density", PropertyKind::Scalar, false),
+            ("iterations", PropertyKind::Scalar, false),
+            ("opacity", PropertyKind::Scalar, true),
+        ],
+    ),
+    (
+        "gpu-puppet-pin",
+        &[
+            ("pins", PropertyKind::Text, false),
+            ("mesh", PropertyKind::Text, false),
+            ("density", PropertyKind::Scalar, false),
+            ("iterations", PropertyKind::Scalar, false),
+            ("opacity", PropertyKind::Scalar, true),
+        ],
+    ),
+    (
+        "gpu-mesh-warp",
+        &[
+            ("grid", PropertyKind::Text, false),
+            ("rows", PropertyKind::Scalar, false),
+            ("cols", PropertyKind::Scalar, false),
+            ("subdivisions", PropertyKind::Scalar, false),
+            ("opacity", PropertyKind::Scalar, true),
+        ],
+    ),
+    (
+        "gpu-bezier-warp",
+        &[
+            ("spec", PropertyKind::Text, false),
+            ("points", PropertyKind::Text, false),
+            ("topLeftX", PropertyKind::Scalar, true),
+            ("topLeftY", PropertyKind::Scalar, true),
+            ("topRightX", PropertyKind::Scalar, true),
+            ("topRightY", PropertyKind::Scalar, true),
+            ("bottomRightX", PropertyKind::Scalar, true),
+            ("bottomRightY", PropertyKind::Scalar, true),
+            ("bottomLeftX", PropertyKind::Scalar, true),
+            ("bottomLeftY", PropertyKind::Scalar, true),
+            ("subdivisions", PropertyKind::Scalar, false),
+            ("opacity", PropertyKind::Scalar, true),
+        ],
+    ),
+    (
+        "gpu-liquify",
+        &[
+            ("spec", PropertyKind::Text, false),
+            ("strokes", PropertyKind::Text, false),
+            ("gridWidth", PropertyKind::Scalar, false),
+            ("gridHeight", PropertyKind::Scalar, false),
+            ("distortionScale", PropertyKind::Scalar, true),
+            ("distortionPct", PropertyKind::Scalar, true),
+            ("filter", PropertyKind::Enum, false),
+        ],
+    ),
+];
+
+pub fn all_effect_ids() -> Vec<&'static str> {
+    DEFS.iter()
+        .map(|d| d.id)
+        .chain(WARP_EFFECT_PARAMS.iter().map(|(id, _)| *id))
+        .collect()
+}
+
 pub fn all_param_metadata() -> Vec<EffectParamMeta> {
     let mut out = Vec::new();
     let mut push_unique =
@@ -1772,7 +1843,22 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
         }
         if let Some(data) = d.data {
             match data {
-                DataKind::Curves => push_unique(d.id, "curves", PropertyKind::Enum),
+                DataKind::Curves => {
+                    for key in ["masterPoints", "redPoints", "greenPoints", "bluePoints"] {
+                        push_unique(d.id, key, PropertyKind::Text);
+                    }
+                    for key in [
+                        "shadows",
+                        "midtones",
+                        "highlights",
+                        "contrast",
+                        "red",
+                        "green",
+                        "blue",
+                    ] {
+                        push_unique(d.id, key, PropertyKind::Scalar);
+                    }
+                }
                 DataKind::HueCurves => {
                     push_unique(d.id, "hueVsSatPoints", PropertyKind::Enum);
                     push_unique(d.id, "hueVsHuePoints", PropertyKind::Enum);
@@ -1780,10 +1866,31 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
                     push_unique(d.id, "lumaVsSatPoints", PropertyKind::Enum);
                     push_unique(d.id, "satVsSatPoints", PropertyKind::Enum);
                 }
-                DataKind::GradientMap => push_unique(d.id, "stops", PropertyKind::Enum),
-                DataKind::Lut3d => push_unique(d.id, "cube", PropertyKind::Enum),
-                DataKind::AsciiAtlas => push_unique(d.id, "font", PropertyKind::Enum),
+                DataKind::GradientMap => {
+                    push_unique(d.id, "preset", PropertyKind::Enum);
+                    push_unique(d.id, "customStops", PropertyKind::Text);
+                }
+                DataKind::Lut3d => {
+                    push_unique(d.id, "lutSize", PropertyKind::Scalar);
+                    push_unique(d.id, "lutData", PropertyKind::Text);
+                }
+                DataKind::AsciiAtlas => push_unique(d.id, "customChars", PropertyKind::Text),
                 DataKind::Layer => push_unique(d.id, LAYER_PARAM, PropertyKind::Enum),
+            }
+        }
+    }
+    for (effect_type, params) in WARP_EFFECT_PARAMS {
+        for &(param_key, kind, animatable) in *params {
+            if !out
+                .iter()
+                .any(|m| m.effect_type == *effect_type && m.param_key == param_key)
+            {
+                out.push(EffectParamMeta {
+                    effect_type,
+                    param_key,
+                    kind,
+                    animatable,
+                });
             }
         }
     }

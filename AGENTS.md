@@ -7,7 +7,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - `crates/`: Rust workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-vision`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`, `editor-color`, `editor-audio-host`, `editor-plugins`)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host, `ai-host.ts`)
-- `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
+- `desktop/packages/mcp-server/`: English-only 8-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
 - `scripts/`: Vendored LGPL FFmpeg (`build-ffmpeg-shared*.sh`), static OpenColorIO (`build-ocio-static*.sh`), ONNX Runtime (`fetch-onnxruntime.sh`), `fetch-dxc.sh`, verification scripts, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)

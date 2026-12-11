@@ -22,7 +22,7 @@ The installers are not signed yet. On Mac, drag the app into **Applications**, o
 Don't want to set up anything by hand? Paste this prompt into **Claude Code** (or Cursor / Codex) and it will download Video Editor, connect the MCP server, install the skill, and make sure everything works for you:
 
 ```text
-Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md and install Video Editor from https://github.com/matteodante/video-editor/releases/latest for my OS. Connect the MCP server and skill (or guide me to click AI Agents -> Connect Claude & Cursor inside the app), then verify everything works by running a quick probe test.
+Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md and install Video Editor from https://github.com/matteodante/video-editor/releases/latest for my OS. Connect the MCP server and skill (or guide me to click AI Agents -> Connect Claude & Cursor inside the app), then verify everything works by calling catalog (and running a quick probe if a clip is available).
 ```
 
 Already installed the app? You can also connect your AI agent in **one click** from the top menu: **AI Agents › Connect Claude & Cursor (MCP + Skill)**.
@@ -86,15 +86,16 @@ Mix tracks with submix buses, automation, ITU-R BS.1770 LUFS loudness meters, lo
 
 Tell Claude Code what you want in plain English — *"detect the music beats, cut these clips on the beat, grade them warm, add a 3D title, and export 4K 10-bit"* — and it edits your `project.json` safely with automatic backups and visual frame checks.
 
-Its 7 local tools are:
+Its 8 local tools are:
 
-- `catalog`: lists every native command, 67 GPU effects, layer styles, and transitions
-- `search`: searches built-in editing, color, codec, and SDK guides
+- `catalog`: lists every native command (with parameter schemas), 12 `cli` subcommands, 67 GPU and warp effects, 6 layer styles, and 44 transitions
+- `search`: searches built-in editing, color, codec, command, effect, and SDK guides
 - `probe`: inspects any video, audio, or image file natively
 - `beats`: detects music beats and writes timeline markers
 - `run`: applies atomic timeline edits with rotating backups
 - `frame`: renders any timeline frame to PNG so the agent can see its own work
 - `export`: hardware-encodes the timeline (HEVC Main 10, ProRes 422/4444, H.264, AV1, WebM VP9 Alpha, DNxHR, OpenEXR)
+- `cli`: runs allow-listed native `editor` CLI subcommands (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`)
 
 ## Benchmarks
 

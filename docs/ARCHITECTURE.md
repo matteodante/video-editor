@@ -66,16 +66,17 @@
 
 ## Headless MCP server (`desktop/packages/mcp-server`)
 
-English-only stdio server exposing 7 native Rust tools (zero external `ffmpeg`/`ffprobe`/`librosa`):
+English-only stdio server exposing 8 native Rust tools (zero external `ffmpeg`/`ffprobe`/`librosa`):
 
 | Tool | Role |
 |---|---|
-| `catalog` | Lists capabilities, commands, and parameter schemas (`editor catalog`). |
-| `search` | Searches capabilities, synonyms, and editing/export guides. |
+| `catalog` | Lists capabilities, all 89 Session commands (+ `params` & `setMarkers`), 12 `cliSubcommands`, 67 GPU/warp effects, 44 transitions, and 6 layer styles (`editor catalog --json`). |
+| `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
 | `beats` | Detects music beats via native 16 kHz PCM decode and inserts sorted markers. |
 | `run` | Executes typed `SessionCommand` batches via `editor apply` with `baseRevision` checks. |
 | `frame` | Renders any timeline frame and returns inline PNG image content. |
 | `export` | Runs native hardware export with frame-range slicing and audio muxing. |
+| `cli` | Invokes any allow-listed `editor` CLI subcommand declared in `editor catalog --json` (`interchange`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `render-queue`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `frame`). |
 
 Set `EDITOR_PROJECT=/path/to/project.json` (or pass `projectPath` per call; optional `EDITOR_CLI_BIN` / `EDITOR_ADDON_PATH`).
