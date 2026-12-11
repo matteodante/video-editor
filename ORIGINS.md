@@ -99,6 +99,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/project_collect.rs` | `v2` | native Rust Collect Project Files archiver with SHA-256 manifest, lossless packet-copy trimming, handles, and safe path validation |
 | `crates/editor-engine/src/tracker.rs` | `v2` | 2D point (KLT/IC-affine), 4-corner planar homography (RANSAC DLT + IC-LM), and Bézier mask tracker |
 | `crates/editor-engine/tests/tracker_oracle.rs` | `v2` | synthetic 60-frame ground-truth RMS and 1080p throughput oracle for 2D point, 4-corner planar, and mask tracking |
+| `crates/editor-engine/src/audio_dsp/` | `v2` | zero-allocation real-time channel-strip DSP suite (parametric EQ, sidechain compressor, 4x true-peak limiter, noise gate, de-esser, BS.1770-5 LUFS normalizer) and local STFT MMSE-LSA voice isolation |
+| `crates/editor-engine/tests/audio_dsp.rs` | `v2` | transfer curve, true-peak ceiling, SNR improvement, LUFS accuracy, and zero-allocation tests for channel-strip DSP and voice isolation |
+| `crates/editor-engine/src/color_match.rs` | `v2` | automatic Shot Color Match ASC CDL and lift/gamma/gain solver with specular outlier clipping and CIE Delta-E metrics |
+| `crates/editor-engine/tests/color_match_oracle.rs` | `v2` | synthetic 24-patch ColorChecker GPU Delta-E recovery oracle for Shot Color Match |
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
@@ -132,6 +136,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-gpu/src/transitions/wgsl/clockWipe.wgsl` | `0.1.11` | the clock wipe as DroneClean changed it on 20 Nov 2026 (no stretched edge band) |
 | `crates/editor-gpu/src/transitions/wgsl/iris.wgsl` | `0.1.11` | the iris as DroneClean changed it on 20 Nov 2026 (no stretched edge band) |
 | `crates/editor-gpu/src/effect_chain/wgsl/` | `freecut` | `studio/src/infrastructure/gpu-effects/` (each module as its pipeline assembles it, written by `v2/tools/effect-fixture.mjs wgsl` or ported directly) |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-hue-curves.wgsl` | `v2` | single-pass unclamped 5-curve vector grading shader (Hue vs Sat/Hue/Luma, Luma vs Sat, Sat vs Sat) |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-color-match.wgsl` | `v2` | unclamped ASC CDL and lift/gamma/gain Shot Color Match shader |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-fluted-glass.wgsl` | `freecut` | `studio/src/infrastructure/gpu-effects/effects/distort.ts`, adapted from Paper Design's fluted-glass shader (MIT) |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-halftone.wgsl` | `freecut` | `studio/src/infrastructure/gpu-effects/effects/stylize.ts`, adapted from Paper Design's halftone-dots shader (MIT, Lost Coast Labs, Inc.) |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-sky.wgsl` | `0.1.11` | `studio/src/studio/color/sky/effect.ts` |
@@ -398,6 +404,17 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/project-bundle/services/project-collect-service.ts` | `v2` | HostBridge adapter for native Rust Collect Project Files |
 | `desktop/packages/editor-ui/src/features/project-bundle/services/project-collect-service.test.ts` | `v2` | Vitest specs for Collect Project Files service |
 | `desktop/packages/editor-ui/src/features/preview/components/tracker/` | `v2` | interactive 2D point, 4-corner planar quad, and mask tracker viewport overlay, controls, store, geometry, and specs |
+| `desktop/packages/editor-ui/src/features/audio-mixer/model/dsp-model.ts` | `v2` | channel-strip DSP parameter clamping, defaults, and serialization helpers |
+| `desktop/packages/editor-ui/src/features/audio-mixer/model/dsp-model.test.ts` | `v2` | Vitest specs for channel-strip DSP clamping and 10-locale parity |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/dsp/` | `v2` | Audio Track Mixer channel-strip DSP rack popover, processor sections, and live gain-reduction meter |
+| `desktop/packages/editor-ui/src/features/effects/components/panels/gpu-hue-curves-panel.tsx` | `v2` | interactive 5-curve Hue/Luma/Sat vector curve editor panel |
+| `desktop/packages/editor-ui/src/features/effects/components/panels/gpu-hue-curves-panel.test.tsx` | `v2` | Vitest specs for Hue Curves panel |
+| `desktop/packages/editor-ui/src/features/effects/components/panels/gpu-color-match-panel.tsx` | `v2` | Shot Color Match reference picker and CDL/LGG inspector panel |
+| `desktop/packages/editor-ui/src/features/effects/components/panels/gpu-color-match-panel.test.tsx` | `v2` | Vitest specs for Shot Color Match panel |
+| `desktop/packages/editor-ui/src/features/effects/utils/hue-curves.ts` | `v2` | Hue/Luma/Sat curve spline sampling and uniform helpers |
+| `desktop/packages/editor-ui/src/features/effects/utils/hue-curves.test.ts` | `v2` | Vitest specs for Hue Curves helpers |
+| `desktop/packages/editor-ui/src/features/effects/utils/secondary-color-definitions.ts` | `v2` | Hue Curves and Shot Color Match effect catalog definitions |
+| `desktop/packages/editor-ui/src/features/effects/utils/shot-color-match.ts` | `v2` | client Shot Color Match CDL solver adapter |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
