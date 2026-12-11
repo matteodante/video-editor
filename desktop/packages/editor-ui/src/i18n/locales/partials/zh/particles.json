@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "3D GPU 粒子系统",
+    "maxCountBadge": "上限 {{count}}",
+    "presets": {
+      "label": "预设",
+      "sparks": "火花",
+      "snow": "雪花",
+      "dust": "微尘",
+      "smoke": "烟雾"
+    },
+    "emitter": {
+      "shape": "发射器形状",
+      "shapes": {
+        "point": "点",
+        "box": "立方体",
+        "sphere": "球体",
+        "layer": "图层"
+      },
+      "boxSize": "尺寸 {{axis}}",
+      "sphereRadius": "球体半径",
+      "layerWidth": "宽度",
+      "layerHeight": "高度",
+      "originAxis": "原点 {{axis}}",
+      "birthRate": "发射速率",
+      "lifetime": "生命周期",
+      "maxParticles": "最大粒子数",
+      "seed": "随机种子",
+      "randomizeSeed": "随机化种子",
+      "initialSpeed": "初速度",
+      "spreadDeg": "扩散角"
+    },
+    "physics": {
+      "title": "物理与旋度湍流",
+      "gravityAxis": "重力 {{axis}}",
+      "drag": "阻力",
+      "turbulenceStrength": "湍流强度",
+      "turbulenceScale": "噪波缩放",
+      "turbulenceSpeed": "噪波速度"
+    },
+    "visual": {
+      "title": "精灵与着色",
+      "sprites": {
+        "softCircle": "柔圆",
+        "spark": "火花",
+        "smoke": "烟雾",
+        "star": "星芒",
+        "texture": "贴图"
+      },
+      "blendModes": {
+        "alpha": "Alpha",
+        "additive": "叠加"
+      },
+      "motionBlurStretch": "动态模糊拉伸",
+      "sizeOverLife": "生命周期尺寸",
+      "colorOverLife": "生命周期颜色",
+      "addStop": "添加节点",
+      "removeStop": "删除节点"
+    },
+    "overlay": {
+      "label": "3D 粒子发射器叠加层",
+      "originHandle": "拖动发射器原点",
+      "directionHandle": "拖动发射方向",
+      "boundsHandle": "调整发射器范围"
+    }
+  }
+}

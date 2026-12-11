@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "3D GPU 파티클",
+    "maxCountBadge": "최대 {{count}}",
+    "presets": {
+      "label": "프리셋",
+      "sparks": "불꽃",
+      "snow": "눈",
+      "dust": "먼지",
+      "smoke": "연기"
+    },
+    "emitter": {
+      "shape": "이미터 형태",
+      "shapes": {
+        "point": "포인트",
+        "box": "박스",
+        "sphere": "구체",
+        "layer": "레이어"
+      },
+      "boxSize": "크기 {{axis}}",
+      "sphereRadius": "구체 반지름",
+      "layerWidth": "너비",
+      "layerHeight": "높이",
+      "originAxis": "원점 {{axis}}",
+      "birthRate": "생성 속도",
+      "lifetime": "수명",
+      "maxParticles": "최대 파티클",
+      "seed": "시드",
+      "randomizeSeed": "시드 무작위화",
+      "initialSpeed": "초기 속도",
+      "spreadDeg": "퍼짐 각도"
+    },
+    "physics": {
+      "title": "물리 및 컬 난류",
+      "gravityAxis": "중력 {{axis}}",
+      "drag": "저항",
+      "turbulenceStrength": "난류 강도",
+      "turbulenceScale": "노이즈 스케일",
+      "turbulenceSpeed": "노이즈 속도"
+    },
+    "visual": {
+      "title": "스프라이트 및 셰이딩",
+      "sprites": {
+        "softCircle": "부드러움",
+        "spark": "불꽃",
+        "smoke": "연기",
+        "star": "별",
+        "texture": "텍스처"
+      },
+      "blendModes": {
+        "alpha": "알파",
+        "additive": "가산"
+      },
+      "motionBlurStretch": "모션 블러 스트레치",
+      "sizeOverLife": "수명별 크기",
+      "colorOverLife": "수명별 색상",
+      "addStop": "스톱 추가",
+      "removeStop": "스톱 삭제"
+    },
+    "overlay": {
+      "label": "3D 파티클 이미터 오버레이",
+      "originHandle": "이미터 원점 드래그",
+      "directionHandle": "방출 방향 드래그",
+      "boundsHandle": "이미터 영역 크기 조절"
+    }
+  }
+}

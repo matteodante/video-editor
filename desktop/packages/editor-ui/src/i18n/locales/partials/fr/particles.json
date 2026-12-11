@@ -1,0 +1,67 @@
+{
+  "particles": {
+    "title": "Particules GPU 3D",
+    "maxCountBadge": "max {{count}}",
+    "presets": {
+      "label": "Préréglages",
+      "sparks": "Étincelles",
+      "snow": "Neige",
+      "dust": "Poussière",
+      "smoke": "Fumée"
+    },
+    "emitter": {
+      "shape": "Forme d'émetteur",
+      "shapes": {
+        "point": "Point",
+        "box": "Boîte",
+        "sphere": "Sphère",
+        "layer": "Calque"
+      },
+      "boxSize": "Taille {{axis}}",
+      "sphereRadius": "Rayon de sphère",
+      "layerWidth": "Largeur",
+      "layerHeight": "Hauteur",
+      "originAxis": "Origine {{axis}}",
+      "birthRate": "Taux d'émission",
+      "lifetime": "Durée de vie",
+      "maxParticles": "Max particules",
+      "seed": "Graine",
+      "randomizeSeed": "Graine aléatoire",
+      "initialSpeed": "Vitesse",
+      "spreadDeg": "Dispersion"
+    },
+    "physics": {
+      "title": "Physique et turbulence Curl",
+      "gravityAxis": "Gravité {{axis}}",
+      "drag": "Traînée",
+      "turbulenceStrength": "Force de turbulence",
+      "turbulenceScale": "Échelle du bruit",
+      "turbulenceSpeed": "Vitesse du bruit"
+    },
+    "visual": {
+      "title": "Sprite et rendu",
+      "sprites": {
+        "softCircle": "Doux",
+        "spark": "Étincelle",
+        "smoke": "Fumée",
+        "star": "Étoile",
+        "texture": "Tex"
+      },
+      "blendModes": {
+        "alpha": "Alpha",
+        "additive": "Additif"
+      },
+      "motionBlurStretch": "Flou de mouvement",
+      "sizeOverLife": "Taille sur la vie",
+      "colorOverLife": "Couleur sur la vie",
+      "addStop": "Ajouter un arrêt",
+      "removeStop": "Supprimer l'arrêt"
+    },
+    "overlay": {
+      "label": "Superposition d'émetteur 3D",
+      "originHandle": "Déplacer l'origine de l'émetteur",
+      "directionHandle": "Déplacer la direction d'émission",
+      "boundsHandle": "Redimensionner le volume d'émission"
+    }
+  }
+}

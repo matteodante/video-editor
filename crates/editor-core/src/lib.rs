@@ -20,6 +20,7 @@ pub mod loudness;
 pub mod motion;
 pub mod multicam;
 pub mod outline;
+pub mod particles;
 pub mod pin;
 pub mod preview;
 pub mod project;
