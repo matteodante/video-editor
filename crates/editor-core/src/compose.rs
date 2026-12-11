@@ -883,6 +883,29 @@ pub fn canvas_placement(
     })
 }
 
+/// Whether `layer` with its resolved `effects` needs the full-canvas effect/style pass.
+pub fn needs_effect_pass(layer: &Layer, effects: &[crate::effects::Effect]) -> bool {
+    !effects.is_empty() || crate::timeline::layer_styles::any_enabled(&layer.layer_styles)
+}
+
+/// The resolved opacity of `layer` at `frame` (including keyframes, expressions, and fades),
+/// matching what [`layer_placement`], [`pin_layer`], [`text_frame`], and [`shape_frame`] assign
+/// to `placement.opacity`.
+pub fn layer_opacity(scene: &Scene, layer: &Layer, frame: i64) -> f32 {
+    let world = graph::world_affine_of(
+        scene,
+        &layer.id,
+        layer_node(scene, layer),
+        frame as f64,
+        scene.fps,
+    );
+    let mut opacity = world.resolved.opacity;
+    if !(0.0..=1.0).contains(&opacity) {
+        opacity = 1.0;
+    }
+    faded_opacity(scene, layer, frame, opacity) as f32
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextFrame {
     pub layout: TextLayout,

@@ -4,8 +4,9 @@ use crate::retime::RetimePasses;
 use crate::text::{Faces, FontBook, face_for, paint};
 use crate::video::VideoFrame;
 use editor_core::compose::{
-    Scene, TextFrame, canvas_placement, layer_placement, pin_layer, pre_pin_layer_placement,
-    pre_pin_shape_frame, pre_pin_text_frame, shape_frame, text_frame, transition_placement,
+    Scene, TextFrame, canvas_placement, layer_placement, needs_effect_pass, pin_layer,
+    pre_pin_layer_placement, pre_pin_shape_frame, pre_pin_text_frame, shape_frame, text_frame,
+    transition_placement,
 };
 use editor_core::cube::{
     LOOK_SHAPER_SIZE, encode_look_grid_rgba16f, encode_look_shaper_rgba16f, parse_cube,
@@ -15,7 +16,7 @@ use editor_core::keyframes::interpolate;
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{
     ClipLook, Content, Draw, Layer, Project, ProjectError, ShadowPiece, ShadowRange,
-    StabilizationSettings, Timeline, TransitionDraw,
+    StabilizationSettings, Timeline, TrackMatteMode, TransitionDraw,
 };
 use editor_core::subtitle::resolve_subtitle_text;
 use editor_core::text::{Font, Measurer, TextStyle};
@@ -24,7 +25,9 @@ use editor_core::timeline::layer_styles::any_enabled;
 use editor_core::timeline::video::{frame_seconds, source_seconds};
 use editor_core::transitions::Property as TransitionProperty;
 use editor_gpu::compositing::pin::PinWarper;
-use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
+use editor_gpu::compositing::{
+    CompositeSource, Compositor, LayerPlacement, Picture, StyledPicture,
+};
 use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectChain};
 use editor_gpu::input_color::{InputColorSpace, InputTarget};
 use editor_gpu::pool::TexturePool;
@@ -52,6 +55,18 @@ struct CachedEncodedLook {
 fn look_cache() -> &'static Mutex<VecDeque<CachedEncodedLook>> {
     static CACHE: OnceLock<Mutex<VecDeque<CachedEncodedLook>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(8)))
+}
+
+fn color_kit_hash(kit: &ColorKit) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let settings = kit.settings();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    settings.config.hash(&mut hasher);
+    settings.working_space.hash(&mut hasher);
+    settings.display.hash(&mut hasher);
+    settings.view.hash(&mut hasher);
+    settings.hdr_view.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn inline_look_cache_key(look: &ClipLook, cube_text: &str) -> String {
@@ -247,10 +262,33 @@ fn apply_inline_look(
 pub enum Source {
     Media(String),
     Drawn(Rc<Picture>),
-    /// A layer with layer styles, left for the compositor to style as it draws it ([`Picture::is_styled`]): only the
-    /// compositor reads it ([`FrameDrawer::resolve_source`] hands it to the compositor's passes, and the node cache
-    /// stores it drawn, [`FrameDrawer::styles_drawn`]).
-    Styled(Rc<Picture>),
+    /// A layer with layer styles, left for the compositor to style as it draws it ([`StyledPicture`]): its underlying
+    /// texture is inaccessible outside `editor-gpu`, so only the compositor's layer passes can read it via
+    /// [`CompositeSource`].
+    Styled(Rc<StyledPicture>),
+}
+
+/// How [`FrameDrawer::finish_layer`] obtains a layer's track matte picture.
+pub(crate) enum MatteInput<'m> {
+    /// Resolve the track matte on demand from `scene.timeline` (outside the render graph).
+    OnDemand,
+    /// Use a pre-evaluated track matte picture (`None` = empty matte) with `mode`.
+    Resolved(Option<&'m Picture>, TrackMatteMode),
+    /// Do not apply a track matte.
+    None,
+}
+
+/// Callback invoked with the concrete pre-style canvas picture (after effects, before style
+/// deferral) so the render-graph node cache can store it.
+pub(crate) type PreStyleCanvasHook<'a> = &'a mut dyn FnMut(&mut wgpu::CommandEncoder, &Picture);
+
+/// Options controlling the shared per-layer pipeline in [`FrameDrawer::finish_layer`].
+#[derive(Clone, Copy)]
+pub(crate) struct LayerFinishOptions {
+    pub frame: i64,
+    pub omit_guide_layers: bool,
+    /// Strip layer masks and reset blend mode to Normal (for transition participants).
+    pub strip_masks_and_blend: bool,
 }
 
 pub type Place<'a> =
@@ -497,7 +535,7 @@ pub struct FrameDrawer<'a, 'k> {
     pub color: Option<&'a ColorKit>,
 }
 
-pub type ResolvedLayer<'b> = (LayerPlacement, &'b Picture, Option<&'b Picture>);
+pub type ResolvedLayer<'b> = (LayerPlacement, CompositeSource<'b>, Option<&'b Picture>);
 
 #[derive(Clone)]
 pub struct PlacedLayer {
@@ -683,40 +721,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
-    /// A styled picture ([`Source::Styled`]) drawn with its layer styles onto a canvas-size picture of its own: what
-    /// the styles' composite pass gives for it, for a reader other than the compositor.
-    pub(crate) fn styles_drawn(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        styled: &Picture,
-        size: (u32, u32),
-    ) -> Picture {
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let target =
-            self.compositor
-                .pool()
-                .take(self.device, "styled layer", size, self.format, usage);
-        let (w, h) = (size.0 as f32, size.1 as f32);
-        let whole = LayerPlacement {
-            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-            media: [0.0, 0.0, w, h],
-            viewport: [0.0, 0.0, w, h],
-            opacity: 1.0,
-            blend_mode: 0,
-            rounded: None,
-            mip_level: 0,
-            feather: [0.0; 4],
-            masks: Default::default(),
-        };
-        self.compositor.encode_placed(
-            self.device,
-            encoder,
-            target.texture(),
-            (&whole, styled, None),
-        );
-        Picture::from_pooled(target)
-    }
-
     /// The picture of `raw`'s one layer when it is drawn at the canvas's exact size and place, untouched.
     fn covering(raw: &[(LayerPlacement, Source)], size: (u32, u32)) -> Option<Rc<Picture>> {
         if raw.len() == 1
@@ -799,32 +803,21 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         for draw in &draws {
             match draw {
                 Draw::Layer(layer) => {
-                    let before = raw.len();
-                    self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut raw)?;
-                    if raw.len() > before {
-                        let effects = self.layer_effects(scene, layer, frame);
-                        let effects_follow =
-                            !effects.is_empty() || any_enabled(&layer.layer_styles);
-                        let drawn = raw.split_off(before);
-                        raw.extend(self.track_matted_now(
-                            encoder,
-                            scene,
-                            layer,
-                            drawn,
-                            (frame, omit_guide_layers, effects_follow),
-                        )?);
-                        if effects_follow && let Some(drawn) = raw.pop() {
-                            raw.push(self.finished(
-                                encoder,
-                                scene,
-                                layer,
-                                drawn,
-                                &effects,
-                                frame,
-                                omit_guide_layers,
-                            )?);
-                        }
-                    }
+                    let mut drawn = Vec::new();
+                    self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut drawn)?;
+                    raw.extend(self.finish_layer(
+                        encoder,
+                        scene,
+                        layer,
+                        drawn,
+                        MatteInput::OnDemand,
+                        LayerFinishOptions {
+                            frame,
+                            omit_guide_layers,
+                            strip_masks_and_blend: false,
+                        },
+                        None,
+                    )?);
                 }
                 Draw::Transition(t) => {
                     raw.push(self.transition(encoder, scene, t, frame, omit_guide_layers)?);
@@ -872,12 +865,98 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             .collect()
     }
 
-    pub(crate) fn resolve_source<'b>(&'b self, source: &'b Source) -> Result<&'b Picture, String> {
+    /// Shared per-layer finishing sequence: optional mask/blend stripping, track matte, effects,
+    /// optional pre-style canvas caching hook, and deferred layer styles.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_layer(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        mut raw: Vec<(LayerPlacement, Source)>,
+        matte: MatteInput<'_>,
+        options: LayerFinishOptions,
+        on_pre_style_canvas: Option<PreStyleCanvasHook<'_>>,
+    ) -> Result<Vec<(LayerPlacement, Source)>, String> {
+        if raw.is_empty() {
+            return Ok(raw);
+        }
+        if options.strip_masks_and_blend {
+            for (p, _) in &mut raw {
+                p.masks = Default::default();
+            }
+        }
+        let effects = self.layer_effects(scene, layer, options.frame);
+        let effects_follow = needs_effect_pass(layer, &effects);
+        let has_styles = any_enabled(&layer.layer_styles);
+        // When styles are enabled, hold the layer's opacity out through matte/effects so the
+        // pre-style canvas is always at full opacity (matching the node cache contract) and
+        // `LayerStyler::defer` scales the styled result uniformly by `styled_opacity`.
+        let styled_opacity = if has_styles {
+            let opacity = raw.last().map_or(1.0, |(p, _)| p.opacity);
+            for (p, _) in &mut raw {
+                p.opacity = 1.0;
+            }
+            opacity
+        } else {
+            1.0
+        };
+        raw = match matte {
+            MatteInput::OnDemand => self.track_matted_now(
+                encoder,
+                scene,
+                layer,
+                raw,
+                (options.frame, options.omit_guide_layers, effects_follow),
+            )?,
+            MatteInput::Resolved(picture, mode) => {
+                self.apply_track_matte(encoder, scene, layer, raw, picture, mode, effects_follow)?
+            }
+            MatteInput::None => raw,
+        };
+        if effects_follow && let Some(drawn) = raw.pop() {
+            let mut effected = self.finish_effects_and_styles(
+                encoder,
+                scene,
+                layer,
+                drawn,
+                &effects,
+                styled_opacity,
+                options.frame,
+                options.omit_guide_layers,
+                on_pre_style_canvas,
+            )?;
+            if options.strip_masks_and_blend {
+                effected.0.masks = Default::default();
+                effected.0.blend_mode = 0;
+            }
+            raw.push(effected);
+        }
+        Ok(raw)
+    }
+
+    pub(crate) fn resolve_source<'b>(
+        &'b self,
+        source: &'b Source,
+    ) -> Result<CompositeSource<'b>, String> {
+        match source {
+            Source::Media(id) => Ok(CompositeSource::Picture(
+                (self.pictures)(id)
+                    .ok_or_else(|| format!("the media `{id}` is not loaded"))?
+                    .0,
+            )),
+            Source::Drawn(p) => Ok(CompositeSource::Picture(p)),
+            Source::Styled(s) => Ok(CompositeSource::Styled(s)),
+        }
+    }
+
+    pub(crate) fn resolve_picture<'b>(&'b self, source: &'b Source) -> Result<&'b Picture, String> {
         match source {
             Source::Media(id) => Ok((self.pictures)(id)
                 .ok_or_else(|| format!("the media `{id}` is not loaded"))?
                 .0),
-            Source::Drawn(p) | Source::Styled(p) => Ok(p),
+            Source::Drawn(p) => Ok(p),
+            Source::Styled(_) => Err("a styled picture can only be read by the compositor".into()),
         }
     }
 
@@ -928,7 +1007,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 self.format,
                 usage,
             );
-            let pic = self.resolve_source(&source)?;
+            let pic = self.resolve_picture(&source)?;
             self.compositor.encode_picture(
                 self.device,
                 encoder,
@@ -938,7 +1017,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             let pre_pic = Picture::from_pooled(pre_target);
             warper.warp(self.device, encoder, &pre_pic, &pinned.mesh, canvas)
         } else {
-            let pic = self.resolve_source(&source)?;
+            let pic = self.resolve_picture(&source)?;
             warper.warp(self.device, encoder, pic, &pinned.mesh, canvas)
         };
         out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
@@ -959,14 +1038,43 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             Content::Image { media_id } => {
                 let (picture, size) = (self.pictures)(media_id)
                     .ok_or_else(|| format!("the media `{media_id}` is not loaded"))?;
-                let source = if self.color.is_some() {
-                    let picture = Rc::new(picture.clone());
-                    Source::Drawn(self.picture_in_working_space(
-                        encoder,
-                        picture,
-                        size,
-                        Some(Signal::Sdr),
-                    )?)
+                let source = if let Some(kit) = self.color {
+                    let kit_hash = color_kit_hash(kit);
+                    let converted = if let Some(cached) = self
+                        .compositor
+                        .cached_converted_still(media_id, kit_hash, picture, size)
+                    {
+                        cached
+                    } else {
+                        let queue = self.queue.ok_or(
+                            "a colour-managed project, with no GPU queue to bake its transforms",
+                        )?;
+                        let in_working = kit.to_working(
+                            self.device,
+                            queue,
+                            encoder,
+                            self.compositor.pool(),
+                            picture,
+                            size,
+                            self.format,
+                            Signal::Sdr,
+                        )?;
+                        let mipped = self.compositor.build_mip_chain(
+                            self.device,
+                            encoder,
+                            &in_working,
+                            size,
+                        );
+                        self.compositor.store_converted_still(
+                            media_id,
+                            kit_hash,
+                            picture,
+                            size,
+                            mipped.clone(),
+                        );
+                        mipped
+                    };
+                    Source::Drawn(Rc::new(converted))
                 } else {
                     Source::Media(media_id.clone())
                 };
@@ -1172,22 +1280,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     _backing_texture = None;
                     signal = Self::declared_signal(space.as_ref());
                 }
-                if !offline
-                    && let (Some(look), Some(fx_kit)) = (look, self.effects)
-                    && let Some(cube_text) = &look.cube
-                    && look.intensity > 0.0
-                {
-                    picture = Rc::new(apply_inline_look(
-                        self.device,
-                        encoder,
-                        fx_kit.chain,
-                        look,
-                        cube_text,
-                        &picture,
-                        working_size,
-                    )?);
-                    _backing_texture = None;
-                }
                 if input_color_applied
                     && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
                     && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
@@ -1196,6 +1288,87 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 }
                 if offline {
                     signal = Some(Signal::Sdr);
+                }
+                if !offline
+                    && let (Some(look), Some(fx_kit)) = (look, self.effects)
+                    && let Some(cube_text) = &look.cube
+                    && look.intensity > 0.0
+                {
+                    let (look_input, next_signal) = match (self.color, signal) {
+                        (Some(kit), Some(hdr @ (Signal::Pq | Signal::Hlg))) => {
+                            // Never apply an SDR .cube look on raw BT.2020 PQ/HLG codes before
+                            // the OCIO input transform: enter the working space first, tone-map
+                            // to SDR display codes for the look, then re-enter the working space.
+                            let queue = self.queue.ok_or(
+                                "a colour-managed project, with no GPU queue to bake its transforms",
+                            )?;
+                            let in_working = kit.to_working(
+                                self.device,
+                                queue,
+                                encoder,
+                                self.compositor.pool(),
+                                &picture,
+                                working_size,
+                                self.format,
+                                hdr,
+                            )?;
+                            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::TEXTURE_BINDING;
+                            let sdr = self.compositor.pool().take(
+                                self.device,
+                                "hdr look sdr",
+                                working_size,
+                                self.format,
+                                usage,
+                            );
+                            kit.to_target(
+                                self.device,
+                                queue,
+                                encoder,
+                                in_working.level(0),
+                                sdr.texture(),
+                                OutputTarget::Sdr,
+                            )?;
+                            (Rc::new(Picture::from_pooled(sdr)), Some(Signal::Sdr))
+                        }
+                        (Some(kit), None) => {
+                            // Already in scene-linear working space: tone-map to SDR display codes
+                            // for the SDR .cube look, then re-enter the working space.
+                            let queue = self.queue.ok_or(
+                                "a colour-managed project, with no GPU queue to bake its transforms",
+                            )?;
+                            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::TEXTURE_BINDING;
+                            let sdr = self.compositor.pool().take(
+                                self.device,
+                                "scene-linear look sdr",
+                                working_size,
+                                self.format,
+                                usage,
+                            );
+                            kit.to_target(
+                                self.device,
+                                queue,
+                                encoder,
+                                picture.level(0),
+                                sdr.texture(),
+                                OutputTarget::Sdr,
+                            )?;
+                            (Rc::new(Picture::from_pooled(sdr)), Some(Signal::Sdr))
+                        }
+                        _ => (picture, signal),
+                    };
+                    picture = Rc::new(apply_inline_look(
+                        self.device,
+                        encoder,
+                        fx_kit.chain,
+                        look,
+                        cube_text,
+                        &look_input,
+                        working_size,
+                    )?);
+                    _backing_texture = None;
+                    signal = next_signal;
                 }
                 picture = self.picture_in_working_space(encoder, picture, working_size, signal)?;
                 let placement_size = if offline {
@@ -1533,14 +1706,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         if size.0 < 2 || size.1 < 2 {
             return Err("effects on a canvas under two pixels, which v2 does not draw yet".into());
         }
-        let picture: &Picture = match &source {
-            Source::Media(id) => {
-                (self.pictures)(id)
-                    .ok_or_else(|| format!("the media `{id}` is not loaded"))?
-                    .0
-            }
-            Source::Drawn(p) | Source::Styled(p) => p,
-        };
+        let resolved = self.resolve_source(&source)?;
         let mut before = placement;
         before.blend_mode = 0;
         if !kit.masks_before {
@@ -1568,14 +1734,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 self.device,
                 encoder,
                 canvas.texture(),
-                (&before, picture, before_mask.as_deref()),
+                (&before, resolved, before_mask.as_deref()),
             );
         } else {
             self.compositor.encode_picture_layers(
                 self.device,
                 encoder,
                 canvas.texture(),
-                &[(before, picture, before_mask.as_deref())],
+                &[(before, resolved, before_mask.as_deref())],
             );
         }
         Ok((after(scene)?, Picture::from_pooled(canvas)))
@@ -1655,32 +1821,19 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 omit_guide_layers,
                 &mut part_layers,
             )?;
-            for (p, _) in &mut part_layers {
-                p.masks = Default::default();
-            }
-            let effects = self.layer_effects(scene, participant, frame);
-            let effects_follow = !effects.is_empty() || any_enabled(&participant.layer_styles);
-            let mut part_layers = self.track_matted_now(
+            let part_layers = self.finish_layer(
                 encoder,
                 scene,
                 participant,
                 part_layers,
-                (frame, omit_guide_layers, effects_follow),
-            )?;
-            if effects_follow && let Some(drawn) = part_layers.pop() {
-                let mut effected = self.finished(
-                    encoder,
-                    scene,
-                    participant,
-                    drawn,
-                    &effects,
+                MatteInput::OnDemand,
+                LayerFinishOptions {
                     frame,
                     omit_guide_layers,
-                )?;
-                effected.0.masks = Default::default();
-                effected.0.blend_mode = 0;
-                part_layers.push(effected);
-            }
+                    strip_masks_and_blend: true,
+                },
+                None,
+            )?;
             let usage =
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let target = self.compositor.pool().take(
@@ -1690,12 +1843,12 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 self.format,
                 usage,
             );
-            let layers: Vec<(LayerPlacement, &Picture)> = part_layers
+            let layers: Vec<ResolvedLayer<'_>> = part_layers
                 .iter()
-                .map(|(p, s)| Ok((p.clone(), self.resolve_source(s)?)))
+                .map(|(p, s)| Ok((p.clone(), self.resolve_source(s)?, None)))
                 .collect::<Result<_, String>>()?;
             self.compositor
-                .encode_picture(self.device, encoder, target.texture(), &layers);
+                .encode_picture_layers(self.device, encoder, target.texture(), &layers);
             pictures.push(Picture::from_pooled(target));
         }
         let t = draw.transition;

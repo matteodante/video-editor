@@ -436,6 +436,14 @@ export type EditorCommand =
     }
   | { readonly op: 'deleteComposition'; readonly id: string }
   | {
+      readonly op: 'setTimeRemap'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly enabled: boolean
+      readonly seconds?: number | null
+      readonly frame?: number | null
+    }
+  | {
       readonly op: 'setProjectMetadata'
       readonly width?: number | null
       readonly height?: number | null

@@ -10,7 +10,26 @@ pub use editor_types::blend::{BLEND_MODES, blend_index};
 pub use editor_types::compose::LayerPlacement;
 use editor_types::compose::{MAX_MASKS, MaskCoverage, MaskShape};
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+const MAX_CONVERTED_STILLS: usize = 32;
+
+static NEXT_PICTURE_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_picture_id() -> u64 {
+    NEXT_PICTURE_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct StillCacheKey {
+    media_id: String,
+    kit_hash: u64,
+    source_id: u64,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+}
 
 const ACCUMULATOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
@@ -258,13 +277,57 @@ fn layer_source(position: vec2f, mutation: u32) -> Sample {
 }
 "#;
 
-// What `fs` and `place` draw at a pixel for a styled picture (`Picture::is_styled`): its layer styles, drawn from the
+// What `fs` and `place` draw at a pixel for a [`StyledPicture`]: its layer styles, drawn from the
 // picture at that pixel (`styled_at`, the styles' own composite, bound as group 1), the picture being at the canvas's
 // own size and place; the layer's opacity scales it as it scales any layer.
 const STYLED_SOURCE_WGSL: &str = r#"
 fn layer_source(position: vec2f, mutation: u32) -> Sample {
     let styled = styled_at(position);
     return Sample(styled.rgb, styled.a * layer.params.x);
+}
+"#;
+
+const MIP_DOWNSAMPLE_WGSL: &str = r#"
+struct MipParams {
+    // xy: destination mip dimensions in pixels
+    dst_size: vec4f,
+}
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> mip: MipParams;
+
+@fragment
+fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let src_size = vec2i(textureDimensions(src_tex));
+    let dst_size = vec2i(mip.dst_size.xy);
+    if (all(src_size == dst_size)) {
+        return textureLoad(src_tex, vec2i(position.xy), 0);
+    }
+    let dst = floor(position.xy);
+    let scale = vec2f(src_size) / vec2f(dst_size);
+    let p0 = dst * scale;
+    let p1 = (dst + vec2f(1.0)) * scale;
+    let sx0 = i32(floor(p0.x));
+    let sx1 = i32(ceil(p1.x));
+    let sy0 = i32(floor(p0.y));
+    let sy1 = i32(ceil(p1.y));
+    var sum_rgb = vec3f(0.0);
+    var sum_a = 0.0;
+    var sum_w = 0.0;
+    for (var sy = sy0; sy < sy1; sy++) {
+        let wy = clamp(min(f32(sy + 1), p1.y) - max(f32(sy), p0.y), 0.0, 1.0);
+        for (var sx = sx0; sx < sx1; sx++) {
+            let wx = clamp(min(f32(sx + 1), p1.x) - max(f32(sx), p0.x), 0.0, 1.0);
+            let w = wx * wy;
+            let t = textureLoad(src_tex, clamp(vec2i(sx, sy), vec2i(0), src_size - 1), 0);
+            let a = clamp(t.a, 0.0, 1.0);
+            sum_rgb += t.rgb * (a * w);
+            sum_a += a * w;
+            sum_w += w;
+        }
+    }
+    let out_a = select(0.0, sum_a / sum_w, sum_w > 0.0);
+    let out_rgb = select(vec3f(0.0), sum_rgb / sum_a, sum_a > 1.0e-6);
+    return vec4f(out_rgb, out_a);
 }
 "#;
 
@@ -291,11 +354,14 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 "#;
 
 pub struct Compositor {
+    format: wgpu::TextureFormat,
     layer_pipeline: wgpu::RenderPipeline,
     final_pipeline: wgpu::RenderPipeline,
     place_pipeline: wgpu::RenderPipeline,
+    mip_pipeline: wgpu::RenderPipeline,
     layer_layout: wgpu::BindGroupLayout,
     final_layout: wgpu::BindGroupLayout,
+    mip_layout: wgpu::BindGroupLayout,
     pool: TexturePool,
     mutation: u32,
     working: WorkingFormat,
@@ -305,6 +371,7 @@ pub struct Compositor {
     /// The `layer_over` pipelines (plain, styled) when the accumulator's format blends on this device: a layer in the normal
     /// blend mode is drawn over the accumulator in place, consecutive ones in one pass, without its round trip.
     over: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    still_cache: Mutex<VecDeque<(StillCacheKey, Picture)>>,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -546,10 +613,78 @@ pub fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32
 }
 
 #[derive(Clone)]
+enum PictureBacking {
+    Pooled(Arc<PooledTexture>),
+    Owned(Arc<wgpu::Texture>),
+}
+
+#[derive(Clone)]
 pub struct Picture {
+    id: u64,
     levels: Vec<wgpu::TextureView>,
-    _backing: Option<Arc<PooledTexture>>,
-    styles: Option<Arc<StyledLayer>>,
+    backing: Option<PictureBacking>,
+}
+
+/// A picture whose layer styles ([`crate::styles::LayerStyler::defer`]) the compositor draws as it draws this one,
+/// at the canvas's own size and place. Its underlying texture is unstyled and intentionally inaccessible outside
+/// `editor-gpu`: only the compositor's layer passes accept it via [`CompositeSource`].
+#[derive(Clone)]
+pub struct StyledPicture {
+    picture: Picture,
+    styles: Arc<StyledLayer>,
+}
+
+impl StyledPicture {
+    pub(crate) fn new(picture: Picture, styles: StyledLayer) -> Self {
+        Self {
+            picture,
+            styles: Arc::new(styles),
+        }
+    }
+
+    pub(crate) fn layer_level(&self, level: u32) -> &wgpu::TextureView {
+        self.picture.layer_level(level)
+    }
+
+    pub(crate) fn styles(&self) -> &StyledLayer {
+        &self.styles
+    }
+}
+
+/// A layer source accepted by [`Compositor`]: either a concrete [`Picture`] or a [`StyledPicture`] whose deferred
+/// styles the compositor draws in its layer pass.
+#[derive(Clone, Copy)]
+pub enum CompositeSource<'a> {
+    Picture(&'a Picture),
+    Styled(&'a StyledPicture),
+}
+
+impl<'a> CompositeSource<'a> {
+    fn layer_level(self, level: u32) -> &'a wgpu::TextureView {
+        match self {
+            Self::Picture(p) => p.layer_level(level),
+            Self::Styled(s) => s.layer_level(level),
+        }
+    }
+
+    fn styles(self) -> Option<&'a StyledLayer> {
+        match self {
+            Self::Picture(_) => None,
+            Self::Styled(s) => Some(s.styles()),
+        }
+    }
+}
+
+impl<'a> From<&'a Picture> for CompositeSource<'a> {
+    fn from(picture: &'a Picture) -> Self {
+        Self::Picture(picture)
+    }
+}
+
+impl<'a> From<&'a StyledPicture> for CompositeSource<'a> {
+    fn from(styled: &'a StyledPicture) -> Self {
+        Self::Styled(styled)
+    }
 }
 
 impl Picture {
@@ -590,62 +725,54 @@ impl Picture {
             })
             .collect();
         Self {
+            id: next_picture_id(),
             levels,
-            _backing: None,
-            styles: None,
+            backing: None,
         }
     }
 
     pub fn from_view(view: wgpu::TextureView) -> Self {
         Self {
+            id: next_picture_id(),
             levels: vec![view],
-            _backing: None,
-            styles: None,
+            backing: None,
         }
     }
 
     pub fn from_pooled(pooled: PooledTexture) -> Self {
         let view = pooled.view().clone();
         Self {
+            id: next_picture_id(),
             levels: vec![view],
-            _backing: Some(Arc::new(pooled)),
-            styles: None,
+            backing: Some(PictureBacking::Pooled(Arc::new(pooled))),
         }
     }
 
+    pub(crate) fn from_mipmapped(texture: wgpu::Texture, levels: Vec<wgpu::TextureView>) -> Self {
+        Self {
+            id: next_picture_id(),
+            levels,
+            backing: Some(PictureBacking::Owned(Arc::new(texture))),
+        }
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn mip_level_count(&self) -> u32 {
+        self.levels.len() as u32
+    }
+
     pub fn level(&self, level: u32) -> &wgpu::TextureView {
-        debug_assert!(
-            self.styles.is_none(),
-            "a styled picture is drawn by the compositor only"
-        );
         self.layer_level(level)
     }
 
     pub fn texture(&self) -> Option<&wgpu::Texture> {
-        debug_assert!(
-            self.styles.is_none(),
-            "a styled picture is drawn by the compositor only"
-        );
-        self._backing.as_deref().map(PooledTexture::texture)
-    }
-
-    /// A picture whose layer styles ([`crate::styles::LayerStyler::defer`]) the compositor draws as it draws this one,
-    /// at the canvas's own size and place. Its texture is the unstyled layer, so only the compositor's layer passes
-    /// ([`Compositor::encode_layers`], [`Compositor::encode_picture_layers`], [`Compositor::encode_placed`]) read it;
-    /// [`Picture::level`] and [`Picture::texture`] refuse it in debug builds.
-    pub fn is_styled(&self) -> bool {
-        self.styles.is_some()
-    }
-
-    pub(crate) fn with_styles(&self, styles: StyledLayer) -> Self {
-        Self {
-            styles: Some(Arc::new(styles)),
-            ..self.clone()
+        match self.backing.as_ref()? {
+            PictureBacking::Pooled(pooled) => Some(pooled.texture()),
+            PictureBacking::Owned(texture) => Some(texture.as_ref()),
         }
-    }
-
-    pub(crate) fn styles(&self) -> Option<&StyledLayer> {
-        self.styles.as_deref()
     }
 
     fn layer_level(&self, level: u32) -> &wgpu::TextureView {
@@ -710,6 +837,10 @@ impl Compositor {
             label: Some("composite final"),
             entries: &[texture_entry(1), uniform_entry(2)],
         });
+        let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("composite mip"),
+            entries: &[texture_entry(0), uniform_entry(1)],
+        });
         let layer_pipeline = pipeline(
             device,
             "composite layer",
@@ -724,6 +855,13 @@ impl Compositor {
             "composite final",
             format!("{FULL_TRIANGLE_WGSL}{FINAL_WGSL}"),
             &final_layout,
+            format,
+        );
+        let mip_pipeline = pipeline(
+            device,
+            "composite mip",
+            format!("{FULL_TRIANGLE_WGSL}{MIP_DOWNSAMPLE_WGSL}"),
+            &mip_layout,
             format,
         );
         let place_pipeline = pipeline_at(
@@ -782,11 +920,14 @@ impl Compositor {
             )
         });
         Self {
+            format,
             layer_pipeline,
             final_pipeline,
             place_pipeline,
+            mip_pipeline,
             layer_layout,
             final_layout,
+            mip_layout,
             pool,
             mutation: 0,
             working,
@@ -794,11 +935,132 @@ impl Compositor {
             styled_place_pipeline,
             matte: matte::MattePass::new(device, format),
             over,
+            still_cache: Mutex::new(VecDeque::with_capacity(MAX_CONVERTED_STILLS)),
         }
     }
 
     pub fn pool(&self) -> &TexturePool {
         &self.pool
+    }
+
+    /// Generates a full mip chain for `source` (`size` texels) in the compositor's format,
+    /// using premultiplied-alpha area-weighted downsampling without clamping scene-linear RGB.
+    pub fn build_mip_chain(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &Picture,
+        (width, height): (u32, u32),
+    ) -> Picture {
+        let w = width.max(1);
+        let h = height.max(1);
+        let mip_count = w.max(h).ilog2() + 1;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("converted still mipped"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: mip_count,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let views: Vec<wgpu::TextureView> = (0..mip_count)
+            .map(|level| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("converted still mip level"),
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let encode_step = |encoder: &mut wgpu::CommandEncoder,
+                           src_view: &wgpu::TextureView,
+                           dst_view: &wgpu::TextureView,
+                           (dw, dh): (u32, u32)| {
+            let params = uniform(device, &[dw as f32, dh as f32, 0.0, 0.0]);
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("composite mip"),
+                layout: &self.mip_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: params.as_entire_binding(),
+                    },
+                ],
+            });
+            Self::pass(encoder, dst_view, Some((&self.mip_pipeline, &group)));
+        };
+        encode_step(encoder, source.level(0), &views[0], (w, h));
+        for level in 1..mip_count as usize {
+            let dw = (w >> level).max(1);
+            let dh = (h >> level).max(1);
+            encode_step(encoder, &views[level - 1], &views[level], (dw, dh));
+        }
+        Picture::from_mipmapped(texture, views)
+    }
+
+    /// Looks up a previously colour-managed and mipmapped still image for `(media_id, kit_hash, source, size)`.
+    pub fn cached_converted_still(
+        &self,
+        media_id: &str,
+        kit_hash: u64,
+        source: &Picture,
+        size: (u32, u32),
+    ) -> Option<Picture> {
+        let key = StillCacheKey {
+            media_id: media_id.to_owned(),
+            kit_hash,
+            source_id: source.id(),
+            format: self.format,
+            size,
+        };
+        let mut cache = self.still_cache.lock().ok()?;
+        let pos = cache.iter().position(|(k, _)| *k == key)?;
+        let entry = cache.remove(pos)?;
+        let picture = entry.1.clone();
+        cache.push_back(entry);
+        Some(picture)
+    }
+
+    /// Stores a colour-managed and mipmapped still image in the compositor's bounded per-device LRU cache.
+    pub fn store_converted_still(
+        &self,
+        media_id: &str,
+        kit_hash: u64,
+        source: &Picture,
+        size: (u32, u32),
+        converted: Picture,
+    ) {
+        let key = StillCacheKey {
+            media_id: media_id.to_owned(),
+            kit_hash,
+            source_id: source.id(),
+            format: self.format,
+            size,
+        };
+        if let Ok(mut cache) = self.still_cache.lock() {
+            if let Some(pos) = cache.iter().position(|(k, _)| *k == key) {
+                cache.remove(pos);
+            } else if cache.len() >= MAX_CONVERTED_STILLS {
+                cache.pop_front();
+            }
+            cache.push_back((key, converted));
+        }
+    }
+
+    /// Number of converted stills currently cached on this compositor.
+    pub fn converted_still_cache_len(&self) -> usize {
+        self.still_cache.lock().map_or(0, |c| c.len())
     }
 
     /// The working format the compositor's blend modes were compiled for.
@@ -895,14 +1157,16 @@ impl Compositor {
         }
     }
 
-    pub fn encode_layers(
+    pub fn encode_layers<'a, S>(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         canvas: &wgpu::Texture,
         background: [u8; 3],
-        layers: &[(LayerPlacement, &Picture, Option<&Picture>)],
-    ) {
+        layers: &[(LayerPlacement, S, Option<&Picture>)],
+    ) where
+        S: Into<CompositeSource<'a>> + Copy,
+    {
         let code = |c: u8| f32::from(c) / 255.0;
         let background = [
             code(background[0]),
@@ -915,14 +1179,16 @@ impl Compositor {
 
     /// [`Compositor::encode_layers`] over a background given as a working-space colour rather than display codes:
     /// a colour-managed project's background after its input transform.
-    pub fn encode_layers_over(
+    pub fn encode_layers_over<'a, S>(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         canvas: &wgpu::Texture,
         background: [f32; 3],
-        layers: &[(LayerPlacement, &Picture, Option<&Picture>)],
-    ) {
+        layers: &[(LayerPlacement, S, Option<&Picture>)],
+    ) where
+        S: Into<CompositeSource<'a>> + Copy,
+    {
         let [r, g, b] = background;
         self.composite(device, encoder, canvas, [r, g, b, 1.0], layers);
     }
@@ -937,31 +1203,38 @@ impl Compositor {
     ) {
         let wrapped: Vec<_> = layers
             .iter()
-            .map(|(p, pic)| (p.clone(), *pic, None))
+            .map(|(p, pic)| (p.clone(), CompositeSource::Picture(pic), None))
             .collect();
         self.encode_layers(device, encoder, canvas, background, &wrapped);
     }
 
-    pub fn encode_picture_layers(
+    pub fn encode_picture_layers<'a, S>(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::Texture,
-        layers: &[(LayerPlacement, &Picture, Option<&Picture>)],
-    ) {
+        layers: &[(LayerPlacement, S, Option<&Picture>)],
+    ) where
+        S: Into<CompositeSource<'a>> + Copy,
+    {
         self.composite(device, encoder, target, [0.0, 0.0, 0.0, -1.0], layers);
     }
 
     /// One layer alone on `canvas` (a texture in the compositor's format), straight colour, in a single pass: what
     /// [`Compositor::encode_picture_layers`] draws for that one layer, less the accumulator's round trip, which can
     /// round the colour of a translucent pixel differently. The layer's blend mode is not applied.
-    pub fn encode_placed(
+    pub fn encode_placed<'a>(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         canvas: &wgpu::Texture,
-        (placement, picture, mask): (&LayerPlacement, &Picture, Option<&Picture>),
+        (placement, picture, mask): (
+            &LayerPlacement,
+            impl Into<CompositeSource<'a>>,
+            Option<&Picture>,
+        ),
     ) {
+        let source = picture.into();
         let size = (canvas.width(), canvas.height());
         let level = if self.mutation == 10 {
             0
@@ -979,11 +1252,11 @@ impl Compositor {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(picture.layer_level(level)),
+                    resource: wgpu::BindingResource::TextureView(source.layer_level(level)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(picture.layer_level(level)),
+                    resource: wgpu::BindingResource::TextureView(source.layer_level(level)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -992,13 +1265,13 @@ impl Compositor {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(
-                        mask.map_or(picture.layer_level(level), |m| m.level(0)),
+                        mask.map_or(source.layer_level(level), |m| m.level(0)),
                     ),
                 },
             ],
         });
         let view = canvas.create_view(&Default::default());
-        match picture.styles() {
+        match source.styles() {
             Some(styles) => Self::pass_groups(
                 encoder,
                 &view,
@@ -1017,19 +1290,21 @@ impl Compositor {
     ) {
         let wrapped: Vec<_> = layers
             .iter()
-            .map(|(p, pic)| (p.clone(), *pic, None))
+            .map(|(p, pic)| (p.clone(), CompositeSource::Picture(pic), None))
             .collect();
         self.encode_picture_layers(device, encoder, target, &wrapped);
     }
 
-    fn composite(
+    fn composite<'a, S>(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         canvas: &wgpu::Texture,
         background: [f32; 4],
-        layers: &[(LayerPlacement, &Picture, Option<&Picture>)],
-    ) {
+        layers: &[(LayerPlacement, S, Option<&Picture>)],
+    ) where
+        S: Into<CompositeSource<'a>> + Copy,
+    {
         let size = (canvas.width(), canvas.height());
         let accumulators = self.accumulators(device, size);
         let mut current = 0;
@@ -1054,43 +1329,46 @@ impl Compositor {
             }
         };
         // A layer's bind group, `base` the accumulator it reads; none for a layer with no mask to bind.
-        let group =
-            |(placement, picture, mask_pic): (&LayerPlacement, &Picture, Option<&Picture>),
-             base: &wgpu::TextureView| {
-                let mask = match (mask_pic, ones.as_ref()) {
-                    (Some(m), _) => m.level(0),
-                    (None, Some(o)) => o.view(),
-                    (None, None) => return None,
-                };
-                let buffer = uniform(
-                    device,
-                    &layer_words(placement, self.mutation, size, mask_pic.is_some()),
-                );
-                Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("composite layer"),
-                    layout: &self.layer_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(
-                                picture.layer_level(mip(placement)),
-                            ),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(base),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: buffer.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: wgpu::BindingResource::TextureView(mask),
-                        },
-                    ],
-                }))
+        let group = |(placement, source, mask_pic): (
+            &LayerPlacement,
+            CompositeSource<'a>,
+            Option<&Picture>,
+        ),
+                     base: &wgpu::TextureView| {
+            let mask = match (mask_pic, ones.as_ref()) {
+                (Some(m), _) => m.level(0),
+                (None, Some(o)) => o.view(),
+                (None, None) => return None,
             };
+            let buffer = uniform(
+                device,
+                &layer_words(placement, self.mutation, size, mask_pic.is_some()),
+            );
+            Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("composite layer"),
+                layout: &self.layer_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(
+                            source.layer_level(mip(placement)),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(base),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(mask),
+                    },
+                ],
+            }))
+        };
         let blends =
             |p: &LayerPlacement| self.over.is_some() && (p.blend_mode == 0 || self.mutation == 5);
         // Whether the accumulator holds anything yet: the first pass clears it.
@@ -1103,11 +1381,12 @@ impl Compositor {
                     let draws: Vec<_> = run
                         .iter()
                         .filter_map(|(placement, picture, mask_pic)| {
+                            let source: CompositeSource<'a> = (*picture).into();
                             let bound = group(
-                                (placement, picture, *mask_pic),
+                                (placement, source, *mask_pic),
                                 accumulators[1 - current].view(),
                             )?;
-                            Some((bound, picture.styles()))
+                            Some((bound, source.styles()))
                         })
                         .collect();
                     let load = if started {
@@ -1150,14 +1429,14 @@ impl Compositor {
                         started = true;
                     }
                     for (placement, picture, mask_pic) in run {
-                        let Some(bound) = group(
-                            (placement, picture, *mask_pic),
-                            accumulators[current].view(),
-                        ) else {
+                        let source: CompositeSource<'a> = (*picture).into();
+                        let Some(bound) =
+                            group((placement, source, *mask_pic), accumulators[current].view())
+                        else {
                             continue;
                         };
                         let target = accumulators[1 - current].view();
-                        match picture.styles() {
+                        match source.styles() {
                             Some(styles) => Self::pass_groups(
                                 encoder,
                                 target,
@@ -2165,6 +2444,78 @@ mod tests {
             }
             println!("{mode:?}: worst {worst:.2e}");
             assert!(worst <= 1.0 / 255.0, "{mode:?}: {worst} from the oracle");
+        }
+    }
+
+    #[test]
+    fn build_mip_chain_generates_mips_and_still_cache_reuses_converted_picture() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let size = (32u32, 32u32);
+        // Alternating black and white 1px checkerboard: top mip must average to 0.5 grey.
+        let mut rgba = Vec::with_capacity((size.0 * size.1 * 4) as usize);
+        for y in 0..size.1 {
+            for x in 0..size.0 {
+                let v = if (x + y) % 2 == 0 { 255u8 } else { 0u8 };
+                rgba.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let source = Picture::upload(&gpu.device, &gpu.queue, &rgba, size);
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mipped = compositor.build_mip_chain(&gpu.device, &mut encoder, &source, size);
+        gpu.queue.submit([encoder.finish()]);
+        assert_eq!(mipped.mip_level_count(), 6);
+        assert!(mipped.mip_level_count() > 1);
+
+        // Cache miss before store, hit with identical Picture id after store, miss on different kit_hash.
+        assert!(
+            compositor
+                .cached_converted_still("still-1", 42, &source, size)
+                .is_none()
+        );
+        compositor.store_converted_still("still-1", 42, &source, size, mipped.clone());
+        assert_eq!(compositor.converted_still_cache_len(), 1);
+        let reused = compositor
+            .cached_converted_still("still-1", 42, &source, size)
+            .expect("converted still cache hit");
+        assert_eq!(reused.id(), mipped.id());
+        assert_eq!(reused.mip_level_count(), 6);
+        assert!(
+            compositor
+                .cached_converted_still("still-1", 99, &source, size)
+                .is_none()
+        );
+
+        // Compositing scaled down to 4x4 using mip level 3 samples the downsampled grey (not aliased 0 or 1).
+        let target = canvas(&gpu, (4, 4), format);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let placement = LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, 4.0, 4.0],
+            viewport: [0.0, 0.0, 4.0, 4.0],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 3,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        compositor.encode_picture_layers(
+            &gpu.device,
+            &mut encoder,
+            &target,
+            &[(placement, &reused, None)],
+        );
+        let got = stored(&gpu, &target, encoder);
+        for px in got.as_chunks::<4>().0 {
+            for &ch in &px[..3] {
+                assert!(
+                    (ch - 0.5).abs() < 0.05,
+                    "downsampled mip should average checkerboard to ~0.5, got {px:?}"
+                );
+            }
         }
     }
 }

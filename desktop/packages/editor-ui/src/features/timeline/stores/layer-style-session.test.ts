@@ -193,15 +193,25 @@ describe('layer styles and time remap through the session', () => {
 
     setTimeRemap('comp-item', 1.5)
     await useSessionStore.getState().flush()
-    expect(upsertedItem(sent[0], 'comp-item').timeRemap).toBe(1.5)
+    expect(sent[0]).toEqual({
+      op: 'setTimeRemap',
+      composition_id: null,
+      item_id: 'comp-item',
+      enabled: true,
+      seconds: 1.5,
+    })
+    expect((useItemsStore.getState().itemById['comp-item'] as CompositionItem).timeRemap).toBe(1.5)
 
     setTimeRemap('comp-item', null)
     await useSessionStore.getState().flush()
     expect(sent).toHaveLength(2)
-    expect(upsertedItem(sent[1], 'comp-item')).not.toHaveProperty('timeRemap')
-    const keyframesOp = patchOps(sent[1]).find((o) => o.in === 'keyframes')
-    expect(keyframesOp).toBeDefined()
-    expect(keyframesOp?.value?.lanes ?? []).toEqual([])
+    expect(sent[1]).toEqual({
+      op: 'setTimeRemap',
+      composition_id: null,
+      item_id: 'comp-item',
+      enabled: false,
+    })
+    expect((useItemsStore.getState().itemById['comp-item'] as CompositionItem).timeRemap).toBeUndefined()
     expect(useKeyframesStore.getState().keyframesByItemId['comp-item']?.properties ?? []).toEqual([])
     expect(useSessionStore.getState().undoDepth).toBe(2)
   })
@@ -420,6 +430,7 @@ describe('layer style and time remap keyframe lanes', () => {
     const item = useItemsStore.getState().itemById['comp-item'] as CompositionItem
 
     commitTimeRemapSeconds(item, { fps: 30, durationInFrames: 300 }, 3.2, undefined, 12)
+    await useSessionStore.getState().flush()
 
     expect((useItemsStore.getState().itemById['comp-item'] as CompositionItem).timeRemap).toBe(3.2)
   })

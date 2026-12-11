@@ -1,8 +1,7 @@
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { CompositionItem } from '@/types/timeline'
-import { timelineToSourceFrames } from '@/features/editor/deps/timeline-utils'
 import { applyAutoKeyframeOperations, setTimeRemap } from '@/features/editor/deps/timeline-store'
-import { getAutoKeyframeOperation } from '@/features/editor/deps/keyframes'
+import { getAutoKeyframeOperation, getPropertyKeyframes } from '@/features/editor/deps/keyframes'
 
 interface NestedTimeline {
   fps: number
@@ -11,6 +10,9 @@ interface NestedTimeline {
 
 /** The last nested time a composition can show: its final frame, in seconds. */
 export function getNestedDurationSeconds(composition: NestedTimeline): number {
+  if (composition.durationInFrames <= 1 || !Number.isFinite(composition.fps) || composition.fps <= 0) {
+    return 0
+  }
   return Math.max(0, (composition.durationInFrames - 1) / composition.fps)
 }
 
@@ -19,23 +21,23 @@ export function clampNestedTime(seconds: number, composition: NestedTimeline): n
 }
 
 /**
- * The nested time a composition item shows at timeline `frame` without remapping:
- * `sourceStart` plus the elapsed clip time scaled by `speed`, in seconds. A playhead outside
- * the clip reads its first or last frame.
+ * Whether Time Remapping is active on `item`: either `timeRemap` is set or the `timeRemap`
+ * keyframe lane holds keys (matching Rust `timeline/precomp.rs`).
  */
-export function getNestedTimeAtFrame(
+export function isTimeRemapEnabled(
   item: CompositionItem,
-  composition: NestedTimeline,
-  timelineFps: number,
-  frame: number,
-): number {
-  const sourceFps = item.sourceFps ?? composition.fps
-  const lastFrame = item.from + Math.max(0, item.durationInFrames - 1)
-  const elapsed = Math.min(lastFrame, Math.max(item.from, frame)) - item.from
-  const sourceFrames =
-    (item.sourceStart ?? 0) +
-    timelineToSourceFrames(elapsed, item.speed ?? 1, timelineFps, sourceFps)
-  return clampNestedTime(sourceFrames / sourceFps, composition)
+  itemKeyframes: ItemKeyframes | undefined,
+): boolean {
+  return item.timeRemap !== undefined || getPropertyKeyframes(itemKeyframes, 'timeRemap').length > 0
+}
+
+/**
+ * Toggle Time Remapping through the Rust session command: enabling passes the playhead `frame`
+ * so Rust computes the natural nested time using the composition's authoritative `fps`, and
+ * disabling clears both `timeRemap` and its keyframe lane in one undo step.
+ */
+export function toggleTimeRemap(itemId: string, enabled: boolean, frame: number): void {
+  setTimeRemap(itemId, enabled ? { enabled: true, frame } : null)
 }
 
 /**

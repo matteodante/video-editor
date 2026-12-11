@@ -109,6 +109,51 @@ pub fn nested_frame(
     Some(remapped_frame(seconds, composition))
 }
 
+/// The last nested time a composition can show: its final frame, in seconds.
+pub fn nested_duration_seconds(composition: &Composition) -> f64 {
+    if composition.duration_in_frames <= 1 || !composition.fps.is_finite() || composition.fps <= 0.0
+    {
+        return 0.0;
+    }
+    (composition.duration_in_frames - 1) as f64 / composition.fps
+}
+
+/// The natural nested time (in seconds) that composition layer `layer` shows at timeline `frame`
+/// without remapping, clamped to the layer's span and the nested composition's frames. Uses the
+/// nested composition's authoritative `fps`, matching [`nested_frame`].
+pub fn natural_time_seconds(
+    scene_fps: f64,
+    layer: &Layer,
+    composition: &Composition,
+    frame: i64,
+) -> Option<f64> {
+    let Content::Composition {
+        source_start,
+        speed,
+        source_fps,
+        ..
+    } = &layer.content
+    else {
+        return None;
+    };
+    if composition.duration_in_frames <= 0 || !composition.fps.is_finite() || composition.fps <= 0.0
+    {
+        return None;
+    }
+    let last_layer_frame = layer.from + (layer.duration_in_frames - 1).max(0);
+    let clamped_frame = frame.clamp(layer.from, last_layer_frame);
+    let relative = clamped_frame - layer.from;
+    let natural = composition_frame(
+        *source_start,
+        relative,
+        *speed,
+        scene_fps,
+        source_fps.unwrap_or(composition.fps),
+    );
+    let last_nested = (composition.duration_in_frames - 1).max(0);
+    Some(natural.clamp(0, last_nested) as f64 / composition.fps)
+}
+
 /// The nested frame shown at `seconds` of remapped time: `floor(seconds * fps)` (a hair of slack so exact frame
 /// times land on their frame), held to the composition's frames; a time that is not a number shows the first frame.
 pub fn remapped_frame(seconds: f64, composition: &Composition) -> i64 {
@@ -294,6 +339,47 @@ mod tests {
         );
         assert_eq!(remapped_frame(1.0e12, comp), 47);
         assert_eq!(remapped_frame(f64::NAN, comp), 0);
+    }
+
+    #[test]
+    fn natural_time_uses_composition_fps_when_source_fps_differs() {
+        // Parent is 60 fps, nested composition is 24 fps (duration 240 frames = 10 s), but clip has sourceFps = 48.
+        let json = format!(
+            r##"{{
+              "schemaVersion": "{schema}",
+              "metadata": {{"width": 256, "height": 144, "fps": 60}},
+              "timeline": {{
+                "tracks": [{{"id": "t", "name": "t", "kind": "video", "order": 0, "items": []}}],
+                "items": [{{
+                  "id": "c", "type": "composition", "trackId": "t", "compositionId": "sub",
+                  "from": 100, "durationInFrames": 120, "compositionWidth": 128, "compositionHeight": 72,
+                  "sourceStart": 12, "sourceFps": 48, "speed": 1,
+                  "transform": {{"x": 0, "y": 0, "width": 128, "height": 72, "rotation": 0, "opacity": 1}}
+                }}],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [{{
+                  "id": "sub", "name": "sub", "fps": 24, "width": 128, "height": 72, "durationInFrames": 240,
+                  "tracks": [], "items": [], "transitions": [], "keyframes": []
+                }}]
+              }}
+            }}"##,
+            schema = crate::project::SCHEMA_VERSION
+        );
+        let p = Project::parse(&json).unwrap_or_else(|e| panic!("{}", e.0));
+        let layer = &p.layers()[0];
+        let comp = &p.compositions["sub"];
+        // At frame 160 (60 parent frames at 60 fps = 1 s => 48 frames at source_fps 48; + sourceStart 12 = frame 60).
+        // Nested frame 60 at composition fps 24 is 2.5 s (NOT 60 / 48 = 1.25 s).
+        let natural_sec = natural_time_seconds(p.fps, layer, comp, 160).expect("natural time");
+        assert!((natural_sec - 2.5).abs() < 1e-9, "got {natural_sec}");
+        let unremapped_frame = shown(&p, 160).expect("unremapped frame");
+        assert_eq!(unremapped_frame, 60);
+        assert_eq!(
+            remapped_frame(natural_sec, comp),
+            unremapped_frame,
+            "enabling time remap at natural_time_seconds must hold the exact same nested frame"
+        );
     }
 
     #[test]

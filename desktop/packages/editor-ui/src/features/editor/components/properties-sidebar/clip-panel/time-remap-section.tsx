@@ -4,10 +4,8 @@ import { Timer } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import type { CompositionItem, TimelineItem } from '@/types/timeline'
 import {
-  setTimeRemap,
   useCompositionsStore,
   useKeyframesStore,
-  useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useThrottledFrame } from '@/features/editor/deps/preview'
 import {
@@ -19,7 +17,8 @@ import { PropertyRow, PropertySection, SliderInput } from '../components'
 import {
   commitTimeRemapSeconds,
   getNestedDurationSeconds,
-  getNestedTimeAtFrame,
+  isTimeRemapEnabled,
+  toggleTimeRemap,
 } from './time-remap-utils'
 
 /**
@@ -37,7 +36,6 @@ export function TimeRemapSection({ items }: { items: TimelineItem[] }) {
   const composition = useCompositionsStore((state) =>
     item ? state.compositionById[item.compositionId] : undefined,
   )
-  const timelineFps = useTimelineSettingsStore((state) => state.fps)
   const currentFrame = useThrottledFrame()
   const itemKeyframes = useKeyframesStore(
     useCallback((state) => (itemId ? state.keyframesByItemId[itemId] : undefined), [itemId]),
@@ -47,21 +45,15 @@ export function TimeRemapSection({ items }: { items: TimelineItem[] }) {
   if (!item || !composition) return null
 
   const remap = item.timeRemap
+  const remapKeyframes = getPropertyKeyframes(itemKeyframes, 'timeRemap')
+  const enabled = isTimeRemapEnabled(item, itemKeyframes)
   const label = t('timeRemap.title')
-  const displayed =
-    remap === undefined
-      ? 0
-      : interpolatePropertyValue(
-          getPropertyKeyframes(itemKeyframes, 'timeRemap'),
-          currentFrame - item.from,
-          remap,
-        )
+  const displayed = !enabled
+    ? 0
+    : interpolatePropertyValue(remapKeyframes, currentFrame - item.from, remap ?? 0)
 
-  const handleToggle = (enabled: boolean) => {
-    setTimeRemap(
-      item.id,
-      enabled ? getNestedTimeAtFrame(item, composition, timelineFps, currentFrame) : null,
-    )
+  const handleToggle = (nextEnabled: boolean) => {
+    toggleTimeRemap(item.id, nextEnabled, currentFrame)
   }
 
   const handleTimeChange = (seconds: number) =>
@@ -71,13 +63,13 @@ export function TimeRemapSection({ items }: { items: TimelineItem[] }) {
     <PropertySection title={label} icon={Timer} defaultOpen={true}>
       <PropertyRow label={t('timeRemap.remap')}>
         <Switch
-          checked={remap !== undefined}
+          checked={enabled}
           onCheckedChange={handleToggle}
           aria-label={t('timeRemap.remap')}
           data-testid="time-remap-switch"
         />
       </PropertyRow>
-      {remap === undefined ? null : (
+      {!enabled ? null : (
         <PropertyRow label={t('timeRemap.time')}>
           <SliderInput
             value={displayed}

@@ -1099,3 +1099,344 @@ fn a_transition_side_shows_through_its_track_matte() {
         "left (both sides) {left}, right (the incoming side alone) {right}"
     );
 }
+
+#[test]
+fn hdr_pq_clip_with_cube_look_applies_look_after_color_managed_input_transform() {
+    use editor_color::{Config, ConfigSource, STUDIO_CONFIG};
+    use editor_core::project::ColorManagement;
+    use editor_engine::color_kit::{ColorKit, OutputTarget, PQ_DISPLAY, Signal};
+    use editor_engine::scene::VideoKit;
+    use editor_engine::video::VideoFrame;
+    use wgpu::util::DeviceExt;
+
+    let gpu = Gpu::new(true).expect("GPU");
+    let color = ColorManagement::aces();
+    let kit = ColorKit::new(&gpu.device, &color).expect("color kit");
+
+    // 3x3x3 .cube look that applies a non-linear curve on [0, 1] display codes:
+    // 0.0 -> 0.0, 0.5 -> 0.25, 1.0 -> 1.0 (piecewise linear per channel).
+    let mut cube = String::from("LUT_3D_SIZE 3\n");
+    let vals = [0.0f32, 0.5, 1.0];
+    let map = |v: f32| v * v;
+    for &b in &vals {
+        for &g in &vals {
+            for &r in &vals {
+                cube.push_str(&format!("{:.6} {:.6} {:.6}\n", map(r), map(g), map(b)));
+            }
+        }
+    }
+    let cube_escaped = serde_json::to_string(&cube).expect("escape cube");
+    let json = format!(
+        r##"{{
+          "schemaVersion": "2.1",
+          "metadata": {{
+            "width": 32,
+            "height": 32,
+            "fps": 30,
+            "workingFormat": "float32",
+            "backgroundColor": "#000000",
+            "colorManagement": {{
+              "config": "{}",
+              "workingSpace": "{}",
+              "display": "{}",
+              "view": "{}",
+              "hdrView": "{}"
+            }}
+          }},
+          "timeline": {{
+            "tracks": [{{"id": "t1", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+            "items": [{{
+              "id": "v1",
+              "type": "video",
+              "trackId": "t1",
+              "mediaId": "m-hdr",
+              "from": 0,
+              "durationInFrames": 30,
+              "sourceStart": 0,
+              "sourceEnd": 30,
+              "sourceFps": 30,
+              "transform": {{"x": 0, "y": 0, "width": 32, "height": 32, "rotation": 0, "opacity": 1}},
+              "look": {{"id": "gamma2", "cube": {cube_escaped}, "intensity": 1.0}}
+            }}],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+          }}
+        }}"##,
+        color.config, color.working_space, color.display, color.view, color.hdr_view
+    );
+    let project = Project::parse(&json).expect("project");
+
+    // 100-nit BT.2020 PQ reference white (~0.508078 code).
+    let pq_100 = 0.508_078_4f32;
+    let texels: Vec<f32> = (0..32 * 32)
+        .flat_map(|_| [pq_100, pq_100, pq_100, 1.0])
+        .collect();
+    let bytes: Vec<u8> = texels.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let pq_tex = gpu.device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("pq-100-nit"),
+            size: wgpu::Extent3d {
+                width: 32,
+                height: 32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &bytes,
+    );
+    let pq_pic = std::rc::Rc::new(Picture::from_view(pq_tex.create_view(&Default::default())));
+    let frames = move |_enc: &mut wgpu::CommandEncoder, _layer: &str, _media: &str, _sec: f64| {
+        Ok(Some(VideoFrame {
+            picture: std::rc::Rc::clone(&pq_pic),
+            texture: None,
+            size: (32, 32),
+            offline: false,
+            signal: Signal::Pq,
+        }))
+    };
+    let video_kit = VideoKit {
+        frames: &frames,
+        frame_from_path: None,
+        original_path: None,
+        resolved_path: None,
+        stages: None,
+        queue: Some(&gpu.queue),
+        retime: None,
+    };
+
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float32);
+    let effects = Effects::new(
+        &gpu.device,
+        format,
+        editor_core::project::WorkingFormat::Float32,
+    )
+    .expect("effects");
+    let fx_kit = effects.kit();
+    let pictures = |_id: &str| -> Option<(&Picture, (u32, u32))> { None };
+    let drawer = FrameDrawer {
+        device: &gpu.device,
+        queue: Some(&gpu.queue),
+        compositor: &compositor,
+        format,
+        project: &project,
+        pictures: &pictures,
+        place: &place,
+        text: None,
+        lottie: None,
+        transitions: None,
+        effects: Some(&fx_kit),
+        pin: None,
+        video: Some(&video_kit),
+        media_paths: None,
+        node_cache: None,
+        color: Some(&kit),
+    };
+
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hdr look output"),
+        size: wgpu::Extent3d {
+            width: 32,
+            height: 32,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let placed = drawer.layers(&mut encoder, 0).expect("layers");
+    let resolved = drawer.resolve(&placed).expect("resolve");
+    drawer
+        .composite_frame(&mut encoder, &target, &resolved, OutputTarget::Sdr)
+        .expect("composite");
+    let got_px = readback(&gpu, &target, encoder);
+    let got = got_px[(16 * 32 + 16) * 4];
+
+    // CPU reference: compare post-input-transform SDR-domain look vs buggy raw-PQ look.
+    let cfg = Config::load(&ConfigSource::parse(STUDIO_CONFIG).unwrap()).unwrap();
+    let pq_to_work = cfg.processor(PQ_DISPLAY, &color.working_space).unwrap();
+    let work_to_sdr = cfg
+        .display_view(&color.working_space, &color.display, &color.view)
+        .unwrap();
+    let sdr_to_work = cfg
+        .processor("sRGB - Display", &color.working_space)
+        .unwrap();
+    let apply_cube_1d = |v: f32| {
+        if v <= 0.5 {
+            0.5 * v
+        } else {
+            0.25 + 1.5 * (v - 0.5)
+        }
+    };
+
+    // Expected order: PQ -> working -> SDR view -> .cube -> working -> SDR view
+    let mut expected = [[pq_100; 3]];
+    pq_to_work.apply(&mut expected).unwrap();
+    work_to_sdr.apply(&mut expected).unwrap();
+    expected[0] = expected[0].map(apply_cube_1d);
+    sdr_to_work.apply(&mut expected).unwrap();
+    work_to_sdr.apply(&mut expected).unwrap();
+    let expected_u8 = (expected[0][0].clamp(0.0, 1.0) * 255.0).round() as i32;
+
+    // Buggy order: .cube on raw PQ -> PQ -> working -> SDR view
+    let mut buggy = [[apply_cube_1d(pq_100); 3]];
+    pq_to_work.apply(&mut buggy).unwrap();
+    work_to_sdr.apply(&mut buggy).unwrap();
+    let buggy_u8 = (buggy[0][0].clamp(0.0, 1.0) * 255.0).round() as i32;
+
+    assert!(
+        (i32::from(got) - expected_u8).abs() <= 4,
+        "HDR clip look must run after input transform in SDR domain: got {got}, expected ~{expected_u8} (buggy raw-PQ would be ~{buggy_u8})"
+    );
+    assert!(
+        (i32::from(got) - buggy_u8).abs() > 60,
+        "output {got} is too close to buggy raw-PQ order {buggy_u8}"
+    );
+}
+
+#[test]
+fn color_managed_still_keeps_mip_chain_and_reuses_compositor_cache() {
+    use editor_core::project::ColorManagement;
+    use editor_engine::color_kit::{ColorKit, OutputTarget};
+    use editor_engine::scene::Source;
+
+    let gpu = Gpu::new(true).expect("GPU");
+    let color = ColorManagement::aces();
+    let kit = ColorKit::new(&gpu.device, &color).expect("color kit");
+
+    // 64x64 high-contrast checkerboard scaled down to 8x8 on a 64x64 canvas.
+    let (sw, sh) = (64u32, 64u32);
+    let mut rgba = Vec::with_capacity((sw * sh * 4) as usize);
+    for y in 0..sh {
+        for x in 0..sw {
+            let v = if (x + y) % 2 == 0 { 255u8 } else { 0u8 };
+            rgba.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let still = Picture::upload(&gpu.device, &gpu.queue, &rgba, (sw, sh));
+
+    let json = format!(
+        r##"{{
+          "schemaVersion": "2.1",
+          "metadata": {{
+            "width": 64,
+            "height": 64,
+            "fps": 30,
+            "workingFormat": "float32",
+            "backgroundColor": "#000000",
+            "colorManagement": {{
+              "config": "{}",
+              "workingSpace": "{}",
+              "display": "{}",
+              "view": "{}",
+              "hdrView": "{}"
+            }}
+          }},
+          "timeline": {{
+            "tracks": [{{"id": "t1", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+            "items": [{{
+              "id": "img1",
+              "type": "image",
+              "trackId": "t1",
+              "mediaId": "checker",
+              "from": 0,
+              "durationInFrames": 30,
+              "transform": {{"x": 0, "y": 0, "width": 8, "height": 8, "rotation": 0, "opacity": 1}}
+            }}],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+          }}
+        }}"##,
+        color.config, color.working_space, color.display, color.view, color.hdr_view
+    );
+    let project = Project::parse(&json).expect("project");
+
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float32);
+    let pictures = |id: &str| (id == "checker").then_some((&still, (sw, sh)));
+    let drawer = FrameDrawer {
+        device: &gpu.device,
+        queue: Some(&gpu.queue),
+        compositor: &compositor,
+        format,
+        project: &project,
+        pictures: &pictures,
+        place: &place,
+        text: None,
+        lottie: None,
+        transitions: None,
+        effects: None,
+        pin: None,
+        video: None,
+        media_paths: None,
+        node_cache: None,
+        color: Some(&kit),
+    };
+
+    assert_eq!(compositor.converted_still_cache_len(), 0);
+    let mut encoder0 = gpu.device.create_command_encoder(&Default::default());
+    let placed0 = drawer.layers(&mut encoder0, 0).expect("frame 0");
+    assert_eq!(placed0.len(), 1);
+    let (pic0_id, pic0_mips) = match &placed0[0].source {
+        Source::Drawn(p) => (p.id(), p.mip_level_count()),
+        _ => panic!("expected Source::Drawn for colour-managed still"),
+    };
+    assert!(
+        pic0_mips > 1,
+        "colour-managed converted still must keep mip chain, got {pic0_mips}"
+    );
+    assert_eq!(pic0_mips, 7);
+    assert_eq!(compositor.converted_still_cache_len(), 1);
+
+    // Composite frame 0 to verify downsampled mip level averages the checkerboard without aliasing.
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("still mip output"),
+        size: wgpu::Extent3d {
+            width: 64,
+            height: 64,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let resolved0 = drawer.resolve(&placed0).expect("resolve 0");
+    drawer
+        .composite_frame(&mut encoder0, &target, &resolved0, OutputTarget::Sdr)
+        .expect("composite 0");
+    let px = readback(&gpu, &target, encoder0);
+    let center = px[(32 * 64 + 32) * 4];
+    let neighbor = px[(32 * 64 + 33) * 4];
+    assert!(
+        center > 80 && center < 230 && center.abs_diff(neighbor) <= 2,
+        "scaled-down colour-managed still should sample averaged mip grey uniformly, got center={center}, neighbor={neighbor}"
+    );
+
+    // Frame 1 must reuse the exact cached converted still (same Picture id, no new cache entry).
+    let mut encoder1 = gpu.device.create_command_encoder(&Default::default());
+    let placed1 = drawer.layers(&mut encoder1, 1).expect("frame 1");
+    gpu.queue.submit([encoder1.finish()]);
+    let (pic1_id, pic1_mips) = match &placed1[0].source {
+        Source::Drawn(p) => (p.id(), p.mip_level_count()),
+        _ => panic!("expected Source::Drawn on frame 1"),
+    };
+    assert_eq!(pic1_id, pic0_id, "converted still cache must be reused");
+    assert_eq!(pic1_mips, pic0_mips);
+    assert_eq!(compositor.converted_still_cache_len(), 1);
+}
