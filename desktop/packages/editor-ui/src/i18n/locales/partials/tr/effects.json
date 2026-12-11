@@ -281,5 +281,44 @@
     "importFailed": "Bu .cube dosyası okunamadı",
     "intensity": "Yoğunluk",
     "unsupportedBrowser": "LUT içe aktarma Chromium tabanlı bir tarayıcı gerektirir"
+  },
+  "names": {
+    "gpu-hue-curves": "Ton Eğrileri",
+    "gpu-color-match": "Çekim Renk Eşleştirme"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Vektörel ton eğrileri",
+    "hueVsSat": "Ton / Doygunluk",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "Ton / Ton",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "Ton / Parlaklık",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "Parlaklık / Doyg.",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Doyg. / Doyg.",
+    "satVsSatShort": "S/S",
+    "pickHue": "Seç",
+    "pickHueTooltip": "Eğri konumunu işaretlemek için kareden bir renk seçin",
+    "resetCurve": "Eğriyi Sıfırla",
+    "editorAriaLabel": "{{curve}} eğri düzenleyici",
+    "pointAriaLabel": "{{curve}} kontrol noktası {{index}}",
+    "hint": "Nokta eklemek için tıklayın. Ayarlamak için sürükleyin. Kaldırmak için çift tıklayın."
+  },
+  "colorMatch": {
+    "referenceClip": "Referans",
+    "noReferenceClip": "Yakalanan Kare",
+    "captureReference": "Ref. Yakala",
+    "matchColor": "Rengi Eşleştir",
+    "reset": "Sıfırla",
+    "cdlSlope": "Eğim (RGB)",
+    "cdlOffset": "Kayma (RGB)",
+    "cdlPower": "Güç (RGB)",
+    "fineTune": "İnce Ayar",
+    "referenceCaptured": "Referans kare yakalandı",
+    "matched": "Renk eşleştirme uygulandı",
+    "captureReferenceFirst": "Önce bir referans kare yakalayın",
+    "captureUnavailable": "Önizleme karesi yakalanamıyor",
+    "matchFailed": "Renk eşleştirmesi hesaplanamadı"
   }
 }

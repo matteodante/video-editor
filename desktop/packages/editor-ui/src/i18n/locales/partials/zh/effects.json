@@ -283,5 +283,44 @@
     "importFailed": "无法读取此 .cube 文件",
     "intensity": "强度",
     "unsupportedBrowser": "导入 LUT 需要基于 Chromium 的浏览器"
+  },
+  "names": {
+    "gpu-hue-curves": "色相曲线",
+    "gpu-color-match": "镜头色彩匹配"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "矢量色相曲线",
+    "hueVsSat": "色相 vs 饱和度",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "色相 vs 色相",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "色相 vs 亮度",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "亮度 vs 饱和度",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "饱和度 vs 饱和度",
+    "satVsSatShort": "S/S",
+    "pickHue": "取色",
+    "pickHueTooltip": "从画面取色并在曲线上标记对应位置",
+    "resetCurve": "重置曲线",
+    "editorAriaLabel": "{{curve}} 曲线编辑器",
+    "pointAriaLabel": "{{curve}} 控制点 {{index}}",
+    "hint": "点击添加控制点，拖动调整，双击删除。"
+  },
+  "colorMatch": {
+    "referenceClip": "参考",
+    "noReferenceClip": "已捕获画面",
+    "captureReference": "捕获参考帧",
+    "matchColor": "匹配色彩",
+    "reset": "重置",
+    "cdlSlope": "斜率 (RGB)",
+    "cdlOffset": "偏移 (RGB)",
+    "cdlPower": "幂次 (RGB)",
+    "fineTune": "微调",
+    "referenceCaptured": "已捕获参考帧",
+    "matched": "已应用色彩匹配",
+    "captureReferenceFirst": "请先捕获参考帧",
+    "captureUnavailable": "无法捕获预览画面",
+    "matchFailed": "无法计算色彩匹配"
   }
 }

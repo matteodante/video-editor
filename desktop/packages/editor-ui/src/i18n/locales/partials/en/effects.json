@@ -185,7 +185,6 @@
     "grid": "Grid",
     "type": "Type",
     "grainSize": "Grain Size",
-    "shape": "Shape",
     "sizeX": "Width",
     "sizeY": "Height",
     "feather": "Feather",
@@ -282,5 +281,44 @@
     "importFailed": "Could not read this .cube file",
     "intensity": "Intensity",
     "unsupportedBrowser": "LUT import needs a Chromium-based browser"
+  },
+  "names": {
+    "gpu-hue-curves": "Hue Curves",
+    "gpu-color-match": "Shot Color Match"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Vector hue curves",
+    "hueVsSat": "Hue vs Sat",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "Hue vs Hue",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "Hue vs Luma",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "Luma vs Sat",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Sat vs Sat",
+    "satVsSatShort": "S/S",
+    "pickHue": "Pick",
+    "pickHueTooltip": "Pick a color from the frame to mark its curve position",
+    "resetCurve": "Reset Curve",
+    "editorAriaLabel": "{{curve}} curve editor",
+    "pointAriaLabel": "{{curve}} control point {{index}}",
+    "hint": "Click to add a point. Drag to adjust. Double-click to remove."
+  },
+  "colorMatch": {
+    "referenceClip": "Reference",
+    "noReferenceClip": "Captured Frame",
+    "captureReference": "Capture Ref",
+    "matchColor": "Match Color",
+    "reset": "Reset",
+    "cdlSlope": "Slope (RGB)",
+    "cdlOffset": "Offset (RGB)",
+    "cdlPower": "Power (RGB)",
+    "fineTune": "Fine-Tune",
+    "referenceCaptured": "Reference frame captured",
+    "matched": "Color match applied",
+    "captureReferenceFirst": "Capture a reference frame first",
+    "captureUnavailable": "Preview frame capture unavailable",
+    "matchFailed": "Could not compute color match"
   }
 }

@@ -282,5 +282,44 @@
     "importFailed": "Diese .cube-Datei konnte nicht gelesen werden",
     "intensity": "Intensität",
     "unsupportedBrowser": "Der LUT-Import benötigt einen Chromium-basierten Browser"
+  },
+  "names": {
+    "gpu-hue-curves": "Farbtonkurven",
+    "gpu-color-match": "Farbabgleich"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Vektor-Farbtonkurven",
+    "hueVsSat": "Farbton vs. Sätt.",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "Farbton vs. Farbton",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "Farbton vs. Luma",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "Luma vs. Sätt.",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Sätt. vs. Sätt.",
+    "satVsSatShort": "S/S",
+    "pickHue": "Pipette",
+    "pickHueTooltip": "Farbe aus dem Bild aufnehmen, um die Kurvenposition zu markieren",
+    "resetCurve": "Kurve zurücksetzen",
+    "editorAriaLabel": "{{curve}} Kurveneditor",
+    "pointAriaLabel": "{{curve}} Kontrollpunkt {{index}}",
+    "hint": "Klicken zum Hinzufügen. Ziehen zum Anpassen. Doppelklick zum Entfernen."
+  },
+  "colorMatch": {
+    "referenceClip": "Referenz",
+    "noReferenceClip": "Erfasstes Bild",
+    "captureReference": "Ref. erfassen",
+    "matchColor": "Farbe abgleichen",
+    "reset": "Zurücksetzen",
+    "cdlSlope": "Steigung (RGB)",
+    "cdlOffset": "Offset (RGB)",
+    "cdlPower": "Potenz (RGB)",
+    "fineTune": "Feinabstimmung",
+    "referenceCaptured": "Referenzbild erfasst",
+    "matched": "Farbabgleich angewendet",
+    "captureReferenceFirst": "Zuerst ein Referenzbild erfassen",
+    "captureUnavailable": "Vorschaubild-Erfassung nicht verfügbar",
+    "matchFailed": "Farbabgleich konnte nicht berechnet werden"
   }
 }

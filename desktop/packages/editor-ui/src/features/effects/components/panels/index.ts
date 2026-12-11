@@ -1,6 +1,8 @@
 export { GpuEffectPanel } from './gpu-effect-panel'
 export { GpuWheelsPanel } from './gpu-wheels-panel'
 export { GpuCurvesPanel } from './gpu-curves-panel'
+export { GpuHueCurvesPanel } from './gpu-hue-curves-panel'
+export { GpuColorMatchPanel } from './gpu-color-match-panel'
 export { GpuLutPanel } from './gpu-lut-panel'
 export { GpuGradientMapPanel } from './gpu-gradient-map-panel'
 export { GpuSecondaryQualifierPanel } from './gpu-secondary-qualifier-panel'

@@ -282,5 +282,44 @@
     "importFailed": "Impossible de lire ce fichier .cube",
     "intensity": "Intensité",
     "unsupportedBrowser": "L'import de LUT nécessite un navigateur basé sur Chromium"
+  },
+  "names": {
+    "gpu-hue-curves": "Courbes de teinte",
+    "gpu-color-match": "Correspondance couleur"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Courbes vectorielles de teinte",
+    "hueVsSat": "Teinte vs Sat",
+    "hueVsSatShort": "T/S",
+    "hueVsHue": "Teinte vs Teinte",
+    "hueVsHueShort": "T/T",
+    "hueVsLuma": "Teinte vs Luma",
+    "hueVsLumaShort": "T/L",
+    "lumaVsSat": "Luma vs Sat",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Sat vs Sat",
+    "satVsSatShort": "S/S",
+    "pickHue": "Pipette",
+    "pickHueTooltip": "Prélever une couleur de l'image pour marquer sa position sur la courbe",
+    "resetCurve": "Réinitialiser courbe",
+    "editorAriaLabel": "Éditeur de courbe {{curve}}",
+    "pointAriaLabel": "Point de contrôle {{index}} de {{curve}}",
+    "hint": "Cliquez pour ajouter un point. Glissez pour ajuster. Double-cliquez pour supprimer."
+  },
+  "colorMatch": {
+    "referenceClip": "Référence",
+    "noReferenceClip": "Image capturée",
+    "captureReference": "Capturer réf.",
+    "matchColor": "Harmoniser",
+    "reset": "Réinitialiser",
+    "cdlSlope": "Pente (RGB)",
+    "cdlOffset": "Décalage (RGB)",
+    "cdlPower": "Puissance (RGB)",
+    "fineTune": "Réglage fin",
+    "referenceCaptured": "Image de référence capturée",
+    "matched": "Correspondance couleur appliquée",
+    "captureReferenceFirst": "Capturez d'abord une image de référence",
+    "captureUnavailable": "Capture d'aperçu indisponible",
+    "matchFailed": "Impossible de calculer la correspondance couleur"
   }
 }
