@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "Tracciatore Camera 3D",
+    "actions": {
+      "trackCamera": "Traccia camera",
+      "cancel": "Annulla",
+      "reset": "Ripristina",
+      "close": "Fine"
+    },
+    "focal": {
+      "label": "Obiettivo",
+      "auto": "Stima automatica",
+      "fixed": "Focale fissa"
+    },
+    "display": {
+      "pointSize": "Dimensione punti",
+      "colorBy": "Colore",
+      "depth": "Profondità",
+      "error": "Errore"
+    },
+    "stages": {
+      "extractingFeatures": "Estrazione feature di tracciamento 2D...",
+      "initializing": "Stima struttura 3D iniziale...",
+      "resectioning": "Calcolo pose camera per fotogramma...",
+      "bundleAdjustment": "Ottimizzazione bundle adjustment 3D...",
+      "finalizing": "Finalizzazione soluzione camera..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} punti 3D · {{frames}} fotogrammi · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "Imposta piano di terra e origine",
+      "createNullAndCamera": "Crea Nullo 3D e Camera",
+      "createTextAndCamera": "Crea Testo 3D e Camera",
+      "createShadowCatcher": "Crea Shadow Catcher"
+    }
+  }
+}

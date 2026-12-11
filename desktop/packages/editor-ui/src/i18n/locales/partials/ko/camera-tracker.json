@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "3D 카메라 트래커",
+    "actions": {
+      "trackCamera": "카메라 트래킹",
+      "cancel": "취소",
+      "reset": "재설정",
+      "close": "완료"
+    },
+    "focal": {
+      "label": "렌즈",
+      "auto": "자동 추정",
+      "fixed": "고정 초점 거리"
+    },
+    "display": {
+      "pointSize": "포인트 크기",
+      "colorBy": "색상",
+      "depth": "깊이",
+      "error": "오차"
+    },
+    "stages": {
+      "extractingFeatures": "2D 트래킹 특징점 추출 중...",
+      "initializing": "초기 3D 구조 추정 중...",
+      "resectioning": "프레임별 카메라 포즈 계산 중...",
+      "bundleAdjustment": "3D 번들 조정 최적화 중...",
+      "finalizing": "카메라 솔브 마무리 중..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "3D 포인트 {{points}}개 · {{frames}}프레임 · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "지면 및 원점 설정",
+      "createNullAndCamera": "3D 널 및 카메라 생성",
+      "createTextAndCamera": "3D 텍스트 및 카메라 생성",
+      "createShadowCatcher": "그림자 캐처 생성"
+    }
+  }
+}

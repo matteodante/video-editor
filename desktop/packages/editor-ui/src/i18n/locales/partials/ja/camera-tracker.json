@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "3Dカメラトラッカー",
+    "actions": {
+      "trackCamera": "カメラをトラック",
+      "cancel": "キャンセル",
+      "reset": "リセット",
+      "close": "完了"
+    },
+    "focal": {
+      "label": "レンズ",
+      "auto": "自動推定",
+      "fixed": "固定焦点距離"
+    },
+    "display": {
+      "pointSize": "ポイントサイズ",
+      "colorBy": "色分け",
+      "depth": "深度",
+      "error": "誤差"
+    },
+    "stages": {
+      "extractingFeatures": "2Dトラック特徴点を抽出中...",
+      "initializing": "初期3D構造を推定中...",
+      "resectioning": "フレームごとのカメラ姿勢を解析中...",
+      "bundleAdjustment": "3Dバンドル調整を最適化中...",
+      "finalizing": "カメラ解析を完了中..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}}個の3Dポイント · {{frames}}フレーム · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "基準平面と原点を設定",
+      "createNullAndCamera": "3Dヌルとカメラを作成",
+      "createTextAndCamera": "3Dテキストとカメラを作成",
+      "createShadowCatcher": "シャドウキャッチャーを作成"
+    }
+  }
+}

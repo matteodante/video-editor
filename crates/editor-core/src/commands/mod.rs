@@ -16,6 +16,7 @@ use editor_types::property::PropertyId;
 pub use io::normalize_command_json;
 
 pub mod audio;
+pub mod camera_track;
 pub mod composition;
 pub mod effects;
 mod io;
@@ -30,6 +31,7 @@ pub mod timeline;
 pub mod track;
 pub mod transcript;
 
+pub use camera_track::{GroundPlaneSpawnKind, GroundPlaneSpawnSpec, SolvedCameraKeyframe};
 pub use nle_trim::{
     EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
 };
@@ -556,6 +558,12 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: true,
     },
     CommandMeta {
+        name: "applyCameraSolve",
+        domain: "scene3d",
+        description: "Create or update a solved 3D Camera with per-frame keyframes and optional ground-plane 3D Null, 3D Text, or Shadow Catcher layer",
+        mutates_timeline: true,
+    },
+    CommandMeta {
         name: "createMulticamSequence",
         domain: "multicam",
         description: "Create a synchronized multicam composition and timeline clip from camera angles",
@@ -660,6 +668,10 @@ fn default_font_size() -> f64 {
 
 fn default_font_family() -> String {
     "Inter".to_owned()
+}
+
+fn default_camera_solve_timeline_frames() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1318,6 +1330,28 @@ pub enum Command {
         #[serde(default)]
         rotation: Option<[f64; 3]>,
     },
+    ApplyCameraSolve {
+        #[serde(default)]
+        composition_id: Option<String>,
+        camera_id: String,
+        #[serde(default)]
+        camera_name: Option<String>,
+        #[serde(default)]
+        track_id: Option<String>,
+        #[serde(default)]
+        from: i64,
+        duration_in_frames: i64,
+        focal_length_mm: f64,
+        #[serde(default)]
+        film_size_mm: Option<f64>,
+        #[serde(default)]
+        zoom_px: Option<f64>,
+        keyframes: Vec<camera_track::SolvedCameraKeyframe>,
+        #[serde(default)]
+        spawn_target: Option<Box<camera_track::GroundPlaneSpawnSpec>>,
+        #[serde(default = "default_camera_solve_timeline_frames")]
+        timeline_frames: bool,
+    },
     CreateMulticamSequence {
         #[serde(default)]
         composition_id: Option<String>,
@@ -1450,6 +1484,7 @@ impl Command {
             Self::RemoveLight3d { .. } => "removeLight3d",
             Self::SetExtrusion { .. } => "setExtrusion",
             Self::AddGltfModel { .. } => "addGltfModel",
+            Self::ApplyCameraSolve { .. } => "applyCameraSolve",
             Self::CreateMulticamSequence { .. } => "createMulticamSequence",
             Self::SwitchMulticamAngle { .. } => "switchMulticamAngle",
             Self::FlattenMulticam { .. } => "flattenMulticam",
@@ -1544,6 +1579,7 @@ impl Command {
             | Self::RemoveLight3d { composition_id, .. }
             | Self::SetExtrusion { composition_id, .. }
             | Self::AddGltfModel { composition_id, .. }
+            | Self::ApplyCameraSolve { composition_id, .. }
             | Self::CreateMulticamSequence { composition_id, .. }
             | Self::SwitchMulticamAngle { composition_id, .. }
             | Self::FlattenMulticam { composition_id, .. } => composition_id.as_deref(),
@@ -1828,6 +1864,7 @@ pub(crate) enum InverseOp {
     },
     RestoreScene3d(Box<scene3d::Scene3dUndo>),
     RestoreScene3dLights(Box<scene3d_lights::Scene3dLightsUndo>),
+    RestoreCameraSolve(Box<camera_track::CameraSolveUndoSnapshot>),
     RestoreMulticam(Box<multicam::MulticamUndoSnapshot>),
     RestoreMulticamSwitch(Box<multicam::MulticamSwitchSnapshot>),
 }
@@ -1983,6 +2020,7 @@ pub(crate) fn execute(
         | Command::RemoveLight3d { .. }
         | Command::SetExtrusion { .. }
         | Command::AddGltfModel { .. } => scene3d_lights::exec(project, cmd, &mut delta)?,
+        Command::ApplyCameraSolve { .. } => camera_track::exec(project, cmd, &mut delta)?,
         Command::CreateMulticamSequence { .. }
         | Command::SwitchMulticamAngle { .. }
         | Command::FlattenMulticam { .. } => multicam::exec(project, cmd, &mut delta)?,
@@ -2071,9 +2109,13 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("iblIntensity", "ibl_intensity"),
         ("castsShadows", "casts_shadows"),
         ("receivesShadows", "receives_shadows"),
+        ("cameraName", "camera_name"),
         ("trackId", "track_id"),
         ("pointOfInterest", "point_of_interest"),
         ("focalLengthMm", "focal_length_mm"),
+        ("filmSizeMm", "film_size_mm"),
+        ("zoomPx", "zoom_px"),
+        ("spawnTarget", "spawn_target"),
         ("sequenceId", "sequence_id"),
         ("audioMode", "audio_mode"),
         ("syncMethod", "sync_method"),
@@ -2149,6 +2191,9 @@ pub(crate) fn apply_inverse(
         InverseOp::RestoreScene3d(_) => scene3d::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreScene3dLights(_) => {
             scene3d_lights::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RestoreCameraSolve(_) => {
+            camera_track::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreMulticam(_) | InverseOp::RestoreMulticamSwitch(_) => {
             multicam::apply_inverse(project, inv, delta_command)

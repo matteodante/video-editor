@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "3D-Kamera-Tracker",
+    "actions": {
+      "trackCamera": "Kamera tracken",
+      "cancel": "Abbrechen",
+      "reset": "Zurücksetzen",
+      "close": "Fertig"
+    },
+    "focal": {
+      "label": "Objektiv",
+      "auto": "Automatisch schätzen",
+      "fixed": "Feste Brennweite"
+    },
+    "display": {
+      "pointSize": "Punktgröße",
+      "colorBy": "Farbe",
+      "depth": "Tiefe",
+      "error": "Fehler"
+    },
+    "stages": {
+      "extractingFeatures": "2D-Tracking-Merkmale werden extrahiert...",
+      "initializing": "Initiale 3D-Struktur wird geschätzt...",
+      "resectioning": "Kameraposen pro Frame werden gelöst...",
+      "bundleAdjustment": "3D-Bündelausgleich wird verfeinert...",
+      "finalizing": "Kameralösung wird abgeschlossen..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} 3D-Punkte · {{frames}} Frames · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "Bodenebene & Ursprung festlegen",
+      "createNullAndCamera": "3D-Null & Kamera erstellen",
+      "createTextAndCamera": "3D-Text & Kamera erstellen",
+      "createShadowCatcher": "Schattenfänger erstellen"
+    }
+  }
+}

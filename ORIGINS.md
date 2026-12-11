@@ -549,6 +549,17 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/scene3d-lights.json` | `v2` | 3D lights, shadows, extrusion, and glTF PBR strings |
+| `desktop/packages/editor-ui/src/features/preview/components/camera-tracker/` | `v2` | SfM 3D camera tracker point-cloud viewport overlay, ground-plane target selector, solve progress panel, store, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |

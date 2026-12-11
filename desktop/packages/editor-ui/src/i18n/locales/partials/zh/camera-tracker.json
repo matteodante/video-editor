@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "3D 摄像机追踪器",
+    "actions": {
+      "trackCamera": "追踪摄像机",
+      "cancel": "取消",
+      "reset": "重置",
+      "close": "完成"
+    },
+    "focal": {
+      "label": "镜头",
+      "auto": "自动估算",
+      "fixed": "固定焦距"
+    },
+    "display": {
+      "pointSize": "点大小",
+      "colorBy": "着色方式",
+      "depth": "深度",
+      "error": "误差"
+    },
+    "stages": {
+      "extractingFeatures": "正在提取 2D 追踪特征点...",
+      "initializing": "正在估算初始 3D 结构...",
+      "resectioning": "正在解算逐帧摄像机位姿...",
+      "bundleAdjustment": "正在优化 3D 光束法平差...",
+      "finalizing": "正在完成摄像机解算..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} 个 3D 点 · {{frames}} 帧 · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "设置地面与原点",
+      "createNullAndCamera": "创建 3D 空对象与摄像机",
+      "createTextAndCamera": "创建 3D 文字与摄像机",
+      "createShadowCatcher": "创建阴影捕捉平面"
+    }
+  }
+}

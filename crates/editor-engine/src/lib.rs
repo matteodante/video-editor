@@ -7,6 +7,7 @@ pub mod audio_dsp;
 pub mod audio_mixer;
 pub mod audio_out;
 pub mod audio_ring;
+pub mod camera_solver;
 pub mod color_kit;
 pub mod color_match;
 pub mod disk_cache;
