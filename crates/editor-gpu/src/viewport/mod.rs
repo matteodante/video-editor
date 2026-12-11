@@ -539,6 +539,13 @@ mod tests {
             wgpu::TextureFormat::Bgra8Unorm,
             Presentation::Pq { white_nits },
         );
-        assert_eq!(narrow[0].map(|v| (v * 255.0).round()), [64.0, 128.0, 255.0]);
+        let bytes = narrow[0].map(|v| (v * 255.0).round());
+        assert_eq!(bytes[0], 64.0, "0.25 SDR channel: {bytes:?}");
+        // 0.5 * 255 = 127.5: Metal rounds to 128, DX12 rounds to 127 (both within 0.5 LSB).
+        assert!(
+            (bytes[1] - 127.5).abs() <= 0.5,
+            "0.5 SDR channel within 0.5 LSB: {bytes:?}"
+        );
+        assert_eq!(bytes[2], 255.0, "1.5 SDR channel clamps to 255: {bytes:?}");
     }
 }

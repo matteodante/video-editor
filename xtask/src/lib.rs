@@ -135,10 +135,22 @@ pub fn runtime_envs(root: &Path, check_parent: bool) -> Vec<(&'static str, PathB
             envs.push(("EDITOR_FFMPEG_LIBDIR", dir));
         }
     }
+    if std::env::var_os("EDITOR_ONNXRUNTIME_PATH").is_none() {
+        let rel = if cfg!(windows) {
+            "vendor/onnxruntime/windows-x64/onnxruntime.dll"
+        } else if cfg!(target_os = "macos") {
+            "vendor/onnxruntime/macos-arm64/libonnxruntime.dylib"
+        } else {
+            "vendor/onnxruntime/linux-x64/libonnxruntime.so"
+        };
+        if let Some(lib) = resolve_vendor(root, rel, check_parent) {
+            envs.push(("EDITOR_ONNXRUNTIME_PATH", lib));
+        }
+    }
     envs
 }
 
-/// On Windows put `vendor/ffmpeg/windows-x86_64/bin` and `vendor/dxc/windows-x86_64` first on PATH so tests load the workspace DLLs.
+/// On Windows put `vendor/ffmpeg/windows-x86_64/bin`, `vendor/dxc/windows-x86_64`, and `vendor/onnxruntime/windows-x64` first on PATH so tests load the workspace DLLs.
 pub fn search_path(root: &Path, check_parent: bool) -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     if !cfg!(windows) {
@@ -148,6 +160,7 @@ pub fn search_path(root: &Path, check_parent: bool) -> std::ffi::OsString {
     for rel in [
         "vendor/ffmpeg/windows-x86_64/bin",
         "vendor/dxc/windows-x86_64",
+        "vendor/onnxruntime/windows-x64",
     ] {
         if let Some(dir) = resolve_vendor(root, rel, check_parent) {
             dirs.push(dir);
@@ -1381,6 +1394,27 @@ pub fn doc_hygiene_problems(
     problems
 }
 
+pub fn packager_ocio_license_problems(root: &Path, packagers: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for rel in packagers {
+        let path = root.join(rel);
+        match std::fs::read_to_string(&path) {
+            Ok(content) => {
+                if !content.contains("NOTICE.txt")
+                    || !content.contains("LICENSES")
+                    || !content.contains("OpenColorIO")
+                {
+                    problems.push(format!(
+                        "{rel} must copy vendor/ocio/<platform>/LICENSES/ and NOTICE.txt into the bundle (rule 14)"
+                    ));
+                }
+            }
+            Err(err) => problems.push(format!("{rel} cannot be read ({err})")),
+        }
+    }
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1578,5 +1612,23 @@ mod tests {
         let p = check_doc_content("docs/OPEN_ITEMS.md", done, 4096, 700, true);
         assert_eq!(p.len(), 1);
         assert!(p[0].contains("closed 'Done' item"));
+    }
+
+    #[test]
+    fn packager_ocio_license_guard_checks_notice_and_licenses() {
+        let unique = format!("xtask-ocio-pkg-test-{}", std::process::id());
+        let dir = std::env::temp_dir().join(unique);
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(
+            dir.join("good.mjs"),
+            "copy('vendor/ocio/NOTICE.txt'); copy('LICENSES/OpenColorIO.txt');",
+        )
+        .unwrap();
+        std::fs::write(dir.join("bad.mjs"), "copy('app.exe');").unwrap();
+        assert!(packager_ocio_license_problems(&dir, &["good.mjs"]).is_empty());
+        let bad = packager_ocio_license_problems(&dir, &["bad.mjs"]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("rule 14"));
     }
 }

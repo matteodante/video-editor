@@ -32,9 +32,9 @@ use editor_xtask::{
     check_path_deps, check_pkg_config_deps, check_platform_crates, check_platform_tokens,
     check_presentation_tokens, check_unsafe_isolation, create_texture_problems, dependency_closure,
     doc_hygiene_problems, has_cargo_nextest, leak_problems, licence_problems, npm_cmd,
-    origin_problems, package_rel_dir, pin_problems, private_refs, run_captured, runtime_envs,
-    rust_files, script_problems, search_path, strip_comments, workspace_members,
-    workspace_packages,
+    origin_problems, package_rel_dir, packager_ocio_license_problems, pin_problems, private_refs,
+    run_captured, runtime_envs, rust_files, script_problems, search_path, strip_comments,
+    workspace_members, workspace_packages,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -308,6 +308,14 @@ fn check_boundaries() -> ExitCode {
             },
         ],
         None,
+    ));
+    // Rule 14: standalone packagers must copy OpenColorIO LICENSES/ and NOTICE.txt
+    problems.extend(packager_ocio_license_problems(
+        &root,
+        &[
+            "desktop/apps/standalone/scripts/package-mac.mjs",
+            "desktop/apps/standalone/scripts/package-win.mjs",
+        ],
     ));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
