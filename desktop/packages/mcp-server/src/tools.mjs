@@ -318,11 +318,32 @@ function builtinGuideEntries() {
       text: 'Set metadata.width=1080, metadata.height=1920 (9:16) via studio.project.setSize(1080, 1920) for vertical exports like TikTok, Instagram Reels, and YouTube Shorts.',
     },
     {
-      title: 'Export Codecs › Native Hardware Export',
+      title: 'Export Codecs › Native Hardware, Alpha Delivery, DNxHR, AV1 & Image Sequences',
       source: 'guide',
       location: 'guide://export/codecs',
-      aliases: ['export', 'codec', 'hevc', 'h264', 'prores', '10-bit', 'p010', 'aac', 'pcm'],
-      text: 'Export codecs supported natively via the `export` tool: hevc (HEVC Main 10 P010), h264 (NV12), prores422 / prores422hq (Mac only). Audio codecs: aac, pcm_s16le, pcm_s24le, none.',
+      aliases: [
+        'export',
+        'codec',
+        'hevc',
+        'h264',
+        'prores',
+        'prores 4444',
+        'alpha',
+        'transparent',
+        'webm',
+        'vp9',
+        'exr',
+        'openexr',
+        'png sequence',
+        'dnxhr',
+        'av1',
+        '10-bit',
+        'p010',
+        'aac',
+        'pcm',
+        'opus',
+      ],
+      text: 'Export codecs supported natively via the `export` tool: hevc_main10 (HEVC Main 10 P010 + optional HDR PQ/HLG), h264 (NV12), prores_422 / prores_422_hq (Mac only), prores_4444 (alpha-preserving 10-bit 4:4:4:4), webm_vp9_alpha (WebM VP9 with alpha + Opus), exr_16f / exr_32f (OpenEXR RGBA image sequence + optional WAV sidecar), png_8 / png_16 (PNG RGBA image sequence), dnxhr_hq / dnxhr_hqx / dnxhr_444 (Avid DNxHR mastering), and av1 (NVENC hardware on Windows with SVT-AV1 fallback, SVT-AV1 on macOS). Alpha modes: none, straight, premultiplied. Audio codecs: aac, pcm_s16le, pcm_s24le, opus, none.',
     },
   ]
 
@@ -472,11 +493,29 @@ function builtinCapabilities() {
     {
       id: 'native-hardware-export',
       category: 'export',
-      title: 'Native 10-bit Hardware Video & Audio Export',
+      title: 'Native Hardware, Alpha Delivery, DNxHR, AV1 & OpenEXR/PNG Sequence Export',
       tool: 'export',
-      aliases: ['export', 'render', 'hevc', 'h264', 'prores', '10-bit', 'p010'],
+      aliases: [
+        'export',
+        'render',
+        'hevc',
+        'h264',
+        'prores',
+        'prores 4444',
+        'alpha',
+        'vp9',
+        'webm',
+        'openexr',
+        'exr',
+        'png sequence',
+        'dnxhr',
+        'av1',
+        'opus',
+        '10-bit',
+        'p010',
+      ],
       replaces: ['ffmpeg', 'handbrake'],
-      howTo: 'Call `export` with `{ codec: "hevc" | "h264" | "prores422" | "prores422hq", audioCodec, from, to, width, height }`.',
+      howTo: 'Call `export` with `{ codec: "hevc" | "h264" | "prores422" | "prores422hq" | "prores_4444" | "webm_vp9_alpha" | "exr_16f" | "exr_32f" | "png_8" | "png_16" | "dnxhr_hq" | "dnxhr_hqx" | "dnxhr_444" | "av1", alphaMode: "none" | "straight" | "premultiplied", audioCodec: "aac" | "pcm_s16le" | "pcm_s24le" | "opus" | "none", hdr, from, to, width, height }`.',
     },
   ]
 
@@ -804,14 +843,48 @@ export const MCP_TOOLS = [
   {
     name: 'export',
     description:
-      'Export a project or frame range natively via Rust hardware pipeline (HEVC Main 10 P010, H.264, ProRes 422/HQ, AAC/PCM audio) with all retiming, optical flow, vector blur, Gyroflow, D-Log M, effects, and keyframes.',
+      'Export a project or frame range natively via Rust pipeline (HEVC Main 10 P010/HDR, H.264, ProRes 422/HQ/4444 alpha, WebM VP9 alpha + Opus, OpenEXR 16f/32f & PNG 8/16 sequences, DNxHR HQ/HQX/444, AV1 NVENC/SVT-AV1, AAC/PCM/Opus audio) with all retiming, optical flow, vector blur, effects, and keyframes.',
     inputSchema: {
       type: 'object',
       properties: {
         projectPath: { type: 'string', description: 'Path to project.json (optional if EDITOR_PROJECT is set)' },
-        outPath: { type: 'string', description: 'Destination file path (.mp4 or .mov); defaults beside project' },
-        codec: { type: 'string', enum: ['hevc', 'h264', 'prores422', 'prores422hq'] },
-        audioCodec: { type: 'string', enum: ['aac', 'pcm_s16le', 'pcm_s24le', 'none'] },
+        outPath: {
+          type: 'string',
+          description: 'Destination file path (.mp4, .mov, .webm, .mxf) or sequence folder/pattern (.exr, .png); defaults beside project',
+        },
+        codec: {
+          type: 'string',
+          enum: [
+            'hevc',
+            'hevc_main10',
+            'h264',
+            'prores422',
+            'prores422hq',
+            'prores_4444',
+            'prores4444',
+            'webm_vp9_alpha',
+            'vp9_alpha',
+            'exr_16f',
+            'exr_32f',
+            'png_8',
+            'png_16',
+            'dnxhr_hq',
+            'dnxhr_hqx',
+            'dnxhr_444',
+            'av1',
+          ],
+        },
+        audioCodec: { type: 'string', enum: ['aac', 'pcm_s16le', 'pcm_s24le', 'opus', 'none'] },
+        alphaMode: {
+          type: 'string',
+          enum: ['none', 'straight', 'premultiplied'],
+          description: 'Alpha mode for alpha-capable codecs (prores_4444, webm_vp9_alpha, exr_16f/32f, png_8/16)',
+        },
+        hdr: {
+          type: 'string',
+          enum: ['pq', 'hlg'],
+          description: 'Optional HDR transfer for 10-bit HEVC exports',
+        },
         from: { type: 'number', description: 'First frame (inclusive)' },
         to: { type: 'number', description: 'End frame (exclusive)' },
         width: { type: 'number', description: 'Optional even output width' },
@@ -1185,11 +1258,44 @@ export async function handleToolCall(name, args = {}) {
       const projectPath = await resolveProjectPath(args.projectPath)
       const addon = tryLoadAddon()
       const codec = args.codec ? String(args.codec) : 'hevc'
-      const ext = codec.startsWith('prores') ? '.mov' : '.mp4'
+      const normalizedCodec = codec.toLowerCase()
+      const isSequence =
+        normalizedCodec.startsWith('exr') ||
+        normalizedCodec.startsWith('openexr') ||
+        normalizedCodec.startsWith('png')
+      const ext =
+        normalizedCodec.startsWith('prores') || normalizedCodec.startsWith('dnxhr')
+          ? '.mov'
+          : normalizedCodec.includes('vp9') || normalizedCodec.includes('webm')
+            ? '.webm'
+            : isSequence
+              ? ''
+              : '.mp4'
       const outPath = args.outPath
         ? path.resolve(String(args.outPath))
         : path.join(path.dirname(projectPath), 'exports', `export-${Date.now()}${ext}`)
-      await fs.mkdir(path.dirname(outPath), { recursive: true })
+      await fs.mkdir(isSequence && !/\.(exr|png)$/i.test(outPath) ? outPath : path.dirname(outPath), {
+        recursive: true,
+      })
+      const defaultAudio =
+        normalizedCodec.includes('vp9') || normalizedCodec.includes('webm')
+          ? 'opus'
+          : normalizedCodec.startsWith('prores') || normalizedCodec.startsWith('dnxhr') || isSequence
+            ? 'pcm_s24le'
+            : 'aac'
+      const measureOutputBytes = async (targetPath) => {
+        const st = await fs.stat(targetPath)
+        if (!st.isDirectory()) return st.size
+        const entries = await fs.readdir(targetPath, { withFileTypes: true })
+        let total = 0
+        for (const entry of entries) {
+          if (entry.isFile()) {
+            const fst = await fs.stat(path.join(targetPath, entry.name))
+            total += fst.size
+          }
+        }
+        return total
+      }
       const started = performance.now()
       if (addon?.startExport && addon?.exportProgress) {
         const projectJson = await fs.readFile(projectPath, 'utf8')
@@ -1199,9 +1305,11 @@ export async function handleToolCall(name, args = {}) {
           mediaFiles: resolvedMedia,
           outPath,
           codec,
-          audioCodec: args.audioCodec ? String(args.audioCodec) : hasAudio ? 'aac' : 'none',
+          audioCodec: args.audioCodec ? String(args.audioCodec) : hasAudio ? defaultAudio : 'none',
           overwrite: true,
         }
+        if (typeof args.alphaMode === 'string') req.alphaMode = args.alphaMode
+        if (typeof args.hdr === 'string') req.hdr = args.hdr
         if (typeof args.from === 'number') req.fromFrame = Math.floor(args.from)
         if (typeof args.to === 'number') req.toFrame = Math.floor(args.to)
         if (typeof args.width === 'number' && typeof args.height === 'number') {
@@ -1217,7 +1325,7 @@ export async function handleToolCall(name, args = {}) {
         if (progress.status !== 'done') {
           throw new Error(progress.error || `Export ended with status ${progress.status}`)
         }
-        const st = await fs.stat(outPath)
+        const bytes = await measureOutputBytes(outPath)
         return {
           content: [
             {
@@ -1227,7 +1335,7 @@ export async function handleToolCall(name, args = {}) {
                   status: 'completed',
                   path: outPath,
                   codec,
-                  bytes: st.size,
+                  bytes,
                   durationMs: Math.round(performance.now() - started),
                   summary: progress.summary ?? null,
                 },
@@ -1241,13 +1349,15 @@ export async function handleToolCall(name, args = {}) {
       const cli = resolveEditorCliBin()
       const cliArgs = ['export', projectPath, '--out', outPath, '--codec', codec]
       if (args.audioCodec) cliArgs.push('--audio-codec', String(args.audioCodec))
+      if (args.alphaMode) cliArgs.push('--alpha', String(args.alphaMode))
+      if (args.hdr) cliArgs.push('--hdr', String(args.hdr))
       if (typeof args.from === 'number') cliArgs.push('--from', String(Math.floor(args.from)))
       if (typeof args.to === 'number') cliArgs.push('--to', String(Math.floor(args.to)))
       if (typeof args.width === 'number' && typeof args.height === 'number') {
         cliArgs.push('--width', String(Math.floor(args.width)), '--height', String(Math.floor(args.height)))
       }
       const { stdout } = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
-      const st = await fs.stat(outPath)
+      const bytes = await measureOutputBytes(outPath)
       return {
         content: [
           {
@@ -1257,7 +1367,7 @@ export async function handleToolCall(name, args = {}) {
                 status: 'completed',
                 path: outPath,
                 codec,
-                bytes: st.size,
+                bytes,
                 durationMs: Math.round(performance.now() - started),
                 log: stdout.trim(),
               },

@@ -130,7 +130,25 @@
       "presetMasterProres": "Master ProRes",
       "presetMasterHevc10": "Master HEVC 10 bit",
       "presetNumbers": "{{width}}x{{height}} · {{fps}} fps · {{codec}} · {{bitrate}} Mbps · {{bitDepth}} bit",
-      "webLimits": "Bu web sürümü yalnızca 8 bit H.265 dışa aktarır: ProRes ve 10 bit yok."
+      "webLimits": "Bu web sürümü yalnızca 8 bit H.265 dışa aktarır: ProRes ve 10 bit yok.",
+      "alphaMode": "Alfa kanalı",
+      "alphaModeHint": "Koyu kenar halesi olmadan float RGBA bileştiriciden saydamlığı doğrudan korur.",
+      "alphaModeNone": "Yok (opak)",
+      "alphaModeStraight": "Doğrudan (straight)",
+      "alphaModePremultiplied": "Ön çarpımlı",
+      "alphaBadge": {
+        "straight": "Alfa (Doğrudan)",
+        "premultiplied": "Alfa (Ön çarpımlı)"
+      },
+      "presetProres4444Alpha": "ProRes 4444 (Alfa)",
+      "presetWebmVp9Alpha": "WebM VP9 (Alfa)",
+      "presetOpenExr16f": "OpenEXR 16-bit Half Dizisi",
+      "presetOpenExr32f": "OpenEXR 32-bit Float Dizisi",
+      "presetPngSequence16": "PNG 16-bit RGBA Dizisi",
+      "presetDnxHrHq": "DNxHR HQ",
+      "presetDnxHrHqx": "DNxHR HQX 10-bit",
+      "presetDnxHr444": "DNxHR 444 10-bit",
+      "presetAv1": "AV1 Teslimat"
     },
     "videoContainer": {
       "mp4": "Geniş uyumluluk, paylaşmak için ideal",

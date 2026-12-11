@@ -10,6 +10,7 @@ import {
   type PilotPresetId,
   type PresetContext,
 } from '@/studio/export/presets'
+import type { DeliveryPresetId } from './alpha-delivery'
 
 export type VideoContainerOption = {
   value: ClientVideoContainer
@@ -60,7 +61,13 @@ export function scaledResolution(projectWidth: number, projectHeight: number, sc
   }
 }
 
-export type ExportPresetId = 'max' | 'recommended' | 'balanced' | 'small' | PilotPresetId
+export type ExportPresetId =
+  | 'max'
+  | 'recommended'
+  | 'balanced'
+  | 'small'
+  | PilotPresetId
+  | DeliveryPresetId
 
 export type ExportPresetChoice = { id: ExportPresetId; labelKey: string }
 

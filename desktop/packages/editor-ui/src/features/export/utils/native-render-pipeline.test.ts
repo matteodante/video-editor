@@ -66,3 +66,96 @@ describe('runRender dynamic range', () => {
     expect('hdr' in request).toBe(false)
   })
 })
+
+describe('runRender alpha delivery and professional codecs', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  async function exportDelivery(overrides: {
+    deliveryCodec: string
+    alphaMode?: RunRenderArgs['alphaMode']
+    audioCodec?: string
+    outPath: string
+  }): Promise<ExportJobRequest & { alphaMode?: string }> {
+    const requests = exportHost()
+    await runRender({
+      clientSettings: mapRequestedClientSettings(HEVC_MP4, 30).clientSettings,
+      exportMode: 'video',
+      composition: { fps: 30, durationInFrames: 30, tracks: [] },
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      outPath: overrides.outPath,
+      nativePayload: { projectJson: '{}', mediaFiles: {} },
+      deliveryCodec: overrides.deliveryCodec,
+      ...(overrides.alphaMode ? { alphaMode: overrides.alphaMode } : {}),
+      ...(overrides.audioCodec ? { audioCodec: overrides.audioCodec } : {}),
+    })
+    expect(requests).toHaveLength(1)
+    return requests[0] as ExportJobRequest & { alphaMode?: string }
+  }
+
+  it('forwards ProRes 4444 straight alpha with 24-bit PCM audio', async () => {
+    const req = await exportDelivery({
+      deliveryCodec: 'prores_4444',
+      alphaMode: 'straight',
+      outPath: '/exports/master_alpha.mov',
+    })
+    expect(req.codec).toBe('prores_4444')
+    expect(req.audioCodec).toBe('pcm_s24le')
+    expect(req.alphaMode).toBe('straight')
+  })
+
+  it('forwards WebM VP9 Alpha with Opus audio and premultiplied alpha', async () => {
+    const req = await exportDelivery({
+      deliveryCodec: 'webm_vp9_alpha',
+      alphaMode: 'premultiplied',
+      outPath: '/exports/overlay.webm',
+    })
+    expect(req.codec).toBe('webm_vp9_alpha')
+    expect(req.audioCodec).toBe('opus')
+    expect(req.alphaMode).toBe('premultiplied')
+  })
+
+  it('forwards OpenEXR, PNG sequence, DNxHR, and AV1 delivery codecs', async () => {
+    const exr16 = await exportDelivery({
+      deliveryCodec: 'exr_16f',
+      alphaMode: 'straight',
+      outPath: '/exports/exr/frame.exr',
+    })
+    expect(exr16.codec).toBe('exr_16f')
+    expect(exr16.alphaMode).toBe('straight')
+
+    const exr32 = await exportDelivery({
+      deliveryCodec: 'exr_32f',
+      alphaMode: 'premultiplied',
+      outPath: '/exports/exr32/frame.exr',
+    })
+    expect(exr32.codec).toBe('exr_32f')
+    expect(exr32.alphaMode).toBe('premultiplied')
+
+    const png16 = await exportDelivery({
+      deliveryCodec: 'png_16',
+      alphaMode: 'straight',
+      outPath: '/exports/png/frame.png',
+    })
+    expect(png16.codec).toBe('png_16')
+    expect(png16.alphaMode).toBe('straight')
+
+    for (const dnx of ['dnxhr_hq', 'dnxhr_hqx', 'dnxhr_444']) {
+      const req = await exportDelivery({
+        deliveryCodec: dnx,
+        outPath: `/exports/${dnx}.mov`,
+      })
+      expect(req.codec).toBe(dnx)
+      expect(req.audioCodec).toBe('pcm_s24le')
+    }
+
+    const av1 = await exportDelivery({
+      deliveryCodec: 'av1',
+      outPath: '/exports/delivery_av1.mp4',
+    })
+    expect(av1.codec).toBe('av1')
+    expect(av1.audioCodec).toBe('aac')
+  })
+})

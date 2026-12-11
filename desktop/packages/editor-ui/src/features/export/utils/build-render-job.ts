@@ -9,6 +9,11 @@ import { useProjectStore } from '@/features/export/deps/projects'
 import { mapRequestedClientSettings, resolveClientSettings } from '../deps/renderer'
 import { assessSmartCopyEligibility } from './smart-copy'
 import type { ClientExportSettings } from '../deps/renderer'
+import {
+  isImageSequenceCodec,
+  resolveDeliveryOutputExtension,
+  type ExportAlphaMode,
+} from './alpha-delivery'
 import type { RenderJob, RenderJobSnapshot } from '../stores/render-queue-store'
 
 export interface FrameRange {
@@ -96,6 +101,17 @@ export interface BuildRenderJobOptions {
   fileStem?: string
   capture?: TimelineCapture
   sequence?: ExportableSequence
+  deliveryCodec?: string
+  alphaMode?: ExportAlphaMode
+  audioCodec?: string
+  hdr?: 'pq' | 'hlg'
+}
+
+interface DeliveryJobOverrides {
+  deliveryCodec?: string
+  alphaMode?: ExportAlphaMode
+  audioCodec?: string
+  hdr?: 'pq' | 'hlg'
 }
 
 function assembleJob(
@@ -106,13 +122,22 @@ function assembleJob(
   outPoint: number | null,
   name?: string,
   fileStem?: string,
+  delivery?: DeliveryJobOverrides,
 ): RenderJob {
   const hasRange = inPoint != null && outPoint != null
   const durationFrames = hasRange ? outPoint - inPoint : capture.durationFrames
 
   const label = rangeLabel(inPoint, outPoint, capture.fps)
   const displayName = name ?? `${capture.projectName}${label}`
-  const fileName = `${fileStem === undefined ? `${capture.projectName}${label}` : stripExtension(fileStem, clientSettings.container)}.${clientSettings.container}`
+  const ext = delivery?.deliveryCodec
+    ? resolveDeliveryOutputExtension(delivery.deliveryCodec)
+    : clientSettings.container
+  const stem =
+    fileStem === undefined ? `${capture.projectName}${label}` : stripExtension(fileStem, ext)
+  const fileName =
+    delivery?.deliveryCodec && isImageSequenceCodec(delivery.deliveryCodec)
+      ? stem
+      : `${stem}.${ext}`
 
   return {
     id: crypto.randomUUID(),
@@ -128,6 +153,10 @@ function assembleJob(
     snapshot: capture.snapshot,
     fileName,
     createdAt: Date.now(),
+    ...(delivery?.deliveryCodec ? { nativeCodec: delivery.deliveryCodec } : {}),
+    ...(delivery?.alphaMode ? { alphaMode: delivery.alphaMode } : {}),
+    ...(delivery?.audioCodec ? { audioCodec: delivery.audioCodec } : {}),
+    ...(delivery?.hdr ? { hdr: delivery.hdr } : {}),
   }
 }
 
@@ -139,9 +168,31 @@ export async function buildRenderJob({
   fileStem,
   capture,
   sequence,
+  deliveryCodec,
+  alphaMode,
+  audioCodec,
+  hdr,
 }: BuildRenderJobOptions): Promise<RenderJob> {
   const cap = capture ?? captureTimeline(sequence)
   const requested = mapRequestedClientSettings(settings, cap.fps)
+  const delivery: DeliveryJobOverrides = {
+    ...(deliveryCodec ? { deliveryCodec } : {}),
+    ...(alphaMode ? { alphaMode } : {}),
+    ...(audioCodec ? { audioCodec } : {}),
+    ...(hdr ? { hdr } : {}),
+  }
+  if (deliveryCodec) {
+    return assembleJob(
+      cap,
+      requested.clientSettings,
+      requested.exportMode,
+      inPoint,
+      outPoint,
+      name,
+      fileStem,
+      delivery,
+    )
+  }
   const smartCopy = assessSmartCopyEligibility({
     settings: requested.clientSettings,
     tracks: cap.snapshot.tracks,
@@ -160,7 +211,7 @@ export async function buildRenderJob({
   const { clientSettings, exportMode } = smartCopy.eligible
     ? requested
     : await resolveClientSettings(settings, cap.fps)
-  return assembleJob(cap, clientSettings, exportMode, inPoint, outPoint, name, fileStem)
+  return assembleJob(cap, clientSettings, exportMode, inPoint, outPoint, name, fileStem, delivery)
 }
 
 export function rangesFromMarkers(
@@ -202,10 +253,22 @@ export async function buildSegmentJobs(
   ranges: FrameRange[],
   partLabel: (index: number, range: FrameRange) => string,
   sequence?: ExportableSequence,
+  delivery?: DeliveryJobOverrides,
 ): Promise<RenderJob[]> {
   const capture = captureTimeline(sequence)
-  const { clientSettings, exportMode } = await resolveClientSettings(settings, capture.fps)
+  const { clientSettings, exportMode } = delivery?.deliveryCodec
+    ? mapRequestedClientSettings(settings, capture.fps)
+    : await resolveClientSettings(settings, capture.fps)
   return ranges.map((range, i) =>
-    assembleJob(capture, clientSettings, exportMode, range.start, range.end, partLabel(i, range)),
+    assembleJob(
+      capture,
+      clientSettings,
+      exportMode,
+      range.start,
+      range.end,
+      partLabel(i, range),
+      undefined,
+      delivery,
+    ),
   )
 }

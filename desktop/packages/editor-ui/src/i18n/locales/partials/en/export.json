@@ -130,7 +130,25 @@
       "presetMasterProres": "Master ProRes",
       "presetMasterHevc10": "Master HEVC 10-bit",
       "presetNumbers": "{{width}}x{{height}} · {{fps}} fps · {{codec}} · {{bitrate}} Mbps · {{bitDepth}}-bit",
-      "webLimits": "This web version exports 8-bit H.265 only: no ProRes and no 10-bit."
+      "webLimits": "This web version exports 8-bit H.265 only: no ProRes and no 10-bit.",
+      "alphaMode": "Alpha channel",
+      "alphaModeHint": "Preserves transparency directly from the float RGBA compositor without black-matte haloes.",
+      "alphaModeNone": "None (opaque)",
+      "alphaModeStraight": "Straight (unmatted)",
+      "alphaModePremultiplied": "Premultiplied",
+      "alphaBadge": {
+        "straight": "Alpha (Straight)",
+        "premultiplied": "Alpha (Premultiplied)"
+      },
+      "presetProres4444Alpha": "ProRes 4444 (Alpha)",
+      "presetWebmVp9Alpha": "WebM VP9 (Alpha)",
+      "presetOpenExr16f": "OpenEXR 16-bit Half Sequence",
+      "presetOpenExr32f": "OpenEXR 32-bit Float Sequence",
+      "presetPngSequence16": "PNG 16-bit RGBA Sequence",
+      "presetDnxHrHq": "DNxHR HQ",
+      "presetDnxHrHqx": "DNxHR HQX 10-bit",
+      "presetDnxHr444": "DNxHR 444 10-bit",
+      "presetAv1": "AV1 Delivery"
     },
     "videoContainer": {
       "mp4": "Widely supported, great for sharing",

@@ -14,11 +14,13 @@ import {
   ExportDynamicRangeField,
   type ExportDynamicRangeFieldProps,
 } from './export-dynamic-range-field'
+import { ExportAlphaField, type ExportAlphaFieldProps } from './export-alpha-field'
 
 export interface ExportVideoSettingsProps {
   presets: ExportPresetGridProps
   alerts: ExportCapabilityAlertsProps
   dynamicRange: ExportDynamicRangeFieldProps
+  alpha?: ExportAlphaFieldProps
   format: ExportVideoFormatFieldsProps
   rateControl: ExportRateControlFieldsProps
   smartCopy: ExportSmartCopyBlockProps
@@ -34,6 +36,8 @@ export function ExportVideoSettings(props: ExportVideoSettingsProps) {
         <ExportCapabilityAlerts {...props.alerts} />
 
         <ExportDynamicRangeField {...props.dynamicRange} />
+
+        {props.alpha && <ExportAlphaField {...props.alpha} />}
 
         <ExportVideoFormatFields {...props.format} />
 

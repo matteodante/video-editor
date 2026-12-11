@@ -20,6 +20,7 @@ pub mod pool;
 pub mod proxy;
 pub mod ram_cache;
 pub mod render_graph;
+pub mod render_queue;
 pub mod retime;
 pub mod reverse_audio;
 pub mod scene;

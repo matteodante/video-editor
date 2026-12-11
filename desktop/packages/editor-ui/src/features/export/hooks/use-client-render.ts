@@ -18,6 +18,10 @@ import {
 } from '../deps/renderer'
 import { getSideWork } from '@/infrastructure/side-work'
 import type { NativeMasterFormat } from '@/studio/export/presets'
+import {
+  resolveDeliveryOutputExtension,
+  type ExportAlphaMode,
+} from '../utils/alpha-delivery'
 import { trySmartCopyExport } from '../utils/smart-copy'
 import { convertTimelineToComposition } from '../utils/timeline-to-composition'
 import { prepareSubtitleExport } from '../utils/export-subtitles'
@@ -54,6 +58,12 @@ export interface StartExportOptions {
   nativeFormat?: NativeMasterFormat
   /** Export the colour-managed project as HDR (10-bit HEVC in MP4); never a smart copy. */
   hdr?: ExportJobRequest['hdr']
+  /** Optional Rust delivery codec override (ProRes 4444, WebM VP9 Alpha, OpenEXR, PNG sequence, DNxHR, AV1). */
+  deliveryCodec?: string
+  /** Optional alpha preservation mode (`none`, `straight`, `premultiplied`). */
+  alphaMode?: ExportAlphaMode
+  /** Optional audio codec override (`aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`). */
+  audioCodec?: string
 }
 
 export type ClientRenderStatus =
@@ -141,6 +151,9 @@ export function useClientRender(): UseClientRenderReturn {
     ): Promise<'finished' | 'declined'> => {
       const nativeFormat = options?.nativeFormat
       const hdr = options?.hdr
+      const deliveryCodec = options?.deliveryCodec
+      const alphaMode = options?.alphaMode
+      const explicitAudioCodec = options?.audioCodec
       const opId = createOperationId()
       const event = log.startEvent('render', opId)
       let destination: ExportDestination | null = null
@@ -197,7 +210,7 @@ export function useClientRender(): UseClientRenderReturn {
         const signal = abortControllerRef.current.signal
 
         const smartCopy =
-          nativeFormat !== undefined || hdr !== undefined
+          nativeFormat !== undefined || hdr !== undefined || deliveryCodec !== undefined
             ? null
             : await trySmartCopyExport(
                 {
@@ -252,7 +265,7 @@ export function useClientRender(): UseClientRenderReturn {
         }
 
         const resolved =
-          nativeFormat === undefined
+          nativeFormat === undefined && deliveryCodec === undefined
             ? await resolveClientSettings(settings, fps)
             : { ...requested, codecFallback: undefined }
         const { codecFallback } = resolved
@@ -273,6 +286,17 @@ export function useClientRender(): UseClientRenderReturn {
             path: chosenNative.nativePath,
             bitrate: Math.round(settings.videoBitrate ?? 100_000_000),
           }
+        } else if (deliveryCodec !== undefined) {
+          const chosenDelivery = await chooseDestination(
+            resolveDeliveryOutputExtension(deliveryCodec),
+            true,
+          )
+          if (chosenDelivery === 'declined') return abandon()
+          if (chosenDelivery === 'unsupported' || chosenDelivery.nativePath === null) {
+            if (chosenDelivery !== 'unsupported') await chosenDelivery.discard()
+            throw new Error('Alpha, DNxHR, AV1, and image sequence exports require the desktop app')
+          }
+          destination = chosenDelivery
         } else {
           const chosen = await chooseDestination(clientSettings.container)
           if (chosen === 'declined') return abandon()
@@ -385,6 +409,9 @@ export function useClientRender(): UseClientRenderReturn {
           ...(destination?.nativePath ? { outPath: destination.nativePath } : {}),
           ...(native ? { native } : {}),
           ...(hdr ? { hdr } : {}),
+          ...(deliveryCodec ? { deliveryCodec } : {}),
+          ...(alphaMode ? { alphaMode } : {}),
+          ...(explicitAudioCodec ? { audioCodec: explicitAudioCodec } : {}),
         })
         if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
 

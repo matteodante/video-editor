@@ -130,7 +130,25 @@
       "presetMasterProres": "マスター ProRes",
       "presetMasterHevc10": "マスター HEVC 10ビット",
       "presetNumbers": "{{width}}x{{height}} · {{fps}} fps · {{codec}} · {{bitrate}} Mbps · {{bitDepth}}ビット",
-      "webLimits": "このWeb版は8ビットのH.265のみ書き出せます。ProResと10ビットは使えません。"
+      "webLimits": "このWeb版は8ビットのH.265のみ書き出せます。ProResと10ビットは使えません。",
+      "alphaMode": "アルファチャンネル",
+      "alphaModeHint": "浮動小数点 RGBA コンポジターから暗い縁なしに透明度を直接保持します。",
+      "alphaModeNone": "なし（不透明）",
+      "alphaModeStraight": "ストレート（非乗算）",
+      "alphaModePremultiplied": "プリマルチプライ",
+      "alphaBadge": {
+        "straight": "アルファ（ストレート）",
+        "premultiplied": "アルファ（プリマルチプライ）"
+      },
+      "presetProres4444Alpha": "ProRes 4444（アルファ）",
+      "presetWebmVp9Alpha": "WebM VP9（アルファ）",
+      "presetOpenExr16f": "OpenEXR 16ビット Half シーケンス",
+      "presetOpenExr32f": "OpenEXR 32ビット Float シーケンス",
+      "presetPngSequence16": "PNG 16ビット RGBA シーケンス",
+      "presetDnxHrHq": "DNxHR HQ",
+      "presetDnxHrHqx": "DNxHR HQX 10ビット",
+      "presetDnxHr444": "DNxHR 444 10ビット",
+      "presetAv1": "AV1 配信"
     },
     "videoContainer": {
       "mp4": "対応プレーヤーが多く、共有に最適",

@@ -4,6 +4,7 @@ import { getEditorExtensions } from '@/extensions'
 import { getNextQueuedJob, useRenderQueueStore } from '../stores/render-queue-store'
 import type { RenderJob } from '../stores/render-queue-store'
 import type { ClientRenderResult } from '../deps/renderer'
+import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
 import { registerJobController, unregisterJobController } from '../utils/render-queue-control'
 import { prepareSubtitleExport, writeSubtitleSidecar } from '../utils/export-subtitles'
 
@@ -126,6 +127,10 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
       onProgress: (progress) => useRenderQueueStore.getState().updateJobProgress(job.id, progress),
       outPath: directOutPath,
       nativePayload,
+      ...(job.nativeCodec ? { deliveryCodec: job.nativeCodec } : {}),
+      ...(job.alphaMode ? { alphaMode: job.alphaMode } : {}),
+      ...(job.audioCodec ? { audioCodec: job.audioCodec } : {}),
+      ...(job.hdr ? { hdr: job.hdr } : {}),
     })
     temporaryResult = result
     if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
@@ -204,10 +209,31 @@ async function drain(): Promise<void> {
 
 export function useRenderQueueRunner(): void {
   useEffect(() => {
+    const bridge = getNativeRenderQueueBridge()
+    let unsubscribeNative = () => {}
+    let pollTimer: ReturnType<typeof setInterval> | null = null
+    if (bridge) {
+      if (bridge.subscribe) {
+        unsubscribeNative = bridge.subscribe((snapshot) => {
+          useRenderQueueStore.getState().applyNativeSnapshot(snapshot)
+        })
+      } else {
+        pollTimer = setInterval(() => {
+          const state = useRenderQueueStore.getState()
+          if (state.jobs.some((j) => j.managedByNativeQueue && (j.status === 'queued' || j.status === 'rendering'))) {
+            void state.syncFromNativeQueue()
+          }
+        }, 250)
+      }
+    }
     const unsubscribe = useRenderQueueStore.subscribe(() => {
       void drain()
     })
     void drain()
-    return unsubscribe
+    return () => {
+      unsubscribe()
+      unsubscribeNative()
+      if (pollTimer !== null) clearInterval(pollTimer)
+    }
   }, [])
 }

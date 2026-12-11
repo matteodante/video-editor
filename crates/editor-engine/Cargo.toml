@@ -18,6 +18,8 @@ editor-color.workspace = true
 editor-vision = { path = "../editor-vision" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+exr = "1.74"
+png = "0.18"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 # only for the FFmpeg folder its build script exports (the test binaries' rpath, build.rs)
 editor-ffmpeg-sys.workspace = true
@@ -28,7 +30,6 @@ assert_no_alloc.workspace = true
 
 [dev-dependencies]
 libc.workspace = true
-png = "0.18"
 proptest = "1"
 # Count, rather than abort on, allocator calls inside `assert_no_alloc` in the test binary (audio_out tests).
 assert_no_alloc = { workspace = true, features = ["warn_debug"] }

@@ -130,7 +130,25 @@
       "presetMasterProres": "母版 ProRes",
       "presetMasterHevc10": "母版 HEVC 10 位",
       "presetNumbers": "{{width}}x{{height}} · {{fps}} fps · {{codec}} · {{bitrate}} Mbps · {{bitDepth}} 位",
-      "webLimits": "此网页版只能导出 8 位 H.265：不支持 ProRes 和 10 位。"
+      "webLimits": "此网页版只能导出 8 位 H.265：不支持 ProRes 和 10 位。",
+      "alphaMode": "Alpha 通道",
+      "alphaModeHint": "直接从浮点 RGBA 合成器保留透明度，避免黑边光晕。",
+      "alphaModeNone": "无（不透明）",
+      "alphaModeStraight": "直接（非预乘）",
+      "alphaModePremultiplied": "预乘",
+      "alphaBadge": {
+        "straight": "Alpha（直接）",
+        "premultiplied": "Alpha（预乘）"
+      },
+      "presetProres4444Alpha": "ProRes 4444（Alpha）",
+      "presetWebmVp9Alpha": "WebM VP9（Alpha）",
+      "presetOpenExr16f": "OpenEXR 16 位半精度序列",
+      "presetOpenExr32f": "OpenEXR 32 位浮点序列",
+      "presetPngSequence16": "PNG 16 位 RGBA 序列",
+      "presetDnxHrHq": "DNxHR HQ",
+      "presetDnxHrHqx": "DNxHR HQX 10 位",
+      "presetDnxHr444": "DNxHR 444 10 位",
+      "presetAv1": "AV1 交付"
     },
     "videoContainer": {
       "mp4": "兼容性广，适合分享",
