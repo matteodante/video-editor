@@ -1,6 +1,6 @@
 {
   "name": "@editor/standalone",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Standalone open-source AGPL-3.0-or-later video editor desktop shell",

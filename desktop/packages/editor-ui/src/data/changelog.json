@@ -2,6 +2,20 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.2",
+      "date": "2026-12-11",
+      "groups": {
+        "changed": [
+          {
+            "title": "Harmonized inspector sliders, audio EQ buttons, flip toggles, and quick-action cards with the active theme palette (removing remaining hardcoded sky-blue fills and glows)"
+          },
+          {
+            "title": "Switched remaining top-level panel headers (Properties, Timeline, Media groups, Audio Meters/Master, and New Project presets) to clean sentence case so narrow localized headers no longer truncate"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.1",
       "date": "2026-12-11",
       "groups": {
