@@ -72,6 +72,61 @@ pub fn flow_levels(finest: FlowSize) -> Vec<FlowSize> {
     levels
 }
 
+/// Computes pyramidal resolution levels for 2D/planar feature tracking, bounded by `max_levels`
+/// and stopping once halving would drop below half `COARSEST_SIDE` (16 px).
+pub fn tracker_pyramid_levels(frame: FlowSize, max_levels: u32) -> Vec<FlowSize> {
+    let cap = max_levels.clamp(1, 8) as usize;
+    let min_side = (COARSEST_SIDE / 2).max(16);
+    let mut levels = Vec::with_capacity(cap);
+    let mut cur = FlowSize {
+        width: frame.width.max(1),
+        height: frame.height.max(1),
+    };
+    levels.push(cur);
+    while levels.len() < cap {
+        let next_w = cur.width >> 1;
+        let next_h = cur.height >> 1;
+        if next_w.min(next_h) < min_side {
+            break;
+        }
+        cur = FlowSize {
+            width: next_w,
+            height: next_h,
+        };
+        levels.push(cur);
+    }
+    levels
+}
+
+/// Downsamples a row-major `f32` luma plane by 2x into `dst`, reusing `dst`'s capacity.
+pub fn downsample_luma_2x(src: &[f32], src_w: u32, src_h: u32, dst: &mut Vec<f32>) -> FlowSize {
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = (sw / 2).max(1);
+    let dh = (sh / 2).max(1);
+    dst.resize(dw * dh, 0.0);
+    if sw < 2 || sh < 2 || src.len() < sw * sh {
+        dst.fill(0.0);
+        return FlowSize {
+            width: dw as u32,
+            height: dh as u32,
+        };
+    }
+    for y in 0..dh {
+        let r0 = &src[(2 * y) * sw..(2 * y + 1) * sw];
+        let r1 = &src[(2 * y + 1) * sw..(2 * y + 2) * sw];
+        let out_row = &mut dst[y * dw..(y + 1) * dw];
+        for (x, out) in out_row.iter_mut().enumerate() {
+            let sx = 2 * x;
+            *out = 0.25 * (r0[sx] + r0[sx + 1] + r1[sx] + r1[sx + 1]);
+        }
+    }
+    FlowSize {
+        width: dw as u32,
+        height: dh as u32,
+    }
+}
+
 pub fn level_work(level: usize, count: usize) -> (usize, i32) {
     let from_top = count - 1 - level;
     let rounds = if from_top < 3 {

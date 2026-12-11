@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "跟踪器",
+    "modeLabel": "跟踪模式",
+    "transportLabel": "跟踪控制",
+    "bindTargetLabel": "应用目标",
+    "modes": {
+      "point": "单点",
+      "twoPoint": "两点",
+      "planar": "平面",
+      "mask": "蒙版"
+    },
+    "bindTargets": {
+      "transform": "变换",
+      "stabilize": "稳定",
+      "cornerPin": "边角定位",
+      "maskPath": "蒙版路径"
+    },
+    "actions": {
+      "trackBackward": "向后跟踪",
+      "stepBackward": "-1帧",
+      "stepForward": "+1帧",
+      "trackForward": "向前跟踪",
+      "perspectiveGrid": "网格",
+      "apply": "应用",
+      "reset": "重置",
+      "close": "完成"
+    },
+    "status": {
+      "confidence": "锁定 {{percent}}%",
+      "occluded": "已遮挡",
+      "tracking": "正在跟踪第 {{frame}} 帧"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "트래커",
+    "modeLabel": "트래킹 모드",
+    "transportLabel": "트래킹 제어",
+    "bindTargetLabel": "적용 대상",
+    "modes": {
+      "point": "포인트",
+      "twoPoint": "2포인트",
+      "planar": "평면",
+      "mask": "마스크"
+    },
+    "bindTargets": {
+      "transform": "변형",
+      "stabilize": "안정화",
+      "cornerPin": "코너 핀",
+      "maskPath": "마스크 패스"
+    },
+    "actions": {
+      "trackBackward": "역방향 트래킹",
+      "stepBackward": "-1f",
+      "stepForward": "+1f",
+      "trackForward": "정방향 트래킹",
+      "perspectiveGrid": "격자",
+      "apply": "적용",
+      "reset": "재설정",
+      "close": "완료"
+    },
+    "status": {
+      "confidence": "잠금 {{percent}}%",
+      "occluded": "가려짐",
+      "tracking": "프레임 {{frame}} 트래킹 중"
+    }
+  }
+}

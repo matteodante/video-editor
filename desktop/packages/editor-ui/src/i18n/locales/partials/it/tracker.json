@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "Tracker",
+    "modeLabel": "Modalità di tracciamento",
+    "transportLabel": "Controlli di tracciamento",
+    "bindTargetLabel": "Applica a",
+    "modes": {
+      "point": "Punto",
+      "twoPoint": "2 Punti",
+      "planar": "Planare",
+      "mask": "Maschera"
+    },
+    "bindTargets": {
+      "transform": "Trasformazione",
+      "stabilize": "Stabilizza",
+      "cornerPin": "Corner Pin",
+      "maskPath": "Tracciato maschera"
+    },
+    "actions": {
+      "trackBackward": "Traccia indietro",
+      "stepBackward": "-1f",
+      "stepForward": "+1f",
+      "trackForward": "Traccia avanti",
+      "perspectiveGrid": "Griglia",
+      "apply": "Applica",
+      "reset": "Reimposta",
+      "close": "Fine"
+    },
+    "status": {
+      "confidence": "Aggancio {{percent}}%",
+      "occluded": "Occluso",
+      "tracking": "Tracciamento fotogramma {{frame}}"
+    }
+  }
+}

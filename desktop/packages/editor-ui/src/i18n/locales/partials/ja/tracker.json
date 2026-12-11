@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "トラッカー",
+    "modeLabel": "トラッキングモード",
+    "transportLabel": "トラッキング操作",
+    "bindTargetLabel": "適用先",
+    "modes": {
+      "point": "ポイント",
+      "twoPoint": "2ポイント",
+      "planar": "平面",
+      "mask": "マスク"
+    },
+    "bindTargets": {
+      "transform": "トランスフォーム",
+      "stabilize": "スタビライズ",
+      "cornerPin": "コーナーピン",
+      "maskPath": "マスクパス"
+    },
+    "actions": {
+      "trackBackward": "逆方向トラック",
+      "stepBackward": "-1f",
+      "stepForward": "+1f",
+      "trackForward": "順方向トラック",
+      "perspectiveGrid": "グリッド",
+      "apply": "適用",
+      "reset": "リセット",
+      "close": "完了"
+    },
+    "status": {
+      "confidence": "ロック {{percent}}%",
+      "occluded": "オクルージョン",
+      "tracking": "フレーム {{frame}} をトラッキング中"
+    }
+  }
+}

@@ -5,6 +5,7 @@
 
 pub mod bridge_ops;
 pub mod captions;
+pub mod tracker;
 pub mod transcribe;
 
 use bridge_ops::{
