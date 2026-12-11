@@ -229,7 +229,9 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
   seekFrame = null,
 }: SourceMonitorProps) {
   const [blobUrl, setBlobUrl] = useState<string>('')
+  const [blobStatus, setBlobStatus] = useState<'loading' | 'ready' | 'offline'>('loading')
   const media = useMediaLibraryStore((s) => s.mediaById[mediaId])
+  const isBroken = useMediaLibraryStore((s) => s.brokenMediaIds.includes(mediaId))
   const mediaType = media ? getMediaType(media.mimeType) : 'unknown'
 
   useEffect(() => {
@@ -252,12 +254,23 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
   useEffect(() => {
     if (mediaType === 'video' || mediaType === 'unknown') return
     let cancelled = false
+    setBlobStatus('loading')
     resolveMediaUrl(mediaId)
       .then((url) => {
-        if (!cancelled) setBlobUrl(url)
+        if (cancelled) return
+        if (url) {
+          setBlobUrl(url)
+          setBlobStatus('ready')
+        } else {
+          setBlobUrl('')
+          setBlobStatus('offline')
+        }
       })
       .catch(() => {
-        // Resolution failure already logged in resolveMediaUrl
+        if (!cancelled) {
+          setBlobUrl('')
+          setBlobStatus('offline')
+        }
       })
     return () => {
       cancelled = true
@@ -287,12 +300,15 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     onClose,
   }
 
+  const fileOnDisk = resolveMediaFilePath(media, getWorkspaceRoot()) !== null
+  const handleOffline =
+    media.storageType === 'handle' && (isBroken || (mediaType !== 'video' && blobStatus === 'offline'))
   const engineKind = sourceMonitorEngineKind(mediaType, {
     viewers: Boolean(getHostBridge()?.viewers),
-    fileOnDisk: resolveMediaFilePath(media, getWorkspaceRoot()) !== null,
+    fileOnDisk,
   })
-  if (engineKind === 'viewer') {
-    return <NativeSourceMonitor media={media} src={blobUrl} {...shared} />
+  if (engineKind === 'viewer' && !(media.storageType === 'handle' && !getHostBridge()?.viewers)) {
+    return <NativeSourceMonitor media={media} src={blobUrl} isOffline={isBroken} {...shared} />
   }
 
   return (
@@ -304,7 +320,11 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
           height={mediaHeight}
           durationInFrames={durationInFrames}
         >
-          <ClockSourceMonitor src={blobUrl} {...shared} />
+          <ClockSourceMonitor
+            src={blobUrl}
+            offline={handleOffline || isBroken || blobStatus === 'offline'}
+            {...shared}
+          />
         </VideoConfigProvider>
       </ClockBridgeProvider>
     </PlayerEmitterProvider>
@@ -330,14 +350,58 @@ interface SourceMonitorSharedProps {
 
 /**
  * Video and audio: the native `source` media viewer plays the file (audio with no picture, under its waveform), so
- * J/K/L shuttle both ways with sound.
+ * J/K/L shuttle both ways with sound. Wraps `host.viewers.open` so a timed-out, failed, or superseded open always
+ * reaps any late-arriving viewer handle cleanly instead of leaving an orphaned native viewer.
  */
 function NativeSourceMonitor({
   media,
   src,
+  isOffline,
   ...shared
-}: SourceMonitorSharedProps & { media: MediaMetadata; src: string }) {
-  const host = getHostBridge()
+}: SourceMonitorSharedProps & { media: MediaMetadata; src: string; isOffline: boolean }) {
+  const { t } = useTranslation()
+  const rawHost = getHostBridge()
+  const mountedRef = useRef(true)
+  const openSeqRef = useRef(0)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      openSeqRef.current += 1
+    }
+  }, [])
+  const host = useMemo(() => {
+    if (!rawHost?.viewers) return rawHost
+    const baseViewers = rawHost.viewers
+    return {
+      ...rawHost,
+      viewers: {
+        ...baseViewers,
+        open: (key: Parameters<typeof baseViewers.open>[0], spec: Parameters<typeof baseViewers.open>[1]) => {
+          const seq = ++openSeqRef.current
+          return baseViewers.open(key, spec).then(
+            (info) => {
+              if (!mountedRef.current || seq !== openSeqRef.current) {
+                void baseViewers.close(key).catch(() => {})
+              }
+              return info
+            },
+            (err: unknown) => {
+              // If the open timed out or failed mid-flight, request a clean close so no viewer handle leaks.
+              if (seq === openSeqRef.current || !mountedRef.current) {
+                void baseViewers.close(key).catch(() => {})
+              }
+              throw err
+            },
+          )
+        },
+        close: (key: Parameters<typeof baseViewers.close>[0]) => {
+          openSeqRef.current += 1
+          return baseViewers.close(key)
+        },
+      },
+    }
+  }, [rawHost])
   const engine = useMemo(
     () =>
       createSourceViewerEngine(host?.viewers, 'source', (event, data) =>
@@ -348,27 +412,37 @@ function NativeSourceMonitor({
   const { mediaId, fps, durationInFrames } = shared
   const audio = shared.mediaType === 'audio'
   const renderPicture = useCallback(
-    (fit: PixelSize, transport: SourceTransport) => (
-      <SourceViewerPicture
-        host={host}
-        engine={engine}
-        media={media}
-        mediaType={audio ? 'audio' : 'video'}
-        fit={fit}
-        mode={transport.mode}
-      >
-        {audio ? (
-          <TransportAudioPicture
-            mediaId={mediaId}
-            src={src}
-            fps={fps}
-            durationInFrames={durationInFrames}
-            transport={transport}
-          />
-        ) : null}
-      </SourceViewerPicture>
-    ),
-    [audio, durationInFrames, engine, fps, host, media, mediaId, src],
+    (fit: PixelSize, transport: SourceTransport) => {
+      if (isOffline) {
+        return (
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
+            <span className="text-sm text-muted-foreground">{t('preview.mediaOffline.title')}</span>
+            <span className="text-xs text-muted-foreground/70">{t('preview.mediaOffline.relink')}</span>
+          </div>
+        )
+      }
+      return (
+        <SourceViewerPicture
+          host={host}
+          engine={engine}
+          media={media}
+          mediaType={audio ? 'audio' : 'video'}
+          fit={fit}
+          mode={transport.mode}
+        >
+          {audio ? (
+            <TransportAudioPicture
+              mediaId={mediaId}
+              src={src}
+              fps={fps}
+              durationInFrames={durationInFrames}
+              transport={transport}
+            />
+          ) : null}
+        </SourceViewerPicture>
+      )
+    },
+    [audio, durationInFrames, engine, fps, host, isOffline, media, mediaId, src, t],
   )
   return <SourceMonitorInner {...shared} engine={engine} renderPicture={renderPicture} />
 }
@@ -414,16 +488,29 @@ function TransportAudioPicture({
 }
 
 /** Images, Lottie, and audio without native viewers: the rAF source clock drives `SourceComposition`. */
-function ClockSourceMonitor({ src, ...shared }: SourceMonitorSharedProps & { src: string }) {
+function ClockSourceMonitor({
+  src,
+  offline,
+  ...shared
+}: SourceMonitorSharedProps & { src: string; offline: boolean }) {
+  const { t } = useTranslation()
   const clock = useClock()
   const engine = useMemo(() => createClockTransportEngine(clock), [clock])
   const { mediaId, mediaType, mediaWidth, mediaHeight } = shared
   const renderPicture = useCallback(
     (fit: PixelSize, transport: SourceTransport) => {
+      if (offline) {
+        return (
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
+            <span className="text-sm text-muted-foreground">{t('preview.mediaOffline.title')}</span>
+            <span className="text-xs text-muted-foreground/70">{t('preview.mediaOffline.relink')}</span>
+          </div>
+        )
+      }
       if (!src) {
         return (
           <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-            Loading media...
+            {t('preview.mediaOffline.loading')}
           </div>
         )
       }
@@ -461,7 +548,7 @@ function ClockSourceMonitor({ src, ...shared }: SourceMonitorSharedProps & { src
         </div>
       )
     },
-    [mediaHeight, mediaId, mediaType, mediaWidth, src],
+    [mediaHeight, mediaId, mediaType, mediaWidth, offline, src, t],
   )
   return <SourceMonitorInner {...shared} engine={engine} renderPicture={renderPicture} />
 }

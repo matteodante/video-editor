@@ -466,10 +466,10 @@ impl Unreferenced {
         }
     }
 
-    /// Whether every picture slice in `packet` is unreferenced; a packet that also carries a parameter set, an end of
-    /// sequence, another layer or anything unparsed is not. `highest` is the highest HEVC TemporalId read so far on the
-    /// stream, raised by this packet's.
-    fn marks(self, packet: &[u8], highest: &mut u8) -> bool {
+    /// Inspects every NAL in `packet`, raising `highest` for every HEVC VCL NAL read. Returns `Some(lowest_temporal)`
+    /// when every picture slice in `packet` is sub-layer non-reference (HEVC) or has `nal_ref_idc == 0` (H.264,
+    /// returning `Some(0)`) and no parameter set, extra layer or unparsed unit is present.
+    fn inspect(self, packet: &[u8], highest: &mut u8) -> Option<u8> {
         let length_size = match self {
             Self::Hevc { length_size, .. } | Self::H264 { length_size } => length_size,
         };
@@ -478,17 +478,13 @@ impl Unreferenced {
         let mut lowest = u8::MAX;
         let mut unreferenced = true;
         while !rest.is_empty() {
-            let Some((size, tail)) = rest.split_at_checked(length_size) else {
-                return false;
-            };
+            let (size, tail) = rest.split_at_checked(length_size)?;
             let size = size.iter().fold(0usize, |n, &b| (n << 8) | usize::from(b));
-            let Some((nal, tail)) = tail.split_at_checked(size) else {
-                return false;
-            };
+            let (nal, tail) = tail.split_at_checked(size)?;
             rest = tail;
             match self {
                 Self::Hevc { .. } => {
-                    let [b0, b1, ..] = *nal else { return false };
+                    let [b0, b1, ..] = *nal else { return None };
                     let kind = (b0 >> 1) & 0x3f;
                     let layer = ((b0 & 1) << 5) | (b1 >> 3);
                     let temporal = (b1 & 7).saturating_sub(1);
@@ -505,26 +501,43 @@ impl Unreferenced {
                     }
                 }
                 Self::H264 { .. } => {
-                    let [b0, ..] = *nal else { return false };
+                    let [b0, ..] = *nal else { return None };
                     match b0 & 0x1f {
-                        1..=4 if b0 & 0x60 == 0 => slices += 1,
+                        1..=4 if b0 & 0x60 == 0 => {
+                            slices += 1;
+                            lowest = 0;
+                        }
                         6 | 9 | 12 => {}
-                        _ => return false,
+                        _ => return None,
                     }
                 }
             }
         }
-        let floor = match self {
-            Self::Hevc { top_layer, .. } => top_layer.max(*highest),
-            Self::H264 { .. } => 0,
-        };
-        unreferenced && slices > 0 && lowest >= floor
+        (unreferenced && slices > 0).then_some(lowest)
+    }
+
+    fn is_top_sublayer(self, lowest: u8, highest: u8) -> bool {
+        match self {
+            Self::Hevc { top_layer, .. } => lowest >= top_layer.max(highest),
+            Self::H264 { .. } => true,
+        }
+    }
+
+    /// Whether every picture slice in `packet` is unreferenced; a packet that also carries a parameter set, an end of
+    /// sequence, another layer or anything unparsed is not. `highest` is the highest HEVC TemporalId read so far on the
+    /// stream, raised by this packet's.
+    #[cfg(test)]
+    fn marks(self, packet: &[u8], highest: &mut u8) -> bool {
+        self.inspect(packet, highest)
+            .is_some_and(|lowest| self.is_top_sublayer(lowest, *highest))
     }
 }
 
-/// `sps_max_sub_layers_minus1` of the first SPS in an `hvcC` record.
+/// Maximum `max_sub_layers_minus1` across VPS and SPS units in an `hvcC` record (requiring at least one SPS).
 fn hvcc_max_sub_layers_minus1(hvcc: &[u8]) -> Option<u8> {
     let mut at = 23;
+    let mut max_sub: u8 = 0;
+    let mut found_sps = false;
     for _ in 0..*hvcc.get(22)? {
         let kind = hvcc.get(at)? & 0x3f;
         let count = u16::from_be_bytes([*hvcc.get(at + 1)?, *hvcc.get(at + 2)?]);
@@ -532,24 +545,90 @@ fn hvcc_max_sub_layers_minus1(hvcc: &[u8]) -> Option<u8> {
         for _ in 0..count {
             let size = usize::from(u16::from_be_bytes([*hvcc.get(at)?, *hvcc.get(at + 1)?]));
             at += 2;
-            if kind == 33 {
-                return Some((hvcc.get(at + 2)? >> 1) & 7);
+            if kind == 32 && size >= 4 {
+                max_sub = max_sub.max((*hvcc.get(at + 3)? >> 1) & 7);
+            } else if kind == 33 && size >= 3 {
+                found_sps = true;
+                max_sub = max_sub.max((*hvcc.get(at + 2)? >> 1) & 7);
             }
             at += size;
         }
     }
-    None
+    found_sps.then_some(max_sub)
 }
 
 /// The packet `feed` holds back while deciding whether a seek needs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
     Nothing,
-    /// An unreferenced picture before the target: dropped when the next picture read is later and still at or before
-    /// the target, sent otherwise.
-    Unreferenced,
+    /// An unreferenced picture before the target, with its lowest slice TemporalId (`0` for H.264): dropped when the
+    /// next picture read is later, still at or before the target, and does not reveal a higher temporal sub-layer.
+    Unreferenced {
+        temporal: u8,
+    },
     /// The packet to send next, read while deciding on an `Unreferenced` one.
     Next,
+}
+
+/// Decision for the packet `feed` just read from the demuxer, given any packet already held in `self.held`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FeedStep {
+    /// Drop `held` (incrementing `skipped`), then hold `packet` as `Held::Unreferenced`.
+    DropHeldAndHoldPacket { temporal: u8 },
+    /// Drop `held` (incrementing `skipped`), then send `packet`.
+    DropHeldAndSendPacket,
+    /// Send `held`, then hold `packet` as `Held::Next`.
+    SendHeldAndQueueNext,
+    /// No held packet: hold `packet` as `Held::Unreferenced`.
+    HoldPacket { temporal: u8 },
+    /// No held packet: send `packet` directly.
+    SendPacket,
+}
+
+/// Pure packet-gating step shared by [`VideoDecoder::feed`] and its unit tests: inspects `packet` for its temporal
+/// sub-layer *before* deciding whether to drop a held unreferenced picture so a later packet revealing a higher
+/// sub-layer never drops a picture it may predict from.
+#[allow(clippy::too_many_arguments)]
+fn decide_feed_step(
+    unreferenced: Option<Unreferenced>,
+    highest_temporal: &mut u8,
+    skip_before: Option<f64>,
+    time_base: f64,
+    holding: Held,
+    held_pts: i64,
+    packet_pts: i64,
+    packet_data: &[u8],
+) -> FeedStep {
+    let packet_lowest = if !packet_data.is_empty() {
+        unreferenced.and_then(|layout| layout.inspect(packet_data, highest_temporal))
+    } else {
+        None
+    };
+    let packet_skippable = packet_lowest.filter(|&lowest| {
+        let is_top =
+            unreferenced.is_some_and(|layout| layout.is_top_sublayer(lowest, *highest_temporal));
+        let before = packet_pts != ff::AV_NOPTS_VALUE
+            && skip_before.is_some_and(|target| packet_pts as f64 * time_base < target);
+        is_top && before
+    });
+    if let Held::Unreferenced { temporal } = holding {
+        let held_still_top =
+            unreferenced.is_some_and(|layout| layout.is_top_sublayer(temporal, *highest_temporal));
+        let superseded = packet_pts != ff::AV_NOPTS_VALUE
+            && packet_pts > held_pts
+            && skip_before.is_some_and(|target| packet_pts as f64 * time_base <= target);
+        if held_still_top && superseded {
+            return match packet_skippable {
+                Some(t) => FeedStep::DropHeldAndHoldPacket { temporal: t },
+                None => FeedStep::DropHeldAndSendPacket,
+            };
+        }
+        return FeedStep::SendHeldAndQueueNext;
+    }
+    match packet_skippable {
+        Some(t) => FeedStep::HoldPacket { temporal: t },
+        None => FeedStep::SendPacket,
+    }
 }
 
 pub struct VideoDecoder {
@@ -561,6 +640,8 @@ pub struct VideoDecoder {
     info: StreamInfo,
     draining: bool,
     finished: bool,
+    has_decoded: bool,
+    at_start: bool,
     software: bool,
     mutation: u32,
     unreferenced: Option<Unreferenced>,
@@ -654,6 +735,17 @@ impl SoftwareDecoder {
 
     pub fn set_skip_nonkey(&mut self, skip_nonkey: bool) {
         self.0.set_skip_nonkey(skip_nonkey)
+    }
+
+    /// Decodes every frame from the keyframe at or before `seconds` through the last frame at or before
+    /// `seconds + PTS_MATCH_TOLERANCE_SECONDS` without skipping unreferenced pictures, invoking `on_frame` for each.
+    /// Returns `(next_pts_seconds, reached_eof)`.
+    pub fn decode_gop_through(
+        &mut self,
+        seconds: f64,
+        on_frame: impl FnMut(MemoryFrame) -> Result<(), String>,
+    ) -> Result<(Option<f64>, bool), DecodeError> {
+        self.0.decode_gop_through_of(seconds, on_frame)
     }
 }
 
@@ -809,6 +901,8 @@ impl VideoDecoder {
             },
             draining: false,
             finished: false,
+            has_decoded: false,
+            at_start: true,
             software: backend.is_none(),
             mutation: 0,
             unreferenced: None,
@@ -830,9 +924,11 @@ impl VideoDecoder {
             if r < 0 {
                 return Err(av_error("avformat_open_input", r));
             }
-            let r = ff::avformat_find_stream_info(decoder.format, ptr::null_mut());
-            if r < 0 {
-                return Err(av_error("avformat_find_stream_info", r));
+            if !Self::stream_header_complete(decoder.format) {
+                let r = ff::avformat_find_stream_info(decoder.format, ptr::null_mut());
+                if r < 0 {
+                    return Err(av_error("avformat_find_stream_info", r));
+                }
             }
             let mut codec_ptr: *const ff::AVCodec = ptr::null();
             let index = ff::av_find_best_stream(
@@ -973,8 +1069,9 @@ impl VideoDecoder {
     }
 
     /// Sends the stream's next packet, or the flush at its end. During a seek (`skip_before`) an unreferenced picture
-    /// before the target is held until the next packet shows whether a later picture also comes at or before it: then
-    /// it is dropped, as no picture predicts from it and the seek's frame is a later one.
+    /// before the target is held until the next packet shows whether a later picture also comes at or before it without
+    /// revealing a higher HEVC temporal sub-layer: then it is dropped, as no picture predicts from it and the seek's
+    /// frame is a later one.
     unsafe fn feed(&mut self) -> Result<(), DecodeError> {
         unsafe {
             if self.holding == Held::Next {
@@ -984,7 +1081,7 @@ impl VideoDecoder {
             loop {
                 let r = ff::av_read_frame(self.format, self.packet);
                 if r == ff::AVERROR_EOF {
-                    if self.holding == Held::Unreferenced {
+                    if matches!(self.holding, Held::Unreferenced { .. }) {
                         self.holding = Held::Nothing;
                         return self.send(self.held);
                     }
@@ -998,31 +1095,54 @@ impl VideoDecoder {
                 if r < 0 {
                     return Err(av_error("av_read_frame", r));
                 }
+                self.at_start = false;
                 if (*self.packet).stream_index != self.stream_index {
                     ff::av_packet_unref(self.packet);
                     continue;
                 }
-                if self.holding == Held::Unreferenced {
-                    let (held, next) = ((*self.held).pts, (*self.packet).pts);
-                    if next != ff::AV_NOPTS_VALUE && next > held && self.at_or_before_target(next) {
+                let p = &*self.packet;
+                let data = if p.data.is_null() || p.size <= 0 {
+                    &[][..]
+                } else {
+                    std::slice::from_raw_parts(p.data, p.size as usize)
+                };
+                let step = decide_feed_step(
+                    self.unreferenced,
+                    &mut self.highest_temporal,
+                    self.skip_before,
+                    self.info.time_base.as_f64(),
+                    self.holding,
+                    (*self.held).pts,
+                    p.pts,
+                    data,
+                );
+                match step {
+                    FeedStep::DropHeldAndHoldPacket { temporal } => {
+                        ff::av_packet_unref(self.held);
+                        self.skipped += 1;
+                        ff::av_packet_move_ref(self.held, self.packet);
+                        self.holding = Held::Unreferenced { temporal };
+                        continue;
+                    }
+                    FeedStep::DropHeldAndSendPacket => {
                         ff::av_packet_unref(self.held);
                         self.holding = Held::Nothing;
                         self.skipped += 1;
-                    } else {
-                        // Read for its sub-layer like every other packet; it is sent next whatever it marks.
-                        self.skippable(self.packet);
+                        return self.send(self.packet);
+                    }
+                    FeedStep::SendHeldAndQueueNext => {
                         let sent = self.send(self.held);
                         ff::av_packet_move_ref(self.held, self.packet);
                         self.holding = Held::Next;
                         return sent;
                     }
+                    FeedStep::HoldPacket { temporal } => {
+                        ff::av_packet_move_ref(self.held, self.packet);
+                        self.holding = Held::Unreferenced { temporal };
+                        continue;
+                    }
+                    FeedStep::SendPacket => return self.send(self.packet),
                 }
-                if self.skippable(self.packet) {
-                    ff::av_packet_move_ref(self.held, self.packet);
-                    self.holding = Held::Unreferenced;
-                    continue;
-                }
-                return self.send(self.packet);
             }
         }
     }
@@ -1036,33 +1156,47 @@ impl VideoDecoder {
                 return Err(av_error("avcodec_send_packet", sent));
             }
         }
+        self.has_decoded = true;
         Ok(())
     }
 
-    fn at_or_before_target(&self, pts: i64) -> bool {
-        self.skip_before
-            .is_some_and(|target| pts as f64 * self.info.time_base.as_f64() <= target)
-    }
-
-    /// An unreferenced picture before the target of the seek decoding now. Every packet is read, seeking or not, for
-    /// the temporal sub-layer it carries.
-    unsafe fn skippable(&mut self, packet: *const ff::AVPacket) -> bool {
-        let Some(layout) = self.unreferenced else {
-            return false;
-        };
-        // SAFETY: a packet av_read_frame filled; its data holds `size` bytes.
+    /// True when the container header alone (e.g. an MP4 `moov` atom) already populated all video stream parameters so
+    /// `avformat_find_stream_info` does not need to read initial packets from disk before the first seek.
+    unsafe fn stream_header_complete(format: *mut ff::AVFormatContext) -> bool {
         unsafe {
-            let p = &*packet;
-            if p.data.is_null() || p.size <= 0 {
+            let index = ff::av_find_best_stream(
+                format,
+                ff::AVMediaType::AVMEDIA_TYPE_VIDEO,
+                -1,
+                -1,
+                ptr::null_mut(),
+                0,
+            );
+            if index < 0 {
                 return false;
             }
-            let data = std::slice::from_raw_parts(p.data, p.size as usize);
-            let marked = layout.marks(data, &mut self.highest_temporal);
-            let before = p.pts != ff::AV_NOPTS_VALUE
-                && self
-                    .skip_before
-                    .is_some_and(|target| (p.pts as f64 * self.info.time_base.as_f64()) < target);
-            marked && before
+            let stream = *(*format).streams.add(index as usize);
+            let params = (*stream).codecpar;
+            if params.is_null() {
+                return false;
+            }
+            let tb = (*stream).time_base;
+            let rate = (*stream).avg_frame_rate;
+            if (*params).width <= 0
+                || (*params).height <= 0
+                || (*params).codec_id == ff::AVCodecID::AV_CODEC_ID_NONE
+                || tb.num <= 0
+                || tb.den <= 0
+                || rate.num <= 0
+                || rate.den <= 0
+            {
+                return false;
+            }
+            let needs_extradata = matches!(
+                (*params).codec_id,
+                ff::AVCodecID::AV_CODEC_ID_H264 | ff::AVCodecID::AV_CODEC_ID_HEVC
+            );
+            !(needs_extradata && ((*params).extradata.is_null() || (*params).extradata_size <= 0))
         }
     }
 
@@ -1239,6 +1373,53 @@ impl VideoDecoder {
         Ok((last.or(first), ahead))
     }
 
+    /// Decodes every frame from the keyframe at or before `seconds` through the last frame at or before
+    /// `seconds + PTS_MATCH_TOLERANCE_SECONDS` without skipping unreferenced pictures, invoking `on_frame` for each
+    /// so hardware surfaces are consumed one at a time. Returns `(next_pts_seconds, reached_eof)`.
+    pub fn decode_gop_through(
+        &mut self,
+        seconds: f64,
+        on_frame: impl FnMut(DecodedFrame) -> Result<(), String>,
+    ) -> Result<(Option<f64>, bool), DecodeError> {
+        self.decode_gop_through_of(seconds, on_frame)
+    }
+
+    fn decode_gop_through_of<T: Taken>(
+        &mut self,
+        seconds: f64,
+        mut on_frame: impl FnMut(T) -> Result<(), String>,
+    ) -> Result<(Option<f64>, bool), DecodeError> {
+        self.skip_before = None;
+        let target = seconds + PTS_MATCH_TOLERANCE_SECONDS;
+        let tb = self.info.time_base.as_f64();
+        let mut back = 0.0;
+        loop {
+            let from = seconds - back;
+            self.seek(from)?;
+            let Some(first) = self.next_of::<T>()? else {
+                return Ok((None, true));
+            };
+            if first.pts() as f64 * tb > target && from > self.start_seconds() {
+                back = if back == 0.0 { 1.0 } else { back * 2.0 };
+                continue;
+            }
+            if first.pts() as f64 * tb > target {
+                on_frame(first).map_err(|e| plain_error("decode_gop", e))?;
+                return Ok((None, false));
+            }
+            on_frame(first).map_err(|e| plain_error("decode_gop", e))?;
+            while let Some(frame) = self.next_of::<T>()? {
+                let pts_s = frame.pts() as f64 * tb;
+                if pts_s <= target {
+                    on_frame(frame).map_err(|e| plain_error("decode_gop", e))?;
+                } else {
+                    return Ok((Some(pts_s), false));
+                }
+            }
+            return Ok((None, true));
+        }
+    }
+
     fn start_seconds(&self) -> f64 {
         // SAFETY: the stream belongs to the format context this value owns.
         let start =
@@ -1253,24 +1434,30 @@ impl VideoDecoder {
     pub fn seek(&mut self, seconds: f64) -> Result<(), DecodeError> {
         let tb = self.info.time_base;
         let ts = (seconds * tb.den as f64 / tb.num as f64).round() as i64;
+        let skip_demux_seek = self.at_start && seconds <= self.start_seconds() + 1e-4;
         // SAFETY: contexts owned by self.
         unsafe {
-            let r = ff::av_seek_frame(
-                self.format,
-                self.stream_index,
-                ts,
-                ff::AVSEEK_FLAG_BACKWARD as i32,
-            );
-            if r < 0 {
-                return Err(av_error("av_seek_frame", r));
+            if !skip_demux_seek {
+                let r = ff::av_seek_frame(
+                    self.format,
+                    self.stream_index,
+                    ts,
+                    ff::AVSEEK_FLAG_BACKWARD as i32,
+                );
+                if r < 0 {
+                    return Err(av_error("av_seek_frame", r));
+                }
+                self.at_start = false;
             }
             ff::av_packet_unref(self.held);
             self.holding = Held::Nothing;
-            ff::avcodec_flush_buffers(self.codec);
-            // a hardware decoder can still hand back a frame of the old position after the flush (VideoToolbox's HEVC,
-            // measured: the frame after the one just returned, once the next seek had flushed): taken and dropped here
-            while ff::avcodec_receive_frame(self.codec, self.frame) == 0 {
-                ff::av_frame_unref(self.frame);
+            if self.has_decoded {
+                ff::avcodec_flush_buffers(self.codec);
+                // a hardware decoder can still hand back a frame of the old position after the flush (VideoToolbox's HEVC,
+                // measured: the frame after the one just returned, once the next seek had flushed): taken and dropped here
+                while ff::avcodec_receive_frame(self.codec, self.frame) == 0 {
+                    ff::av_frame_unref(self.frame);
+                }
             }
         }
         self.draining = false;
@@ -1871,5 +2058,187 @@ mod unreferenced_tests {
             !layout.marks(&packet(&[&[0x06, 0x05]]), &mut 0),
             "no picture"
         );
+    }
+
+    #[test]
+    fn vps_max_sub_layers_raises_top_layer_over_an_under_declared_sps() {
+        let mut record = vec![0u8; 22];
+        record[0] = 1;
+        record[21] = 0x03; // numTemporalLayers = 0 (unknown), 4-byte lengths
+        record.push(2); // VPS + SPS
+        // VPS (kind 32, 4 bytes): byte 3 has vps_max_sub_layers_minus1 = 2 ((2 << 1) | 1 = 0x05)
+        record.extend_from_slice(&[0x20, 0, 1, 0, 4, 0x40, 0x01, 0x0c, 0x05]);
+        // SPS (kind 33, 4 bytes): byte 2 under-declares sps_max_sub_layers_minus1 = 0 (0x01)
+        record.extend_from_slice(&[0x21, 0, 1, 0, 4, 0x42, 0x01, 0x01, 0x60]);
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_HEVC, &record),
+            Some(Unreferenced::Hevc {
+                length_size: 4,
+                top_layer: 2
+            })
+        );
+    }
+
+    #[test]
+    fn next_packet_revealing_a_higher_temporal_layer_keeps_held_and_later_lower_layer_pictures() {
+        // Under-declared SPS (top_layer = 0) carrying TemporalId 1 and TemporalId 2 pictures.
+        let layout = Some(Unreferenced::Hevc {
+            length_size: 4,
+            top_layer: 0,
+        });
+        let tb = 1.0 / 30.0;
+        let target = Some(20.0 / 30.0);
+
+        // Case 1 (`Held::Next` path): a held TRAIL_N at TID 1 (pts 10) is followed by a TID 2 packet
+        // past the target (pts 25) or earlier in presentation order (pts 8): the packet becomes Held::Next
+        // and MUST raise `highest_temporal` to 2 so a subsequent TID 1 picture (pts 12) is not skipped.
+        let mut highest = 0;
+        let step1 = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Nothing,
+            0,
+            10,
+            &packet(&[&TRAIL_N_TID1]),
+        );
+        assert_eq!(step1, FeedStep::HoldPacket { temporal: 1 });
+        assert_eq!(highest, 1);
+
+        let step2 = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Unreferenced { temporal: 1 },
+            10,
+            25,
+            &packet(&[&TRAIL_N_TID2]),
+        );
+        assert_eq!(
+            step2,
+            FeedStep::SendHeldAndQueueNext,
+            "packet past target sends held and queues itself as Held::Next"
+        );
+        assert_eq!(
+            highest, 2,
+            "the Held::Next packet must raise highest_temporal to 2"
+        );
+
+        let step3 = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Nothing,
+            0,
+            12,
+            &packet(&[&TRAIL_N_TID1]),
+        );
+        assert_eq!(
+            step3,
+            FeedStep::SendPacket,
+            "after Held::Next revealed TemporalId 2, a later TemporalId 1 picture is not skipped"
+        );
+
+        // Case 2 (under-declared drop path): held TRAIL_N at TID 1 (pts 10) is followed by TID 2 (pts 15 <= target).
+        // Because TID 2 may predict from TID 1, inspecting `next` first raises `highest_temporal` to 2 and
+        // MUST keep `held` (SendHeldAndQueueNext) rather than dropping it.
+        let mut highest = 0;
+        let hold = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Nothing,
+            0,
+            10,
+            &packet(&[&TRAIL_N_TID1]),
+        );
+        assert_eq!(hold, FeedStep::HoldPacket { temporal: 1 });
+        let decide = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Unreferenced { temporal: 1 },
+            10,
+            15,
+            &packet(&[&TRAIL_N_TID2]),
+        );
+        assert_eq!(
+            decide,
+            FeedStep::SendHeldAndQueueNext,
+            "a later packet at TemporalId 2 must not drop the held TemporalId 1 picture"
+        );
+        assert_eq!(highest, 2);
+
+        // Case 3 (same-layer drop path still skips): held TRAIL_N at TID 2 (pts 10) followed by TID 2 (pts 15 <= target)
+        // drops held and holds the new TID 2 packet.
+        let hold_top = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Nothing,
+            0,
+            10,
+            &packet(&[&TRAIL_N_TID2]),
+        );
+        assert_eq!(hold_top, FeedStep::HoldPacket { temporal: 2 });
+        let drop_top = decide_feed_step(
+            layout,
+            &mut highest,
+            target,
+            tb,
+            Held::Unreferenced { temporal: 2 },
+            10,
+            15,
+            &packet(&[&TRAIL_N_TID2]),
+        );
+        assert_eq!(drop_top, FeedStep::DropHeldAndHoldPacket { temporal: 2 });
+    }
+
+    #[test]
+    fn decode_gop_through_yields_every_frame_in_bframe_gop_matching_sequential() {
+        let clip = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-engine/tests/fixtures/testsrc2-256x144-30fps-bframes.mp4");
+        let mut seq = SoftwareDecoder::open(&clip).expect("open sequential");
+        let tb = seq.info().time_base.as_f64();
+        let mut reference = Vec::new();
+        while let Some(frame) = seq.next_frame().expect("next") {
+            reference.push(frame);
+        }
+        let target_idx = 35;
+        let target_s = reference[target_idx].info.pts as f64 * tb;
+
+        let mut gop_dec = SoftwareDecoder::open(&clip).expect("open gop");
+        let mut decoded = Vec::new();
+        let (next_pts, eof) = gop_dec
+            .decode_gop_through(target_s, |frame| {
+                decoded.push(frame);
+                Ok(())
+            })
+            .expect("decode_gop_through");
+        assert!(!eof);
+        assert_eq!(gop_dec.0.skipped, 0, "GOP decode must not skip B-frames");
+        assert!(
+            decoded.len() > 1,
+            "decoded full GOP prefix up to frame {target_idx}, got {}",
+            decoded.len()
+        );
+        let first_idx = reference
+            .iter()
+            .position(|f| f.info.pts == decoded[0].info.pts)
+            .expect("first frame in reference");
+        assert_eq!(first_idx + decoded.len() - 1, target_idx);
+        for (offset, frame) in decoded.iter().enumerate() {
+            let expected = &reference[first_idx + offset];
+            assert_eq!(frame.info.pts, expected.info.pts);
+            assert!(frame.planes == expected.planes);
+        }
+        let expected_next = reference[target_idx + 1].info.pts as f64 * tb;
+        assert!((next_pts.expect("next pts") - expected_next).abs() < 1e-6);
     }
 }

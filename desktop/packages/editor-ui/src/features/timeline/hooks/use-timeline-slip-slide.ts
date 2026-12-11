@@ -76,7 +76,7 @@ interface SlipSlideStartOptions {
   activateOnMoveThreshold?: boolean
 }
 
-interface SlideParticipantConstraintContext {
+export interface SlideParticipantConstraintContext {
   participant: TimelineItem
   leftAdjacent: TimelineItem | null
   rightAdjacent: TimelineItem | null
@@ -86,7 +86,7 @@ interface SlideParticipantConstraintContext {
   rightAdjacentNearestEnd: number | null
 }
 
-interface SlideGestureContext {
+export interface SlideGestureContext {
   currentItem: TimelineItem
   allItems: TimelineItem[]
   itemsById: Map<string, TimelineItem>
@@ -105,6 +105,187 @@ interface SlideGestureContext {
   rightNeighborNearestEnd: number | null
   participantContexts: SlideParticipantConstraintContext[]
   relatedTransitions: Transition[]
+}
+
+/**
+ * Computes the exact source-frame slip each slid media member receives for a slide of `delta`
+ * timeline frames, matching Rust's `slide_slips` in `editor-core`:
+ * - Continuity is checked on the anchor (`currentItem`, `leftNeighbor`, `rightNeighbor`) alone.
+ * - The anchor's desired slip is clamped jointly across every slid media member's handle bounds
+ *   (anchor + linked counterparts), scaled by each member's source-fps ratio relative to the anchor.
+ * - If any member clamps the joint slip to 0 (or reverses its sign), no member slips.
+ * - Otherwise every slid media member slips by its scaled share, regardless of its own neighbours.
+ */
+export function computeJointSlideSlips(
+  anchor: TimelineItem,
+  leftNeighbor: TimelineItem | null,
+  rightNeighbor: TimelineItem | null,
+  participants: readonly TimelineItem[],
+  delta: number,
+  fps: number,
+): Map<string, number> {
+  const slips = new Map<string, number>()
+  const wanted = computeSlideContinuitySourceDelta(anchor, leftNeighbor, rightNeighbor, delta, fps)
+  if (wanted === 0) return slips
+
+  let by = Math.trunc(wanted)
+  if (by === 0) return slips
+
+  const anchorSourceFps = anchor.sourceFps ?? fps
+  const members: TimelineItem[] = [anchor, ...participants]
+  const mediaMembers: { item: TimelineItem; ratio: number }[] = []
+
+  for (const member of members) {
+    if (!isMediaItem(member)) continue
+    const memberSourceFps = member.sourceFps ?? fps
+    const ratio = memberSourceFps / anchorSourceFps
+    if (!Number.isFinite(ratio) || ratio <= 0) continue
+
+    const source = getSourceProperties(member)
+    const memberStart = source.sourceStart
+    const memberEnd =
+      source.sourceEnd ??
+      memberStart + timelineToSourceFrames(member.durationInFrames, source.speed, fps, memberSourceFps)
+    const memberDuration = source.sourceDuration
+
+    const lo = -Math.floor(memberStart / ratio)
+    by = Math.max(by, Math.min(lo, 0))
+
+    if (memberDuration !== undefined) {
+      const hi = Math.floor((memberDuration - memberEnd) / ratio)
+      by = Math.min(by, Math.max(hi, 0))
+    }
+
+    mediaMembers.push({ item: member, ratio })
+  }
+
+  if (by === 0 || (by > 0) !== (wanted > 0)) return slips
+
+  for (const { item, ratio } of mediaMembers) {
+    const memberSlip = by * ratio
+    if (memberSlip !== 0) {
+      slips.set(item.id, memberSlip)
+    }
+  }
+  return slips
+}
+
+function applySourceSlipPreview(item: TimelineItem, sourceDelta: number): TimelineItem {
+  if (
+    sourceDelta === 0 ||
+    (item.type !== 'video' && item.type !== 'audio' && item.type !== 'composition')
+  ) {
+    return item
+  }
+  return {
+    ...item,
+    sourceStart: (item.sourceStart ?? 0) + sourceDelta,
+    ...(item.sourceEnd !== undefined ? { sourceEnd: item.sourceEnd + sourceDelta } : {}),
+  }
+}
+
+/**
+ * Clamps a slide delta so every transition attached to the anchor, its linked slide participants,
+ * or any of their trimmed neighbours remains valid under the exact joint continuity slips that
+ * Rust `slideTrim` / `slide_preview_bounds` commits.
+ */
+export function clampSlideDeltaToPreserveTransitionsWithContextImpl(
+  requestedDelta: number,
+  context: Pick<
+    SlideGestureContext,
+    | 'currentItem'
+    | 'leftNeighbor'
+    | 'rightNeighbor'
+    | 'participantContexts'
+    | 'relatedTransitions'
+    | 'itemsById'
+  >,
+  fps: number,
+): number {
+  if (requestedDelta === 0 || context.relatedTransitions.length === 0) {
+    return requestedDelta
+  }
+
+  const participants = context.participantContexts.map((pc) => pc.participant)
+
+  const isValid = (delta: number): boolean => {
+    const previewById = new Map<string, TimelineItem>()
+    const jointSlips = computeJointSlideSlips(
+      context.currentItem,
+      context.leftNeighbor,
+      context.rightNeighbor,
+      participants,
+      delta,
+      fps,
+    )
+
+    if (context.leftNeighbor) {
+      previewById.set(
+        context.leftNeighbor.id,
+        applyPreviewUpdate(
+          context.leftNeighbor,
+          applyTrimEndPreview(context.leftNeighbor, delta, fps),
+        ),
+      )
+    }
+
+    if (context.rightNeighbor) {
+      previewById.set(
+        context.rightNeighbor.id,
+        applyPreviewUpdate(
+          context.rightNeighbor,
+          applyTrimStartPreview(context.rightNeighbor, delta, fps),
+        ),
+      )
+    }
+
+    for (const participantContext of context.participantContexts) {
+      const { participant, leftAdjacent, rightAdjacent } = participantContext
+      const movedParticipant = applyPreviewUpdate(participant, applyMovePreview(participant, delta))
+      const participantSlip = jointSlips.get(participant.id) ?? 0
+      previewById.set(participant.id, applySourceSlipPreview(movedParticipant, participantSlip))
+      if (leftAdjacent) {
+        previewById.set(
+          leftAdjacent.id,
+          applyPreviewUpdate(leftAdjacent, applyTrimEndPreview(leftAdjacent, delta, fps)),
+        )
+      }
+      if (rightAdjacent) {
+        previewById.set(
+          rightAdjacent.id,
+          applyPreviewUpdate(rightAdjacent, applyTrimStartPreview(rightAdjacent, delta, fps)),
+        )
+      }
+    }
+
+    const movedAnchor = applyPreviewUpdate(
+      context.currentItem,
+      applyMovePreview(context.currentItem, delta),
+    )
+    const anchorSlip = jointSlips.get(context.currentItem.id) ?? 0
+    previewById.set(context.currentItem.id, applySourceSlipPreview(movedAnchor, anchorSlip))
+
+    return context.relatedTransitions.every((transition) => {
+      const leftClip =
+        previewById.get(transition.leftClipId) ??
+        context.itemsById.get(transition.leftClipId) ??
+        null
+      const rightClip =
+        previewById.get(transition.rightClipId) ??
+        context.itemsById.get(transition.rightClipId) ??
+        null
+      if (!leftClip || !rightClip) return true
+      return canAddTransition(
+        leftClip,
+        rightClip,
+        transition.durationInFrames,
+        transition.alignment,
+        fps,
+      ).canAdd
+    })
+  }
+
+  return clampDeltaToLastValidValue(requestedDelta, isValid)
 }
 
 function findAdjacentTrackNeighbors(
@@ -818,8 +999,20 @@ export function useTimelineSlipSlide(
         })
         slideGestureContextRef.current = null
       } else {
-        const allItems = useItemsStore.getState().items
-        const transitions = useTransitionsStore.getState().transitions
+        const slideContext = buildSlideGestureContext(
+          currentItem,
+          leftNeighbor ?? null,
+          rightNeighbor ?? null,
+        )
+        slideGestureContextRef.current = slideContext
+        const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+        const keyframeChecks = buildSlideKeyframeChecks({
+          slideContext,
+          storeItem: currentItem,
+          leftNeighborId: leftNeighbor?.id ?? null,
+          rightNeighborId: rightNeighbor?.id ?? null,
+          allItems: slideContext.allItems,
+        })
         const sourceMinDelta = clampSlideDeltaRef.current(
           -1_000_000_000,
           leftNeighbor?.id ?? null,
@@ -830,23 +1023,17 @@ export function useTimelineSlipSlide(
           leftNeighbor?.id ?? null,
           rightNeighbor?.id ?? null,
         )
-        const slideMinDelta = clampSlideDeltaToPreserveTransitions(
-          currentItem,
-          sourceMinDelta,
-          leftNeighbor ?? null,
-          rightNeighbor ?? null,
-          allItems,
-          transitions,
-          fps,
+        const slideMinDelta = clampSlideDeltaToPreserveKeyframes(
+          clampSlideDeltaToPreserveTransitionsWithContextImpl(sourceMinDelta, slideContext, fps),
+          keyframeChecks,
+          slideContext.transitions,
+          keyframesByItemId,
         )
-        const slideMaxDelta = clampSlideDeltaToPreserveTransitions(
-          currentItem,
-          sourceMaxDelta,
-          leftNeighbor ?? null,
-          rightNeighbor ?? null,
-          allItems,
-          transitions,
-          fps,
+        const slideMaxDelta = clampSlideDeltaToPreserveKeyframes(
+          clampSlideDeltaToPreserveTransitionsWithContextImpl(sourceMaxDelta, slideContext, fps),
+          keyframeChecks,
+          slideContext.transitions,
+          keyframesByItemId,
         )
         useSlideEditPreviewStore.getState().setPreview({
           itemId: item.id,
@@ -857,11 +1044,6 @@ export function useTimelineSlipSlide(
           minDelta: slideMinDelta,
           maxDelta: slideMaxDelta,
         })
-        slideGestureContextRef.current = buildSlideGestureContext(
-          currentItem,
-          leftNeighbor ?? null,
-          rightNeighbor ?? null,
-        )
       }
 
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
@@ -1111,123 +1293,8 @@ export function useTimelineSlipSlide(
   )
 
   const clampSlideDeltaToPreserveTransitionsWithContext = useCallback(
-    (requestedDelta: number, context: SlideGestureContext): number => {
-      if (requestedDelta === 0 || context.relatedTransitions.length === 0) {
-        return requestedDelta
-      }
-
-      const isValid = (delta: number): boolean => {
-        const previewById = new Map<string, TimelineItem>()
-
-        if (context.leftNeighbor) {
-          previewById.set(
-            context.leftNeighbor.id,
-            applyPreviewUpdate(
-              context.leftNeighbor,
-              applyTrimEndPreview(context.leftNeighbor, delta, fps),
-            ),
-          )
-        }
-
-        if (context.rightNeighbor) {
-          previewById.set(
-            context.rightNeighbor.id,
-            applyPreviewUpdate(
-              context.rightNeighbor,
-              applyTrimStartPreview(context.rightNeighbor, delta, fps),
-            ),
-          )
-        }
-
-        for (const participantContext of context.participantContexts) {
-          const { participant, leftAdjacent, rightAdjacent } = participantContext
-          let participantPreview = applyPreviewUpdate(
-            participant,
-            applyMovePreview(participant, delta),
-          )
-          const participantSourceDelta = computeSlideContinuitySourceDelta(
-            participant,
-            leftAdjacent,
-            rightAdjacent,
-            delta,
-            fps,
-          )
-          if (
-            participantSourceDelta !== 0 &&
-            (participantPreview.type === 'video' ||
-              participantPreview.type === 'audio' ||
-              participantPreview.type === 'composition') &&
-            participantPreview.sourceEnd !== undefined
-          ) {
-            participantPreview = {
-              ...participantPreview,
-              sourceStart: (participantPreview.sourceStart ?? 0) + participantSourceDelta,
-              sourceEnd: participantPreview.sourceEnd + participantSourceDelta,
-            }
-          }
-          previewById.set(participant.id, participantPreview)
-          if (leftAdjacent) {
-            previewById.set(
-              leftAdjacent.id,
-              applyPreviewUpdate(leftAdjacent, applyTrimEndPreview(leftAdjacent, delta, fps)),
-            )
-          }
-          if (rightAdjacent) {
-            previewById.set(
-              rightAdjacent.id,
-              applyPreviewUpdate(rightAdjacent, applyTrimStartPreview(rightAdjacent, delta, fps)),
-            )
-          }
-        }
-
-        let slidItemPreview = applyPreviewUpdate(
-          context.currentItem,
-          applyMovePreview(context.currentItem, delta),
-        )
-        const continuitySourceDelta = computeSlideContinuitySourceDelta(
-          context.currentItem,
-          context.leftNeighbor,
-          context.rightNeighbor,
-          delta,
-          fps,
-        )
-        if (
-          continuitySourceDelta !== 0 &&
-          (slidItemPreview.type === 'video' ||
-            slidItemPreview.type === 'audio' ||
-            slidItemPreview.type === 'composition') &&
-          slidItemPreview.sourceEnd !== undefined
-        ) {
-          slidItemPreview = {
-            ...slidItemPreview,
-            sourceStart: (slidItemPreview.sourceStart ?? 0) + continuitySourceDelta,
-            sourceEnd: slidItemPreview.sourceEnd + continuitySourceDelta,
-          }
-        }
-        previewById.set(context.currentItem.id, slidItemPreview)
-
-        return context.relatedTransitions.every((transition) => {
-          const leftClip =
-            previewById.get(transition.leftClipId) ??
-            context.itemsById.get(transition.leftClipId) ??
-            null
-          const rightClip =
-            previewById.get(transition.rightClipId) ??
-            context.itemsById.get(transition.rightClipId) ??
-            null
-          if (!leftClip || !rightClip) return true
-          return canAddTransition(
-            leftClip,
-            rightClip,
-            transition.durationInFrames,
-            transition.alignment,
-            fps,
-          ).canAdd
-        })
-      }
-
-      return clampDeltaToLastValidValue(requestedDelta, isValid)
-    },
+    (requestedDelta: number, context: SlideGestureContext): number =>
+      clampSlideDeltaToPreserveTransitionsWithContextImpl(requestedDelta, context, fps),
     [fps],
   )
 
@@ -1322,13 +1389,20 @@ export function useTimelineSlipSlide(
         })
         const neighbour = (id: string | null) =>
           id ? (slideContext?.itemsById.get(id) ?? allItems.find((i) => i.id === id) ?? null) : null
-        const slidItemSourceDelta = computeSlideContinuitySourceDelta(
+        const participants = slideContext
+          ? slideContext.participantContexts.map((pc) => pc.participant)
+          : counterparts
+            ? [counterparts.counterpart]
+            : []
+        const jointSlips = computeJointSlideSlips(
           storeItem,
           neighbour(leftNeighborId),
           neighbour(rightNeighborId),
+          participants,
           clamped,
           fps,
         )
+        const slidItemSourceDelta = jointSlips.get(storeItem.id) ?? 0
         useLinkedEditPreviewStore.getState().setUpdates(
           buildSlideLinkedUpdates({
             counterparts,

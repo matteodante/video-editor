@@ -7,6 +7,7 @@ use editor_core::project::Project;
 use editor_core::time::Rate;
 use editor_engine::api::EngineApi;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup};
+use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::schedule::Request;
 use editor_engine::viewer::MediaViewerSpec;
 use editor_gpu::color::ColorSpaceRegistry;
@@ -35,6 +36,11 @@ fn headless_audio() {
 
 fn clip() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4")
+}
+
+fn bframes_clip() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/testsrc2-256x144-30fps-bframes.mp4")
 }
 
 const PROGRAM: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
@@ -237,6 +243,48 @@ fn viewer(gpu: &Gpu, spec: &MediaViewerSpec) -> Rig {
     Rig { playback, frames }
 }
 
+fn viewer_with_budget(gpu: &Gpu, spec: &MediaViewerSpec, budget: MemoryBudget) -> Rig {
+    let (tx, frames) = mpsc::channel();
+    let project = spec.project().expect("viewer project");
+    let playback = Playback::spawn_media_viewer(
+        gpu.clone(),
+        ProjectSetup {
+            project,
+            files: spec.files(),
+            pictures: HashMap::new(),
+            size: Some(spec.render_size()),
+            stage_provider: None,
+            disk_cache: None,
+        },
+        Readback::sized(gpu, spec.render_size()),
+        Arc::new(ColorSpaceRegistry::with_defaults()),
+        budget,
+        spec.has_audio,
+        move |d| {
+            let _ = tx.send(d);
+        },
+    )
+    .expect("the bounded viewer opens");
+    Rig { playback, frames }
+}
+
+/// Waits for the reverse audio mixer thread to render at least one audible chunk while the
+/// deterministic reverse gate holds the playhead open (preventing any race with wall-clock EOF).
+fn wait_reverse_peak(playback: &Playback<Readback>, min_peak: f32) -> f32 {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let peak = playback.audio_telemetry().peak_l;
+        if peak > min_peak {
+            return peak;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "reverse audio never reached peak > {min_peak} (last peak {peak})"
+        );
+        std::thread::yield_now();
+    }
+}
+
 fn program(gpu: &Gpu) -> Rig {
     let (tx, frames) = mpsc::channel();
     let playback = Playback::spawn_project(
@@ -287,6 +335,8 @@ fn gpu_a_viewer_draws_source_frame_n_like_the_program_and_closes_to_baseline() {
     let rig = viewer(&gpu, &spec(false, clip()));
     let reference = program(&gpu);
     let mut previous: Option<Vec<u8>> = None;
+    let mut frame_17: Option<Vec<u8>> = None;
+    let mut frame_30: Option<Vec<u8>> = None;
     for n in [0_usize, 1, 17, 59, 30] {
         let request = rig.playback.request(Request::Seek(n)).expect("seek");
         let got = rig.next(request);
@@ -303,9 +353,28 @@ fn gpu_a_viewer_draws_source_frame_n_like_the_program_and_closes_to_baseline() {
                 "the fixture's frames differ, so the comparison means something"
             );
         }
+        if n == 17 {
+            frame_17 = Some(got.frame.pixels.clone());
+        } else if n == 30 {
+            frame_30 = Some(got.frame.pixels.clone());
+        }
         previous = Some(got.frame.pixels);
     }
     drop(reference);
+    // Guard against the stale `stream.before` regression: seeking directly to 30 on a fresh
+    // program must match the `17 -> 59 -> 30` backward-seeked frame 30, and differ from frame 17.
+    let direct = program(&gpu);
+    let direct_req = direct.playback.request(Request::Seek(30)).expect("seek 30");
+    let direct_30 = direct.next(direct_req).frame.pixels;
+    drop(direct);
+    assert!(
+        frame_30.as_ref() == Some(&direct_30),
+        "backward-seeked frame 30 after 17 -> 59 -> 30 must match a fresh direct seek to frame 30"
+    );
+    assert!(
+        frame_30 != frame_17,
+        "backward-seeked frame 30 must not be stale frame 17"
+    );
     let request = rig
         .playback
         .request(Request::Play { from: 50 })
@@ -323,6 +392,7 @@ fn gpu_a_viewer_plays_backwards_to_frame_zero_and_any_request_ends_it() {
     let gpu = Gpu::new(false).expect("gpu");
     let baseline = counts();
     let rig = viewer(&gpu, &spec(false, clip()));
+    rig.playback.enable_deterministic_reverse();
     for speed in [1_u32, 2, 4] {
         let request = rig
             .playback
@@ -331,18 +401,22 @@ fn gpu_a_viewer_plays_backwards_to_frame_zero_and_any_request_ends_it() {
         assert!(rig.playback.reverse_active());
         let mut seen = vec![rig.next(request).n];
         assert_eq!(seen[0], 20, "a reverse play shows its first frame at once");
-        while *seen.last().unwrap() > 0 {
+        let mut f = 20_usize;
+        while f > 0 {
+            f = f.saturating_sub(speed as usize);
+            rig.playback.step_reverse(Some(f));
             seen.push(rig.next(request).n);
         }
+        assert_eq!(*seen.last().unwrap(), 0);
         assert!(
             seen.windows(2).all(|w| w[1] < w[0]),
             "speed {speed}: {seen:?} only goes back"
         );
-        let deadline = Instant::now() + WAIT;
-        while rig.playback.reverse_active() {
-            assert!(Instant::now() < deadline, "the reverse play never ended");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        rig.playback.step_reverse(None);
+        assert!(
+            rig.playback.wait_reverse_stopped(WAIT),
+            "the reverse play never ended"
+        );
         let telemetry = rig.playback.audio_telemetry();
         assert!(!telemetry.playing);
     }
@@ -509,20 +583,26 @@ fn gpu_a_viewer_with_audio_plays_its_file_backwards_with_sound_and_closes_to_bas
         |_| {},
     )
     .expect("the exporter writes the picture and sound file");
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     let baseline = counts();
     let rig = viewer(&gpu, &spec(true, av));
+    rig.playback.enable_deterministic_reverse();
     let request = rig
         .playback
         .request(Request::Reverse { from: 45, speed: 2 })
         .expect("reverse");
     assert_eq!(rig.next(request).n, 45);
-    let deadline = Instant::now() + WAIT;
-    let mut peak = 0.0_f32;
-    while rig.playback.reverse_active() {
+    let mut peak = wait_reverse_peak(&rig.playback, 0.1);
+    for f in [43_usize, 41, 39, 37] {
+        rig.playback.step_reverse(Some(f));
+        assert_eq!(rig.next(request).n, f);
         peak = peak.max(rig.playback.audio_telemetry().peak_l);
-        assert!(Instant::now() < deadline, "the reverse play never ended");
-        std::thread::sleep(Duration::from_millis(2));
     }
+    rig.playback.step_reverse(None);
+    assert!(
+        rig.playback.wait_reverse_stopped(WAIT),
+        "the reverse play never ended"
+    );
     assert!(
         peak > 0.1,
         "the viewer's reverse play mixed the file's own sound (peak {peak})"
@@ -603,32 +683,33 @@ fn gpu_an_audio_only_viewer_plays_its_sound_forward_and_backwards_and_closes_to_
         "forward play sounds the tone (peak {forward_peak})"
     );
     rig.playback.request(Request::Stop).expect("stop");
+    rig.playback.enable_deterministic_reverse();
 
     for speed in [1_u32, 2, 4] {
         let request = rig
             .playback
             .request(Request::Reverse { from: 45, speed })
             .expect("reverse");
-        assert_eq!(rig.next(request).n, 45);
-        let deadline = Instant::now() + WAIT;
-        let mut peak = 0.0_f32;
-        let mut clock = Vec::new();
-        let mut shown = vec![45];
-        while rig.playback.reverse_active() {
+        let mut shown = vec![rig.next(request).n];
+        assert_eq!(shown[0], 45);
+        let mut peak = wait_reverse_peak(&rig.playback, 0.1);
+        let first_telemetry = rig.playback.audio_telemetry();
+        assert!(first_telemetry.playing);
+        let mut clock = vec![first_telemetry.frame];
+        for step in 1_usize..=5 {
+            let f = 45_usize.saturating_sub(step * speed as usize);
+            rig.playback.step_reverse(Some(f));
+            shown.push(rig.next(request).n);
             let telemetry = rig.playback.audio_telemetry();
+            assert!(telemetry.playing);
             peak = peak.max(telemetry.peak_l);
-            if telemetry.playing {
-                clock.push(telemetry.frame);
-            }
-            while let Ok(d) = rig.frames.try_recv() {
-                rig.playback.release(d.frame.slot, d.frame.generation);
-                if d.request == request {
-                    shown.push(d.n);
-                }
-            }
-            assert!(Instant::now() < deadline, "the reverse play never ended");
-            std::thread::sleep(Duration::from_millis(2));
+            clock.push(telemetry.frame);
         }
+        rig.playback.step_reverse(None);
+        assert!(
+            rig.playback.wait_reverse_stopped(WAIT),
+            "speed {speed}: the reverse play never ended"
+        );
         assert!(
             peak > 0.1,
             "speed {speed}: the reverse play sounds the tone (peak {peak})"
@@ -678,19 +759,21 @@ fn gpu_the_program_meters_its_reverse_audio_and_its_thread_ends_with_it() {
     )
     .expect("the program opens");
     let rig = Rig { playback, frames };
+    rig.playback.enable_deterministic_reverse();
     let request = rig
         .playback
         .request(Request::Reverse { from: 45, speed: 2 })
         .expect("reverse");
     assert_eq!(rig.next(request).n, 45);
-    let deadline = Instant::now() + WAIT;
-    let mut heard = false;
-    while rig.playback.reverse_active() {
-        heard |= rig.playback.audio_telemetry().peak_l > 0.1;
-        assert!(Instant::now() < deadline, "the reverse play never ended");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(heard, "the reverse play mixed the tone");
+    let peak = wait_reverse_peak(&rig.playback, 0.1);
+    rig.playback.step_reverse(Some(43));
+    assert_eq!(rig.next(request).n, 43);
+    rig.playback.step_reverse(None);
+    assert!(
+        rig.playback.wait_reverse_stopped(WAIT),
+        "the reverse play never ended"
+    );
+    assert!(peak > 0.1, "the reverse play mixed the tone (peak {peak})");
     assert_eq!(
         counts().0,
         baseline.0 + 3,
@@ -699,4 +782,160 @@ fn gpu_the_program_meters_its_reverse_audio_and_its_thread_ends_with_it() {
     drop(rig);
     wait_for_counts(baseline);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn gpu_viewer_gop_cache_reuses_decoded_gops_on_backward_step_and_respects_memory_budget() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    headless_audio();
+    let gpu = Gpu::new(false).expect("gpu");
+    let baseline = counts();
+
+    // Part 1: Full-clip backward step across 6 GOPs (keyframe every 10 frames) hits the GOP cache
+    // instead of re-decoding O(GOP^2) frames, and prefetches the previous GOP in the background
+    // once stepping crosses the midpoint of the current cached GOP.
+    let rig = viewer(&gpu, &spec(false, clip()));
+    for n in (54..FRAMES).rev() {
+        let req = rig.playback.request(Request::Seek(n)).expect("seek");
+        assert_eq!(rig.next(req).n, n);
+    }
+    // Frame 54 crosses the first half of GOP [50..=58], queueing background prefetch of GOP [40..=49].
+    let prefetch_deadline = Instant::now() + WAIT;
+    while rig.playback.gop_cache_stats().prefetched_gops < 1 {
+        assert!(
+            Instant::now() < prefetch_deadline,
+            "crossing the GOP midpoint never prefetched the previous GOP: {:?}",
+            rig.playback.gop_cache_stats()
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let before_boundary = rig.playback.gop_cache_stats();
+    for n in (48..54).rev() {
+        let req = rig.playback.request(Request::Seek(n)).expect("seek");
+        assert_eq!(rig.next(req).n, n);
+    }
+    let after_boundary = rig.playback.gop_cache_stats();
+    assert_eq!(
+        after_boundary.misses, before_boundary.misses,
+        "crossing GOP boundary 50 -> 49 hit the prefetched GOP without a foreground miss: before={before_boundary:?} after={after_boundary:?}"
+    );
+    for n in (0..48).rev() {
+        let req = rig.playback.request(Request::Seek(n)).expect("seek");
+        assert_eq!(rig.next(req).n, n);
+    }
+    let stats = rig.playback.gop_cache_stats();
+    assert!(
+        stats.hits >= 50,
+        "backward stepping 60 frames across 10-frame GOPs should hit cache >=50 times: {stats:?}"
+    );
+    assert!(
+        stats.decoded_frames <= 80,
+        "GOP cache should decode ~1x frames instead of O(GOP^2) (~330): {stats:?}"
+    );
+    assert!(
+        stats.prefetched_gops >= 1,
+        "stepping past GOP midpoints should prefetch previous GOPs: {stats:?}"
+    );
+    drop(rig);
+    wait_for_counts(baseline);
+
+    // Part 2: Tight MemoryBudget caps resident GOP cache bytes at or below `video_frame_cache_bytes`.
+    let frame_bytes = (W as usize) * (H as usize) * 4;
+    let max_cached_frames = 12;
+    let tight = MemoryBudget {
+        video_frame_cache_bytes: frame_bytes * max_cached_frames,
+        ..MemoryBudget::for_gpu(&gpu)
+    };
+    let bounded = viewer_with_budget(&gpu, &spec(false, clip()), tight);
+    for n in (0..FRAMES).rev() {
+        let req = bounded.playback.request(Request::Seek(n)).expect("seek");
+        assert_eq!(bounded.next(req).n, n);
+        let st = bounded.playback.gop_cache_stats();
+        assert!(
+            st.cached_bytes <= tight.video_frame_cache_bytes,
+            "frame {n}: cached_bytes {} exceeded budget {}",
+            st.cached_bytes,
+            tight.video_frame_cache_bytes
+        );
+        assert!(
+            st.cached_frames <= max_cached_frames,
+            "frame {n}: cached_frames {} exceeded {max_cached_frames}",
+            st.cached_frames
+        );
+    }
+    let final_stats = bounded.playback.gop_cache_stats();
+    assert!(
+        final_stats.hits >= 45,
+        "even a 12-frame budget keeps the active 10-frame GOP resident: {final_stats:?}"
+    );
+    drop(bounded);
+    wait_for_counts(baseline);
+}
+
+#[test]
+fn gpu_two_up_trim_viewers_step_backward_with_exact_frame_accuracy() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    headless_audio();
+    let gpu = Gpu::new(false).expect("gpu");
+    let baseline = counts();
+
+    // Two concurrent trim viewers at reduced render size (2-up trim preview): left uses the
+    // closed-GOP clip and right uses the open-GOP B-frame clip.
+    let render_size = (128, 72);
+    let left_spec = MediaViewerSpec {
+        render_size,
+        ..spec(false, clip())
+    };
+    let right_spec = MediaViewerSpec {
+        render_size,
+        ..spec(false, bframes_clip())
+    };
+
+    // Reference forward decode at render_size for both clips.
+    let forward_pixels = |s: &MediaViewerSpec| -> Vec<Vec<u8>> {
+        let r = viewer(&gpu, s);
+        let mut frames = Vec::with_capacity(FRAMES);
+        for n in 0..FRAMES {
+            let req = r.playback.request(Request::Seek(n)).expect("forward seek");
+            let got = r.next(req);
+            assert_eq!(got.n, n);
+            frames.push(got.frame.pixels);
+        }
+        frames
+    };
+    let left_forward = forward_pixels(&left_spec);
+    let right_forward = forward_pixels(&right_spec);
+    wait_for_counts(baseline);
+
+    // Step both 2-up viewers backward concurrently across multiple GOP boundaries (frames 42 -> 18).
+    let left = viewer(&gpu, &left_spec);
+    let right = viewer(&gpu, &right_spec);
+    for n in (18_usize..=42).rev() {
+        let lr = left.playback.request(Request::Seek(n)).expect("left seek");
+        let rr = right
+            .playback
+            .request(Request::Seek(n))
+            .expect("right seek");
+        let lg = left.next(lr);
+        let rg = right.next(rr);
+        assert_eq!(lg.n, n);
+        assert_eq!(rg.n, n);
+        assert!(
+            lg.frame.pixels == left_forward[n],
+            "left 2-up viewer backward frame {n} must match forward decode bit-for-bit"
+        );
+        assert!(
+            rg.frame.pixels == right_forward[n],
+            "right B-frame 2-up viewer backward frame {n} must match forward decode bit-for-bit"
+        );
+    }
+    let left_stats = left.playback.gop_cache_stats();
+    let right_stats = right.playback.gop_cache_stats();
+    assert!(
+        left_stats.hits >= 15 && right_stats.hits >= 15,
+        "both 2-up trim viewers hit their GOP caches on backward stepping: left={left_stats:?} right={right_stats:?}"
+    );
+    drop(left);
+    drop(right);
+    wait_for_counts(baseline);
 }
