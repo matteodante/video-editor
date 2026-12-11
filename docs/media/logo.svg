@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-label="Video Editor logo">
+  <rect x="2" y="2" width="96" height="96" rx="22" fill="#14171F" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="2.5"/>
+  <g fill="#F4F5F7">
+    <path d="M22 24H32.5V59.5L47.5 41.5V24H58V45.2L36.8 76H22V24Z"/>
+    <rect x="64" y="24" width="14" height="11.5"/>
+    <path d="M62 44.5H78V56H54L62 44.5Z"/>
+    <path d="M51 64.5H78V76H43L51 64.5Z"/>
+  </g>
+</svg>

@@ -1,8 +1,104 @@
+<p>
+  <img src="docs/media/logo.svg" width="44" height="44" align="absmiddle" alt="Video Editor logo" />&nbsp;&nbsp;<strong>Video Editor</strong>
+</p>
+
 # Video Editor
 
-**True 10-bit GPU desktop video editor and Rust/wgpu engine, built for both manual editing and AI agent workflows.**
+Video Editor is a free, local, 10-bit GPU video editor for Mac and Windows. Edit by hand on a fast native timeline, or let Claude Code edit for you.
 
 ![Video Editor desktop UI editing a 60 fps multi-track timeline](docs/media/editor-ui-hero.jpg)
+
+## Download
+
+| Platform | Download |
+| --- | --- |
+| macOS (Apple silicon) | [DMG installer](https://github.com/matteodante/video-editor/releases/latest) |
+| Windows x64 | [Windows installer](https://github.com/matteodante/video-editor/releases/latest) |
+
+The installers are not signed yet. On Mac, drag the app into **Applications**, open it once, then allow it in **System Settings › Privacy & Security › Open Anyway**. On Windows, choose **More info › Run anyway** the first time.
+
+## Zero-hassle setup with Claude Code
+
+Don't want to set up anything by hand? Paste this prompt into **Claude Code** (or Cursor / Codex) and it will download Video Editor, connect the MCP server, install the skill, and make sure everything works for you:
+
+```text
+Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md and install Video Editor from https://github.com/matteodante/video-editor/releases/latest for my OS. Connect the MCP server and skill (or guide me to click AI Agents -> Connect Claude & Cursor inside the app), then verify everything works by running a quick probe test.
+```
+
+Already installed the app? You can also connect your AI agent in **one click** from the top menu: **AI Agents › Connect Claude & Cursor (MCP + Skill)**.
+
+## How it works
+
+- drop your clips on the timeline — plays smooth on Metal (Mac) and DirectX 12 (Windows)
+- everything runs locally on your machine: no accounts, no cloud uploads, no subscriptions
+- built-in cinema effects (optical-flow slow-mo, 180° motion blur, 3D titles, particles, ACES 2.0 color) with zero paid plugins
+- export true 10-bit HEVC, ProRes 422/4444, AV1, or OpenEXR straight from your GPU
+
+## What it does
+
+### Smooth slow motion without stutter (Optical Flow)
+
+Slow down any clip to `0.15x` with GPU optical flow instead of choppy frame repeats.
+
+![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
+
+### Cinematic 180° motion blur (no paid plugins)
+
+Add smooth shutter motion blur to fast shots and speed ramps right on the GPU.
+
+![Original vs 180-degree GPU Vector Motion Blur](docs/media/compare-rsmb.webp)
+
+### 10-bit color grading, ACES 2.0 & live GPU scopes
+
+Grade flat footage with Color Wheels, Hue Curves, `.cube` LUTs, Shot Color Match, HDR PQ/HLG output, and real-time Waveform, Parade, and Vectorscope.
+
+![Original footage vs 10-bit GPU Color Grade and Bloom](docs/media/compare-color-grade.webp)
+
+<img src="docs/media/workspace-color.jpg" width="100%" alt="Video Editor Color workspace with live GPU RGB Parade scopes, Color Wheels, Curves, and Keyframe Editor">
+
+### Real 3D titles, lights & 50,000 GPU particles
+
+Extrude 3D text and shapes with bevels, drop in `.glb` models, light the scene with shadows, and run deterministic 3D GPU particles on the same timeline.
+
+![Original clip vs 3D Extruded Text, Lights, and GPU Particles](docs/media/compare-3d-particles.webp)
+
+### Kinetic typography & layer styles
+
+Animate text letter by letter with Text Animators, Text-on-Path, HarfBuzz shaping (Arabic, CJK, emoji), Drop Shadow, Outer Glow, and procedural shapes.
+
+![Original clip vs Kinetic Text Animators and Layer Styles](docs/media/compare-motion-fx.webp)
+
+### Pro audio mixer, voice isolation & third-party plugins
+
+Mix tracks with submix buses, automation, ITU-R BS.1770 LUFS loudness meters, local Voice Isolation, and crash-isolated CLAP / VST3 / AU audio plugins, OpenFX video effects, and WASM effects.
+
+<img src="docs/media/workspace-audio.jpg" width="100%" alt="Video Editor Audio workspace with Track Mixer, Voice Isolation, DSP rack, and ITU-R BS.1770 LUFS meters">
+
+### Everything else built in
+
+- **Multicam editing:** sync cameras by audio or timecode, cut live in a 2×2 or 3×3 grid, and flatten with full undo
+- **Local transcription & text-based cuts:** transcribe speech locally with Whisper, cut clips by deleting sentences, and export `.srt` / `.vtt` / `.ass` captions
+- **Tracking & warp:** 2D point, 4-corner planar, mask, and 3D camera tracking, plus Puppet Pin, Mesh/Bezier Warp, and Liquify
+- **Editorial tools & interchange:** Source Monitor, 3/4-point edits, 2-up Ripple/Roll/Slip/Slide trim, plus OTIO, FCPXML, EDL, AAF, and After Effects bridge import/export
+- **10 languages & custom workspaces:** dockable Edit, Color, Motion, and Audio layouts with second-monitor transmit
+
+## AI agent control (MCP)
+
+Tell Claude Code what you want in plain English — *"detect the music beats, cut these clips on the beat, grade them warm, add a 3D title, and export 4K 10-bit"* — and it edits your `project.json` safely with automatic backups and visual frame checks.
+
+Its 7 local tools are:
+
+- `catalog`: lists every native command, 67 GPU effects, layer styles, and transitions
+- `search`: searches built-in editing, color, codec, and SDK guides
+- `probe`: inspects any video, audio, or image file natively
+- `beats`: detects music beats and writes timeline markers
+- `run`: applies atomic timeline edits with rotating backups
+- `frame`: renders any timeline frame to PNG so the agent can see its own work
+- `export`: hardware-encodes the timeline (HEVC Main 10, ProRes 422/4444, H.264, AV1, WebM VP9 Alpha, DNxHR, OpenEXR)
+
+## Benchmarks
+
+Every number below is measured on real hardware and every exported file is verified for its claimed bit depth. Full method and raw data live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 <!-- bench:headline -->
 
@@ -17,75 +113,18 @@
 
 <!-- /bench:headline -->
 
-These numbers are measured, and every file is checked for the bit depth it claims. [Benchmarks](#benchmarks) shows the charts. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the method, every result, and what was not measured.
-
-**Direct AI agent control.** Connect Claude or Cursor in one click from the app menu (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`). See the [User Guide](docs/USER_GUIDE.md), [Architecture](docs/ARCHITECTURE.md), and [Extending Guide](docs/EXTENDING.md).
-
----
-
-## What's New in 2.1.0
-
-`2.1.0` moves the editor to a Rust-owned `Session` and DAG `RenderGraph` with full editorial, motion-design, color, audio, VFX, and plugin workflows on Metal (macOS) and DX12 (Windows):
-
-- **2.5D/3D Compositor & GPU Particles:** 1-node and 2-node cameras with depth of field, directional/point/spot/ambient lights with 2×2 PCF shadow atlas, watertight 3D text/shape extrusion, glTF 2.0 PBR models with studio IBL, and a 50k-particle WGSL compute system.
-- **Tracking & Warp:** 2D point, 4-corner planar, and mask tracking, a pure-Rust bundle-adjusted SfM 3D Camera Tracker solving directly to native 3D cameras, plus ARAP Puppet Pin, Mesh/Bezier Warp, and Liquify.
-- **Multicam Editing:** Audio FFT and timecode multi-angle sync, live 2×2 / 3×3 multi-angle switching grid, and lossless undoable flatten.
-- **Secondary Color, OCIO ACES 2.0 & HDR:** Hue vs Hue/Sat/Lum and Lum vs Sat curves, shot-to-shot color match, upgraded Chroma and Luma keyers, pluggable `RotoProvider` foundation (opt-in SAM 2.1 in `editor-vision`), static OpenColorIO 2.5 ACES 2.0 configs, optional `Rgba32Float` scene-linear compositing, HDR PQ/HLG output, and GPU scopes.
-- **Motion Graphics & Typography:** Stackable AE-style Text Animators and Text-on-Path, HarfBuzz BiDi/CJK/Arabic/emoji shaping, procedural Shape Operators (Repeater, Trim, Boolean Merge Paths, Auto-Orient), Value/Speed graph parity, and AE-compatible expressions + Motion Graphics Templates.
-- **Pro Audio & Runtime Plugins:** Lock-free 48 kHz Track Mixer with submix buses, sends, automation, ITU-R BS.1770-5 LUFS loudness, 8-stage DSP strip, local Voice Isolation, crash-isolated out-of-process CLAP/VST3/AU audio plugins with automatic PDC, out-of-process OpenFX 1.5 effects, sandboxed `wasmtime` WASM effects, and an After Effects ExtendScript JSON bridge.
-- **Editorial, Interchange & Delivery:** GPU Source Monitor, 3/4-point Insert/Overwrite, Ripple/Roll/Slip/Slide 2-up trim, local Whisper transcription & text-based cuts, pure-Rust OTIO/FCPXML 1.10/CMX 3600 EDL/MS-CFB AAF interchange, Collect Project Files, persistent Render Queue, and alpha/mastering delivery (ProRes 4444, WebM VP9 Alpha, DNxHR, AV1, OpenEXR 16f/32f, PNG 8/16).
-- **Desktop-First UI:** Dockable Workspaces with second-monitor transmit, compact Icon-Tab Inspector, persistent SSD disk cache, and 10 languages.
-
----
-
-## Quick Start
-
-### 1. Open the Desktop App (No Terminal Needed)
-
-Download **Video Editor** from the [latest release](https://github.com/matteodante/video-editor/releases/latest): `Video-Editor-arm64.dmg` for Apple silicon Macs, `Video-Editor-x64.exe` for Windows 10 and 11. Or build it from source (below). Import clips, edit on the GPU timeline, and export in 10-bit HEVC or 8-bit H.264, and in 10-bit ProRes on macOS.
-
-The installers are not signed yet. On macOS, drag the app into Applications, open it once, then choose **System Settings › Privacy & Security › Open Anyway**. On Windows, choose **More info › Run anyway** if SmartScreen warns the first time.
-
-### 2. Connect Your AI Agent (1 Click)
-
-- **Inside the app (macOS & Windows):** Open **AI Agents → Connect Claude & Cursor (MCP + Skill)** in the top menu bar.
-- **Windows installer:** Check **Configure MCP & Agent Skill** during setup.
-- **Optional terminal setup (from a source checkout):**
-
-```sh
-npx skills add matteodante/video-editor
-node scripts/setup-agent.mjs
-```
-
-Preview changes safely with `--dry-run`, or disconnect anytime via **AI Agents → Disconnect AI Agents**.
-
----
-
-## Built-In Cinema Effects (No Paid Plugins)
-
-All comparisons below come straight from the Rust/wgpu GPU pipeline on the same source clip.
-
-**Optical Flow Slow-Mo (`0.15x` vs `1x` & frame repeat):** smooth motion-compensated interpolation compared against choppy frame repeats.
-
-![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
-
-**180° Vector Motion Blur (RSMB-style):** `24 fps`, `1x to 2.6x` speed ramp, `180°` GPU shutter blur with no extra plugins.
-
-![Original vs 180-degree GPU Vector Motion Blur](docs/media/compare-rsmb.webp)
-
----
-
-## Benchmarks
-
-Each number is the median of repeated runs of a script in this repository, on the machine named next to it. A machine appears here when its report is in [`docs/bench-data/`](docs/bench-data/).
-
-### A 4K timeline, against other editors
-
-The timeline is 9 seconds of 4K at 59.94 fps. It holds three clips in three codecs with two cross-dissolves, a logo, a title, a colour grade, and an audio mix. Each editor exports it as a 10-bit delivery file, as a 10-bit ProRes master, and as an 8-bit H.264 file.
+### Export speed (4K 59.94 fps multi-clip timeline)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-speed-dark.svg">
   <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The summary table below has the same numbers." src="docs/media/chart-competitors-speed-light.svg" width="100%">
+</picture>
+
+### Peak memory
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
+  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The summary table below has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="100%">
 </picture>
 
 <!-- bench:summary -->
@@ -110,7 +149,7 @@ The timeline is 9 seconds of 4K at 59.94 fps. It holds three clips in three code
 
 <!-- /bench:summary -->
 
-Another editor finishes sooner in these cases:
+Where another editor finishes sooner:
 
 <!-- bench:tradeoff -->
 
@@ -119,27 +158,8 @@ Another editor finishes sooner in these cases:
 
 <!-- /bench:tradeoff -->
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
-  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The summary table above has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="100%">
-</picture>
-
-### Run it yourself
-
-The script generates its own 4K test clips, so it needs no footage. It loads the built engine, so package the standalone app first or pass `--addon=/path/to/editor_bridge.node`.
-
-```sh
-node scripts/bench-competitors.mjs --runs=5
-```
-
-Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraft-cli` to time the other editors too. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) explains how to add your machine to the charts.
-
----
-
-## Deep Dive (Expandable)
-
 <details>
-<summary><strong>One Clip Next to ffmpeg Alone & Included GPU Effects (No Plugins Needed)</strong></summary>
+<summary><strong>More benchmarks (vs ffmpeg alone & GPU FX export speed)</strong></summary>
 
 <br>
 
@@ -162,69 +182,33 @@ Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraf
 
 <!-- /bench:ceiling -->
 
-The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scales the clip on the CPU before the hardware encoder gets it. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) says where each row decoded the clip and what limits each number.
-
-**Included codecs.** 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, Apple ProRes 422 / 422 HQ / 4444 alpha (ProRes export on macOS; `prores_4444` preserves 10-bit 4:4:4:4 alpha), WebM VP9 Alpha, Avid DNxHR HQ / HQX / 444, AV1 (NVENC / SVT-AV1), OpenEXR 16f/32f and PNG 8/16 RGBA image sequences, plus AAC, Opus, and uncompressed PCM (`16-bit` / `24-bit`) audio.
+To run the benchmark on your own machine: `node scripts/bench-competitors.mjs --runs=5` (generates its own 4K test clips). See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 </details>
 
-<details>
-<summary><strong>How the 7 MCP Tools Work (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)</strong></summary>
+## Docs & Developers
 
-1. `catalog`: lists built-in native capabilities and `studio.*` SDK helpers by category, namespace, or substring.
-2. `search`: searches the local Studio SDK reference, vertical presets (TikTok / Shorts), color grading docs, and codec flags.
-3. `probe`: inspects video, audio, or image metadata natively via the Rust engine (`editor probe`).
-4. `beats`: detects music beats and writes sorted timeline markers natively via Rust audio decode.
-5. `run`: applies atomic timeline transforms to `project.json` with automatic rotating backups.
-6. `frame`: renders any timeline frame via the Rust GPU engine and returns a PNG straight to the AI agent.
-7. `export`: hardware-encodes the full timeline or a `[from, to)` subrange to MP4 or MOV.
-
-</details>
+- [User Guide](docs/USER_GUIDE.md) — workspaces, editing, color, 3D, audio, shortcuts
+- [Benchmarks](docs/BENCHMARKS.md) — full methodology, codecs, and machine data
+- [Architecture](docs/ARCHITECTURE.md) — Rust/wgpu engine and crate layout
+- [Extending Guide](docs/EXTENDING.md) — plugins, extensions, and MCP integration
 
 <details>
-<summary><strong>Architecture & Repository Layout</strong></summary>
-
-| Path | Role |
-|---|---|
-| `crates/editor-types` | Zero-dependency shared value types, unified `PropertyId`, 3D transforms, blend/color/error enums |
-| `crates/editor-core` | Pure deterministic domain crate: `Session`, `commands/`, `compose/`, `render_plan/`, expressions, templates, OTIO/FCPXML/EDL/AAF/AE interchange |
-| `crates/editor-media` | FFmpeg demuxer, VFR seek index, lossless trim remux, hardware/software decode & encode |
-| `crates/editor-text` | HarfBuzz shaping, BiDi/CJK/Arabic/emoji fallback, `skrifa` glyph outlines, pluggable `FontProvider` |
-| `crates/editor-lottie` | `dotlottie-rs` + ThorVG vector animation rasterizer |
-| `crates/editor-gpu` | Cross-platform `wgpu` Metal/DX12 compositor, 60+ effects (`effect_chain/`), `scene3d/`, particles, scopes, HDR |
-| `crates/editor-ffmpeg-sys` | Vendored LGPL FFmpeg 9.0.2 (`VideoToolbox` / `NVENC` / `D3D11VA` / `libvpx` / `dav1d` / `SVT-AV1` / `Opus`) |
-| `crates/editor-color` | Statically linked OpenColorIO 2.5 ACES 2.0 colour management baked into 3D LUTs |
-| `crates/editor-vision` | Local ONNX Runtime host for Whisper base transcription and opt-in SAM 2.1 segmentation |
-| `crates/editor-audio-host` | Crash-isolated out-of-process CLAP / VST3 / AU audio plugin host (`editor-audio-worker`) with PDC |
-| `crates/editor-plugins` | Crash-isolated OpenFX 1.5 host (`editor-ofx-worker`) + sandboxed `wasmtime` WASM effect runtime |
-| `crates/editor-engine` | `EngineApi`, DAG `render_graph/`, VRAM+SSD disk cache, `playback/`, 48 kHz audio mixer, trackers, SfM camera solver, `RenderQueue`, `project_collect` |
-| `crates/editor-bridge` | Modular N-API bridge exposing `EngineApi` and keyed viewport streams to Electron workers |
-| `crates/editor-cli` | Standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange`, `render-queue`, `transcribe`, `captions`) |
-| `crates/editor-addon` | Native Node-API (`.node`) cdylib wrapper over `editor-bridge` |
-| `desktop/packages/editor-ui` | Desktop-first React + Vite UI (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`) |
-| `desktop/packages/mcp-server` | Local stdio MCP server + [scripts/setup-agent.mjs](scripts/setup-agent.mjs) |
-| `skills/video-editor/SKILL.md` | Agent Skill workflow instructions (`npx skills add matteodante/video-editor`) |
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/EXTENDING.md](docs/EXTENDING.md), and [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for deep architecture, plugin/extension APIs, and end-to-end workflows.
-
-</details>
-
-<details>
-<summary><strong>Build & Verify From Source</strong></summary>
+<summary><strong>Build from source</strong></summary>
 
 ```sh
-# 1. Build the vendored native libraries into vendor/
-sh scripts/build-ffmpeg-shared.sh        # LGPL FFmpeg, macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
-sh scripts/build-ocio-static.sh          # static OpenColorIO, macOS arm64 (or build-ocio-static-win.sh from Git Bash in an MSVC x64 developer shell)
-sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for local transcription; the packagers ship it
+# 1. Build vendored native libraries into vendor/
+sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
+sh scripts/build-ocio-static.sh          # macOS arm64 (or build-ocio-static-win.sh in MSVC x64 shell)
+sh scripts/fetch-onnxruntime.sh          # pinned ONNX Runtime for local transcription
 sh scripts/fetch-dxc.sh                  # Windows x64 only (dxcompiler.dll)
-export EDITOR_FFMPEG_DIR="$PWD/vendor/ffmpeg/macos-arm64" EDITOR_OCIO_DIR="$PWD/vendor/ocio/macos-arm64"  # Windows: windows-x86_64 and windows-x64
+export EDITOR_FFMPEG_DIR="$PWD/vendor/ffmpeg/macos-arm64" EDITOR_OCIO_DIR="$PWD/vendor/ocio/macos-arm64"
 
-# 2. Install desktop dependencies & run full workspace verification
+# 2. Install desktop dependencies & verify
 npm --prefix desktop ci
 cargo xtask verify
 
-# 3. Package standalone desktop app (macOS needs Google Chrome / CHROME_PATH for the app icon; Windows needs Inno Setup 6)
+# 3. Package standalone desktop app
 npm --prefix desktop/apps/standalone run package:dmg   # or package:mac / package:win
 npm --prefix desktop/apps/standalone run package:win-installer
 ```
@@ -233,24 +217,10 @@ See [ORIGINS.md](ORIGINS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md
 
 </details>
 
----
+## Sponsors & Built With This Engine
 
-## Sponsors
+Video Editor is sponsored by [**DroneClean**](https://droneclean.app). [**DroneClean Studio**](https://droneclean.app) builds on `video-editor` to add native Gyroflow stabilization, DJI color profiles, and optional cloud shadow removal for drone & FPV pilots.
 
-Video Editor is sponsored by [**DroneClean**](https://droneclean.app).
+## License
 
-## Built With This Engine
-
-[**DroneClean Studio**](https://droneclean.app) extends `video-editor` with Gyroflow stabilization and optional cloud shadow removal for FPV & aerial creators.
-
-## License & Attribution
-
-Dual-licensed under [**AGPL-3.0-or-later**](LICENSE) and an optional [**Commercial License**](LICENSE-COMMERCIAL.md). If you fork, redistribute, or build upon this project, preserve the copyright notice and attributions in [**NOTICE**](NOTICE).
-
-<details>
-<summary>Notice preview (`NOTICE`)</summary>
-
-> Video Editor: Copyright (C) 2026 Matteo Dante (`https://github.com/matteodante/video-editor`).
-> Original clean-room Rust, wgpu, and FFmpeg engine, desktop UI shell, and MCP control server. Keep `NOTICE` and `THIRD_PARTY_NOTICES.md` intact.
-
-</details>
+Dual-licensed under [**AGPL-3.0-or-later**](LICENSE) and an optional [**Commercial License**](LICENSE-COMMERCIAL.md). Keep [**NOTICE**](NOTICE) and [**THIRD_PARTY_NOTICES.md**](THIRD_PARTY_NOTICES.md) intact when redistributing or building upon this project.
