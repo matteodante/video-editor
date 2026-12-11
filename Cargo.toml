@@ -22,6 +22,7 @@ editor-engine = { path = "crates/editor-engine" }
 editor-text = { path = "crates/editor-text" }
 editor-color = { path = "crates/editor-color" }
 editor-audio-host = { path = "crates/editor-audio-host" }
+editor-plugins = { path = "crates/editor-plugins" }
 wgpu = "=30.0.2"
 wgpu-hal = "=30.0.2"
 vello_gpu = "=0.4.0"

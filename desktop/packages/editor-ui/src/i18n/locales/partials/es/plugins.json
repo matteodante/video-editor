@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "Gestor de plugins OpenFX 1.5",
+      "description": "Analiza carpetas estándar y personalizadas en busca de efectos de imagen OpenFX 1.5 dentro de un proceso worker aislado.",
+      "isolationNotice": "El aislamiento de fallos fuera de proceso mantiene activo el editor y solo omite el efecto afectado si un plugin falla.",
+      "directoriesLabel": "Directorios de búsqueda",
+      "addDirectoryPlaceholder": "Añadir ruta personalizada de plugins OpenFX…",
+      "addDirectory": "Añadir carpeta",
+      "removeDirectory": "Eliminar carpeta {{path}}",
+      "searchPlaceholder": "Filtrar plugins OpenFX descubiertos…",
+      "scanNow": "Escanear plugins",
+      "scanning": "Escaneando…",
+      "summary": "{{count}} plugins OpenFX encontrados en {{ms}} ms",
+      "failedSummary": "{{count}} paquetes omitidos por errores de análisis",
+      "emptyResults": "Ningún plugin OpenFX coincide con el filtro actual.",
+      "enabled": "Activado",
+      "disabled": "Desactivado",
+      "enablePlugin": "Activar {{name}}",
+      "disablePlugin": "Desactivar {{name}}",
+      "applyEffect": "Aplicar",
+      "close": "Cerrar"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "Con fallo (omitido)",
+      "enabled": "Sí",
+      "bypassed": "Omitido",
+      "noParameters": "No hay parámetros ajustables expuestos.",
+      "toggleKeyframe": "Alternar fotograma clave para {{name}}",
+      "booleanOn": "Activado",
+      "booleanOff": "Desactivado",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "Un plugin OpenFX falló y fue omitido de forma segura",
+      "detail": "{{plugin}} en {{layer}} dejó de responder ({{reason}}). Se muestra el fotograma sin modificar mientras las demás capas siguen renderizándose.",
+      "crashCount": "{{count}} fallos",
+      "reload": "Recargar plugin",
+      "dismiss": "Descartar"
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "Gerenciador de plugins OpenFX 1.5",
+      "description": "Verifica pastas padrão e personalizadas em busca de efeitos de imagem OpenFX 1.5 em um processo worker isolado.",
+      "isolationNotice": "O isolamento fora do processo mantém o editor em execução e ignora apenas o efeito afetado se um plugin falhar.",
+      "directoriesLabel": "Diretórios de busca",
+      "addDirectoryPlaceholder": "Adicionar caminho de pasta personalizada de plugins OpenFX…",
+      "addDirectory": "Adicionar pasta",
+      "removeDirectory": "Remover pasta {{path}}",
+      "searchPlaceholder": "Filtrar plugins OpenFX encontrados…",
+      "scanNow": "Escanear plugins",
+      "scanning": "Escaneando…",
+      "summary": "{{count}} plugins OpenFX encontrados em {{ms}} ms",
+      "failedSummary": "{{count}} pacotes ignorados por erros de verificação",
+      "emptyResults": "Nenhum plugin OpenFX corresponde ao filtro atual.",
+      "enabled": "Ativado",
+      "disabled": "Desativado",
+      "enablePlugin": "Ativar {{name}}",
+      "disablePlugin": "Desativar {{name}}",
+      "applyEffect": "Aplicar",
+      "close": "Fechar"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "Falhou (ignorado)",
+      "enabled": "Ativo",
+      "bypassed": "Ignorado",
+      "noParameters": "Nenhum parâmetro ajustável exposto.",
+      "toggleKeyframe": "Alternar quadro-chave para {{name}}",
+      "booleanOn": "Ativado",
+      "booleanOff": "Desativado",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "Um plugin OpenFX falhou e foi ignorado com segurança",
+      "detail": "{{plugin}} em {{layer}} parou de responder ({{reason}}). O quadro original é exibido enquanto as demais camadas continuam renderizando.",
+      "crashCount": "{{count}} falhas",
+      "reload": "Recarregar plugin",
+      "dismiss": "Dispensar"
+    }
+  }
+}

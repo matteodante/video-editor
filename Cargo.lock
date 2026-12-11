@@ -1007,6 +1007,7 @@ dependencies = [
  "editor-engine",
  "editor-gpu",
  "editor-media",
+ "editor-plugins",
  "editor-types",
  "napi",
  "napi-derive",
@@ -1066,6 +1067,7 @@ dependencies = [
  "editor-gpu",
  "editor-lottie",
  "editor-media",
+ "editor-plugins",
  "editor-text",
  "editor-types",
  "editor-vision",
@@ -1123,6 +1125,16 @@ dependencies = [
  "editor-types",
  "libc",
  "png",
+]
+
+[[package]]
+name = "editor-plugins"
+version = "0.0.0"
+dependencies = [
+ "editor-types",
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

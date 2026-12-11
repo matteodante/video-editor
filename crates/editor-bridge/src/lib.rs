@@ -6,6 +6,7 @@
 pub mod audio_plugins;
 pub mod bridge_ops;
 pub mod captions;
+pub mod plugins;
 pub mod render_queue;
 pub mod roto;
 pub mod stack_guard;

@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "OpenFX 1.5 Plugin-Manager",
+      "description": "Durchsucht Standard- und benutzerdefinierte Ordner in einem isolierten Worker-Prozess nach OpenFX 1.5 Bildeffekten.",
+      "isolationNotice": "Die Out-of-Process-Crash-Isolation hält den Editor stabil und umgeht bei einem Absturz nur den betroffenen Effekt.",
+      "directoriesLabel": "Suchverzeichnisse",
+      "addDirectoryPlaceholder": "Benutzerdefinierten OpenFX-Plugin-Ordnerpfad hinzufügen…",
+      "addDirectory": "Ordner hinzufügen",
+      "removeDirectory": "Ordner {{path}} entfernen",
+      "searchPlaceholder": "Gefundene OpenFX-Plugins filtern…",
+      "scanNow": "Plugins scannen",
+      "scanning": "Scanne…",
+      "summary": "{{count}} OpenFX-Plugins in {{ms}} ms gefunden",
+      "failedSummary": "{{count}} Bundles wegen Prüffehlern übersprungen",
+      "emptyResults": "Keine OpenFX-Plugins entsprechen dem aktuellen Filter.",
+      "enabled": "Aktiviert",
+      "disabled": "Deaktiviert",
+      "enablePlugin": "{{name}} aktivieren",
+      "disablePlugin": "{{name}} deaktivieren",
+      "applyEffect": "Anwenden",
+      "close": "Schließen"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "Abgestürzt (umgangen)",
+      "enabled": "Ein",
+      "bypassed": "Umgehen",
+      "noParameters": "Keine einstellbaren Parameter verfügbar.",
+      "toggleKeyframe": "Keyframe für {{name}} umschalten",
+      "booleanOn": "Aktiviert",
+      "booleanOff": "Deaktiviert",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "OpenFX-Plugin ist abgestürzt und wurde sicher umgangen",
+      "detail": "{{plugin}} auf {{layer}} reagiert nicht mehr ({{reason}}). Das unveränderte Bild wird angezeigt, während andere Ebenen weiter gerendert werden.",
+      "crashCount": "{{count}} Abstürze",
+      "reload": "Plugin neu laden",
+      "dismiss": "Verwerfen"
+    }
+  }
+}

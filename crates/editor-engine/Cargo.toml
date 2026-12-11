@@ -16,6 +16,7 @@ editor-text.workspace = true
 editor-lottie = { path = "../editor-lottie" }
 editor-color.workspace = true
 editor-audio-host.workspace = true
+editor-plugins.workspace = true
 editor-vision = { path = "../editor-vision" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

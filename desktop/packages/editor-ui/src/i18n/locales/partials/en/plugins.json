@@ -1,0 +1,52 @@
+{
+  "plugins": {
+    "manager": {
+      "title": "OpenFX 1.5 Plugin Manager",
+      "description": "Scan standard and custom directories for OpenFX 1.5 image effects inside an isolated worker process.",
+      "isolationNotice": "Out-of-process crash isolation keeps the editor running and bypasses only the affected effect if a plugin crashes.",
+      "directoriesLabel": "Search directories",
+      "addDirectoryPlaceholder": "Add custom OpenFX plugin folder path…",
+      "addDirectory": "Add folder",
+      "removeDirectory": "Remove folder {{path}}",
+      "searchPlaceholder": "Filter discovered OpenFX plugins…",
+      "scanNow": "Scan plugins",
+      "scanning": "Scanning…",
+      "summary": "{{count}} OpenFX plugins found in {{ms}} ms",
+      "failedSummary": "{{count}} bundles skipped due to probe errors",
+      "emptyResults": "No OpenFX plugins match the current filter.",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "enablePlugin": "Enable {{name}}",
+      "disablePlugin": "Disable {{name}}",
+      "applyEffect": "Apply",
+      "close": "Close"
+    },
+    "gpu": {
+      "metal": "Metal",
+      "cuda": "CUDA",
+      "opencl": "OpenCL",
+      "opengl": "OpenGL",
+      "cpuFloat32": "Float32 SHM"
+    },
+    "inspector": {
+      "ofxBadge": "OFX 1.5",
+      "crashedBadge": "Crashed (bypassed)",
+      "enabled": "On",
+      "bypassed": "Bypassed",
+      "noParameters": "No adjustable parameters exposed.",
+      "toggleKeyframe": "Toggle keyframe for {{name}}",
+      "booleanOn": "Enabled",
+      "booleanOff": "Disabled",
+      "alphaLabel": "A",
+      "axisX": "X",
+      "axisY": "Y"
+    },
+    "crashBanner": {
+      "title": "OpenFX plugin crashed and was safely bypassed",
+      "detail": "{{plugin}} on {{layer}} stopped responding ({{reason}}). The unmodified frame is shown while other layers continue rendering.",
+      "crashCount": "{{count}} crashes",
+      "reload": "Reload plugin",
+      "dismiss": "Dismiss"
+    }
+  }
+}
