@@ -62,7 +62,7 @@ function DiagnosticHighlightLayer({
   )
 }
 
-export const EXPRESSION_DOCK_HEIGHT = 154
+export const EXPRESSION_DOCK_HEIGHT = 176
 
 interface DopesheetExpressionDockProps {
   property: DirectLinkableProperty
@@ -129,39 +129,50 @@ export function DopesheetExpressionDock({
     <section
       ref={rootRef}
       className="flex flex-shrink-0 flex-col border-t border-border bg-background/95 shadow-[0_-8px_24px_rgba(0,0,0,0.22)]"
-      style={{ height: EXPRESSION_DOCK_HEIGHT }}
+      style={{ minHeight: EXPRESSION_DOCK_HEIGHT }}
       role="region"
       aria-label={t('expressions.editor.region', { property: propertyLabel })}
       data-testid="dopesheet-expression-dock"
     >
-      <div className="flex h-8 flex-shrink-0 items-center gap-2 border-b border-border/60 px-2">
-        <Braces className="h-3.5 w-3.5 text-sky-400" />
-        <span className="text-[11px] font-medium text-foreground">
-          {t('expressions.editor.title', { property: propertyLabel })}
-        </span>
-        <span className="rounded bg-sky-500/10 px-1 py-0.5 text-[8px] font-medium uppercase tracking-wide text-sky-300">
-          {t('expressions.editor.language')}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={cn('h-6 px-2 text-[10px]', enabled ? 'text-sky-300' : 'text-muted-foreground')}
-          aria-pressed={enabled}
-          onClick={onToggleEnabled}
-        >
-          {enabled ? t('expressions.editor.enabled') : t('expressions.editor.disabled')}
-        </Button>
-        <div className="ml-auto flex items-center gap-1">
+      <div
+        data-testid="expression-dock-header"
+        className="flex min-h-8 flex-shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border/60 px-2 py-1"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Braces className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+          <span
+            className="min-w-0 truncate text-[11px] font-medium text-foreground"
+            title={t('expressions.editor.title', { property: propertyLabel })}
+          >
+            {t('expressions.editor.title', { property: propertyLabel })}
+          </span>
+          <span className="shrink-0 whitespace-nowrap rounded bg-sky-500/10 px-1 py-0.5 text-[8px] font-medium uppercase tracking-wide text-sky-300">
+            {t('expressions.editor.language')}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={cn(
+              'h-6 shrink-0 whitespace-nowrap px-2 text-[10px]',
+              enabled ? 'text-sky-300' : 'text-muted-foreground',
+            )}
+            aria-pressed={enabled}
+            onClick={onToggleEnabled}
+          >
+            {enabled ? t('expressions.editor.enabled') : t('expressions.editor.disabled')}
+          </Button>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {hasStoredExpression ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-6 gap-1 px-2 text-[10px] text-destructive hover:text-destructive"
+              className="h-6 shrink-0 gap-1 whitespace-nowrap px-2 text-[10px] text-destructive hover:text-destructive"
               onClick={onRemove}
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3 w-3 shrink-0" />
               {t('expressions.editor.remove')}
             </Button>
           ) : null}
@@ -169,7 +180,7 @@ export function DopesheetExpressionDock({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-[10px]"
+            className="h-6 shrink-0 whitespace-nowrap px-2 text-[10px]"
             onClick={onCancel}
           >
             {t('expressions.editor.cancel')}
@@ -177,7 +188,7 @@ export function DopesheetExpressionDock({
           <Button
             type="button"
             size="sm"
-            className="h-6 px-2 text-[10px]"
+            className="h-6 shrink-0 whitespace-nowrap px-2 text-[10px]"
             disabled={!canApply}
             onClick={onApply}
             data-testid="expression-editor-apply"
@@ -187,7 +198,7 @@ export function DopesheetExpressionDock({
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)] gap-2 p-2">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-2 p-2">
         <div className="flex min-w-0 flex-col gap-1">
           {showSyntaxGuide ? (
             <DopesheetExpressionGuide
@@ -199,7 +210,12 @@ export function DopesheetExpressionDock({
             <>
               <div className="grid grid-cols-2 gap-1 text-[9px]">
                 <div className="min-w-0 rounded border border-border/70 bg-background/70 px-2 py-1">
-                  <div className="text-muted-foreground">{t('expressions.editor.preValue')}</div>
+                  <div
+                    className="truncate leading-tight text-muted-foreground"
+                    title={t('expressions.editor.preValue')}
+                  >
+                    {t('expressions.editor.preValue')}
+                  </div>
                   <div
                     className="truncate font-mono text-foreground"
                     data-testid="expression-pre-value"
@@ -208,7 +224,12 @@ export function DopesheetExpressionDock({
                   </div>
                 </div>
                 <div className="min-w-0 rounded border border-border/70 bg-background/70 px-2 py-1">
-                  <div className="text-muted-foreground">{t('expressions.editor.postValue')}</div>
+                  <div
+                    className="truncate leading-tight text-muted-foreground"
+                    title={t('expressions.editor.postValue')}
+                  >
+                    {t('expressions.editor.postValue')}
+                  </div>
                   <div
                     className="truncate font-mono text-foreground"
                     data-testid="expression-post-value"
@@ -218,14 +239,14 @@ export function DopesheetExpressionDock({
                 </div>
               </div>
 
-              <div className="flex min-w-0 items-center gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-1">
                 <DopesheetExpressionPresetsMenu property={property} onSelect={onApplyPreset} />
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   className={cn(
-                    'h-7 cursor-crosshair gap-1 px-2 text-[10px] text-muted-foreground hover:text-sky-300',
+                    'h-7 shrink-0 cursor-crosshair gap-1 whitespace-nowrap px-2 text-[10px] text-muted-foreground hover:text-sky-300',
                     pickingReference && 'bg-sky-500/10 text-sky-300',
                   )}
                   aria-label={t('expressions.editor.pickLabel', { property: propertyLabel })}
@@ -243,7 +264,7 @@ export function DopesheetExpressionDock({
                     onToggleReferencePicking(selection.selectionStart, selection.selectionEnd)
                   }}
                 >
-                  <PickWhipIcon className="h-3 w-3" />
+                  <PickWhipIcon className="h-3 w-3 shrink-0" />
                   {pickingReference ? t('expressions.editor.choosingProperty') : t('expressions.editor.pickProperty')}
                 </Button>
                 {pickingReference ? (
@@ -255,11 +276,11 @@ export function DopesheetExpressionDock({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-7 gap-1 px-2 text-[10px] text-muted-foreground hover:text-sky-300"
+                  className="h-7 shrink-0 gap-1 whitespace-nowrap px-2 text-[10px] text-muted-foreground hover:text-sky-300"
                   onClick={() => setShowSyntaxGuide(true)}
                   aria-label={t('expressions.editor.openGuide')}
                 >
-                  <BookOpenText className="h-3 w-3" />
+                  <BookOpenText className="h-3 w-3 shrink-0" />
                   {t('expressions.editor.syntax')}
                 </Button>
               </div>

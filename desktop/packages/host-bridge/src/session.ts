@@ -681,6 +681,125 @@ export interface SessionRecoveredEvent {
   readonly redoDepth: number
 }
 
+export interface SessionSnapshot {
+  readonly revision: number
+  readonly projectJson: string
+  readonly undoDepth: number
+  readonly redoDepth: number
+}
+
+export type SessionErrorKind =
+  | 'engine_refusal'
+  | 'projection'
+  | 'transport_timeout'
+  | 'worker_exited'
+
+/**
+ * Strips Electron's `Error invoking remote method '<channel>': ` wrapper and leading error class
+ * prefixes so user-facing refusal notices show only the engine's sentence.
+ */
+export function stripSessionErrorPrefix(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  return raw
+    .replace(/^(?:(?:EngineRefusalError|TransportTimeoutError|WorkerExitedError|ProjectionError|Error):\s*)+/, '')
+    .replace(/^Error invoking remote method '[^']*':\s*/, '')
+    .replace(/^(?:(?:EngineRefusalError|TransportTimeoutError|WorkerExitedError|ProjectionError|Error):\s*)+/, '')
+    .trim()
+}
+
+/** The engine session itself rejected the project or command (validation / reader / invariant refusal). */
+export class EngineRefusalError extends Error {
+  readonly kind = 'engine_refusal' as const
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'EngineRefusalError'
+  }
+}
+
+/** The engine applied the command, but projecting the canonical JSON into UI stores threw. */
+export class ProjectionError extends Error {
+  readonly kind = 'projection' as const
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ProjectionError'
+  }
+}
+
+/** The worker RPC timed out; the engine may still have applied or opened the session. */
+export class TransportTimeoutError extends Error {
+  readonly kind = 'transport_timeout' as const
+  readonly operation?: string
+  readonly timeoutMs?: number
+
+  constructor(message: string, options?: ErrorOptions & { operation?: string; timeoutMs?: number }) {
+    super(message, options)
+    this.name = 'TransportTimeoutError'
+    this.operation = options?.operation
+    this.timeoutMs = options?.timeoutMs
+  }
+}
+
+/** The engine worker exited, is not running, or its IPC channel closed while a request was in flight. */
+export class WorkerExitedError extends Error {
+  readonly kind = 'worker_exited' as const
+  readonly exitCode?: number
+
+  constructor(message: string, options?: ErrorOptions & { exitCode?: number }) {
+    super(message, options)
+    this.name = 'WorkerExitedError'
+    this.exitCode = options?.exitCode
+  }
+}
+
+export type SessionError =
+  | EngineRefusalError
+  | ProjectionError
+  | TransportTimeoutError
+  | WorkerExitedError
+
+export function isTransportSessionError(
+  error: unknown,
+): error is TransportTimeoutError | WorkerExitedError {
+  return error instanceof TransportTimeoutError || error instanceof WorkerExitedError
+}
+
+/**
+ * Classifies an error from a session bridge call (including errors stringified across Electron IPC)
+ * into a typed `SessionError` subclass.
+ */
+export function classifySessionError(error: unknown): SessionError {
+  if (
+    error instanceof EngineRefusalError ||
+    error instanceof ProjectionError ||
+    error instanceof TransportTimeoutError ||
+    error instanceof WorkerExitedError
+  ) {
+    return error
+  }
+  const raw = error instanceof Error ? error.message : String(error)
+  const afterIpc = raw.replace(/^Error invoking remote method '[^']*':\s*/, '').trim()
+  const clean = stripSessionErrorPrefix(error)
+  const options: ErrorOptions | undefined = error instanceof Error ? { cause: error } : undefined
+
+  if (/^TransportTimeoutError:\s*/.test(afterIpc) || /engine worker timed out/i.test(afterIpc)) {
+    return new TransportTimeoutError(clean, options)
+  }
+  if (
+    /^WorkerExitedError:\s*/.test(afterIpc) ||
+    /engine worker exited|engine worker is not running|EngineHost is shutting down|channel closed/i.test(
+      afterIpc,
+    )
+  ) {
+    return new WorkerExitedError(clean, options)
+  }
+  if (/^ProjectionError:\s*/.test(afterIpc)) {
+    return new ProjectionError(clean, options)
+  }
+  return new EngineRefusalError(clean, options)
+}
+
 export interface SessionBridge {
   applyCommand(
     command: EditorCommand | string,
@@ -691,6 +810,8 @@ export interface SessionBridge {
   redo(compositionId?: string): Promise<SessionDelta>
   revision(): Promise<number>
   projectJson(): Promise<string>
+  /** Canonical project JSON, revision and undo/redo depths for resync after a transport timeout or restart. */
+  snapshot?(compositionId?: string): Promise<SessionSnapshot>
   saveProject(destination: string, uiMetadataJson?: string): Promise<number>
   openWithJournal(
     projectJson: string,

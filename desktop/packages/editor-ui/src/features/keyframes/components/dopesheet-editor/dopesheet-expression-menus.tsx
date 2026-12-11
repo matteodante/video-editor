@@ -20,7 +20,7 @@ export function DopesheetExpressionPresetsMenu({
     <select
       aria-label={t('expressions.editor.presetsLabel')}
       defaultValue=""
-      className="h-7 max-w-32 rounded-md border border-border bg-background px-2 text-[10px] text-muted-foreground outline-none hover:text-foreground focus:border-ring"
+      className="h-7 min-w-0 max-w-48 shrink-0 rounded-md border border-border bg-background px-2 text-[10px] text-muted-foreground outline-none hover:text-foreground focus:border-ring"
       onChange={(event) => {
         onSelect(event.currentTarget.value)
         event.currentTarget.value = ''

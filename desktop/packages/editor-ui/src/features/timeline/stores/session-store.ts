@@ -1,10 +1,13 @@
 import { create } from 'zustand'
-import type {
-  EditorCommand,
-  JournalStatus,
-  SessionBridge,
-  SessionDelta,
-  SessionRecoveredEvent,
+import {
+  classifySessionError,
+  isTransportSessionError,
+  ProjectionError,
+  type EditorCommand,
+  type JournalStatus,
+  type SessionBridge,
+  type SessionDelta,
+  type SessionRecoveredEvent,
 } from '@editor/host-bridge'
 import type { ProjectMarker, TimelineItem, TimelineTrack } from '@/types/timeline'
 import { registerSessionContextSync } from './composition-navigation-store'
@@ -164,6 +167,176 @@ let projectionStale = false
 let refusedOpen: { journalPath: string; media?: Record<string, string> } | null = null
 /** Edits committed without a session; only the latest of them tries the refused open again. */
 let editsWithoutSession = 0
+/** Increments each time an open session refuses a command, so edits queued behind it rebase or drop. */
+let refusalEpoch = 0
+/** Last canonical doc accepted by the engine (in TS snapshot shape) for rebasing queued edits after a refusal. */
+let lastAcceptedDoc: CanonicalProjectDoc | null = null
+
+type KeyedRecord = { id?: string; itemId?: string; [field: string]: unknown }
+
+const samePatchValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+function normalizeTracksForCompare(tracks: readonly unknown[]): Record<string, unknown>[] {
+  return tracks.map((t) => {
+    if (!t || typeof t !== 'object') return {}
+    const { items: _ignored, ...rest } = t as Record<string, unknown>
+    return rest
+  })
+}
+
+function scopeRecords(
+  doc: CanonicalProjectDoc,
+  collection: string,
+  composition?: string,
+): KeyedRecord[] {
+  if (collection === 'compositions') {
+    return ((doc.timeline.compositions ?? []) as unknown) as KeyedRecord[]
+  }
+  const scope = composition
+    ? (doc.timeline.compositions?.find((c) => c.id === composition) as Record<string, unknown> | undefined)
+    : (doc.timeline as Record<string, unknown>)
+  return ((scope?.[collection] ?? []) as unknown) as KeyedRecord[]
+}
+
+function setScopeRecords(
+  doc: CanonicalProjectDoc,
+  collection: string,
+  composition: string | undefined,
+  next: KeyedRecord[],
+): boolean {
+  if (collection === 'compositions') {
+    ;(doc.timeline as Record<string, unknown>).compositions = next
+    return true
+  }
+  const scope = composition
+    ? (doc.timeline.compositions?.find((c) => c.id === composition) as Record<string, unknown> | undefined)
+    : (doc.timeline as Record<string, unknown>)
+  if (!scope) return false
+  scope[collection] = next
+  return true
+}
+
+function scopeTrackIds(doc: CanonicalProjectDoc, composition?: string): Set<string> {
+  const tracks = composition
+    ? (doc.timeline.compositions?.find((c) => c.id === composition)?.tracks ?? [])
+    : (doc.timeline.tracks ?? [])
+  return new Set((tracks as unknown as KeyedRecord[]).map((t) => String(t.id)))
+}
+
+function scopeItemIds(doc: CanonicalProjectDoc, composition?: string): Set<string> {
+  const items = scopeRecords(doc, 'items', composition)
+  return new Set(items.map((item) => String(item.id)))
+}
+
+/**
+ * Recomputes a queued `commitDocDiff` edit against `acceptedDoc` after an earlier in-flight edit
+ * was refused. Any edit that modified, removed, or referenced an entity created or altered by the
+ * refused edit returns `null` so it is dropped rather than partially re-applying refused items.
+ */
+function rebaseQueuedEdit(
+  baseDoc: CanonicalProjectDoc,
+  afterDoc: CanonicalProjectDoc,
+  acceptedDoc: CanonicalProjectDoc,
+  command: TimelineCommand,
+  activeComp: string | null,
+): { command: EditorCommand; afterDoc: CanonicalProjectDoc } | null {
+  const origPatch = buildMinimalSessionPatch(baseDoc, afterDoc)
+  if (!origPatch || origPatch.ops.length === 0) return null
+
+  const rebasedAfter = structuredClone(acceptedDoc)
+  for (const op of origPatch.ops) {
+    if (op.op === 'set') {
+      if (op.key === 'metadata') {
+        if (!samePatchValue(baseDoc.metadata, acceptedDoc.metadata)) return null
+        rebasedAfter.metadata = structuredClone(op.value as CanonicalProjectDoc['metadata'])
+      } else if (op.key === 'tracks') {
+        if (
+          !samePatchValue(
+            normalizeTracksForCompare(baseDoc.timeline.tracks),
+            normalizeTracksForCompare(acceptedDoc.timeline.tracks),
+          )
+        ) {
+          return null
+        }
+        rebasedAfter.timeline.tracks = structuredClone(op.value as CanonicalProjectDoc['timeline']['tracks'])
+      } else if (op.key === 'masterBusDb') {
+        if (!samePatchValue(baseDoc.timeline.masterBusDb ?? 0, acceptedDoc.timeline.masterBusDb ?? 0)) {
+          return null
+        }
+        rebasedAfter.timeline.masterBusDb = op.value as number
+      } else if (op.key === 'busAudioEq') {
+        if (!samePatchValue(baseDoc.timeline.busAudioEq ?? null, acceptedDoc.timeline.busAudioEq ?? null)) {
+          return null
+        }
+        rebasedAfter.timeline.busAudioEq = structuredClone(op.value as CanonicalProjectDoc['timeline']['busAudioEq'])
+      }
+      continue
+    }
+
+    const keyField = op.in === 'keyframes' ? 'itemId' : 'id'
+    const baseList = scopeRecords(baseDoc, op.in, op.composition)
+    const acceptedList = scopeRecords(acceptedDoc, op.in, op.composition)
+    const nextList = [...scopeRecords(rebasedAfter, op.in, op.composition)]
+
+    if (op.op === 'upsert') {
+      const id = String(op.value[keyField])
+      const baseEntity = baseList.find((entry) => String(entry[keyField]) === id)
+      const acceptedEntity = acceptedList.find((entry) => String(entry[keyField]) === id)
+      if (baseEntity !== undefined) {
+        // Modified an existing entity: reject if it only existed or differed in the refused state.
+        if (acceptedEntity === undefined || !samePatchValue(baseEntity, acceptedEntity)) return null
+        const idx = nextList.findIndex((entry) => String(entry[keyField]) === id)
+        if (idx < 0) return null
+        nextList[idx] = structuredClone(op.value)
+      } else {
+        // Created a brand-new entity: ensure it does not collide with or depend on refused state.
+        if (acceptedEntity !== undefined) return null
+        if (op.in === 'items') {
+          const trackId = typeof op.value.trackId === 'string' ? op.value.trackId : null
+          if (trackId && !scopeTrackIds(rebasedAfter, op.composition).has(trackId)) return null
+        } else if (op.in === 'keyframes') {
+          if (!scopeItemIds(rebasedAfter, op.composition).has(id)) return null
+        } else if (op.in === 'transitions') {
+          const items = scopeItemIds(rebasedAfter, op.composition)
+          const leftId = typeof op.value.leftClipId === 'string' ? op.value.leftClipId : null
+          const rightId = typeof op.value.rightClipId === 'string' ? op.value.rightClipId : null
+          if ((leftId && !items.has(leftId)) || (rightId && !items.has(rightId))) return null
+        }
+        nextList.push(structuredClone(op.value))
+      }
+      if (!setScopeRecords(rebasedAfter, op.in, op.composition, nextList)) return null
+      continue
+    }
+
+    if (op.op === 'remove') {
+      const baseEntity = baseList.find((entry) => String(entry[keyField]) === op.id)
+      const acceptedEntity = acceptedList.find((entry) => String(entry[keyField]) === op.id)
+      if (acceptedEntity === undefined) return null
+      if (baseEntity !== undefined && !samePatchValue(baseEntity, acceptedEntity)) return null
+      const filtered = nextList.filter((entry) => String(entry[keyField]) !== op.id)
+      if (!setScopeRecords(rebasedAfter, op.in, op.composition, filtered)) return null
+    }
+  }
+
+  const rebasedCommand = buildTypedEditorCommand(command, acceptedDoc, rebasedAfter, activeComp)
+  if (!rebasedCommand) return null
+  return { command: rebasedCommand, afterDoc: rebasedAfter }
+}
+
+function projectSessionOrThrow(
+  json: string,
+  currentMeta: UiDisplayMeta | null,
+): CanonicalProjectDoc {
+  try {
+    return projectSessionJsonToStores(json, currentMeta)
+  } catch (err) {
+    if (err instanceof ProjectionError) throw err
+    throw new ProjectionError(
+      err instanceof Error ? err.message : String(err),
+      err instanceof Error ? { cause: err } : undefined,
+    )
+  }
+}
 
 function ensureRecoveryListener(bridge: SessionBridge | undefined): void {
   if (!bridge?.onRecovered || subscribedRecoveryBridge === bridge) return
@@ -295,8 +468,9 @@ async function reprojectStaleSession(): Promise<void> {
     const json = await bridge.projectJson()
     if (mutationEpoch !== epoch || !settled()) return
     const currentMeta = useSessionStore.getState().displayMeta
-    const projected = projectSessionJsonToStores(json, currentMeta)
+    const projected = projectSessionOrThrow(json, currentMeta)
     projectionStale = false
+    lastAcceptedDoc = projected
     useSessionStore.setState({
       lastCommittedDoc: projected,
       displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
@@ -374,8 +548,80 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
   }
 
   /**
+   * Reconciles UI stores, revision, and undo/redo depths from the engine after a transport
+   * timeout or worker exit, without marking the project refused or dropping applied undo steps.
+   * Returns the engine revision when resync succeeded, or `null` if the engine is unreachable.
+   */
+  const tryResyncSessionFromEngine = async (bridge: SessionBridge): Promise<number | null> => {
+    try {
+      const compId = activeCompositionArg(get().activeContextKey)
+      let revision: number
+      let projectJson: string
+      let undoDepth: number | null = null
+      let redoDepth: number | null = null
+      if (bridge.snapshot) {
+        const snap = await bridge.snapshot(compId)
+        revision = snap.revision
+        projectJson = snap.projectJson
+        undoDepth = snap.undoDepth
+        redoDepth = snap.redoDepth
+      } else {
+        const [json, rev] = await Promise.all([bridge.projectJson(), bridge.revision()])
+        revision = rev
+        projectJson = json
+      }
+      const currentMeta = get().displayMeta
+      let projected: CanonicalProjectDoc | null = null
+      try {
+        projected = projectSessionOrThrow(projectJson, currentMeta)
+        projectionStale = false
+        lastAcceptedDoc = projected
+      } catch (projErr) {
+        projectionStale = true
+        lastAcceptedDoc = null
+        console.error('[useSessionStore] projection failed during resync:', projErr)
+      }
+      set((state) => {
+        const undoEntries =
+          undoDepth !== null ? trimEntriesToEngineDepth(state.undoEntries, undoDepth) : state.undoEntries
+        const redoEntries =
+          redoDepth !== null ? trimEntriesToEngineDepth(state.redoEntries, redoDepth) : state.redoEntries
+        const topUndo = undoEntries[undoEntries.length - 1]
+        const topRedo = redoEntries[redoEntries.length - 1]
+        return {
+          sessionOpen: true,
+          sessionRefusal: null,
+          revision,
+          ...(projected
+            ? {
+                lastCommittedDoc: projected,
+                displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+              }
+            : {}),
+          undoEntries,
+          redoEntries,
+          undoDepth: undoEntries.length,
+          redoDepth: redoEntries.length,
+          canUndo: undoEntries.length > 0,
+          canRedo: redoEntries.length > 0,
+          lastCommandType: topUndo?.command.type ?? null,
+          undoLabel: topUndo ? formatTimelineCommandLabel(topUndo.command) : null,
+          redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+        }
+      })
+      return revision
+    } catch (resyncErr) {
+      projectionStale = true
+      console.error('[useSessionStore] resync after transport error failed:', resyncErr)
+      return null
+    }
+  }
+
+  /**
    * Opens the session on `doc`. When the engine refuses, its reason is recorded for the user, with
-   * where to open from so the next edit can try again, and the error is rethrown.
+   * where to open from so the next edit can try again, and the error is rethrown. Transport
+   * timeouts and worker exits are never recorded as project refusals; instead the store resyncs
+   * from the engine in case the open actually completed.
    */
   const openSession = async (
     bridge: SessionBridge,
@@ -386,12 +632,22 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     try {
       const rev = await bridge.openWithJournal(JSON.stringify(doc), journalPath, media)
       refusedOpen = null
+      lastAcceptedDoc = doc
       if (get().sessionRefusal !== null) set({ sessionRefusal: null })
       return rev
     } catch (err) {
+      const classified = classifySessionError(err)
+      if (isTransportSessionError(classified)) {
+        const resyncedRev = await tryResyncSessionFromEngine(bridge)
+        if (resyncedRev !== null) {
+          refusedOpen = null
+          return resyncedRev
+        }
+        throw classified
+      }
       refusedOpen = { journalPath, media }
-      set({ sessionOpen: false, sessionRefusal: sessionRefusalReason(err) })
-      throw err
+      set({ sessionOpen: false, sessionRefusal: sessionRefusalReason(classified) })
+      throw classified
     }
   }
 
@@ -496,6 +752,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     if (bridge) {
       const media = afterDoc.media
       const ticket = get().sessionOpen ? 0 : ++editsWithoutSession
+      const queuedAtRefusalEpoch = refusalEpoch
       void enqueueBridgeTask(async () => {
         if (!get().sessionOpen) {
           // The latest edit made without a session opens it from its own timeline, so the edits
@@ -503,31 +760,87 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           if (refusedOpen && ticket === editsWithoutSession) await reopenRefusedSession(bridge, afterDoc)
           return
         }
+        let commandToSend = typedCmd
+        let appliedAfterDoc = afterDoc
+        if (queuedAtRefusalEpoch !== refusalEpoch) {
+          // An earlier edit was refused while this edit was queued against its optimistic state.
+          // Recompute against the last accepted doc, or drop if it touched refused items/state.
+          let acceptedBase = lastAcceptedDoc
+          if (!acceptedBase) {
+            try {
+              acceptedBase = JSON.parse(await bridge.projectJson()) as CanonicalProjectDoc
+              lastAcceptedDoc = acceptedBase
+            } catch (fetchErr) {
+              const classified = classifySessionError(fetchErr)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+                return
+              }
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              projectionStale = true
+              return
+            }
+          }
+          const rebased = rebaseQueuedEdit(baseDoc, afterDoc, acceptedBase, command, activeComp)
+          if (!rebased) {
+            dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+            projectionStale = true
+            return
+          }
+          commandToSend = rebased.command
+          appliedAfterDoc = rebased.afterDoc
+        }
         let delta: SessionDelta
         try {
-          delta = await bridge.applyCommand(typedCmd, undefined, media)
+          delta = await bridge.applyCommand(commandToSend, undefined, media)
         } catch (err) {
-          // The session keeps its timeline: the stores go back to it as the queue drains (edits
-          // address items by id, so the ones queued after this still apply), and the user is told.
+          const classified = classifySessionError(err)
+          if (isTransportSessionError(classified)) {
+            await tryResyncSessionFromEngine(bridge)
+            return
+          }
+          // Genuine engine refusal: record the refusal epoch so edits queued behind this one
+          // cannot partially re-apply refused items, drop its undo step, and tell the user.
+          refusalEpoch += 1
+          lastAcceptedDoc ??= baseDoc
           dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
           projectionStale = true
-          notifyRefusedChange(err)
+          notifyRefusedChange(classified)
           return
         }
-        if ((raced || racedEditDuringUndoRedo) && mutationEpoch === cmdEpoch) {
-          const json = await bridge.projectJson()
-          const currentMeta = get().displayMeta
-          const projected = projectSessionJsonToStores(json, currentMeta)
-          racedEditDuringUndoRedo = false
-          projectionStale = false
-          set({
-            revision: delta.revision,
-            lastCommittedDoc: projected,
-            displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
-          })
-          return
-        }
+        lastAcceptedDoc = appliedAfterDoc
         set({ revision: delta.revision })
+        if ((raced || racedEditDuringUndoRedo) && mutationEpoch === cmdEpoch) {
+          let json: string
+          try {
+            json = await bridge.projectJson()
+          } catch (fetchErr) {
+            const classified = classifySessionError(fetchErr)
+            if (isTransportSessionError(classified)) {
+              await tryResyncSessionFromEngine(bridge)
+            } else {
+              projectionStale = true
+              console.error('[useSessionStore] projectJson after applyCommand failed:', classified)
+            }
+            return
+          }
+          try {
+            const currentMeta = get().displayMeta
+            const projected = projectSessionOrThrow(json, currentMeta)
+            racedEditDuringUndoRedo = false
+            projectionStale = false
+            lastAcceptedDoc = projected
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: projected,
+              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+            })
+          } catch (projErr) {
+            projectionStale = true
+            console.error('[useSessionStore] UI projection failed after applyCommand:', projErr)
+          }
+          return
+        }
       })
     }
     return true
@@ -556,6 +869,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
 
     markSessionOpened: (doc, revision) => {
       refusedOpen = null
+      lastAcceptedDoc = doc
       set((state) => ({
         sessionOpen: true,
         sessionRefusal: null,
@@ -573,7 +887,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
 
     onSessionRecovered: (event) => {
       const currentMeta = get().displayMeta
-      const projected = projectSessionJsonToStores(event.projectJson, currentMeta)
+      const projected = projectSessionOrThrow(event.projectJson, currentMeta)
+      projectionStale = false
+      lastAcceptedDoc = projected
       set((state) => {
         const undoEntries = trimEntriesToEngineDepth(state.undoEntries, event.undoDepth)
         const redoEntries = trimEntriesToEngineDepth(state.redoEntries, event.redoDepth)
@@ -629,24 +945,50 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         try {
           delta = await bridge.applyCommand(command, baseRevision, media)
         } catch (err) {
+          const classified = classifySessionError(err)
+          if (isTransportSessionError(classified)) {
+            await tryResyncSessionFromEngine(bridge)
+            throw classified
+          }
           dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-          throw err
+          throw classified
         }
+        set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
         if (mutationEpoch === cmdEpoch) {
-          const json = await bridge.projectJson()
-          const currentMeta = get().displayMeta
-          const projected = projectSessionJsonToStores(json, currentMeta)
-          projectionStale = false
-          set({
-            revision: delta.revision,
-            lastCommittedDoc: projected,
-            displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
-          })
+          let json: string
+          try {
+            json = await bridge.projectJson()
+          } catch (fetchErr) {
+            const classified = classifySessionError(fetchErr)
+            if (isTransportSessionError(classified)) {
+              await tryResyncSessionFromEngine(bridge)
+            } else {
+              projectionStale = true
+              lastAcceptedDoc = null
+            }
+            throw classified
+          }
+          try {
+            const currentMeta = get().displayMeta
+            const projected = projectSessionOrThrow(json, currentMeta)
+            projectionStale = false
+            lastAcceptedDoc = projected
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: projected,
+              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+            })
+          } catch (projErr) {
+            // The command applied in the engine; keep the undo step and mark projection stale.
+            projectionStale = true
+            lastAcceptedDoc = null
+            throw projErr
+          }
         } else {
           // A newer mutation started while the session applied this command; the task that drains
           // the queue re-projects, so the stores do not keep missing this command's result.
           projectionStale = true
-          set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+          lastAcceptedDoc = null
         }
         return delta
       })
@@ -714,6 +1056,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const state = get()
       if (state.undoEntries.length === 0) return
 
+      const popped = state.undoEntries[state.undoEntries.length - 1]!
+      const bridge = getSessionBridge()
+      if (!popped.uiOnly && bridge && !state.sessionOpen) {
+        // No engine session is open (e.g. refused project): resolve cleanly with no rejection.
+        return
+      }
+
       const prevStack = {
         undoEntries: state.undoEntries,
         redoEntries: state.redoEntries,
@@ -725,7 +1074,6 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         undoLabel: state.undoLabel,
         redoLabel: state.redoLabel,
       }
-      const popped = state.undoEntries[state.undoEntries.length - 1]!
       const nextUndo = state.undoEntries.slice(0, -1)
       const nextRedo = [...state.redoEntries, popped]
       set({
@@ -748,32 +1096,63 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         return
       }
 
-      const bridge = getSessionBridge()
       if (bridge) {
         const compId = activeCompositionArg(state.activeContextKey)
         const myEpoch = ++mutationEpoch
         undoRedoInFlight += 1
         await enqueueBridgeTask(async () => {
           try {
-            const delta = await bridge.undo(compId)
-            if (mutationEpoch !== myEpoch) {
-              set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+            if (!get().sessionOpen) {
+              if (mutationEpoch === myEpoch) set(prevStack)
               return
             }
-            const json = await bridge.projectJson()
-            const currentMeta = get().displayMeta
-            const projected = projectSessionJsonToStores(json, currentMeta)
-            projectionStale = false
-            set({
-              revision: delta.revision,
-              lastCommittedDoc: projected,
-              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
-            })
-          } catch (err) {
-            if (mutationEpoch === myEpoch) {
-              set(prevStack)
+            let delta: SessionDelta
+            try {
+              delta = await bridge.undo(compId)
+            } catch (err) {
+              const classified = classifySessionError(err)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+                throw classified
+              }
+              if (mutationEpoch === myEpoch) {
+                set(prevStack)
+              }
+              throw classified
             }
-            throw err
+            set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+            if (mutationEpoch !== myEpoch) {
+              lastAcceptedDoc = null
+              return
+            }
+            let json: string
+            try {
+              json = await bridge.projectJson()
+            } catch (fetchErr) {
+              const classified = classifySessionError(fetchErr)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+              } else {
+                projectionStale = true
+                lastAcceptedDoc = null
+              }
+              throw classified
+            }
+            try {
+              const currentMeta = get().displayMeta
+              const projected = projectSessionOrThrow(json, currentMeta)
+              projectionStale = false
+              lastAcceptedDoc = projected
+              set({
+                revision: delta.revision,
+                lastCommittedDoc: projected,
+                displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+              })
+            } catch (projErr) {
+              projectionStale = true
+              lastAcceptedDoc = null
+              throw projErr
+            }
           } finally {
             undoRedoInFlight = Math.max(0, undoRedoInFlight - 1)
           }
@@ -784,6 +1163,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     redo: async () => {
       const state = get()
       if (state.redoEntries.length === 0) return
+
+      const popped = state.redoEntries[state.redoEntries.length - 1]!
+      const bridge = getSessionBridge()
+      if (!popped.uiOnly && bridge && !state.sessionOpen) {
+        // No engine session is open (e.g. refused project): resolve cleanly with no rejection.
+        return
+      }
 
       const prevStack = {
         undoEntries: state.undoEntries,
@@ -796,7 +1182,6 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         undoLabel: state.undoLabel,
         redoLabel: state.redoLabel,
       }
-      const popped = state.redoEntries[state.redoEntries.length - 1]!
       const nextRedo = state.redoEntries.slice(0, -1)
       const nextUndo = [...state.undoEntries, popped].slice(-MAX_UNDO_HISTORY)
       set({
@@ -819,32 +1204,63 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         return
       }
 
-      const bridge = getSessionBridge()
       if (bridge) {
         const compId = activeCompositionArg(state.activeContextKey)
         const myEpoch = ++mutationEpoch
         undoRedoInFlight += 1
         await enqueueBridgeTask(async () => {
           try {
-            const delta = await bridge.redo(compId)
-            if (mutationEpoch !== myEpoch) {
-              set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+            if (!get().sessionOpen) {
+              if (mutationEpoch === myEpoch) set(prevStack)
               return
             }
-            const json = await bridge.projectJson()
-            const currentMeta = get().displayMeta
-            const projected = projectSessionJsonToStores(json, currentMeta)
-            projectionStale = false
-            set({
-              revision: delta.revision,
-              lastCommittedDoc: projected,
-              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
-            })
-          } catch (err) {
-            if (mutationEpoch === myEpoch) {
-              set(prevStack)
+            let delta: SessionDelta
+            try {
+              delta = await bridge.redo(compId)
+            } catch (err) {
+              const classified = classifySessionError(err)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+                throw classified
+              }
+              if (mutationEpoch === myEpoch) {
+                set(prevStack)
+              }
+              throw classified
             }
-            throw err
+            set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+            if (mutationEpoch !== myEpoch) {
+              lastAcceptedDoc = null
+              return
+            }
+            let json: string
+            try {
+              json = await bridge.projectJson()
+            } catch (fetchErr) {
+              const classified = classifySessionError(fetchErr)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+              } else {
+                projectionStale = true
+                lastAcceptedDoc = null
+              }
+              throw classified
+            }
+            try {
+              const currentMeta = get().displayMeta
+              const projected = projectSessionOrThrow(json, currentMeta)
+              projectionStale = false
+              lastAcceptedDoc = projected
+              set({
+                revision: delta.revision,
+                lastCommittedDoc: projected,
+                displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+              })
+            } catch (projErr) {
+              projectionStale = true
+              lastAcceptedDoc = null
+              throw projErr
+            }
           } finally {
             undoRedoInFlight = Math.max(0, undoRedoInFlight - 1)
           }
@@ -897,12 +1313,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         await enqueueBridgeTask(async () => {
           if (get().pendingRecovery) return
           const rev = await openSession(bridge, doc, journalPath, media ?? doc.media)
-          set({
+          set((state) => ({
             sessionOpen: true,
             revision: rev,
-            lastCommittedDoc: doc,
-            displayMeta: mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta()),
-          })
+            lastCommittedDoc: state.sessionOpen && state.lastCommittedDoc ? state.lastCommittedDoc : doc,
+            displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
+          }))
         })
       }
       return status
@@ -951,7 +1367,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         )
         const json = await bridge.projectJson()
         const currentMeta = get().displayMeta
-        const projected = projectSessionJsonToStores(json, currentMeta)
+        const projected = projectSessionOrThrow(json, currentMeta)
+        projectionStale = false
+        lastAcceptedDoc = projected
         set({
           pendingRecovery: null,
           sessionOpen: true,
@@ -994,6 +1412,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       projectionStale = false
       refusedOpen = null
       editsWithoutSession = 0
+      refusalEpoch = 0
+      lastAcceptedDoc = null
       set({
         revision: 0,
         canUndo: false,

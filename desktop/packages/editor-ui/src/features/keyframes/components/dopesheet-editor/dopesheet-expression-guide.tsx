@@ -32,19 +32,19 @@ export function DopesheetExpressionGuide({
       role="region"
       aria-label={t('expressions.editor.guide')}
     >
-      <div className="flex h-6 flex-shrink-0 items-center border-b border-border/60 px-1">
+      <div className="flex min-h-6 flex-shrink-0 flex-wrap items-center gap-y-0.5 border-b border-border/60 px-1 py-0.5">
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="h-5 gap-1 px-1.5 text-[9px]"
+          className="h-5 shrink-0 gap-1 whitespace-nowrap px-1.5 text-[9px]"
           onClick={onClose}
           aria-label={t('expressions.editor.closeGuide')}
         >
-          <ArrowLeft className="h-2.5 w-2.5" />
+          <ArrowLeft className="h-2.5 w-2.5 shrink-0" />
           {t('expressions.editor.syntax')}
         </Button>
-        <div className="ml-1 flex min-w-0 flex-1 items-center gap-0.5" role="tablist">
+        <div className="ml-1 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" role="tablist">
           {EXPRESSION_GUIDE_SECTIONS.map((section) => (
             <button
               key={section.id}
@@ -52,7 +52,7 @@ export function DopesheetExpressionGuide({
               role="tab"
               aria-selected={activeSection === section.id}
               className={cn(
-                'h-5 rounded px-1.5 text-[8px] text-muted-foreground hover:bg-accent hover:text-foreground',
+                'h-5 shrink-0 whitespace-nowrap rounded px-1.5 text-[8px] text-muted-foreground hover:bg-accent hover:text-foreground',
                 activeSection === section.id && 'bg-accent text-foreground',
               )}
               onClick={() => setActiveSection(section.id)}

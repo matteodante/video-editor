@@ -123,6 +123,8 @@ export interface DopesheetClassicPresentationProps
       | 'sheetBodyElement'
       | 'skimPlayheadOverlayElement'
       | 'playheadOverlayElement'
+      | 'expressionDockElement'
+      | 'expressionReferenceDrag'
     > {
   width: number
   t: TFunction
@@ -156,6 +158,8 @@ export function DopesheetClassicPresentation({
   playheadOverlayElement,
   rulerHeaderElement,
   sheetBodyElement,
+  expressionDockElement,
+  expressionReferenceDrag,
 }: DopesheetClassicPresentationProps) {
   return (
     <div
@@ -214,6 +218,13 @@ export function DopesheetClassicPresentation({
         {rulerHeaderElement}
         {sheetBodyElement}
       </div>
+      {expressionDockElement}
+      {expressionReferenceDrag ? (
+        <PickWhipOverlay
+          presentation={expressionReferenceDrag.presentation}
+          testId="expression-reference-pick-whip"
+        />
+      ) : null}
     </div>
   )
 

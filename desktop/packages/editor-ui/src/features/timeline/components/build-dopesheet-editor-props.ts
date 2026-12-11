@@ -93,6 +93,7 @@ export interface DopesheetEditorPropsInput {
   handleRemovePropertyLink: DopesheetProps['onRemovePropertyLink']
   handleSetPropertyExpression: DopesheetProps['onSetPropertyExpression']
   handleRemovePropertyExpression: DopesheetProps['onRemovePropertyExpression']
+  onExpressionDockHeightChange?: DopesheetProps['onExpressionDockHeightChange']
 
   hiddenVectorPropertyRows: DopesheetProps['hiddenPropertyRows']
   compoundPropertyRows: DopesheetProps['compoundPropertyRows']
@@ -313,6 +314,7 @@ export function buildDopesheetEditorProps({
   handleRemovePropertyLink,
   handleSetPropertyExpression,
   handleRemovePropertyExpression,
+  onExpressionDockHeightChange,
   hiddenVectorPropertyRows,
   compoundPropertyRows,
   compoundSecondaryProperties,
@@ -432,6 +434,7 @@ export function buildDopesheetEditorProps({
     onRemovePropertyLink: handleRemovePropertyLink,
     onSetPropertyExpression: handleSetPropertyExpression,
     onRemovePropertyExpression: handleRemovePropertyExpression,
+    onExpressionDockHeightChange,
     hiddenPropertyRows: buildHiddenPropertyRows(
       selectedItemForEditor,
       hiddenVectorPropertyRows,

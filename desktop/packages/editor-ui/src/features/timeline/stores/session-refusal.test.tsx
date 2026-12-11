@@ -5,7 +5,16 @@ vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn(), success: v
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { toast } from 'sonner'
-import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
+import {
+  classifySessionError,
+  EngineRefusalError,
+  ProjectionError,
+  TransportTimeoutError,
+  WorkerExitedError,
+  type EditorCommand,
+  type HostBridge,
+  type SessionBridge,
+} from '@editor/host-bridge'
 import { i18n, i18nReady } from '@/i18n'
 import { useSelectionStore } from '@/shared/state/selection'
 import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
@@ -15,7 +24,7 @@ import { useItemsStore } from './items-store'
 import { useSessionStore } from './session-store'
 import { buildCanonicalProjectSnapshot, type CanonicalProjectDoc } from './session-projection'
 import { refusedItemId, sessionRefusalReason } from './session-refusal'
-import { isReversingVideoRefused, moveItem, removeItems, reverseItems, updateItem } from './actions/item-actions'
+import { addItems, isReversingVideoRefused, moveItem, removeItems, reverseItems, updateItem } from './actions/item-actions'
 import { useReverseConformDialogStore } from './reverse-conform-dialog-store'
 import { rippleTrimItem, rollingTrimItems, slideItem, slipItem } from './actions/edit/trim-actions'
 import { performInsertEdit, performOverwriteEdit } from './actions/source-edit-actions'
@@ -241,6 +250,31 @@ describe('a project the engine refuses to open', () => {
     expect(session.applied).toEqual([])
     expect(useSessionStore.getState().sessionOpen).toBe(true)
   })
+
+  it('resolves undo and redo cleanly without rejecting while no engine session is open (#9)', async () => {
+    await openRefusedProject()
+    const bridge = window.editorHost!.session!
+    const undoSpy = vi.spyOn(bridge, 'undo')
+    const redoSpy = vi.spyOn(bridge, 'redo')
+
+    moveItem('clip-c', 90)
+    await useSessionStore.getState().flush()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    await expect(useSessionStore.getState().undo()).resolves.toBeUndefined()
+    expect(undoSpy).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    // Seed a non-uiOnly redo entry to verify redo also resolves cleanly without a session.
+    useSessionStore.setState({
+      redoEntries: [{ command: { type: 'MOVE_ITEM' }, timestamp: 1 }],
+      redoDepth: 1,
+      canRedo: true,
+    })
+    await expect(useSessionStore.getState().redo()).resolves.toBeUndefined()
+    expect(redoSpy).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().redoDepth).toBe(1)
+  })
 })
 
 describe('a change the open session refuses', () => {
@@ -291,6 +325,187 @@ describe('a change the open session refuses', () => {
     ])
     expect(isReversingVideoRefused(['clip-a'])).toBe(false)
     expect(isReversingVideoRefused(['aud'])).toBe(false)
+  })
+
+  it('drops a queued drag of a pasted clip behind a refused paste so the refused clip is never created (#51)', async () => {
+    const g = globalThis as unknown as { window: { editorHost: Partial<HostBridge> } }
+    const orig = g.window.editorHost.session!
+    let releasePaste!: () => void
+    const pasteGate = new Promise<void>((resolve) => {
+      releasePaste = resolve
+    })
+    let applyCalls = 0
+    const appliedOps: EditorCommand[] = []
+    g.window.editorHost = {
+      ...g.window.editorHost,
+      session: {
+        ...orig,
+        applyCommand: async (command, baseRevision, media) => {
+          applyCalls += 1
+          if (applyCalls === 1) await pasteGate
+          const cmd = typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command
+          appliedOps.push(cmd)
+          return orig.applyCommand(command, baseRevision, media)
+        },
+      },
+    }
+
+    // Edit 1 (in flight): paste a valid clip alongside a reversed video clip (refused by engine).
+    addItems([clip('pasted-1', 100), clip('pasted-2', 130, { isReversed: true })])
+    // Edit 2 (queued behind the in-flight paste): drag one of the optimistically pasted clips.
+    moveItem('pasted-1', 120)
+
+    releasePaste()
+    await useSessionStore.getState().flush()
+
+    // Only the paste was attempted; the queued drag of pasted-1 must NOT have been sent.
+    expect(appliedOps).toHaveLength(1)
+    const engineDoc = JSON.parse(await g.window.editorHost.session!.projectJson()) as CanonicalProjectDoc
+    expect((engineDoc.timeline.items as Array<{ id: string }>).map((i) => i.id)).toEqual(['clip-a', 'clip-c'])
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-a', 'clip-c'])
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+    expect(warnings()).toEqual([i18n.t('sessionRefusal.changeRefused', { reason: REASON.replace('clip-b', 'pasted-2') })])
+  })
+})
+
+describe('typed session failure classification: refusal vs projection error vs transport timeout/exit (#10/#48)', () => {
+  beforeAll(async () => {
+    await i18nReady
+  })
+
+  beforeEach(async () => {
+    vi.mocked(toast.warning).mockClear()
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([clip('clip-a', 0), clip('clip-c', 60)])
+    installTestSessionBridge()
+    useSessionStore.getState().resetSession()
+    await useSessionStore.getState().openSessionForProject('p', buildCanonicalProjectSnapshot()!, '/journal', {})
+  })
+
+  afterEach(() => {
+    useSessionStore.getState().resetSession()
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    if (g.window?.editorHost) g.window.editorHost = { ...g.window.editorHost, session: undefined }
+  })
+
+  it('classifies IPC-wrapped engine refusals, timeouts, worker exits and projection errors', () => {
+    const timeout = classifySessionError(
+      new Error("Error invoking remote method 'editor:session:applyCommand': TransportTimeoutError: engine worker timed out waiting for applyCommand"),
+    )
+    expect(timeout).toBeInstanceOf(TransportTimeoutError)
+    expect(timeout.message).toBe('engine worker timed out waiting for applyCommand')
+
+    const exited = classifySessionError(
+      new Error("Error invoking remote method 'editor:session:applyCommand': WorkerExitedError: engine worker exited (1)"),
+    )
+    expect(exited).toBeInstanceOf(WorkerExitedError)
+    expect(exited.message).toBe('engine worker exited (1)')
+
+    const refusal = classifySessionError(
+      new Error(`Error invoking remote method 'editor:session:openWithJournal': EngineRefusalError: ${REASON}`),
+    )
+    expect(refusal).toBeInstanceOf(EngineRefusalError)
+    expect(sessionRefusalReason(refusal)).toBe(REASON)
+
+    const proj = classifySessionError(new ProjectionError('bad store shape'))
+    expect(proj).toBeInstanceOf(ProjectionError)
+  })
+
+  it('does not treat a UI projection failure after engine apply as a refusal or drop the undo entry', async () => {
+    const bridge = window.editorHost!.session!
+    vi.spyOn(bridge, 'projectJson').mockResolvedValueOnce('{invalid json')
+
+    await expect(
+      useSessionStore.getState().dispatchCommand(
+        { op: 'setProjectMetadata', master_bus_db: -4 },
+        { type: 'SET_MASTER_BUS_DB' },
+      ),
+    ).rejects.toBeInstanceOf(ProjectionError)
+
+    expect(useSessionStore.getState().undoEntries.map((e) => e.command.type)).toEqual(['SET_MASTER_BUS_DB'])
+    expect(useSessionStore.getState().sessionRefusal).toBeNull()
+    expect(warnings()).toEqual([])
+  })
+
+  it('does not drop the undo step or show a refusal toast on transport timeout, and resyncs snapshot and undo depth', async () => {
+    const bridge = window.editorHost!.session!
+    const movedDoc = structuredClone(buildCanonicalProjectSnapshot()!)
+    ;(movedDoc.timeline.items as Array<{ id: string; from: number }>).find((i) => i.id === 'clip-c')!.from = 95
+
+    vi.spyOn(bridge, 'applyCommand').mockRejectedValueOnce(
+      new TransportTimeoutError('engine worker timed out waiting for applyCommand'),
+    )
+    vi.spyOn(bridge, 'snapshot').mockResolvedValueOnce({
+      revision: 4,
+      projectJson: JSON.stringify(movedDoc),
+      undoDepth: 1,
+      redoDepth: 0,
+    })
+
+    moveItem('clip-c', 95)
+    await useSessionStore.getState().flush()
+
+    expect(warnings()).toEqual([])
+    expect(useSessionStore.getState().sessionRefusal).toBeNull()
+    expect(useSessionStore.getState().sessionOpen).toBe(true)
+    expect(useSessionStore.getState().revision).toBe(4)
+    expect(useSessionStore.getState().undoEntries.map((e) => e.command.type)).toEqual(['MOVE_ITEM'])
+    expect(useItemsStore.getState().itemById['clip-c']?.from).toBe(95)
+  })
+
+  it('resyncs canonical snapshot and undo depth when the worker exits during a command without marking refusal', async () => {
+    const bridge = window.editorHost!.session!
+    const canonicalDoc = structuredClone(buildCanonicalProjectSnapshot()!)
+
+    vi.spyOn(bridge, 'applyCommand').mockRejectedValueOnce(
+      new WorkerExitedError('engine worker exited (1)', { exitCode: 1 }),
+    )
+    vi.spyOn(bridge, 'snapshot').mockResolvedValueOnce({
+      revision: 1,
+      projectJson: JSON.stringify(canonicalDoc),
+      undoDepth: 0,
+      redoDepth: 0,
+    })
+
+    moveItem('clip-c', 110)
+    await useSessionStore.getState().flush()
+
+    expect(warnings()).toEqual([])
+    expect(useSessionStore.getState().sessionRefusal).toBeNull()
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+    expect(useItemsStore.getState().itemById['clip-c']?.from).toBe(60)
+  })
+
+  it('does not mark the project refused when openWithJournal times out, and resyncs if the worker opened it', async () => {
+    const bridge = window.editorHost!.session!
+    const doc = buildCanonicalProjectSnapshot()!
+
+    vi.spyOn(bridge, 'openWithJournal').mockRejectedValueOnce(
+      new TransportTimeoutError('engine worker timed out waiting for openWithJournal'),
+    )
+    vi.spyOn(bridge, 'snapshot').mockResolvedValueOnce({
+      revision: 3,
+      projectJson: JSON.stringify(doc),
+      undoDepth: 0,
+      redoDepth: 0,
+    })
+
+    await useSessionStore.getState().openSessionForProject('p', doc, '/journal', {})
+    expect(useSessionStore.getState().sessionOpen).toBe(true)
+    expect(useSessionStore.getState().sessionRefusal).toBeNull()
+    expect(useSessionStore.getState().revision).toBe(3)
+
+    // When both openWithJournal and resync fail with a transport error, sessionRefusal still stays null.
+    vi.spyOn(bridge, 'openWithJournal').mockRejectedValueOnce(
+      new WorkerExitedError('engine worker exited (1)', { exitCode: 1 }),
+    )
+    vi.spyOn(bridge, 'snapshot').mockRejectedValueOnce(
+      new WorkerExitedError('engine worker is not running for sessionSnapshot'),
+    )
+    await expect(useSessionStore.getState().openSessionForProject('p', doc, '/journal', {})).rejects.toBeInstanceOf(
+      WorkerExitedError,
+    )
+    expect(useSessionStore.getState().sessionRefusal).toBeNull()
   })
 })
 

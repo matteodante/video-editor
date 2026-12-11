@@ -985,6 +985,8 @@ export const DopesheetEditor = memo(function DopesheetEditor({
         playheadOverlayElement={playheadOverlayElement}
         rulerHeaderElement={rulerHeaderElement}
         sheetBodyElement={sheetBodyElement}
+        expressionDockElement={expressionDockElement}
+        expressionReferenceDrag={expressionReferenceDrag}
       />
     )
   }
