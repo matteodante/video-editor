@@ -10,6 +10,7 @@ use crate::audio::mixer::{
     AudioBus, AudioSend, AutomationLane, FADER_MAX_DB, FADER_MIN_DB, Routing, SEND_MAX_DB,
     SEND_MIN_DB, record, would_loop,
 };
+use crate::audio_dsp::normalize_dsp_order;
 use crate::keyframes::{ItemKeyframes, KeyframeLane, UnifiedKeyframe};
 use crate::project::types::{AudioItem, Track};
 use crate::project::{Content, Project, Timeline};
@@ -230,6 +231,8 @@ pub(super) fn exec(
                 .filter(|t| {
                     t.routing.output.as_deref() == Some(id.as_str())
                         || t.routing.sends.iter().any(|s| s.bus_id == *id)
+                        || t.routing.dsp.compressor.sidechain_strip_id.as_deref()
+                            == Some(id.as_str())
                 })
                 .map(|t| t.id.clone())
                 .collect();
@@ -242,6 +245,9 @@ pub(super) fn exec(
                     r.output = removed.routing.output.clone();
                 }
                 r.sends.retain(|s| s.bus_id != *id);
+                if r.dsp.compressor.sidechain_strip_id.as_deref() == Some(id.as_str()) {
+                    r.dsp.compressor.sidechain_strip_id = None;
+                }
             };
             tl.tracks.iter_mut().for_each(|t| reroute(&mut t.routing));
             tl.audio_buses
@@ -426,6 +432,104 @@ pub(super) fn exec(
             item_id,
             targets,
         } => map_clip_channels(project, composition_id.as_deref(), item_id, targets, delta),
+        Command::SetStripDsp { strip_id, dsp } => {
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            if let Some(sc_id) = dsp.compressor.sidechain_strip_id.as_deref()
+                && !sc_id.trim().is_empty()
+            {
+                if sc_id == strip_id {
+                    return Err(invalid(
+                        "a strip cannot sidechain its compressor from itself",
+                    ));
+                }
+                let _ = strip(tl, sc_id)?;
+            }
+            let inverse = strip_snapshot(tl, &s);
+            let mut next = (**dsp).clone();
+            next.sanitize();
+            routing_mut(tl, &s).dsp = next;
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::UpdateStripDsp { strip_id, patch } => {
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            if let Some(comp) = &patch.compressor
+                && let Some(sc_id) = comp.sidechain_strip_id.as_deref()
+                && !sc_id.trim().is_empty()
+            {
+                if sc_id == strip_id {
+                    return Err(invalid(
+                        "a strip cannot sidechain its compressor from itself",
+                    ));
+                }
+                let _ = strip(tl, sc_id)?;
+            }
+            let inverse = strip_snapshot(tl, &s);
+            routing_mut(tl, &s).dsp.apply_patch(patch);
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::BypassStripDsp {
+            strip_id,
+            bypass,
+            processor,
+        } => {
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            let dsp = &mut routing_mut(tl, &s).dsp;
+            match processor {
+                None => dsp.bypass = *bypass,
+                Some(kind) => dsp.set_processor_enabled(*kind, !*bypass),
+            }
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::ReorderStripDsp { strip_id, order } => {
+            if order.is_empty() {
+                return Err(invalid("DSP order must list at least one processor"));
+            }
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            routing_mut(tl, &s).dsp.order = normalize_dsp_order(order);
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
+        Command::NormalizeStripLoudness {
+            strip_id,
+            target_lufs,
+            measured_lufs,
+            true_peak_limit_dbtp,
+            measured_true_peak_dbtp,
+        } => {
+            let target = finite(*target_lufs, "targetLufs")?;
+            let measured = finite(*measured_lufs, "measuredLufs")?;
+            let tp_limit = true_peak_limit_dbtp
+                .map(|v| finite(v, "truePeakLimitDbtp"))
+                .transpose()?;
+            let measured_tp = measured_true_peak_dbtp
+                .map(|v| finite(v, "measuredTruePeakDbtp"))
+                .transpose()?;
+            let tl = &mut project.timeline;
+            let s = strip(tl, strip_id)?;
+            let inverse = strip_snapshot(tl, &s);
+            let ln = &mut routing_mut(tl, &s).dsp.loudness_normalizer;
+            ln.enabled = true;
+            ln.target_lufs = target;
+            ln.measured_lufs = Some(measured);
+            if let Some(lim) = tp_limit {
+                ln.true_peak_limit_dbtp = lim;
+            }
+            if let Some(tp) = measured_tp {
+                ln.measured_true_peak_dbtp = Some(tp);
+            }
+            ln.sanitize();
+            mixer_delta(delta, &[strip_id]);
+            Ok(inverse)
+        }
         _ => Err(invalid(format!(
             "`{}` is not a mixer command",
             cmd.catalog_name()

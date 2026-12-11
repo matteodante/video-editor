@@ -29,6 +29,7 @@ import {
   type MixerStripView,
 } from '../model/mixer-model'
 import { useMixerStore } from '../stores/mixer-store'
+import { DspRackControl } from './dsp'
 import { LaneSlider } from './lane-slider'
 import { LoudnessReadout, type LoudnessField } from './loudness-readout'
 import { PeakMeter } from './peak-meter'
@@ -40,11 +41,18 @@ const fractionToPan = (fraction: number) => Math.round((fraction * 2 - 1) * 100)
 interface MixerStripProps {
   strip: MixerStripView
   buses: readonly AudioBus[]
+  allStrips: readonly { id: string; name: string }[]
   playing: boolean
   fps: number
 }
 
-export const MixerStrip = memo(function MixerStrip({ strip, buses, playing, fps }: MixerStripProps) {
+export const MixerStrip = memo(function MixerStrip({
+  strip,
+  buses,
+  allStrips,
+  playing,
+  fps,
+}: MixerStripProps) {
   const { t } = useTranslation()
   const automationMode = useMixerStore((s) => s.automationModes[strip.id] ?? 'read')
   const laneVisible = useMixerStore((s) => !!s.visibleLanes[strip.id])
@@ -82,6 +90,10 @@ export const MixerStrip = memo(function MixerStrip({ strip, buses, playing, fps 
 
   const outputs = outputChoices(strip, buses)
   const sendTargets = sendChoices(strip, buses)
+  const sidechainOptions = useMemo(
+    () => allStrips.filter((s) => s.id !== strip.id),
+    [allStrips, strip.id],
+  )
 
   const setOutput = (value: string) => {
     const output = value === MASTER_VALUE ? null : value
@@ -246,6 +258,13 @@ export const MixerStrip = memo(function MixerStrip({ strip, buses, playing, fps 
             </DropdownMenu>
           )}
         </div>
+
+        <DspRackControl
+          stripId={strip.id}
+          stripName={strip.name}
+          dsp={strip.dsp}
+          sidechainOptions={sidechainOptions}
+        />
 
         <div className="grid grid-cols-2 gap-0.5" role="group" aria-label={t('audioMixer.automation.mode')}>
           {(['read', 'touch'] as const).map((mode) => (

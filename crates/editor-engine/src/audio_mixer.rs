@@ -15,6 +15,7 @@
 //! are mixed in chunks, with identical results for any split (every stage keeps its state from sample to
 //! sample).
 
+use crate::audio_dsp::ChannelStripProcessor;
 use editor_core::audio::mixer::{LaneCursor, MixStrip, pan_gains};
 use editor_core::audio::{
     AudioClip, AudioPlan, MIX_RATE, db_to_gain, fade_in_gain, fade_out_gain, sample_at,
@@ -76,6 +77,8 @@ pub struct StripMeter {
     pub integrated: f64,
     pub volume_db: f64,
     pub pan: f64,
+    /// Peak dynamics gain reduction (compressor / limiter) over the last block, in dB (`>= 0.0`).
+    pub gain_reduction_db: f32,
 }
 
 impl Default for StripMeter {
@@ -90,6 +93,7 @@ impl Default for StripMeter {
             integrated: f64::NEG_INFINITY,
             volume_db: 0.0,
             pan: 0.0,
+            gain_reduction_db: 0.0,
         }
     }
 }
@@ -264,9 +268,11 @@ struct StripState {
     volume_cursor: LaneCursor,
     pan_cursor: LaneCursor,
     live: Option<usize>,
+    dsp: ChannelStripProcessor,
     loudness: LoudnessMeter,
     peak: [f32; 2],
     sum_sq: [f64; 2],
+    gain_reduction_db: f32,
     /// The fader (dB) and pan at the last sample mixed.
     played: (f64, f64),
 }
@@ -281,9 +287,11 @@ impl StripState {
             volume_cursor: LaneCursor::default(),
             pan_cursor: LaneCursor::default(),
             live: None,
+            dsp: ChannelStripProcessor::new(DSP_SAMPLE_RATE),
             loudness: LoudnessMeter::stereo(false),
             peak: [0.0; 2],
             sum_sq: [0.0; 2],
+            gain_reduction_db: 0.0,
             played: (0.0, 0.0),
         }
     }
@@ -634,6 +642,9 @@ impl AudioMixer {
             self.scratch_strips.clear();
             self.meters.resize(plan.strips.len(), StripMeter::default());
         }
+        for (st, s) in self.strips.iter_mut().zip(&plan.strips) {
+            st.dsp.update_config(&s.dsp);
+        }
 
         self.bus_eq = plan
             .bus_audio_eq
@@ -715,6 +726,9 @@ impl AudioMixer {
         if let Some((_, b)) = &mut self.bus_eq {
             b.reset();
         }
+        for s in &mut self.strips {
+            s.dsp.reset();
+        }
         self.reset_loudness();
         self.last_end_sample = None;
         self.arm_ramp();
@@ -762,6 +776,7 @@ impl AudioMixer {
         for s in &mut self.strips {
             s.peak = [0.0; 2];
             s.sum_sq = [0.0; 2];
+            s.gain_reduction_db = 0.0;
         }
         if frames == 0 {
             return MixMeter::default();
@@ -814,6 +829,7 @@ impl AudioMixer {
                 integrated: s.loudness.integrated(),
                 volume_db: s.played.0,
                 pan: s.played.1,
+                gain_reduction_db: s.gain_reduction_db,
             };
         }
         MixMeter {
@@ -861,12 +877,26 @@ impl AudioMixer {
         for i in 0..plan.strips.len() {
             let strip = &plan.strips[i];
             let (head, tail) = self.strips.split_at_mut(i + 1);
-            let s = &mut head[i];
+            let (prev, current_slice) = head.split_at_mut(i);
+            let s = &mut current_slice[0];
             if strip.muted {
                 // Silent, sends included; the loudness windows see the silence.
                 self.master32[..frames * 2].fill(0.0);
                 s.loudness.push_interleaved(&self.master32[..frames * 2]);
                 continue;
+            }
+            if s.dsp.is_active() {
+                let sidechain = strip.sidechain_source.and_then(|sc_idx| {
+                    if sc_idx < i {
+                        Some(&prev[sc_idx].input[..frames * 2])
+                    } else if sc_idx > i {
+                        tail.get(sc_idx - i - 1).map(|st| &st.input[..frames * 2])
+                    } else {
+                        None
+                    }
+                });
+                s.dsp.process_block(&mut s.input[..frames * 2], sidechain);
+                s.gain_reduction_db = s.gain_reduction_db.max(s.dsp.gain_reduction_db() as f32);
             }
             for send in strip.sends.iter().filter(|x| x.pre_fader) {
                 let target = &mut tail[send.target - i - 1].input;

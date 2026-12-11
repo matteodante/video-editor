@@ -93,6 +93,82 @@
       },
       "apply": "チャンネルを割り当て",
       "cancel": "キャンセル"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "{{name}} の DSP ラック",
+      "rackTitle": "{{name}} — DSP ラック",
+      "activeSummary": "{{count}} 個が有効",
+      "bypassAll": "すべての DSP をバイパス",
+      "resetRack": "DSP ラックをリセット",
+      "moveUp": "プロセッサを上へ移動",
+      "moveDown": "プロセッサを下へ移動",
+      "toggleModule": "{{module}} を切り替え",
+      "voiceIsoShort": "音声",
+      "modules": {
+        "voiceIsolation": "音声分離",
+        "noiseGate": "ノイズゲート",
+        "deEsser": "ディエッサー",
+        "parametricEq": "パラメトリック EQ",
+        "compressor": "コンプレッサー",
+        "loudnessNormalizer": "ラウドネス正規化",
+        "limiter": "ブリックウォールリミッター"
+      },
+      "voiceIsolation": {
+        "amount": "分離量",
+        "hint": "クラウド送信なしのローカル・リアルタイム対話ノイズ除去と音声分離。",
+        "stripKnob": "{{name}} の音声分離"
+      },
+      "parametricEq": {
+        "outputGain": "出力",
+        "bandLabel": "バンド {{index}}",
+        "freq": "周波数",
+        "gain": "ゲイン",
+        "q": "Q",
+        "types": {
+          "high-pass": "ハイパス",
+          "low-shelf": "ローシェルフ",
+          "peaking": "ベル",
+          "high-shelf": "ハイシェルフ",
+          "low-pass": "ローパス",
+          "notch": "ノッチ"
+        }
+      },
+      "compressor": {
+        "gainReduction": "ゲインリダクション",
+        "threshold": "スレッショルド",
+        "ratio": "レシオ",
+        "attack": "アタック",
+        "release": "リリース",
+        "knee": "ニー",
+        "makeup": "メイクアップ",
+        "sidechain": "サイドチェーン",
+        "sidechainNone": "内部"
+      },
+      "limiter": {
+        "ceiling": "シーリング",
+        "release": "リリース",
+        "lookahead": "先読み"
+      },
+      "noiseGate": {
+        "threshold": "スレッショルド",
+        "range": "レンジ",
+        "attack": "アタック",
+        "hold": "ホールド",
+        "release": "リリース",
+        "hysteresis": "ヒステリシス"
+      },
+      "deEsser": {
+        "frequency": "中心周波数",
+        "threshold": "スレッショルド",
+        "maxReduction": "最大リダクション",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "目標値",
+        "truePeakGuard": "TP 上限",
+        "apply": "ラウドネスを正規化"
+      }
     }
   }
 }

@@ -1983,6 +1983,7 @@ impl EnginePlayback {
                     integrated: finite(s.meter.integrated),
                     volume_db: s.meter.volume_db,
                     pan: s.meter.pan,
+                    gain_reduction_db: f64::from(s.meter.gain_reduction_db),
                 })
                 .collect(),
             loudness: LoudnessJs {
@@ -2572,6 +2573,7 @@ pub struct StripTelemetryJs {
     pub integrated: Option<f64>,
     pub volume_db: f64,
     pub pan: f64,
+    pub gain_reduction_db: f64,
 }
 
 /// The master's BS.1770 loudness (LUFS) and maximum true-peak (dB TP) since playback started from a

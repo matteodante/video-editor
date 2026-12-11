@@ -93,6 +93,82 @@
       },
       "apply": "Mapear canais",
       "cancel": "Cancelar"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "Rack DSP de {{name}}",
+      "rackTitle": "{{name}} — Rack DSP",
+      "activeSummary": "{{count}} ativos",
+      "bypassAll": "Ignorar todo o DSP",
+      "resetRack": "Redefinir rack DSP",
+      "moveUp": "Mover processador para cima",
+      "moveDown": "Mover processador para baixo",
+      "toggleModule": "Alternar {{module}}",
+      "voiceIsoShort": "Voz",
+      "modules": {
+        "voiceIsolation": "Isolamento de voz",
+        "noiseGate": "Noise Gate",
+        "deEsser": "De-Esser",
+        "parametricEq": "EQ paramétrico",
+        "compressor": "Compressor",
+        "loudnessNormalizer": "Normalização de loudness",
+        "limiter": "Limitador brickwall"
+      },
+      "voiceIsolation": {
+        "amount": "Isolamento",
+        "hint": "Redução de ruído de diálogo e isolamento de voz local em tempo real sem nuvem.",
+        "stripKnob": "Isolamento de voz de {{name}}"
+      },
+      "parametricEq": {
+        "outputGain": "Saída",
+        "bandLabel": "Banda {{index}}",
+        "freq": "Freq",
+        "gain": "Ganho",
+        "q": "Q",
+        "types": {
+          "high-pass": "Passa-alta",
+          "low-shelf": "Low Shelf",
+          "peaking": "Sino",
+          "high-shelf": "High Shelf",
+          "low-pass": "Passa-baixa",
+          "notch": "Notch"
+        }
+      },
+      "compressor": {
+        "gainReduction": "Redução de ganho",
+        "threshold": "Limiar",
+        "ratio": "Razão",
+        "attack": "Ataque",
+        "release": "Liberação",
+        "knee": "Knee",
+        "makeup": "Compensação",
+        "sidechain": "Sidechain",
+        "sidechainNone": "Interno"
+      },
+      "limiter": {
+        "ceiling": "Teto",
+        "release": "Liberação",
+        "lookahead": "Antecipação"
+      },
+      "noiseGate": {
+        "threshold": "Limiar",
+        "range": "Alcance",
+        "attack": "Ataque",
+        "hold": "Sustentação",
+        "release": "Liberação",
+        "hysteresis": "Histerese"
+      },
+      "deEsser": {
+        "frequency": "Frequência",
+        "threshold": "Limiar",
+        "maxReduction": "Redução máx.",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "Alvo",
+        "truePeakGuard": "Teto TP",
+        "apply": "Normalizar loudness"
+      }
     }
   }
 }

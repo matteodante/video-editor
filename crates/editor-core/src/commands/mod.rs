@@ -305,6 +305,36 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: true,
     },
     CommandMeta {
+        name: "setStripDsp",
+        domain: "mixer",
+        description: "Replace a track or bus strip's channel-strip DSP rack configuration",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "updateStripDsp",
+        domain: "mixer",
+        description: "Partially update a track or bus strip's channel-strip DSP processors (EQ, compressor, limiter, gate, de-esser, loudness normalizer, voice isolation)",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "bypassStripDsp",
+        domain: "mixer",
+        description: "Toggle bypass on a strip's entire DSP rack or an individual DSP processor",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "reorderStripDsp",
+        domain: "mixer",
+        description: "Reorder the channel-strip DSP processor chain on a track or submix bus",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "normalizeStripLoudness",
+        domain: "mixer",
+        description: "Enable integrated LUFS loudness normalization with true-peak guard on a track or bus strip",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "deleteSourceRanges",
         domain: "timeline",
         description: "Cut source-time ranges (transcript words, sentences or pauses) from one or more clips and their synced sound, rippling unlocked tracks and rippleTrackIds while leaving lockedTrackIds untouched",
@@ -775,6 +805,33 @@ pub enum Command {
         item_id: String,
         targets: Vec<audio::ChannelTarget>,
     },
+    SetStripDsp {
+        strip_id: String,
+        dsp: Box<crate::audio_dsp::ChannelStripDsp>,
+    },
+    UpdateStripDsp {
+        strip_id: String,
+        patch: Box<crate::audio_dsp::ChannelStripDspPatch>,
+    },
+    BypassStripDsp {
+        strip_id: String,
+        bypass: bool,
+        #[serde(default)]
+        processor: Option<crate::audio_dsp::DspProcessorKind>,
+    },
+    ReorderStripDsp {
+        strip_id: String,
+        order: Vec<crate::audio_dsp::DspProcessorKind>,
+    },
+    NormalizeStripLoudness {
+        strip_id: String,
+        target_lufs: f64,
+        measured_lufs: f64,
+        #[serde(default)]
+        true_peak_limit_dbtp: Option<f64>,
+        #[serde(default)]
+        measured_true_peak_dbtp: Option<f64>,
+    },
     DeleteSourceRanges {
         #[serde(default)]
         composition_id: Option<String>,
@@ -941,6 +998,11 @@ impl Command {
             Self::SetAutomation { .. } => "setAutomation",
             Self::RecordAutomation { .. } => "recordAutomation",
             Self::MapClipChannels { .. } => "mapClipChannels",
+            Self::SetStripDsp { .. } => "setStripDsp",
+            Self::UpdateStripDsp { .. } => "updateStripDsp",
+            Self::BypassStripDsp { .. } => "bypassStripDsp",
+            Self::ReorderStripDsp { .. } => "reorderStripDsp",
+            Self::NormalizeStripLoudness { .. } => "normalizeStripLoudness",
             Self::DeleteSourceRanges { .. } => "deleteSourceRanges",
             Self::SetExpressionControl { .. } => "setExpressionControl",
             Self::RemoveExpressionControl { .. } => "removeExpressionControl",
@@ -1002,7 +1064,12 @@ impl Command {
             | Self::SetAudioSend { .. }
             | Self::RemoveAudioSend { .. }
             | Self::SetAutomation { .. }
-            | Self::RecordAutomation { .. } => None,
+            | Self::RecordAutomation { .. }
+            | Self::SetStripDsp { .. }
+            | Self::UpdateStripDsp { .. }
+            | Self::BypassStripDsp { .. }
+            | Self::ReorderStripDsp { .. }
+            | Self::NormalizeStripLoudness { .. } => None,
             Self::DeleteSourceRanges { composition_id, .. } => composition_id.as_deref(),
             Self::SetExpressionControl { composition_id, .. }
             | Self::RemoveExpressionControl { composition_id, .. }
@@ -1385,7 +1452,12 @@ pub(crate) fn execute(
         | Command::RemoveAudioSend { .. }
         | Command::SetAutomation { .. }
         | Command::RecordAutomation { .. }
-        | Command::MapClipChannels { .. } => audio::exec(project, cmd, &mut delta)?,
+        | Command::MapClipChannels { .. }
+        | Command::SetStripDsp { .. }
+        | Command::UpdateStripDsp { .. }
+        | Command::BypassStripDsp { .. }
+        | Command::ReorderStripDsp { .. }
+        | Command::NormalizeStripLoudness { .. } => audio::exec(project, cmd, &mut delta)?,
         Command::DeleteSourceRanges { .. } => transcript::exec(project, cmd, &mut delta)?,
         Command::SetExpressionControl { .. }
         | Command::RemoveExpressionControl { .. }
@@ -1464,6 +1536,10 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("linkedEdits", "linked_edits"),
         ("mediaDurations", "media_durations"),
         ("originIds", "origin_ids"),
+        ("targetLufs", "target_lufs"),
+        ("measuredLufs", "measured_lufs"),
+        ("truePeakLimitDbtp", "true_peak_limit_dbtp"),
+        ("measuredTruePeakDbtp", "measured_true_peak_dbtp"),
     ];
     FIELD_ALIASES
 }

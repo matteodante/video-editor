@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { useSessionStore, useTimelineSettingsStore } from './deps/timeline'
+import type { StripDspCommand } from './model/dsp-model'
 import type { AutomationLane } from './model/mixer-model'
 
 /**
@@ -20,6 +21,11 @@ export async function runMixerCommand(command: EditorCommand, label: string): Pr
     })
     return false
   }
+}
+
+/** Dispatches a typed channel-strip DSP command through the authoritative Rust session. */
+export function runDspCommand(command: StripDspCommand, label: string): Promise<boolean> {
+  return runMixerCommand(command as unknown as EditorCommand, label)
 }
 
 /** Plays a fader or pan move on a strip ahead of the command that commits it. */

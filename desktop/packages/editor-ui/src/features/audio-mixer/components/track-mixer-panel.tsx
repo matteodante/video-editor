@@ -58,6 +58,11 @@ export const TrackMixerPanel = memo(function TrackMixerPanel() {
     [buses, itemsByTrackId, mediaById, playing, signalOrder, tracks],
   )
 
+  const stripOptions = useMemo(
+    () => strips.map((s) => ({ id: s.id, name: s.name })),
+    [strips],
+  )
+
   const masterFields = useMemo<LoudnessField[]>(() => {
     const field = (
       key: 'momentary' | 'shortTerm' | 'integrated' | 'momentaryMax' | 'shortTermMax' | 'truePeak',
@@ -119,7 +124,14 @@ export const TrackMixerPanel = memo(function TrackMixerPanel() {
           <div className="flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
             {strips.length > 0 ? (
               strips.map((strip) => (
-                <MixerStrip key={strip.id} strip={strip} buses={buses} playing={playing} fps={fps} />
+                <MixerStrip
+                  key={strip.id}
+                  strip={strip}
+                  buses={buses}
+                  allStrips={stripOptions}
+                  playing={playing}
+                  fps={fps}
+                />
               ))
             ) : (
               <p className="m-auto max-w-[260px] text-center text-xs text-muted-foreground">

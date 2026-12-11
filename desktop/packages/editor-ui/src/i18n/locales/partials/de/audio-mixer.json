@@ -93,6 +93,82 @@
       },
       "apply": "Kanäle zuordnen",
       "cancel": "Abbrechen"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "DSP-Rack für {{name}}",
+      "rackTitle": "{{name}} — DSP-Rack",
+      "activeSummary": "{{count}} aktiv",
+      "bypassAll": "Alle DSPs umgehen",
+      "resetRack": "DSP-Rack zurücksetzen",
+      "moveUp": "Prozessor nach oben",
+      "moveDown": "Prozessor nach unten",
+      "toggleModule": "{{module}} umschalten",
+      "voiceIsoShort": "Stimme",
+      "modules": {
+        "voiceIsolation": "Stimmenisolation",
+        "noiseGate": "Noise-Gate",
+        "deEsser": "De-Esser",
+        "parametricEq": "Parametrischer EQ",
+        "compressor": "Kompressor",
+        "loudnessNormalizer": "Lautheitsnormalisierung",
+        "limiter": "Brickwall-Limiter"
+      },
+      "voiceIsolation": {
+        "amount": "Isolation",
+        "hint": "Lokale Echtzeit-Dialogentrauschung und Stimmenisolation ohne Cloud-Upload.",
+        "stripKnob": "Stimmenisolation für {{name}}"
+      },
+      "parametricEq": {
+        "outputGain": "Ausgang",
+        "bandLabel": "Band {{index}}",
+        "freq": "Freq",
+        "gain": "Gain",
+        "q": "Q",
+        "types": {
+          "high-pass": "Hochpass",
+          "low-shelf": "Low-Shelf",
+          "peaking": "Glocke",
+          "high-shelf": "High-Shelf",
+          "low-pass": "Tiefpass",
+          "notch": "Notch"
+        }
+      },
+      "compressor": {
+        "gainReduction": "Pegelreduktion",
+        "threshold": "Schwellenwert",
+        "ratio": "Verhältnis",
+        "attack": "Attack",
+        "release": "Release",
+        "knee": "Knee",
+        "makeup": "Makeup",
+        "sidechain": "Sidechain",
+        "sidechainNone": "Intern"
+      },
+      "limiter": {
+        "ceiling": "Obergrenze",
+        "release": "Release",
+        "lookahead": "Lookahead"
+      },
+      "noiseGate": {
+        "threshold": "Schwellenwert",
+        "range": "Bereich",
+        "attack": "Attack",
+        "hold": "Hold",
+        "release": "Release",
+        "hysteresis": "Hysterese"
+      },
+      "deEsser": {
+        "frequency": "Mittenfrequenz",
+        "threshold": "Schwellenwert",
+        "maxReduction": "Max. Reduktion",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "Zielwert",
+        "truePeakGuard": "TP-Limit",
+        "apply": "Lautheit normalisieren"
+      }
     }
   }
 }

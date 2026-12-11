@@ -17,6 +17,7 @@
 //!
 //! [`AudioPlan`]: crate::audio::AudioPlan
 
+use crate::audio_dsp::ChannelStripDsp;
 use crate::keyframes::{UnifiedKeyframe, interpolate};
 use std::collections::HashMap;
 
@@ -94,14 +95,15 @@ impl AutomationLane {
     }
 }
 
-/// Where a strip's sound goes: its pan, its output (a bus id, `None` for the master), its sends and its
-/// automation lanes.
+/// Where a strip's sound goes: its pan, its output (a bus id, `None` for the master), its sends, its
+/// automation lanes, and its channel-strip DSP rack.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Routing {
     pub pan: f64,
     pub output: Option<String>,
     pub sends: Vec<AudioSend>,
     pub automation: Automation,
+    pub dsp: ChannelStripDsp,
 }
 
 impl Routing {
@@ -110,6 +112,7 @@ impl Routing {
             && self.output.is_none()
             && self.sends.is_empty()
             && self.automation.is_empty()
+            && self.dsp.is_default()
     }
 }
 
@@ -151,6 +154,9 @@ pub struct MixStrip {
     pub sends: Vec<MixSend>,
     pub volume_lane: Vec<UnifiedKeyframe>,
     pub pan_lane: Vec<UnifiedKeyframe>,
+    pub dsp: ChannelStripDsp,
+    /// Optional strip index supplying the external sidechain key for this strip's compressor.
+    pub sidechain_source: Option<usize>,
 }
 
 /// A root track as the router sees it.
@@ -226,6 +232,18 @@ pub fn route(
     for (pos, &bus) in order.iter().enumerate() {
         strip_of.insert(buses[bus].id.as_str(), tracks.len() + pos);
     }
+    let mut all_strip_of: HashMap<&str, usize> = HashMap::with_capacity(tracks.len() + buses.len());
+    for (i, track) in tracks.iter().enumerate() {
+        all_strip_of.insert(track.id, i);
+    }
+    for (pos, &bus) in order.iter().enumerate() {
+        all_strip_of.insert(buses[bus].id.as_str(), tracks.len() + pos);
+    }
+    let resolve_sidechain = |own: usize, routing: &Routing| -> Option<usize> {
+        let target = routing.dsp.compressor.sidechain_strip_id.as_deref()?;
+        let &idx = all_strip_of.get(target)?;
+        (idx != own).then_some(idx)
+    };
     let mut strips = Vec::with_capacity(tracks.len() + buses.len());
     let resolve = |own: usize, own_id: &str, routing: &Routing, warnings: &mut Vec<String>| {
         let forward = |target: &str| strip_of.get(target).copied().filter(|&t| t > own);
@@ -259,6 +277,7 @@ pub fn route(
     };
     for (i, track) in tracks.iter().enumerate() {
         let (output, sends) = resolve(i, track.id, track.routing, warnings);
+        let sidechain_source = resolve_sidechain(i, track.routing);
         strips.push(MixStrip {
             id: track.id.to_owned(),
             kind: StripKind::Track,
@@ -269,11 +288,15 @@ pub fn route(
             sends,
             volume_lane: track.routing.automation.volume.clone(),
             pan_lane: track.routing.automation.pan.clone(),
+            dsp: track.routing.dsp.clone(),
+            sidechain_source,
         });
     }
     for (pos, &b) in order.iter().enumerate() {
         let bus = &buses[b];
-        let (output, sends) = resolve(tracks.len() + pos, &bus.id, &bus.routing, warnings);
+        let own = tracks.len() + pos;
+        let (output, sends) = resolve(own, &bus.id, &bus.routing, warnings);
+        let sidechain_source = resolve_sidechain(own, &bus.routing);
         strips.push(MixStrip {
             id: bus.id.clone(),
             kind: StripKind::Bus,
@@ -284,6 +307,8 @@ pub fn route(
             sends,
             volume_lane: bus.routing.automation.volume.clone(),
             pan_lane: bus.routing.automation.pan.clone(),
+            dsp: bus.routing.dsp.clone(),
+            sidechain_source,
         });
     }
     strips
