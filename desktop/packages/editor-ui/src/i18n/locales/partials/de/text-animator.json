@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Textanimatoren",
+    "hint": "Staple Animatoren pro Zeichen, Wort oder Zeile mit Bereichs- und Wiggly-Selektoren.",
+    "addAnimator": "Animator hinzufügen",
+    "defaultName": "Animator {{index}}",
+    "empty": "Noch keine Textanimatoren. Füge einen hinzu, um Zeichen, Wörter oder Zeilen zu animieren.",
+    "enable": "Animator aktivieren",
+    "disable": "Animator deaktivieren",
+    "moveUp": "Animator nach oben",
+    "moveDown": "Animator nach unten",
+    "removeAnimator": "Animator entfernen",
+    "addProperty": "Eigenschaft hinzufügen",
+    "removeProperty": "Eigenschaft entfernen",
+    "propertiesHeading": "Eigenschaften",
+    "selectorsHeading": "Selektoren",
+    "addRangeSelector": "Bereichsselektor hinzufügen",
+    "addWigglySelector": "Wiggly-Selektor hinzufügen",
+    "removeSelector": "Selektor entfernen",
+    "rangeSelectorTitle": "Bereichsselektor {{index}}",
+    "wigglySelectorTitle": "Wiggly-Selektor {{index}}",
+    "properties": {
+      "position": "Position",
+      "positionX": "Position X",
+      "positionY": "Position Y",
+      "scale": "Skalierung",
+      "scaleX": "Skalierung X",
+      "scaleY": "Skalierung Y",
+      "rotation": "Drehung",
+      "skew": "Neigung",
+      "skewAxis": "Neigungsachse",
+      "tracking": "Laufweite",
+      "fillColor": "Füllfarbe",
+      "strokeColor": "Konturfarbe",
+      "opacity": "Deckkraft",
+      "blur": "Weichzeichnung"
+    },
+    "selector": {
+      "mode": "Modus",
+      "basedOn": "Basierend auf",
+      "units": "Einheiten",
+      "start": "Start",
+      "end": "Ende",
+      "offset": "Versatz",
+      "shape": "Form",
+      "smoothness": "Glättung",
+      "easeHigh": "Ease Hoch",
+      "easeLow": "Ease Niedrig",
+      "amount": "Stärke",
+      "randomizeOrder": "Zufällige Reihenfolge",
+      "randomSeed": "Zufalls-Seed",
+      "maxAmount": "Max. Stärke",
+      "minAmount": "Min. Stärke",
+      "wigglesPerSecond": "Wiggles / Sek.",
+      "correlation": "Korrelation",
+      "temporalPhase": "Zeitphase",
+      "spatialPhase": "Raumphase",
+      "lockDimensions": "Dimensionen koppeln"
+    },
+    "modes": {
+      "add": "Addieren",
+      "subtract": "Subtrahieren",
+      "intersect": "Schnittmenge",
+      "min": "Min",
+      "max": "Max",
+      "difference": "Differenz"
+    },
+    "basis": {
+      "characters": "Zeichen",
+      "charactersExcludingSpaces": "Zeichen ohne Leerzeichen",
+      "words": "Wörter",
+      "lines": "Zeilen"
+    },
+    "units": {
+      "percent": "Prozent",
+      "index": "Index"
+    },
+    "shapes": {
+      "square": "Quadrat",
+      "rampUp": "Ansteigend",
+      "rampDown": "Abfallend",
+      "triangle": "Dreieck",
+      "round": "Rund",
+      "smooth": "Weich"
+    },
+    "path": {
+      "sectionTitle": "Text auf Pfad",
+      "enable": "Bézier-Pfad folgen",
+      "disable": "Pfad deaktivieren",
+      "reset": "Bogen zurücksetzen",
+      "addPoint": "Punkt hinzufügen",
+      "closed": "Geschlossener Pfad",
+      "reversed": "Pfad umkehren",
+      "perpendicular": "Senkrecht zum Pfad",
+      "forceAlignment": "Ausrichtung erzwingen",
+      "firstMargin": "Erster Rand",
+      "lastMargin": "Letzter Rand",
+      "hint": "Ziehe Ankerpunkte und Bézier-Griffe direkt im Vorschaufenster."
+    }
+  }
+}

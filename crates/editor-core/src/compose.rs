@@ -953,6 +953,10 @@ pub fn is_text_property(p: &PropertyId) -> bool {
             | PropertyId::TextShadowOffsetX
             | PropertyId::TextShadowOffsetY
             | PropertyId::TextShadowBlur
+            | PropertyId::TextPathFirstMargin
+            | PropertyId::TextPathLastMargin
+            | PropertyId::TextAnimator { .. }
+            | PropertyId::TextSelector { .. }
             | PropertyId::StrokeWidth
     )
 }
@@ -1014,6 +1018,69 @@ pub fn text_property(style: &TextStyle, p: &PropertyId) -> Option<PropertyValue>
         PropertyId::TextShadowOffsetX => PropertyValue::Scalar(shadow.offset_x),
         PropertyId::TextShadowOffsetY => PropertyValue::Scalar(shadow.offset_y),
         PropertyId::TextShadowBlur => PropertyValue::Scalar(shadow.blur),
+        PropertyId::TextPathFirstMargin => {
+            PropertyValue::Scalar(style.path.as_ref().map_or(0.0, |tp| tp.first_margin))
+        }
+        PropertyId::TextPathLastMargin => {
+            PropertyValue::Scalar(style.path.as_ref().map_or(0.0, |tp| tp.last_margin))
+        }
+        PropertyId::TextAnimator { animator_id, prop } => {
+            let anim = style.animators.iter().find(|a| &a.id == animator_id)?;
+            let ap = &anim.properties;
+            match prop.as_str() {
+                "position" => PropertyValue::Vec2(ap.position.unwrap_or([0.0, 0.0])),
+                "positionX" => PropertyValue::Scalar(ap.position.map_or(0.0, |p| p[0])),
+                "positionY" => PropertyValue::Scalar(ap.position.map_or(0.0, |p| p[1])),
+                "scale" => PropertyValue::Vec2(ap.scale.unwrap_or([100.0, 100.0])),
+                "scaleX" => PropertyValue::Scalar(ap.scale.map_or(100.0, |s| s[0])),
+                "scaleY" => PropertyValue::Scalar(ap.scale.map_or(100.0, |s| s[1])),
+                "rotation" => PropertyValue::Scalar(ap.rotation.unwrap_or(0.0)),
+                "skew" => PropertyValue::Scalar(ap.skew.unwrap_or(0.0)),
+                "skewAxis" => PropertyValue::Scalar(ap.skew_axis.unwrap_or(0.0)),
+                "tracking" => PropertyValue::Scalar(ap.tracking.unwrap_or(0.0)),
+                "fillColor" => rgba(ap.fill_color.unwrap_or(style.color)),
+                "strokeColor" => rgba(
+                    ap.stroke_color
+                        .unwrap_or_else(|| style.stroke.map_or([0, 0, 0], |s| s.1)),
+                ),
+                "opacity" => PropertyValue::Scalar(ap.opacity.unwrap_or(100.0)),
+                "blur" => PropertyValue::Scalar(ap.blur.unwrap_or(0.0)),
+                _ => return None,
+            }
+        }
+        PropertyId::TextSelector {
+            animator_id,
+            selector_id,
+            param,
+        } => {
+            let anim = style.animators.iter().find(|a| &a.id == animator_id)?;
+            let sel = anim.selectors.iter().find(|s| s.id() == selector_id)?;
+            match sel {
+                crate::text_animator::TextSelector::Range(r) => {
+                    PropertyValue::Scalar(match param.as_str() {
+                        "start" => r.start,
+                        "end" => r.end,
+                        "offset" => r.offset,
+                        "smoothness" => r.smoothness,
+                        "easeHigh" => r.ease_high,
+                        "easeLow" => r.ease_low,
+                        "amount" => r.amount,
+                        _ => return None,
+                    })
+                }
+                crate::text_animator::TextSelector::Wiggly(w) => {
+                    PropertyValue::Scalar(match param.as_str() {
+                        "maxAmount" => w.max_amount,
+                        "minAmount" => w.min_amount,
+                        "wigglesPerSecond" => w.wiggles_per_second,
+                        "correlation" => w.correlation,
+                        "temporalPhase" => w.temporal_phase,
+                        "spatialPhase" => w.spatial_phase,
+                        _ => return None,
+                    })
+                }
+            }
+        }
         PropertyId::StrokeWidth => PropertyValue::Scalar(style.stroke.map_or(0.0, |s| s.0)),
         _ => return None,
     })
@@ -1060,6 +1127,128 @@ pub fn set_text_property(style: &mut TextStyle, p: &PropertyId, value: &Property
         }
         return;
     }
+    if let PropertyId::TextAnimator { animator_id, prop } = p {
+        let Some(anim) = style.animators.iter_mut().find(|a| &a.id == animator_id) else {
+            return;
+        };
+        let ap = &mut anim.properties;
+        match prop.as_str() {
+            "position" => {
+                if let Some(v) = value.as_vec2() {
+                    ap.position = Some(v);
+                }
+            }
+            "positionX" => {
+                if let Some(v) = value.as_scalar() {
+                    let cur = ap.position.unwrap_or([0.0, 0.0]);
+                    ap.position = Some([v, cur[1]]);
+                }
+            }
+            "positionY" => {
+                if let Some(v) = value.as_scalar() {
+                    let cur = ap.position.unwrap_or([0.0, 0.0]);
+                    ap.position = Some([cur[0], v]);
+                }
+            }
+            "scale" => {
+                if let Some(v) = value.as_vec2() {
+                    ap.scale = Some(v);
+                }
+            }
+            "scaleX" => {
+                if let Some(v) = value.as_scalar() {
+                    let cur = ap.scale.unwrap_or([100.0, 100.0]);
+                    ap.scale = Some([v, cur[1]]);
+                }
+            }
+            "scaleY" => {
+                if let Some(v) = value.as_scalar() {
+                    let cur = ap.scale.unwrap_or([100.0, 100.0]);
+                    ap.scale = Some([cur[0], v]);
+                }
+            }
+            "rotation" => {
+                if let Some(v) = value.as_scalar() {
+                    ap.rotation = Some(v);
+                }
+            }
+            "skew" => {
+                if let Some(v) = value.as_scalar() {
+                    ap.skew = Some(v.clamp(-85.0, 85.0));
+                }
+            }
+            "skewAxis" => {
+                if let Some(v) = value.as_scalar() {
+                    ap.skew_axis = Some(v);
+                }
+            }
+            "tracking" => {
+                if let Some(v) = value.as_scalar() {
+                    ap.tracking = Some(v);
+                }
+            }
+            "fillColor" => {
+                if let Some(c) = rgb(value) {
+                    ap.fill_color = Some(c);
+                }
+            }
+            "strokeColor" => {
+                if let Some(c) = rgb(value) {
+                    ap.stroke_color = Some(c);
+                }
+            }
+            "opacity" => {
+                if let Some(v) = value.as_scalar() {
+                    ap.opacity = Some(v.clamp(0.0, 100.0));
+                }
+            }
+            "blur" => {
+                if let Some(v) = value.as_scalar() {
+                    ap.blur = Some(v.max(0.0));
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+    if let PropertyId::TextSelector {
+        animator_id,
+        selector_id,
+        param,
+    } = p
+    {
+        let Some(v) = value.as_scalar() else {
+            return;
+        };
+        let Some(anim) = style.animators.iter_mut().find(|a| &a.id == animator_id) else {
+            return;
+        };
+        let Some(sel) = anim.selectors.iter_mut().find(|s| s.id() == selector_id) else {
+            return;
+        };
+        match sel {
+            crate::text_animator::TextSelector::Range(r) => match param.as_str() {
+                "start" => r.start = v,
+                "end" => r.end = v,
+                "offset" => r.offset = v,
+                "smoothness" => r.smoothness = v.clamp(0.0, 100.0),
+                "easeHigh" => r.ease_high = v.clamp(-100.0, 100.0),
+                "easeLow" => r.ease_low = v.clamp(-100.0, 100.0),
+                "amount" => r.amount = v.clamp(-100.0, 100.0),
+                _ => {}
+            },
+            crate::text_animator::TextSelector::Wiggly(w) => match param.as_str() {
+                "maxAmount" => w.max_amount = v.clamp(-100.0, 100.0),
+                "minAmount" => w.min_amount = v.clamp(-100.0, 100.0),
+                "wigglesPerSecond" => w.wiggles_per_second = v,
+                "correlation" => w.correlation = v.clamp(0.0, 100.0),
+                "temporalPhase" => w.temporal_phase = v,
+                "spatialPhase" => w.spatial_phase = v,
+                _ => {}
+            },
+        }
+        return;
+    }
     let Some(v) = value.as_scalar() else {
         return;
     };
@@ -1091,6 +1280,16 @@ pub fn set_text_property(style: &mut TextStyle, p: &PropertyId, value: &Property
             }
             style.shadow = (shadow.offset_x != 0.0 || shadow.offset_y != 0.0 || shadow.blur != 0.0)
                 .then_some(shadow);
+        }
+        PropertyId::TextPathFirstMargin => {
+            if let Some(tp) = &mut style.path {
+                tp.first_margin = v;
+            }
+        }
+        PropertyId::TextPathLastMargin => {
+            if let Some(tp) = &mut style.path {
+                tp.last_margin = v;
+            }
         }
         PropertyId::StrokeWidth => {
             let colour = style.stroke.map_or([0x11, 0x18, 0x27], |s| s.1);
@@ -1268,6 +1467,123 @@ pub fn animated_text(
     ) {
         let colour = style.stroke.map_or([0x11, 0x18, 0x27], |s| s.1);
         out.stroke = (width > 0.0).then_some((width, colour));
+    }
+    if let Some(tp) = &mut out.path {
+        if let Some(v) = value(
+            PropertyId::TextPathFirstMargin,
+            tp.first_margin,
+            f64::NEG_INFINITY,
+        ) {
+            tp.first_margin = v;
+        }
+        if let Some(v) = value(
+            PropertyId::TextPathLastMargin,
+            tp.last_margin,
+            f64::NEG_INFINITY,
+        ) {
+            tp.last_margin = v;
+        }
+    }
+    for anim in &mut out.animators {
+        let anim_id = anim.id.clone();
+        let ap = &mut anim.properties;
+        let eval_anim = |prop: &str, base: f64| -> Option<f64> {
+            let kfs = lane(PropertyId::TextAnimator {
+                animator_id: anim_id.clone(),
+                prop: prop.to_owned(),
+            });
+            (!kfs.is_empty()).then(|| crate::keyframes::interpolate(kfs, frame, base))
+        };
+        if let Some(px) = eval_anim("positionX", ap.position.map_or(0.0, |p| p[0])) {
+            let cur = ap.position.unwrap_or([0.0, 0.0]);
+            ap.position = Some([px, cur[1]]);
+        }
+        if let Some(py) = eval_anim("positionY", ap.position.map_or(0.0, |p| p[1])) {
+            let cur = ap.position.unwrap_or([0.0, 0.0]);
+            ap.position = Some([cur[0], py]);
+        }
+        if let Some(sx) = eval_anim("scaleX", ap.scale.map_or(100.0, |s| s[0])) {
+            let cur = ap.scale.unwrap_or([100.0, 100.0]);
+            ap.scale = Some([sx, cur[1]]);
+        }
+        if let Some(sy) = eval_anim("scaleY", ap.scale.map_or(100.0, |s| s[1])) {
+            let cur = ap.scale.unwrap_or([100.0, 100.0]);
+            ap.scale = Some([cur[0], sy]);
+        }
+        if let Some(rot) = eval_anim("rotation", ap.rotation.unwrap_or(0.0)) {
+            ap.rotation = Some(rot);
+        }
+        if let Some(sk) = eval_anim("skew", ap.skew.unwrap_or(0.0)) {
+            ap.skew = Some(sk.clamp(-85.0, 85.0));
+        }
+        if let Some(sa) = eval_anim("skewAxis", ap.skew_axis.unwrap_or(0.0)) {
+            ap.skew_axis = Some(sa);
+        }
+        if let Some(tr) = eval_anim("tracking", ap.tracking.unwrap_or(0.0)) {
+            ap.tracking = Some(tr);
+        }
+        if let Some(op) = eval_anim("opacity", ap.opacity.unwrap_or(100.0)) {
+            ap.opacity = Some(op.clamp(0.0, 100.0));
+        }
+        if let Some(bl) = eval_anim("blur", ap.blur.unwrap_or(0.0)) {
+            ap.blur = Some(bl.max(0.0));
+        }
+        for sel in &mut anim.selectors {
+            let sel_id = sel.id().to_owned();
+            let eval_sel = |param: &str, base: f64| -> Option<f64> {
+                let kfs = lane(PropertyId::TextSelector {
+                    animator_id: anim_id.clone(),
+                    selector_id: sel_id.clone(),
+                    param: param.to_owned(),
+                });
+                (!kfs.is_empty()).then(|| crate::keyframes::interpolate(kfs, frame, base))
+            };
+            match sel {
+                crate::text_animator::TextSelector::Range(r) => {
+                    if let Some(v) = eval_sel("start", r.start) {
+                        r.start = v;
+                    }
+                    if let Some(v) = eval_sel("end", r.end) {
+                        r.end = v;
+                    }
+                    if let Some(v) = eval_sel("offset", r.offset) {
+                        r.offset = v;
+                    }
+                    if let Some(v) = eval_sel("smoothness", r.smoothness) {
+                        r.smoothness = v.clamp(0.0, 100.0);
+                    }
+                    if let Some(v) = eval_sel("easeHigh", r.ease_high) {
+                        r.ease_high = v.clamp(-100.0, 100.0);
+                    }
+                    if let Some(v) = eval_sel("easeLow", r.ease_low) {
+                        r.ease_low = v.clamp(-100.0, 100.0);
+                    }
+                    if let Some(v) = eval_sel("amount", r.amount) {
+                        r.amount = v.clamp(-100.0, 100.0);
+                    }
+                }
+                crate::text_animator::TextSelector::Wiggly(w) => {
+                    if let Some(v) = eval_sel("maxAmount", w.max_amount) {
+                        w.max_amount = v.clamp(-100.0, 100.0);
+                    }
+                    if let Some(v) = eval_sel("minAmount", w.min_amount) {
+                        w.min_amount = v.clamp(-100.0, 100.0);
+                    }
+                    if let Some(v) = eval_sel("wigglesPerSecond", w.wiggles_per_second) {
+                        w.wiggles_per_second = v;
+                    }
+                    if let Some(v) = eval_sel("correlation", w.correlation) {
+                        w.correlation = v.clamp(0.0, 100.0);
+                    }
+                    if let Some(v) = eval_sel("temporalPhase", w.temporal_phase) {
+                        w.temporal_phase = v;
+                    }
+                    if let Some(v) = eval_sel("spatialPhase", w.spatial_phase) {
+                        w.spatial_phase = v;
+                    }
+                }
+            }
+        }
     }
     Ok(out)
 }

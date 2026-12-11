@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Animadores de texto",
+    "hint": "Empilhe animadores por caractere, palavra ou linha com seletores de intervalo e Wiggly.",
+    "addAnimator": "Adicionar animador",
+    "defaultName": "Animador {{index}}",
+    "empty": "Nenhum animador de texto ainda. Adicione um para animar caracteres, palavras ou linhas.",
+    "enable": "Ativar animador",
+    "disable": "Desativar animador",
+    "moveUp": "Mover animador para cima",
+    "moveDown": "Mover animador para baixo",
+    "removeAnimator": "Remover animador",
+    "addProperty": "Adicionar propriedade",
+    "removeProperty": "Remover propriedade",
+    "propertiesHeading": "Propriedades",
+    "selectorsHeading": "Seletores",
+    "addRangeSelector": "Adicionar seletor de intervalo",
+    "addWigglySelector": "Adicionar seletor Wiggly",
+    "removeSelector": "Remover seletor",
+    "rangeSelectorTitle": "Seletor de intervalo {{index}}",
+    "wigglySelectorTitle": "Seletor Wiggly {{index}}",
+    "properties": {
+      "position": "Posição",
+      "positionX": "Posição X",
+      "positionY": "Posição Y",
+      "scale": "Escala",
+      "scaleX": "Escala X",
+      "scaleY": "Escala Y",
+      "rotation": "Rotação",
+      "skew": "Inclinação",
+      "skewAxis": "Eixo de inclinação",
+      "tracking": "Espaçamento",
+      "fillColor": "Cor de preenchimento",
+      "strokeColor": "Cor do contorno",
+      "opacity": "Opacidade",
+      "blur": "Desfoque"
+    },
+    "selector": {
+      "mode": "Modo",
+      "basedOn": "Baseado em",
+      "units": "Unidades",
+      "start": "Início",
+      "end": "Fim",
+      "offset": "Deslocamento",
+      "shape": "Forma",
+      "smoothness": "Suavidade",
+      "easeHigh": "Suavização alta",
+      "easeLow": "Suavização baixa",
+      "amount": "Intensidade",
+      "randomizeOrder": "Ordem aleatória",
+      "randomSeed": "Semente aleatória",
+      "maxAmount": "Intensidade máx.",
+      "minAmount": "Intensidade mín.",
+      "wigglesPerSecond": "Oscilações / s",
+      "correlation": "Correlação",
+      "temporalPhase": "Fase temporal",
+      "spatialPhase": "Fase espacial",
+      "lockDimensions": "Travar dimensões"
+    },
+    "modes": {
+      "add": "Adicionar",
+      "subtract": "Subtrair",
+      "intersect": "Interseção",
+      "min": "Mín",
+      "max": "Máx",
+      "difference": "Diferença"
+    },
+    "basis": {
+      "characters": "Caracteres",
+      "charactersExcludingSpaces": "Caracteres sem espaços",
+      "words": "Palavras",
+      "lines": "Linhas"
+    },
+    "units": {
+      "percent": "Porcentagem",
+      "index": "Índice"
+    },
+    "shapes": {
+      "square": "Quadrado",
+      "rampUp": "Rampa crescente",
+      "rampDown": "Rampa decrescente",
+      "triangle": "Triângulo",
+      "round": "Redondo",
+      "smooth": "Suave"
+    },
+    "path": {
+      "sectionTitle": "Texto no caminho",
+      "enable": "Seguir caminho Bézier",
+      "disable": "Desativar caminho",
+      "reset": "Redefinir arco",
+      "addPoint": "Adicionar ponto",
+      "closed": "Caminho fechado",
+      "reversed": "Inverter caminho",
+      "perpendicular": "Perpendicular ao caminho",
+      "forceAlignment": "Forçar alinhamento",
+      "firstMargin": "Primeira margem",
+      "lastMargin": "Última margem",
+      "hint": "Arraste os pontos de ancoragem e as alças Bézier diretamente na visualização."
+    }
+  }
+}

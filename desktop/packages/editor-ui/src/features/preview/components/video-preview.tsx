@@ -19,6 +19,7 @@ import { MaskEditorContainer } from '@/features/preview/components/mask-editor-c
 import { CornerPinContainer } from '@/features/preview/components/corner-pin-container'
 import { PowerWindowOverlayContainer } from '@/features/preview/components/power-window-overlay'
 import { SpatialEffectPointOverlayContainer } from '@/features/preview/components/spatial-effect-point-overlay'
+import { TextPathOverlayContainer } from '@/features/preview/components/text-path-overlay'
 import { useTransformStableItemsSnapshot } from '@/features/preview/hooks/use-transform-stable-items-snapshot'
 import { usePreviewViewModel } from '@/features/preview/hooks/use-preview-view-model'
 import { mergeLiveItemPreview } from '@/features/preview/hooks/use-preview-composition-model'
@@ -1390,6 +1391,14 @@ const PreviewBase = memo(function PreviewBase({
       )}
       {isSpatialEffectEditing && (
         <SpatialEffectPointOverlayContainer containerRect={playerContainerRect} playerSize={playerSize} projectSize={projectSize} zoom={zoom} />
+      )}
+      {chrome === 'edit' && !isMaskEditing && !isCornerPinEditing && (
+        <TextPathOverlayContainer
+          containerRect={playerContainerRect}
+          playerSize={playerSize}
+          projectSize={projectSize}
+          zoom={zoom}
+        />
       )}
       {extraOverlays.map((ExtraOverlay, index) => (
         <ExtraOverlay

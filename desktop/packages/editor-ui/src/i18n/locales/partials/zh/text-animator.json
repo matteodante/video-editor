@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "文本动画器",
+    "hint": "使用范围选择器和摆动选择器叠加按字符、单词或行驱动的文本动画器。",
+    "addAnimator": "添加动画器",
+    "defaultName": "动画器 {{index}}",
+    "empty": "尚无文本动画器。添加一个以按字符、单词或行制作动画。",
+    "enable": "启用动画器",
+    "disable": "禁用动画器",
+    "moveUp": "上移动画器",
+    "moveDown": "下移动画器",
+    "removeAnimator": "删除动画器",
+    "addProperty": "添加属性",
+    "removeProperty": "移除属性",
+    "propertiesHeading": "属性",
+    "selectorsHeading": "选择器",
+    "addRangeSelector": "添加范围选择器",
+    "addWigglySelector": "添加摆动选择器",
+    "removeSelector": "移除选择器",
+    "rangeSelectorTitle": "范围选择器 {{index}}",
+    "wigglySelectorTitle": "摆动选择器 {{index}}",
+    "properties": {
+      "position": "位置",
+      "positionX": "位置 X",
+      "positionY": "位置 Y",
+      "scale": "缩放",
+      "scaleX": "缩放 X",
+      "scaleY": "缩放 Y",
+      "rotation": "旋转",
+      "skew": "倾斜",
+      "skewAxis": "倾斜轴",
+      "tracking": "字距",
+      "fillColor": "填充颜色",
+      "strokeColor": "描边颜色",
+      "opacity": "不透明度",
+      "blur": "模糊"
+    },
+    "selector": {
+      "mode": "模式",
+      "basedOn": "基于",
+      "units": "单位",
+      "start": "起始",
+      "end": "结束",
+      "offset": "偏移",
+      "shape": "形状",
+      "smoothness": "平滑度",
+      "easeHigh": "缓和高",
+      "easeLow": "缓和低",
+      "amount": "数量",
+      "randomizeOrder": "随机顺序",
+      "randomSeed": "随机种子",
+      "maxAmount": "最大数量",
+      "minAmount": "最小数量",
+      "wigglesPerSecond": "摆动 / 秒",
+      "correlation": "相关性",
+      "temporalPhase": "时间相位",
+      "spatialPhase": "空间相位",
+      "lockDimensions": "锁定维度"
+    },
+    "modes": {
+      "add": "相加",
+      "subtract": "相减",
+      "intersect": "相交",
+      "min": "最小",
+      "max": "最大",
+      "difference": "差值"
+    },
+    "basis": {
+      "characters": "字符",
+      "charactersExcludingSpaces": "不含空格的字符",
+      "words": "单词",
+      "lines": "行"
+    },
+    "units": {
+      "percent": "百分比",
+      "index": "索引"
+    },
+    "shapes": {
+      "square": "方形",
+      "rampUp": "上斜坡",
+      "rampDown": "下斜坡",
+      "triangle": "三角形",
+      "round": "圆形",
+      "smooth": "平滑"
+    },
+    "path": {
+      "sectionTitle": "路径文字",
+      "enable": "沿贝塞尔路径排列",
+      "disable": "禁用路径",
+      "reset": "重置弧线",
+      "addPoint": "添加控制点",
+      "closed": "闭合路径",
+      "reversed": "反转路径",
+      "perpendicular": "垂直于路径",
+      "forceAlignment": "强制对齐",
+      "firstMargin": "首边距",
+      "lastMargin": "末边距",
+      "hint": "在视口中直接拖动锚点和贝塞尔手柄。"
+    }
+  }
+}

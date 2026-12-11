@@ -6,6 +6,7 @@ import type { CanvasSettings } from '@/types/transform'
 import { useGizmoStore } from '@/features/editor/deps/preview'
 import { KeyframeToggle } from '@/features/editor/deps/keyframes'
 import { TextMotionSlotRows } from '../../text-motion/text-motion-slot-rows'
+import { TextAnimatorPanel } from '../../text-animator/text-animator-panel'
 import { PropertySection, PropertyRow, SliderInput } from '../components'
 import { getTextItemPlainText } from '@/shared/utils/text-item-spans'
 import { useTextSectionSelection } from './use-text-section-selection'
@@ -338,6 +339,7 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
               {t('textMotion.hint')}
             </p>
             <TextMotionSlotRows items={textItems} />
+            <TextAnimatorPanel items={textItems} />
           </div>
         </PropertySection>
       )}

@@ -350,6 +350,24 @@ pub const STATIC_DESCRIPTORS: &[PropertyDescriptor] = &[
         min: Some(0.0),
         max: None,
     },
+    PropertyDescriptor {
+        key: "textPathFirstMargin",
+        domain: PropertyDomain::Text,
+        kind: PropertyKind::Scalar,
+        linkable: true,
+        animatable: true,
+        min: None,
+        max: None,
+    },
+    PropertyDescriptor {
+        key: "textPathLastMargin",
+        domain: PropertyDomain::Text,
+        kind: PropertyKind::Scalar,
+        linkable: true,
+        animatable: true,
+        min: None,
+        max: None,
+    },
     // Shape
     PropertyDescriptor {
         key: "strokeWidth",
@@ -957,6 +975,12 @@ impl PropertyRegistry {
         if let Some(id) = parse_control_id(name) {
             return Some(id);
         }
+        if let Some(id) = parse_text_animator_id(name) {
+            return Some(id);
+        }
+        if let Some(id) = parse_text_selector_id(name) {
+            return Some(id);
+        }
         parse_effect_id(name)
     }
 
@@ -999,6 +1023,16 @@ impl PropertyRegistry {
             PropertyId::TextShadowOffsetX => "textShadowOffsetX".into(),
             PropertyId::TextShadowOffsetY => "textShadowOffsetY".into(),
             PropertyId::TextShadowBlur => "textShadowBlur".into(),
+            PropertyId::TextPathFirstMargin => "textPathFirstMargin".into(),
+            PropertyId::TextPathLastMargin => "textPathLastMargin".into(),
+            PropertyId::TextAnimator { animator_id, prop } => {
+                format!("textAnimator:{animator_id}:{prop}")
+            }
+            PropertyId::TextSelector {
+                animator_id,
+                selector_id,
+                param,
+            } => format!("textSelector:{animator_id}:{selector_id}:{param}"),
             PropertyId::StrokeWidth => "strokeWidth".into(),
             PropertyId::TrimPathStart => "trimPathStart".into(),
             PropertyId::TrimPathEnd => "trimPathEnd".into(),
@@ -1089,6 +1123,10 @@ impl PropertyRegistry {
                 param_key,
                 ..
             } => effects::is_animatable_number_param(gpu_effect_type, param_key),
+            PropertyId::TextAnimator { prop, .. } => {
+                !matches!(prop.as_str(), "fillColor" | "strokeColor")
+            }
+            PropertyId::TextSelector { .. } => true,
             _ => false,
         })
     }
@@ -1160,6 +1198,8 @@ fn parse_static_id(name: &str) -> Option<PropertyId> {
         "textShadowOffsetX" => PropertyId::TextShadowOffsetX,
         "textShadowOffsetY" => PropertyId::TextShadowOffsetY,
         "textShadowBlur" => PropertyId::TextShadowBlur,
+        "textPathFirstMargin" => PropertyId::TextPathFirstMargin,
+        "textPathLastMargin" => PropertyId::TextPathLastMargin,
         "strokeWidth" => PropertyId::StrokeWidth,
         "trimPathStart" => PropertyId::TrimPathStart,
         "trimPathEnd" => PropertyId::TrimPathEnd,
@@ -1279,6 +1319,79 @@ fn parse_control_id(name: &str) -> Option<PropertyId> {
     })
 }
 
+fn is_text_animator_prop(prop: &str) -> bool {
+    matches!(
+        prop,
+        "position"
+            | "positionX"
+            | "positionY"
+            | "scale"
+            | "scaleX"
+            | "scaleY"
+            | "rotation"
+            | "skew"
+            | "skewAxis"
+            | "tracking"
+            | "fillColor"
+            | "strokeColor"
+            | "opacity"
+            | "blur"
+    )
+}
+
+fn is_text_selector_param(param: &str) -> bool {
+    matches!(
+        param,
+        "start"
+            | "end"
+            | "offset"
+            | "smoothness"
+            | "easeHigh"
+            | "easeLow"
+            | "amount"
+            | "maxAmount"
+            | "minAmount"
+            | "wigglesPerSecond"
+            | "correlation"
+            | "temporalPhase"
+            | "spatialPhase"
+    )
+}
+
+/// `textAnimator:<animator_id>:<prop>`: a text animator's animated property.
+fn parse_text_animator_id(name: &str) -> Option<PropertyId> {
+    let rest = name.strip_prefix("textAnimator:")?;
+    let (animator_id, prop) = rest.split_once(':')?;
+    if animator_id.is_empty() || prop.contains(':') || !is_text_animator_prop(prop) {
+        return None;
+    }
+    Some(PropertyId::TextAnimator {
+        animator_id: animator_id.to_owned(),
+        prop: prop.to_owned(),
+    })
+}
+
+/// `textSelector:<animator_id>:<selector_id>:<param>`: a text selector's animated parameter.
+fn parse_text_selector_id(name: &str) -> Option<PropertyId> {
+    let rest = name.strip_prefix("textSelector:")?;
+    let mut parts = rest.split(':');
+    let animator_id = parts.next()?;
+    let selector_id = parts.next()?;
+    let param = parts.next()?;
+    if parts.next().is_some()
+        || animator_id.is_empty()
+        || selector_id.is_empty()
+        || !is_text_selector_param(param)
+    {
+        return None;
+    }
+    Some(PropertyId::TextSelector {
+        animator_id: animator_id.to_owned(),
+        selector_id: selector_id.to_owned(),
+        param: param.to_owned(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1356,9 +1469,20 @@ mod tests {
             "bevel.depth",
             "maskExpansion",
             "timeRemap",
+            "textPathFirstMargin",
+            "textPathLastMargin",
+            "textAnimator:a1:positionX",
+            "textAnimator:a1:position",
+            "textAnimator:a1:fillColor",
+            "textAnimator:a1:blur",
+            "textSelector:a1:r1:start",
+            "textSelector:a1:r1:offset",
+            "textSelector:a1:w1:wigglesPerSecond",
         ] {
             let id = PropertyRegistry::parse_id(key).unwrap_or_else(|| panic!("parse {key}"));
             assert_eq!(PropertyRegistry::canonical_key(&id), key);
         }
+        assert_eq!(PropertyRegistry::parse_id("textAnimator:a1:unknown"), None);
+        assert_eq!(PropertyRegistry::parse_id("textSelector:a1:r1:bogus"), None);
     }
 }

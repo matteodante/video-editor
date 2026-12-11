@@ -6,6 +6,7 @@ import type { BlendMode } from './blend-modes'
 import type { AudioEqSettings, AudioRouting } from './audio'
 import type { TextStylePresetId } from '@/shared/typography/text-style-preset-ids'
 import type { TextMotionSpec } from './text-motion'
+import type { TextAnimator, TextPath } from './text-animator'
 import type { TextLayoutDrafts, TextSpan, TextStyleFields } from './text'
 import type { CompositionControlOverrides } from './composition-controls'
 import type { ShadowRemoval, StabilizationSettings } from './extensions-data'
@@ -204,6 +205,8 @@ export type TextItem = BaseTimelineItem &
     textStylePresetId?: TextStylePresetId
     textStyleScale?: number
     textMotion?: TextMotionSpec
+    textAnimators?: TextAnimator[]
+    textPath?: TextPath
     textRole?: 'caption'
     captionSource?: GeneratedCaptionSource
     color: string

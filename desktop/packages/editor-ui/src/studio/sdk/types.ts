@@ -982,6 +982,8 @@ export type KeyframeProperty =
   | 'textShadowOffsetX'
   | 'textShadowOffsetY'
   | 'textShadowBlur'
+  | 'textPathFirstMargin'
+  | 'textPathLastMargin'
   | 'strokeWidth'
   | 'trimPathStart'
   | 'trimPathEnd'
@@ -996,6 +998,8 @@ export type KeyframeProperty =
   | `effect:${string}:${string}:${string}`
   | `pathVertex:${number}:${PathVertexComponent}`
   | `layerStyle:${string}:${string}:${string}`
+  | `textAnimator:${string}:${string}`
+  | `textSelector:${string}:${string}:${string}`
   | 'timeRemap'
 
 /** One keyframe (`Keyframe`). `frame` is relative to the start of the clip. */

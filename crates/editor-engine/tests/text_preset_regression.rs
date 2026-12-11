@@ -139,7 +139,7 @@ fn synthetic() -> TextStyle {
         )],
         false,
     );
-    s.background = Some([20, 30, 40]);
+    s.background = Some([20, 30, 40, 255]);
     s.background_radius = 12.0;
     s.padding = 10.0;
     s

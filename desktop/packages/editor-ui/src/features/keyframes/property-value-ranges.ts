@@ -71,6 +71,8 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   },
   framingX: { property: 'framingX', min: -1, max: 1, unit: '', decimals: 2 },
   framingY: { property: 'framingY', min: -1, max: 1, unit: '', decimals: 2 },
+  textPathFirstMargin: { property: 'textPathFirstMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
+  textPathLastMargin: { property: 'textPathLastMargin', min: -2000, max: 2000, unit: 'px', decimals: 1 },
 }
 
 const REFERENCE_EXTENT = 1920

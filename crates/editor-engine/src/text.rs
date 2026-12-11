@@ -1,5 +1,8 @@
 use editor_core::compose::TextFrame;
-use editor_core::text::{Font, Measurer, TextStyle};
+use editor_core::text::{Font, HAlign, Measurer, TextStyle};
+use editor_core::text_animator::{
+    ClusterMap, TextPathCurve, evaluate_animators, has_active_animators_or_path,
+};
 use editor_core::text_motion::{
     GlyphMotionContext, GlyphMotionState, evaluate_glyph_motion, get_active_slot,
     segment_text_units,
@@ -383,6 +386,9 @@ pub fn paint(
                 [c[0], c[1], c[2], c[3] * f32::from(a) / 255.0],
             )
         });
+    if has_active_animators_or_path(&style.animators, style.path.as_ref()) {
+        return paint_with_animators(frame, style, faces, draws, shadow);
+    }
     if let Some(spec) = &style.motion {
         let line_texts: Vec<&str> = frame.layout.lines.iter().map(|l| l.text.as_str()).collect();
         if let Some((_slot, effect)) = get_active_slot(
@@ -1068,6 +1074,562 @@ fn paint_with_motion(
             }
         }
     }
+    draws.extend(shadow_draws);
+    draws.extend(ink_draws);
+    Ok(TextPaint { draws })
+}
+
+fn affine_mul(t: [f64; 6], m: [f64; 6]) -> [f64; 6] {
+    [
+        t[0] * m[0] + t[2] * m[1],
+        t[1] * m[0] + t[3] * m[1],
+        t[0] * m[2] + t[2] * m[3],
+        t[1] * m[2] + t[3] * m[3],
+        t[0] * m[4] + t[2] * m[5] + t[4],
+        t[1] * m[4] + t[3] * m[5] + t[5],
+    ]
+}
+
+fn affine_about(linear: [f64; 4], cx: f64, cy: f64) -> [f64; 6] {
+    let [a, b, c, d] = linear;
+    [a, b, c, d, cx - (a * cx + c * cy), cy - (b * cx + d * cy)]
+}
+
+fn affine_translate(dx: f64, dy: f64) -> [f64; 6] {
+    [1.0, 0.0, 0.0, 1.0, dx, dy]
+}
+
+fn affine_rotate_about(radians: f64, cx: f64, cy: f64) -> [f64; 6] {
+    if radians == 0.0 {
+        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    }
+    let (s, c) = radians.sin_cos();
+    affine_about([c, s, -s, c], cx, cy)
+}
+
+fn transform_verbs_affine(verbs: Vec<PathVerb>, m: [f64; 6]) -> Vec<PathVerb> {
+    let map_pt = |[px, py]: [f32; 2]| -> [f32; 2] {
+        let x = f64::from(px);
+        let y = f64::from(py);
+        [
+            (m[0] * x + m[2] * y + m[4]) as f32,
+            (m[1] * x + m[3] * y + m[5]) as f32,
+        ]
+    };
+    verbs
+        .into_iter()
+        .map(|v| match v {
+            PathVerb::Move(p) => PathVerb::Move(map_pt(p)),
+            PathVerb::Line(p) => PathVerb::Line(map_pt(p)),
+            PathVerb::Quad(a, b) => PathVerb::Quad(map_pt(a), map_pt(b)),
+            PathVerb::Cubic(a, b, c) => PathVerb::Cubic(map_pt(a), map_pt(b), map_pt(c)),
+            PathVerb::Close => PathVerb::Close,
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_with_animators(
+    frame: &TextFrame,
+    style: &TextStyle,
+    faces: &dyn Fn(&Font) -> Option<Drawn>,
+    mut draws: Vec<TextDraw>,
+    shadow: Option<(Shadow, [f32; 4])>,
+) -> Result<TextPaint, String> {
+    let (left, top) = frame.origin;
+    let turn_mat = frame.turn.map(|t| t.matrix());
+    if let Some(m) = turn_mat {
+        for draw in &mut draws {
+            if let TextShape::Rect { rect, radius } = draw.shape {
+                draw.shape = TextShape::Fill(transformed_rect_verbs(rect, radius, m));
+            }
+        }
+    }
+
+    let time_seconds = if frame.fps > 0.0 {
+        frame.relative_frame / frame.fps
+    } else {
+        0.0
+    };
+    let line_texts: Vec<&str> = frame.layout.lines.iter().map(|l| l.text.as_str()).collect();
+    let active_motion = style.motion.as_ref().and_then(|spec| {
+        get_active_slot(
+            spec,
+            frame.relative_frame,
+            frame.duration_in_frames,
+            &line_texts,
+        )
+        .map(|(_, eff)| {
+            let unit = eff.unit.unwrap_or_else(|| eff.preset_id.default_unit());
+            let seg = segment_text_units(&line_texts, unit);
+            (spec, seg)
+        })
+    });
+
+    struct ShapedSegment<'a> {
+        text: &'a str,
+        font: &'a Font,
+        color: [u8; 3],
+        underline: bool,
+        seg_x: f64,
+        local_offset_x: f64,
+        char_offset: usize,
+        shaped: ShapedLine,
+        chain: Chain<'a>,
+        clusters: Vec<editor_text::LineCluster>,
+    }
+
+    struct ShapedLineEntry<'a> {
+        line_idx: usize,
+        baseline: f64,
+        line_width: f64,
+        segments: Vec<ShapedSegment<'a>>,
+    }
+
+    let base_stroke_rgb = style.stroke.map_or([0, 0, 0], |(_, c)| c);
+    let mut shaped_lines: Vec<ShapedLineEntry<'_>> = Vec::with_capacity(frame.layout.lines.len());
+    let mut line_cluster_slices: Vec<Vec<&str>> = Vec::with_capacity(frame.layout.lines.len());
+    let mut base_colors: Vec<([u8; 3], [u8; 3])> = Vec::new();
+
+    for (line_idx, line) in frame.layout.lines.iter().enumerate() {
+        let baseline = top + line.baseline;
+        let line_x = left + line.start_x;
+        let mut segments = Vec::new();
+        let mut slices_for_line = Vec::new();
+
+        if !line.text.is_empty() {
+            struct RawSegment<'a> {
+                text: &'a str,
+                font: &'a Font,
+                letter_spacing: f64,
+                color: [u8; 3],
+                underline: bool,
+                local_offset_x: f64,
+                char_offset: usize,
+            }
+            let raw_segs: Vec<RawSegment<'_>> = if line.runs.is_empty() {
+                vec![RawSegment {
+                    text: line.text.as_str(),
+                    font: &line.font,
+                    letter_spacing: line.letter_spacing,
+                    color: line.color,
+                    underline: line.underline,
+                    local_offset_x: 0.0,
+                    char_offset: 0,
+                }]
+            } else {
+                let mut out = Vec::with_capacity(line.runs.len());
+                let mut char_offset = 0usize;
+                for run in &line.runs {
+                    out.push(RawSegment {
+                        text: run.text.as_str(),
+                        font: &run.font,
+                        letter_spacing: run.letter_spacing,
+                        color: run.color,
+                        underline: run.underline,
+                        local_offset_x: run.offset_x,
+                        char_offset,
+                    });
+                    char_offset += run.text.chars().count();
+                }
+                out
+            };
+
+            for RawSegment {
+                text: seg_text,
+                font,
+                letter_spacing,
+                color,
+                underline,
+                local_offset_x,
+                char_offset,
+            } in raw_segs
+            {
+                if seg_text.is_empty() {
+                    continue;
+                }
+                let drawn = faces(font).ok_or_else(|| {
+                    format!("the font {} {} is not loaded", font.family, font.weight)
+                })?;
+                let (shaped, chain) = shape_text(&drawn, font, seg_text, letter_spacing);
+                let clusters = shaped.clusters();
+                for c in &clusters {
+                    let slice = seg_text.get(c.range.clone()).unwrap_or("");
+                    slices_for_line.push(slice);
+                    base_colors.push((color, base_stroke_rgb));
+                }
+                segments.push(ShapedSegment {
+                    text: seg_text,
+                    font,
+                    color,
+                    underline,
+                    seg_x: line_x + local_offset_x,
+                    local_offset_x,
+                    char_offset,
+                    shaped,
+                    chain,
+                    clusters,
+                });
+            }
+        }
+
+        line_cluster_slices.push(slices_for_line);
+        shaped_lines.push(ShapedLineEntry {
+            line_idx,
+            baseline,
+            line_width: line.width,
+            segments,
+        });
+    }
+
+    let cluster_map = ClusterMap::from_line_clusters(&line_cluster_slices);
+    let states = evaluate_animators(&style.animators, &cluster_map, time_seconds, &base_colors);
+
+    let path_curve = style
+        .path
+        .as_ref()
+        .and_then(|p| TextPathCurve::build(p, frame.origin, frame.box_size).map(|c| (p, c)));
+    let first_baseline = frame.layout.lines.first().map_or(0.0, |l| l.baseline);
+
+    let mut shadow_draws: Vec<TextDraw> = Vec::new();
+    let mut ink_draws: Vec<TextDraw> = Vec::new();
+    let mut global_cluster_idx = 0usize;
+
+    for entry in &shaped_lines {
+        let line_cluster_count: usize = entry.segments.iter().map(|s| s.clusters.len()).sum();
+        if line_cluster_count == 0 {
+            continue;
+        }
+        let line_start_idx = global_cluster_idx;
+        let line_states = &states[line_start_idx..line_start_idx + line_cluster_count];
+        global_cluster_idx += line_cluster_count;
+
+        // Cumulative tracking in reading order across the line
+        let mut cum_before = Vec::with_capacity(line_cluster_count);
+        let mut running_track = 0.0;
+        for st in line_states {
+            cum_before.push(running_track);
+            running_track += st.tracking;
+        }
+        let total_track = cum_before.last().copied().unwrap_or(0.0);
+        let align_track_shift = match style.align {
+            HAlign::Left => 0.0,
+            HAlign::Center => -0.5 * total_track,
+            HAlign::Right => -total_track,
+        };
+
+        // Precompute path distances for this line if TextPath is active
+        let path_distances = path_curve.as_ref().map(|(path_cfg, curve)| {
+            let mut local_centers = Vec::with_capacity(line_cluster_count);
+            let mut k = 0usize;
+            for seg in &entry.segments {
+                for c in &seg.clusters {
+                    let cx = seg.local_offset_x + 0.5 * (c.x0 + c.x1) + cum_before[k];
+                    local_centers.push(cx);
+                    k += 1;
+                }
+            }
+            let effective_width = entry.line_width + total_track;
+            curve.line_cluster_distances(&local_centers, effective_width, style.align, path_cfg)
+        });
+        let line_normal_offset = (entry.baseline - top) - first_baseline;
+
+        let mut line_local_k = 0usize;
+        for seg in &entry.segments {
+            let slant = if seg.font.italic { ITALIC_SLANT } else { 0.0 };
+            for c in &seg.clusters {
+                let k = line_local_k;
+                line_local_k += 1;
+                let st = line_states[k];
+
+                // Optional preset motion stacked underneath animators
+                let gm = active_motion.as_ref().and_then(|(spec, unit_seg)| {
+                    let char_idx = seg.char_offset
+                        + seg
+                            .text
+                            .get(..c.range.start)
+                            .map_or(0, |s| s.chars().count());
+                    let unit_idx = unit_seg
+                        .line_unit_indices
+                        .get(entry.line_idx)
+                        .and_then(|u| u.get(char_idx).copied().flatten())?;
+                    evaluate_glyph_motion(
+                        spec,
+                        &GlyphMotionContext {
+                            relative_frame: frame.relative_frame,
+                            fps: frame.fps,
+                            duration_in_frames: frame.duration_in_frames,
+                            unit_index: unit_idx,
+                            unit_count: unit_seg.unit_count,
+                            font_size: seg.font.size,
+                            box_width: frame.box_size.0,
+                            box_height: frame.box_size.1,
+                        },
+                    )
+                });
+
+                let gm_alpha = gm.map_or(1.0, |m| m.alpha);
+                let gm_scale = gm.map_or(1.0, |m| m.scale.abs());
+                let gm_soften = gm.map_or(0.0, |m| m.soften);
+
+                let cluster_opacity = (gm_alpha * st.opacity).clamp(0.0, 1.0);
+                let eff_opacity = (frame.opacity * cluster_opacity).clamp(0.0, 1.0);
+                let scale_mag = (st.scale[0].abs() * st.scale[1].abs()).sqrt() * gm_scale;
+                if eff_opacity <= 0.0 || scale_mag <= 1e-6 {
+                    continue;
+                }
+
+                let pivot_x = seg.seg_x + 0.5 * (c.x0 + c.x1);
+                let pivot_y = entry.baseline;
+
+                let mut mat = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+                if let Some(m) = gm {
+                    let motion_cy = entry.baseline - seg.font.size * 0.3;
+                    mat = affine_mul(motion_affine(Some(m), pivot_x, motion_cy, None), mat);
+                }
+
+                // Animator scale -> skew -> rotation about baseline centre
+                let anim_linear = st.linear_matrix();
+                if anim_linear != [1.0, 0.0, 0.0, 1.0] {
+                    mat = affine_mul(affine_about(anim_linear, pivot_x, pivot_y), mat);
+                }
+
+                // Text on Path placement or horizontal tracking shift + animator position
+                if let (Some((path_cfg, curve)), Some(dists)) =
+                    (path_curve.as_ref(), path_distances.as_ref())
+                {
+                    let sample = curve.sample(dists[k]);
+                    let target_x = sample.position[0] + sample.normal[0] * line_normal_offset;
+                    let target_y = sample.position[1] + sample.normal[1] * line_normal_offset;
+                    if path_cfg.perpendicular {
+                        mat = affine_mul(
+                            affine_rotate_about(sample.angle_radians, pivot_x, pivot_y),
+                            mat,
+                        );
+                    }
+                    mat = affine_mul(
+                        affine_translate(
+                            target_x - pivot_x + st.position[0],
+                            target_y - pivot_y + st.position[1],
+                        ),
+                        mat,
+                    );
+                } else {
+                    let is_rtl = seg.shaped.runs.get(c.run).is_some_and(|r| r.rtl);
+                    let dx_track = if is_rtl {
+                        -align_track_shift - cum_before[k]
+                    } else {
+                        align_track_shift + cum_before[k]
+                    };
+                    let dx = dx_track + st.position[0];
+                    let dy = st.position[1];
+                    if dx != 0.0 || dy != 0.0 {
+                        mat = affine_mul(affine_translate(dx, dy), mat);
+                    }
+                }
+
+                if let Some(t) = turn_mat {
+                    mat = affine_mul(t, mat);
+                }
+
+                let eff_fill_rgb = st.fill_color.unwrap_or(seg.color);
+                let eff_stroke_rgb = st.stroke_color.unwrap_or(base_stroke_rgb);
+                let eff_blur = st.blur + gm_soften * 2.0;
+                let use_blur_group = eff_blur > 0.05;
+                let draw_alpha = if use_blur_group { 1.0 } else { eff_opacity };
+
+                let mut cluster_draws: Vec<TextDraw> = Vec::new();
+                let mut stroke_verbs: Vec<PathVerb> = Vec::new();
+                let mut fill_groups: Vec<(Option<f64>, Vec<PathVerb>)> = Vec::new();
+                let mut color_shapes: Vec<TextShape> = Vec::new();
+                let foreground = opaque(eff_fill_rgb);
+
+                for &(run_idx, glyph_idx) in &c.glyphs {
+                    let Some(run) = seg.shaped.runs.get(run_idx) else {
+                        continue;
+                    };
+                    let Some(g) = run.glyphs.get(glyph_idx) else {
+                        continue;
+                    };
+                    let run_face = seg.chain.drawn(run.face);
+                    let face = &run_face.face;
+                    let origin = (seg.seg_x + g.x, entry.baseline + g.y);
+
+                    if face.has_color_glyphs() {
+                        let mapped_origin = (
+                            mat[0] * origin.0 + mat[2] * origin.1 + mat[4],
+                            mat[1] * origin.0 + mat[3] * origin.1 + mat[5],
+                        );
+                        let mapped_shape = [
+                            mat[0],
+                            mat[1],
+                            mat[2] - mat[0] * slant,
+                            mat[3] - mat[1] * slant,
+                        ];
+                        if let Some(shape) = colour_glyph(
+                            face,
+                            g.id,
+                            seg.font.size,
+                            mapped_origin,
+                            mapped_shape,
+                            foreground,
+                        ) {
+                            color_shapes.push(shape);
+                            continue;
+                        }
+                    }
+
+                    let mut raw_verbs = Vec::new();
+                    face.outline(
+                        g.id,
+                        seg.font.size,
+                        origin,
+                        [1.0, 0.0, -slant, 1.0],
+                        &mut raw_verbs,
+                    );
+                    if raw_verbs.is_empty() {
+                        continue;
+                    }
+                    let verbs = transform_verbs_affine(raw_verbs, mat);
+                    if style.stroke.is_some() {
+                        stroke_verbs.extend_from_slice(&verbs);
+                    }
+                    let bold = run_face
+                        .bold
+                        .then(|| fake_bold_width(seg.font.size) * scale_mag);
+                    if let Some((_, existing)) = fill_groups.iter_mut().find(|(b, _)| *b == bold) {
+                        existing.extend(verbs);
+                    } else {
+                        fill_groups.push((bold, verbs));
+                    }
+                }
+
+                // Stroke behind fill
+                if let Some((sw, _)) = style.stroke {
+                    let scaled_sw = sw * 2.0 * scale_mag;
+                    if scaled_sw > 0.0 && !stroke_verbs.is_empty() {
+                        let shape = TextShape::Stroke {
+                            path: stroke_verbs,
+                            width: scaled_sw as f32,
+                        };
+                        if let Some((s, sc)) = shadow {
+                            shadow_draws.push(TextDraw {
+                                shape: shape.clone(),
+                                color: [sc[0], sc[1], sc[2], sc[3] * cluster_opacity as f32],
+                                shadow: Some(Shadow {
+                                    blur: s.blur + eff_blur as f32,
+                                    offset: s.offset,
+                                }),
+                            });
+                        }
+                        cluster_draws.push(TextDraw {
+                            shape,
+                            color: colour(eff_stroke_rgb, draw_alpha),
+                            shadow: None,
+                        });
+                    }
+                }
+
+                // Vector fills / bolds
+                let fill_col = colour(eff_fill_rgb, draw_alpha);
+                for (bold, verbs) in fill_groups {
+                    if verbs.is_empty() {
+                        continue;
+                    }
+                    let shape = match bold {
+                        Some(w) if w > 0.0 => TextShape::Bold {
+                            path: verbs,
+                            width: w as f32,
+                        },
+                        _ => TextShape::Fill(verbs),
+                    };
+                    if let Some((s, sc)) = shadow {
+                        shadow_draws.push(TextDraw {
+                            shape: shape.clone(),
+                            color: [sc[0], sc[1], sc[2], sc[3] * cluster_opacity as f32],
+                            shadow: Some(Shadow {
+                                blur: s.blur + eff_blur as f32,
+                                offset: s.offset,
+                            }),
+                        });
+                    }
+                    cluster_draws.push(TextDraw {
+                        shape,
+                        color: fill_col,
+                        shadow: None,
+                    });
+                }
+
+                // Colour / bitmap glyphs
+                for shape in color_shapes {
+                    if let Some((s, sc)) = shadow {
+                        shadow_draws.push(TextDraw {
+                            shape: shape.clone(),
+                            color: [sc[0], sc[1], sc[2], sc[3] * cluster_opacity as f32],
+                            shadow: Some(Shadow {
+                                blur: s.blur + eff_blur as f32,
+                                offset: s.offset,
+                            }),
+                        });
+                    }
+                    cluster_draws.push(TextDraw {
+                        shape,
+                        color: fill_col,
+                        shadow: None,
+                    });
+                }
+
+                // Per-cluster underline (follows path & animators)
+                if seg.underline && (c.x1 - c.x0) > 0.0 {
+                    let thickness = (seg.font.size * 0.05).max(1.0);
+                    let at = entry.baseline + (seg.font.size * 0.08).max(1.0);
+                    let ux = seg.seg_x + c.x0;
+                    let uy = at - thickness * 0.5;
+                    let uw = c.x1 - c.x0;
+                    let rect_verbs = vec![
+                        PathVerb::Move([ux as f32, uy as f32]),
+                        PathVerb::Line([(ux + uw) as f32, uy as f32]),
+                        PathVerb::Line([(ux + uw) as f32, (uy + thickness) as f32]),
+                        PathVerb::Line([ux as f32, (uy + thickness) as f32]),
+                        PathVerb::Close,
+                    ];
+                    let shape = TextShape::Fill(transform_verbs_affine(rect_verbs, mat));
+                    if let Some((s, sc)) = shadow {
+                        shadow_draws.push(TextDraw {
+                            shape: shape.clone(),
+                            color: [sc[0], sc[1], sc[2], sc[3] * cluster_opacity as f32],
+                            shadow: Some(Shadow {
+                                blur: s.blur + eff_blur as f32,
+                                offset: s.offset,
+                            }),
+                        });
+                    }
+                    cluster_draws.push(TextDraw {
+                        shape,
+                        color: fill_col,
+                        shadow: None,
+                    });
+                }
+
+                if cluster_draws.is_empty() {
+                    continue;
+                }
+                if use_blur_group {
+                    ink_draws.push(TextDraw {
+                        shape: TextShape::Blur {
+                            radius: eff_blur as f32,
+                            draws: cluster_draws,
+                        },
+                        color: [1.0, 1.0, 1.0, eff_opacity as f32],
+                        shadow: None,
+                    });
+                } else {
+                    ink_draws.extend(cluster_draws);
+                }
+            }
+        }
+    }
+
     draws.extend(shadow_draws);
     draws.extend(ink_draws);
     Ok(TextPaint { draws })

@@ -22,11 +22,15 @@ mod io;
 pub mod keyframes;
 pub mod nle_trim;
 pub mod templates;
+pub mod text;
 pub mod timeline;
 pub mod transcript;
 
 pub use nle_trim::{
     EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
+};
+pub use text::{
+    AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
 };
 pub use transcript::SourceRangeCutTarget;
 
@@ -375,6 +379,30 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "timeline",
         description: "Move a clip between its neighbours, which absorb the move",
         mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "addTextAnimator",
+        domain: "text",
+        description: "Append a stackable text animator with a default range selector to a text layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeTextAnimator",
+        domain: "text",
+        description: "Remove a text animator and prune its keyframe lanes in one undo step",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setTextAnimators",
+        domain: "text",
+        description: "Replace or reorder a text layer's animator stack, pruning orphaned keyframes",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setTextPath",
+        domain: "text",
+        description: "Set or clear a Bézier text path on a text layer, pruning margin keyframes when cleared",
+        mutates_timeline: false,
     },
 ];
 
@@ -892,6 +920,27 @@ pub enum Command {
         #[serde(default)]
         origin_ids: BTreeMap<String, String>,
     },
+    AddTextAnimator {
+        composition_id: Option<String>,
+        item_id: String,
+        animator_id: String,
+        name: String,
+    },
+    RemoveTextAnimator {
+        composition_id: Option<String>,
+        item_id: String,
+        animator_id: String,
+    },
+    SetTextAnimators {
+        composition_id: Option<String>,
+        item_id: String,
+        animators: Vec<TextAnimatorSpec>,
+    },
+    SetTextPath {
+        composition_id: Option<String>,
+        item_id: String,
+        path: Option<TextPathSpec>,
+    },
 }
 
 impl Command {
@@ -953,6 +1002,10 @@ impl Command {
             Self::RollTrim { .. } => "rollTrim",
             Self::SlipTrim { .. } => "slipTrim",
             Self::SlideTrim { .. } => "slideTrim",
+            Self::AddTextAnimator { .. } => "addTextAnimator",
+            Self::RemoveTextAnimator { .. } => "removeTextAnimator",
+            Self::SetTextAnimators { .. } => "setTextAnimators",
+            Self::SetTextPath { .. } => "setTextPath",
         }
     }
 
@@ -1015,7 +1068,11 @@ impl Command {
             Self::RippleTrim { composition_id, .. }
             | Self::RollTrim { composition_id, .. }
             | Self::SlipTrim { composition_id, .. }
-            | Self::SlideTrim { composition_id, .. } => composition_id.as_deref(),
+            | Self::SlideTrim { composition_id, .. }
+            | Self::AddTextAnimator { composition_id, .. }
+            | Self::RemoveTextAnimator { composition_id, .. }
+            | Self::SetTextAnimators { composition_id, .. }
+            | Self::SetTextPath { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1275,6 +1332,18 @@ pub(crate) enum InverseOp {
         composition_id: Option<String>,
         undo: Box<nle_trim::NleUndo>,
     },
+    RestoreTextAnimators {
+        composition_id: Option<String>,
+        item_id: String,
+        old_animators: Vec<crate::text_animator::TextAnimator>,
+        old_keyframes: Option<ItemKeyframes>,
+    },
+    RestoreTextPath {
+        composition_id: Option<String>,
+        item_id: String,
+        old_path: Option<crate::text_animator::TextPath>,
+        old_keyframes: Option<ItemKeyframes>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1398,6 +1467,10 @@ pub(crate) fn execute(
         | Command::RollTrim { .. }
         | Command::SlipTrim { .. }
         | Command::SlideTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
+        Command::AddTextAnimator { .. }
+        | Command::RemoveTextAnimator { .. }
+        | Command::SetTextAnimators { .. }
+        | Command::SetTextPath { .. } => text::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1464,6 +1537,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("linkedEdits", "linked_edits"),
         ("mediaDurations", "media_durations"),
         ("originIds", "origin_ids"),
+        ("animatorId", "animator_id"),
     ];
     FIELD_ALIASES
 }
@@ -1522,5 +1596,8 @@ pub(crate) fn apply_inverse(
             templates::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreTextAnimators { .. } | InverseOp::RestoreTextPath { .. } => {
+            text::apply_inverse(project, inv, delta_command)
+        }
     }
 }

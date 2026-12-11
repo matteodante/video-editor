@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Animadores de texto",
+    "hint": "Apila animadores por carácter, palabra o línea con selectores de rango y Wiggly.",
+    "addAnimator": "Añadir animador",
+    "defaultName": "Animador {{index}}",
+    "empty": "Aún no hay animadores de texto. Añade uno para animar caracteres, palabras o líneas.",
+    "enable": "Activar animador",
+    "disable": "Desactivar animador",
+    "moveUp": "Subir animador",
+    "moveDown": "Bajar animador",
+    "removeAnimator": "Eliminar animador",
+    "addProperty": "Añadir propiedad",
+    "removeProperty": "Eliminar propiedad",
+    "propertiesHeading": "Propiedades",
+    "selectorsHeading": "Selectores",
+    "addRangeSelector": "Añadir selector de rango",
+    "addWigglySelector": "Añadir selector Wiggly",
+    "removeSelector": "Eliminar selector",
+    "rangeSelectorTitle": "Selector de rango {{index}}",
+    "wigglySelectorTitle": "Selector Wiggly {{index}}",
+    "properties": {
+      "position": "Posición",
+      "positionX": "Posición X",
+      "positionY": "Posición Y",
+      "scale": "Escala",
+      "scaleX": "Escala X",
+      "scaleY": "Escala Y",
+      "rotation": "Rotación",
+      "skew": "Sesgo",
+      "skewAxis": "Eje de sesgo",
+      "tracking": "Interletraje",
+      "fillColor": "Color de relleno",
+      "strokeColor": "Color de trazo",
+      "opacity": "Opacidad",
+      "blur": "Desenfoque"
+    },
+    "selector": {
+      "mode": "Modo",
+      "basedOn": "Basado en",
+      "units": "Unidades",
+      "start": "Inicio",
+      "end": "Fin",
+      "offset": "Desplazamiento",
+      "shape": "Forma",
+      "smoothness": "Suavidad",
+      "easeHigh": "Atenuación alta",
+      "easeLow": "Atenuación baja",
+      "amount": "Cantidad",
+      "randomizeOrder": "Orden aleatorio",
+      "randomSeed": "Semilla aleatoria",
+      "maxAmount": "Cantidad máx.",
+      "minAmount": "Cantidad mín.",
+      "wigglesPerSecond": "Oscilaciones / s",
+      "correlation": "Correlación",
+      "temporalPhase": "Fase temporal",
+      "spatialPhase": "Fase espacial",
+      "lockDimensions": "Bloquear dimensiones"
+    },
+    "modes": {
+      "add": "Sumar",
+      "subtract": "Restar",
+      "intersect": "Intersecar",
+      "min": "Mín",
+      "max": "Máx",
+      "difference": "Diferencia"
+    },
+    "basis": {
+      "characters": "Caracteres",
+      "charactersExcludingSpaces": "Caracteres sin espacios",
+      "words": "Palabras",
+      "lines": "Líneas"
+    },
+    "units": {
+      "percent": "Porcentaje",
+      "index": "Índice"
+    },
+    "shapes": {
+      "square": "Cuadrado",
+      "rampUp": "Rampa ascendente",
+      "rampDown": "Rampa descendente",
+      "triangle": "Triángulo",
+      "round": "Redondo",
+      "smooth": "Suave"
+    },
+    "path": {
+      "sectionTitle": "Texto en trazado",
+      "enable": "Seguir trazado Bézier",
+      "disable": "Desactivar trazado",
+      "reset": "Restablecer arco",
+      "addPoint": "Añadir punto",
+      "closed": "Trazado cerrado",
+      "reversed": "Invertir trazado",
+      "perpendicular": "Perpendicular al trazado",
+      "forceAlignment": "Forzar alineación",
+      "firstMargin": "Primer margen",
+      "lastMargin": "Último margen",
+      "hint": "Arrastra los puntos de ancla y los manejadores Bézier directamente en el visor."
+    }
+  }
+}
