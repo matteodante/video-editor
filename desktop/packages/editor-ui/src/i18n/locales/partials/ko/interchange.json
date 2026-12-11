@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "형식",
+    "modes": {
+      "export": "타임라인 내보내기",
+      "import": "타임라인 가져오기"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "DaVinci Resolve 및 OpenTimelineIO 워크플로를 위한 멀티트랙 컷, 간격, 마커, 전환 및 속도 변경."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "기본 스토리라인, 연결된 비디오/오디오 레인, 마커, 전환 및 타임맵을 지원하는 Apple FCPXML 1.10."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "SMPTE 타임코드, 디졸브, 와이프, M2 속도 이벤트 및 마커를 지원하는 표준 CMX 3600 EDL."
+      },
+      "aaf": {
+        "label": "오디오 스템 AAF",
+        "description": "Pro Tools, Logic, Reaper용 클립 게인, 선형 페이드, 마커 및 외부 WAV 경로가 포함된 멀티트랙 오디오 AAF."
+      }
+    },
+    "options": {
+      "sequenceName": "시퀀스 이름",
+      "dropFrame": "SMPTE 드롭 프레임 타임코드",
+      "defaultFps": "기본 프레임 속도",
+      "sampleRate": "오디오 샘플레이트",
+      "includeEmbeddedAudio": "비디오 내장 오디오 포함"
+    },
+    "export": {
+      "title": "타임라인 교환 내보내기",
+      "description": "컷, 트랙, 마커 및 오디오 스템을 다른 NLE 또는 DAW로 보냅니다.",
+      "action": "내보내기…",
+      "running": "내보내는 중…",
+      "completed": "타임라인을 {{path}}(으)로 내보냈습니다"
+    },
+    "import": {
+      "title": "타임라인 교환 가져오기",
+      "description": "OTIO, FCPXML 1.10, CMX 3600 EDL 또는 오디오 스템 AAF 시퀀스를 엽니다.",
+      "action": "파일 선택…",
+      "running": "가져오는 중…",
+      "completed": "\"{{name}}\" 시퀀스를 가져왔습니다"
+    },
+    "warnings": {
+      "heading": "교환 참고 사항 ({{count}})",
+      "copy": "복사",
+      "copied": "복사됨",
+      "dismiss": "경고 닫기",
+      "trackBadge": "트랙 {{trackId}}",
+      "clipBadge": "클립 {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "타임라인 교환을 사용하려면 데스크톱 엔진이 필요합니다."
+    }
+  }
+}

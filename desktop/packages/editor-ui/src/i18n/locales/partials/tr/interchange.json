@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Biçim",
+    "modes": {
+      "export": "Zaman Çizelgesini Dışa Aktar",
+      "import": "Zaman Çizelgesini İçe Aktar"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "DaVinci Resolve ve OpenTimelineIO iş akışları için çok kanallı kesmeler, boşluklar, işaretçiler, geçişler ve hız değişimleri."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Ana hikâye çizgisi, bağlı video/ses kanalları, işaretçiler, geçişler ve hız haritaları içeren Apple FCPXML 1.10."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "SMPTE zaman kodları, erimeler, silmeler, M2 hız olayları ve işaretçiler içeren standart CMX 3600 EDL."
+      },
+      "aaf": {
+        "label": "Ses Kökü AAF",
+        "description": "Pro Tools, Logic ve Reaper için klip kazancı, doğrusal solmalar, işaretçiler ve harici WAV yolları içeren çok kanallı ses AAF."
+      }
+    },
+    "options": {
+      "sequenceName": "Sekans Adı",
+      "dropFrame": "SMPTE Drop-Frame Zaman Kodu",
+      "defaultFps": "Varsayılan Kare Hızı",
+      "sampleRate": "Ses Örnekleme Hızı",
+      "includeEmbeddedAudio": "Gömülü Video Sesini Dahil Et"
+    },
+    "export": {
+      "title": "Zaman Çizelgesi Aktarımı Dışa Aktar",
+      "description": "Kesmeleri, kanalları, işaretçileri ve ses köklerini başka bir NLE veya DAW'a gönderin.",
+      "action": "Dışa Aktar…",
+      "running": "Dışa aktarılıyor…",
+      "completed": "Zaman çizelgesi {{path}} konumuna dışa aktarıldı"
+    },
+    "import": {
+      "title": "Zaman Çizelgesi Aktarımı İçe Aktar",
+      "description": "Bir OTIO, FCPXML 1.10, CMX 3600 EDL veya ses kökü AAF sekansı açın.",
+      "action": "Dosya Seç…",
+      "running": "İçe aktarılıyor…",
+      "completed": "\"{{name}}\" sekansı içe aktarıldı"
+    },
+    "warnings": {
+      "heading": "Aktarım Notları ({{count}})",
+      "copy": "Kopyala",
+      "copied": "Kopyalandı",
+      "dismiss": "Uyarıları kapat",
+      "trackBadge": "Kanal {{trackId}}",
+      "clipBadge": "Klip {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "Zaman çizelgesi aktarımı masaüstü motorunu gerektirir."
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Formato",
+    "modes": {
+      "export": "Exportar línea de tiempo",
+      "import": "Importar línea de tiempo"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "Cortes multipista, espacios, marcadores, transiciones y cambios de velocidad para DaVinci Resolve y flujos OpenTimelineIO."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Apple Final Cut Pro XML 1.10 con línea narrativa principal, pistas conectadas de vídeo/audio, marcadores y mapas de tiempo."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "Lista de decisiones de edición CMX 3600 con códigos de tiempo SMPTE, fundidos, cortinillas, eventos M2 y marcadores."
+      },
+      "aaf": {
+        "label": "AAF de stems de audio",
+        "description": "Stems de audio multipista con ganancia de clip, fundidos lineales, marcadores y rutas WAV para Pro Tools, Logic y Reaper."
+      }
+    },
+    "options": {
+      "sequenceName": "Nombre de secuencia",
+      "dropFrame": "Código de tiempo SMPTE Drop-Frame",
+      "defaultFps": "Velocidad de fotogramas predeterminada",
+      "sampleRate": "Frecuencia de muestreo",
+      "includeEmbeddedAudio": "Incluir audio incrustado en vídeo"
+    },
+    "export": {
+      "title": "Exportar intercambio de línea de tiempo",
+      "description": "Envía cortes, pistas, marcadores y stems de audio a otro NLE o DAW.",
+      "action": "Exportar…",
+      "running": "Exportando…",
+      "completed": "Línea de tiempo exportada a {{path}}"
+    },
+    "import": {
+      "title": "Importar intercambio de línea de tiempo",
+      "description": "Abre una secuencia OTIO, FCPXML 1.10, CMX 3600 EDL o AAF de stems de audio.",
+      "action": "Elegir archivo…",
+      "running": "Importando…",
+      "completed": "Secuencia \"{{name}}\" importada"
+    },
+    "warnings": {
+      "heading": "Avisos de intercambio ({{count}})",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "dismiss": "Descartar avisos",
+      "trackBadge": "Pista {{trackId}}",
+      "clipBadge": "Clip {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "El intercambio de línea de tiempo requiere el motor de escritorio."
+    }
+  }
+}

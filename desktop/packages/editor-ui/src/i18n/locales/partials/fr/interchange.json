@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Format",
+    "modes": {
+      "export": "Exporter la timeline",
+      "import": "Importer une timeline"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "Coupes multipistes, espaces, marqueurs, transitions et variations de vitesse pour DaVinci Resolve et OpenTimelineIO."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Apple Final Cut Pro XML 1.10 avec scénario principal, pistes vidéo/audio connectées, marqueurs, transitions et timeMaps."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "Liste de montage CMX 3600 standard avec timecodes SMPTE, fondus, volets, vitesses M2 et marqueurs."
+      },
+      "aaf": {
+        "label": "AAF stems audio",
+        "description": "Stems audio multipistes avec gain de clip, fondus linéaires, marqueurs et emplacements WAV pour Pro Tools, Logic et Reaper."
+      }
+    },
+    "options": {
+      "sequenceName": "Nom de la séquence",
+      "dropFrame": "Timecode SMPTE Drop-Frame",
+      "defaultFps": "Fréquence d'images par défaut",
+      "sampleRate": "Fréquence d'échantillonnage",
+      "includeEmbeddedAudio": "Inclure l'audio intégré des vidéos"
+    },
+    "export": {
+      "title": "Exporter l'échange de timeline",
+      "description": "Envoyez les coupes, pistes, marqueurs et stems audio vers un autre logiciel de montage ou DAW.",
+      "action": "Exporter…",
+      "running": "Exportation…",
+      "completed": "Timeline exportée vers {{path}}"
+    },
+    "import": {
+      "title": "Importer un échange de timeline",
+      "description": "Ouvrez une séquence OTIO, FCPXML 1.10, CMX 3600 EDL ou AAF stems audio.",
+      "action": "Choisir un fichier…",
+      "running": "Importation…",
+      "completed": "Séquence « {{name}} » importée"
+    },
+    "warnings": {
+      "heading": "Notes d'échange ({{count}})",
+      "copy": "Copier",
+      "copied": "Copié",
+      "dismiss": "Fermer les avertissements",
+      "trackBadge": "Piste {{trackId}}",
+      "clipBadge": "Clip {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "L'échange de timeline nécessite le moteur de bureau."
+    }
+  }
+}

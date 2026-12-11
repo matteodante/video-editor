@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "格式",
+    "modes": {
+      "export": "导出时间线",
+      "import": "导入时间线"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "适用于 DaVinci Resolve 和 OpenTimelineIO 工作流的多轨剪辑、间隙、标记、转场和变速。"
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "支持主故事线、连接视频/音频轨道、标记、转场和变速映射的 Apple FCPXML 1.10。"
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "支持 SMPTE 时间码、叠化、划像、M2 变速事件和定位标记的标准 CMX 3600 EDL。"
+      },
+      "aaf": {
+        "label": "音频分轨 AAF",
+        "description": "适用于 Pro Tools、Logic 和 Reaper 的多轨音频分轨，包含片段增益、线性淡入淡出、标记及外部 WAV 路径。"
+      }
+    },
+    "options": {
+      "sequenceName": "序列名称",
+      "dropFrame": "SMPTE 丢帧时间码",
+      "defaultFps": "默认帧率",
+      "sampleRate": "音频采样率",
+      "includeEmbeddedAudio": "包含视频内嵌音频"
+    },
+    "export": {
+      "title": "导出时间线交换文件",
+      "description": "将剪辑、轨道、标记和音频分轨发送到其他剪辑软件或 DAW。",
+      "action": "导出…",
+      "running": "正在导出…",
+      "completed": "已将时间线导出到 {{path}}"
+    },
+    "import": {
+      "title": "导入时间线交换文件",
+      "description": "打开 OTIO、FCPXML 1.10、CMX 3600 EDL 或音频分轨 AAF 序列。",
+      "action": "选择文件…",
+      "running": "正在导入…",
+      "completed": "已导入序列“{{name}}”"
+    },
+    "warnings": {
+      "heading": "交换提示 ({{count}})",
+      "copy": "复制",
+      "copied": "已复制",
+      "dismiss": "关闭警告",
+      "trackBadge": "轨道 {{trackId}}",
+      "clipBadge": "片段 {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "时间线交换需要桌面引擎。"
+    }
+  }
+}

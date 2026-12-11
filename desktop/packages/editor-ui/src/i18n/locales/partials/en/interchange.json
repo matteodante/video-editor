@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Format",
+    "modes": {
+      "export": "Export Timeline",
+      "import": "Import Timeline"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "Multi-track cuts, gaps, markers, transitions, and speed changes for DaVinci Resolve and OpenTimelineIO workflows."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Apple Final Cut Pro XML 1.10 with primary storyline, connected video/audio lanes, markers, transitions, and speed maps."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "Standard CMX 3600 edit decision list with SMPTE timecodes, dissolves, wipes, M2 speed events, and locator markers."
+      },
+      "aaf": {
+        "label": "Audio-Stem AAF",
+        "description": "Multi-track audio stems with clip gain, linear fades, markers, and external WAV locators for Pro Tools, Logic, and Reaper."
+      }
+    },
+    "options": {
+      "sequenceName": "Sequence Name",
+      "dropFrame": "SMPTE Drop-Frame Timecode",
+      "defaultFps": "Default Frame Rate",
+      "sampleRate": "Audio Sample Rate",
+      "includeEmbeddedAudio": "Include Embedded Video Audio"
+    },
+    "export": {
+      "title": "Export Timeline Interchange",
+      "description": "Send cuts, tracks, markers, and audio stems to another NLE or DAW.",
+      "action": "Export…",
+      "running": "Exporting…",
+      "completed": "Exported timeline to {{path}}"
+    },
+    "import": {
+      "title": "Import Timeline Interchange",
+      "description": "Open an OTIO, FCPXML 1.10, CMX 3600 EDL, or audio-stem AAF sequence.",
+      "action": "Choose File…",
+      "running": "Importing…",
+      "completed": "Imported sequence \"{{name}}\""
+    },
+    "warnings": {
+      "heading": "Interchange Notes ({{count}})",
+      "copy": "Copy",
+      "copied": "Copied",
+      "dismiss": "Dismiss warnings",
+      "trackBadge": "Track {{trackId}}",
+      "clipBadge": "Clip {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "Timeline interchange requires the desktop engine."
+    }
+  }
+}
