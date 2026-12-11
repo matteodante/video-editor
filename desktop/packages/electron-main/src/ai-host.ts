@@ -37,6 +37,11 @@ import { pickOpenPath, pickSavePath } from './workspace-ipc'
 /** The rejection of `downloadModel` after `cancelModelDownload`. */
 export const DOWNLOAD_CANCELLED = 'model download cancelled'
 
+/** Base domains allowed for model downloads and HTTPS redirects (exact host or subdomain). */
+export const DEFAULT_ALLOWED_MODEL_HOSTS: readonly string[] = ['huggingface.co', 'hf.co']
+/** Hard upper bound when a caller omits an explicit per-file byte cap (1 GiB). */
+export const DEFAULT_MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
+
 const MAX_REDIRECTS = 10
 const DOWNLOAD_PROGRESS_INTERVAL_MS = 100
 const TRANSCRIBE_POLL_MS = 250
@@ -74,12 +79,33 @@ export function resolveOnnxRuntimePath(options: {
   }
 }
 
-/** GETs `url`, following redirects by hand so that every hop is https. */
-async function fetchHttps(url: string, signal: AbortSignal, doFetch: typeof fetch): Promise<Response> {
+/** True when `hostname` is an exact match or subdomain of one of `allowedHosts`. */
+export function isAllowedModelHost(
+  hostname: string,
+  allowedHosts: readonly string[] = DEFAULT_ALLOWED_MODEL_HOSTS,
+): boolean {
+  const host = hostname.toLowerCase()
+  if (!host || host.endsWith('.')) return false
+  return allowedHosts.some((allowed) => {
+    const base = allowed.toLowerCase()
+    return host === base || host.endsWith(`.${base}`)
+  })
+}
+
+/** GETs `url`, following redirects by hand so every hop is https on an allowed host. */
+async function fetchHttps(
+  url: string,
+  signal: AbortSignal,
+  doFetch: typeof fetch,
+  allowedHosts: readonly string[],
+): Promise<Response> {
   let current = new URL(url)
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (current.protocol !== 'https:') {
       throw new Error(`refusing a model download that is not https: ${current.origin}`)
+    }
+    if (!isAllowedModelHost(current.hostname, allowedHosts)) {
+      throw new Error(`refusing a model download from disallowed host: ${current.hostname}`)
     }
     const res = await doFetch(current, { redirect: 'manual', signal })
     const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
@@ -90,18 +116,33 @@ async function fetchHttps(url: string, signal: AbortSignal, doFetch: typeof fetc
   throw new Error(`too many redirects downloading ${url}`)
 }
 
-/** Streams `url` into `partPath`. Any failure, and an abort of `signal`, deletes `partPath`. */
+/** Streams `url` into `partPath` with host and byte-size enforcement. Any failure or abort deletes `partPath`. */
 export async function downloadToPart(options: {
   readonly url: string
   readonly partPath: string
   readonly signal: AbortSignal
   readonly fetch?: typeof fetch
+  readonly maxBytes?: number
+  readonly allowedHosts?: readonly string[]
   readonly onBytes?: (receivedBytes: number) => void
 }): Promise<void> {
   const { partPath, signal } = options
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_DOWNLOAD_BYTES
+  const allowedHosts = options.allowedHosts ?? DEFAULT_ALLOWED_MODEL_HOSTS
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+    throw new Error(`invalid download size limit: ${maxBytes}`)
+  }
   try {
-    const res = await fetchHttps(options.url, signal, options.fetch ?? fetch)
+    const res = await fetchHttps(options.url, signal, options.fetch ?? fetch, allowedHosts)
     if (!res.ok || !res.body) throw new Error(`download failed with HTTP ${res.status}: ${options.url}`)
+    const declaredLength = res.headers.get('content-length')
+    if (declaredLength !== null && declaredLength.trim() !== '') {
+      const parsedLength = Number(declaredLength)
+      if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+        await res.body.cancel().catch(() => {})
+        throw new Error(`download exceeds maximum size (${parsedLength} > ${maxBytes} bytes): ${options.url}`)
+      }
+    }
     await fs.mkdir(path.dirname(partPath), { recursive: true })
     const file = await fs.open(partPath, 'w')
     try {
@@ -110,6 +151,12 @@ export async function downloadToPart(options: {
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
+        if (received + value.byteLength > maxBytes) {
+          await reader.cancel().catch(() => {})
+          throw new Error(
+            `download exceeds maximum size (${received + value.byteLength} > ${maxBytes} bytes): ${options.url}`,
+          )
+        }
         await file.write(value)
         received += value.byteLength
         options.onBytes?.(received)
@@ -156,6 +203,7 @@ export async function downloadModel(options: {
       partPath: path.join(model.path, `${file.name}.part`),
       signal,
       fetch: options.fetch,
+      maxBytes: file.bytes,
       onBytes: (received) => report(installedBytes + received, false),
     })
     await host.visionInstallPart(modelsRoot, modelId, file.name)
@@ -283,6 +331,46 @@ export function registerAiIpc(options: {
 
 const SUBTITLE_FORMATS: readonly SubtitleFileFormat[] = ['srt', 'vtt', 'ass']
 
+function detectBomlessUtf16(bytes: Uint8Array): 'utf-16le' | 'utf-16be' | null {
+  if (bytes.length < 4 || bytes.length % 2 !== 0) return null
+  const limit = Math.min(bytes.length, 128)
+  const pairs = limit / 2
+  let evenZeros = 0
+  let oddZeros = 0
+  for (let i = 0; i < limit; i += 2) {
+    if (bytes[i] === 0) evenZeros += 1
+    if (bytes[i + 1] === 0) oddZeros += 1
+  }
+  if (oddZeros * 4 >= pairs && evenZeros === 0) return 'utf-16le'
+  if (evenZeros * 4 >= pairs && oddZeros === 0) return 'utf-16be'
+  return null
+}
+
+/** Decodes raw subtitle file bytes from UTF-8 (with/without BOM), UTF-16 LE/BE, or Windows-1252 fallback. */
+export function decodeSubtitleBytes(bytes: Uint8Array): string {
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    const rest = bytes.subarray(3)
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(rest)
+    } catch {
+      return new TextDecoder('windows-1252').decode(rest)
+    }
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+  }
+  const bomless = detectBomlessUtf16(bytes)
+  if (bomless) return new TextDecoder(bomless).decode(bytes)
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes)
+  }
+}
+
 function subtitleFormat(value: string): SubtitleFileFormat {
   const format = SUBTITLE_FORMATS.find((f) => f === value.replace(/^\./, '').toLowerCase())
   if (!format) throw new Error(`unsupported subtitle format \`${value}\` (srt, vtt, ass)`)
@@ -302,8 +390,9 @@ export function registerCaptionsIpc(options: {
     const filePath = await pickOpenPath(dialog, getWindow(), [{ name: 'Subtitles', extensions: SUBTITLE_FORMATS }])
     if (!filePath) return null
     const format = subtitleFormat(path.extname(filePath))
+    const rawBytes = await fs.readFile(filePath)
     const cues: readonly SubtitleCue[] = await requireHost(getHost).subtitlesParse(
-      await fs.readFile(filePath, 'utf8'),
+      decodeSubtitleBytes(rawBytes),
       format,
     )
     return { path: filePath, format, cues }

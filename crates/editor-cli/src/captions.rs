@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use editor_core::project::Project;
-use editor_core::subtitle::{SubtitleFormat, parse_subtitles, write_subtitles};
+use editor_core::subtitle::{SubtitleFormat, parse_subtitles_bytes, write_subtitles};
 use editor_core::transcript::{CueOptions, Transcript, timeline_cues};
 use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::transcript::{
@@ -85,8 +85,9 @@ pub fn captions(
 }
 
 pub fn convert(input: &Path, out: &Path, format: Option<&str>) -> Result<(), String> {
-    let text = std::fs::read_to_string(input).map_err(|e| format!("{}: {e}", input.display()))?;
-    let cues = parse_subtitles(format_for(input, None)?, &text).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let cues =
+        parse_subtitles_bytes(format_for(input, None)?, &bytes).map_err(|e| e.to_string())?;
     std::fs::write(out, write_subtitles(format_for(out, format)?, &cues))
         .map_err(|e| format!("{}: {e}", out.display()))?;
     println!("{{\"cues\":{}}}", cues.len());

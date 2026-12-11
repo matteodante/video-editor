@@ -14,10 +14,18 @@ export interface SubtitleExportPlan {
   readonly sidecarCues: readonly SubtitleCue[] | null
 }
 
+/** True for items governed by export subtitle mode: subtitle items and text items with `textRole: 'caption'`. */
+export function isExportSubtitleItem(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false
+  const candidate = item as { type?: unknown; textRole?: unknown }
+  return candidate.type === 'subtitle' || (candidate.type === 'text' && candidate.textRole === 'caption')
+}
+
 /**
  * The subtitle `mode` applied to `composition`: `off` burns nothing and writes nothing, `burn` (the default) burns
  * the captions in, `sidecar` writes them beside the video and burns nothing. A mode that keeps them out of the
- * picture also removes them from `composition`, so a render from it draws none.
+ * picture also removes subtitle and caption-text (`textRole: 'caption'`) items from `composition`, so a render
+ * from it draws none.
  */
 export function prepareSubtitleExport(
   mode: SubtitleExportMode | undefined,
@@ -26,14 +34,14 @@ export function prepareSubtitleExport(
   if (mode === undefined || mode === 'burn') return { omitFromVideo: false, sidecarCues: null }
   const cues = mode === 'sidecar' ? buildSubtitleCues(composition) : []
   composition.tracks = composition.tracks.map((track) =>
-    track.items ? { ...track, items: track.items.filter((item) => item.type !== 'subtitle') } : track,
+    track.items ? { ...track, items: track.items.filter((item) => !isExportSubtitleItem(item)) } : track,
   )
   return { omitFromVideo: true, sidecarCues: cues.length > 0 ? cues : null }
 }
 
-/** The items of a serialized timeline without its subtitle items. */
+/** The items of a serialized timeline without its subtitle or caption-text (`textRole: 'caption'`) items. */
 export function withoutSubtitleItems(items: readonly unknown[]): unknown[] {
-  return items.filter((item) => (item as { type?: unknown }).type !== 'subtitle')
+  return items.filter((item) => !isExportSubtitleItem(item))
 }
 
 /**
@@ -61,7 +69,7 @@ function isLiveSubtitle(item: TimelineItem, reversedClipIds: Set<string>): boole
   return !reversedClipIds.has(item.source.clipId)
 }
 
-/** Whether the export has subtitles its subtitle mode governs: subtitle items of any source, or clip captions. */
+/** Whether the export has subtitles its subtitle mode governs: subtitle items, caption text items, or clip captions. */
 export function detectTranscriptSubtitles(items: TimelineItem[]): boolean {
   const reversedClipIds = new Set(
     items
@@ -74,6 +82,6 @@ export function detectTranscriptSubtitles(items: TimelineItem[]): boolean {
   return items.some((item) =>
     item.type === 'subtitle'
       ? isLiveSubtitle(item, reversedClipIds)
-      : hasTranscriptCaptionTrack(item),
+      : (item.type === 'text' && item.textRole === 'caption') || hasTranscriptCaptionTrack(item),
   )
 }

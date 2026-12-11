@@ -6,9 +6,11 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ModelDownloadProgress } from '@editor/host-bridge'
 import {
+  decodeSubtitleBytes,
   DOWNLOAD_CANCELLED,
   downloadModel,
   downloadToPart,
+  isAllowedModelHost,
   registerAiIpc,
   registerCaptionsIpc,
   removeEarlierWhisperCache,
@@ -101,43 +103,92 @@ afterEach(async () => {
 })
 
 describe('downloadToPart', () => {
-  it('follows https redirects into the .part file and reports the bytes received', async () => {
+  it('follows allowed https redirects (huggingface.co -> cdn-lfs.hf.co) and reports bytes received', async () => {
     const { fetch, requested } = fakeFetch({
-      'https://models.example/a.onnx': redirect('https://cdn.example/blob/a'),
-      'https://cdn.example/blob/a': () => new Response(body(bytes(1, 2), bytes(3)), { status: 200 }),
+      'https://huggingface.co/onnx-community/a.onnx': redirect('https://cdn-lfs.hf.co/blob/a'),
+      'https://cdn-lfs.hf.co/blob/a': () => new Response(body(bytes(1, 2), bytes(3)), { status: 200 }),
     })
     const partPath = path.join(tmp, 'm/a.onnx.part')
     const received: number[] = []
     await downloadToPart({
-      url: 'https://models.example/a.onnx',
+      url: 'https://huggingface.co/onnx-community/a.onnx',
       partPath,
       signal: new AbortController().signal,
       fetch,
+      maxBytes: 3,
       onBytes: (n) => received.push(n),
     })
-    expect(requested).toEqual(['https://models.example/a.onnx', 'https://cdn.example/blob/a'])
+    expect(requested).toEqual(['https://huggingface.co/onnx-community/a.onnx', 'https://cdn-lfs.hf.co/blob/a'])
     expect([...(await fs.readFile(partPath))]).toEqual([1, 2, 3])
     expect(received).toEqual([2, 3])
   })
 
   it('refuses a redirect to plain http and leaves no .part file', async () => {
     const { fetch, requested } = fakeFetch({
-      'https://models.example/a.onnx': redirect('http://cdn.example/blob/a'),
+      'https://huggingface.co/a.onnx': redirect('http://cdn-lfs.hf.co/blob/a'),
     })
     const partPath = path.join(tmp, 'a.onnx.part')
     await fs.writeFile(partPath, 'stale')
     await expect(
-      downloadToPart({ url: 'https://models.example/a.onnx', partPath, signal: new AbortController().signal, fetch }),
+      downloadToPart({ url: 'https://huggingface.co/a.onnx', partPath, signal: new AbortController().signal, fetch }),
     ).rejects.toThrow(/not https/)
-    expect(requested).toEqual(['https://models.example/a.onnx'])
+    expect(requested).toEqual(['https://huggingface.co/a.onnx'])
+    await expect(fs.stat(partPath)).rejects.toThrow()
+  })
+
+  it('refuses redirects to arbitrary https hosts and leaves no .part file (#47)', async () => {
+    const { fetch, requested } = fakeFetch({
+      'https://huggingface.co/a.onnx': redirect('https://evil.example/blob/a'),
+    })
+    const partPath = path.join(tmp, 'a.onnx.part')
+    await fs.writeFile(partPath, 'stale')
+    await expect(
+      downloadToPart({ url: 'https://huggingface.co/a.onnx', partPath, signal: new AbortController().signal, fetch }),
+    ).rejects.toThrow(/disallowed host/)
+    expect(requested).toEqual(['https://huggingface.co/a.onnx'])
+    await expect(fs.stat(partPath)).rejects.toThrow()
+    expect(isAllowedModelHost('cdn-lfs-us-1.huggingface.co')).toBe(true)
+    expect(isAllowedModelHost('cas-bridge.xethub.hf.co')).toBe(true)
+    expect(isAllowedModelHost('huggingface.co.evil.example')).toBe(false)
+  })
+
+  it('refuses downloads whose Content-Length or streamed body exceeds maxBytes (#47)', async () => {
+    const partPath = path.join(tmp, 'big.onnx.part')
+    const declaredBig = fakeFetch({
+      'https://huggingface.co/big.onnx': () =>
+        new Response(body(bytes(1, 2)), { status: 200, headers: { 'content-length': '100' } }),
+    })
+    await expect(
+      downloadToPart({
+        url: 'https://huggingface.co/big.onnx',
+        partPath,
+        signal: new AbortController().signal,
+        fetch: declaredBig.fetch,
+        maxBytes: 10,
+      }),
+    ).rejects.toThrow(/exceeds maximum size/)
+    await expect(fs.stat(partPath)).rejects.toThrow()
+
+    const streamedBig = fakeFetch({
+      'https://huggingface.co/stream.onnx': () => new Response(body(bytes(1, 2, 3), bytes(4, 5, 6)), { status: 200 }),
+    })
+    await expect(
+      downloadToPart({
+        url: 'https://huggingface.co/stream.onnx',
+        partPath,
+        signal: new AbortController().signal,
+        fetch: streamedBig.fetch,
+        maxBytes: 4,
+      }),
+    ).rejects.toThrow(/exceeds maximum size/)
     await expect(fs.stat(partPath)).rejects.toThrow()
   })
 
   it('rejects an HTTP error', async () => {
-    const { fetch } = fakeFetch({ 'https://models.example/a.onnx': () => new Response('gone', { status: 404 }) })
+    const { fetch } = fakeFetch({ 'https://huggingface.co/a.onnx': () => new Response('gone', { status: 404 }) })
     await expect(
       downloadToPart({
-        url: 'https://models.example/a.onnx',
+        url: 'https://huggingface.co/a.onnx',
         partPath: path.join(tmp, 'a.onnx.part'),
         signal: new AbortController().signal,
         fetch,
@@ -148,7 +199,7 @@ describe('downloadToPart', () => {
   it('deletes the .part file when cancelled mid-stream', async () => {
     const controller = new AbortController()
     const { fetch } = fakeFetch({
-      'https://models.example/a.onnx': (signal) =>
+      'https://huggingface.co/a.onnx': (signal) =>
         new Response(
           new ReadableStream<Uint8Array>({
             start(stream) {
@@ -162,7 +213,7 @@ describe('downloadToPart', () => {
     const partPath = path.join(tmp, 'a.onnx.part')
     await expect(
       downloadToPart({
-        url: 'https://models.example/a.onnx',
+        url: 'https://huggingface.co/a.onnx',
         partPath,
         signal: controller.signal,
         fetch,
@@ -200,12 +251,12 @@ describe('downloadToPart over Node fetch', () => {
     await new Promise((resolve) => server.close(resolve))
   })
   const localFetch: typeof fetch = (input, init) =>
-    fetch(String(input instanceof Request ? input.url : input).replace('https://models.test', origin), init)
+    fetch(String(input instanceof Request ? input.url : input).replace('https://huggingface.co', origin), init)
 
   it('reads a relative manual redirect and streams the body', async () => {
     const partPath = path.join(tmp, 'a.onnx.part')
     await downloadToPart({
-      url: 'https://models.test/a.onnx',
+      url: 'https://huggingface.co/a.onnx',
       partPath,
       signal: new AbortController().signal,
       fetch: localFetch,
@@ -218,7 +269,7 @@ describe('downloadToPart over Node fetch', () => {
     const partPath = path.join(tmp, 'slow.part')
     await expect(
       downloadToPart({
-        url: 'https://models.test/slow',
+        url: 'https://huggingface.co/slow',
         partPath,
         signal: controller.signal,
         fetch: localFetch,
@@ -240,17 +291,17 @@ describe('downloadModel', () => {
     installedBytes: 1,
     path: dir,
     files: [
-      { name: 'a.onnx', url: 'https://models.example/a.onnx', sha256: 'aa', bytes: 1 },
-      { name: 'b.onnx', url: 'https://models.example/b.onnx', sha256: 'bb', bytes: 3 },
-      { name: 'c.json', url: 'https://models.example/c.json', sha256: 'cc', bytes: 2 },
+      { name: 'a.onnx', url: 'https://huggingface.co/a.onnx', sha256: 'aa', bytes: 1 },
+      { name: 'b.onnx', url: 'https://huggingface.co/b.onnx', sha256: 'bb', bytes: 3 },
+      { name: 'c.json', url: 'https://huggingface.co/c.json', sha256: 'cc', bytes: 2 },
     ],
   })
 
   it('downloads only the missing files and installs each once its .part file is complete', async () => {
     const modelDir = path.join(tmp, 'models/whisper-test')
     const { fetch, requested } = fakeFetch({
-      'https://models.example/b.onnx': () => new Response(body(bytes(1, 2, 3)), { status: 200 }),
-      'https://models.example/c.json': () => new Response(body(bytes(4, 5)), { status: 200 }),
+      'https://huggingface.co/b.onnx': () => new Response(body(bytes(1, 2, 3)), { status: 200 }),
+      'https://huggingface.co/c.json': () => new Response(body(bytes(4, 5)), { status: 200 }),
     })
     const installed: Array<{ name: string; part: number[] }> = []
     const progress: ModelDownloadProgress[] = []
@@ -270,7 +321,7 @@ describe('downloadModel', () => {
       fetch,
       onProgress: (p) => progress.push(p),
     })
-    expect(requested).toEqual(['https://models.example/b.onnx', 'https://models.example/c.json'])
+    expect(requested).toEqual(['https://huggingface.co/b.onnx', 'https://huggingface.co/c.json'])
     expect(installed).toEqual([
       { name: 'b.onnx', part: [1, 2, 3] },
       { name: 'c.json', part: [4, 5] },
@@ -279,10 +330,34 @@ describe('downloadModel', () => {
     expect(progress.at(-1)).toEqual({ modelId: 'whisper-test', receivedBytes: 5, totalBytes: 5 })
   })
 
+  it('aborts a model file that streams more bytes than its manifest declares (#47)', async () => {
+    const modelDir = path.join(tmp, 'models/whisper-test')
+    const { fetch } = fakeFetch({
+      'https://huggingface.co/b.onnx': () => new Response(body(bytes(1, 2, 3, 4)), { status: 200 }),
+    })
+    let installed = false
+    await expect(
+      downloadModel({
+        host: {
+          visionModels: async () => [model(modelDir)],
+          visionInstallPart: async () => {
+            installed = true
+          },
+        },
+        modelsRoot: path.join(tmp, 'models'),
+        modelId: 'whisper-test',
+        signal: new AbortController().signal,
+        fetch,
+        onProgress: () => {},
+      }),
+    ).rejects.toThrow(/exceeds maximum size/)
+    expect(installed).toBe(false)
+  })
+
   it('stops at a checksum mismatch the engine reports', async () => {
     const modelDir = path.join(tmp, 'models/whisper-test')
     const { fetch, requested } = fakeFetch({
-      'https://models.example/b.onnx': () => new Response(body(bytes(9, 9, 9)), { status: 200 }),
+      'https://huggingface.co/b.onnx': () => new Response(body(bytes(9, 9, 9)), { status: 200 }),
     })
     await expect(
       downloadModel({
@@ -300,7 +375,7 @@ describe('downloadModel', () => {
         onProgress: () => {},
       }),
     ).rejects.toThrow('checksum mismatch for b.onnx')
-    expect(requested).toEqual(['https://models.example/b.onnx'])
+    expect(requested).toEqual(['https://huggingface.co/b.onnx'])
   })
 
   it('rejects an unknown model before any request', async () => {
@@ -460,6 +535,38 @@ describe('registerCaptionsIpc', () => {
       cues: [{ start: 0, end: 1, text: 'hello' }],
     })
     expect(parsed).toEqual([{ text: 'WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n', format: 'vtt' }])
+  })
+
+  it('decodes UTF-8 BOM, UTF-16 LE/BE, and Windows-1252 subtitle files on import (#45)', async () => {
+    // Windows-1252: "Café — €5" (0xE9 = é, 0x97 = —, 0x80 = €)
+    const win1252 = Uint8Array.from([0x43, 0x61, 0x66, 0xe9, 0x20, 0x97, 0x20, 0x80, 0x35])
+    expect(decodeSubtitleBytes(win1252)).toBe('Café — €5')
+
+    // UTF-8 with BOM
+    const utf8Bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('WEBVTT\n', 'utf8')])
+    expect(decodeSubtitleBytes(utf8Bom)).toBe('WEBVTT\n')
+
+    // UTF-16 LE with BOM
+    const utf16Le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('1\n00:00:00,000 --> 00:00:01,000\nCafé\n', 'utf16le')])
+    expect(decodeSubtitleBytes(utf16Le)).toBe('1\n00:00:00,000 --> 00:00:01,000\nCafé\n')
+
+    // UTF-16 BE with BOM ("Hi")
+    const utf16Be = Uint8Array.from([0xfe, 0xff, 0x00, 0x48, 0x00, 0x69])
+    expect(decodeSubtitleBytes(utf16Be)).toBe('Hi')
+
+    // Verify IPC reads non-UTF-8 file cleanly without mangling bytes.
+    const file = path.join(tmp, 'win1252.srt')
+    await fs.writeFile(file, Buffer.concat([Buffer.from('1\n00:00:00,000 --> 00:00:01,000\n', 'ascii'), Buffer.from(win1252)]))
+    process.env.EDITOR_OPEN_DIALOG_PATH = file
+    const parsed: string[] = []
+    const ipc = register({
+      subtitlesParse: async (text) => {
+        parsed.push(text)
+        return [{ start: 0, end: 1, text: 'Café — €5' }]
+      },
+    })
+    await ipc.invoke(CAPTIONS_OPEN_FILE_CHANNEL)
+    expect(parsed).toEqual(['1\n00:00:00,000 --> 00:00:01,000\nCafé — €5'])
   })
 
   it('saves cues written by the engine to the chosen path', async () => {

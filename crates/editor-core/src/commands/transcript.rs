@@ -1,14 +1,25 @@
-//! Text-based editing: delete spans of source media time (words, sentences, pauses) from a clip. The spans
-//! become timeline frames once, through the clip, and those frames are cut out of the clip's track, the tracks
-//! of the items that play the same media in sync with it and the named ripple tracks alike, closing each gap.
+//! Text-based editing: delete spans of source media time (words, sentences, pauses) from one or more clips.
+//! The spans become timeline frames once, through each target clip, and those frames are cut out of the clip's
+//! track, the tracks of the items that play the same media in sync with it and the named ripple tracks alike
+//! (excluding any locked tracks), closing each gap in a single atomic undoable step.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
 
 use super::nle_trim::repair_cut_transitions;
 use super::timeline::recompute_timeline_derived;
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, execute, timeline_mut};
 use crate::project::{Content, Project, Timeline};
 use crate::transcript::{SourceRange, SourceWindow, media_window};
+
+/// One clip and the source-time ranges to cut from it inside a multi-clip [`Command::DeleteSourceRanges`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceRangeCutTarget {
+    #[serde(alias = "itemId")]
+    pub item_id: String,
+    pub ranges: Vec<SourceRange>,
+}
 
 pub(super) fn exec(
     project: &mut Project,
@@ -19,7 +30,9 @@ pub(super) fn exec(
         composition_id,
         item_id,
         ranges,
+        cuts,
         ripple_track_ids,
+        locked_track_ids,
     } = cmd
     else {
         return Err(SessionError::Invalid {
@@ -43,35 +56,96 @@ pub(super) fn exec(
             .collect(),
     };
 
-    let tl = timeline_mut(project, comp)?;
-    let (media_id, primary) = media_window(tl, item_id, fps).ok_or_else(|| {
-        SessionError::Invalid {
-            reason: format!(
-                "item `{item_id}` is not a video or audio clip playing its media forward at a constant speed"
-            ),
-        }
-    })?;
-    let frames = record_spans(&primary, ranges);
-    if frames.is_empty() {
+    let mut targets: Vec<(&str, &[SourceRange])> = Vec::new();
+    if !item_id.is_empty() && (!ranges.is_empty() || cuts.is_empty()) {
+        targets.push((item_id.as_str(), ranges.as_slice()));
+    }
+    for target in cuts {
+        targets.push((target.item_id.as_str(), target.ranges.as_slice()));
+    }
+    if targets.is_empty() {
         return Err(SessionError::Invalid {
-            reason: format!("no range falls inside the source span item `{item_id}` plays"),
+            reason: "deleteSourceRanges requires `item_id` or `cuts`".into(),
         });
     }
-    let group = synced_items(tl, item_id, media_id.to_owned(), &primary, fps);
-    let tracks = span_tracks(tl, &group, ripple_track_ids)?;
+
+    let tl = timeline_mut(project, comp)?;
+    for track in ripple_track_ids {
+        if !tl.tracks.iter().any(|t| t.id == *track) {
+            return Err(SessionError::Invalid {
+                reason: format!("unknown ripple track `{track}`"),
+            });
+        }
+    }
+    let locked: HashSet<&str> = locked_track_ids.iter().map(String::as_str).collect();
+
+    let mut track_order: Vec<String> = Vec::new();
+    let mut spans_by_track: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+    for &(target_id, target_ranges) in &targets {
+        let (media_id, primary) = media_window(tl, target_id, fps).ok_or_else(|| {
+            SessionError::Invalid {
+                reason: format!(
+                    "item `{target_id}` is not a video or audio clip playing its media forward at a constant speed"
+                ),
+            }
+        })?;
+        if let Some(track) = track_of(tl, target_id)
+            && locked.contains(track)
+        {
+            return Err(SessionError::Invalid {
+                reason: format!("item `{target_id}` sits on locked track `{track}`"),
+            });
+        }
+        let target_frames = record_spans(&primary, target_ranges);
+        if target_frames.is_empty() {
+            continue;
+        }
+        let group = synced_items(tl, target_id, media_id.to_owned(), &primary, fps);
+        let tracks = span_tracks(tl, &group, ripple_track_ids, &locked);
+        for track in tracks {
+            if !spans_by_track.contains_key(&track) {
+                track_order.push(track.clone());
+            }
+            spans_by_track
+                .entry(track)
+                .or_default()
+                .extend(target_frames.iter().copied());
+        }
+    }
+
+    for spans in spans_by_track.values_mut() {
+        *spans = merge_frame_spans(std::mem::take(spans));
+    }
+    let first_frame = spans_by_track.values().flatten().map(|&(a, _)| a).min();
+    let Some(first_frame) = first_frame else {
+        let reason = if targets.len() == 1 {
+            format!(
+                "no range falls inside the source span item `{}` plays",
+                targets[0].0
+            )
+        } else {
+            "no range falls inside the source spans the target clips play".into()
+        };
+        return Err(SessionError::Invalid { reason });
+    };
+
     let transitions_before = tl.transitions.clone();
     let ids_before = item_ids(tl);
     let mut lineage = HashMap::new();
-    let breakages = cut(
+    let mut keyframes_changed = false;
+    let breakages = cut_per_track(
         project,
         composition_id,
-        &frames,
-        &tracks,
+        &track_order,
+        &spans_by_track,
         &mut lineage,
+        &mut keyframes_changed,
         delta,
     )
     .and_then(|()| {
-        keep_fades_on_outer_pieces(timeline_mut(project, comp)?, &lineage);
+        let tl = timeline_mut(project, comp)?;
+        keep_fades_on_outer_pieces(tl, &lineage);
+        split_audio_link_groups(tl, &lineage);
         // Transitions follow the pieces: one at a cut item's end moves to the piece that now ends
         // there, and one its clips can no longer hold goes, with the reason the editor shows.
         let tl = project_timeline(project, comp);
@@ -101,37 +175,96 @@ pub(super) fn exec(
 
     let tl = project_timeline(project, comp);
     delta.changes = vec![ChangeKind::Items, ChangeKind::Transitions];
+    if keyframes_changed {
+        delta.changes.push(ChangeKind::Keyframes);
+    }
     delta.transition_breakages = breakages;
     delta.affected_item_ids.sort();
     delta.affected_item_ids.dedup();
-    delta.affected_frame_ranges = vec![(frames[0].0, tl.last_end.max(frames[0].0))];
+    delta.affected_frame_ranges = vec![(first_frame, tl.last_end.max(first_frame))];
     Ok(undo)
 }
 
-/// The tracks every removed span closes on: those of `group`'s items (a clip's sound trimmed shorter than the
-/// clip still keeps sync with it) and the named ones, each once.
+/// The unlocked tracks every removed span closes on: those of `group`'s items (a clip's sound trimmed shorter
+/// than the clip still keeps sync with it) and the named ones, each once, never any track in `locked`.
 fn span_tracks(
     tl: &Timeline,
     group: &[String],
     named: &[String],
-) -> Result<Vec<String>, SessionError> {
+    locked: &HashSet<&str>,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for track in group.iter().filter_map(|id| track_of(tl, id)) {
-        if !out.iter().any(|t| t == track) {
+        if !locked.contains(track) && !out.iter().any(|t| t == track) {
             out.push(track.to_owned());
         }
     }
     for track in named {
-        if !tl.tracks.iter().any(|t| t.id == *track) {
-            return Err(SessionError::Invalid {
-                reason: format!("unknown ripple track `{track}`"),
-            });
-        }
-        if !out.contains(track) {
+        if !locked.contains(track.as_str()) && !out.contains(track) {
             out.push(track.clone());
         }
     }
-    Ok(out)
+    out
+}
+
+/// Gives each split slice of an audio item's `linked_group` its own distinct group id so deleting one piece
+/// never deletes every other piece of the original clip.
+fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>) {
+    if lineage.is_empty() {
+        return;
+    }
+    let mut existing_groups: HashSet<String> = tl
+        .audio
+        .iter()
+        .filter_map(|a| a.linked_group.clone())
+        .collect();
+    let mut by_group: HashMap<String, Vec<usize>> = HashMap::new();
+    for (idx, audio) in tl.audio.iter().enumerate() {
+        if let Some(group) = &audio.linked_group {
+            by_group.entry(group.clone()).or_default().push(idx);
+        }
+    }
+    let mut groups_to_split: Vec<(String, Vec<usize>)> = by_group
+        .into_iter()
+        .filter(|(_, indices)| {
+            indices
+                .iter()
+                .any(|&i| lineage.contains_key(&tl.audio[i].id))
+        })
+        .collect();
+    groups_to_split.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (group_id, indices) in groups_to_split {
+        let starts: Vec<i64> = indices
+            .iter()
+            .map(|&i| tl.audio[i].from)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if starts.len() <= 1 {
+            continue;
+        }
+        // Keep the original group id on the first slice; every later slice gets its own fresh id.
+        let mut group_for_start: HashMap<i64, String> = HashMap::new();
+        group_for_start.insert(starts[0], group_id.clone());
+        let mut counter = 1usize;
+        for &start in &starts[1..] {
+            let fresh = loop {
+                let candidate = format!("{group_id}~cut{counter}");
+                counter += 1;
+                if existing_groups.insert(candidate.clone()) {
+                    break candidate;
+                }
+            };
+            group_for_start.insert(start, fresh);
+        }
+        for idx in indices {
+            let start = tl.audio[idx].from;
+            if let Some(next_group) = group_for_start.get(&start) {
+                tl.audio[idx].linked_group = Some(next_group.clone());
+            }
+        }
+    }
 }
 
 fn item_ids(tl: &Timeline) -> HashSet<String> {
@@ -235,34 +368,120 @@ fn track_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
         })
 }
 
-/// Removes the timeline frames `frames` (merged, in timeline order) from every one of `tracks`, last span first:
-/// a ripple only moves what lies after it, so the earlier spans keep their frames. Every track loses exactly
-/// the same frames, so what played in sync before the cut still does after it.
-fn cut(
+/// Removes each track's merged timeline frame spans in reverse timeline order: a ripple only moves what lies
+/// after it, so earlier spans keep their frames. Tracks sharing the same cut spans stay in exact sync.
+fn cut_per_track(
     project: &mut Project,
     composition_id: &Option<String>,
-    frames: &[(i64, i64)],
-    tracks: &[String],
+    track_order: &[String],
+    spans_by_track: &HashMap<String, Vec<(i64, i64)>>,
     lineage: &mut HashMap<String, String>,
+    keyframes_changed: &mut bool,
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
-    for &span in frames.iter().rev() {
-        for track in tracks {
-            close_span(project, composition_id, track, span, lineage, delta)?;
+    for track in track_order {
+        let Some(frames) = spans_by_track.get(track) else {
+            continue;
+        };
+        for &span in frames.iter().rev() {
+            close_span(
+                project,
+                composition_id,
+                track,
+                span,
+                lineage,
+                keyframes_changed,
+                delta,
+            )?;
         }
     }
     Ok(())
 }
 
-/// Cuts the frames `r0..r1` out of `track`: what lies inside goes, a clip across an edge is split there, a
-/// mask, controller or adjustment layer across the span is shortened by the frames it shares with it, and
-/// everything after `r1` moves left by the span's length.
+/// Remaps clip-local keyframes of a shortened span-less item (mask, controller, adjustment) when timeline
+/// frames `[r0, r1)` are cut out and rippled left. Keyframes before `r0` keep their timeline frame, keyframes
+/// at or after `r1` move left with the ripple, and keyframes strictly inside `[r0, r1)` are dropped.
+fn remap_shrunk_keyframes(
+    tl: &mut Timeline,
+    item_id: &str,
+    old_from: i64,
+    new_from: i64,
+    r0: i64,
+    r1: i64,
+) -> bool {
+    let Some(kf) = tl.keyframes.get_mut(item_id) else {
+        return false;
+    };
+    let cut_len = (r1 - r0) as f64;
+    let mut changed = false;
+    for lane in &mut kf.lanes {
+        let mut next = Vec::with_capacity(lane.keyframes.len());
+        for mut key in lane.keyframes.drain(..) {
+            let timeline_frame = old_from as f64 + key.frame;
+            if timeline_frame < r0 as f64 {
+                let remapped = timeline_frame - new_from as f64;
+                if (remapped - key.frame).abs() > 1e-9 {
+                    changed = true;
+                }
+                key.frame = remapped;
+                next.push(key);
+            } else if timeline_frame >= r1 as f64 {
+                let remapped = timeline_frame - cut_len - new_from as f64;
+                if (remapped - key.frame).abs() > 1e-9 {
+                    changed = true;
+                }
+                key.frame = remapped;
+                next.push(key);
+            } else {
+                changed = true;
+            }
+        }
+        lane.keyframes = next;
+    }
+    kf.lanes.retain(|lane| !lane.keyframes.is_empty());
+    if kf.lanes.is_empty()
+        && kf.links.is_empty()
+        && kf.expressions.is_empty()
+        && kf.controls.is_empty()
+    {
+        tl.keyframes.remove(item_id);
+        changed = true;
+    }
+    changed
+}
+
+/// Clones `source_id`'s keyframes onto `right_id` with every keyframe shifted earlier by `shift_frames`
+/// (the split offset from `source_id`'s start), matching how `nle_trim` preserves curves across a split.
+fn carry_split_keyframes(
+    tl: &mut Timeline,
+    source_id: &str,
+    right_id: &str,
+    shift_frames: i64,
+) -> bool {
+    let Some(mut keyframes) = tl.keyframes.get(source_id).cloned() else {
+        return false;
+    };
+    let shift = shift_frames as f64;
+    for lane in &mut keyframes.lanes {
+        for key in &mut lane.keyframes {
+            key.frame -= shift;
+        }
+    }
+    tl.keyframes.insert(right_id.to_owned(), keyframes);
+    true
+}
+
+/// Cuts the frames `r0..r1` out of `track`: what lies inside goes, a clip across an edge is split there (with
+/// its keyframes carried and shifted onto the right piece), a mask, controller or adjustment layer across the
+/// span is shortened by the frames it shares with it (with its keyframes remapped cleanly), and everything
+/// after `r1` moves left by the span's length.
 fn close_span(
     project: &mut Project,
     composition_id: &Option<String>,
     track: &str,
     (r0, r1): (i64, i64),
     lineage: &mut HashMap<String, String>,
+    keyframes_changed: &mut bool,
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
     let comp = composition_id.as_deref();
@@ -277,17 +496,18 @@ fn close_span(
         *len = kept;
     };
     let mut emptied: Vec<String> = Vec::new();
-    let mut shrunk: Vec<String> = Vec::new();
+    let mut shrunk: Vec<(String, i64, i64)> = Vec::new();
     for m in tl
         .masks
         .iter_mut()
         .filter(|m| across(&m.track_id, m.from, m.duration_in_frames))
     {
+        let old_from = m.from;
         shrink(&mut m.from, &mut m.duration_in_frames);
         if m.duration_in_frames > 0 {
-            shrunk.push(m.id.clone())
+            shrunk.push((m.id.clone(), old_from, m.from));
         } else {
-            emptied.push(m.id.clone())
+            emptied.push(m.id.clone());
         }
     }
     for c in tl
@@ -295,11 +515,12 @@ fn close_span(
         .iter_mut()
         .filter(|c| across(&c.track_id, c.from, c.duration_in_frames))
     {
+        let old_from = c.from;
         shrink(&mut c.from, &mut c.duration_in_frames);
         if c.duration_in_frames > 0 {
-            shrunk.push(c.id.clone())
+            shrunk.push((c.id.clone(), old_from, c.from));
         } else {
-            emptied.push(c.id.clone())
+            emptied.push(c.id.clone());
         }
     }
     for a in tl
@@ -307,15 +528,24 @@ fn close_span(
         .iter_mut()
         .filter(|a| across(&a.track_id, a.from, a.duration_in_frames))
     {
+        let old_from = a.from;
         shrink(&mut a.from, &mut a.duration_in_frames);
         if a.duration_in_frames > 0 {
-            shrunk.push(a.id.clone())
+            shrunk.push((a.id.clone(), old_from, a.from));
         } else {
-            emptied.push(a.id.clone())
+            emptied.push(a.id.clone());
         }
     }
-    delta.affected_item_ids.extend(shrunk);
+    for (id, old_from, new_from) in &shrunk {
+        if remap_shrunk_keyframes(tl, id, *old_from, *new_from, r0, r1) {
+            *keyframes_changed = true;
+        }
+        delta.affected_item_ids.push(id.clone());
+    }
     for id in emptied {
+        if project_timeline(project, comp).keyframes.contains_key(&id) {
+            *keyframes_changed = true;
+        }
         run(
             project,
             delta,
@@ -352,6 +582,10 @@ fn close_span(
                     new_item_id: right.clone(),
                 },
             )?;
+            let tl = timeline_mut(project, comp)?;
+            if carry_split_keyframes(tl, &piece, &right, r1 - from) {
+                *keyframes_changed = true;
+            }
             let origin = lineage
                 .get(&piece)
                 .cloned()
@@ -371,6 +605,12 @@ fn close_span(
                 },
             )?;
             target = middle;
+        }
+        if project_timeline(project, comp)
+            .keyframes
+            .contains_key(&target)
+        {
+            *keyframes_changed = true;
         }
         run(
             project,
@@ -402,11 +642,15 @@ fn project_timeline<'a>(project: &'a Project, comp: Option<&str>) -> &'a Timelin
 
 /// Merged record-frame spans of `primary` that play `ranges`, in timeline order.
 fn record_spans(primary: &SourceWindow, ranges: &[SourceRange]) -> Vec<(i64, i64)> {
-    let mut spans: Vec<(i64, i64)> = ranges
+    let spans: Vec<(i64, i64)> = ranges
         .iter()
         .filter(|r| r.start.is_finite() && r.end.is_finite() && r.end > r.start)
         .filter_map(|r| primary.record_frames(*r))
         .collect();
+    merge_frame_spans(spans)
+}
+
+fn merge_frame_spans(mut spans: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
     spans.sort_unstable();
     let mut merged: Vec<(i64, i64)> = Vec::with_capacity(spans.len());
     for (a, b) in spans {
@@ -498,7 +742,10 @@ fn run(project: &mut Project, delta: &mut SessionDelta, cmd: Command) -> Result<
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
-    use crate::commands::{Command, normalize_command_json};
+    use std::collections::HashMap;
+
+    use super::SourceRangeCutTarget;
+    use crate::commands::{ChangeKind, Command, normalize_command_json};
     use crate::project::{Content, Project};
     use crate::session::Session;
     use crate::transcript::{
@@ -573,7 +820,9 @@ mod tests {
             composition_id: None,
             item_id: "cam".into(),
             ranges: ranges.to_vec(),
+            cuts: Vec::new(),
             ripple_track_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
         }
     }
 
@@ -770,7 +1019,9 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
             }],
+            cuts: Vec::new(),
             ripple_track_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
         };
         assert!(s.apply(card, None).is_err());
         assert_eq!(s.to_json().unwrap(), before);
@@ -841,7 +1092,9 @@ mod tests {
                 start: 2.5,
                 end: 3.5,
             }],
+            cuts: Vec::new(),
             ripple_track_ids: vec!["t1".into(), "v0".into(), "t3".into(), "t4".into()],
+            locked_track_ids: Vec::new(),
         };
         s.apply(pause, None).unwrap();
         let adjustments: Vec<_> = s
@@ -1029,7 +1282,9 @@ mod tests {
                 start: 1.0 + start_frame as f64 / 30.0,
                 end: 1.0 + end_frame as f64 / 30.0,
             }],
+            cuts: Vec::new(),
             ripple_track_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
         }
     }
 
@@ -1079,6 +1334,21 @@ mod tests {
             ]
         );
         assert_every_track_loses_exactly(&before, s.project(), &["v0", "a0"], &[(290, 320)], 420);
+        // `cam2` lost its first 20 frames, so `cam2~cut1` carries its keyframes shifted by -20.
+        let cam2_cut_kf = s
+            .project()
+            .timeline
+            .keyframes
+            .get("cam2~cut1")
+            .expect("cam2~cut1 keeps shifted keyframes");
+        assert_eq!(
+            cam2_cut_kf.lanes[0]
+                .keyframes
+                .iter()
+                .map(|k| k.frame)
+                .collect::<Vec<_>>(),
+            vec![-20.0, 30.0]
+        );
         // Undo restores the fades, the keyframes and the transition of the cut clips.
         assert!(before.timeline.keyframes.contains_key("cam2"));
         s.undo(None).unwrap();
@@ -1146,7 +1416,9 @@ mod tests {
                         end: 1.0 + b as f64 / 30.0,
                     })
                     .collect(),
+                cuts: Vec::new(),
                 ripple_track_ids: Vec::new(),
+                locked_track_ids: Vec::new(),
             };
             s.apply(cmd, None).unwrap();
             assert_every_track_loses_exactly(&before, s.project(), &["v0", "a0"], &spans, 300);
@@ -1274,7 +1546,9 @@ mod tests {
                         start: 2.5,
                         end: 3.5,
                     }],
+                    cuts: Vec::new(),
                     ripple_track_ids: vec!["t1".into()],
+                    locked_track_ids: Vec::new(),
                 },
                 None,
             )
@@ -1302,5 +1576,212 @@ mod tests {
         );
         s.undo(None).unwrap();
         assert_eq!(s.to_json().unwrap(), before);
+    }
+
+    #[test]
+    fn locked_tracks_are_never_cut_or_rippled() {
+        let mut s = session_with_other_tracks();
+        let before = s.to_json().unwrap();
+        // Locking the target clip's own track refuses without changing anything.
+        let refused = Command::DeleteSourceRanges {
+            composition_id: None,
+            item_id: "cam".into(),
+            ranges: vec![SourceRange {
+                start: 2.5,
+                end: 3.5,
+            }],
+            cuts: Vec::new(),
+            ripple_track_ids: vec!["t1".into()],
+            locked_track_ids: vec!["v0".into()],
+        };
+        assert!(s.apply(refused, None).is_err());
+        assert_eq!(s.to_json().unwrap(), before);
+
+        // Locking synced audio track `a0` and ripple track `t1` keeps both untouched while cutting `v0` and `t3`.
+        s.apply(
+            cmd(r#"{ "op": "deleteSourceRanges", "itemId": "cam",
+                     "ranges": [ { "start": 2.5, "end": 3.5 } ],
+                     "rippleTrackIds": ["t1", "t3"],
+                     "lockedTrackIds": ["a0", "t1"] }"#),
+            None,
+        )
+        .unwrap();
+        // `v0` was cut, `a0` stayed intact (0..300), `t1` (`cap` at 30..120 and `logo` at 200..260) stayed intact,
+        // and unlocked ripple track `t3` (`grade`) shortened to 270.
+        let media: Vec<_> = spans(s.project())
+            .into_iter()
+            .filter(|(id, ..)| id.starts_with("cam") || id.starts_with("snd"))
+            .collect();
+        assert_eq!(
+            media,
+            vec![
+                ("cam".into(), 0, 45, 30.0),
+                ("cam~cut1".into(), 45, 225, 105.0),
+                ("snd".into(), 0, 300, 30.0),
+            ]
+        );
+        assert_eq!(
+            text_spans(s.project()),
+            vec![
+                ("cap".into(), 30, 90),
+                ("keep".into(), 200, 60),
+                ("logo".into(), 200, 60),
+            ]
+        );
+        assert_eq!(
+            s.project()
+                .timeline
+                .adjustments
+                .iter()
+                .map(|a| (a.id.clone(), a.from, a.duration_in_frames))
+                .collect::<Vec<_>>(),
+            vec![("grade".into(), 0, 270)]
+        );
+        s.undo(None).unwrap();
+        assert_eq!(s.to_json().unwrap(), before);
+    }
+
+    #[test]
+    fn multi_clip_cuts_execute_atomically_in_one_undo_step() {
+        // Two clips on `v0` with synced sound on `a0`: A plays 0-2 s at 0..60, B plays 4-6 s at 60..120.
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                "items": [
+                    { "id": "a", "trackId": "v0", "from": 0, "durationInFrames": 60, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 0, "sourceFps": 30 },
+                    { "id": "b", "trackId": "v0", "from": 60, "durationInFrames": 60, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 120, "sourceFps": 30 },
+                    { "id": "sa", "trackId": "a0", "from": 0, "durationInFrames": 60, "type": "audio",
+                      "mediaId": "m", "sourceStart": 0, "sourceFps": 30, "linkedGroupId": "ga" },
+                    { "id": "sb", "trackId": "a0", "from": 60, "durationInFrames": 60, "type": "audio",
+                      "mediaId": "m", "sourceStart": 120, "sourceFps": 30, "linkedGroupId": "gb" }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        let before = s.to_json().unwrap();
+        s.apply(
+            cmd(r#"{ "op": "deleteSourceRanges",
+                     "cuts": [
+                       { "itemId": "a", "ranges": [ { "start": 0.5, "end": 1.0 } ] },
+                       { "itemId": "sa", "ranges": [ { "start": 0.5, "end": 1.0 } ] },
+                       { "itemId": "b", "ranges": [ { "start": 4.5, "end": 5.0 } ] }
+                     ],
+                     "rippleTrackIds": ["v0", "a0"] }"#),
+            None,
+        )
+        .unwrap();
+        assert_eq!(s.undo_depth(None), 1);
+        assert_eq!(
+            spans(s.project()),
+            vec![
+                ("a".into(), 0, 15, 0.0),
+                ("a~cut1".into(), 15, 30, 30.0),
+                ("b".into(), 45, 15, 120.0),
+                ("b~cut1".into(), 60, 30, 150.0),
+                ("sa".into(), 0, 15, 0.0),
+                ("sa~cut1".into(), 15, 30, 30.0),
+                ("sb".into(), 45, 15, 120.0),
+                ("sb~cut1".into(), 60, 30, 150.0),
+            ]
+        );
+        // Split audio pieces get distinct linked_group IDs per slice (#41).
+        let audio_groups: HashMap<&str, Option<&str>> = s
+            .project()
+            .timeline
+            .audio
+            .iter()
+            .map(|a| (a.id.as_str(), a.linked_group.as_deref()))
+            .collect();
+        assert_eq!(audio_groups["sa"], Some("ga"));
+        assert_eq!(audio_groups["sa~cut1"], Some("ga~cut1"));
+        assert_eq!(audio_groups["sb"], Some("gb"));
+        assert_eq!(audio_groups["sb~cut1"], Some("gb~cut1"));
+
+        // Single undo restores the entire multi-clip edit.
+        s.undo(None).unwrap();
+        assert_eq!(s.to_json().unwrap(), before);
+    }
+
+    #[test]
+    fn keyframes_are_remapped_across_split_pieces_and_shortened_adjustments() {
+        let mut s = Session::from_json(
+            r##"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "adj", "order": 1 }, { "id": "msk", "order": 2 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 30, "sourceFps": 30 },
+                    { "id": "grade", "trackId": "adj", "from": 0, "durationInFrames": 300, "type": "adjustment" },
+                    { "id": "vignette", "trackId": "msk", "from": 60, "durationInFrames": 180,
+                      "type": "shape", "isMask": true, "shapeType": "rectangle", "fillColor": "#ffffff",
+                      "transform": { "x": 0, "y": 0, "width": 100, "height": 100 } }
+                ],
+                "keyframes": [
+                    { "itemId": "cam", "lanes": [ { "property": "opacity", "keyframes": [
+                        { "id": "c0", "frame": 0, "value": 0, "easing": "linear" },
+                        { "id": "c1", "frame": 150, "value": 1, "easing": "linear" } ] } ] },
+                    { "itemId": "grade", "lanes": [ { "property": "opacity", "keyframes": [
+                        { "id": "g0", "frame": 10, "value": 0, "easing": "linear" },
+                        { "id": "g1", "frame": 60, "value": 0.5, "easing": "linear" },
+                        { "id": "g2", "frame": 120, "value": 1, "easing": "linear" } ] } ] },
+                    { "itemId": "vignette", "lanes": [ { "property": "opacity", "keyframes": [
+                        { "id": "m0", "frame": 0, "value": 0, "easing": "linear" },
+                        { "id": "m1", "frame": 40, "value": 1, "easing": "linear" } ] } ] }
+                ]
+            }
+        }"##,
+            1,
+        )
+        .unwrap();
+        let before = s.project().clone();
+        // Cut frames 45..75 (source 2.5..3.5 s) on `v0`, `adj`, and `msk`.
+        let delta = s
+            .apply(
+                Command::DeleteSourceRanges {
+                    composition_id: None,
+                    item_id: String::new(),
+                    ranges: Vec::new(),
+                    cuts: vec![SourceRangeCutTarget {
+                        item_id: "cam".into(),
+                        ranges: vec![SourceRange {
+                            start: 2.5,
+                            end: 3.5,
+                        }],
+                    }],
+                    ripple_track_ids: vec!["adj".into(), "msk".into()],
+                    locked_track_ids: Vec::new(),
+                },
+                None,
+            )
+            .unwrap();
+        assert!(delta.changes.contains(&ChangeKind::Keyframes));
+
+        let kf_frames = |id: &str| -> Vec<f64> {
+            s.project().timeline.keyframes.get(id).unwrap().lanes[0]
+                .keyframes
+                .iter()
+                .map(|k| k.frame)
+                .collect()
+        };
+        // `cam` (0..45) keeps its original curve; `cam~cut1` (starts at original frame 75) shifts by -75.
+        assert_eq!(kf_frames("cam"), vec![0.0, 150.0]);
+        assert_eq!(kf_frames("cam~cut1"), vec![-75.0, 75.0]);
+        // `grade` (0..300 -> 0..270): frame 10 stays 10, frame 60 inside [45,75) is dropped, frame 120 shifts to 90.
+        assert_eq!(kf_frames("grade"), vec![10.0, 90.0]);
+        // `vignette` (60..240 -> 45..210, head [60,75) cut): frame 0 (timeline 60) inside [45,75) is dropped;
+        // frame 40 (timeline 100) ripples to timeline 70 -> local frame 70 - 45 = 25!
+        assert_eq!(kf_frames("vignette"), vec![25.0]);
+
+        s.undo(None).unwrap();
+        assert_eq!(s.project(), &before);
     }
 }

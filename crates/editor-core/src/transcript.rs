@@ -160,10 +160,42 @@ impl Transcript {
 }
 
 fn ends_sentence(text: &str) -> bool {
-    let t = text
-        .trim()
-        .trim_end_matches(['"', '\'', ')', ']', '»', '”', '’']);
-    t.ends_with(['.', '?', '!', '…'])
+    let t = text.trim().trim_end_matches([
+        '"', '\'', ')', ']', '»', '”', '’', '」', '』', '）', '】', '》', '〉',
+    ]);
+    t.ends_with(['.', '?', '!', '…', '。', '！', '？'])
+}
+
+fn is_cjk_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3040}'..='\u{309F}'
+            | '\u{30A0}'..='\u{30FF}'
+            | '\u{3100}'..='\u{312F}'
+            | '\u{31F0}'..='\u{31FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF65}'..='\u{FF9F}'
+            | '\u{20000}'..='\u{2FA1F}'
+    )
+}
+
+fn is_cjk_punctuation(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FFEF}')
+}
+
+fn needs_word_separator(previous: &str, next: &str) -> bool {
+    let Some(prev_ch) = previous.trim_end().chars().last() else {
+        return false;
+    };
+    let Some(next_ch) = next.trim_start().chars().next() else {
+        return false;
+    };
+    !(is_cjk_char(prev_ch)
+        || is_cjk_char(next_ch)
+        || is_cjk_punctuation(prev_ch)
+        || is_cjk_punctuation(next_ch))
 }
 
 /// How one timeline item plays its media: record frames `[from, from + duration)` show source seconds
@@ -343,18 +375,24 @@ pub fn timeline_cues(
         if text.is_empty() {
             continue;
         }
+        let sep = match (prev, cues.last()) {
+            (Some(_), Some(cue)) => usize::from(needs_word_separator(&cue.text, text)),
+            _ => 0,
+        };
         let extend = match (prev, cues.last()) {
             (Some(q), Some(cue)) => {
                 q.window == p.window
                     && !ends_sentence(&words[q.word].text)
-                    && cue.text.chars().count() + 1 + text.chars().count() <= options.max_chars
+                    && cue.text.chars().count() + sep + text.chars().count() <= options.max_chars
                     && p.end - cue.start_seconds <= options.max_seconds
             }
             _ => false,
         };
         match cues.last_mut() {
             Some(cue) if extend => {
-                cue.text.push(' ');
+                if sep > 0 {
+                    cue.text.push(' ');
+                }
                 cue.text.push_str(text);
                 cue.end_seconds = cue.end_seconds.max(p.end);
             }
@@ -528,6 +566,53 @@ mod tests {
                 end: 6.0
             }),
             Some((130, 160))
+        );
+    }
+
+    #[test]
+    fn cjk_sentences_split_on_fullwidth_punctuation_and_join_without_spaces() {
+        let t = Transcript {
+            language: Some("zh".into()),
+            segments: vec![TranscriptSegment {
+                text: "你好世界。今天天气很好！真的吗？".into(),
+                start: 0.0,
+                end: 3.0,
+                words: vec![
+                    word("你", 0.0, 0.2),
+                    word("好", 0.2, 0.4),
+                    word("世", 0.4, 0.6),
+                    word("界。", 0.6, 0.9),
+                    word("今", 1.0, 1.2),
+                    word("天", 1.2, 1.4),
+                    word("很", 1.4, 1.6),
+                    word("好！", 1.6, 1.9),
+                    word("真", 2.0, 2.3),
+                    word("的", 2.3, 2.6),
+                    word("吗？", 2.6, 3.0),
+                ],
+            }],
+            silences: None,
+        };
+        assert_eq!(t.sentences(), vec![0..4, 4..8, 8..11]);
+
+        let project = crate::project::Project::parse(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 120, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 0, "sourceFps": 30 }
+                ]
+            }
+        }"#,
+        )
+        .unwrap();
+        let cues = timeline_cues(&project.timeline, 30.0, "m", &t, &CueOptions::default());
+        assert_eq!(
+            cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+            vec!["你好世界。", "今天很好！", "真的吗？"]
         );
     }
 }

@@ -579,28 +579,16 @@ impl Whisper {
         }
     }
 
-    /// Words of a run of text tokens: a token whose bytes start with a space opens a new word.
+    /// Words of a run of text tokens: whitespace splits space-delimited scripts, while CJK characters
+    /// segment individually with full-width/trailing punctuation attached to the preceding unit.
     fn words_of(&self, tokens: &[u32], probs: &[f32]) -> Vec<(String, f32)> {
-        let mut words: Vec<(Vec<u8>, f32, usize)> = Vec::new();
-        for (&t, &p) in tokens.iter().zip(probs) {
-            let bytes = self.tokenizer.token_bytes(t);
-            if bytes.is_empty() {
-                continue;
-            }
-            let opens = bytes.first() == Some(&b' ') || words.is_empty();
-            if opens {
-                words.push((bytes.to_vec(), p, 1));
-            } else if let Some(w) = words.last_mut() {
-                w.0.extend_from_slice(bytes);
-                w.1 += p;
-                w.2 += 1;
-            }
-        }
-        words
-            .into_iter()
-            .map(|(b, p, n)| (String::from_utf8_lossy(&b).trim().to_owned(), p / n as f32))
-            .filter(|(w, _)| !w.is_empty())
-            .collect()
+        let pieces: Vec<(&[u8], f32)> = tokens
+            .iter()
+            .zip(probs)
+            .map(|(&t, &p)| (self.tokenizer.token_bytes(t), p))
+            .filter(|(b, _)| !b.is_empty())
+            .collect();
+        split_words_from_tokens(&pieces)
     }
 
     fn segment(
@@ -634,11 +622,7 @@ impl Whisper {
                 confidence,
             })
             .collect();
-        let text = words
-            .iter()
-            .map(|w| w.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let text = join_segment_words(&words);
         Some(SpeechSegment {
             text,
             start,
@@ -646,6 +630,232 @@ impl Whisper {
             words,
         })
     }
+}
+
+fn is_cjk_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3040}'..='\u{309F}'
+            | '\u{30A0}'..='\u{30FF}'
+            | '\u{3100}'..='\u{312F}'
+            | '\u{31F0}'..='\u{31FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF65}'..='\u{FF9F}'
+            | '\u{20000}'..='\u{2FA1F}'
+    )
+}
+
+fn is_cjk_punctuation(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FFEF}')
+}
+
+fn is_cjk_opening_punct(c: char) -> bool {
+    matches!(c, '「' | '『' | '（' | '【' | '《' | '〈')
+}
+
+fn is_trailing_punct(c: char) -> bool {
+    matches!(
+        c,
+        '。' | '！'
+            | '？'
+            | '，'
+            | '、'
+            | '；'
+            | '：'
+            | '．'
+            | '」'
+            | '』'
+            | '）'
+            | '】'
+            | '》'
+            | '〉'
+            | '”'
+            | '’'
+            | '…'
+            | '.'
+            | ','
+            | '!'
+            | '?'
+            | ';'
+            | ':'
+    )
+}
+
+fn needs_word_separator(previous: &str, next: &str) -> bool {
+    let Some(prev_ch) = previous.trim_end().chars().last() else {
+        return false;
+    };
+    let Some(next_ch) = next.trim_start().chars().next() else {
+        return false;
+    };
+    !(is_cjk_char(prev_ch)
+        || is_cjk_char(next_ch)
+        || is_cjk_punctuation(prev_ch)
+        || is_cjk_punctuation(next_ch))
+}
+
+fn join_segment_words(words: &[SpeechWord]) -> String {
+    let mut out = String::new();
+    for word in words {
+        if !out.is_empty() && needs_word_separator(&out, &word.text) {
+            out.push(' ');
+        }
+        out.push_str(&word.text);
+    }
+    out
+}
+
+/// Splits decoded token byte slices and probabilities into words. Concatenates bytes before UTF-8 decoding so
+/// multi-byte characters split across byte-level BPE tokens stay intact, segments CJK characters individually,
+/// and attaches opening/trailing punctuation cleanly.
+fn split_words_from_tokens(pieces: &[(&[u8], f32)]) -> Vec<(String, f32)> {
+    let total_bytes: usize = pieces.iter().map(|(b, _)| b.len()).sum();
+    let mut all_bytes = Vec::with_capacity(total_bytes);
+    let mut byte_source: Vec<(usize, f32)> = Vec::with_capacity(total_bytes);
+    for (tok_idx, &(bytes, prob)) in pieces.iter().enumerate() {
+        all_bytes.extend_from_slice(bytes);
+        byte_source.extend(std::iter::repeat_n((tok_idx, prob), bytes.len()));
+    }
+
+    struct WordAcc {
+        text: String,
+        token_ids: Vec<(usize, f32)>,
+        is_cjk: bool,
+    }
+    impl WordAcc {
+        fn add_span(&mut self, byte_source: &[(usize, f32)], start: usize, end: usize) {
+            for &(tid, prob) in &byte_source[start..end] {
+                if !self.token_ids.iter().any(|&(id, _)| id == tid) {
+                    self.token_ids.push((tid, prob));
+                }
+            }
+        }
+        fn finish(self) -> (String, f32) {
+            let n = self.token_ids.len().max(1) as f32;
+            let sum: f32 = self.token_ids.iter().map(|&(_, p)| p).sum();
+            (self.text, sum / n)
+        }
+    }
+
+    let mut finished: Vec<WordAcc> = Vec::new();
+    let mut current: Option<WordAcc> = None;
+    let mut pending_prefix: Option<WordAcc> = None;
+    let mut saw_space = true;
+
+    let mut byte_offset = 0usize;
+    for chunk in all_bytes.utf8_chunks() {
+        for ch in chunk.valid().chars() {
+            let len = ch.len_utf8();
+            let start = byte_offset;
+            let end = byte_offset + len;
+            byte_offset = end;
+
+            if ch.is_whitespace() {
+                if let Some(w) = current.take() {
+                    finished.push(w);
+                }
+                saw_space = true;
+                continue;
+            }
+
+            if is_cjk_opening_punct(ch) {
+                if let Some(w) = current.take() {
+                    finished.push(w);
+                }
+                let prefix = pending_prefix.get_or_insert_with(|| WordAcc {
+                    text: String::new(),
+                    token_ids: Vec::new(),
+                    is_cjk: true,
+                });
+                prefix.text.push(ch);
+                prefix.add_span(&byte_source, start, end);
+                saw_space = false;
+                continue;
+            }
+
+            if is_cjk_char(ch) {
+                if let Some(w) = current.take() {
+                    finished.push(w);
+                }
+                let mut w = pending_prefix.take().unwrap_or_else(|| WordAcc {
+                    text: String::new(),
+                    token_ids: Vec::new(),
+                    is_cjk: true,
+                });
+                w.is_cjk = true;
+                w.text.push(ch);
+                w.add_span(&byte_source, start, end);
+                current = Some(w);
+                saw_space = false;
+                continue;
+            }
+
+            if is_trailing_punct(ch) && !saw_space {
+                if let Some(w) = current.as_mut() {
+                    w.text.push(ch);
+                    w.add_span(&byte_source, start, end);
+                    continue;
+                }
+                if let Some(w) = finished.last_mut() {
+                    w.text.push(ch);
+                    w.add_span(&byte_source, start, end);
+                    continue;
+                }
+            }
+
+            // Non-CJK character: flush an open CJK word before starting a Latin/ASCII word.
+            if current.as_ref().is_some_and(|w| w.is_cjk)
+                && let Some(w) = current.take()
+            {
+                finished.push(w);
+            }
+            let w = current.get_or_insert_with(|| {
+                pending_prefix.take().map_or_else(
+                    || WordAcc {
+                        text: String::new(),
+                        token_ids: Vec::new(),
+                        is_cjk: false,
+                    },
+                    |mut p| {
+                        p.is_cjk = false;
+                        p
+                    },
+                )
+            });
+            w.text.push(ch);
+            w.add_span(&byte_source, start, end);
+            saw_space = false;
+        }
+        let invalid_len = chunk.invalid().len();
+        if invalid_len > 0 {
+            let start = byte_offset;
+            let end = byte_offset + invalid_len;
+            byte_offset = end;
+            let w = current.get_or_insert_with(|| WordAcc {
+                text: String::new(),
+                token_ids: Vec::new(),
+                is_cjk: false,
+            });
+            w.text.push(char::REPLACEMENT_CHARACTER);
+            w.add_span(&byte_source, start, end);
+            saw_space = false;
+        }
+    }
+
+    if let Some(w) = current.take() {
+        finished.push(w);
+    }
+    if let Some(p) = pending_prefix.take() {
+        finished.push(p);
+    }
+
+    finished
+        .into_iter()
+        .filter(|w| !w.text.is_empty())
+        .map(WordAcc::finish)
+        .collect()
 }
 
 impl TranscriptProvider for Whisper {
@@ -819,5 +1029,77 @@ mod tests {
         assert!(!window(-1.4, 0.9, 1.4).needs_fallback());
         assert!(window(-1.4, 0.9, 1.4).is_silent());
         assert!(!window(-0.3, 0.9, 1.4).is_silent());
+    }
+
+    #[test]
+    fn cjk_and_mixed_tokens_segment_cleanly_without_spurious_spaces() {
+        // Multi-byte UTF-8 character "你" split across two BPE tokens + full-width punctuation.
+        let ni = "你".as_bytes();
+        let pieces: Vec<(&[u8], f32)> = vec![
+            (&ni[..2], 0.8),
+            (&ni[2..], 0.6),
+            ("好世界。".as_bytes(), 0.9),
+            ("今天很好！".as_bytes(), 0.95),
+        ];
+        let words = split_words_from_tokens(&pieces);
+        assert_eq!(
+            words.iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>(),
+            vec!["你", "好", "世", "界。", "今", "天", "很", "好！"]
+        );
+        assert!((words[0].1 - 0.7).abs() < 1e-5);
+
+        let speech_words: Vec<SpeechWord> = words
+            .iter()
+            .map(|(text, confidence)| SpeechWord {
+                text: text.clone(),
+                start: 0.0,
+                end: 1.0,
+                confidence: *confidence,
+            })
+            .collect();
+        assert_eq!(join_segment_words(&speech_words), "你好世界。今天很好！");
+
+        // Mixed CJK + ASCII words keep ASCII words grouped and omit spaces around CJK.
+        let mixed = split_words_from_tokens(&[("我用AI写代码。".as_bytes(), 1.0)]);
+        assert_eq!(
+            mixed.iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>(),
+            vec!["我", "用", "AI", "写", "代", "码。"]
+        );
+        let mixed_words: Vec<SpeechWord> = mixed
+            .iter()
+            .map(|(text, confidence)| SpeechWord {
+                text: text.clone(),
+                start: 0.0,
+                end: 1.0,
+                confidence: *confidence,
+            })
+            .collect();
+        assert_eq!(join_segment_words(&mixed_words), "我用AI写代码。");
+
+        // Japanese with quotes and full-width question mark.
+        let ja = split_words_from_tokens(&[("「こんにちは。」元気ですか？".as_bytes(), 1.0)]);
+        assert_eq!(
+            ja.iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>(),
+            vec![
+                "「こ",
+                "ん",
+                "に",
+                "ち",
+                "は。」",
+                "元",
+                "気",
+                "で",
+                "す",
+                "か？"
+            ]
+        );
+
+        // Space-delimited English stays unchanged.
+        let en = split_words_from_tokens(&[(b" Hello", 0.9), (b" world", 0.8), (b".", 0.6)]);
+        assert_eq!(
+            en.iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>(),
+            vec!["Hello", "world."]
+        );
+        assert!((en[1].1 - 0.7).abs() < 1e-5);
     }
 }
