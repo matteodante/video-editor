@@ -5,7 +5,9 @@ use editor_core::interchange::{
     AeImportReport, AeUnsupportedEffect, InterchangeFormat, InterchangeOptions, InterchangeWarning,
     WarningSeverity, import_ae_bridge_json, imported_project_to_json,
 };
-use editor_engine::render_graph::plugins::{OfxPluginPool, WasmPluginPool};
+use editor_engine::render_graph::plugins::{
+    WasmPluginPool, shared_ofx_plugin_pool, shared_wasm_plugin_pool,
+};
 use editor_plugins::ofx::params::{OfxParamDescriptor, OfxParamType, OfxParamValue};
 use editor_plugins::{
     OfxCrashEvent, OfxGpuSupport, OfxPluginDescriptor, OfxScanReport, WasmParamDescriptor,
@@ -24,23 +26,12 @@ fn reason(e: impl std::fmt::Display) -> Error {
 
 struct OfxBridgeState {
     catalog: Vec<OfxPluginDescriptor>,
-    pool: OfxPluginPool,
-    wasm_catalog: Vec<WasmPluginDescriptor>,
-    wasm_pool: Option<WasmPluginPool>,
 }
 
 impl Default for OfxBridgeState {
     fn default() -> Self {
-        let wasm_pool = WasmPluginPool::with_default_limits().ok();
-        let wasm_catalog = wasm_pool
-            .as_ref()
-            .map(WasmPluginPool::list_plugins)
-            .unwrap_or_else(builtin_wasm_descriptors);
         Self {
             catalog: builtin_ofx_descriptors(),
-            pool: OfxPluginPool::with_default_limits(None),
-            wasm_catalog,
-            wasm_pool,
         }
     }
 }
@@ -285,10 +276,11 @@ pub fn get_ofx_plugin_params_js(
 /// Reloads a crashed or active out-of-process OpenFX plugin worker instance by `instance_id`.
 #[napi(js_name = "reloadOfxPlugin")]
 pub fn reload_ofx_plugin_js(instance_id: String) -> Result<OfxReloadResultJs> {
-    let mut guard = ofx_host_state()
+    let shared = shared_ofx_plugin_pool();
+    let mut pool = shared
         .lock()
-        .map_err(|_| reason("OpenFX host lock poisoned"))?;
-    let reloaded = guard.pool.reload_instance(&instance_id).map_err(reason)?;
+        .map_err(|_| reason("OpenFX plugin pool lock poisoned"))?;
+    let reloaded = pool.reload_instance(&instance_id).map_err(reason)?;
     Ok(OfxReloadResultJs {
         instance_id,
         reloaded,
@@ -298,13 +290,14 @@ pub fn reload_ofx_plugin_js(instance_id: String) -> Result<OfxReloadResultJs> {
 /// Returns recorded OpenFX worker crash events (draining the queue when `drain` is true).
 #[napi(js_name = "ofxCrashEvents")]
 pub fn ofx_crash_events_js(drain: Option<bool>) -> Result<Vec<OfxCrashEventJs>> {
-    let mut guard = ofx_host_state()
+    let shared = shared_ofx_plugin_pool();
+    let mut pool = shared
         .lock()
-        .map_err(|_| reason("OpenFX host lock poisoned"))?;
+        .map_err(|_| reason("OpenFX plugin pool lock poisoned"))?;
     let events = if drain.unwrap_or(false) {
-        guard.pool.drain_crash_events()
+        pool.drain_crash_events()
     } else {
-        guard.pool.crash_events().to_vec()
+        pool.crash_events().to_vec()
     };
     Ok(events.into_iter().map(Into::into).collect())
 }
@@ -532,13 +525,15 @@ pub fn validate_wasm_plugin_js(
     let desc = if register.unwrap_or(false) {
         let bytes = std::fs::read(path).map_err(|e| reason(format!("{}: {e}", path.display())))?;
         let validated = validate_wasm_plugin_bytes(&bytes, limits, false).map_err(reason)?;
-        let mut guard = ofx_host_state()
+        let shared = shared_wasm_plugin_pool();
+        let mut guard = shared
             .lock()
-            .map_err(|_| reason("plugin host lock poisoned"))?;
-        if let Some(pool) = guard.wasm_pool.as_mut() {
-            let registered = pool.register_wasm_bytes(&bytes, false).map_err(reason)?;
-            guard.wasm_catalog = pool.list_plugins();
-            registered
+            .map_err(|_| reason("WASM plugin pool lock poisoned"))?;
+        if guard.is_none() {
+            *guard = WasmPluginPool::with_default_limits().ok();
+        }
+        if let Some(pool) = guard.as_mut() {
+            pool.register_wasm_bytes(&bytes, false).map_err(reason)?
         } else {
             validated
         }
@@ -552,10 +547,15 @@ pub fn validate_wasm_plugin_js(
 /// Tint & Gain effect and Animated Linear Gradient generator).
 #[napi(js_name = "listWasmPlugins")]
 pub fn list_wasm_plugins_js() -> Result<Vec<WasmPluginDescriptorJs>> {
-    let guard = ofx_host_state()
+    let shared = shared_wasm_plugin_pool();
+    let guard = shared
         .lock()
-        .map_err(|_| reason("plugin host lock poisoned"))?;
-    Ok(guard.wasm_catalog.iter().cloned().map(Into::into).collect())
+        .map_err(|_| reason("WASM plugin pool lock poisoned"))?;
+    let catalog = guard
+        .as_ref()
+        .map(WasmPluginPool::list_plugins)
+        .unwrap_or_else(builtin_wasm_descriptors);
+    Ok(catalog.into_iter().map(Into::into).collect())
 }
 
 /// Translates an After Effects ExtendScript bridge JSON string (`aeBridgeVersion: "1.0"`)
@@ -576,4 +576,69 @@ pub fn import_ae_bridge_json_js(
         project_json,
         report: output.report.into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_engine::render_graph::plugins::OfxNodeRenderSpec;
+    use editor_engine::render_graph::{PersistentScenePasses, PluginOfxRenderOutcome};
+    use editor_gpu::pool::TexturePool;
+    use editor_gpu::working::WorkingFormat;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn shared_ofx_and_wasm_pools_bridge_live_passes_without_split_brain() {
+        let passes = PersistentScenePasses::new(
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+            TexturePool::with_budget_bytes(16 * 1024 * 1024),
+        );
+
+        // Drain any stale events before verifying live OFX crash telemetry reaches N-API bridge.
+        let _ = ofx_crash_events_js(Some(true));
+
+        let spec = OfxNodeRenderSpec {
+            instance_id: "bridge-test-layer:fx-bad".into(),
+            layer_id: "bridge-test-layer".into(),
+            plugin_id: "org.example.unresolvable.bundle".into(),
+            plugin_name: "Broken External OFX".into(),
+            bundle_path: "/nonexistent/broken-external.ofx.bundle".into(),
+            bypassed: false,
+            time: 0.0,
+            width: 2,
+            height: 1,
+            parameters: BTreeMap::new(),
+        };
+        let input = vec![0.25_f32; 8];
+        let mut output = vec![0.0_f32; 8];
+        let outcome = passes
+            .with_ofx(|pool| pool.apply_effect_rgba_f32(&spec, &input, &mut output))
+            .expect("spawn failure must bypass cleanly");
+        assert_eq!(outcome, PluginOfxRenderOutcome::CrashedAndBypassed);
+        assert_eq!(output, input);
+
+        let events = ofx_crash_events_js(Some(true)).expect("read shared crash events");
+        assert!(
+            events
+                .iter()
+                .any(|e| e.instance_id == "bridge-test-layer:fx-bad"),
+            "live PersistentScenePasses OFX crash must reach ofxCrashEvents()"
+        );
+        passes.with_ofx(|pool| {
+            pool.remove_instance("bridge-test-layer:fx-bad");
+        });
+
+        // Verify WASM plugins registered via validate_wasm_plugin_js are visible in both
+        // list_wasm_plugins_js and live PersistentScenePasses::with_wasm.
+        let listed = list_wasm_plugins_js().expect("list wasm plugins");
+        assert!(
+            listed.iter().any(|p| p.id == "org.editor.wasm.tint_gain"),
+            "shared WASM pool must expose built-in plugins"
+        );
+        let shared_wasm_count = passes
+            .with_wasm(|pool| Ok(pool.list_plugins().len()))
+            .expect("with_wasm");
+        assert_eq!(shared_wasm_count, listed.len());
+    }
 }

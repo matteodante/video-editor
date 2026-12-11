@@ -1,8 +1,25 @@
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, EffectParamValue, InverseOp, SessionDelta, SessionError, timeline_mut,
+};
 use crate::effects::{Effect, Param};
 use crate::project::{LayerStyle, MaskBooleanMode, Project};
 use editor_types::layer::LayerStyleKind;
 use std::collections::BTreeMap;
+
+fn effect_param_from_value(param: &str, value: &EffectParamValue) -> Result<Param, SessionError> {
+    match value {
+        EffectParamValue::Number(v) => {
+            if !v.is_finite() {
+                return Err(SessionError::Invalid {
+                    reason: format!("non-finite effect parameter value for `{param}`"),
+                });
+            }
+            Ok(Param::Number(*v))
+        }
+        EffectParamValue::Bool(b) => Ok(Param::Bool(*b)),
+        EffectParamValue::Text(s) => Ok(Param::Text(s.clone())),
+    }
+}
 
 pub(super) fn exec(
     project: &mut Project,
@@ -27,7 +44,7 @@ pub(super) fn exec(
             let old_effects = list.clone();
             let mut param_map = BTreeMap::new();
             for (k, v) in params {
-                param_map.insert(k.clone(), Param::Number(*v));
+                param_map.insert(k.clone(), effect_param_from_value(k, v)?);
             }
             list.push(Effect {
                 id: effect_id.clone(),
@@ -73,11 +90,7 @@ pub(super) fn exec(
             param,
             value,
         } => {
-            if !value.is_finite() {
-                return Err(SessionError::Invalid {
-                    reason: format!("non-finite effect parameter value for `{param}`"),
-                });
-            }
+            let parsed_value = effect_param_from_value(param, value)?;
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             let eff = list
@@ -86,7 +99,7 @@ pub(super) fn exec(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("effect `{effect_id}` on `{item_id}`"),
                 })?;
-            let old_value = eff.params.insert(param.clone(), Param::Number(*value));
+            let old_value = eff.params.insert(param.clone(), parsed_value);
             delta.changes.push(ChangeKind::Effects);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreEffectParam {
@@ -460,4 +473,115 @@ fn find_effects_mut<'a>(
     Err(SessionError::NotFound {
         what: format!("item `{item_id}` with effects"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::normalize_command_json;
+    use crate::session::Session;
+    use serde_json::json;
+
+    #[test]
+    fn add_and_update_effect_accept_number_bool_and_text_params_and_reject_non_finite() {
+        let project_json = json!({
+            "schemaVersion": "2.1",
+            "id": "p1",
+            "name": "Effects",
+            "metadata": {
+                "fps": 30,
+                "width": 1280,
+                "height": 720
+            },
+            "timeline": {
+                "tracks": [{ "id": "t1", "name": "V1", "order": 0, "visible": true, "solo": false, "muted": false, "volume": 0.0 }],
+                "items": [{
+                    "id": "clip-1",
+                    "type": "shape",
+                    "trackId": "t1",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "shapeType": "rectangle",
+                    "fillColor": "#ffffff"
+                }],
+                "transitions": [],
+                "keyframes": []
+            }
+        })
+        .to_string();
+        let mut session = Session::from_json(&project_json, 1).expect("session");
+
+        let add_cmd: Command = serde_json::from_value(normalize_command_json(json!({
+            "op": "addEffect",
+            "itemId": "clip-1",
+            "effectId": "fx-ofx-1",
+            "kind": "ofx.org.editor.gain",
+            "params": {
+                "gain": 1.5,
+                "invert": true,
+                "bundlePath": "/plugins/gain.ofx.bundle",
+                "tint": "[1.0,0.5,0.25,1.0]"
+            }
+        })))
+        .expect("parse addEffect");
+        session.apply(add_cmd, None).expect("apply addEffect");
+
+        let fx = &session.project().timeline.layers[0].effects[0];
+        assert_eq!(fx.params.get("gain"), Some(&Param::Number(1.5)));
+        assert_eq!(fx.params.get("invert"), Some(&Param::Bool(true)));
+        assert_eq!(
+            fx.params.get("bundlePath"),
+            Some(&Param::Text("/plugins/gain.ofx.bundle".into()))
+        );
+        assert_eq!(
+            fx.params.get("tint"),
+            Some(&Param::Text("[1.0,0.5,0.25,1.0]".into()))
+        );
+
+        let upd_bool: Command = serde_json::from_value(normalize_command_json(json!({
+            "op": "updateEffectParam",
+            "itemId": "clip-1",
+            "effectId": "fx-ofx-1",
+            "param": "invert",
+            "value": false
+        })))
+        .expect("parse bool update");
+        session.apply(upd_bool, None).expect("apply bool update");
+
+        let upd_text: Command = serde_json::from_value(normalize_command_json(json!({
+            "op": "updateEffectParam",
+            "itemId": "clip-1",
+            "effectId": "fx-ofx-1",
+            "param": "pins",
+            "value": "[{\"x\":0.5,\"y\":0.5}]"
+        })))
+        .expect("parse text update");
+        session.apply(upd_text, None).expect("apply text update");
+
+        let fx = &session.project().timeline.layers[0].effects[0];
+        assert_eq!(fx.params.get("invert"), Some(&Param::Bool(false)));
+        assert_eq!(
+            fx.params.get("pins"),
+            Some(&Param::Text("[{\"x\":0.5,\"y\":0.5}]".into()))
+        );
+
+        // Non-finite numbers must still be rejected in both AddEffect and UpdateEffectParam.
+        let nan_update = Command::UpdateEffectParam {
+            composition_id: None,
+            item_id: "clip-1".into(),
+            effect_id: "fx-ofx-1".into(),
+            param: "gain".into(),
+            value: EffectParamValue::Number(f64::NAN),
+        };
+        assert!(session.apply(nan_update, None).is_err());
+
+        let inf_add = Command::AddEffect {
+            composition_id: None,
+            item_id: "clip-1".into(),
+            effect_id: "fx-bad".into(),
+            kind: "gpu-brightness".into(),
+            params: BTreeMap::from([("amount".into(), EffectParamValue::Number(f64::INFINITY))]),
+        };
+        assert!(session.apply(inf_add, None).is_err());
+    }
 }

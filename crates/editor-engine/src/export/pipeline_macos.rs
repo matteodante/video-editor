@@ -9,10 +9,12 @@ use std::any::Any;
 use std::sync::mpsc;
 
 pub(super) const DEPTH: usize = 3;
+const TEXTURE_CACHE_FLUSH_INTERVAL: u64 = 32;
 
 pub(super) struct Pipeline {
     writer: CoreVideoImporter,
     info: FrameInfo,
+    submitted_frames: u64,
 }
 
 pub(super) struct InFlight {
@@ -40,7 +42,11 @@ impl Pipeline {
 
     pub(super) fn new(gpu: &Gpu, _importer: &Importer, info: FrameInfo) -> Result<Self, String> {
         let writer = CoreVideoImporter::new_writable(&gpu.device).map_err(|e| e.to_string())?;
-        Ok(Self { writer, info })
+        Ok(Self {
+            writer,
+            info,
+            submitted_frames: 0,
+        })
     }
 
     pub(super) fn backend(_importer: &Importer) -> Result<EncodeBackend, String> {
@@ -69,6 +75,13 @@ impl Pipeline {
         lease.retire_with(&gpu.queue, move |kept| {
             let _ = fence_tx.send(kept);
         });
+        self.submitted_frames = self.submitted_frames.wrapping_add(1);
+        if self
+            .submitted_frames
+            .is_multiple_of(TEXTURE_CACHE_FLUSH_INTERVAL)
+        {
+            self.writer.flush();
+        }
         Ok(InFlight { fence: fence_rx })
     }
 

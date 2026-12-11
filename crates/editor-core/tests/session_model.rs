@@ -206,7 +206,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             item_id: "clip-0".into(),
             effect_id: format!("fx-{seq}"),
             kind: "gpu-brightness".into(),
-            params: BTreeMap::from([("amount".to_owned(), 0.25)]),
+            params: BTreeMap::from([("amount".to_owned(), 0.25.into())]),
         },
         4 => Command::SetProjectMetadata {
             width: Some(1280 + (seq as u32 % 4) * 16),

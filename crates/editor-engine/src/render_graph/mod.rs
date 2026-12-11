@@ -16,8 +16,9 @@ pub use particles::{
     ParticleLayerInput, ParticlePass, build_sim_uniforms, collect_scene_particle_emitters,
 };
 pub use plugins::{
-    OfxNodeRenderSpec, OfxPluginPool, OfxPoolLimits, OfxPoolStats, WasmNodeRenderSpec,
-    WasmPluginPool, WasmPoolLimits, WasmPoolStats, resolve_ofx_worker_binary,
+    OfxNodeRenderSpec, OfxPluginPool, OfxPoolLimits, OfxPoolStats, PluginOfxRenderOutcome,
+    WasmNodeRenderSpec, WasmPluginPool, WasmPoolLimits, WasmPoolStats, resolve_ofx_worker_binary,
+    shared_ofx_plugin_pool, shared_wasm_plugin_pool,
 };
 pub use scene3d::{
     Scene3dAssetCache, Scene3dViewOptions, execute_scene_3d, execute_scene_3d_with_cache,
@@ -28,9 +29,9 @@ pub use warp::{WarpOp, WarpPass};
 use editor_gpu::pool::TexturePool;
 use editor_gpu::scene3d::Scene3dRenderer;
 use editor_gpu::working::WorkingFormat;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-/// Owned, thread-safe collection of lazily-compiled 2.1.0 render passes and plugin pools
+/// Owned, thread-safe collection of lazily-compiled 2.1.0 render passes and shared plugin pools
 /// persisted across frames in playback (`ProjectKits`), export, CLI, and MCP rendering.
 ///
 /// Zero pipelines or plugin runtimes are compiled until the first frame that actually uses
@@ -44,8 +45,8 @@ pub struct PersistentScenePasses {
     scene3d_cache: Mutex<Scene3dAssetCache>,
     particles: Mutex<Option<ParticlePass>>,
     warp: Mutex<Option<WarpPass>>,
-    ofx: Mutex<Option<OfxPluginPool>>,
-    wasm: Mutex<Option<WasmPluginPool>>,
+    ofx: Arc<Mutex<OfxPluginPool>>,
+    wasm: Arc<Mutex<Option<WasmPluginPool>>>,
 }
 
 impl PersistentScenePasses {
@@ -58,8 +59,8 @@ impl PersistentScenePasses {
             scene3d_cache: Mutex::new(Scene3dAssetCache::default()),
             particles: Mutex::new(None),
             warp: Mutex::new(None),
-            ofx: Mutex::new(None),
-            wasm: Mutex::new(None),
+            ofx: shared_ofx_plugin_pool(),
+            wasm: shared_wasm_plugin_pool(),
         }
     }
 
@@ -104,16 +105,13 @@ impl PersistentScenePasses {
         f(pass)
     }
 
-    /// Runs `f` with the persistent [`OfxPluginPool`].
+    /// Runs `f` with the shared process-wide [`OfxPluginPool`].
     pub fn with_ofx<R>(&self, f: impl FnOnce(&mut OfxPluginPool) -> R) -> R {
         let mut guard = self.ofx.lock().unwrap_or_else(|e| e.into_inner());
-        let pool = guard.get_or_insert_with(|| {
-            OfxPluginPool::with_default_limits(resolve_ofx_worker_binary(None).ok())
-        });
-        f(pool)
+        f(&mut guard)
     }
 
-    /// Runs `f` with the persistent [`WasmPluginPool`].
+    /// Runs `f` with the shared process-wide [`WasmPluginPool`].
     pub fn with_wasm<R>(
         &self,
         f: impl FnOnce(&mut WasmPluginPool) -> Result<R, String>,
@@ -130,17 +128,13 @@ impl PersistentScenePasses {
         f(pool)
     }
 
-    /// Releases cached 3D meshes and idle plugin instances (e.g. when parking kits or switching working format).
+    /// Releases cached 3D meshes (e.g. when parking kits or switching working format).
+    /// Shared process-wide plugin pools are intentionally preserved so concurrent exports and
+    /// N-API crash telemetry / registered WASM modules remain intact.
     pub fn clear_caches(&self) {
         self.scene3d_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
-        if let Some(ofx) = self.ofx.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            ofx.clear();
-        }
-        if let Some(wasm) = self.wasm.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            wasm.clear();
-        }
     }
 }

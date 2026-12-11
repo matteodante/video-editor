@@ -11,12 +11,14 @@ use crate::{
     registered_stage_provider,
 };
 use editor_core::preview::viewport_preview_render_size;
-use editor_core::project::Project;
+use editor_core::project::{CameraViewPreset, CustomCameraOrbit, Project};
 use editor_core::session::Session;
 use editor_core::time::Rate;
 use editor_engine::api::EngineApi;
 use editor_engine::playback::{ClipSetup, Delivered, Playback, ProjectSetup, ScopeDelivered};
 use editor_engine::ram_cache::RamPreviewState;
+use editor_engine::render_graph::Scene3dViewOptions;
+use editor_engine::render_graph::multicam::MulticamGridLayout;
 use editor_engine::schedule::{Request, Span};
 use editor_engine::viewer::MediaViewerSpec;
 use editor_gpu::color::ColorSpaceRegistry;
@@ -453,6 +455,9 @@ impl EnginePlayback {
             deliver(sink.clone()),
         )?;
         playback.set_audio_sync_deferred(true);
+        if let Some(handle) = playback.ram_cache_handle() {
+            crate::export_jobs::register_active_ram_cache(handle);
+        }
         Ok(Self {
             info,
             device: Some(device),
@@ -588,6 +593,9 @@ impl EnginePlayback {
         )
         .map_err(|e| e.to_string())?;
         playback.set_audio_sync_deferred(true);
+        if let Some(handle) = playback.ram_cache_handle() {
+            crate::export_jobs::register_active_ram_cache(handle);
+        }
         Ok(Self {
             info,
             device: Some(device),
@@ -815,7 +823,7 @@ impl EnginePlayback {
     }
 
     /// Plays backwards from `from` at `speed` (1, 2 or 4); the frames arrive under `request` like a play's. Any other
-    /// request, or `stopReverse`, ends it; it ends by itself at frame 0.
+    /// request ends it; it ends by itself at frame 0.
     #[napi]
     pub fn play_reverse(&self, from: u32, speed: u32, request: Option<u32>) -> Result<u32> {
         self.request(
@@ -827,16 +835,20 @@ impl EnginePlayback {
         )
     }
 
+    /// Updates the live 3D viewport camera preset, custom orbit, and wireframe overlay options.
+    /// Passing `null`/omitted/empty resets to `Scene3dViewOptions::default()` (`activeCamera`).
     #[napi]
-    pub fn stop_reverse(&self) {
-        if let Some(p) = &self.playback {
-            p.stop_reverse();
-        }
+    pub fn set_camera_view(&self, options_json: Option<String>) -> Result<()> {
+        let options = parse_camera_view_options(options_json.as_deref()).map_err(reason)?;
+        self.live()?.set_camera_view(options).map_err(reason)
     }
 
+    /// Enables or disables live GPU multicam grid compositing (`"2x2"` / `"3x3"`).
+    /// Passing `null`/omitted/empty (or `{ enabled: false }` / `{ layout: null }`) disables multicam view.
     #[napi]
-    pub fn play_cached(&self, path: String, request: Option<u32>) -> Result<u32> {
-        self.request(Request::Cached(PathBuf::from(path)), request)
+    pub fn set_multicam_view(&self, spec_json: Option<String>) -> Result<()> {
+        let layout = parse_multicam_view_layout(spec_json.as_deref()).map_err(reason)?;
+        self.live()?.set_multicam_view(layout).map_err(reason)
     }
 
     #[napi]
@@ -1631,5 +1643,231 @@ impl KeyedSurfaceTable {
             table.clear();
         }
         self.tables.clear();
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomCameraOrbitDto {
+    #[serde(default)]
+    yaw_deg: Option<f64>,
+    #[serde(default)]
+    pitch_deg: Option<f64>,
+    #[serde(default)]
+    distance: Option<f64>,
+    #[serde(default)]
+    target: Option<[f64; 3]>,
+    #[serde(default)]
+    pan_x: Option<f64>,
+    #[serde(default)]
+    pan_y: Option<f64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CameraViewOptionsDto {
+    #[serde(default, alias = "preset", alias = "view_preset")]
+    view_preset: Option<String>,
+    #[serde(default, alias = "orbit", alias = "custom_orbit")]
+    custom_orbit: Option<CustomCameraOrbitDto>,
+    #[serde(default, alias = "wireframe", alias = "show_camera_wireframe")]
+    show_camera_wireframe: Option<bool>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MulticamViewSpecDto {
+    #[serde(default)]
+    layout: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
+}
+
+fn check_finite_f64(value: f64, field: &str) -> std::result::Result<f64, String> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(format!("non-finite camera view field `{field}`"))
+    }
+}
+
+fn parse_camera_view_options(
+    options_json: Option<&str>,
+) -> std::result::Result<Scene3dViewOptions, String> {
+    let Some(raw) = options_json.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Scene3dViewOptions::default());
+    };
+    if raw == "null" {
+        return Ok(Scene3dViewOptions::default());
+    }
+    let dto: CameraViewOptionsDto =
+        serde_json::from_str(raw).map_err(|e| format!("invalid camera view JSON: {e}"))?;
+    let view_preset = match dto.view_preset.as_deref() {
+        Some(raw_preset) if !raw_preset.trim().is_empty() => {
+            CameraViewPreset::from_str_id(raw_preset.trim())
+                .ok_or_else(|| format!("unknown 3D camera view preset `{raw_preset}`"))?
+        }
+        _ => CameraViewPreset::ActiveCamera,
+    };
+    let custom_orbit = match dto.custom_orbit {
+        Some(orbit) => {
+            let defaults = CustomCameraOrbit::default();
+            let yaw_deg = check_finite_f64(orbit.yaw_deg.unwrap_or(defaults.yaw_deg), "yawDeg")?;
+            let pitch_deg =
+                check_finite_f64(orbit.pitch_deg.unwrap_or(defaults.pitch_deg), "pitchDeg")?;
+            let distance =
+                check_finite_f64(orbit.distance.unwrap_or(defaults.distance), "distance")?;
+            if distance <= 0.0 {
+                return Err("camera orbit `distance` must be positive".into());
+            }
+            let target = if let Some([x, y, z]) = orbit.target {
+                [
+                    check_finite_f64(x, "target[0]")?,
+                    check_finite_f64(y, "target[1]")?,
+                    check_finite_f64(z, "target[2]")?,
+                ]
+            } else {
+                [
+                    check_finite_f64(orbit.pan_x.unwrap_or(defaults.target[0]), "panX")?,
+                    check_finite_f64(orbit.pan_y.unwrap_or(defaults.target[1]), "panY")?,
+                    defaults.target[2],
+                ]
+            };
+            Some(CustomCameraOrbit {
+                yaw_deg,
+                pitch_deg,
+                distance,
+                target,
+            })
+        }
+        None => None,
+    };
+    Ok(Scene3dViewOptions {
+        view_preset,
+        custom_orbit,
+        show_camera_wireframe: dto.show_camera_wireframe.unwrap_or(false),
+    })
+}
+
+fn parse_multicam_view_layout(
+    spec_json: Option<&str>,
+) -> std::result::Result<Option<MulticamGridLayout>, String> {
+    let Some(raw) = spec_json.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw == "null" {
+        return Ok(None);
+    }
+    if let Some(layout) = MulticamGridLayout::parse(raw) {
+        return Ok(Some(layout));
+    }
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("invalid multicam view JSON: {e}"))?;
+    match val {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) => {
+            if s.trim().is_empty() {
+                return Ok(None);
+            }
+            MulticamGridLayout::parse(&s)
+                .map(Some)
+                .ok_or_else(|| format!("unknown multicam grid layout `{s}`"))
+        }
+        serde_json::Value::Object(_) => {
+            let dto: MulticamViewSpecDto = serde_json::from_value(val)
+                .map_err(|e| format!("invalid multicam view object: {e}"))?;
+            if dto.enabled == Some(false) {
+                return Ok(None);
+            }
+            match dto.layout.as_deref().map(str::trim) {
+                None | Some("") => Ok(None),
+                Some(raw_layout) => MulticamGridLayout::parse(raw_layout)
+                    .map(Some)
+                    .ok_or_else(|| format!("unknown multicam grid layout `{raw_layout}`")),
+            }
+        }
+        _ => Err("multicam view spec must be null, a layout string, or an object".into()),
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    #[test]
+    fn parse_camera_view_options_handles_defaults_canonical_and_aliases() {
+        let def = parse_camera_view_options(None).expect("none");
+        assert_eq!(def.view_preset, CameraViewPreset::ActiveCamera);
+        assert!(def.custom_orbit.is_none());
+        assert!(!def.show_camera_wireframe);
+
+        let null_reset = parse_camera_view_options(Some("null")).expect("null");
+        assert_eq!(null_reset.view_preset, CameraViewPreset::ActiveCamera);
+
+        let canonical = parse_camera_view_options(Some(
+            r#"{"viewPreset":"customView1","customOrbit":{"yawDeg":45,"pitchDeg":-15,"distance":1200,"target":[10,20,30]},"showCameraWireframe":true}"#,
+        ))
+        .expect("canonical");
+        assert_eq!(canonical.view_preset, CameraViewPreset::CustomView1);
+        assert_eq!(
+            canonical.custom_orbit,
+            Some(CustomCameraOrbit {
+                yaw_deg: 45.0,
+                pitch_deg: -15.0,
+                distance: 1200.0,
+                target: [10.0, 20.0, 30.0],
+            })
+        );
+        assert!(canonical.show_camera_wireframe);
+
+        let aliased = parse_camera_view_options(Some(
+            r#"{"preset":"top","orbit":{"yawDeg":12,"pitchDeg":5,"distance":900,"panX":4,"panY":-6},"wireframe":true}"#,
+        ))
+        .expect("aliased");
+        assert_eq!(aliased.view_preset, CameraViewPreset::Top);
+        assert_eq!(
+            aliased.custom_orbit,
+            Some(CustomCameraOrbit {
+                yaw_deg: 12.0,
+                pitch_deg: 5.0,
+                distance: 900.0,
+                target: [4.0, -6.0, 0.0],
+            })
+        );
+        assert!(aliased.show_camera_wireframe);
+
+        assert!(parse_camera_view_options(Some(r#"{"viewPreset":"invalidView"}"#)).is_err());
+        assert!(parse_camera_view_options(Some(r#"{"customOrbit":{"distance":0}}"#)).is_err());
+    }
+
+    #[test]
+    fn parse_multicam_view_layout_handles_null_strings_and_objects() {
+        assert_eq!(parse_multicam_view_layout(None).expect("none"), None);
+        assert_eq!(
+            parse_multicam_view_layout(Some("null")).expect("null"),
+            None
+        );
+        assert_eq!(
+            parse_multicam_view_layout(Some("2x2")).expect("raw 2x2"),
+            Some(MulticamGridLayout::Grid2x2)
+        );
+        assert_eq!(
+            parse_multicam_view_layout(Some(r#""3x3""#)).expect("json 3x3"),
+            Some(MulticamGridLayout::Grid3x3)
+        );
+        assert_eq!(
+            parse_multicam_view_layout(Some(r#"{"layout":"2x2"}"#)).expect("obj 2x2"),
+            Some(MulticamGridLayout::Grid2x2)
+        );
+        assert_eq!(
+            parse_multicam_view_layout(Some(r#"{"layout":"3x3","enabled":false}"#))
+                .expect("disabled"),
+            None
+        );
+        assert_eq!(
+            parse_multicam_view_layout(Some(r#"{"layout":null}"#)).expect("null layout"),
+            None
+        );
+        assert!(parse_multicam_view_layout(Some(r#"{"layout":"4x4"}"#)).is_err());
     }
 }

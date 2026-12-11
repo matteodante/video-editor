@@ -16,8 +16,16 @@ use editor_plugins::{
 use editor_types::property::PropertyId;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-pub use editor_plugins::resolve_ofx_worker_binary;
+pub use editor_plugins::{OfxRenderOutcome as PluginOfxRenderOutcome, resolve_ofx_worker_binary};
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
 
 /// Bounded resource caps for [`OfxPluginPool`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,11 +76,20 @@ struct PooledWorker {
     last_used_tick: u64,
 }
 
+struct FailedSpawn {
+    config: OfxInstanceConfig,
+    width: u32,
+    height: u32,
+    crash_count: u32,
+    state: OfxSlotState,
+}
+
 /// Bounded supervisor pool hosting out-of-process OpenFX 1.5 image effects for the render graph.
 pub struct OfxPluginPool {
     limits: OfxPoolLimits,
     worker_bin: Option<PathBuf>,
     workers: HashMap<String, PooledWorker>,
+    failed_spawns: HashMap<String, FailedSpawn>,
     crash_log: Vec<OfxCrashEvent>,
     tick: u64,
     total_evictions: u64,
@@ -88,6 +105,7 @@ impl OfxPluginPool {
             },
             worker_bin,
             workers: HashMap::new(),
+            failed_spawns: HashMap::new(),
             crash_log: Vec::new(),
             tick: 0,
             total_evictions: 0,
@@ -114,7 +132,10 @@ impl OfxPluginPool {
     }
 
     pub fn instance_state(&self, instance_id: &str) -> Option<&OfxSlotState> {
-        self.workers.get(instance_id).map(|w| w.slot.state())
+        self.workers
+            .get(instance_id)
+            .map(|w| w.slot.state())
+            .or_else(|| self.failed_spawns.get(instance_id).map(|f| &f.state))
     }
 
     pub fn crash_events(&self) -> &[OfxCrashEvent] {
@@ -151,6 +172,16 @@ impl OfxPluginPool {
         }
 
         self.tick = self.tick.wrapping_add(1);
+        if let Some(failed) = self.failed_spawns.get(&spec.instance_id) {
+            if failed.config.plugin_id == spec.plugin_id
+                && failed.config.bundle_path == spec.bundle_path
+            {
+                output[..expected].copy_from_slice(&input[..expected]);
+                return Ok(OfxRenderOutcome::Bypassed);
+            }
+            self.failed_spawns.remove(&spec.instance_id);
+        }
+
         let needs_spawn = match self.workers.get(&spec.instance_id) {
             Some(existing) => {
                 existing.slot.config().plugin_id != spec.plugin_id
@@ -171,15 +202,52 @@ impl OfxPluginPool {
                 bypassed: false,
                 parameters: spec.parameters.clone(),
             };
-            let slot =
-                OutOfProcessOfxSlot::spawn(cfg, spec.width, spec.height, self.worker_bin.clone())?;
-            self.workers.insert(
-                spec.instance_id.clone(),
-                PooledWorker {
-                    slot,
-                    last_used_tick: self.tick,
-                },
-            );
+            match OutOfProcessOfxSlot::spawn(
+                cfg.clone(),
+                spec.width,
+                spec.height,
+                self.worker_bin.clone(),
+            ) {
+                Ok(slot) => {
+                    self.workers.insert(
+                        spec.instance_id.clone(),
+                        PooledWorker {
+                            slot,
+                            last_used_tick: self.tick,
+                        },
+                    );
+                }
+                Err(err) => {
+                    let reason = err.to_string();
+                    let crash_count = 1;
+                    self.total_crashes = self.total_crashes.saturating_add(1);
+                    self.crash_log.push(OfxCrashEvent {
+                        instance_id: spec.instance_id.clone(),
+                        layer_id: spec.layer_id.clone(),
+                        plugin_id: spec.plugin_id.clone(),
+                        plugin_name: spec.plugin_name.clone(),
+                        reason: reason.clone(),
+                        crash_count,
+                        exit_code: None,
+                        timestamp_ms: now_ms(),
+                    });
+                    self.failed_spawns.insert(
+                        spec.instance_id.clone(),
+                        FailedSpawn {
+                            config: cfg,
+                            width: spec.width,
+                            height: spec.height,
+                            crash_count,
+                            state: OfxSlotState::Crashed {
+                                reason,
+                                crash_count,
+                            },
+                        },
+                    );
+                    output[..expected].copy_from_slice(&input[..expected]);
+                    return Ok(OfxRenderOutcome::CrashedAndBypassed);
+                }
+            }
         }
 
         let Some(entry) = self.workers.get_mut(&spec.instance_id) else {
@@ -206,23 +274,68 @@ impl OfxPluginPool {
 
     /// One-click reload of a crashed or active OpenFX plugin instance.
     pub fn reload_instance(&mut self, instance_id: &str) -> Result<bool, OfxHostError> {
-        let Some(entry) = self.workers.get_mut(instance_id) else {
-            return Ok(false);
-        };
-        entry.slot.reload()?;
-        self.tick = self.tick.wrapping_add(1);
-        entry.last_used_tick = self.tick;
-        Ok(true)
+        if let Some(entry) = self.workers.get_mut(instance_id) {
+            entry.slot.reload()?;
+            self.tick = self.tick.wrapping_add(1);
+            entry.last_used_tick = self.tick;
+            return Ok(true);
+        }
+        if let Some(mut failed) = self.failed_spawns.remove(instance_id) {
+            self.evict_for_capacity(instance_id, failed.width, failed.height);
+            match OutOfProcessOfxSlot::spawn(
+                failed.config.clone(),
+                failed.width,
+                failed.height,
+                self.worker_bin.clone(),
+            ) {
+                Ok(slot) => {
+                    self.tick = self.tick.wrapping_add(1);
+                    self.workers.insert(
+                        instance_id.to_owned(),
+                        PooledWorker {
+                            slot,
+                            last_used_tick: self.tick,
+                        },
+                    );
+                    return Ok(true);
+                }
+                Err(err) => {
+                    let reason = err.to_string();
+                    failed.crash_count = failed.crash_count.saturating_add(1);
+                    failed.state = OfxSlotState::Crashed {
+                        reason: reason.clone(),
+                        crash_count: failed.crash_count,
+                    };
+                    self.total_crashes = self.total_crashes.saturating_add(1);
+                    self.crash_log.push(OfxCrashEvent {
+                        instance_id: failed.config.instance_id.clone(),
+                        layer_id: failed.config.layer_id.clone(),
+                        plugin_id: failed.config.plugin_id.clone(),
+                        plugin_name: failed.config.plugin_name.clone(),
+                        reason,
+                        crash_count: failed.crash_count,
+                        exit_code: None,
+                        timestamp_ms: now_ms(),
+                    });
+                    self.failed_spawns.insert(instance_id.to_owned(), failed);
+                    return Err(err);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Explicitly removes and terminates an OpenFX worker instance, releasing its OS handles.
     pub fn remove_instance(&mut self, instance_id: &str) -> bool {
-        self.workers.remove(instance_id).is_some()
+        let removed_worker = self.workers.remove(instance_id).is_some();
+        let removed_failed = self.failed_spawns.remove(instance_id).is_some();
+        removed_worker || removed_failed
     }
 
     /// Shuts down and drops every pooled worker immediately.
     pub fn clear(&mut self) {
         self.workers.clear();
+        self.failed_spawns.clear();
     }
 
     fn evict_for_capacity(&mut self, keep_key: &str, new_width: u32, new_height: u32) {
@@ -691,6 +804,33 @@ pub fn build_wasm_spec_from_effect(
     }
 }
 
+struct SharedPluginPools {
+    ofx: Arc<Mutex<OfxPluginPool>>,
+    wasm: Arc<Mutex<Option<WasmPluginPool>>>,
+}
+
+fn shared_plugin_pools() -> &'static SharedPluginPools {
+    static SHARED_PLUGIN_POOLS: OnceLock<SharedPluginPools> = OnceLock::new();
+    SHARED_PLUGIN_POOLS.get_or_init(|| SharedPluginPools {
+        ofx: Arc::new(Mutex::new(OfxPluginPool::with_default_limits(
+            resolve_ofx_worker_binary(None).ok(),
+        ))),
+        wasm: Arc::new(Mutex::new(WasmPluginPool::with_default_limits().ok())),
+    })
+}
+
+/// Returns the process-wide shared [`OfxPluginPool`] handle used across live playback, export,
+/// CLI/MCP rendering, and the N-API plugin bridge (`ofxCrashEvents`, `reloadOfxPlugin`).
+pub fn shared_ofx_plugin_pool() -> Arc<Mutex<OfxPluginPool>> {
+    Arc::clone(&shared_plugin_pools().ofx)
+}
+
+/// Returns the process-wide shared [`WasmPluginPool`] handle used across live playback, export,
+/// CLI/MCP rendering, and the N-API plugin bridge (`validateWasmPlugin`, `listWasmPlugins`).
+pub fn shared_wasm_plugin_pool() -> Arc<Mutex<Option<WasmPluginPool>>> {
+    Arc::clone(&shared_plugin_pools().wasm)
+}
+
 #[cfg(test)]
 mod wasm_pool_tests {
     use super::*;
@@ -754,5 +894,51 @@ mod wasm_pool_tests {
             .expect("apply wasm generator");
         assert!(matches!(gen_outcome, WasmRenderOutcome::Rendered { .. }));
         assert!((gen_out[3] - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn ofx_spawn_failure_records_crash_and_bypasses_without_aborting_frame() {
+        let mut pool = OfxPluginPool::with_default_limits(Some(PathBuf::from(
+            "/nonexistent/missing-editor-ofx-worker",
+        )));
+        let spec = OfxNodeRenderSpec {
+            instance_id: "layer-1:fx-missing".into(),
+            layer_id: "layer-1".into(),
+            plugin_id: "org.example.missing".into(),
+            plugin_name: "Missing Plugin".into(),
+            bundle_path: "/nonexistent/missing.ofx.bundle".into(),
+            bypassed: false,
+            time: 0.0,
+            width: 2,
+            height: 1,
+            parameters: BTreeMap::new(),
+        };
+        let input = vec![0.1_f32, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0];
+        let mut output = vec![0.0_f32; input.len()];
+
+        // First call records a crash event and returns CrashedAndBypassed with untouched pixels.
+        let outcome = pool
+            .apply_effect_rgba_f32(&spec, &input, &mut output)
+            .expect("spawn failure must bypass instead of returning Err");
+        assert_eq!(outcome, OfxRenderOutcome::CrashedAndBypassed);
+        assert_eq!(output, input);
+        assert_eq!(pool.stats().total_crashes, 1);
+        assert!(matches!(
+            pool.instance_state("layer-1:fx-missing"),
+            Some(OfxSlotState::Crashed { crash_count: 1, .. })
+        ));
+        let events = pool.drain_crash_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].instance_id, "layer-1:fx-missing");
+        assert_eq!(events[0].plugin_id, "org.example.missing");
+
+        // Subsequent frames stay bypassed without spamming duplicate crash events.
+        let mut output2 = vec![0.0_f32; input.len()];
+        let outcome2 = pool
+            .apply_effect_rgba_f32(&spec, &input, &mut output2)
+            .expect("subsequent frame stays bypassed");
+        assert_eq!(outcome2, OfxRenderOutcome::Bypassed);
+        assert_eq!(output2, input);
+        assert!(pool.crash_events().is_empty());
     }
 }

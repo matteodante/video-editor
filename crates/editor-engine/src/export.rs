@@ -1333,6 +1333,9 @@ pub fn export_project_with_alpha_hooks(
                     e,
                 ));
             }
+            if (index + 1).is_multiple_of(32) {
+                importer.flush();
+            }
         }
 
         while !in_flight.is_empty() {
@@ -1408,6 +1411,7 @@ pub fn export_project_with_alpha_hooks(
         drop(ready_tx);
         drop(recycle_rx);
         drop(videos);
+        importer.flush();
 
         let encode_summary = enc_thread
             .join()
@@ -1774,6 +1778,9 @@ fn export_rgba_pipeline(
         );
         gpu.queue.submit([commands.finish()]);
         videos.retire(&gpu.queue);
+        if (index + 1).is_multiple_of(32) {
+            importer.flush();
+        }
 
         let rgba = match readback_rgba_f32(
             &gpu.device,
@@ -1867,6 +1874,11 @@ fn export_rgba_pipeline(
     }
 
     drop(videos);
+    importer.flush();
+
+    if cancel.load(Ordering::Acquire) {
+        return Err(abort_sw(&mut enc_channel, "export cancelled".into()));
+    }
 
     let trailing_audio =
         if let (Some(mixer), Some(pdc)) = (audio_mixer.as_mut(), pdc_audio.as_mut()) {

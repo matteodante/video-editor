@@ -3,12 +3,13 @@ use crate::{
     registered_stage_provider,
 };
 use editor_core::project::RenderProject;
+use editor_engine::ram_cache::PreviewRamCache;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 #[napi(object)]
 pub struct ExportCapabilitiesJs {
@@ -79,9 +80,44 @@ struct ExportJobState {
     summary: Option<ExportSummaryJs>,
 }
 
-fn export_jobs() -> &'static Mutex<HashMap<String, ExportJobState>> {
-    static EXPORT_JOBS: OnceLock<Mutex<HashMap<String, ExportJobState>>> = OnceLock::new();
-    EXPORT_JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct ExportJobsState {
+    jobs: HashMap<String, ExportJobState>,
+    ram_caches: Vec<Weak<Mutex<PreviewRamCache>>>,
+}
+
+fn export_jobs() -> &'static Mutex<ExportJobsState> {
+    static EXPORT_JOBS: OnceLock<Mutex<ExportJobsState>> = OnceLock::new();
+    EXPORT_JOBS.get_or_init(|| Mutex::new(ExportJobsState::default()))
+}
+
+pub(crate) fn register_active_ram_cache(cache: Arc<Mutex<PreviewRamCache>>) {
+    if let Ok(mut state) = export_jobs().lock() {
+        state.ram_caches.retain(|w| w.strong_count() > 0);
+        let weak = Arc::downgrade(&cache);
+        if !state
+            .ram_caches
+            .iter()
+            .any(|existing| existing.ptr_eq(&weak))
+        {
+            state.ram_caches.push(weak);
+        }
+    }
+}
+
+fn active_ram_caches() -> Vec<Arc<Mutex<PreviewRamCache>>> {
+    let Ok(mut state) = export_jobs().lock() else {
+        return Vec::new();
+    };
+    let mut live = Vec::new();
+    state.ram_caches.retain(|w| match w.upgrade() {
+        Some(arc) => {
+            live.push(arc);
+            true
+        }
+        None => false,
+    });
+    live
 }
 
 static NEXT_EXPORT_ID: AtomicUsize = AtomicUsize::new(1);
@@ -188,9 +224,17 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         .into_iter()
         .map(|(k, v)| (k, PathBuf::from(v)))
         .collect();
+    let mut ram_caches = active_ram_caches();
+    let preview_ram_cache = ram_caches.pop();
+    for extra_cache in ram_caches {
+        if let Ok(mut cache) = extra_cache.lock() {
+            cache.clear();
+        }
+    }
     let hooks = ExportHooks {
         color_spaces: registered_color_spaces(),
         stage_provider: registered_stage_provider(),
+        preview_ram_cache,
         ..Default::default()
     };
     let options = ExportOptions {
@@ -216,9 +260,10 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let total_frames = (to - from) as u32;
     {
-        let mut jobs = export_jobs()
+        let mut state = export_jobs()
             .lock()
             .map_err(|_| reason("export jobs lock poisoned"))?;
+        let jobs = &mut state.jobs;
         if jobs.len() >= 32 {
             let dead: Vec<String> = jobs
                 .iter()
@@ -263,8 +308,8 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                     &hooks,
                     &cancel,
                     |p| {
-                        if let Ok(mut jobs) = export_jobs().lock()
-                            && let Some(job) = jobs.get_mut(&id_for_thread)
+                        if let Ok(mut state) = export_jobs().lock()
+                            && let Some(job) = state.jobs.get_mut(&id_for_thread)
                         {
                             job.done_frames = p.done_frames as u32;
                             job.total_frames = p.total_frames as u32;
@@ -286,8 +331,8 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                     Err(msg)
                 }
             };
-            if let Ok(mut jobs) = export_jobs().lock()
-                && let Some(job) = jobs.get_mut(&id_for_thread)
+            if let Ok(mut state) = export_jobs().lock()
+                && let Some(job) = state.jobs.get_mut(&id_for_thread)
             {
                 match result {
                     Ok(summary) => {
@@ -326,7 +371,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
 
 #[napi]
 pub fn export_progress(job_id: String) -> ExportProgressJs {
-    let Ok(jobs) = export_jobs().lock() else {
+    let Ok(state) = export_jobs().lock() else {
         return ExportProgressJs {
             job_id,
             status: "error".to_string(),
@@ -340,7 +385,7 @@ pub fn export_progress(job_id: String) -> ExportProgressJs {
             summary: None,
         };
     };
-    match jobs.get(&job_id) {
+    match state.jobs.get(&job_id) {
         Some(j) => {
             let progress = if j.total_frames > 0 {
                 (f64::from(j.done_frames) / f64::from(j.total_frames)).clamp(0.0, 1.0)
@@ -377,8 +422,8 @@ pub fn export_progress(job_id: String) -> ExportProgressJs {
 
 #[napi]
 pub fn cancel_export(job_id: String) -> bool {
-    if let Ok(jobs) = export_jobs().lock()
-        && let Some(job) = jobs.get(&job_id)
+    if let Ok(state) = export_jobs().lock()
+        && let Some(job) = state.jobs.get(&job_id)
     {
         job.cancel.store(true, Ordering::Release);
         true
@@ -468,4 +513,29 @@ pub fn probe_stabilization(path: String) -> Result<StabilizationProbeJs> {
         input_height: info.input_height,
         fps: info.fps,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_ram_cache_registration_tracks_live_playback_and_prunes_dropped_handles() {
+        let cache = Arc::new(Mutex::new(PreviewRamCache::new(1024 * 1024)));
+        register_active_ram_cache(Arc::clone(&cache));
+        let live = active_ram_caches();
+        assert!(
+            live.iter().any(|c| Arc::ptr_eq(c, &cache)),
+            "registered active RAM cache handle must be surfaced to ExportHooks"
+        );
+        drop(live);
+        let weak = Arc::downgrade(&cache);
+        drop(cache);
+        assert_eq!(weak.strong_count(), 0);
+        let after = active_ram_caches();
+        assert!(
+            after.iter().all(|c| !Arc::downgrade(c).ptr_eq(&weak)),
+            "dropped playback RAM cache must be pruned automatically"
+        );
+    }
 }

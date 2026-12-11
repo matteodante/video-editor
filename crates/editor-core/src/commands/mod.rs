@@ -728,6 +728,38 @@ pub enum CommandPropertyValue {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EffectParamValue {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+}
+
+impl From<f64> for EffectParamValue {
+    fn from(value: f64) -> Self {
+        Self::Number(value)
+    }
+}
+
+impl From<bool> for EffectParamValue {
+    fn from(value: bool) -> Self {
+        Self::Bool(value)
+    }
+}
+
+impl From<String> for EffectParamValue {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
+}
+
+impl From<&str> for EffectParamValue {
+    fn from(value: &str) -> Self {
+        Self::Text(value.to_owned())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Command {
     AddTrack {
@@ -865,7 +897,8 @@ pub enum Command {
         item_id: String,
         effect_id: String,
         kind: String,
-        params: BTreeMap<String, f64>,
+        #[serde(default)]
+        params: BTreeMap<String, EffectParamValue>,
     },
     RemoveEffect {
         composition_id: Option<String>,
@@ -877,7 +910,7 @@ pub enum Command {
         item_id: String,
         effect_id: String,
         param: String,
-        value: f64,
+        value: EffectParamValue,
     },
     SetEffectEnabled {
         #[serde(default)]

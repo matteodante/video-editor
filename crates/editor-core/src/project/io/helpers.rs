@@ -1,5 +1,6 @@
 use super::super::{ProjectError, refuse, types::MaskVertex, types::MetadataValue};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 pub(super) fn to_metadata(v: &Value) -> MetadataValue {
     match v {
@@ -16,10 +17,31 @@ pub(super) fn to_metadata(v: &Value) -> MetadataValue {
     }
 }
 
+const LEGACY_TOP_LEVEL_METADATA_KEYS: [&str; 2] = ["particleSystem", "shapeModifiers"];
+
 pub(super) fn opt_metadata(map: &Map<String, Value>) -> Option<MetadataValue> {
-    map.get("metadata")
+    let mut base = map
+        .get("metadata")
         .filter(|v| !v.is_null())
-        .map(to_metadata)
+        .map(to_metadata);
+    for key in LEGACY_TOP_LEVEL_METADATA_KEYS {
+        let Some(raw) = map.get(key).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        match &mut base {
+            Some(MetadataValue::Object(obj)) => {
+                obj.entry(key.to_owned())
+                    .or_insert_with(|| to_metadata(raw));
+            }
+            None => {
+                let mut obj = BTreeMap::new();
+                obj.insert(key.to_owned(), to_metadata(raw));
+                base = Some(MetadataValue::Object(obj));
+            }
+            Some(_) => {}
+        }
+    }
+    base
 }
 
 pub(super) fn object<'a>(
@@ -279,4 +301,56 @@ pub(super) fn path_vertices_to_value(verts: &[MaskVertex]) -> Value {
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opt_metadata_merges_legacy_top_level_particles_and_shape_modifiers() {
+        let legacy: Map<String, Value> = serde_json::from_value(json!({
+            "particleSystem": { "birthRate": 80.0 },
+            "shapeModifiers": [{ "type": "repeater", "copies": 3 }]
+        }))
+        .expect("object");
+        let parsed = opt_metadata(&legacy).expect("merged metadata");
+        let MetadataValue::Object(obj) = parsed else {
+            panic!("expected metadata object");
+        };
+        assert!(obj.contains_key("particleSystem"));
+        assert!(obj.contains_key("shapeModifiers"));
+
+        // Canonical metadata.* takes precedence over legacy top-level keys while preserving siblings.
+        let both: Map<String, Value> = serde_json::from_value(json!({
+            "particleSystem": { "birthRate": 10.0 },
+            "shapeModifiers": [{ "type": "trimPath" }],
+            "metadata": {
+                "particleSystem": { "birthRate": 200.0 },
+                "customTag": "keep"
+            }
+        }))
+        .expect("object");
+        let merged = opt_metadata(&both).expect("merged metadata");
+        let MetadataValue::Object(obj) = merged else {
+            panic!("expected metadata object");
+        };
+        assert_eq!(
+            obj.get("customTag"),
+            Some(&MetadataValue::String("keep".into()))
+        );
+        let Some(MetadataValue::Object(ps)) = obj.get("particleSystem") else {
+            panic!("expected particleSystem object");
+        };
+        assert_eq!(ps.get("birthRate"), Some(&MetadataValue::Number(200.0)));
+        assert!(obj.contains_key("shapeModifiers"));
+
+        // Null legacy fields without metadata remain None.
+        let empty: Map<String, Value> = serde_json::from_value(json!({
+            "particleSystem": null,
+            "shapeModifiers": null
+        }))
+        .expect("object");
+        assert_eq!(opt_metadata(&empty), None);
+    }
 }

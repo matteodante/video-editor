@@ -585,6 +585,7 @@ fn populate_gop_into_cache(
     let mut rendered: Vec<(f64, Arc<wgpu::Texture>)> = Vec::new();
     let mut in_flight: VecDeque<wgpu::SubmissionIndex> =
         VecDeque::with_capacity(MAX_IN_FLIGHT_SUBMISSIONS + 1);
+    let mut decoded_since_flush = 0usize;
     let should_stop = || shared.0.lock().unwrap_or_else(|e| e.into_inner()).stop;
     let (next_pts, eof) = decode_gop_with_decoder(
         decoder,
@@ -620,6 +621,10 @@ fn populate_gop_into_cache(
                     timeout: None,
                 });
             }
+            decoded_since_flush += 1;
+            if decoded_since_flush.is_multiple_of(32) {
+                importer.flush();
+            }
             Ok(())
         },
     )?;
@@ -631,6 +636,7 @@ fn populate_gop_into_cache(
     } else {
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
     }
+    importer.flush();
     let decoded_count = rendered.len();
     let (gop_start, gop_end, mapped) = map_gop_frames_to_indices(
         &rendered,
@@ -783,6 +789,8 @@ fn run_prefetch_worker(gpu: Gpu, config: GopCacheConfig, shared: SharedGopState)
     }
 }
 
+const FG_IMPORTER_FLUSH_INTERVAL: u64 = 32;
+
 /// Per-viewer decoded GOP cache at viewer render resolution with lazy background previous-GOP prefetch.
 pub(crate) struct ViewerGopCache {
     gpu: Gpu,
@@ -797,6 +805,8 @@ pub(crate) struct ViewerGopCache {
     last_frame: Option<usize>,
     /// Whether `fg_decoder` is positioned sequentially right after `last_frame`.
     fg_sequential_at: Option<usize>,
+    /// Foreground decoded frames rendered since open, used to flush CVMetalTextureCache periodically.
+    fg_frames_rendered: u64,
     prefetch: Option<PrefetchWorker>,
 }
 
@@ -814,7 +824,18 @@ impl ViewerGopCache {
             fg_ahead: None,
             last_frame: None,
             fg_sequential_at: None,
+            fg_frames_rendered: 0,
             prefetch: None,
+        }
+    }
+
+    fn note_fg_render(&mut self, importer: &Importer) {
+        self.fg_frames_rendered = self.fg_frames_rendered.wrapping_add(1);
+        if self
+            .fg_frames_rendered
+            .is_multiple_of(FG_IMPORTER_FLUSH_INTERVAL)
+        {
+            importer.flush();
         }
     }
 
@@ -970,6 +991,7 @@ impl ViewerGopCache {
             self.config.render_size,
             self.config.cache_format,
         )?;
+        self.note_fg_render(importer);
         let frame_bytes = self.config.bytes_per_frame();
         {
             let (lock, _) = &*self.shared;
@@ -1058,6 +1080,7 @@ impl ViewerGopCache {
             self.config.render_size,
             self.config.cache_format,
         )?;
+        self.note_fg_render(importer);
         let frame_bytes = self.config.bytes_per_frame();
         {
             let (lock, _) = &*self.shared;

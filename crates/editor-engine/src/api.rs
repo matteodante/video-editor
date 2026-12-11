@@ -1368,10 +1368,10 @@ mod tests {
                     effect_id: "w1".to_owned(),
                     kind: "gpu-bezier-warp".to_owned(),
                     params: std::collections::BTreeMap::from([
-                        ("topLeftX".to_owned(), 0.25),
-                        ("topLeftY".to_owned(), 0.25),
-                        ("bottomRightX".to_owned(), 0.75),
-                        ("bottomRightY".to_owned(), 0.75),
+                        ("topLeftX".to_owned(), 0.25.into()),
+                        ("topLeftY".to_owned(), 0.25.into()),
+                        ("bottomRightX".to_owned(), 0.75.into()),
+                        ("bottomRightY".to_owned(), 0.75.into()),
                     ]),
                 },
                 None,
@@ -1396,7 +1396,7 @@ mod tests {
                     item_id: "s1".to_owned(),
                     effect_id: "p1".to_owned(),
                     kind: "wasm.org.editor.wasm.tint_gain".to_owned(),
-                    params: std::collections::BTreeMap::from([("gain".to_owned(), 1.8)]),
+                    params: std::collections::BTreeMap::from([("gain".to_owned(), 1.8.into())]),
                 },
                 None,
             )

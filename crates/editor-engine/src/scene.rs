@@ -1834,14 +1834,19 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
                         })
                     } else {
-                        let mut pool = crate::render_graph::OfxPluginPool::with_default_limits(
-                            crate::render_graph::resolve_ofx_worker_binary(None).ok(),
-                        );
+                        let shared = crate::render_graph::shared_ofx_plugin_pool();
+                        let mut pool = shared.lock().unwrap_or_else(|e| e.into_inner());
                         pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
                     };
                     match apply_res {
-                        Ok(_) => {
+                        Ok(crate::render_graph::PluginOfxRenderOutcome::Rendered) => {
                             current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
+                        }
+                        Ok(
+                            crate::render_graph::PluginOfxRenderOutcome::Bypassed
+                            | crate::render_graph::PluginOfxRenderOutcome::CrashedAndBypassed,
+                        ) => {
+                            // Unmodified pass-through when bypassed or after crash/spawn failure.
                         }
                         Err(e) => {
                             return Err(format!("OFX effect `{}` failed: {e}", eff.kind));
@@ -1886,9 +1891,17 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     if let Some(p) = passes {
                         p.with_wasm(run_wasm)?;
                     } else {
-                        let mut pool = crate::render_graph::WasmPluginPool::with_default_limits()
-                            .map_err(|e| format!("WasmPluginPool init failed: {e}"))?;
-                        run_wasm(&mut pool)?;
+                        let shared = crate::render_graph::shared_wasm_plugin_pool();
+                        let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        if guard.is_none() {
+                            let pool = crate::render_graph::WasmPluginPool::with_default_limits()
+                                .map_err(|e| format!("WasmPluginPool init failed: {e}"))?;
+                            *guard = Some(pool);
+                        }
+                        let Some(pool) = guard.as_mut() else {
+                            return Err("WasmPluginPool unavailable".into());
+                        };
+                        run_wasm(pool)?;
                     }
                     current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
                 }

@@ -330,7 +330,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn submitted(&mut self, queue: &wgpu::Queue) {
         self.videos.retire(queue);
-        let _ = self.node_cache.flush_pending_disk_writes(self.device);
+        self.node_cache.poll_pending_disk_writes(self.device);
         let pool = self.kits().compositor.pool();
         pool.advance_frame();
         pool.trim_stale(2);
@@ -338,6 +338,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn on_cache_hit(&mut self) {
         self.videos.retire(self.queue);
+        self.node_cache.poll_pending_disk_writes(self.device);
         let pool = self.kits().compositor.pool();
         pool.advance_frame();
         pool.trim_stale(2);

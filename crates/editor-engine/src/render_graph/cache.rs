@@ -5,10 +5,12 @@ use editor_gpu::pool::{TexturePool, texture_bytes};
 use editor_types::compose::MaskSet;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const MEDIA_FINGERPRINT_TTL: Duration = Duration::from_secs(2);
+const MAX_IN_FLIGHT_DISK_MAPS: usize = 16;
+const DISK_WRITER_QUEUE_CAP: usize = 16;
 
 pub(crate) fn read_media_fingerprint(path: &Path) -> Option<MediaFingerprint> {
     if path
@@ -119,12 +121,116 @@ struct PendingDiskWrite {
     buffer: wgpu::Buffer,
 }
 
+struct MappingDiskWrite {
+    hash: ContentHash,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    row_stride: u32,
+    bpp: u32,
+    buffer: wgpu::Buffer,
+    rx: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+struct DiskWriteJob {
+    hash: ContentHash,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    packed: Vec<u8>,
+}
+
+struct DiskWriteWorker {
+    tx: Option<mpsc::SyncSender<DiskWriteJob>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl DiskWriteWorker {
+    fn spawn(disk: Arc<Mutex<DiskCache>>) -> Option<Self> {
+        let (tx, rx) = mpsc::sync_channel::<DiskWriteJob>(DISK_WRITER_QUEUE_CAP);
+        let handle = std::thread::Builder::new()
+            .name("render-graph-disk-cache".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    if let Ok(mut guard) = disk.lock() {
+                        let _ = guard.put(job.hash, job.width, job.height, job.format, &job.packed);
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            tx: Some(tx),
+            handle: Some(handle),
+        })
+    }
+
+    fn try_enqueue(&self, job: DiskWriteJob) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.try_send(job);
+        }
+    }
+}
+
+impl Drop for DiskWriteWorker {
+    fn drop(&mut self) {
+        drop(self.tx.take());
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn start_disk_map(item: PendingDiskWrite) -> MappingDiskWrite {
+    let (tx, rx) = mpsc::channel();
+    item.buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+    MappingDiskWrite {
+        hash: item.hash,
+        width: item.width,
+        height: item.height,
+        format: item.format,
+        row_stride: item.row_stride,
+        bpp: item.bpp,
+        buffer: item.buffer,
+        rx,
+    }
+}
+
+fn pack_mapped_rows(item: &MappingDiskWrite) -> Result<Vec<u8>, String> {
+    let mapped = item
+        .buffer
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|e| format!("disk writeback mapped range: {e:?}"))?;
+    let tight_row = (item.width.saturating_mul(item.bpp)) as usize;
+    let stride = item.row_stride as usize;
+    let mut packed = vec![0u8; tight_row.saturating_mul(item.height as usize)];
+    for y in 0..item.height as usize {
+        let src_off = y.saturating_mul(stride);
+        let dst_off = y.saturating_mul(tight_row);
+        if let (Some(src), Some(dst)) = (
+            mapped.get(src_off..src_off + tight_row),
+            packed.get_mut(dst_off..dst_off + tight_row),
+        ) {
+            dst.copy_from_slice(src);
+        }
+    }
+    drop(mapped);
+    item.buffer.unmap();
+    Ok(packed)
+}
+
 /// Two-tier content-addressed RenderGraph node cache: bounded GPU VRAM LRU + optional LRU SSD disk cache.
 pub struct TwoTierNodeCache {
     vram_budget_bytes: u64,
     vram: Mutex<VramCache>,
-    disk: Option<Mutex<DiskCache>>,
+    disk: Option<Arc<Mutex<DiskCache>>>,
     pending_disk: Mutex<Vec<PendingDiskWrite>>,
+    mapping_disk: Mutex<Vec<MappingDiskWrite>>,
+    disk_writer: Mutex<Option<DiskWriteWorker>>,
     media_fingerprints: Mutex<HashMap<PathBuf, (Instant, MediaFingerprint)>>,
 }
 
@@ -135,6 +241,8 @@ impl TwoTierNodeCache {
             vram: Mutex::new(VramCache::default()),
             disk: None,
             pending_disk: Mutex::new(Vec::new()),
+            mapping_disk: Mutex::new(Vec::new()),
+            disk_writer: Mutex::new(None),
             media_fingerprints: Mutex::new(HashMap::new()),
         }
     }
@@ -143,8 +251,10 @@ impl TwoTierNodeCache {
         Self {
             vram_budget_bytes,
             vram: Mutex::new(VramCache::default()),
-            disk: Some(Mutex::new(disk)),
+            disk: Some(Arc::new(Mutex::new(disk))),
             pending_disk: Mutex::new(Vec::new()),
+            mapping_disk: Mutex::new(Vec::new()),
+            disk_writer: Mutex::new(None),
             media_fingerprints: Mutex::new(HashMap::new()),
         }
     }
@@ -164,6 +274,9 @@ impl TwoTierNodeCache {
         if let Ok(mut pending) = self.pending_disk.lock() {
             pending.clear();
         }
+        if let Ok(mut mapping) = self.mapping_disk.lock() {
+            mapping.clear();
+        }
         self.invalidate_media_fingerprints();
     }
 
@@ -182,7 +295,29 @@ impl TwoTierNodeCache {
         let mut out = HashMap::with_capacity(files.len());
         for (id, path) in files {
             if id == COLOR_CONFIG_FINGERPRINT_KEY {
+                let stat = std::fs::metadata(path).ok().map(|meta| {
+                    let (modified_unix_secs, modified_nanos) = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
+                    (meta.len(), modified_unix_secs, modified_nanos)
+                });
+                if let Some((byte_len, mod_secs, mod_nanos)) = stat
+                    && let Some(ref map) = guard
+                    && let Some((captured_at, fp)) = map.get(path)
+                    && now.duration_since(*captured_at) < MEDIA_FINGERPRINT_TTL
+                    && fp.byte_len == byte_len
+                    && fp.modified_unix_secs == mod_secs
+                    && fp.modified_nanos == mod_nanos
+                {
+                    out.insert(id.clone(), fp.clone());
+                    continue;
+                }
                 if let Some(fp) = crate::color_kit::color_config_file_fingerprint(path) {
+                    if let Some(ref mut map) = guard {
+                        map.insert(path.clone(), (now, fp.clone()));
+                    }
                     out.insert(id.clone(), fp);
                 }
                 continue;
@@ -309,6 +444,11 @@ impl TwoTierNodeCache {
         {
             return;
         }
+        if let Ok(mapping) = self.mapping_disk.lock()
+            && mapping.iter().any(|p| p.hash == hash)
+        {
+            return;
+        }
         let copy_tex_pic = if picture.texture().is_some_and(|t| {
             t.usage().contains(wgpu::TextureUsages::COPY_SRC) && t.format() == format
         }) {
@@ -381,63 +521,158 @@ impl TwoTierNodeCache {
         }
     }
 
+    /// Non-blocking playback path: starts async GPU readbacks for newly submitted node cache
+    /// entries, polls the device without blocking (`PollType::Poll`), and dispatches any ready
+    /// frames to a bounded background SSD writer thread so active playback never stalls on
+    /// `wait_indefinitely()` or synchronous disk I/O.
+    pub fn poll_pending_disk_writes(&self, device: &wgpu::Device) {
+        let Some(disk_mtx) = &self.disk else {
+            if let Ok(mut pending) = self.pending_disk.lock() {
+                pending.clear();
+            }
+            return;
+        };
+
+        let newly_submitted: Vec<PendingDiskWrite> = match self.pending_disk.lock() {
+            Ok(mut guard) if !guard.is_empty() => std::mem::take(&mut *guard),
+            _ => Vec::new(),
+        };
+
+        let mut ready_jobs = Vec::new();
+        {
+            let Ok(mut mapping) = self.mapping_disk.lock() else {
+                return;
+            };
+            for item in newly_submitted {
+                mapping.push(start_disk_map(item));
+            }
+            if mapping.len() > MAX_IN_FLIGHT_DISK_MAPS {
+                let excess = mapping.len() - MAX_IN_FLIGHT_DISK_MAPS;
+                mapping.drain(..excess);
+            }
+            if mapping.is_empty() {
+                return;
+            }
+            let _ = device.poll(wgpu::PollType::Poll);
+            let mut still_pending = Vec::with_capacity(mapping.len());
+            for item in mapping.drain(..) {
+                match item.rx.try_recv() {
+                    Ok(Ok(())) => {
+                        if let Ok(packed) = pack_mapped_rows(&item) {
+                            ready_jobs.push(DiskWriteJob {
+                                hash: item.hash,
+                                width: item.width,
+                                height: item.height,
+                                format: item.format,
+                                packed,
+                            });
+                        }
+                    }
+                    Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected) => {}
+                    Err(mpsc::TryRecvError::Empty) => still_pending.push(item),
+                }
+            }
+            *mapping = still_pending;
+        }
+
+        if ready_jobs.is_empty() {
+            return;
+        }
+        if let Ok(mut worker_guard) = self.disk_writer.lock() {
+            if worker_guard.is_none() {
+                *worker_guard = DiskWriteWorker::spawn(Arc::clone(disk_mtx));
+            }
+            if let Some(worker) = worker_guard.as_ref() {
+                for job in ready_jobs {
+                    worker.try_enqueue(job);
+                }
+            }
+        }
+    }
+
     pub fn flush_pending_disk_writes(&self, device: &wgpu::Device) -> Result<(), String> {
-        let items: Vec<PendingDiskWrite> = {
+        let pending_items: Vec<PendingDiskWrite> = {
             let mut guard = self
                 .pending_disk
                 .lock()
                 .map_err(|_| "pending disk writes poisoned".to_owned())?;
-            if guard.is_empty() {
-                return Ok(());
-            }
+            std::mem::take(&mut *guard)
+        };
+        let mut mapping_items: Vec<MappingDiskWrite> = {
+            let mut guard = self
+                .mapping_disk
+                .lock()
+                .map_err(|_| "mapping disk writes poisoned".to_owned())?;
             std::mem::take(&mut *guard)
         };
         let Some(disk_mtx) = &self.disk else {
             return Ok(());
         };
 
-        let mut receivers = Vec::with_capacity(items.len());
-        for item in &items {
-            let (tx, rx) = mpsc::channel();
-            item.buffer
-                .slice(..)
-                .map_async(wgpu::MapMode::Read, move |res| {
-                    let _ = tx.send(res);
-                });
-            receivers.push(rx);
+        for item in pending_items {
+            mapping_items.push(start_disk_map(item));
         }
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("disk writeback poll: {e}"))?;
 
-        let mut disk = disk_mtx
-            .lock()
-            .map_err(|_| "disk cache poisoned".to_owned())?;
-        for (item, rx) in items.into_iter().zip(receivers) {
-            let map_res = rx.recv().map_err(|e| format!("disk writeback recv: {e}"))?;
-            map_res.map_err(|e| format!("disk writeback map: {e}"))?;
-            let mapped = item
-                .buffer
-                .slice(..)
-                .get_mapped_range()
-                .map_err(|e| format!("disk writeback mapped range: {e:?}"))?;
-            let tight_row = (item.width.saturating_mul(item.bpp)) as usize;
-            let stride = item.row_stride as usize;
-            let mut packed = vec![0u8; tight_row.saturating_mul(item.height as usize)];
-            for y in 0..item.height as usize {
-                let src_off = y.saturating_mul(stride);
-                let dst_off = y.saturating_mul(tight_row);
-                if let (Some(src), Some(dst)) = (
-                    mapped.get(src_off..src_off + tight_row),
-                    packed.get_mut(dst_off..dst_off + tight_row),
-                ) {
-                    dst.copy_from_slice(src);
-                }
+        if !mapping_items.is_empty() {
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|e| format!("disk writeback poll: {e}"))?;
+
+            let mut disk = disk_mtx
+                .lock()
+                .map_err(|_| "disk cache poisoned".to_owned())?;
+            for item in mapping_items {
+                let map_res = item
+                    .rx
+                    .recv()
+                    .map_err(|e| format!("disk writeback recv: {e}"))?;
+                map_res.map_err(|e| format!("disk writeback map: {e}"))?;
+                let packed = pack_mapped_rows(&item)?;
+                disk.put(item.hash, item.width, item.height, item.format, &packed)?;
             }
-            drop(mapped);
-            item.buffer.unmap();
-            disk.put(item.hash, item.width, item.height, item.format, &packed)?;
+        }
+
+        // Drain any background writer thread jobs queued by `poll_pending_disk_writes`.
+        if let Ok(mut worker_guard) = self.disk_writer.lock() {
+            drop(worker_guard.take());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_config_fingerprint_uses_mtime_len_cache_and_detects_edits() {
+        let dir = std::env::temp_dir().join(format!("ve-ocio-fp-cache-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ocio_path = dir.join("test-config.ocio");
+        std::fs::write(&ocio_path, b"ocio_profile_version: 2\n").expect("write v1");
+
+        let cache = TwoTierNodeCache::with_vram_budget(1024 * 1024);
+        let files = HashMap::from([(COLOR_CONFIG_FINGERPRINT_KEY.to_owned(), ocio_path.clone())]);
+
+        let first = cache.media_fingerprints_for(&files);
+        let fp1 = first
+            .get(COLOR_CONFIG_FINGERPRINT_KEY)
+            .expect("first ocio fp")
+            .clone();
+        assert!(fp1.path.contains("#sha256:"));
+
+        // Second call with unchanged (mtime, len) hits cached entry without re-hashing.
+        let second = cache.media_fingerprints_for(&files);
+        assert_eq!(second.get(COLOR_CONFIG_FINGERPRINT_KEY), Some(&fp1));
+
+        // Modifying the file changes byte_len/mtime and immediately invalidates the cached hash.
+        std::fs::write(&ocio_path, b"ocio_profile_version: 2\n# edited\n").expect("write v2");
+        let third = cache.media_fingerprints_for(&files);
+        let fp3 = third
+            .get(COLOR_CONFIG_FINGERPRINT_KEY)
+            .expect("third ocio fp");
+        assert_ne!(fp3.path, fp1.path);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
