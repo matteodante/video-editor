@@ -20,6 +20,7 @@ pub mod composition;
 pub mod effects;
 mod io;
 pub mod keyframes;
+pub mod multicam;
 pub mod nle_trim;
 pub mod scene3d;
 pub mod templates;
@@ -520,6 +521,24 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "addNull3d",
         domain: "scene3d",
         description: "Add a 3D Null layer for hierarchical 3D parenting rigs",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "createMulticamSequence",
+        domain: "multicam",
+        description: "Create a synchronized multicam composition and timeline clip from camera angles",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "switchMulticamAngle",
+        domain: "multicam",
+        description: "Record a live multicam angle cut, roll an existing cut point, or change multicam audio routing",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "flattenMulticam",
+        domain: "multicam",
+        description: "Losslessly expand a multicam clip onto standard timeline tracks with exact source offsets and continuous audio",
         mutates_timeline: true,
     },
 ];
@@ -1207,6 +1226,49 @@ pub enum Command {
         #[serde(default)]
         scale: Option<[f64; 3]>,
     },
+    CreateMulticamSequence {
+        #[serde(default)]
+        composition_id: Option<String>,
+        sequence_id: String,
+        item_id: String,
+        track_id: String,
+        #[serde(default)]
+        name: String,
+        from: i64,
+        duration_in_frames: i64,
+        angles: Vec<crate::multicam::MulticamAngle>,
+        #[serde(default)]
+        audio_mode: crate::multicam::MulticamAudioMode,
+        #[serde(default)]
+        sync_method: crate::multicam::MulticamSyncMethod,
+        #[serde(default)]
+        active_angle: usize,
+        #[serde(default)]
+        replace_item_ids: Vec<String>,
+    },
+    SwitchMulticamAngle {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        timeline_frame: i64,
+        #[serde(default)]
+        angle_index: Option<usize>,
+        #[serde(default)]
+        roll_cut_index: Option<usize>,
+        #[serde(default)]
+        audio_mode: Option<crate::multicam::MulticamAudioMode>,
+    },
+    FlattenMulticam {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        video_track_id: Option<String>,
+        #[serde(default)]
+        audio_track_id: Option<String>,
+        #[serde(default)]
+        id_prefix: Option<String>,
+    },
 }
 
 impl Command {
@@ -1291,6 +1353,9 @@ impl Command {
             Self::AddCamera { .. } => "addCamera",
             Self::UpdateCamera { .. } => "updateCamera",
             Self::AddNull3d { .. } => "addNull3d",
+            Self::CreateMulticamSequence { .. } => "createMulticamSequence",
+            Self::SwitchMulticamAngle { .. } => "switchMulticamAngle",
+            Self::FlattenMulticam { .. } => "flattenMulticam",
         }
     }
 
@@ -1376,7 +1441,10 @@ impl Command {
             | Self::SetTransform3d { composition_id, .. }
             | Self::AddCamera { composition_id, .. }
             | Self::UpdateCamera { composition_id, .. }
-            | Self::AddNull3d { composition_id, .. } => composition_id.as_deref(),
+            | Self::AddNull3d { composition_id, .. }
+            | Self::CreateMulticamSequence { composition_id, .. }
+            | Self::SwitchMulticamAngle { composition_id, .. }
+            | Self::FlattenMulticam { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1656,6 +1724,8 @@ pub(crate) enum InverseOp {
         old_keyframes: Option<ItemKeyframes>,
     },
     RestoreScene3d(Box<scene3d::Scene3dUndo>),
+    RestoreMulticam(Box<multicam::MulticamUndoSnapshot>),
+    RestoreMulticamSwitch(Box<multicam::MulticamSwitchSnapshot>),
 }
 
 #[derive(Clone, Debug)]
@@ -1802,6 +1872,9 @@ pub(crate) fn execute(
         | Command::AddCamera { .. }
         | Command::UpdateCamera { .. }
         | Command::AddNull3d { .. } => scene3d::exec(project, cmd, &mut delta)?,
+        Command::CreateMulticamSequence { .. }
+        | Command::SwitchMulticamAngle { .. }
+        | Command::FlattenMulticam { .. } => multicam::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1884,6 +1957,15 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("trackId", "track_id"),
         ("pointOfInterest", "point_of_interest"),
         ("focalLengthMm", "focal_length_mm"),
+        ("sequenceId", "sequence_id"),
+        ("audioMode", "audio_mode"),
+        ("syncMethod", "sync_method"),
+        ("activeAngle", "active_angle"),
+        ("replaceItemIds", "replace_item_ids"),
+        ("timelineFrame", "timeline_frame"),
+        ("angleIndex", "angle_index"),
+        ("rollCutIndex", "roll_cut_index"),
+        ("idPrefix", "id_prefix"),
     ];
     FIELD_ALIASES
 }
@@ -1948,5 +2030,8 @@ pub(crate) fn apply_inverse(
             text::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreScene3d(_) => scene3d::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreMulticam(_) | InverseOp::RestoreMulticamSwitch(_) => {
+            multicam::apply_inverse(project, inv, delta_command)
+        }
     }
 }

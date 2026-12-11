@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "创建多机位序列",
+      "subtitle": "通过音频波形或内嵌 SMPTE 时间码同步多机位镜头。",
+      "defaultName": "多机位序列",
+      "sequenceName": "序列名称",
+      "methodLabel": "同步方式",
+      "anglesHeading": "机位列表 ({{count}})",
+      "syncedInMs": "同步耗时 {{ms}} ms",
+      "confidence": "匹配度 {{percent}}%"
+    },
+    "syncMethod": {
+      "audio": "音频波形 (FFT)",
+      "audioDescription": "使用 GCC-PHAT 声学互相关自动对齐各机位。",
+      "timecode": "SMPTE 时间码",
+      "timecodeDescription": "基于内嵌丢帧/非丢帧时间码实现逐帧精确对齐。"
+    },
+    "audioMode": {
+      "label": "音频路由",
+      "followVideo": "音频跟随视频",
+      "lockedMaster": "锁定机位 1 音频",
+      "lockedAngle": "已锁定音频：机位 {{angle}}"
+    },
+    "layout": {
+      "label": "多机位网格布局",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "多机位监视器",
+      "liveCutting": "实时切换",
+      "standby": "待机",
+      "cutCount": "{{count}} 次切换",
+      "switchToAngle": "切换至机位 {{number}}：{{label}}",
+      "emptyAngle": "机位 {{number}}（空）",
+      "programBadge": "PGM",
+      "shortcutHint": "按数字键 1–9 或点击任意机位画面即可实时切换",
+      "activeAngleStatus": "当前机位：Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "取消",
+      "analyzeSync": "分析并同步",
+      "syncing": "正在同步...",
+      "createMulticam": "创建多机位",
+      "flattenToTracks": "展平到轨道"
+    }
+  }
+}

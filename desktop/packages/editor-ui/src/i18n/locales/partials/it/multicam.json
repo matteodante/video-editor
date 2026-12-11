@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "Crea sequenza multicam",
+      "subtitle": "Sincronizza le inquadrature tramite forma d'onda audio o timecode SMPTE incorporato.",
+      "defaultName": "Sequenza Multicam",
+      "sequenceName": "Nome sequenza",
+      "methodLabel": "Metodo di sincronizzazione",
+      "anglesHeading": "Inquadrature ({{count}})",
+      "syncedInMs": "Sincronizzato in {{ms}} ms",
+      "confidence": "Aggancio {{percent}}%"
+    },
+    "syncMethod": {
+      "audio": "Forma d'onda audio (FFT)",
+      "audioDescription": "Allinea automaticamente le camere tramite correlazione acustica GCC-PHAT.",
+      "timecode": "Timecode SMPTE",
+      "timecodeDescription": "Allinea le camere al fotogramma esatto tramite timecode incorporato."
+    },
+    "audioMode": {
+      "label": "Instradamento audio",
+      "followVideo": "L'audio segue il video",
+      "lockedMaster": "Blocca audio su Camera 1",
+      "lockedAngle": "Audio bloccato: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "Layout griglia multicam",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "Monitor Multicam",
+      "liveCutting": "Taglio Live",
+      "standby": "Pronto",
+      "cutCount": "{{count}} tagli",
+      "switchToAngle": "Passa all'inquadratura {{number}}: {{label}}",
+      "emptyAngle": "Inquadratura {{number}} (Vuota)",
+      "programBadge": "PGM",
+      "shortcutHint": "Premi 1–9 o clicca una cella per cambiare camera in diretta",
+      "activeAngleStatus": "Attiva: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "Annulla",
+      "analyzeSync": "Analizza e sincronizza",
+      "syncing": "Sincronizzazione...",
+      "createMulticam": "Crea Multicam",
+      "flattenToTracks": "Appiattisci su tracce"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "Create Multicam Sequence",
+      "subtitle": "Synchronize camera angles by audio waveform or embedded SMPTE timecode.",
+      "defaultName": "Multicam Sequence",
+      "sequenceName": "Sequence Name",
+      "methodLabel": "Synchronization Method",
+      "anglesHeading": "Camera Angles ({{count}})",
+      "syncedInMs": "Synced in {{ms}} ms",
+      "confidence": "{{percent}}% lock"
+    },
+    "syncMethod": {
+      "audio": "Audio Waveform (FFT)",
+      "audioDescription": "Aligns angles automatically via GCC-PHAT acoustic cross-correlation.",
+      "timecode": "SMPTE Timecode",
+      "timecodeDescription": "Aligns angles with frame-exact embedded drop/non-drop timecode."
+    },
+    "audioMode": {
+      "label": "Audio Routing",
+      "followVideo": "Audio Follows Video",
+      "lockedMaster": "Lock Audio to Angle 1",
+      "lockedAngle": "Audio Locked: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "Multicam Grid Layout",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "Multicam Monitor",
+      "liveCutting": "Live Cut",
+      "standby": "Standby",
+      "cutCount": "{{count}} cuts",
+      "switchToAngle": "Switch to angle {{number}}: {{label}}",
+      "emptyAngle": "Angle {{number}} (Empty)",
+      "programBadge": "PGM",
+      "shortcutHint": "Press 1–9 or click any camera cell to cut live",
+      "activeAngleStatus": "Active: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "Cancel",
+      "analyzeSync": "Analyze & Sync",
+      "syncing": "Syncing...",
+      "createMulticam": "Create Multicam",
+      "flattenToTracks": "Flatten to Tracks"
+    }
+  }
+}

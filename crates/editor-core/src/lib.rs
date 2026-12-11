@@ -17,6 +17,7 @@ pub mod keyframes;
 pub mod lottie;
 pub mod loudness;
 pub mod motion;
+pub mod multicam;
 pub mod outline;
 pub mod pin;
 pub mod preview;

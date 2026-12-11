@@ -16,6 +16,7 @@ pub mod inpaint;
 pub mod kits;
 pub mod lottie;
 pub mod lru;
+pub mod multicam_sync;
 pub mod plan;
 pub mod playback;
 pub mod player;

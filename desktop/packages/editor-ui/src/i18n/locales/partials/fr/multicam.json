@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "Créer une séquence multicam",
+      "subtitle": "Synchronisez les angles de caméra par forme d'onde audio ou timecode SMPTE intégré.",
+      "defaultName": "Séquence Multicam",
+      "sequenceName": "Nom de la séquence",
+      "methodLabel": "Méthode de synchronisation",
+      "anglesHeading": "Angles de caméra ({{count}})",
+      "syncedInMs": "Synchronisé en {{ms}} ms",
+      "confidence": "Verrouillage {{percent}}%"
+    },
+    "syncMethod": {
+      "audio": "Forme d'onde audio (FFT)",
+      "audioDescription": "Aligne automatiquement les angles via corrélation croisée acoustique GCC-PHAT.",
+      "timecode": "Timecode SMPTE",
+      "timecodeDescription": "Aligne les angles à l'image près grâce au timecode intégré."
+    },
+    "audioMode": {
+      "label": "Routage audio",
+      "followVideo": "L'audio suit la vidéo",
+      "lockedMaster": "Verrouiller l'audio sur Caméra 1",
+      "lockedAngle": "Audio verrouillé : Cam {{angle}}"
+    },
+    "layout": {
+      "label": "Grille multicam",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "Moniteur Multicam",
+      "liveCutting": "Coupe directe",
+      "standby": "Veille",
+      "cutCount": "{{count}} coupes",
+      "switchToAngle": "Passer à l'angle {{number}} : {{label}}",
+      "emptyAngle": "Angle {{number}} (Vide)",
+      "programBadge": "PGM",
+      "shortcutHint": "Appuyez sur 1–9 ou cliquez une cellule pour couper en direct",
+      "activeAngleStatus": "Active : Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "Annuler",
+      "analyzeSync": "Analyser et synchroniser",
+      "syncing": "Synchronisation...",
+      "createMulticam": "Créer Multicam",
+      "flattenToTracks": "Aplatir sur les pistes"
+    }
+  }
+}

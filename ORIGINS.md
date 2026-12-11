@@ -479,6 +479,17 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/features/multicam/` | `v2` | multicam audio/timecode sync dialog, 2x2/3x3 live GPU grid monitor, keyboard live-cut controller, store, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/multicam.json` | `v2` | multicam sync, live grid monitor, and flatten strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |

@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "Multicam-Sequenz erstellen",
+      "subtitle": "Kamerawinkel per Audio-Wellenform oder eingebettetem SMPTE-Timecode synchronisieren.",
+      "defaultName": "Multicam-Sequenz",
+      "sequenceName": "Sequenzname",
+      "methodLabel": "Synchronisationsmethode",
+      "anglesHeading": "Kamerawinkel ({{count}})",
+      "syncedInMs": "Synchronisiert in {{ms}} ms",
+      "confidence": "{{percent}}% Genauigkeit"
+    },
+    "syncMethod": {
+      "audio": "Audio-Wellenform (FFT)",
+      "audioDescription": "Richtet Winkel automatisch per GCC-PHAT-Kreuzkorrelation aus.",
+      "timecode": "SMPTE-Timecode",
+      "timecodeDescription": "Richtet Winkel bildgenau über eingebetteten Drop/Non-Drop-Timecode aus."
+    },
+    "audioMode": {
+      "label": "Audio-Routing",
+      "followVideo": "Audio folgt Video",
+      "lockedMaster": "Audio auf Kamera 1 sperren",
+      "lockedAngle": "Audio gesperrt: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "Multicam-Rasterlayout",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "Multicam-Monitor",
+      "liveCutting": "Live-Schnitt",
+      "standby": "Bereit",
+      "cutCount": "{{count}} Schnitte",
+      "switchToAngle": "Zu Winkel {{number}} wechseln: {{label}}",
+      "emptyAngle": "Winkel {{number}} (Leer)",
+      "programBadge": "PGM",
+      "shortcutHint": "Tasten 1–9 drücken oder auf eine Kamera klicken für Live-Schnitt",
+      "activeAngleStatus": "Aktiv: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "Abbrechen",
+      "analyzeSync": "Analysieren & synchronisieren",
+      "syncing": "Synchronisiere...",
+      "createMulticam": "Multicam erstellen",
+      "flattenToTracks": "Auf Spuren reduzieren"
+    }
+  }
+}

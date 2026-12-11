@@ -1,0 +1,49 @@
+{
+  "multicam": {
+    "syncDialog": {
+      "title": "Çoklu Kamera Sekansı Oluştur",
+      "subtitle": "Kamera açılarını ses dalga formu veya gömülü SMPTE zaman kodu ile senkronize edin.",
+      "defaultName": "Çoklu Kamera Sekansı",
+      "sequenceName": "Sekans Adı",
+      "methodLabel": "Senkronizasyon Yöntemi",
+      "anglesHeading": "Kamera Açıları ({{count}})",
+      "syncedInMs": "{{ms}} ms içinde senkronize edildi",
+      "confidence": "%{{percent}} eşleşme"
+    },
+    "syncMethod": {
+      "audio": "Ses Dalga Formu (FFT)",
+      "audioDescription": "GCC-PHAT akustik çapraz korelasyon ile açıları otomatik hizalar.",
+      "timecode": "SMPTE Zaman Kodu",
+      "timecodeDescription": "Gömülü drop/non-drop zaman kodu ile kare hassasiyetinde hizalar."
+    },
+    "audioMode": {
+      "label": "Ses Yönlendirme",
+      "followVideo": "Ses Videoyu Takip Etsin",
+      "lockedMaster": "Sesi Kamera 1'e Kilitle",
+      "lockedAngle": "Ses Kilitli: Cam {{angle}}"
+    },
+    "layout": {
+      "label": "Çoklu Kamera Izgara Düzeni",
+      "grid2x2": "2x2",
+      "grid3x3": "3x3"
+    },
+    "monitor": {
+      "title": "Çoklu Kamera Monitörü",
+      "liveCutting": "Canlı Kesim",
+      "standby": "Hazır",
+      "cutCount": "{{count}} kesim",
+      "switchToAngle": "{{number}}. açıya geç: {{label}}",
+      "emptyAngle": "Açı {{number}} (Boş)",
+      "programBadge": "PGM",
+      "shortcutHint": "Canlı kesim için 1–9 tuşlarına basın veya bir kameraya tıklayın",
+      "activeAngleStatus": "Aktif: Cam {{number}} {{label}}"
+    },
+    "actions": {
+      "cancel": "İptal",
+      "analyzeSync": "Analiz Et ve Senkronize Et",
+      "syncing": "Senkronize ediliyor...",
+      "createMulticam": "Çoklu Kamera Oluştur",
+      "flattenToTracks": "İzlere Düzleştir"
+    }
+  }
+}
