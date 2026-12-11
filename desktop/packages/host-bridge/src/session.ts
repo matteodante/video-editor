@@ -198,6 +198,16 @@ export interface RollPair {
   readonly rightItemId: string
 }
 
+/** A missing target track that `insertEdit` or `overwriteEdit` creates atomically in one undo step. */
+export interface EditNewTrack {
+  readonly id: string
+  readonly order: number
+  readonly visible: boolean
+  readonly solo: boolean
+  readonly muted: boolean
+  readonly volume: number
+}
+
 /**
  * Fields shared by `insertEdit` and `overwriteEdit`. Record frames are timeline
  * frames; `record_out` is exclusive. At least three of `source.sourceIn`,
@@ -213,6 +223,7 @@ export interface EditCommandFields {
   readonly audio_track_id?: string | null
   readonly video_item_id?: string | null
   readonly audio_item_id?: string | null
+  readonly new_tracks?: readonly EditNewTrack[]
   readonly locked_track_ids?: readonly string[]
   /** Id for the right half of each cut item, keyed by the cut item's id. */
   readonly split_ids?: Readonly<Record<string, string>>
@@ -808,6 +819,26 @@ export function classifySessionError(error: unknown): SessionError {
   return new EngineRefusalError(clean, options)
 }
 
+/** Resolved transform evaluated by the Rust Session (keyframes + links + expressions + parent chains). */
+export interface EvaluatedTransformSnapshot {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly anchorX: number
+  readonly anchorY: number
+  readonly rotation: number
+  readonly opacity: number
+  readonly cornerRadius: number
+}
+
+/** Authoritative Rust Session evaluation of one item at a composition frame. */
+export interface EvaluatedItemAtFrame {
+  readonly world: EvaluatedTransformSnapshot | null
+  readonly local: EvaluatedTransformSnapshot | null
+  readonly properties: Readonly<Record<string, ExpressionReportValue>>
+}
+
 export interface SessionBridge {
   applyCommand(
     command: EditorCommand | string,
@@ -843,6 +874,16 @@ export interface SessionBridge {
     frame: number,
     compositionId?: string | null,
   ): Promise<ExpressionReport | null>
+  /**
+   * Authoritative Rust Session evaluation of `itemId` at `frame` (the composition's own frames),
+   * returning post-expression world/local transforms and any requested evaluated properties.
+   */
+  evaluateItemAtFrame?(
+    itemId: string,
+    frame: number,
+    properties?: readonly string[],
+    compositionId?: string | null,
+  ): Promise<EvaluatedItemAtFrame | null>
   /** A Motion Graphics Template package of a composition, as `importTemplatePackage` reads it. */
   templatePackage?(compositionId: string, name: string): Promise<string>
   onDelta(listener: (delta: SessionDelta) => void): () => void

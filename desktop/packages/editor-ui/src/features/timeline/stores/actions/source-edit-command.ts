@@ -1,4 +1,4 @@
-import type { EditorCommand } from '@editor/host-bridge'
+import type { EditNewTrack, EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { ratesEqual, toRate } from '@/studio/time'
 import { clampInMark, clampOutMark, getMarkedRange, isWholeWindow } from '@/studio/subclips/monitor'
@@ -74,7 +74,7 @@ export interface SourceEditStep {
 }
 
 export interface SourceEditPlan {
-  /** Tracks the edit targets that do not exist yet; each is an undo step of its own. */
+  /** Tracks the edit targets that do not exist yet; created atomically inside `edit.command.new_tracks`. */
   addTracks: SourceEditStep[]
   edit: SourceEditStep
   /** Ids of the clips the edit creates. */
@@ -260,27 +260,22 @@ export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
 
   const compositionField = request.compositionId ? { composition_id: request.compositionId } : {}
   const existingById = new Map(tracks.map((track) => [track.id, track]))
-  const addTracks: SourceEditStep[] = []
-  const retaggedTracks: Record<string, Partial<TimelineTrack>> = {}
+  const newTracks: EditNewTrack[] = []
+  const seededTracks: Record<string, Partial<TimelineTrack>> = {}
   for (const track of targets.tracks) {
     const existing = existingById.get(track.id)
     if (!existing) {
-      addTracks.push({
-        command: {
-          op: 'addTrack',
-          ...compositionField,
-          id: track.id,
-          order: track.order,
-          visible: track.visible,
-          solo: track.solo,
-          muted: track.muted,
-          volume: track.volume ?? 0,
-        },
-        meta: { type: 'ADD_TRACK', payload: { id: track.id } },
-        seed: { tracksById: { [track.id]: trackDisplayMeta(track) } },
+      newTracks.push({
+        id: track.id,
+        order: track.order,
+        visible: track.visible,
+        solo: track.solo,
+        muted: track.muted,
+        volume: track.volume ?? 0,
       })
+      seededTracks[track.id] = trackDisplayMeta(track)
     } else if (existing.name !== track.name || existing.kind !== track.kind) {
-      retaggedTracks[track.id] = trackDisplayMeta(track)
+      seededTracks[track.id] = trackDisplayMeta(track)
     }
   }
 
@@ -346,6 +341,7 @@ export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
     ...(fourPoints ? { fit } : {}),
     ...(videoItemId ? { video_track_id: targets.videoTrackId, video_item_id: videoItemId } : {}),
     ...(audioItemId ? { audio_track_id: targets.audioTrackId, audio_item_id: audioItemId } : {}),
+    ...(newTracks.length > 0 ? { new_tracks: newTracks } : {}),
     ...(lockedTrackIds.length > 0 ? { locked_track_ids: lockedTrackIds } : {}),
     ...(cutIds.length > 0 ? { split_ids: splitIds, split_group_ids: splitGroupIds } : {}),
     ...(linkedGroupId ? { linked_group_id: linkedGroupId } : {}),
@@ -362,13 +358,13 @@ export function buildSourceEdit(request: SourceEditRequest): SourceEditResult {
   return {
     ok: true,
     plan: {
-      addTracks,
+      addTracks: [],
       edit: {
         command,
         meta: { type: mode === 'insert' ? 'INSERT_EDIT' : 'OVERWRITE_EDIT' },
         seed: {
           itemsById,
-          ...(Object.keys(retaggedTracks).length > 0 ? { tracksById: retaggedTracks } : {}),
+          ...(Object.keys(seededTracks).length > 0 ? { tracksById: seededTracks } : {}),
         },
       },
       newItemIds: [videoItemId, audioItemId].filter((id): id is string => !!id),

@@ -166,6 +166,8 @@ export interface EngineHostOptions {
   maxRestarts?: number
   restartBackoffMs?: number
   startupTimeoutMs?: number
+  /** Timeout for opening a media viewer before reaping any late worker handle (default 30_000 ms). */
+  viewerOpenTimeoutMs?: number
   /** Presenter slots per media viewer (default 4). */
   viewerRing?: number
   /** Frames a media viewer's presenter queues before it starts a play (default 2, never above the ring). */
@@ -248,6 +250,7 @@ function silentViewerTelemetry(): MediaViewerTelemetry {
 
 const absNow = () => performance.timeOrigin + performance.now()
 const DEFAULT_STARTUP_TIMEOUT_MS = 15_000
+const DEFAULT_VIEWER_OPEN_TIMEOUT_MS = 30_000
 const DEFAULT_VIEWER_RING = 4
 const DEFAULT_VIEWER_PREROLL = 2
 const STABLE_WORKER_MS = 10_000
@@ -966,10 +969,11 @@ export class EngineHost {
       renderHeight: spec.renderHeight,
       fromRecovery,
     })
+    const viewerOpenTimeoutMs = Math.max(1, this.options.viewerOpenTimeoutMs ?? DEFAULT_VIEWER_OPEN_TIMEOUT_MS)
     try {
       const res = await this.request(
         { type: 'openViewer', viewportKey: key, viewerGeneration: generation, spec, ring: this.options.viewerRing ?? DEFAULT_VIEWER_RING },
-        30000,
+        viewerOpenTimeoutMs,
       )
       const native = res.info as EnginePlaybackInfo
       let table: NativeSurfaceTable
@@ -1036,6 +1040,10 @@ export class EngineHost {
       return info
     } catch (error) {
       this.viewers.delete(key)
+      if (error instanceof TransportTimeoutError && this.child && this.workerReady) {
+        // The worker may still finish opening the viewer after the IPC timeout; reap it so no handle or surface leaks.
+        void this.sendWorkerRequest(this.child, { type: 'closeViewer', viewportKey: key }, 5000).catch(() => {})
+      }
       this.options.onDiag?.(
         'engine',
         'viewer.open.err',

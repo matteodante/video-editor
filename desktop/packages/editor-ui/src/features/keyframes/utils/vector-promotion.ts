@@ -12,7 +12,7 @@ import type {
   VectorPropertyKeyframes,
 } from '@/types/keyframe'
 import type { ResolvedTransform } from '@/types/transform'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 import { toVectorScalePercent } from './vector-proxy'
 
 const VECTOR_SOURCE_PROPERTIES: Record<
@@ -134,8 +134,8 @@ function resolvePositionValue(
   base: ResolvedTransform,
 ): Vector2 {
   return {
-    x: interpolatePropertyValue(xKeyframes, frame, base.x),
-    y: interpolatePropertyValue(yKeyframes, frame, base.y),
+    x: resolveKeyframedScalarValue(xKeyframes, frame, base.x),
+    y: resolveKeyframedScalarValue(yKeyframes, frame, base.y),
   }
 }
 
@@ -145,8 +145,8 @@ function resolveScaleValue(
   frame: number,
   base: ResolvedTransform,
 ): Vector2 {
-  const width = interpolatePropertyValue(widthKeyframes, frame, base.width)
-  const height = interpolatePropertyValue(heightKeyframes, frame, base.height)
+  const width = resolveKeyframedScalarValue(widthKeyframes, frame, base.width)
+  const height = resolveKeyframedScalarValue(heightKeyframes, frame, base.height)
   return {
     x: toVectorScalePercent(width, base.width),
     y: toVectorScalePercent(height, base.height),
@@ -160,8 +160,8 @@ function resolveAnchorValue(
   base: ResolvedTransform,
 ): Vector2 {
   return {
-    x: interpolatePropertyValue(xKeyframes, frame, base.anchorX),
-    y: interpolatePropertyValue(yKeyframes, frame, base.anchorY),
+    x: resolveKeyframedScalarValue(xKeyframes, frame, base.anchorX),
+    y: resolveKeyframedScalarValue(yKeyframes, frame, base.anchorY),
   }
 }
 

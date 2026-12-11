@@ -10,7 +10,7 @@ import {
 import {
   getAutoKeyframeOperation,
   getPropertyKeyframes,
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
   type AutoKeyframeOperation,
 } from '@/features/editor/deps/keyframes'
 import { editInOneStep } from './edit-in-one-step'
@@ -82,10 +82,11 @@ export function getMaskExpansionAt(
   itemKeyframes: ItemKeyframes | null | undefined,
   currentFrame: number,
 ): number {
-  return interpolatePropertyValue(
+  return resolveKeyframedScalarValue(
     getPropertyKeyframes(itemKeyframes ?? undefined, 'maskExpansion'),
     currentFrame - mask.from,
     mask.maskExpansion ?? 0,
+    { itemId: mask.id, property: 'maskExpansion', globalFrame: currentFrame },
   )
 }
 

@@ -12,7 +12,7 @@ import type {
   MotionLayerTrack,
 } from '@/types/motion'
 import type { ResolvedTransform } from '@/types/transform'
-import { interpolatePropertyValue } from './interpolation'
+import { resolveKeyframedScalarValue } from './session-evaluation'
 import type { MotionContribution } from './motion-modifier-eval'
 
 const IDENTITY_CONTRIBUTION: MotionContribution = {
@@ -143,7 +143,7 @@ function evaluateMotionAnimationLayers(
     if (!layer.enabled) continue
     for (const track of layer.tracks) {
       if (track.keyframes.length === 0) continue
-      const value = interpolatePropertyValue(track.keyframes, frame, identityForBlend(track.blend))
+      const value = resolveKeyframedScalarValue(track.keyframes, frame, identityForBlend(track.blend))
       switch (track.property) {
         case 'x':
           out.dx += value

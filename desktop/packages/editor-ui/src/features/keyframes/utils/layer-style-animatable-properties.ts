@@ -6,7 +6,7 @@ import {
   parseLayerStyleAnimatableProperty,
 } from '@/types/layer-style'
 import type { TimelineItem } from '@/types/timeline'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 
 /** One lane per numeric param of each style on the item. */
 export function getLayerStyleAnimatablePropertiesForItem(item: TimelineItem): AnimatableProperty[] {
@@ -45,9 +45,10 @@ export function getScalarPropertyDisplayValue(
   relativeFrame: number,
   baseValue: number,
 ): number {
-  return interpolatePropertyValue(
+  return resolveKeyframedScalarValue(
     getPropertyKeyframes(itemKeyframes ?? undefined, property),
     relativeFrame,
     baseValue,
+    { itemId: itemKeyframes?.itemId, property },
   )
 }

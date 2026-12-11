@@ -26,7 +26,7 @@ import {
   getVectorAnimatablePropertyComponents,
 } from '@/types/keyframe'
 import {
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
   interpolateVectorPropertyValue,
 } from '@/features/timeline/deps/keyframes'
 
@@ -987,7 +987,7 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
 
         if (!hasExactSplit) {
           if (prev && next) {
-            const splitValue = interpolatePropertyValue(sorted, splitOffset, prev.value)
+            const splitValue = resolveKeyframedScalarValue(sorted, splitOffset, prev.value)
             leftKfs.push({
               id: crypto.randomUUID(),
               frame: splitOffset,

@@ -1,5 +1,5 @@
 import { getGpuEffect } from '@/infrastructure/gpu-effects'
-import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
+import { getPropertyKeyframes, resolveKeyframedScalarValue } from './session-evaluation'
 import {
   buildEffectAnimatableProperty,
   parseEffectAnimatableProperty,
@@ -292,7 +292,10 @@ export function getResolvedAnimatedEffectParamValue(
     return baseValue
   }
 
-  return interpolatePropertyValue(keyframes, relativeFrame, baseValue)
+  return resolveKeyframedScalarValue(keyframes, relativeFrame, baseValue, {
+    itemId: itemKeyframes?.itemId,
+    property,
+  })
 }
 
 export function resolveAnimatedGpuEffects(
@@ -359,7 +362,10 @@ export function resolveAnimatedGpuEffects(
                     const baseValue = getNumericGpuEffectParamValue(gpuEffect, paramKey)
                     return baseValue === null
                       ? null
-                      : interpolatePropertyValue(keyframes, relativeFrame, baseValue)
+                      : resolveKeyframedScalarValue(keyframes, relativeFrame, baseValue, {
+                          itemId: itemKeyframes?.itemId,
+                          property,
+                        })
                   })()
             })()
       if (value === null) {

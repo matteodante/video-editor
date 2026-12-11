@@ -5,7 +5,7 @@ import type {
   VectorKeyframe,
   VectorPropertyKeyframes,
 } from '@/types/keyframe'
-import { interpolatePropertyValue } from './interpolation'
+import { resolveKeyframedScalarValue } from './session-evaluation'
 import { interpolateVectorPropertyValue } from './vector-interpolation'
 
 export interface TrimmedKeyframeCleanupResult {
@@ -65,7 +65,7 @@ function cleanupScalarLane(
   const boundaryKeyframe: Keyframe = {
     id: createId(),
     frame: boundaryFrame,
-    value: interpolatePropertyValue(sorted, boundaryFrame, template.value),
+    value: resolveKeyframedScalarValue(sorted, boundaryFrame, template.value),
     easing: template.easing,
     easingConfig: template.easingConfig,
     source: getBoundarySource(sorted, boundaryFrame),

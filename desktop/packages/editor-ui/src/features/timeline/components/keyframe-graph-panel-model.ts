@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import {
   buildVectorPromotionPlan,
   getAnimatablePropertyBaseValue,
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
   remapLegacyVectorPromotionIdentities,
   resolveAnimatedTransform,
   type getTransitionBlockedRanges,
@@ -965,10 +965,11 @@ export function buildCurrentPropertyValues(params: {
     values[property] =
       selectedValue ??
       resolvedTransformValue ??
-      interpolatePropertyValue(
+      resolveKeyframedScalarValue(
         params.keyframesByProperty[property] ?? [],
         params.relativeFrame,
         getAnimatablePropertyBaseValue(params.item, property, params.canvas),
+        { itemId: params.item.id, property, globalFrame: params.item.from + params.relativeFrame },
       )
   }
   return values

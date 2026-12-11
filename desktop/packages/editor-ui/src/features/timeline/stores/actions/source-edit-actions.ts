@@ -1,5 +1,4 @@
 import type { MediaMetadata } from '@/types/storage'
-import type { TimelineCommand } from '../commands/types'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
 import { useMarkersStore } from '../markers-store'
@@ -162,12 +161,7 @@ async function applySourceEdit(
     toast.error(i18n.t('sourceEdit.toast.failed'))
     return
   }
-  const added: TimelineCommand[] = []
   try {
-    for (const step of plan.addTracks) {
-      await session.dispatchCommand(step.command, step.meta, undefined, undefined, step.seed)
-      added.push(step.meta)
-    }
     const media = mediaPathRecord(useMediaLibraryStore.getState().mediaById[mediaId])
     const transitionsBefore = useTransitionsStore.getState().transitions
     const delta = await session.dispatchCommand(
@@ -180,7 +174,6 @@ async function applySourceEdit(
     if (!delta) return
     reportSessionTransitionBreakages(delta, transitionsBefore)
   } catch (error) {
-    await undoAddedTracks(added)
     toast.error(i18n.t('sourceEdit.toast.failed'), {
       description: error instanceof Error ? error.message : String(error),
     })
@@ -198,15 +191,6 @@ async function applySourceEdit(
   toast.success(
     i18n.t(mode === 'insert' ? 'sourceEdit.toast.insertApplied' : 'sourceEdit.toast.overwriteApplied'),
   )
-}
-
-/** Takes back the tracks a rejected edit added, while they are still the latest undo steps. */
-async function undoAddedTracks(added: readonly TimelineCommand[]): Promise<void> {
-  for (const meta of [...added].reverse()) {
-    const session = useSessionStore.getState()
-    if (session.undoEntries.at(-1)?.command !== meta) return
-    await session.undo()
-  }
 }
 
 function refusalMessage(refusal: SourceEditRefusal): string {

@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
 import {
   getAnimatablePropertyBaseValue,
-  interpolatePropertyValue,
+  resolveKeyframedScalarValue,
   resolveAnimatedTransform,
 } from '@/features/timeline/deps/keyframes'
 import { toVectorScalePercent } from '@/features/timeline/deps/keyframes-contract'
@@ -157,7 +157,11 @@ export function useKeyframeScrubAdd({
 
       const propKeyframes = keyframesByProperty[property] ?? []
       const baseValue = getAnimatablePropertyBaseValue(selectedItemForEditor, property, canvas)
-      const value = interpolatePropertyValue(propKeyframes, frame, baseValue)
+      const value = resolveKeyframedScalarValue(propKeyframes, frame, baseValue, {
+        itemId: selectedItemForEditor.id,
+        property,
+        globalFrame: selectedItemForEditor.from + frame,
+      })
 
       timelineActions.addKeyframe(selectedItemForEditor.id, property, frame, value)
     },

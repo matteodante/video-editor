@@ -157,6 +157,7 @@ fn edit_args(source: EditSource, record_in: i64, record_out: Option<i64>) -> Edi
         audio_track_id: None,
         video_item_id: None,
         audio_item_id: None,
+        new_tracks: Vec::new(),
         sync_locked_track_ids: Vec::new(),
         locked_track_ids: Vec::new(),
         split_ids: BTreeMap::new(),
