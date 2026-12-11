@@ -17,6 +17,7 @@ import { useItemsStore } from '../stores/items-store'
 import { isTrackDisabled } from '@/features/timeline/utils/classic-tracks'
 import { isTrackSyncLockActive } from '../utils/track-sync-lock'
 import { AutomationLaneToggle } from '@/features/timeline/deps/audio-mixer-ui'
+import { useTrackRowResizeInset } from './track-row-frame'
 
 interface TrackHeaderProps {
   track: TimelineTrack
@@ -69,6 +70,8 @@ export const TrackHeader = memo(function TrackHeader({
   const trackDisabled = isTrackDisabled(track)
 
   const { handleDragStart } = useTrackDrag(track)
+  const resizeInset = useTrackRowResizeInset()
+  const contentHeight = Math.max(20, track.height - resizeInset)
   const itemCountLabel = t('timeline.trackHeader.clipCount', { count: itemCount })
   const isSingleRowCompact = track.height < 38
   const controlButtonStyle = isSingleRowCompact
@@ -201,9 +204,9 @@ export const TrackHeader = memo(function TrackHeader({
         <div
           className="relative overflow-hidden"
           style={{
-            height: `${track.height}px`,
+            height: `${contentHeight}px`,
             contentVisibility: 'auto',
-            containIntrinsicSize: `${TIMELINE_SIDEBAR_WIDTH}px ${track.height}px`,
+            containIntrinsicSize: `${TIMELINE_SIDEBAR_WIDTH}px ${contentHeight}px`,
           }}
           data-track-id={track.id}
           data-track-disabled={trackDisabled ? 'true' : undefined}
@@ -217,7 +220,7 @@ export const TrackHeader = memo(function TrackHeader({
               ${trackDisabled ? 'text-muted-foreground' : ''}
               transition-colors duration-150
             `}
-            style={{ height: `${track.height}px` }}
+            style={{ height: `${contentHeight}px` }}
             onClick={onSelect}
             onMouseDown={handleDragStart}
           >

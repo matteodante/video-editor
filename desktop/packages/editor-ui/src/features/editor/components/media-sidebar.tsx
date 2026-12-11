@@ -932,7 +932,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                 }
               }}
               className={`
-                w-9 h-9 rounded-lg flex items-center justify-center transition-[transform,background-color,color] duration-150 active:scale-95
+                w-7 h-7 rounded-md flex items-center justify-center transition-[transform,background-color,color] duration-150 active:scale-95
                 ${
                   activeTab === id && leftSidebarOpen
                     ? 'bg-primary text-primary-foreground hover:bg-primary/90'
@@ -983,10 +983,10 @@ export const MediaSidebar = memo(function MediaSidebar() {
           <>
             {/* Panel Header — sits with the tab content */}
             <div
-              className="flex items-center justify-between px-3 border-b border-border flex-shrink-0"
+              className="flex items-center justify-between px-2.5 border-b border-border flex-shrink-0"
               style={{ height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderHeight }}
             >
-              <span className="text-sm font-medium text-foreground">
+              <span className="truncate text-xs font-medium text-foreground">
                 {categories.find((c) => c.id === activeTab)?.label}
               </span>
               <Button

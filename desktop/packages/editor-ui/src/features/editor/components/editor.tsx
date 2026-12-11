@@ -39,6 +39,8 @@ import {
   loadTimeline,
   saveTimeline,
   toggleSnap,
+  useCompositionNavigationStore,
+  useCompositionsStore,
   useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
@@ -338,7 +340,11 @@ const EditorDialogHost = memo(function EditorDialogHost({ projectId }: { project
   )
 })
 
-const TimelineDialogHost = memo(function TimelineDialogHost() {
+const TimelineDialogHost = memo(function TimelineDialogHost({
+  audioMixerDockedInShell,
+}: {
+  audioMixerDockedInShell: boolean
+}) {
   const bentoLayoutOpen = useBentoLayoutDialogStore((s) => s.isOpen)
   const reverseConformOpen = useReverseConformDialogStore((s) => s.request !== null)
   const silenceRemovalOpen = useSilenceRemovalDialogStore((s) => s.isOpen)
@@ -367,7 +373,7 @@ const TimelineDialogHost = memo(function TimelineDialogHost() {
           <LazyFillerRemovalDialog />
         </Suspense>
       )}
-      {audioMixerOpen && (
+      {audioMixerOpen && !audioMixerDockedInShell && (
         <Suspense fallback={null}>
           <LazyAudioMixerHost />
         </Suspense>
@@ -744,7 +750,19 @@ export const LoadedEditor = memo(function LoadedEditor({
   const timelineDuration = 30
   const isColorWorkspace = workspace === 'color'
   const isMotionWorkspace = workspace === 'motion'
+  const isAudioWorkspace = workspace === 'audio'
   const hidesDefaultSidebars = isColorWorkspace
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const mainHolder = useCompositionNavigationStore((s) => s.mainHolder)
+  const isTimelineLoading = useTimelineSettingsStore((s) => s.isTimelineLoading)
+  const activeComposition = useCompositionsStore((s) =>
+    activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
+  )
+  const hasActiveMotionComposition =
+    !isTimelineLoading && Boolean(mainHolder) && activeComposition?.editorKind === 'composite-2d'
+  const showBottomTimeline = timelineVisible && (!isMotionWorkspace || hasActiveMotionComposition)
+  const mixerPanelOpen = useMixerStore((s) => s.panelOpen)
+  const isAudioMixerDocked = isAudioWorkspace && mixerPanelOpen
 
   return (
     <div
@@ -786,7 +804,10 @@ export const LoadedEditor = memo(function LoadedEditor({
         {/* Right side: Preview/Properties + Timeline */}
         {isColorWorkspace ? (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              style={{ '--editor-preview-padding': '8px' } as import('react').CSSProperties}
+            >
               <ErrorBoundary level="feature">
                 <PreviewArea project={project} />
               </ErrorBoundary>
@@ -798,7 +819,7 @@ export const LoadedEditor = memo(function LoadedEditor({
             )}
             <InteractionLockRegion
               locked={isMaskEditingActive}
-              className="h-[37%] min-h-[288px] max-h-[39vh] shrink-0"
+              className="h-[35%] min-h-[228px] max-h-[38vh] shrink-0"
             >
               <ErrorBoundary level="feature">
                 <Suspense fallback={null}>
@@ -809,16 +830,16 @@ export const LoadedEditor = memo(function LoadedEditor({
           </div>
         ) : (
           <ResizablePanelGroup
-            key={timelineVisible ? 'with-timeline' : 'without-timeline'}
+            key={showBottomTimeline ? 'with-timeline' : 'without-timeline'}
             direction="vertical"
             className="flex-1 min-w-0"
-            autoSaveId={timelineVisible ? 'editor:timeline-layout' : undefined}
+            autoSaveId={showBottomTimeline ? 'editor:timeline-layout' : undefined}
           >
             {/* Top - Preview + Properties (inline mode) */}
             <ResizablePanel
-              defaultSize={timelineVisible ? 100 - editorLayout.timelineDefaultSize : 100}
-              minSize={timelineVisible ? 100 - editorLayout.timelineMaxSize : 100}
-              maxSize={timelineVisible ? 100 - editorLayout.timelineMinSize : 100}
+              defaultSize={showBottomTimeline ? 100 - editorLayout.timelineDefaultSize : 100}
+              minSize={showBottomTimeline ? 100 - editorLayout.timelineMaxSize : 100}
+              maxSize={showBottomTimeline ? 100 - editorLayout.timelineMinSize : 100}
             >
               <div className="h-full flex overflow-hidden relative">
                 {/* Left Sidebar - Media Library (inline with preview) */}
@@ -830,14 +851,48 @@ export const LoadedEditor = memo(function LoadedEditor({
                   </InteractionLockRegion>
                 )}
 
-                {/* Center - Preview */}
-                <ErrorBoundary level="feature">
-                  {isMotionWorkspace ? (
+                {/* Center - Preview (with docked Audio Mixer alongside when in Audio workspace) */}
+                {isMotionWorkspace ? (
+                  <ErrorBoundary level="feature">
                     <MotionPreviewArea project={project} />
-                  ) : (
+                  </ErrorBoundary>
+                ) : isAudioMixerDocked ? (
+                  <ResizablePanelGroup
+                    direction="horizontal"
+                    className="min-w-0 flex-1"
+                    autoSaveId="editor:audio-workspace-split"
+                  >
+                    <ResizablePanel defaultSize={48} minSize={28}>
+                      <div className="h-full flex overflow-hidden">
+                        <ErrorBoundary level="feature">
+                          <PreviewArea project={project} />
+                        </ErrorBoundary>
+                      </div>
+                    </ResizablePanel>
+                    <ResizableHandle
+                      withHandle
+                      className={isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
+                    />
+                    <ResizablePanel defaultSize={52} minSize={28}>
+                      <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
+                        <div
+                          className="h-full min-h-0 w-full flex flex-col overflow-hidden border-l border-border bg-background"
+                          data-testid="audio-workspace-mixer-dock"
+                        >
+                          <ErrorBoundary level="feature">
+                            <Suspense fallback={null}>
+                              <LazyAudioMixerHost />
+                            </Suspense>
+                          </ErrorBoundary>
+                        </div>
+                      </InteractionLockRegion>
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
+                ) : (
+                  <ErrorBoundary level="feature">
                     <PreviewArea project={project} />
-                  )}
-                </ErrorBoundary>
+                  </ErrorBoundary>
+                )}
 
                 {/* Right Sidebar - Properties (inline with preview) */}
                 {!propertiesFullColumn && (
@@ -850,7 +905,7 @@ export const LoadedEditor = memo(function LoadedEditor({
               </div>
             </ResizablePanel>
 
-            {timelineVisible && (
+            {showBottomTimeline && (
               <>
                 <ResizableHandle
                   withHandle
@@ -884,6 +939,13 @@ export const LoadedEditor = memo(function LoadedEditor({
               </>
             )}
           </ResizablePanelGroup>
+        )}
+
+        {/* Keep MotionTimelineDock lifecycle effects mounted without occupying layout height when no Motion composition is active */}
+        {isMotionWorkspace && !hasActiveMotionComposition && (
+          <div className="hidden" aria-hidden="true">
+            <MotionTimelineDock project={project} />
+          </div>
         )}
 
         {/* Right Sidebar - Properties (full column mode) */}
@@ -943,7 +1005,7 @@ export const LoadedEditor = memo(function LoadedEditor({
       {/* The render queue (restore, persist, drain) is mounted at the app root (src/routes/__root.tsx). */}
 
       <EditorDialogHost projectId={projectId} />
-      <TimelineDialogHost />
+      <TimelineDialogHost audioMixerDockedInShell={isAudioMixerDocked} />
       <TranscriptionPromptHost />
       <SessionRecoveryDialog />
 

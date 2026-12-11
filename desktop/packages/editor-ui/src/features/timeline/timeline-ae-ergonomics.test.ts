@@ -20,6 +20,7 @@ import {
   MIN_TRACK_HEIGHT,
 } from './constants'
 import { TrackHeader } from './components/track-header'
+import { TrackRowFrame } from './components/track-row-frame'
 import {
   isTimelineMultiSelectModifier,
   resolveTimelineItemClickSelection,
@@ -373,11 +374,19 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     expect(MIN_TRACK_HEIGHT).toBe(26)
     expect(COMPACT_TRACK_HEIGHT).toBe(26)
     expect(EDITOR_LAYOUT.timelineTrackHeight).toBe(44)
-    expect(EDITOR_LAYOUT.timelineHeaderHeight).toBe(34)
-    expect(EDITOR_LAYOUT.timelineTracksHeaderHeight).toBe(28)
-    expect(EDITOR_LAYOUT.timelineRulerHeight).toBe(28)
+    expect(EDITOR_LAYOUT.timelineHeaderHeight).toBe(30)
+    expect(EDITOR_LAYOUT.timelineTracksHeaderHeight).toBe(24)
+    expect(EDITOR_LAYOUT.timelineRulerHeight).toBe(24)
     expect(EDITOR_LAYOUT.timelineClipLabelRowHeight).toBe(20)
     expect(EDITOR_LAYOUT.timelineWaveformRowHeight).toBe(18)
+    expect(EDITOR_LAYOUT.toolbarHeight).toBe(42)
+    expect(EDITOR_LAYOUT.sidebarRailWidth).toBe(38)
+    expect(EDITOR_LAYOUT.sidebarHeaderHeight).toBe(32)
+    expect(EDITOR_LAYOUT.previewPadding).toBe(14)
+    expect(EDITOR_LAYOUT.leftSidebarDefaultWidth).toBe(260)
+    expect(EDITOR_LAYOUT.leftSidebarMinWidth).toBe(210)
+    expect(EDITOR_LAYOUT.rightSidebarDefaultWidth).toBe(272)
+    expect(EDITOR_LAYOUT.rightSidebarMinWidth).toBe(248)
     expect(clampTrackHeight(18)).toBe(26)
     expect(clampTrackHeight(26)).toBe(26)
     expect(clampTrackHeight(44)).toBe(44)
@@ -412,6 +421,36 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     expect(html44).toContain('height:44px')
     expect(html44).toContain('V1')
     expect(html44).toContain('h-[21px]')
+
+    const framedHtml = renderToStaticMarkup(
+      createElement(
+        TrackRowFrame,
+        {
+          onResizeMouseDown: noop,
+          resizeHandleLabel: 'Resize V1 height',
+          resizeHandlePosition: 'top',
+        },
+        createElement(TrackHeader, {
+          track: makeTrack('track-v1', 'video', 0, 44),
+          isActive: true,
+          isSelected: false,
+          canDeleteTrack: true,
+          canDeleteEmptyTracks: false,
+          onToggleLock: noop,
+          onToggleSyncLock: noop,
+          onToggleDisabled: noop,
+          onToggleSolo: noop,
+          onSelect: noop,
+          onAddVideoTrack: noop,
+          onAddAudioTrack: noop,
+          onDeleteTrack: noop,
+          onDeleteEmptyTracks: noop,
+        }),
+      ),
+    )
+    expect(framedHtml).toContain('flex flex-col')
+    expect(framedHtml).toContain('aria-label="Resize V1 height"')
+    expect(framedHtml).toContain('height:40px')
   })
 
   it('defines conflict-free AE shortcuts (mod+d duplicate, f9 Easy Ease) and executes each in one undo step', async () => {

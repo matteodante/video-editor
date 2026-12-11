@@ -1,4 +1,12 @@
-import { useEffect, useCallback, memo, useLayoutEffect, useReducer, useRef } from 'react'
+import {
+  useEffect,
+  useCallback,
+  memo,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  type CSSProperties,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
@@ -60,6 +68,12 @@ interface TimelineHeaderProps {
   onZoomToFit?: () => void
 }
 
+function withHotkeyTooltip(label: string, binding: string | undefined): string {
+  if (!binding) return label
+  const formatted = formatHotkeyBinding(binding)
+  return formatted ? `${label} (${formatted})` : label
+}
+
 function TrimEditIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
@@ -87,11 +101,7 @@ const InlineKeyframesToggle = memo(function InlineKeyframesToggle({
     <Button
       variant="ghost"
       size="icon"
-      style={{
-        width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-        height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-      }}
-      className={isOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : ''}
+      className={`h-6 w-6 ${isOpen ? 'bg-primary text-primary-foreground hover:bg-primary/90' : ''}`}
       onClick={onToggle}
       aria-label={label}
       aria-pressed={isOpen}
@@ -125,6 +135,7 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
   onZoomToFit,
 }: TimelineHeaderProps) {
   const { t } = useTranslation()
+  const hotkeys = useResolvedHotkeys()
   const settledZoomLevel = useZoomStore((state) => state.contentLevel)
   const zoomIn = useZoomStore((state) => state.zoomIn)
   const zoomOut = useZoomStore((state) => state.zoomOut)
@@ -142,10 +153,6 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
   const sliderZoomGestureHeldRef = useRef(false)
   const liveZoomLevelRef = useRef(useZoomStore.getState().level)
   const [, forceKeyboardSliderRender] = useReducer((revision: number) => revision + 1, 0)
-  const btnSize = {
-    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-  } as const
 
   const applyZoom = useCallback(
     (newZoom: number, synchronizeContent = false) => {
@@ -370,14 +377,14 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
         isSameZoomLevel(liveZoomLevelRef.current, sliderCommitBaseZoom)))
 
   return (
-    <div className="flex shrink-0 items-center justify-end gap-1">
+    <div className="flex shrink-0 items-center justify-end gap-0.5">
       <Button
         variant="ghost"
         size="icon"
-        style={btnSize}
+        className="h-6 w-6"
         onClick={onZoomOut ?? zoomOut}
         aria-label={t('timeline.header.zoomOut')}
-        data-tooltip={t('timeline.header.zoomOutTooltip')}
+        data-tooltip={withHotkeyTooltip(t('timeline.header.zoomOutTooltip'), hotkeys.ZOOM_OUT)}
       >
         <ZoomOut className="w-3.5 h-3.5" />
       </Button>
@@ -407,17 +414,17 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
         min={0}
         max={1}
         step={0.005}
-        className="w-16 @min-[960px]:w-24"
+        className="mx-0.5 w-16 @min-[960px]:w-24"
         aria-label={t('timeline.header.zoomSlider')}
       />
 
       <Button
         variant="ghost"
         size="icon"
-        style={btnSize}
+        className="h-6 w-6"
         onClick={onZoomIn ?? zoomIn}
         aria-label={t('timeline.header.zoomIn')}
-        data-tooltip={t('timeline.header.zoomInTooltip')}
+        data-tooltip={withHotkeyTooltip(t('timeline.header.zoomInTooltip'), hotkeys.ZOOM_IN)}
       >
         <ZoomIn className="w-3.5 h-3.5" />
       </Button>
@@ -425,10 +432,10 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
       <Button
         variant="ghost"
         size="icon"
-        style={btnSize}
+        className="h-6 w-6"
         onClick={onZoomToFit}
         aria-label={t('timeline.header.zoomToFit')}
-        data-tooltip={t('timeline.header.zoomToFitTooltip')}
+        data-tooltip={withHotkeyTooltip(t('timeline.header.zoomToFitTooltip'), hotkeys.ZOOM_TO_FIT)}
       >
         <Maximize2 className="w-3.5 h-3.5" />
       </Button>
@@ -462,10 +469,10 @@ export const TimelineHeader = memo(function TimelineHeader({
   const redoLabel = useSessionStore((s) => s.redoLabel)
   const SlipSlideFlyoutIcon = activeTool === 'slide' ? BetweenHorizontalEnd : ArrowRightLeft
 
-  const btnSize = {
-    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-  } as const
+  const headerStyle = {
+    height: EDITOR_LAYOUT_CSS_VALUES.timelineHeaderHeight,
+    '--editor-toolbar-button-size': '24px',
+  } as CSSProperties
 
   const handleUndo = () => {
     void useSessionStore.getState().undo()
@@ -477,8 +484,8 @@ export const TimelineHeader = memo(function TimelineHeader({
 
   return (
     <div
-      className="@container grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden border-b border-border px-2.5"
-      style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineHeaderHeight }}
+      className="@container grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 overflow-hidden border-b border-border px-2"
+      style={headerStyle}
       role="toolbar"
       aria-label={t('timeline.header.controls')}
     >
@@ -489,27 +496,29 @@ export const TimelineHeader = memo(function TimelineHeader({
           title={t('timeline.header.title')}
         >
           <Film className="w-3 h-3 shrink-0" />
-          <span className="hidden @min-[920px]:inline">{t('timeline.header.title')}</span>
+          <span className="hidden @min-[960px]:inline">{t('timeline.header.title')}</span>
         </h2>
       </div>
 
       {/* Middle: Timeline Controls */}
       <div className="min-w-0 overflow-x-auto overflow-y-hidden">
-        <div className="flex w-max min-w-full items-center justify-start @min-[1120px]:justify-center gap-1.5">
+        <div className="flex w-max min-w-full items-center justify-start @min-[1120px]:justify-center gap-1">
           {/* Timeline Tools */}
           <div className="flex items-center gap-0.5">
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
-              className={
+              className={`h-6 w-6 ${
                 activeTool === 'select'
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : ''
-              }
+              }`}
               onClick={() => setActiveTool('select')}
               aria-label={t('timeline.header.selectTool')}
-              data-tooltip={t('timeline.header.selectToolTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.selectToolTooltip'),
+                hotkeys.SELECTION_TOOL,
+              )}
             >
               <MousePointer2 className="w-3.5 h-3.5" />
             </Button>
@@ -517,15 +526,17 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
-              className={
+              className={`h-6 w-6 ${
                 activeTool === 'trim-edit'
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : ''
-              }
+              }`}
               onClick={() => setActiveTool(activeTool === 'trim-edit' ? 'select' : 'trim-edit')}
               aria-label={t('timeline.header.trimEditTool')}
-              data-tooltip={t('timeline.header.trimEditToolTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.trimEditToolTooltip'),
+                hotkeys.TRIM_EDIT_TOOL,
+              )}
             >
               <TrimEditIcon className="w-3.5 h-3.5" />
             </Button>
@@ -533,15 +544,17 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
-              className={
+              className={`h-6 w-6 ${
                 activeTool === 'razor'
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : ''
-              }
+              }`}
               onClick={() => setActiveTool(activeTool === 'razor' ? 'select' : 'razor')}
               aria-label={t('timeline.header.razorTool')}
-              data-tooltip={t('timeline.header.razorToolTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.razorToolTooltip'),
+                hotkeys.RAZOR_TOOL,
+              )}
             >
               <Scissors className="w-3.5 h-3.5 -rotate-90" />
             </Button>
@@ -549,17 +562,19 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
-              className={
+              className={`h-6 w-6 ${
                 activeTool === 'rate-stretch'
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : ''
-              }
+              }`}
               onClick={() =>
                 setActiveTool(activeTool === 'rate-stretch' ? 'select' : 'rate-stretch')
               }
               aria-label={t('timeline.header.rateStretchTool')}
-              data-tooltip={t('timeline.header.rateStretchToolTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.rateStretchToolTooltip'),
+                hotkeys.RATE_STRETCH_TOOL,
+              )}
             >
               <Gauge className="w-3.5 h-3.5" />
             </Button>
@@ -569,16 +584,18 @@ export const TimelineHeader = memo(function TimelineHeader({
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
-                    style={{ height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize }}
-                    className={`gap-1 px-2 ${
+                    className={`h-6 gap-0.5 px-1.5 ${
                       activeTool === 'slip' || activeTool === 'slide'
                         ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                         : ''
                     }`}
                     aria-label={t('timeline.header.slipSlideTools')}
-                    data-tooltip={t('timeline.header.slipSlideToolsTooltip')}
+                    data-tooltip={withHotkeyTooltip(
+                      t('timeline.header.slipSlideToolsTooltip'),
+                      activeTool === 'slide' ? hotkeys.SLIDE_TOOL : hotkeys.SLIP_TOOL,
+                    )}
                   >
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-0.5">
                       <span className="inline-flex items-center justify-center">
                         <SlipSlideFlyoutIcon className="w-3.5 h-3.5" />
                       </span>
@@ -610,14 +627,14 @@ export const TimelineHeader = memo(function TimelineHeader({
             ) : null}
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-0.5" />
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
 
           {/* Undo/Redo */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={handleUndo}
               disabled={!canUndo}
               aria-label={
@@ -625,11 +642,12 @@ export const TimelineHeader = memo(function TimelineHeader({
                   ? t('timeline.header.undoWithLabel', { label: undoLabel })
                   : t('timeline.header.undo')
               }
-              data-tooltip={
+              data-tooltip={withHotkeyTooltip(
                 undoLabel
                   ? t('timeline.header.undoWithLabelTooltip', { label: undoLabel })
-                  : t('timeline.header.undoTooltip')
-              }
+                  : t('timeline.header.undoTooltip'),
+                hotkeys.UNDO,
+              )}
             >
               <Undo2 className="w-3.5 h-3.5" />
             </Button>
@@ -637,7 +655,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={handleRedo}
               disabled={!canRedo}
               aria-label={
@@ -645,27 +663,31 @@ export const TimelineHeader = memo(function TimelineHeader({
                   ? t('timeline.header.redoWithLabel', { label: redoLabel })
                   : t('timeline.header.redo')
               }
-              data-tooltip={
+              data-tooltip={withHotkeyTooltip(
                 redoLabel
                   ? t('timeline.header.redoWithLabelTooltip', { label: redoLabel })
-                  : t('timeline.header.redoTooltip')
-              }
+                  : t('timeline.header.redoTooltip'),
+                hotkeys.REDO,
+              )}
             >
               <Redo2 className="w-3.5 h-3.5" />
             </Button>
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-0.5" />
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
 
           {/* In/Out Points */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={() => setInPoint(usePlaybackStore.getState().currentFrame)}
               aria-label={t('timeline.header.setInPoint')}
-              data-tooltip={t('timeline.header.setInPointTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.setInPointTooltip'),
+                hotkeys.MARK_IN,
+              )}
             >
               <span className="text-sm font-bold" style={{ color: 'var(--color-timeline-in)' }}>
                 [
@@ -675,10 +697,13 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={() => setOutPoint(usePlaybackStore.getState().currentFrame)}
               aria-label={t('timeline.header.setOutPoint')}
-              data-tooltip={t('timeline.header.setOutPointTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.setOutPointTooltip'),
+                hotkeys.MARK_OUT,
+              )}
             >
               <span className="text-sm font-bold" style={{ color: 'var(--color-timeline-out)' }}>
                 ]
@@ -688,27 +713,33 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={clearInOutPoints}
               disabled={inPoint === null && outPoint === null}
               aria-label={t('timeline.header.clearInOutPoints')}
-              data-tooltip={t('timeline.header.clearInOutPointsTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.clearInOutPointsTooltip'),
+                hotkeys.CLEAR_IN_OUT,
+              )}
             >
               <X className="w-3.5 h-3.5" />
             </Button>
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-0.5" />
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
 
           {/* Markers */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={() => addMarker(usePlaybackStore.getState().currentFrame)}
               aria-label={t('timeline.header.addMarker')}
-              data-tooltip={t('timeline.header.addMarkerTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.addMarkerTooltip'),
+                hotkeys.ADD_MARKER,
+              )}
             >
               <Flag className="w-3.5 h-3.5" style={{ color: 'var(--color-timeline-marker)' }} />
             </Button>
@@ -716,7 +747,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={() => {
                 if (selectedMarkerId) {
                   removeMarker(selectedMarkerId)
@@ -725,7 +756,10 @@ export const TimelineHeader = memo(function TimelineHeader({
               }}
               disabled={!selectedMarkerId}
               aria-label={t('timeline.header.removeSelectedMarker')}
-              data-tooltip={t('timeline.header.removeSelectedMarkerTooltip')}
+              data-tooltip={withHotkeyTooltip(
+                t('timeline.header.removeSelectedMarkerTooltip'),
+                hotkeys.REMOVE_MARKER,
+              )}
             >
               <FlagOff className="w-3.5 h-3.5" />
             </Button>
@@ -733,7 +767,7 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Button
               variant="ghost"
               size="icon"
-              style={btnSize}
+              className="h-6 w-6"
               onClick={clearAllMarkers}
               disabled={!hasMarkers}
               aria-label={t('timeline.header.clearAllMarkers')}
@@ -743,30 +777,30 @@ export const TimelineHeader = memo(function TimelineHeader({
             </Button>
           </div>
 
-          <Separator orientation="vertical" className="h-5 mx-0.5" />
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
 
           {/* Microphone voiceover */}
           <MicRecordControl />
 
           <SmoothEditControl />
 
-          <Separator orientation="vertical" className="h-5 mx-0.5" />
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
 
           {/* Snap Toggle */}
           <Button
             variant="ghost"
             size="icon"
-            style={btnSize}
-            className={snapEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : ''}
+            className={`h-6 w-6 ${snapEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : ''}`}
             onClick={toggleSnap}
             aria-label={
               snapEnabled
                 ? t('timeline.header.disableSnapping')
                 : t('timeline.header.enableSnapping')
             }
-            data-tooltip={
-              snapEnabled ? t('timeline.header.snapEnabled') : t('timeline.header.snapDisabled')
-            }
+            data-tooltip={withHotkeyTooltip(
+              snapEnabled ? t('timeline.header.snapEnabled') : t('timeline.header.snapDisabled'),
+              hotkeys.TOGGLE_SNAP,
+            )}
           >
             <Magnet className="w-3.5 h-3.5" />
           </Button>
@@ -774,10 +808,9 @@ export const TimelineHeader = memo(function TimelineHeader({
           <Button
             variant="ghost"
             size="icon"
-            style={btnSize}
-            className={
+            className={`h-6 w-6 ${
               audioSkimmingEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : ''
-            }
+            }`}
             onClick={toggleAudioSkimming}
             aria-label={
               audioSkimmingEnabled
@@ -794,17 +827,16 @@ export const TimelineHeader = memo(function TimelineHeader({
             <Volume2 className="w-3.5 h-3.5" />
           </Button>
 
-          <Separator orientation="vertical" className="h-5 mx-0.5" />
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
 
           <InlineKeyframesToggle isOpen={inlineKeyframesOpen} onToggle={toggleEditKeyframePanel} />
 
           <Button
             variant="ghost"
             size="icon"
-            style={btnSize}
-            className={
+            className={`h-6 w-6 ${
               linkedSelectionEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : ''
-            }
+            }`}
             onClick={() => setLinkedSelectionEnabled(!linkedSelectionEnabled)}
             aria-label={
               linkedSelectionEnabled

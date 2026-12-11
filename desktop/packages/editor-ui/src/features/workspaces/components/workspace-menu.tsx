@@ -27,11 +27,12 @@ const PRESET_TABS: readonly {
   readonly id: WorkspacePresetId
   readonly icon: LucideIcon
   readonly labelKey: string
+  readonly shortcut: '1' | '2' | '3' | '4'
 }[] = [
-  { id: 'edit', icon: Scissors, labelKey: 'workspaces.presets.edit' },
-  { id: 'color', icon: Palette, labelKey: 'workspaces.presets.color' },
-  { id: 'motion', icon: Layers, labelKey: 'workspaces.presets.motion' },
-  { id: 'audio', icon: Sliders, labelKey: 'workspaces.presets.audio' },
+  { id: 'edit', icon: Scissors, labelKey: 'workspaces.presets.edit', shortcut: '1' },
+  { id: 'color', icon: Palette, labelKey: 'workspaces.presets.color', shortcut: '2' },
+  { id: 'motion', icon: Layers, labelKey: 'workspaces.presets.motion', shortcut: '3' },
+  { id: 'audio', icon: Sliders, labelKey: 'workspaces.presets.audio', shortcut: '4' },
 ]
 
 const PANEL_LABEL_KEY: Record<DockPanelId, string> = {
@@ -76,8 +77,10 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
         aria-label={t('workspaces.ariaLabel')}
         className="flex items-center gap-0.5 rounded-md bg-muted p-0.5"
       >
-        {PRESET_TABS.map(({ id, icon: Icon, labelKey }) => {
+        {PRESET_TABS.map(({ id, icon: Icon, labelKey, shortcut }) => {
           const isActive = activeWorkspaceId === id
+          const label = t(labelKey)
+          const tooltip = `${label} (${shortcut})`
           return (
             <button
               key={id}
@@ -85,16 +88,19 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
               role="tab"
               data-testid={`workspace-tab-${id}`}
               aria-selected={isActive}
+              aria-label={tooltip}
+              data-tooltip={tooltip}
+              data-tooltip-side="bottom"
               onClick={() => selectWorkspace(id)}
               className={cn(
-                'flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium transition-colors',
+                'flex h-7 items-center gap-1.5 rounded-[5px] px-2 min-[1360px]:px-2.5 text-xs font-medium transition-colors',
                 isActive
                   ? 'bg-background text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Icon className="h-3.5 w-3.5" />
-              {t(labelKey)}
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden min-[1360px]:inline">{label}</span>
             </button>
           )
         })}
@@ -118,7 +124,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="h-7 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
             data-testid="workspace-layout-menu-trigger"
             aria-label={t('workspaces.manageWorkspaces')}
             data-tooltip={t('workspaces.manageWorkspaces')}

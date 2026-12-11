@@ -18,6 +18,7 @@ import {
   Settings,
   Sparkles,
   Video,
+  Wrench,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -39,9 +40,11 @@ import { WorkspaceSwitcher } from './workspace-switcher'
 import { WhatsNewDialog } from './whats-new-dialog'
 import { hasUnseenChangelog } from './whats-new-seen'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
+import { formatHotkeyBinding } from '@/config/hotkeys'
 import { cn } from '@/shared/ui/cn'
 import { LanguageSwitcher } from '@/shared/ui/language-switcher'
 import { formatProjectFps } from '@/features/editor/deps/projects'
+import { useResolvedHotkeys } from '@/features/editor/deps/settings'
 import { useDebugStore } from '@/features/editor/stores/debug-store'
 import { useItemsStore, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
@@ -101,6 +104,7 @@ export const Toolbar = memo(function Toolbar({
 }: ToolbarProps) {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const hotkeys = useResolvedHotkeys()
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false)
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false)
   const [showSettingsDialog, setShowSettingsDialog] = useState(false)
@@ -268,18 +272,40 @@ export const Toolbar = memo(function Toolbar({
     }
   }
 
+  const saveHotkey = formatHotkeyBinding(hotkeys.SAVE)
+  const exportHotkey = formatHotkeyBinding(hotkeys.EXPORT)
+  const saveTooltip = saveHotkey ? `${t('toolbar.save')} (${saveHotkey})` : t('toolbar.save')
+  const exportTooltip = exportHotkey
+    ? `${t('toolbar.export')} (${exportHotkey})`
+    : t('toolbar.export')
+  const toolsLabel = t('toolbar.tools', { defaultValue: 'Tools' })
+  const detailedSpecs = t('toolbar.specsDetailed', {
+    width: project?.width,
+    height: project?.height,
+    fps: project ? formatProjectFps(project.fps) : undefined,
+    duration: formatProjectDuration(projectSummary.durationSeconds),
+    clips: projectSummary.clipCount,
+    media: projectSummary.mediaCount,
+    missing: projectSummary.brokenMediaCount,
+  })
+  const compactSpecs = t('toolbar.specs', {
+    width: project?.width,
+    height: project?.height,
+    fps: project ? formatProjectFps(project.fps) : undefined,
+  })
+
   return (
     <div
-      className="panel-header flex flex-shrink-0 items-center gap-2.5 border-b border-border px-3"
+      className="panel-header flex flex-shrink-0 items-center gap-2 border-b border-border px-2.5 overflow-hidden"
       style={{ height: EDITOR_LAYOUT_CSS_VALUES.toolbarHeight }}
       role="toolbar"
       aria-label={t('toolbar.ariaLabel')}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-2">
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8"
+          className="h-7 w-7 shrink-0"
           onClick={handleBackClick}
           data-tooltip={t('toolbar.backToProjects')}
           data-tooltip-side="right"
@@ -295,27 +321,26 @@ export const Toolbar = memo(function Toolbar({
           projectName={project?.name}
         />
 
-        <Separator orientation="vertical" className="h-5" />
+        <Separator orientation="vertical" className="h-4 shrink-0" />
 
-        <div className="flex flex-col -space-y-0.5">
-          <h1 className="text-sm font-medium leading-none">
+        <div
+          className="flex min-w-0 max-w-[180px] min-[1360px]:max-w-[340px] flex-col -space-y-0.5"
+          data-tooltip={detailedSpecs}
+          data-tooltip-side="bottom"
+        >
+          <h1 className="truncate text-xs font-medium leading-tight">
             {project?.name || t('common.untitledProject')}
           </h1>
-          <span className="font-mono text-[11px] text-muted-foreground">
-            {t('toolbar.specsDetailed', {
-              width: project?.width,
-              height: project?.height,
-              fps: project ? formatProjectFps(project.fps) : undefined,
-              duration: formatProjectDuration(projectSummary.durationSeconds),
-              clips: projectSummary.clipCount,
-              media: projectSummary.mediaCount,
-              missing: projectSummary.brokenMediaCount,
-            })}
+          <span className="truncate font-mono text-[10px] leading-tight text-muted-foreground min-[1360px]:hidden">
+            {compactSpecs}
+          </span>
+          <span className="hidden truncate font-mono text-[10px] leading-tight text-muted-foreground min-[1360px]:inline">
+            {detailedSpecs}
           </span>
         </div>
       </div>
 
-      <div className="flex flex-1 items-center justify-center gap-2">
+      <div className="flex flex-1 min-w-0 items-center justify-center gap-1.5">
         <WorkspaceSwitcher />
         <SecondMonitorControl />
       </div>
@@ -342,12 +367,12 @@ export const Toolbar = memo(function Toolbar({
         onCloseAeReport={() => setAeReport(null)}
       />
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEBUG_PANEL === 'true') && (
           <DebugPopover projectId={projectId} />
         )}
 
-        <Separator orientation="vertical" className="h-5" />
+        <Separator orientation="vertical" className="h-4" />
 
         {/* Utility */}
         <Button
@@ -359,7 +384,7 @@ export const Toolbar = memo(function Toolbar({
           data-tooltip-side="bottom"
           aria-label={t('toolbar.userGuide', { defaultValue: 'User Guide' })}
         >
-          <BookOpen className="h-4 w-4" />
+          <BookOpen className="h-3.5 w-3.5" />
         </Button>
         <Button
           variant="outline"
@@ -370,7 +395,7 @@ export const Toolbar = memo(function Toolbar({
           data-tooltip-side="bottom"
           aria-label={t('toolbar.whatsNewAria')}
         >
-          <Sparkles className="h-4 w-4" />
+          <Sparkles className="h-3.5 w-3.5" />
           {hasUnseenWhatsNew && (
             <span
               className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
@@ -387,7 +412,7 @@ export const Toolbar = memo(function Toolbar({
           data-tooltip-side="bottom"
           aria-label={t('toolbar.settings')}
         >
-          <Settings className="h-4 w-4" />
+          <Settings className="h-3.5 w-3.5" />
         </Button>
         <Button
           variant="outline"
@@ -398,29 +423,87 @@ export const Toolbar = memo(function Toolbar({
           data-tooltip-side="bottom"
           aria-label={t('toolbar.keyboardShortcutsAria')}
         >
-          <Keyboard className="h-4 w-4" />
+          <Keyboard className="h-3.5 w-3.5" />
         </Button>
         <LanguageSwitcher size="sm" align="end" side="bottom" />
 
-        <Separator orientation="vertical" className="h-5" />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              data-testid="toolbar-tools-menu"
+              data-tooltip={toolsLabel}
+              data-tooltip-side="bottom"
+              aria-label={toolsLabel}
+            >
+              <Wrench className="h-3.5 w-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => useMulticamStore.getState().openSyncDialog()}
+              className="gap-2"
+              data-testid="toolbar-multicam-sync-entry"
+            >
+              <Grid2x2 className="h-4 w-4" />
+              {t('multicam.syncDialog.title')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => setShowOfxManager(true)}
+              className="gap-2"
+              data-testid="toolbar-ofx-plugins-entry"
+            >
+              <Plug className="h-4 w-4" />
+              {t('plugins.manager.title')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                void handlePickWasmPlugin()
+              }}
+              className="gap-2"
+              data-testid="toolbar-wasm-install-entry"
+            >
+              <Plug className="h-4 w-4" />
+              {t('wasmAe.installDialog.title')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => {
+                void handleImportAeBridge()
+              }}
+              className="gap-2"
+              data-testid="toolbar-ae-import-entry"
+            >
+              <FileInput className="h-4 w-4" />
+              {t('wasmAe.aeImportDialog.title')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <Separator orientation="vertical" className="h-4" />
 
         {/* Actions */}
         <Button
           variant="outline"
-          size="sm"
-          className="gap-1.5"
+          size="icon"
+          className="h-7 w-7 relative"
           onClick={handleSave}
+          data-testid="toolbar-save-btn"
+          data-tooltip={saveTooltip}
+          data-tooltip-side="bottom"
           aria-label={t('toolbar.saveAria')}
         >
-          <div className="relative">
+          <div className="relative flex items-center justify-center">
             {isSaveAnimating ? (
-              <SaveAnimationIcon key={saveAnimationKey} className="h-5 w-5" />
+              <SaveAnimationIcon key={saveAnimationKey} className="h-4 w-4" />
             ) : (
-              <Save className="h-4 w-4" />
+              <Save className="h-3.5 w-3.5" />
             )}
             <SaveDirtyIndicator />
           </div>
-          {t('toolbar.save')}
         </Button>
 
         {onOpenRenderQueue && (
@@ -433,7 +516,7 @@ export const Toolbar = memo(function Toolbar({
             data-tooltip-side="bottom"
             aria-label={t('toolbar.renderQueueAria')}
           >
-            <ListVideo className="h-4 w-4" />
+            <ListVideo className="h-3.5 w-3.5" />
             {renderQueueCount > 0 && (
               <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none text-primary-foreground">
                 {renderQueueCount}
@@ -444,8 +527,14 @@ export const Toolbar = memo(function Toolbar({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" className="gap-1.5 glow-primary-sm" data-testid="toolbar-export-menu">
-              <Download className="h-4 w-4" />
+            <Button
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs glow-primary-sm"
+              data-testid="toolbar-export-menu"
+              data-tooltip={exportTooltip}
+              data-tooltip-side="bottom"
+            >
+              <Download className="h-3.5 w-3.5" />
               {t('toolbar.export')}
               <ChevronDown className="h-3 w-3" />
             </Button>
@@ -453,7 +542,10 @@ export const Toolbar = memo(function Toolbar({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onExport} className="gap-2">
               <Video className="h-4 w-4" />
-              {t('toolbar.exportVideo')}
+              <span className="flex-1">{t('toolbar.exportVideo')}</span>
+              {exportHotkey && (
+                <span className="ml-2 text-xs text-muted-foreground">{exportHotkey}</span>
+              )}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onExportBundle} className="gap-2">
               <FolderArchive className="h-4 w-4" />
@@ -506,43 +598,6 @@ export const Toolbar = memo(function Toolbar({
             >
               <FileInput className="h-4 w-4" />
               {t('interchange.modes.import')}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                void handleImportAeBridge()
-              }}
-              className="gap-2"
-              data-testid="toolbar-ae-import-entry"
-            >
-              <FileInput className="h-4 w-4" />
-              {t('wasmAe.aeImportDialog.title')}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => useMulticamStore.getState().openSyncDialog()}
-              className="gap-2"
-              data-testid="toolbar-multicam-sync-entry"
-            >
-              <Grid2x2 className="h-4 w-4" />
-              {t('multicam.syncDialog.title')}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => setShowOfxManager(true)}
-              className="gap-2"
-              data-testid="toolbar-ofx-plugins-entry"
-            >
-              <Plug className="h-4 w-4" />
-              {t('plugins.manager.title')}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                void handlePickWasmPlugin()
-              }}
-              className="gap-2"
-              data-testid="toolbar-wasm-install-entry"
-            >
-              <Plug className="h-4 w-4" />
-              {t('wasmAe.installDialog.title')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

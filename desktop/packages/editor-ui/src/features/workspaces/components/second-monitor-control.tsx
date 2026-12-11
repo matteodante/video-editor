@@ -81,7 +81,7 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
       <Button
         type="button"
         variant={state.open ? 'secondary' : 'outline'}
-        size="sm"
+        size="icon"
         disabled={busy}
         onClick={() => void handleToggle()}
         data-testid="second-monitor-toggle-btn"
@@ -92,12 +92,17 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
         }
         data-tooltip-side="bottom"
         className={cn(
-          'h-7 gap-1.5 rounded-r-none border-r-0 px-2 text-xs',
+          'relative h-7 w-7 rounded-r-none border-r-0',
           state.open && 'border-primary/50 bg-primary/15 text-primary',
         )}
       >
         <Monitor className="h-3.5 w-3.5" />
-        <span className="hidden xl:inline">{t('workspaces.transmit.label')}</span>
+        {state.open && (
+          <span
+            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500"
+            aria-hidden="true"
+          />
+        )}
       </Button>
 
       <Popover
@@ -114,11 +119,13 @@ export const SecondMonitorControl = memo(function SecondMonitorControl() {
             size="icon"
             disabled={busy}
             className={cn(
-              'h-7 w-6 rounded-l-none px-0',
+              'h-7 w-5 rounded-l-none px-0',
               state.open && 'border-primary/50 bg-primary/15 text-primary',
             )}
             data-testid="second-monitor-picker-trigger"
             aria-label={t('workspaces.transmit.selectDisplayAria')}
+            data-tooltip={t('workspaces.transmit.selectDisplayAria')}
+            data-tooltip-side="bottom"
           >
             <ChevronDown className="h-3 w-3" />
           </Button>

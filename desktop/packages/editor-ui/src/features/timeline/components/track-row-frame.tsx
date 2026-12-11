@@ -1,7 +1,14 @@
-import type { MouseEvent, PropsWithChildren } from 'react'
+import { createContext, useContext, type MouseEvent, type PropsWithChildren } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TRACK_SECTION_DIVIDER_HEIGHT } from '@/features/timeline/constants'
 import { cn } from '@/shared/ui/cn'
+
+const TRACK_RESIZE_HANDLE_HEIGHT = 4
+const TrackRowResizeInsetContext = createContext<number>(0)
+
+export function useTrackRowResizeInset(): number {
+  return useContext(TrackRowResizeInsetContext)
+}
 
 interface TrackRowFrameProps extends PropsWithChildren {
   className?: string
@@ -30,11 +37,21 @@ function TrackRowFrameBase({
   dividers,
 }: TrackRowFrameBaseProps) {
   const { t } = useTranslation()
-  const resizeHandlePositionClass = resizeHandlePosition === 'top' ? 'top-0' : 'bottom-0'
   const hasTopDivider = dividers === 'top-and-bottom'
+  const hasResizeHandle = Boolean(onResizeMouseDown)
+  const resizeHandle = hasResizeHandle ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      className="relative z-30 h-[4px] w-full shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:outline-none"
+      aria-label={resizeHandleLabel ?? t('timeline.trackRow.resizeTrackHeight')}
+      onMouseDown={onResizeMouseDown}
+      onDoubleClick={onResizeDoubleClick}
+    />
+  ) : null
 
   return (
-    <div className={cn('relative', className)}>
+    <div className={cn('relative', hasResizeHandle && 'flex flex-col', className)}>
       {hasTopDivider && (
         <div
           aria-hidden="true"
@@ -42,25 +59,20 @@ function TrackRowFrameBase({
           className="pointer-events-none absolute inset-x-0 top-0 h-px bg-border"
         />
       )}
-      {children}
+      {resizeHandlePosition === 'top' && resizeHandle}
+      {hasResizeHandle ? (
+        <TrackRowResizeInsetContext.Provider value={TRACK_RESIZE_HANDLE_HEIGHT}>
+          {children}
+        </TrackRowResizeInsetContext.Provider>
+      ) : (
+        children
+      )}
+      {resizeHandlePosition === 'bottom' && resizeHandle}
       <div
         aria-hidden="true"
         data-testid="track-row-divider"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-border"
       />
-      {onResizeMouseDown && (
-        <button
-          type="button"
-          tabIndex={-1}
-          className={cn(
-            'absolute inset-x-0 z-30 h-[4px] cursor-row-resize bg-transparent focus-visible:outline-none',
-            resizeHandlePositionClass,
-          )}
-          aria-label={resizeHandleLabel ?? t('timeline.trackRow.resizeTrackHeight')}
-          onMouseDown={onResizeMouseDown}
-          onDoubleClick={onResizeDoubleClick}
-        />
-      )}
     </div>
   )
 }
