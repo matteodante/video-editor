@@ -26,7 +26,15 @@ fn backend_options() -> Result<wgpu::BackendOptions, String> {
 #[cfg(windows)]
 fn dxc_path() -> Result<String, String> {
     use std::path::PathBuf;
+    #[cfg(debug_assertions)]
+    let dev_dxc = option_env!("EDITOR_DEV_DXC_DLL")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    #[cfg(not(debug_assertions))]
+    let dev_dxc: Option<PathBuf> = None;
+
     let candidates = std::env::var_os("EDITOR_DXC_DLL")
+        .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .into_iter()
         .chain(
@@ -34,11 +42,7 @@ fn dxc_path() -> Result<String, String> {
                 .ok()
                 .and_then(|exe| exe.parent().map(|dir| dir.join("dxcompiler.dll"))),
         )
-        .chain(
-            option_env!("EDITOR_DXC_DLL")
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from),
-        );
+        .chain(dev_dxc);
     let mut tried = Vec::new();
     for candidate in candidates {
         if candidate.is_file() {

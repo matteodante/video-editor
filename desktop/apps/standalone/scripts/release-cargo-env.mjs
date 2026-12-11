@@ -24,8 +24,11 @@ export function releaseCargoEnv(repoRoot, env = process.env, platform = process.
         CXXFLAGS: [env.CXXFLAGS, '/DNDEBUG'].filter(Boolean).join(' '),
       }
     : {}
+  const baseEnv = Object.fromEntries(
+    Object.entries(env).filter(([k]) => k.toUpperCase() !== 'EDITOR_DXC_DLL'),
+  )
   return {
-    ...env,
+    ...baseEnv,
     ...cFlags,
     ...(cargoTargetDir ? { CARGO_TARGET_DIR: cargoTargetDir } : {}),
     CARGO_ENCODED_RUSTFLAGS: [own, ...flags].filter(Boolean).join('\x1f'),

@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
         println!("cargo:rerun-if-changed={}", dll.display());
-        println!("cargo:rustc-env=EDITOR_DXC_DLL={}", dll.display());
+        println!("cargo:rustc-env=EDITOR_DEV_DXC_DLL={}", dll.display());
     }
     Ok(())
 }
