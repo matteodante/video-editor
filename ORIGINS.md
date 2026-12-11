@@ -96,6 +96,9 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/render_graph/matte.rs` | `v2` | track mattes: the matte layer drawn alone on the canvas as a cached graph node, the layer shown through its alpha or luma before its effects and styles |
 | `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
 | `crates/editor-engine/tests/hdr10_export_metadata.rs` | `v2` | independent ISO BMFF (`colr`/`mdcv`/`clli`), libavformat probe, and P010 software-decode round-trip verification of HDR10 export metadata vs OpenColorIO CPU reference |
+| `crates/editor-engine/src/project_collect.rs` | `v2` | native Rust Collect Project Files archiver with SHA-256 manifest, lossless packet-copy trimming, handles, and safe path validation |
+| `crates/editor-engine/src/tracker.rs` | `v2` | 2D point (KLT/IC-affine), 4-corner planar homography (RANSAC DLT + IC-LM), and Bézier mask tracker |
+| `crates/editor-engine/tests/tracker_oracle.rs` | `v2` | synthetic 60-frame ground-truth RMS and 1080p throughput oracle for 2D point, 4-corner planar, and mask tracking |
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
@@ -389,6 +392,32 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-ignore-store.test.ts` | `v2` | Vitest specs scoping transcript delete-marked counts and commits to panel-shown clips |
+| `desktop/packages/editor-ui/src/features/workspaces/` | `v2` | dockable saveable workspaces (Editing, Color, Motion, Audio, Custom), panel drag-and-drop layout, and second-monitor transmit view/controls |
+| `desktop/packages/editor-ui/src/features/project-bundle/index.ts` | `v2` | public barrel for project bundle and Collect Project Files |
+| `desktop/packages/editor-ui/src/features/project-bundle/components/collect-project-dialog.tsx` | `v2` | Collect Project Files dialog (full copy or trimmed handles) |
+| `desktop/packages/editor-ui/src/features/project-bundle/services/project-collect-service.ts` | `v2` | HostBridge adapter for native Rust Collect Project Files |
+| `desktop/packages/editor-ui/src/features/project-bundle/services/project-collect-service.test.ts` | `v2` | Vitest specs for Collect Project Files service |
+| `desktop/packages/editor-ui/src/features/preview/components/tracker/` | `v2` | interactive 2D point, 4-corner planar quad, and mask tracker viewport overlay, controls, store, geometry, and specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `scripts/` | `v2` | |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
