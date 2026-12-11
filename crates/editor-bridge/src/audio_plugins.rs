@@ -279,6 +279,10 @@ impl AudioPluginWindowHost {
     }
 
     #[napi]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "N-API flat positional JS arguments"
+    )]
     pub fn open_window(
         &self,
         strip_id: String,

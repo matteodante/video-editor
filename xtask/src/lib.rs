@@ -260,6 +260,7 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "static NEXT_THUMB_TMP_SEQ: AtomicU64",
     ),
     ("crates/editor-bridge/src/lib.rs", "static EXPORT_JOBS:"),
+    ("crates/editor-bridge/src/roto.rs", "static REG:"),
     ("crates/editor-bridge/src/transcribe.rs", "static JOBS:"),
     (
         "crates/editor-bridge/src/lib.rs",

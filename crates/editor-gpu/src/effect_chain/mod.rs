@@ -4004,6 +4004,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs --release and an uncontended GPU"]
     fn chroma_key_4k_perf() {
         let gpu = Gpu::new(false).expect("the GPU");
         let chain = EffectChain::new(

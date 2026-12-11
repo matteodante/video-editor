@@ -106,6 +106,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/gop_cache.rs` | `v2` | per-viewer bounded decoded-GOP frame cache with previous-GOP background prefetch for 2-up trim and backward scrub |
 | `crates/editor-engine/src/render_queue.rs` | `v2` | persistent Rust background Render Queue with atomic JSON persistence, crash recovery, pause/cancel/retry, and progress events |
 | `crates/editor-engine/tests/alpha_delivery.rs` | `v2` | alpha edge-parity and round-trip tests for ProRes 4444, WebM VP9 Alpha, OpenEXR 16f/32f, PNG 8/16, DNxHR, AV1, and Render Queue |
+| `crates/editor-engine/src/roto.rs` | `v2` | pluggable `RotoProvider` trait, LRU matte cache with prompt-hash invalidation, cooperative cancellation, MemoryBudget RAII guard, and local SAM 2 provider |
+| `crates/editor-engine/src/inpaint.rs` | `v2` | pluggable `InpaintProvider` trait and deterministic cache/cancellation seam for mask-driven object removal |
+| `crates/editor-engine/tests/keyer_roto.rs` | `v2` | GPU chroma/luma keyer goldens and mock RotoProvider/InpaintProvider cache, invalidation, and cancellation tests |
+| `crates/editor-engine/tests/audio_plugin_host.rs` | `v2` | out-of-process audio plugin host 1,024-sample parallel PDC alignment and SIGSEGV crash-recovery integration tests |
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
@@ -118,7 +122,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/examples/media_viewer_bench.rs` | `v2` | media viewer open-to-first-frame and two-viewer seek rate bench (clip path from an env var) |
 | `crates/editor-engine/examples/reverse_audio_bench.rs` | `v2` | reverse audio chunk rendering real-time ratio bench |
 | `crates/editor-ffmpeg-sys/` | `v2` | |
-| `crates/editor-vision/` | `v2` | local inference: ONNX Runtime (`ort`, MIT OR Apache-2.0) loaded from a pinned dylib, SHA-256 pinned model manifests and a store that verifies then renames, Whisper (weights MIT) speech to text with OpenAI's timestamp rules and voiced-frame word timing |
+| `crates/editor-vision/` | `v2` | local inference: ONNX Runtime (`ort`, MIT OR Apache-2.0) loaded from a pinned dylib, SHA-256 pinned model manifests and a store that verifies then renames, Whisper (weights MIT) speech to text with OpenAI's timestamp rules and voiced-frame word timing, and opt-in SAM 2.1 Hiera Tiny ONNX segmentation (`roto_onnx.rs`) |
+| `crates/editor-audio-host/` | `v2` | out-of-process crash-isolated CLAP 1.2 (MIT), Steinberg VST3 >= 3.8.0 (MIT), and macOS AudioUnit audio plugin host over lock-free shared-memory audio rings, automatic per-bus PDC, scanner, and native HWND/NSView window helper |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |
@@ -141,6 +146,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-gpu/src/effect_chain/wgsl/` | `freecut` | `studio/src/infrastructure/gpu-effects/` (each module as its pipeline assembles it, written by `v2/tools/effect-fixture.mjs wgsl` or ported directly) |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-hue-curves.wgsl` | `v2` | single-pass unclamped 5-curve vector grading shader (Hue vs Sat/Hue/Luma, Luma vs Sat, Sat vs Sat) |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-color-match.wgsl` | `v2` | unclamped ASC CDL and lift/gamma/gain Shot Color Match shader |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-luma-key.wgsl` | `v2` | unclamped HDR-safe luma keyer shader with Final, Screen Matte, and Status inspection views |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-fluted-glass.wgsl` | `freecut` | `studio/src/infrastructure/gpu-effects/effects/distort.ts`, adapted from Paper Design's fluted-glass shader (MIT) |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-halftone.wgsl` | `freecut` | `studio/src/infrastructure/gpu-effects/effects/stylize.ts`, adapted from Paper Design's halftone-dots shader (MIT, Lost Coast Labs, Inc.) |
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-sky.wgsl` | `0.1.11` | `studio/src/studio/color/sky/effect.ts` |
@@ -424,6 +430,28 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/export/utils/alpha-delivery.ts` | `v2` | codec/alpha preset definitions and validation for ProRes 4444, WebM VP9 Alpha, EXR/PNG sequences, DNxHR, and AV1 |
 | `desktop/packages/editor-ui/src/features/export/utils/alpha-delivery.test.ts` | `v2` | Vitest specs for alpha delivery presets and 10-locale completeness |
 | `desktop/packages/editor-ui/src/features/export/utils/native-render-queue-bridge.ts` | `v2` | HostBridge adapter for persistent Rust Render Queue |
+| `desktop/packages/editor-ui/src/features/editor/components/roto/` | `v2` | AI Roto inspector, opt-in SAM 2 download prompt, keyer matte inspection controls, luma key panel, and Vitest specs |
+| `desktop/packages/editor-ui/src/features/audio-mixer/components/plugins/` | `v2` | out-of-process audio plugin scanner dialog, channel-strip plugin insert rack with PDC badge, crash-recovery banner, Session command builders, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/audio-plugins.json` | `v2` | audio plugin scanner, insert rack, PDC, and crash-recovery strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
