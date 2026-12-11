@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Rotoscopia de sujeto",
+    "promptCount": "{{fg}} frente / {{bg}} fondo",
+    "brushSize": "Tamaño del pincel",
+    "tools": {
+      "label": "Herramienta de selección",
+      "foreground": "Añadir frente",
+      "background": "Excluir fondo",
+      "brushForeground": "Pincel frente",
+      "brushBackground": "Pincel fondo"
+    },
+    "refine": {
+      "feather": "Calado de borde",
+      "choke": "Contracción de borde",
+      "invert": "Invertir mate"
+    },
+    "actions": {
+      "segmentFrame": "Segmentar fotograma",
+      "propagate": "Propagar",
+      "cancel": "Cancelar",
+      "cancelProgress": "Cancelar ({{done}}/{{total}})",
+      "clear": "Limpiar marcas",
+      "reset": "Restablecer"
+    },
+    "model": {
+      "downloadTitle": "Descargar modelo local de segmentación",
+      "downloadDescription": "El modelo local opcional {{label}} ({{size}}) funciona sin conexión con verificación SHA-256. No se descarga nada sin tu confirmación.",
+      "downloadAction": "Descargar modelo ({{size}})",
+      "downloading": "Descargando… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "Eliminación de objetos",
+      "qualityLabel": "Calidad de eliminación",
+      "qualities": {
+        "draft": "Borrador",
+        "balanced": "Equilibrada",
+        "high": "Alta"
+      },
+      "removeObject": "Eliminar objeto enmascarado",
+      "cancelling": "Cancelar ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Mate de croma",
+      "lumaTitle": "Clave de luminancia",
+      "viewModeLabel": "Vista de mate",
+      "views": {
+        "final": "Final",
+        "screenMatte": "Mate de pantalla",
+        "status": "Estado"
+      },
+      "screenSoftness": "Suavidad de pantalla",
+      "clipBlack": "Recorte de negros",
+      "clipWhite": "Recorte de blancos",
+      "edgeChoke": "Contracción de borde",
+      "spillSuppression": "Supresión de desbordamiento",
+      "thresholdLow": "Umbral bajo",
+      "thresholdHigh": "Umbral alto",
+      "softness": "Suavidad",
+      "invertMatte": "Invertir mate"
+    }
+  }
+}

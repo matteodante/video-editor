@@ -90,6 +90,131 @@ export interface SdkExtension {
   readonly onInstall?: () => void
 }
 
+export type RotoPromptKind = 'foreground' | 'background'
+
+export interface RotoPointPrompt {
+  readonly x: number
+  readonly y: number
+  readonly kind: RotoPromptKind
+}
+
+export interface RotoBrushStroke {
+  readonly points: readonly (readonly [number, number])[]
+  readonly radiusPx: number
+  readonly kind: RotoPromptKind
+}
+
+export interface RotoBoxPrompt {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface RotoPromptSet {
+  readonly points: readonly RotoPointPrompt[]
+  readonly strokes: readonly RotoBrushStroke[]
+  readonly boxes: readonly RotoBoxPrompt[]
+  readonly featherPx: number
+  readonly choke: number
+  readonly invert: boolean
+}
+
+export interface RotoModelFileInfo {
+  readonly name: string
+  readonly url: string
+  readonly sha256: string
+  readonly bytes: number
+}
+
+export interface RotoModelStatus {
+  readonly id: string
+  readonly label: string
+  readonly licence: string
+  readonly installed: boolean
+  readonly missing: readonly string[]
+  readonly downloadBytes: number
+  readonly installedBytes: number
+  readonly files?: readonly RotoModelFileInfo[]
+}
+
+export interface RotoSegmentRequest {
+  readonly mediaId: string
+  readonly frame: number
+  readonly prompts: RotoPromptSet
+}
+
+export interface RotoPropagateRequest {
+  readonly mediaId: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly anchorFrame: number
+  readonly prompts: RotoPromptSet
+}
+
+export interface RotoMatteResult {
+  readonly mediaId: string
+  readonly frame: number
+  readonly width: number
+  readonly height: number
+  readonly promptHash: string
+  readonly cached?: boolean
+}
+
+export interface RotoProviderExtension {
+  readonly id: string
+  readonly label: string
+  readonly isRemote?: boolean
+  readonly getModelStatus?: () => Promise<RotoModelStatus>
+  readonly downloadModel?: (onProgress?: (fraction: number) => void) => Promise<RotoModelStatus>
+  readonly removeModel?: () => Promise<boolean>
+  readonly segmentFrame: (
+    request: RotoSegmentRequest,
+    signal?: AbortSignal,
+  ) => Promise<RotoMatteResult>
+  readonly propagate?: (
+    request: RotoPropagateRequest,
+    onProgress?: (completed: number, total: number) => void,
+    signal?: AbortSignal,
+  ) => Promise<readonly RotoMatteResult[]>
+  readonly clearCache?: (mediaId?: string) => Promise<void>
+}
+
+export type InpaintQuality = 'draft' | 'balanced' | 'high'
+
+export interface InpaintRequest {
+  readonly mediaId: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly promptHash: string
+  readonly quality: InpaintQuality
+  readonly temporalRadius?: number
+}
+
+export interface InpaintProgress {
+  readonly completedFrames: number
+  readonly totalFrames: number
+}
+
+export interface InpaintResult {
+  readonly mediaId: string
+  readonly startFrame: number
+  readonly endFrame: number
+  readonly jobId: string
+}
+
+export interface InpaintProviderExtension {
+  readonly id: string
+  readonly label: string
+  readonly isRemote?: boolean
+  readonly removeObject: (
+    request: InpaintRequest,
+    onProgress?: (progress: InpaintProgress) => void,
+    signal?: AbortSignal,
+  ) => Promise<InpaintResult>
+  readonly cancelJob?: (jobId: string) => Promise<void>
+}
+
 export interface EditorExtensions {
   readonly brand?: Partial<BrandExtension>
   readonly i18nOverrides?: Readonly<Record<string, Record<string, unknown>>>
@@ -100,6 +225,8 @@ export interface EditorExtensions {
   readonly colorProfiles?: ColorProfilesExtension
   readonly telemetry?: TelemetryExtension
   readonly sdk?: SdkExtension
+  readonly rotoProvider?: RotoProviderExtension
+  readonly inpaintProvider?: InpaintProviderExtension
   readonly onSessionDelta?: (delta: SessionDelta) => void
   readonly onStartup?: () => void
 }

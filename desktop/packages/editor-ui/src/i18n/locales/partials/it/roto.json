@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Rotoscopio soggetto",
+    "promptCount": "{{fg}} sogg. / {{bg}} sfondo",
+    "brushSize": "Dimensione pennello",
+    "tools": {
+      "label": "Strumento selezione",
+      "foreground": "Aggiungi soggetto",
+      "background": "Escludi sfondo",
+      "brushForeground": "Pennello sogg.",
+      "brushBackground": "Pennello sfondo"
+    },
+    "refine": {
+      "feather": "Sfumatura bordo",
+      "choke": "Contrazione bordo",
+      "invert": "Inverti maschera"
+    },
+    "actions": {
+      "segmentFrame": "Segmenta fotogramma",
+      "propagate": "Propaga",
+      "cancel": "Annulla",
+      "cancelProgress": "Annulla ({{done}}/{{total}})",
+      "clear": "Cancella selezioni",
+      "reset": "Ripristina"
+    },
+    "model": {
+      "downloadTitle": "Scarica modello locale di segmentazione",
+      "downloadDescription": "Il modello locale opzionale {{label}} ({{size}}) funziona offline con verifica SHA-256. Nessun file viene scaricato senza conferma.",
+      "downloadAction": "Scarica modello ({{size}})",
+      "downloading": "Download… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "Rimozione oggetti",
+      "qualityLabel": "Qualità rimozione",
+      "qualities": {
+        "draft": "Bozza",
+        "balanced": "Bilanciata",
+        "high": "Alta"
+      },
+      "removeObject": "Rimuovi oggetto mascherato",
+      "cancelling": "Annulla ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Maschera Chroma Key",
+      "lumaTitle": "Luma Key",
+      "viewModeLabel": "Vista maschera",
+      "views": {
+        "final": "Finale",
+        "screenMatte": "Maschera schermo",
+        "status": "Stato"
+      },
+      "screenSoftness": "Morbidezza schermo",
+      "clipBlack": "Taglio nero",
+      "clipWhite": "Taglio bianco",
+      "edgeChoke": "Contrazione bordo",
+      "spillSuppression": "Riduzione spill",
+      "thresholdLow": "Soglia bassa",
+      "thresholdHigh": "Soglia alta",
+      "softness": "Morbidezza",
+      "invertMatte": "Inverti maschera"
+    }
+  }
+}

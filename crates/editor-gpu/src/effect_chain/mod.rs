@@ -340,6 +340,12 @@ pub const EFFECT_SHADERS: &[EffectShader] = &[
         32,
     ),
     simple(
+        "gpu-luma-key",
+        include_str!("wgsl/gpu-luma-key.wgsl"),
+        "lumaKeyFragment",
+        32,
+    ),
+    simple(
         "gpu-trigger-wave",
         include_str!("wgsl/gpu-trigger-wave.wgsl"),
         "triggerWaveFragment",
@@ -1535,7 +1541,7 @@ mod tests {
             WorkingFormat::Float16,
         )
         .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(EFFECT_SHADERS.len(), 61);
+        assert_eq!(EFFECT_SHADERS.len(), 62);
         assert!(EFFECT_SHADERS.iter().all(|s| chain.has(s.id)));
     }
 
@@ -3780,6 +3786,299 @@ mod tests {
             got[1][0] > 2.5,
             "HDR highlight clipped in gpu-color-match: {:?}",
             got[1]
+        );
+    }
+
+    fn pack_chroma_clip_u(clip_black: f64, clip_white: f64) -> f32 {
+        let cb_q = (clip_black.clamp(0.0, 1.0) * 4095.0).round() as u32 & 4095;
+        let cw_inv_q = ((1.0 - clip_white.clamp(0.0, 1.0)) * 4095.0).round() as u32 & 4095;
+        (cb_q | (cw_inv_q << 12)) as f32
+    }
+
+    fn pack_chroma_edge_view_u(edge_choke: f64, view_mode: u32) -> f32 {
+        let choke = edge_choke.clamp(-1.0, 1.0);
+        let mag = (choke.abs() * 4095.0).round() as u32 & 4095;
+        let neg = u32::from(choke < 0.0 && mag > 0);
+        let vm = view_mode.min(2) & 3;
+        (vm | (neg << 2) | (mag << 3)) as f32
+    }
+
+    #[test]
+    fn chroma_key_upgraded_matte_choke_spill_and_views_golden() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("chain");
+
+        // 16x8 synthetic green-screen scene:
+        // - Background (x < 4 or x >= 12): pure studio green (0.05, 0.92, 0.08)
+        // - Soft transition edge at x == 4 and x == 11: half-mixed green/red (0.45, 0.50, 0.12)
+        // - Foreground subject (5..11): warm red subject (0.85, 0.20, 0.15) with green spill column at x == 6
+        let (w, h) = (16u32, 8u32);
+        let mut pixels = vec![[0.05f32, 0.92, 0.08, 1.0]; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) as usize;
+                if (5..11).contains(&x) {
+                    pixels[idx] = if x == 6 {
+                        [0.40, 0.72, 0.25, 1.0] // foreground with green spill
+                    } else {
+                        [0.85, 0.20, 0.15, 1.0] // clean foreground
+                    };
+                } else if x == 4 || x == 11 {
+                    pixels[idx] = [0.40, 0.56, 0.14, 1.0]; // semi-transparent transition border
+                }
+            }
+        }
+        let (_tex, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &pixels);
+        let words =
+            |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
+
+        let run = |clip_b: f64, clip_w: f64, choke: f64, spill: f32, view: u32| -> Vec<[f32; 4]> {
+            let u = words(&[
+                0.05,
+                0.92,
+                0.08,
+                0.22,
+                0.28,
+                spill,
+                pack_chroma_clip_u(clip_b, clip_w),
+                pack_chroma_edge_view_u(choke, view),
+            ]);
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let out_pic = chain
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    &src,
+                    (w, h),
+                    &[ChainPass::Single {
+                        kind: "gpu-chroma-key",
+                        uniforms: &u,
+                    }],
+                )
+                .expect("paint chroma key");
+            gpu.queue.submit([enc.finish()]);
+            read_picture_rgba32f(&gpu, &out_pic, w, h)
+        };
+
+        // 1. Final view: clean core matte (bg <= 0.02, fg >= 0.98) + spill suppression reduces green excess.
+        let final_no_spill = run(0.05, 0.95, 0.0, 0.0, 0);
+        let final_spill = run(0.05, 0.95, 0.0, 0.8, 0);
+        let row = 4 * w as usize;
+        assert!(
+            final_spill[row + 1][3] <= 0.02,
+            "green bg alpha should be <= 0.02, got {:?}",
+            final_spill[row + 1]
+        );
+        assert!(
+            final_spill[row + 8][3] >= 0.98,
+            "red fg alpha should be >= 0.98, got {:?}",
+            final_spill[row + 8]
+        );
+        assert!(
+            final_spill[row + 6][1] < final_no_spill[row + 6][1] - 0.15,
+            "spill suppression should reduce green channel on spill pixel: before={} after={}",
+            final_no_spill[row + 6][1],
+            final_spill[row + 6][1]
+        );
+
+        // 2. Edge choke > 0 shrinks foreground border inward compared to choke == 0.
+        let choked = run(0.05, 0.95, 0.6, 0.5, 0);
+        assert!(
+            choked[row + 5][3] < final_spill[row + 5][3],
+            "positive edgeChoke should shrink border pixel alpha: base={} choked={}",
+            final_spill[row + 5][3],
+            choked[row + 5][3]
+        );
+
+        // 3. Screen Matte view (mode 1) outputs grayscale alpha with opaque A=1.0.
+        let matte = run(0.0, 1.0, 0.0, 0.5, 1);
+        let bg_m = matte[row + 1];
+        let fg_m = matte[row + 8];
+        assert!(
+            bg_m[0] <= 0.02 && (bg_m[0] - bg_m[1]).abs() < 1e-4 && (bg_m[3] - 1.0).abs() < 1e-4,
+            "screen matte bg should be black opaque, got {bg_m:?}"
+        );
+        assert!(
+            fg_m[0] >= 0.98 && (fg_m[0] - fg_m[2]).abs() < 1e-4 && (fg_m[3] - 1.0).abs() < 1e-4,
+            "screen matte fg should be white opaque, got {fg_m:?}"
+        );
+
+        // 4. Status view (mode 2): bg = 0.0, edge transition = 0.5, fg = 1.0.
+        let status = run(0.0, 1.0, 0.0, 0.5, 2);
+        assert!(
+            status[row + 1][0] <= 0.01,
+            "status bg {:?}",
+            status[row + 1]
+        );
+        assert!(
+            (status[row + 4][0] - 0.5).abs() < 0.02,
+            "status transition edge should be mid-gray 0.5, got {:?}",
+            status[row + 4]
+        );
+        assert!(
+            status[row + 8][0] >= 0.99,
+            "status fg {:?}",
+            status[row + 8]
+        );
+    }
+
+    #[test]
+    fn luma_key_thresholds_invert_views_and_hdr_preservation() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("chain");
+
+        // 4 pixels: dark bg (0.05), mid transition (0.30), bright SDR fg (0.85), HDR super-white (2.60).
+        let pixels = vec![
+            [0.05f32, 0.05, 0.05, 1.0],
+            [0.30, 0.30, 0.30, 1.0],
+            [0.85, 0.85, 0.85, 1.0],
+            [2.60, 2.20, 1.80, 1.0],
+        ];
+        let (_tex, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, 4, 1, &pixels);
+        let words =
+            |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
+
+        let run = |invert: f32, view: f32| -> Vec<[f32; 4]> {
+            let u = words(&[0.20, 0.40, 0.0, invert, 0.0, 1.0, 0.0, view]);
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let out_pic = chain
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    &src,
+                    (4, 1),
+                    &[ChainPass::Single {
+                        kind: "gpu-luma-key",
+                        uniforms: &u,
+                    }],
+                )
+                .expect("paint luma key");
+            gpu.queue.submit([enc.finish()]);
+            read_picture_rgba32f(&gpu, &out_pic, 4, 1)
+        };
+
+        let normal = run(0.0, 0.0);
+        assert!(normal[0][3] <= 0.01, "dark bg keyed out: {:?}", normal[0]);
+        assert!(
+            (normal[1][3] - 0.5).abs() < 0.05,
+            "mid-luma transition ~0.5: {:?}",
+            normal[1]
+        );
+        assert!(normal[2][3] >= 0.99, "bright fg opaque: {:?}", normal[2]);
+        assert!(
+            normal[3][3] >= 0.99 && normal[3][0] > 2.5,
+            "HDR super-white must remain opaque and unclamped: {:?}",
+            normal[3]
+        );
+
+        let inverted = run(1.0, 0.0);
+        assert!(
+            inverted[0][3] >= 0.99,
+            "inverted keeps dark: {:?}",
+            inverted[0]
+        );
+        assert!(
+            inverted[2][3] <= 0.01,
+            "inverted keys bright: {:?}",
+            inverted[2]
+        );
+
+        let status = run(0.0, 2.0);
+        assert!(status[0][0] <= 0.01, "luma status dark {:?}", status[0]);
+        assert!(
+            (status[1][0] - 0.5).abs() < 0.02,
+            "luma status mid {:?}",
+            status[1]
+        );
+        assert!(status[2][0] >= 0.99, "luma status bright {:?}", status[2]);
+    }
+
+    #[test]
+    fn chroma_key_4k_perf() {
+        let gpu = Gpu::new(false).expect("the GPU");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
+        let (w, h) = (3840u32, 2160u32);
+        let src_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("chroma-key-4k-src"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let src = Picture::from_view(src_tex.create_view(&Default::default()));
+
+        let uniforms: Vec<u8> = [
+            0.0f32,
+            1.0,
+            0.0,
+            0.22,
+            0.12,
+            0.6,
+            pack_chroma_clip_u(0.05, 0.95),
+            pack_chroma_edge_view_u(0.25, 0),
+        ]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+
+        let make_pass = || ChainPass::Single {
+            kind: "gpu-chroma-key",
+            uniforms: &uniforms,
+        };
+
+        for _ in 0..5 {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let _out = chain
+                .paint(&gpu.device, &mut enc, &src, (w, h), &[make_pass()])
+                .expect("warmup");
+            gpu.queue.submit([enc.finish()]);
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("poll");
+        }
+
+        let passes_per_batch = 50usize;
+        let batched: Vec<ChainPass<'_>> = (0..passes_per_batch).map(|_| make_pass()).collect();
+        let started = std::time::Instant::now();
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let _out = chain
+            .paint(&gpu.device, &mut enc, &src, (w, h), &batched)
+            .expect("bench");
+        gpu.queue.submit([enc.finish()]);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let avg_ms = started.elapsed().as_secs_f64() * 1000.0 / passes_per_batch as f64;
+        eprintln!(
+            "chroma_key_4k_perf ({}): {:.3} ms/pass over {} 4K passes at 3840x2160 (with core matte + edge choke + spill)",
+            gpu.adapter_name, avg_ms, passes_per_batch
+        );
+        let limit_ms = if cfg!(debug_assertions) { 3.0 } else { 1.5 };
+        assert!(
+            avg_ms < limit_ms,
+            "4K gpu-chroma-key pass took {avg_ms:.3} ms/pass (limit {limit_ms:.1} ms)"
         );
     }
 }

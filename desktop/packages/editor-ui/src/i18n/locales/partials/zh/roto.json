@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "主体抠像",
+    "promptCount": "前景 {{fg}} / 背景 {{bg}}",
+    "brushSize": "画笔大小",
+    "tools": {
+      "label": "提示工具",
+      "foreground": "添加前景",
+      "background": "排除背景",
+      "brushForeground": "前景画笔",
+      "brushBackground": "背景画笔"
+    },
+    "refine": {
+      "feather": "边缘羽化",
+      "choke": "边缘收缩",
+      "invert": "反转遮罩"
+    },
+    "actions": {
+      "segmentFrame": "分割当前帧",
+      "propagate": "序列传播",
+      "cancel": "取消",
+      "cancelProgress": "取消 ({{done}}/{{total}})",
+      "clear": "清除标记",
+      "reset": "重置"
+    },
+    "model": {
+      "downloadTitle": "下载本地分割模型",
+      "downloadDescription": "可选本地模型 {{label}} ({{size}}) 支持 SHA-256 校验并完全离线运行。未经确认不会自动下载。",
+      "downloadAction": "下载模型 ({{size}})",
+      "downloading": "正在下载… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "物体移除",
+      "qualityLabel": "移除质量",
+      "qualities": {
+        "draft": "草稿",
+        "balanced": "均衡",
+        "high": "高质量"
+      },
+      "removeObject": "移除遮罩区域物体",
+      "cancelling": "取消 ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "色度键遮罩",
+      "lumaTitle": "亮度键",
+      "viewModeLabel": "遮罩视图",
+      "views": {
+        "final": "最终画面",
+        "screenMatte": "屏幕遮罩",
+        "status": "状态诊断"
+      },
+      "screenSoftness": "屏幕柔和度",
+      "clipBlack": "黑场裁切",
+      "clipWhite": "白场裁切",
+      "edgeChoke": "边缘收缩",
+      "spillSuppression": "溢色抑制",
+      "thresholdLow": "低阈值",
+      "thresholdHigh": "高阈值",
+      "softness": "柔和度",
+      "invertMatte": "反转遮罩"
+    }
+  }
+}

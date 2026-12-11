@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "被写体ロト",
+    "promptCount": "前景 {{fg}} / 背景 {{bg}}",
+    "brushSize": "ブラシサイズ",
+    "tools": {
+      "label": "プロンプトツール",
+      "foreground": "前景を追加",
+      "background": "背景を除外",
+      "brushForeground": "前景ブラシ",
+      "brushBackground": "背景ブラシ"
+    },
+    "refine": {
+      "feather": "エッジぼかし",
+      "choke": "エッジチョーク",
+      "invert": "マット反転"
+    },
+    "actions": {
+      "segmentFrame": "フレームを抽出",
+      "propagate": "伝播",
+      "cancel": "キャンセル",
+      "cancelProgress": "キャンセル ({{done}}/{{total}})",
+      "clear": "プロンプトを消去",
+      "reset": "リセット"
+    },
+    "model": {
+      "downloadTitle": "ローカル分割モデルをダウンロード",
+      "downloadDescription": "任意のローカルモデル {{label}} ({{size}}) は SHA-256 検証付きでオフライン動作します。確認するまでダウンロードされません。",
+      "downloadAction": "モデルをダウンロード ({{size}})",
+      "downloading": "ダウンロード中… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "オブジェクト除去",
+      "qualityLabel": "除去品質",
+      "qualities": {
+        "draft": "ドラフト",
+        "balanced": "バランス",
+        "high": "高品質"
+      },
+      "removeObject": "マスク対象を除去",
+      "cancelling": "キャンセル ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "クロマキーマット",
+      "lumaTitle": "ルマキー",
+      "viewModeLabel": "マット表示",
+      "views": {
+        "final": "最終結果",
+        "screenMatte": "スクリーンマット",
+        "status": "ステータス"
+      },
+      "screenSoftness": "スクリーンソフトネス",
+      "clipBlack": "黒クリップ",
+      "clipWhite": "白クリップ",
+      "edgeChoke": "エッジチョーク",
+      "spillSuppression": "スピル抑制",
+      "thresholdLow": "下限しきい値",
+      "thresholdHigh": "上限しきい値",
+      "softness": "ソフトネス",
+      "invertMatte": "マット反転"
+    }
+  }
+}

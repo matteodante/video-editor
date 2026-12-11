@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "Konu Rotoscopu",
+    "promptCount": "{{fg}} ön / {{bg}} arka",
+    "brushSize": "Fırça boyutu",
+    "tools": {
+      "label": "Seçim aracı",
+      "foreground": "Ön plan ekle",
+      "background": "Arka planı çıkar",
+      "brushForeground": "Ön plan fırçası",
+      "brushBackground": "Arka plan fırçası"
+    },
+    "refine": {
+      "feather": "Kenar yumuşatma",
+      "choke": "Kenar daraltma",
+      "invert": "Maskeyi ters çevir"
+    },
+    "actions": {
+      "segmentFrame": "Kareyi ayır",
+      "propagate": "Yay",
+      "cancel": "İptal",
+      "cancelProgress": "İptal ({{done}}/{{total}})",
+      "clear": "İşaretleri temizle",
+      "reset": "Sıfırla"
+    },
+    "model": {
+      "downloadTitle": "Yerel segmentasyon modelini indir",
+      "downloadDescription": "İsteğe bağlı yerel model {{label}} ({{size}}) SHA-256 doğrulaması ile çevrimdışı çalışır. Onayınız olmadan indirme başlamaz.",
+      "downloadAction": "Modeli indir ({{size}})",
+      "downloading": "İndiriliyor… %{{percent}}"
+    },
+    "inpaint": {
+      "title": "Nesne Kaldırma",
+      "qualityLabel": "Kaldırma kalitesi",
+      "qualities": {
+        "draft": "Taslak",
+        "balanced": "Dengeli",
+        "high": "Yüksek"
+      },
+      "removeObject": "Maskelenmiş nesneyi kaldır",
+      "cancelling": "İptal ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "Chroma Key Maskesi",
+      "lumaTitle": "Luma Key",
+      "viewModeLabel": "Maske görünümü",
+      "views": {
+        "final": "Sonuç",
+        "screenMatte": "Ekran Maskesi",
+        "status": "Durum"
+      },
+      "screenSoftness": "Ekran yumuşaklığı",
+      "clipBlack": "Siyah kırpma",
+      "clipWhite": "Beyaz kırpma",
+      "edgeChoke": "Kenar daraltma",
+      "spillSuppression": "Renk sızıntısı bastırma",
+      "thresholdLow": "Alt eşik",
+      "thresholdHigh": "Üst eşik",
+      "softness": "Yumuşaklık",
+      "invertMatte": "Maskeyi ters çevir"
+    }
+  }
+}

@@ -6,6 +6,7 @@
 pub mod bridge_ops;
 pub mod captions;
 pub mod render_queue;
+pub mod roto;
 pub mod tracker;
 pub mod transcribe;
 

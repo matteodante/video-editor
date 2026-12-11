@@ -1,0 +1,63 @@
+{
+  "roto": {
+    "title": "피사체 로토",
+    "promptCount": "전경 {{fg}} / 배경 {{bg}}",
+    "brushSize": "브러시 크기",
+    "tools": {
+      "label": "프롬프트 도구",
+      "foreground": "전경 추가",
+      "background": "배경 제외",
+      "brushForeground": "전경 브러시",
+      "brushBackground": "배경 브러시"
+    },
+    "refine": {
+      "feather": "가장자리 페더",
+      "choke": "가장자리 초크",
+      "invert": "매트 반전"
+    },
+    "actions": {
+      "segmentFrame": "프레임 분할",
+      "propagate": "전파",
+      "cancel": "취소",
+      "cancelProgress": "취소 ({{done}}/{{total}})",
+      "clear": "프롬프트 지우기",
+      "reset": "재설정"
+    },
+    "model": {
+      "downloadTitle": "로컬 분할 모델 다운로드",
+      "downloadDescription": "선택적 로컬 모델 {{label}} ({{size}})은 SHA-256 검증과 함께 오프라인으로 실행됩니다. 확인 전에는 다운로드되지 않습니다.",
+      "downloadAction": "모델 다운로드 ({{size}})",
+      "downloading": "다운로드 중… {{percent}}%"
+    },
+    "inpaint": {
+      "title": "오브젝트 제거",
+      "qualityLabel": "제거 품질",
+      "qualities": {
+        "draft": "초안",
+        "balanced": "균형",
+        "high": "고품질"
+      },
+      "removeObject": "마스크 대상 제거",
+      "cancelling": "취소 ({{done}}/{{total}})"
+    },
+    "keyer": {
+      "chromaTitle": "크로마 키 매트",
+      "lumaTitle": "루마 키",
+      "viewModeLabel": "매트 보기",
+      "views": {
+        "final": "최종",
+        "screenMatte": "스크린 매트",
+        "status": "상태"
+      },
+      "screenSoftness": "스크린 부드러움",
+      "clipBlack": "블랙 클립",
+      "clipWhite": "화이트 클립",
+      "edgeChoke": "가장자리 초크",
+      "spillSuppression": "스필 억제",
+      "thresholdLow": "하한 임계값",
+      "thresholdHigh": "상한 임계값",
+      "softness": "부드러움",
+      "invertMatte": "매트 반전"
+    }
+  }
+}

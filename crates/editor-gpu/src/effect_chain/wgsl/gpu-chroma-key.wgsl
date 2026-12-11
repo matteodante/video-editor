@@ -1,5 +1,3 @@
-
-
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -29,104 +27,17 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
   return output;
 }
 
-
-fn rgb2hsv(c: vec3f) -> vec3f {
-  let K = vec4f(0.0, -1.0/3.0, 2.0/3.0, -1.0);
-  let p = mix(vec4f(c.bg, K.wz), vec4f(c.gb, K.xy), step(c.b, c.g));
-  let q = mix(vec4f(p.xyw, c.r), vec4f(c.r, p.yzx), step(p.x, c.r));
-  let d = q.x - min(q.w, q.y);
-  let e = 1.0e-10;
-  return vec3f(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
-}
-
-fn hsv2rgb(c: vec3f) -> vec3f {
-  let K = vec4f(1.0, 2.0/3.0, 1.0/3.0, 3.0);
-  let p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
-  return c.z * mix(K.xxx, clamp(p - K.xxx, vec3f(0.0), vec3f(1.0)), c.y);
-}
-
-fn rgb2hsl(c: vec3f) -> vec3f {
-  let maxC = max(max(c.r, c.g), c.b);
-  let minC = min(min(c.r, c.g), c.b);
-  let l = (maxC + minC) * 0.5;
-  if (maxC == minC) { return vec3f(0.0, 0.0, l); }
-  let d = maxC - minC;
-  let s = select(d / (2.0 - maxC - minC), d / (maxC + minC), l > 0.5);
-  var h: f32;
-  if (maxC == c.r) {
-    h = (c.g - c.b) / d + select(0.0, 6.0, c.g < c.b);
-  } else if (maxC == c.g) {
-    h = (c.b - c.r) / d + 2.0;
-  } else {
-    h = (c.r - c.g) / d + 4.0;
-  }
-  h /= 6.0;
-  return vec3f(h, s, l);
-}
-
-fn hue2rgb(p: f32, q: f32, t: f32) -> f32 {
-  var tt = t;
-  if (tt < 0.0) { tt += 1.0; }
-  if (tt > 1.0) { tt -= 1.0; }
-  if (tt < 1.0/6.0) { return p + (q - p) * 6.0 * tt; }
-  if (tt < 1.0/2.0) { return q; }
-  if (tt < 2.0/3.0) { return p + (q - p) * (2.0/3.0 - tt) * 6.0; }
-  return p;
-}
-
-fn hsl2rgb(c: vec3f) -> vec3f {
-  if (c.y == 0.0) { return vec3f(c.z); }
-  let q = select(c.z + c.y - c.z * c.y, c.z * (1.0 + c.y), c.z < 0.5);
-  let p = 2.0 * c.z - q;
-  return vec3f(
-    hue2rgb(p, q, c.x + 1.0/3.0),
-    hue2rgb(p, q, c.x),
-    hue2rgb(p, q, c.x - 1.0/3.0)
-  );
-}
-
-fn luminance(c: vec3f) -> f32 {
-  return dot(c, vec3f(0.2126, 0.7152, 0.0722));
-}
-
-fn luminance601(c: vec3f) -> f32 {
-  return dot(c, vec3f(0.299, 0.587, 0.114));
-}
-
-const PI: f32 = 3.14159265359;
-const TAU: f32 = 6.28318530718;
-const E: f32 = 2.71828182846;
-
-fn gaussian(x: f32, sigma: f32) -> f32 {
-  return exp(-(x * x) / (2.0 * sigma * sigma));
-}
-
-fn smootherstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-  let t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
-  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-}
-
-fn hash(p: vec2f) -> f32 {
-  let p2 = vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)));
-  return fract(sin(dot(p2, vec2f(12.9898, 78.233))) * 43758.5453);
-}
-
-fn noise2d(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = fract(p);
-  let u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i + vec2f(0.0, 0.0)), hash(i + vec2f(1.0, 0.0)), u.x),
-    mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-
 struct ChromaKeyParams {
-  keyR: f32, keyG: f32, keyB: f32, tolerance: f32,
-  softness: f32, spillSuppression: f32, _p1: f32, _p2: f32,
+  keyR: f32,
+  keyG: f32,
+  keyB: f32,
+  tolerance: f32,
+  softness: f32,
+  spillSuppression: f32,
+  matteClip: f32,
+  chokeAndView: f32,
 };
+
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> params: ChromaKeyParams;
@@ -138,20 +49,83 @@ fn rgb2ycbcr(rgb: vec3f) -> vec3f {
   return vec3f(y, cb, cr);
 }
 
+fn applyMatteClip(alpha: f32, clipBlack: f32, clipWhite: f32) -> f32 {
+  let lo = clamp(clipBlack, 0.0, 0.999);
+  let hi = max(clamp(clipWhite, 0.001, 1.0), lo + 1.0e-4);
+  return clamp((alpha - lo) / (hi - lo), 0.0, 1.0);
+}
+
+fn rawChromaAlpha(rgb: vec3f, keyYCbCr: vec3f, clipBlack: f32, clipWhite: f32) -> f32 {
+  let colorYCbCr = rgb2ycbcr(rgb);
+  let cbcrDist = length(colorYCbCr.yz - keyYCbCr.yz);
+  let innerTolerance = max(params.tolerance, 0.0);
+  let soft = max(params.softness, 0.0);
+  let outerTolerance = innerTolerance + max(soft, 1.0e-5);
+  let raw = select(
+    smoothstep(innerTolerance, outerTolerance, cbcrDist),
+    step(innerTolerance, cbcrDist),
+    soft <= 1.0e-5
+  );
+  return applyMatteClip(raw, clipBlack, clipWhite);
+}
+
 @fragment
 fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let keyColor = vec3f(params.keyR, params.keyG, params.keyB);
-  let colorYCbCr = rgb2ycbcr(color.rgb);
   let keyYCbCr = rgb2ycbcr(keyColor);
-  let cbcrDist = length(colorYCbCr.yz - keyYCbCr.yz);
-  let innerTolerance = params.tolerance;
-  let outerTolerance = params.tolerance + max(params.softness, 1.0e-5);
-  var alpha = select(
-    smoothstep(innerTolerance, outerTolerance, cbcrDist),
-    step(innerTolerance, cbcrDist),
-    params.softness <= 1.0e-5
-  );
+
+  let packedClip = u32(round(max(params.matteClip, 0.0)));
+  let clipBlack = f32(packedClip & 4095u) / 4095.0;
+  let clipWhite = 1.0 - f32((packedClip >> 12u) & 4095u) / 4095.0;
+
+  let packedEdge = u32(round(max(params.chokeAndView, 0.0)));
+  let viewMode = packedEdge & 3u;
+  let chokeNeg = (packedEdge >> 2u) & 1u;
+  let chokeMag = f32((packedEdge >> 3u) & 4095u) / 4095.0;
+  let edgeChoke = select(chokeMag, -chokeMag, chokeNeg != 0u);
+
+  var alpha = rawChromaAlpha(color.rgb, keyYCbCr, clipBlack, clipWhite);
+
+  if (abs(edgeChoke) > 1.0e-4) {
+    let dims = vec2f(textureDimensions(inputTex));
+    let texel = 1.0 / max(dims, vec2f(1.0));
+    let radius = max(1.0, abs(edgeChoke) * 3.0);
+    let stepUv = texel * radius;
+    let diagUv = stepUv * 0.70710678;
+
+    let aL = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(-stepUv.x, 0.0), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aR = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(stepUv.x, 0.0), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aU = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(0.0, -stepUv.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aD = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(0.0, stepUv.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aUL = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(-diagUv.x, -diagUv.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aUR = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(diagUv.x, -diagUv.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aDL = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(-diagUv.x, diagUv.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+    let aDR = rawChromaAlpha(textureSampleLevel(inputTex, texSampler, clamp(input.uv + vec2f(diagUv.x, diagUv.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb, keyYCbCr, clipBlack, clipWhite);
+
+    let blend = smoothstep(0.0, 0.25, abs(edgeChoke));
+    if (edgeChoke > 0.0) {
+      let eroded = min(alpha, min(min(min(aL, aR), min(aU, aD)), min(min(aUL, aUR), min(aDL, aDR))));
+      alpha = mix(alpha, eroded, blend);
+    } else {
+      let dilated = max(alpha, max(max(max(aL, aR), max(aU, aD)), max(max(aUL, aUR), max(aDL, aDR))));
+      alpha = mix(alpha, dilated, blend);
+    }
+  }
+
+  if (viewMode == 1u) {
+    return vec4f(vec3f(alpha), 1.0);
+  }
+  if (viewMode == 2u) {
+    var statusVal = 0.5;
+    if (alpha <= 0.01) {
+      statusVal = 0.0;
+    } else if (alpha >= 0.99) {
+      statusVal = 1.0;
+    }
+    return vec4f(vec3f(statusVal), 1.0);
+  }
+
   var finalColor = color.rgb;
   if (params.spillSuppression > 0.0) {
     if (params.keyG > params.keyR && params.keyG > params.keyB) {
@@ -166,5 +140,6 @@ fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
       finalColor.g += spillAmount * 0.5;
     }
   }
+
   return vec4f(finalColor, color.a * alpha);
 }
