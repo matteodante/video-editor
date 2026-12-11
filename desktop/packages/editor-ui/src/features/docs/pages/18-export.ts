@@ -40,14 +40,19 @@ const page = {
           kind: 'table',
           headers: ['Output', 'Formats'],
           rows: [
-            ['Video containers', 'MP4 (HEVC Main 10, H.264), MOV (ProRes 422 / 422 HQ on macOS)'],
-            ['Audio codecs', 'AAC, PCM (16-bit / 24-bit), or None'],
+            ['Delivery video', 'MP4 / MOV: 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, AV1 (NVENC / SVT-AV1)'],
+            [
+              'Mastering & Alpha',
+              'Apple ProRes 422 / 422 HQ / ProRes 4444 (10-bit alpha, macOS), WebM VP9 Alpha, Avid DNxHR HQ / HQX / 444',
+            ],
+            ['Image sequences', 'OpenEXR (`16f` / `32f` RGBA) and PNG (`8` / `16`-bit RGBA) with optional WAV sidecar'],
+            ['Audio codecs', 'AAC, Opus, PCM (16-bit / 24-bit), or None'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Available hardware encoders depend on your platform (VideoToolbox on Apple silicon macOS, NVENC / MediaFoundation on Windows).',
+          text: 'Available hardware encoders depend on your platform (VideoToolbox on Apple silicon macOS, NVENC / MediaFoundation on Windows). The sticky footer keeps **Export** and **Add to queue** pinned at compact window heights and 125%/150% DPI.',
         },
       ],
     },

@@ -1,0 +1,74 @@
+# Video Editor 2.1.0 User Guide
+
+Practical reference for editing, grading, compositing, mixing, and exporting in the native macOS and Windows desktop application.
+
+## 1. Workspaces & Icon-Tab Inspector
+
+- **Built-in Workspaces:** Switch between **Edit** (`Alt+1`), **Color** (`Alt+2`), and **Motion** (`Alt+3`), or open the **Workspaces** dialog to save custom dock layouts, reset defaults, or enable **Second-Monitor Transmit** on an external display.
+- **Icon-Tab Inspector:** Selecting a clip opens the right-hand inspector with compact icon tabs showing only the groups relevant to the selected layer(s) (Transform/Layout, Color, Effects, 3D/Particles, Tracking/Warp, Audio, Text/Shapes). Editing a shared field across a multi-selection updates all selected clips atomically.
+- **Persistent SSD Disk Cache:** Cached renders persist across sessions on disk with automatic LRU eviction and can be cleared safely without touching source media.
+- **10 Languages:** Switch UI language in **Settings** (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`).
+
+## 2. Editorial, 3-Point Editing, Trim & Multicam
+
+- **Source Monitor & 3/4-Point Editing:** Double-click media to open the GPU Source Monitor, mark Source In/Out (`I`/`O`), set track targeting and sync locks, and run **Insert** or **Overwrite** edits (including `fitToFill` speed matching when all four points are marked).
+- **2-Up Dynamic Trim:** Use the **Trim** (`T`), **Slip** (`Y`), and **Slide** (`U`) tools for live 2-up Ripple, Roll, Slip, and Slide trims with automatic transition handle repair and undoable history.
+- **J/K/L Shuttle & Reverse Audio:** Shuttle forward or reverse (`J`/`K`/`L`) with reverse audio scrubbing and decoded GOP caching for fast backward trim responsiveness.
+- **Multicam:** Select multiple camera angles in the Media Library or timeline, open **Multicam**, sync by audio waveform FFT or timecode, cut live in the 2×2 or 3×3 grid viewport, and **Flatten** losslessly when finished (full undo/redo supported).
+- **Local Transcription & Text-Based Cuts:** Download the opt-in Whisper base model once in **Settings / Local AI**, transcribe clips locally, edit by deleting sentences or pauses directly from the transcript (rippling synced audio and selected tracks), and export captions as `.srt`, `.vtt`, or `.ass`.
+
+## 3. Color, OpenColorIO ACES 2.0, HDR & Secondary Grading
+
+- **OpenColorIO & Working Format:** In **Project Settings → Color Management**, choose a pinned built-in ACES 2.0 config (`studio` or `cg`) or a local `.ocio` file, pick your working space, display, SDR view, and optional HDR view, and optionally switch the compositor to **`float32` (`Rgba32Float`)** scene-linear precision.
+- **HDR Viewport & Export:** Enable the preview **HDR** toggle on macOS EDR or Windows scRGB displays to monitor PQ/HLG output directly; non-HDR displays and media viewers tone-map cleanly via BT.2390.
+- **Primary & Secondary Grading:** In the **Color** workspace (`Alt+2`), grade with Color Wheels, RGB/Luma Curves, **Hue Curves** (Hue vs Hue, Hue vs Sat, Hue vs Lum, Lum vs Sat), `.cube` 3D LUTs, Power Windows, and **Shot Color Match** (pick a reference clip/frame to match automatically).
+- **Keying & Roto:** Use the upgraded **Chroma Key** and **Luma Key** effects with matte preview and spill suppression, or enable the opt-in Apache-2.0 **SAM 2.1 AI Roto** provider in the Roto/Keyer inspector section.
+- **GPU Scopes:** Monitor Waveform, RGB Parade, Vectorscope, and Histogram in real time.
+
+## 4. 2.5D/3D Compositing, Lights, Particles, Tracking & Warp
+
+- **3D Layers, Cameras & Lights:** Toggle **3D Layer** in the 3D inspector section to edit Z-position, X/Y/Z orientation, and rotation. Add **1-node or 2-node Cameras** with Depth of Field bokeh, switch viewport camera angles (Active Camera, Top, Left, Custom View), and add **Directional, Point, Spot, or Ambient Lights** with 2×2 PCF soft shadows.
+- **3D Extrusion & glTF 2.0:** Extrude text and vector shapes with bevel depth and PBR materials, or import `.glb`/`.gltf` 3D models with studio IBL lighting.
+- **GPU Particle System:** Attach a 3D particle emitter in the **Particles** section (up to 50k GPU-simulated particles with deterministic frame-accurate seeking).
+- **2D, Planar, Mask & 3D Camera Tracking:** Open **Tracking & Warp** to run 2D point tracking, 4-corner planar tracking, or mask tracking and bind results to layers or Corner Pin. Run the **3D Camera Tracker** to solve camera motion via pure-Rust SfM and spawn a tracked 3D camera + ground-plane target layers.
+- **Warp & Deformation:** Place **Puppet Pins** directly in the viewport for ARAP mesh deformation, or add **Mesh Warp**, **Bezier Warp**, and **Liquify** GPU effects.
+
+## 5. Text Animators, Shapes, Expressions & Templates
+
+- **Text Animators & Text-on-Path:** Add stackable **Text Animators** with Range or Wiggly selectors driving per-character position, scale, rotation, opacity, color, and blur, or attach titles to a Bezier path. Full HarfBuzz shaping handles Unicode BiDi, Arabic, CJK, variable fonts, and color emoji.
+- **Procedural Shapes & Auto-Orient:** Stack **Trim Paths**, **Repeater**, **Taper**, **Wiggle**, and **Boolean Merge Paths** operators on vector shapes, and enable **Auto-Orient Along Path** on animated motion paths.
+- **Graph Editor, Expressions & Templates:** Edit keyframes in the **Value Graph** and **Speed Graph**, write After Effects–compatible expressions (`wiggle`, `loopOut`, `valueAtTime`, `sourceRectAtTime`, `toComp`, Expression Controls), and promote composition controls into reusable **Motion Graphics Templates**.
+
+## 6. Audio Mixer, DSP, Voice Isolation & Plugins
+
+- **Track Mixer:** Open the **Audio Mixer** to route tracks into **Submix Buses**, configure pre/post-fader **Sends**, record **Volume/Pan Automation**, map multichannel clip channels onto mono/stereo tracks, and monitor **ITU-R BS.1770-5 LUFS** loudness and true-peak meters.
+- **8-Stage DSP & Voice Isolation:** Each mixer strip provides an 8-stage DSP rack (EQ, compressor, gate, limiter, de-esser, loudness normalize) plus local **Voice Isolation** for dialogue cleanup.
+- **Third-Party Plugins:** Open **Plugins** in the toolbar to scan and manage:
+  - **CLAP / VST3 / AudioUnit** audio insert plugins (crash-isolated out-of-process with automatic latency compensation / PDC and native plugin UIs).
+  - **OpenFX 1.5** GPU/CPU video effects (crash-isolated out-of-process over shared memory).
+  - **Sandboxed WASM** effects (loaded via `wasmtime` with zero filesystem or network access).
+
+## 7. Interchange, Collect Project Files, Render Queue & Export
+
+- **Editorial Interchange:** Use **File / Interchange** (or `editor interchange export|import`) to exchange timelines with other NLEs via **OpenTimelineIO (`.otio`)**, **Final Cut Pro XML 1.10 (`.fcpxml`)**, **CMX 3600 EDL (`.edl`)**, and **audio-stem AAF (`.aaf`)**, or import an **After Effects ExtendScript JSON** bridge export.
+- **Collect Project Files:** Archive or move a project cleanly with **Collect Project Files** (copies used media, LUTs, fonts, and project JSON into a self-contained folder with relative paths).
+- **Render Queue & Delivery Codecs:** Open **Export** (`Ctrl/Cmd+Shift+E`) to render immediately or **Add to Render Queue** (persists across launches, supports pause/resume/retry and marker-based segment splitting). Supported outputs include:
+  - **Delivery:** 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, AV1 (NVENC / SVT-AV1).
+  - **Mastering & Alpha:** Apple ProRes 422 / 422 HQ / **ProRes 4444** (10-bit alpha, macOS), **WebM VP9 Alpha** (with Opus audio), **Avid DNxHR** HQ / HQX / 444.
+  - **Image Sequences:** **OpenEXR** (`16f`/`32f` RGBA) and **PNG** (`8`/`16`-bit RGBA) with optional WAV audio sidecar.
+  - **Audio:** AAC, Opus, PCM 16-bit / 24-bit, or None.
+
+## 8. Essential Keyboard Shortcuts
+
+| Action | Shortcut |
+|---|---|
+| Play / Pause | `Space` |
+| Shuttle Reverse / Stop / Forward | `J` / `K` / `L` |
+| Previous / Next Frame | `Left` / `Right` |
+| Mark In / Out | `I` / `O` |
+| Selection / Trim / Razor / Rate Stretch / Slip / Slide | `V` / `T` / `C` / `R` / `Y` / `U` |
+| Split at Playhead / Ripple Delete | `Alt+C` / `Ctrl+Delete` (`Cmd+Delete`) |
+| Undo / Redo | `Ctrl+Z` / `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`) |
+| Add Marker / Prev / Next Marker | `M` / `[` / `]` |
+| Edit / Color / Motion Workspace | `Alt+1` / `Alt+2` / `Alt+3` |
+| Open Export Dialog | `Ctrl+Shift+E` (`Cmd+Shift+E`) |

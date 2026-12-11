@@ -7,17 +7,17 @@ const page = {
   description:
     'Transform, crop, opacity and blend, and the type-specific controls for each kind of clip.',
   category: 'Core Editing',
-  related: ['audio', 'text-captions-subtitles', 'effects-color', 'keyframes'],
+  related: ['audio', 'text-captions-subtitles', 'effects-color', 'scene3d-particles-tracking', 'keyframes'],
   sections: [
     {
-      title: 'How selection drives the panel',
+      title: 'Compact Icon-Tab Inspector',
       blocks: [
         {
           kind: 'list',
           items: [
-            'Select one clip to edit its full set of properties.',
-            'Select several clips to change a shared property on all of them at once.',
-            'The panel shows tabs only for the property groups that apply to the current selection.',
+            'The right-hand Properties sidebar uses compact **Icon Tabs** so you can jump directly between **Transform / Layout**, **Color**, **Effects**, **3D & Particles**, **Tracking & Warp**, **Audio**, and **Text / Shapes** without long scrolling.',
+            'Select one clip to edit its full set of properties, or select several clips to update a shared setting across all of them atomically.',
+            'Only tabs relevant to the current selection appear; hover any icon tab for its label.',
           ],
         },
         {

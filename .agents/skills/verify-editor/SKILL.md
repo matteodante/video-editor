@@ -41,6 +41,15 @@ Exits non-zero if any required artifact is missing or `probe` fails.
 
 - **`drive-render`**: generates a disposable project JSON in `/tmp/editor-verify-$RUN_ID/` referencing the tiny repo fixture clip (`testsrc2-256x144-30fps.mp4`) with `speedCurve` + `motionBlur`, runs `editor render --frame 6` and `editor export --codec h264 --audio-codec none`, runs `ffprobe` on the output MP4, and writes logs and artifacts to `/tmp/editor-verify-evidence-$RUN_ID/render/`.
 - **`drive-mcp`**: executes `npm --prefix desktop/packages/mcp-server test`, saving full stdout, stderr, and exit code into `/tmp/editor-verify-evidence-$RUN_ID/mcp/mcp-test.log`.
+- **Cross-GPU golden visual regression (`14/14` Metal + DX12 suite)**: Run `cargo test -p editor-engine --test visual_regression -- --test-threads=1` to validate all 14 golden frames (`SSIM 1.0` against per-backend Metal or DX12 baselines; writes diff PNGs on mismatch).
+- **Targeted desktop CDP live checks (`desktop/scripts/`)**: Run focused Electron CDP probes against the standalone app when touching those subsystems:
+  - `node desktop/scripts/live-layer-styles.mjs`
+  - `node desktop/scripts/live-templates.mjs`
+  - `node desktop/scripts/live-hdr.mjs`
+  - `node desktop/scripts/live-masks.mjs`
+  - `node desktop/scripts/editorial-live.mjs`
+  - `node desktop/scripts/live-transcript.mjs`
+  - `node desktop/scripts/media-viewer-perf.mjs`
 
 ## Evidence
 

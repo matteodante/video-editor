@@ -22,7 +22,7 @@
 ### `editor-gpu`
 - `wgpu` Metal (macOS) and DX12 + DXC (Windows) device, texture pool, scopes, and zero-copy interop (`interop/{macos,windows,other}.rs`: `IOSurface` / `ID3D11Texture2D` NT handle).
 - Scene compositor parameterized by project `WorkingFormat` (`Rgba16Float` default, `Rgba32Float` with `// float32:` shader variants in `working.rs`; normal layers blend in place where supported and composite in shader otherwise).
-- 60+ GPU effects (secondary Hue curves, shot color match, upgraded Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP skinning, cross-layer Displacement Map/Set Matte/Compound Blur/Calculations), 6 layer styles (`styles/`), signed-distance boolean masks with expansion (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector motion blur.
+- 60+ GPU effects behind modular `effect_chain/` (`mod`, `registry`, `data_cache`, `wgsl`): secondary Hue curves, shot color match, upgraded Chroma/Luma keyers, Mesh/Bezier Warp, Liquify, Puppet ARAP skinning, cross-layer Displacement Map/Set Matte/Compound Blur/Calculations, 6 layer styles (`styles/`), signed-distance boolean masks with expansion (`compositing/masks.rs`), track mattes (`compositing/matte.rs`), WGSL transitions, optical-flow retiming, and vector motion blur.
 - Native 2.5D/3D compositor (`scene3d/`): 1/2-node cameras, DoF bokeh, AE bin-splitting, 2x2 PCF shadow atlas, watertight 3D extrusion, glTF 2.0 PBR + studio IBL, and WGSL compute 3D particle system (`effects/particles.rs`).
 - Color pipeline: `.cube` 3D LUTs, `Lut3dPass` for OpenColorIO baked LUTs, BT.2390 PQ/HLG tone-mapping (`hdr.rs`), HDR viewport blit (`Presentation::Pq` on `Rgba16Float`), optional `R16Uint`/`Rg16Uint` fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent.
 - CPU `naga` validation of every WGSL shader and uniform layout (`tests/wgsl_validate.rs`).
@@ -37,22 +37,23 @@
 
 ### `editor-audio-host` and `editor-plugins`
 - `editor-audio-host`: Out-of-process crash-isolated CLAP 1.2, VST3 (>= 3.8.0 MIT), and AudioUnit host (`editor-audio-worker`) over shared memory with automatic per-bus PDC and native editor windows.
-- `editor-plugins`: Out-of-process crash-isolated OpenFX 1.5 image effect host (`editor-ofx-worker`) over shared memory plus sandboxed `wasmtime` effect plugins (zero WASI/FS/network, fuel + memory capped).
+- `editor-plugins`: Out-of-process crash-isolated OpenFX 1.5 image effect host (`editor-ofx-worker`) over shared memory plus sandboxed `wasmtime` effect plugins (zero WASI/FS/network, fuel + memory capped), backed by process-wide shared `OfxPluginPool` and `WasmPluginPool` singletons.
 
 ### `editor-core`
 - Pure deterministic domain crate (zero `std::fs`, `std::net`, `std::process`, `std::thread`, or `tokio`).
-- Unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, crash-recovery `journal`, schema `2.1` JSON boundary (`project/io`), content-addressed DAG `render_plan`, and pure-Rust editorial interchange (`interchange/`: OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
+- Unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, `compose/`, crash-recovery `journal`, schema `2.1` JSON boundary (`project/io`), modular content-addressed DAG `render_plan/` (`builder`, `hash`, `sha256`, `kani_proofs`), and pure-Rust editorial interchange (`interchange/`: OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
 - Editorial, motion, and 3D models: NLE trim (`commands/nle_trim.rs`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `loudness.rs`), and SRT/WebVTT/ASS captions.
 
 ### `editor-engine`
 - Transport-agnostic `EngineApi`, atomic auto-save journal, `StabilizationInspector`, persistent `RenderQueue`, `project_collect`, and adaptive `MemoryBudget`.
 - Demand-driven `render_graph/` executor with two-tier VRAM + persistent LRU SSD `disk_cache`, strict OS-split `proxy_{macos,windows,other}.rs`, 2D/planar/mask tracker, bundle-adjusted SfM 3D camera solver, `RotoProvider`/`InpaintProvider`, and cross-GPU golden visual regression suite (`tests/visual_regression.rs` for Metal & DX12).
-- Playback scheduler, keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
+- Modular `playback/` scheduler (`control`, `kits`, `maker`, `producer`), keyed media viewers with GOP cache (`viewer.rs`, `gop_cache.rs`), reverse J/K/L audio, `cpal` 48 kHz lock-free audio mixer + DSP + local voice isolation, OpenColorIO `color_kit.rs`, and hardware SDR/HDR/alpha/EXR/PNG export pipeline.
 
 ### `editor-cli`, `editor-bridge`, and `editor-addon`
-- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `audio-pcm`).
-- `editor-bridge`: thin N-API wrapper exposing `EngineApi` and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
+- `editor-cli`: standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange` `export`/`import`, `render-queue`, `loudness`, `transcribe`, `captions`, `subtitles`, `template`, `proxy`, `thumbnail`, `filmstrip`, `waveform`, `audio-pcm`).
+- `editor-bridge`: modular N-API wrapper (`session`, `playback`, `bridge_ops`, `project_ops` incl. `collect_project_files`, `interchange`, `multicam`, `plugins`, `audio_plugins`, `tracker`, `camera_track`, `roto`, `captions`, `transcribe`, `export_jobs`, `render_queue`) exposing `EngineApi`, live `setCameraView`/`setMulticamView` viewport hooks, and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Electron workers.
 - `editor-addon`: `.node` cdylib wrapper over `editor-bridge`.
+- Desktop shell (`editor-ui` + `electron-main`): desktop-first 1B architecture (zero browser-legacy storage/fallbacks), dockable workspaces, Icon-Tab 2A inspector, and native preflight/file pickers.
 
 ## Boundary invariants
 

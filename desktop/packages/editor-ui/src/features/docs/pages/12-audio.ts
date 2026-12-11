@@ -45,13 +45,15 @@ const page = {
       ],
     },
     {
-      title: 'Mixer and meters',
+      title: 'Track Mixer, Submix Buses, DSP & Plugins',
       blocks: [
         {
           kind: 'list',
           items: [
-            'Open the audio **Meters** to watch stereo levels and catch clipping while you play.',
-            'Use the **Mixer** to balance levels across the project.',
+            'Open the **Audio Mixer** to route tracks into **Submix Buses**, add pre- or post-fader **Sends**, record **Volume/Pan Automation**, and map multichannel clip channels onto mono or stereo tracks.',
+            'Monitor **ITU-R BS.1770-5 LUFS** (momentary, short-term, integrated) and true-peak meters in real time.',
+            'Each mixer strip includes an **8-stage DSP rack** (EQ, compressor, gate, limiter, de-esser, loudness normalization) plus local **Voice Isolation** for dialogue cleanup.',
+            'Insert third-party **CLAP, VST3, or AudioUnit** plugins directly onto strips with out-of-process crash isolation and automatic Plugin Delay Compensation (PDC) — see [Plugins](plugins).',
           ],
         },
         {

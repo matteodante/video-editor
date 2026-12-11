@@ -619,6 +619,11 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/shape-modifiers-section.tsx` | `v2` | clip inspector section for procedural shape modifier stacks |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/vfx-tracking-warp-section.tsx` | `v2` | clip inspector section for 2D/3D tracking and warp overlays |
 | `desktop/packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx` | `v2` | toolbar host wiring feature dialogs (workspaces, plugins, interchange, multicam, collect) |
+| `desktop/packages/editor-ui/src/features/docs/pages/28-scene3d-particles-tracking.ts` | `v2` | in-app documentation page for 2.1.0 3D compositor, GPU particles, tracking, and warps |
+| `desktop/packages/editor-ui/src/features/docs/pages/29-multicam.ts` | `v2` | in-app documentation page for 2.1.0 multicam sync, live grid, and flatten |
+| `desktop/packages/editor-ui/src/features/docs/pages/30-interchange-collect.ts` | `v2` | in-app documentation page for 2.1.0 editorial interchange and Collect Project Files |
+| `desktop/packages/editor-ui/src/features/docs/pages/31-plugins.ts` | `v2` | in-app documentation page for 2.1.0 OpenFX 1.5, WASM, and CLAP/VST3/AU runtime plugins |
+| `docs/USER_GUIDE.md` | `v2` | standalone 2.1.0 desktop user guide |
 | `desktop/packages/editor-ui/src/features/editor/components/ux-panels-regression.test.tsx` | `v2` | Vitest regression specs for clip inspector sections, toolbar dialogs, and VFX panels |
 | `desktop/packages/editor-ui/src/features/effects/components/ofx-effects-host.tsx` | `v2` | OpenFX effect parameter inspector host in the Effects panel |
 | `desktop/packages/editor-ui/src/features/effects/deps/projects-contract.ts` | `v2` | effects feature dependency contract for current project store access |

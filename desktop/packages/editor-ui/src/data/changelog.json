@@ -1,65 +1,132 @@
 {
-  "current": {
-    "version": "current",
-    "date": "2026-07-26",
-    "groups": {
-      "added": [
-        {
-          "title": "Solid color and gradient layers in Motion"
-        },
-        {
-          "title": "Crop clips with handles directly on the canvas, including compound clips"
-        },
-        {
-          "title": "Promote any clip to a Motion Clip and open it in the Motion editor"
-        },
-        {
-          "title": "Transform parenting with a pick whip, with invalid targets flagged as you drag"
-        },
-        {
-          "title": "Set composition in and out points, and trim a comp to that region"
-        },
-        {
-          "title": "Composition duration and timecode, switchable between frames and seconds"
-        },
-        {
-          "title": "Animate individual path vertices"
-        },
-        {
-          "title": "Filter the dopesheet to show only animated properties"
-        },
-        {
-          "title": "Jump between applied animations from the timeline"
-        },
-        {
-          "title": "Keyframes pushed outside a clip are flagged with one-click cleanup"
-        }
-      ],
-      "fixed": [
-        {
-          "title": "A clear \"project not found\" screen with copyable details instead of a crash"
-        },
-        {
-          "title": "Captions keep their transcript boundaries when edited"
-        },
-        {
-          "title": "Playhead stays locked to the cursor during edge scrolling"
-        },
-        {
-          "title": "Timeline scrubbing cancels cleanly when the window loses focus"
-        }
-      ],
-      "improved": [
-        {
-          "title": "Filmstrips and waveforms stay visible and smooth while zooming the timeline"
-        },
-        {
-          "title": "The Motion dopesheet stays responsive with large layer stacks"
-        }
-      ]
-    }
-  },
+  "current": null,
   "releases": [
+    {
+      "version": "2.1.0",
+      "date": "2026-12-11",
+      "groups": {
+        "added": [
+          {
+            "title": "Native 2.5D/3D Compositor with 1/2-node cameras, Depth of Field bokeh, directional/point/spot/ambient lights with 2×2 PCF shadows, watertight 3D extrusion, glTF 2.0 PBR models, and a 50k-particle WGSL GPU particle system"
+          },
+          {
+            "title": "2D Point, 4-Corner Planar, and Mask Tracking plus a pure-Rust bundle-adjusted SfM 3D Camera Tracker solving directly into native 3D cameras"
+          },
+          {
+            "title": "ARAP Puppet Pin deformation, Mesh Warp, Bezier Warp, and Liquify GPU effects"
+          },
+          {
+            "title": "Multicam editing with audio FFT and timecode sync, live 2×2 / 3×3 multi-angle switching grid, and lossless undoable flatten"
+          },
+          {
+            "title": "Secondary Color Hue Curves (Hue vs Hue/Sat/Lum, Lum vs Sat), Shot Color Match, upgraded Chroma/Luma keyers, and opt-in SAM 2.1 AI Roto"
+          },
+          {
+            "title": "OpenColorIO 2.5 ACES 2.0 colour management, optional float32 scene-linear compositing, and HDR PQ/HLG viewport monitoring and export"
+          },
+          {
+            "title": "Stackable AE-style Text Animators, Text-on-Path, HarfBuzz BiDi/CJK/Arabic/emoji shaping, procedural Shape Operators (Repeater, Boolean Merge Paths, Auto-Orient), and Value/Speed graph parity"
+          },
+          {
+            "title": "Track Mixer with submix buses, pre/post-fader sends, automation lanes, ITU-R BS.1770-5 LUFS metering, 8-stage DSP strip, and local Voice Isolation"
+          },
+          {
+            "title": "Crash-isolated out-of-process OpenFX 1.5 effects, sandboxed Wasmtime WASM effects, out-of-process CLAP/VST3/AudioUnit audio plugins with automatic PDC, and After Effects ExtendScript JSON bridge"
+          },
+          {
+            "title": "GPU Source Monitor, 3/4-point Insert/Overwrite editing, 2-up dynamic Ripple/Roll/Slip/Slide trim, and local Whisper transcription with text-based cuts"
+          },
+          {
+            "title": "Pure-Rust OTIO, FCPXML 1.10, CMX 3600 EDL, and audio-stem AAF editorial interchange plus Collect Project Files archival"
+          },
+          {
+            "title": "Alpha and mastering export formats: ProRes 4444, WebM VP9 Alpha, Avid DNxHR HQ/HQX/444, AV1 (NVENC/SVT-AV1), OpenEXR 16f/32f, PNG 8/16 sequences, and Opus audio"
+          },
+          {
+            "title": "Dockable Workspaces with second-monitor transmit, compact Icon-Tab Inspector, persistent Render Queue, and checksummed SSD render disk cache"
+          }
+        ],
+        "improved": [
+          {
+            "title": "Rust-owned authoritative Session with schema 2.1, content-addressed DAG RenderGraph, crash-recovery journal, and zero legacy TypeScript timeline stores"
+          },
+          {
+            "title": "Desktop-first shell with native file pickers, preflight checks, sticky Export dialog footer, and full 10-locale UI parity"
+          },
+          {
+            "title": "Decoded GOP cache per media viewer and previous-GOP prefetch for smoother backward trim and shuttle scrubbing"
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Cross-GPU visual parity verified across 14/14 Metal and DX12 golden baselines with SSIM 1.0"
+          },
+          {
+            "title": "Hardened session persistence, Render Queue snapshots, Smart Copy writes, plugin crash recovery, and high-DPI (125%/150%) inspector and dialog layouts"
+          }
+        ]
+      }
+    },
+    {
+      "version": "2026.07.26",
+      "date": "2026-07-26",
+      "groups": {
+        "added": [
+          {
+            "title": "Solid color and gradient layers in Motion"
+          },
+          {
+            "title": "Crop clips with handles directly on the canvas, including compound clips"
+          },
+          {
+            "title": "Promote any clip to a Motion Clip and open it in the Motion editor"
+          },
+          {
+            "title": "Transform parenting with a pick whip, with invalid targets flagged as you drag"
+          },
+          {
+            "title": "Set composition in and out points, and trim a comp to that region"
+          },
+          {
+            "title": "Composition duration and timecode, switchable between frames and seconds"
+          },
+          {
+            "title": "Animate individual path vertices"
+          },
+          {
+            "title": "Filter the dopesheet to show only animated properties"
+          },
+          {
+            "title": "Jump between applied animations from the timeline"
+          },
+          {
+            "title": "Keyframes pushed outside a clip are flagged with one-click cleanup"
+          }
+        ],
+        "fixed": [
+          {
+            "title": "A clear \"project not found\" screen with copyable details instead of a crash"
+          },
+          {
+            "title": "Captions keep their transcript boundaries when edited"
+          },
+          {
+            "title": "Playhead stays locked to the cursor during edge scrolling"
+          },
+          {
+            "title": "Timeline scrubbing cancels cleanly when the window loses focus"
+          }
+        ],
+        "improved": [
+          {
+            "title": "Filmstrips and waveforms stay visible and smooth while zooming the timeline"
+          },
+          {
+            "title": "The Motion dopesheet stays responsive with large layer stacks"
+          }
+        ]
+      }
+    },
     {
       "version": "2026.07.13",
       "date": "2026-07-13",

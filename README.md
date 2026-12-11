@@ -19,7 +19,22 @@
 
 These numbers are measured, and every file is checked for the bit depth it claims. [Benchmarks](#benchmarks) shows the charts. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the method, every result, and what was not measured.
 
-**Direct AI agent control.** Connect Claude or Cursor in one click from the app menu (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`).
+**Direct AI agent control.** Connect Claude or Cursor in one click from the app menu (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`). See the [User Guide](docs/USER_GUIDE.md), [Architecture](docs/ARCHITECTURE.md), and [Extending Guide](docs/EXTENDING.md).
+
+---
+
+## What's New in 2.1.0
+
+`2.1.0` moves the editor to a Rust-owned `Session` and DAG `RenderGraph` with full editorial, motion-design, color, audio, VFX, and plugin workflows on Metal (macOS) and DX12 (Windows):
+
+- **2.5D/3D Compositor & GPU Particles:** 1-node and 2-node cameras with depth of field, directional/point/spot/ambient lights with 2×2 PCF shadow atlas, watertight 3D text/shape extrusion, glTF 2.0 PBR models with studio IBL, and a 50k-particle WGSL compute system.
+- **Tracking & Warp:** 2D point, 4-corner planar, and mask tracking, a pure-Rust bundle-adjusted SfM 3D Camera Tracker solving directly to native 3D cameras, plus ARAP Puppet Pin, Mesh/Bezier Warp, and Liquify.
+- **Multicam Editing:** Audio FFT and timecode multi-angle sync, live 2×2 / 3×3 multi-angle switching grid, and lossless undoable flatten.
+- **Secondary Color, OCIO ACES 2.0 & HDR:** Hue vs Hue/Sat/Lum and Lum vs Sat curves, shot-to-shot color match, upgraded Chroma and Luma keyers, pluggable AI Roto (opt-in SAM 2.1), static OpenColorIO 2.5 ACES 2.0 configs, optional `Rgba32Float` scene-linear compositing, HDR PQ/HLG output, and GPU scopes.
+- **Motion Graphics & Typography:** Stackable AE-style Text Animators and Text-on-Path, HarfBuzz BiDi/CJK/Arabic/emoji shaping, procedural Shape Operators (Repeater, Trim, Boolean Merge Paths, Auto-Orient), Value/Speed graph parity, and AE-compatible expressions + Motion Graphics Templates.
+- **Pro Audio & Runtime Plugins:** Lock-free 48 kHz Track Mixer with submix buses, sends, automation, ITU-R BS.1770-5 LUFS loudness, 8-stage DSP strip, local Voice Isolation, crash-isolated out-of-process CLAP/VST3/AU audio plugins with automatic PDC, out-of-process OpenFX 1.5 effects, sandboxed `wasmtime` WASM effects, and an After Effects ExtendScript JSON bridge.
+- **Editorial, Interchange & Delivery:** GPU Source Monitor, 3/4-point Insert/Overwrite, Ripple/Roll/Slip/Slide 2-up trim, local Whisper transcription & text-based cuts, pure-Rust OTIO/FCPXML 1.10/CMX 3600 EDL/MS-CFB AAF interchange, Collect Project Files, persistent Render Queue, and alpha/mastering delivery (ProRes 4444, WebM VP9 Alpha, DNxHR, AV1, OpenEXR 16f/32f, PNG 8/16).
+- **Desktop-First UI:** Dockable Workspaces with second-monitor transmit, compact Icon-Tab Inspector, persistent SSD disk cache, and 10 languages.
 
 ---
 
@@ -149,7 +164,7 @@ Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraf
 
 The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scales the clip on the CPU before the hardware encoder gets it. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) says where each row decoded the clip and what limits each number.
 
-**Included codecs.** 10-bit HEVC Main 10, H.264, Apple ProRes 422 and 422 HQ (ProRes export on macOS only), AV1, AAC, and uncompressed PCM (`16-bit` and `24-bit`).
+**Included codecs.** 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, Apple ProRes 422 / 422 HQ / 4444 alpha (ProRes export on macOS; `prores_4444` preserves 10-bit 4:4:4:4 alpha), WebM VP9 Alpha, Avid DNxHR HQ / HQX / 444, AV1 (NVENC / SVT-AV1), OpenEXR 16f/32f and PNG 8/16 RGBA image sequences, plus AAC, Opus, and uncompressed PCM (`16-bit` / `24-bit`) audio.
 
 </details>
 
@@ -171,16 +186,26 @@ The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scale
 
 | Path | Role |
 |---|---|
-| `crates/editor-core` | Timeline schema, math, optical-flow retiming, keyframe curves |
-| `crates/editor-gpu` | Cross-platform `wgpu` Metal/DX12 compositor & color shaders |
-| `crates/editor-ffmpeg-sys` | Vendored LGPL FFmpeg 9.0.2 (`VideoToolbox` / `NVENC` / `MediaFoundation`) |
-| `crates/editor-color` | OpenColorIO colour management, statically linked, baked into 3D LUTs |
-| `crates/editor-vision` | Local Whisper transcription over ONNX Runtime |
-| `crates/editor-engine` | Real-time playback scheduler, cache rings, audio mixer |
-| `crates/editor-addon` | Native Node-API (`napi`) bridge embedded in Electron |
-| `desktop/packages/editor-ui` | React + Vite multi-track UI (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`) |
+| `crates/editor-types` | Zero-dependency shared value types, unified `PropertyId`, 3D transforms, blend/color/error enums |
+| `crates/editor-core` | Pure deterministic domain crate: `Session`, `commands/`, `compose/`, `render_plan/`, expressions, templates, OTIO/FCPXML/EDL/AAF/AE interchange |
+| `crates/editor-media` | FFmpeg demuxer, VFR seek index, lossless trim remux, hardware/software decode & encode |
+| `crates/editor-text` | HarfBuzz shaping, BiDi/CJK/Arabic/emoji fallback, `skrifa` glyph outlines, pluggable `FontProvider` |
+| `crates/editor-lottie` | `dotlottie-rs` + ThorVG vector animation rasterizer |
+| `crates/editor-gpu` | Cross-platform `wgpu` Metal/DX12 compositor, 60+ effects (`effect_chain/`), `scene3d/`, particles, scopes, HDR |
+| `crates/editor-ffmpeg-sys` | Vendored LGPL FFmpeg 9.0.2 (`VideoToolbox` / `NVENC` / `D3D11VA` / `libvpx` / `dav1d` / `SVT-AV1` / `Opus`) |
+| `crates/editor-color` | Statically linked OpenColorIO 2.5 ACES 2.0 colour management baked into 3D LUTs |
+| `crates/editor-vision` | Local ONNX Runtime host for Whisper base transcription and opt-in SAM 2.1 segmentation |
+| `crates/editor-audio-host` | Crash-isolated out-of-process CLAP / VST3 / AU audio plugin host (`editor-audio-worker`) with PDC |
+| `crates/editor-plugins` | Crash-isolated OpenFX 1.5 host (`editor-ofx-worker`) + sandboxed `wasmtime` WASM effect runtime |
+| `crates/editor-engine` | `EngineApi`, DAG `render_graph/`, VRAM+SSD disk cache, `playback/`, 48 kHz audio mixer, trackers, SfM camera solver, `RenderQueue`, `project_collect` |
+| `crates/editor-bridge` | Modular N-API bridge exposing `EngineApi` and keyed viewport streams to Electron workers |
+| `crates/editor-cli` | Standalone `editor` binary (`probe`, `apply`, `catalog`, `frame`, `render`, `export`, `interchange`, `render-queue`, `transcribe`, `captions`) |
+| `crates/editor-addon` | Native Node-API (`.node`) cdylib wrapper over `editor-bridge` |
+| `desktop/packages/editor-ui` | Desktop-first React + Vite UI (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`) |
 | `desktop/packages/mcp-server` | Local stdio MCP server + [scripts/setup-agent.mjs](scripts/setup-agent.mjs) |
 | `skills/video-editor/SKILL.md` | Agent Skill workflow instructions (`npx skills add matteodante/video-editor`) |
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/EXTENDING.md](docs/EXTENDING.md), and [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for deep architecture, plugin/extension APIs, and end-to-end workflows.
 
 </details>
 

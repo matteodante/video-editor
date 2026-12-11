@@ -1,6 +1,6 @@
 # Extending `video-editor`
 
-`video-editor` is dual-licensed (`AGPL-3.0-or-later` + Commercial). Instead of a runtime dynamic-plugin loader with an unstable C ABI, it exposes **compile-time typed extension points** across Rust (`editor-gpu`, `editor-engine`, `editor-bridge`) and TypeScript (`@editor/host-bridge`). Downstream applications compose custom color transforms, pre-composite GPU stages, inspector panels, and cloud workflows in their own repository without patching core shaders or breaking package boundaries.
+`video-editor` is dual-licensed (`AGPL-3.0-or-later` + Commercial). It exposes **compile-time typed extension points** across Rust (`editor-gpu`, `editor-engine`, `editor-bridge`) and TypeScript (`@editor/host-bridge`) for downstream host applications, alongside **crash-isolated and sandboxed runtime plugin hosts** (OpenFX 1.5, WebAssembly, CLAP/VST3/AU audio plugins, and an After Effects ExtendScript JSON bridge) for end-user effects and audio processing.
 
 For example, a downstream `AGPL-3.0-or-later` or commercially licensed desktop application can embed this core unmodified and plug in native stabilization, camera log color transforms, and custom workflows at the composition root.
 
@@ -136,7 +136,16 @@ export const customExtensions: EditorExtensions = {
 mountEditor(customExtensions)
 ```
 
-## 4. Electron Shell & MCP Configuration
+## 4. Runtime Plugin Hosts & Bridges (`2.1.0`)
+
+End-user runtime extensions run outside the editor core process or inside a strict sandbox so third-party crashes never destabilize playback or sessions:
+
+- **OpenFX 1.5 Image Effects (`crates/editor-plugins/`, `editor-ofx-worker`):** Discovers standard `.ofx.bundle` directories, isolates each third-party binary in a dedicated `editor-ofx-worker` subprocess communicating over shared-memory `Rgba32Float` frame buffers, and manages worker lifecycle through the process-wide `OfxPluginPool` singleton. If a plugin crashes (`SIGSEGV`/abort), the host recovers cleanly and marks only that effect slot failed.
+- **Sandboxed WebAssembly Effects (`crates/editor-plugins/`, `wasmtime`):** Loads portable `.wasm` image effect modules via `WasmPluginPool` with **zero WASI**, zero filesystem/network/clock capabilities, and strict per-frame fuel and linear-memory caps.
+- **CLAP / VST3 / AudioUnit Audio Plugins (`crates/editor-audio-host/`, `editor-audio-worker`):** Scans and hosts CLAP 1.2, VST3 (`>= 3.8.0` MIT), and macOS AudioUnit inserts out-of-process over lock-free shared-memory audio rings with automatic per-bus Plugin Delay Compensation (PDC), parameter automation, and optional native plugin editor windows.
+- **After Effects ExtendScript Bridge (`crates/editor-core/src/interchange/ae_bridge.rs`):** Imports structured JSON compositions exported by the bundled ES3 `ae-export-bridge.jsx` script (layers, transforms, keyframes, masks, text, expressions, and solids) directly into schema `2.1` projects via `editor interchange import` or the desktop Interchange dialog.
+
+## 5. Electron Shell & MCP Configuration
 
 Downstream desktop shells call `launchDesktopShell` from `@editor/electron-main/app-shell` and supply host-level options without modifying core shell code:
 

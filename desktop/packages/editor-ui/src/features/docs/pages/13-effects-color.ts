@@ -7,7 +7,7 @@ const page = {
   description:
     'Add and stack GPU effects, grade with wheels and curves, read scopes, apply LUTs, and isolate corrections.',
   category: 'Creative Tools',
-  related: ['keyframes', 'shapes-masks', 'properties'],
+  related: ['keyframes', 'shapes-masks', 'properties', 'plugins'],
   sections: [
     {
       title: 'Add and manage effects',
@@ -32,24 +32,24 @@ const page = {
           rows: [
             [
               'Color',
-              'Brightness, Contrast, Exposure, Saturation, Vibrance, Hue Shift, Temperature, Levels, Curves, Color Wheels, Gradient Map, LUT',
+              'Brightness, Contrast, Exposure, Saturation, Vibrance, Hue Shift, Temperature, Levels, Curves, Hue Curves, Shot Color Match, Color Wheels, Gradient Map, LUT',
             ],
-            ['Blur', 'Gaussian, Box, Motion, Radial, Zoom'],
+            ['Blur', 'Gaussian, Box, Motion, Radial, Zoom, Compound Blur'],
             [
-              'Distort',
-              'Pixelate, RGB Split, Twirl, Wave, Bulge/Pinch, Kaleidoscope, Mirror, Fluted Glass, Ripple Glass, Glass Mosaic, Blocks, Droste, and more',
+              'Distort & Warp',
+              'Puppet Pin, Mesh Warp, Bezier Warp, Liquify, Displacement Map, Pixelate, RGB Split, Twirl, Wave, Bulge/Pinch, Kaleidoscope, Mirror, Fluted Glass, Ripple Glass, Glass Mosaic, Blocks, Droste',
             ],
             [
               'Stylize',
               'Vignette, Film Grain, Sharpen, Glow, Scanlines, CRT, VHS, Halftone, Dither, ASCII, Ink, Pixel Sort, Block Glitch, Color Glitch',
             ],
-            ['Keying', 'Chroma Key (green- and blue-screen removal)'],
+            ['Keying & Roto', 'Upgraded Chroma Key, Luma Key, Set Matte, and opt-in SAM 2.1 AI Roto'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'All effects render on the GPU (WebGPU). Recent additions include **Gradient Map**, **VHS**, **CRT**, **Droste**, **Block Glitch**, the **Ripple Glass** and **Glass Mosaic** distortions, **Ink**, and **Pixel Sort**.',
+          text: 'All built-in effects run natively on the GPU (Metal on macOS, DX12 on Windows) alongside crash-isolated OpenFX 1.5 and sandboxed WASM plugins.',
         },
         {
           kind: 'note',
@@ -116,21 +116,17 @@ const page = {
       ],
     },
     {
-      title: 'LUTs and isolated corrections',
+      title: 'Secondary Color, Keyers, OCIO ACES 2.0 & HDR',
       blocks: [
         {
           kind: 'list',
           items: [
-            'Add the **LUT (.cube)** effect, choose **Import .cube LUT**, then set **Intensity** to blend it in.',
-            '**Secondary Qualifier** keys a correction to a range of hue, saturation, and luminance.',
-            '**Power Window** limits a correction to an ellipse or rectangle mask with feather and invert.',
-            'Add an **adjustment layer** to grade or apply effects to every clip on the tracks below it.',
+            '**Hue Curves**: Shape **Hue vs Hue**, **Hue vs Saturation**, **Hue vs Luminance**, and **Luminance vs Saturation** curves for targeted secondary grading.',
+            '**Shot Color Match**: Pick any reference clip and frame to match exposure and color balance across shots automatically.',
+            '**Chroma Key, Luma Key & AI Roto**: Refine green/blue screens with matte preview and spill suppression, or use the opt-in Apache-2.0 **SAM 2.1** AI Roto provider in the Roto/Keyer inspector section.',
+            '**OpenColorIO & Float32 HDR**: Configure pinned ACES 2.0 configs (or local `.ocio` files) and optional `float32` (`Rgba32Float`) scene-linear compositing in **Project Settings → Color Management**, then toggle **HDR** view on macOS EDR or Windows scRGB displays.',
+            '**LUTs & Adjustment Layers**: Import `.cube` 3D LUTs directly via native file pickers, isolate looks with **Power Windows**, or grade multiple tracks with an **Adjustment Layer**.',
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'LUT import requires a Chromium-based browser.',
         },
       ],
     },
