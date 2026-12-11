@@ -246,7 +246,7 @@ mod suite {
         let mut out = Vec::with_capacity(pixels);
         match info.bit_depth {
             png::BitDepth::Eight => {
-                for px in buf[..pixels * 4].chunks_exact(4) {
+                for px in buf[..pixels * 4].as_chunks::<4>().0 {
                     out.push([
                         f32::from(px[0]) / 255.0,
                         f32::from(px[1]) / 255.0,
@@ -256,7 +256,7 @@ mod suite {
                 }
             }
             png::BitDepth::Sixteen => {
-                for px in buf[..pixels * 8].chunks_exact(8) {
+                for px in buf[..pixels * 8].as_chunks::<8>().0 {
                     let ch = |i: usize| f32::from(u16::from_be_bytes([px[i], px[i + 1]])) / 65535.0;
                     out.push([ch(0), ch(2), ch(4), ch(6)]);
                 }

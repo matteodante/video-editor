@@ -104,6 +104,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/color_match.rs` | `v2` | automatic Shot Color Match ASC CDL and lift/gamma/gain solver with specular outlier clipping and CIE Delta-E metrics |
 | `crates/editor-engine/tests/color_match_oracle.rs` | `v2` | synthetic 24-patch ColorChecker GPU Delta-E recovery oracle for Shot Color Match |
 | `crates/editor-engine/src/gop_cache.rs` | `v2` | per-viewer bounded decoded-GOP frame cache with previous-GOP background prefetch for 2-up trim and backward scrub |
+| `crates/editor-engine/src/render_queue.rs` | `v2` | persistent Rust background Render Queue with atomic JSON persistence, crash recovery, pause/cancel/retry, and progress events |
+| `crates/editor-engine/tests/alpha_delivery.rs` | `v2` | alpha edge-parity and round-trip tests for ProRes 4444, WebM VP9 Alpha, OpenEXR 16f/32f, PNG 8/16, DNxHR, AV1, and Render Queue |
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
@@ -417,6 +419,11 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/effects/utils/hue-curves.test.ts` | `v2` | Vitest specs for Hue Curves helpers |
 | `desktop/packages/editor-ui/src/features/effects/utils/secondary-color-definitions.ts` | `v2` | Hue Curves and Shot Color Match effect catalog definitions |
 | `desktop/packages/editor-ui/src/features/effects/utils/shot-color-match.ts` | `v2` | client Shot Color Match CDL solver adapter |
+| `desktop/packages/editor-ui/src/features/export/components/export-alpha-field.tsx` | `v2` | alpha mode selector (None, Straight, Premultiplied) for alpha-capable export codecs |
+| `desktop/packages/editor-ui/src/features/export/stores/render-queue-store.test.ts` | `v2` | Vitest specs for native Render Queue store sync and fallback |
+| `desktop/packages/editor-ui/src/features/export/utils/alpha-delivery.ts` | `v2` | codec/alpha preset definitions and validation for ProRes 4444, WebM VP9 Alpha, EXR/PNG sequences, DNxHR, and AV1 |
+| `desktop/packages/editor-ui/src/features/export/utils/alpha-delivery.test.ts` | `v2` | Vitest specs for alpha delivery presets and 10-locale completeness |
+| `desktop/packages/editor-ui/src/features/export/utils/native-render-queue-bridge.ts` | `v2` | HostBridge adapter for persistent Rust Render Queue |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/workspaces.json` | `v2` | dockable workspaces, second-monitor transmit, and Collect Project Files strings |
