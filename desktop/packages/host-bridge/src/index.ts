@@ -1,4 +1,14 @@
-export { isViewportKey, VIEWPORT_KEYS } from './session'
+export {
+  classifySessionError,
+  EngineRefusalError,
+  isTransportSessionError,
+  isViewportKey,
+  ProjectionError,
+  stripSessionErrorPrefix,
+  TransportTimeoutError,
+  VIEWPORT_KEYS,
+  WorkerExitedError,
+} from './session'
 export type {
   AutomationLaneName,
   AutomationPointCommand,
@@ -19,7 +29,10 @@ export type {
   PromotedControlCommand,
   SessionBridge,
   SessionDelta,
+  SessionError,
+  SessionErrorKind,
   SessionRecoveredEvent,
+  SessionSnapshot,
   TemplateControlValue,
   TransformPatch,
   ViewportAttachment,

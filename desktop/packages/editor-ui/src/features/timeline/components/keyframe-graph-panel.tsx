@@ -118,6 +118,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     [t],
   )
   const hotkeys = useResolvedHotkeys()
+  const [expressionDockHeight, setExpressionDockHeight] = useState(0)
   const {
     containerRef,
     panelRef,
@@ -127,7 +128,13 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     panelHeaderHeight,
     isResizing,
     handleResizeStart,
-  } = useKeyframeGraphPanelChrome({ isOpen, placement, surface })
+  } = useKeyframeGraphPanelChrome({
+    isOpen,
+    placement,
+    surface,
+    minContentHeightOverride:
+      expressionDockHeight > 0 ? expressionDockHeight + MIN_CONTENT_HEIGHT : 0,
+  })
 
   const valueScrubCreatedKeyframesRef = useRef(new Map<AnimatableProperty, string>())
   const promotedVectorDragIdsRef = useRef(new Map<string, string>())
@@ -578,6 +585,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
           handleRemovePropertyLink,
           handleSetPropertyExpression,
           handleRemovePropertyExpression,
+          onExpressionDockHeightChange: setExpressionDockHeight,
           hiddenVectorPropertyRows,
           compoundPropertyRows,
           compoundSecondaryProperties,

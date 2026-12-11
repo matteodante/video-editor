@@ -319,6 +319,15 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
     },
     revision: async () => rev,
     projectJson: async () => JSON.stringify(currentDoc),
+    snapshot: async (compositionId) => {
+      const key = compositionId ?? '__root__'
+      return {
+        revision: rev,
+        projectJson: JSON.stringify(currentDoc),
+        undoDepth: undoPairs.filter((p) => p.comp === key).length,
+        redoDepth: redoPairs.filter((p) => p.comp === key).length,
+      }
+    },
     saveProject: async () => rev,
     openWithJournal: async (projectJson) => {
       currentDoc = JSON.parse(projectJson) as CanonicalProjectDoc

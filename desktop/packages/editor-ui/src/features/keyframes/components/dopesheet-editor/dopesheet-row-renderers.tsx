@@ -423,9 +423,9 @@ export const DopesheetPropertyRowContent = memo(function DopesheetPropertyRowCon
         <PropertyRowExpressionButton
           linkableProperty={linkableProperty}
           rowLabel={rowLabel}
-          visible={!classic}
+          visible
           canEdit={!!onSetPropertyExpression}
-            disabled={disabled}
+          disabled={disabled}
           rowLocked={rowLocked}
           propertyExpression={propertyExpression}
           onOpenExpression={openPropertyExpressionEditor}

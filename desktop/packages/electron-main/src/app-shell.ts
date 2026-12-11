@@ -51,6 +51,7 @@ import {
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
   SESSION_SAVE_PROJECT_CHANNEL,
+  SESSION_SNAPSHOT_CHANNEL,
   SESSION_UNDO_CHANNEL,
   STOP_CHANNEL,
   VIEWPORT_ATTACH_CHANNEL,
@@ -535,6 +536,10 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     ipcMain.handle(SESSION_PROJECT_JSON_CHANNEL, async () => {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.projectJson()
+    })
+    ipcMain.handle(SESSION_SNAPSHOT_CHANNEL, async (_e, compositionId?: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.sessionSnapshot(compositionId)
     })
     ipcMain.handle(SESSION_SAVE_PROJECT_CHANNEL, async (_e, destination: string, uiMetadataJson?: string) => {
       if (!host) throw new Error('EngineHost is not initialized')

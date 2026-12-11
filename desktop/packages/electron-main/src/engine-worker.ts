@@ -680,6 +680,29 @@ port.on('message', async (event: Electron.MessageEvent) => {
         }
         break
       }
+      case 'sessionSnapshot': {
+        const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
+        if (session) {
+          reply({
+            type: 'sessionSnapshotResult',
+            revision: session.revision(),
+            projectJson: session.projectJson(),
+            undoDepth: typeof session.undoDepth === 'function' ? session.undoDepth(compId) : 0,
+            redoDepth: typeof session.redoDepth === 'function' ? session.redoDepth(compId) : 0,
+          })
+        } else if (playback && typeof playback.projectJson === 'function') {
+          reply({
+            type: 'sessionSnapshotResult',
+            revision: typeof playback.revision === 'function' ? playback.revision() : 0,
+            projectJson: playback.projectJson(),
+            undoDepth: 0,
+            redoDepth: 0,
+          })
+        } else {
+          throw new Error('sessionSnapshot: the engine session is not open')
+        }
+        break
+      }
       case 'queryExpression': {
         if (!session || typeof session.queryExpression !== 'function') {
           throw new Error('queryExpression: the engine session is not open')

@@ -1,7 +1,10 @@
 import { utilityProcess, type UtilityProcess, type WebFrameMain } from 'electron'
 import {
   EMPTY_AUDIO_TELEMETRY,
+  EngineRefusalError,
   isViewportKey,
+  TransportTimeoutError,
+  WorkerExitedError,
   type AudioTelemetry,
   type ColorConfigDescription,
   type EditorCommand,
@@ -14,6 +17,7 @@ import {
   type RamCacheStatus,
   type SessionDelta,
   type SessionRecoveredEvent,
+  type SessionSnapshot,
   type ViewportAttachment,
   type ViewportKey,
 } from '@editor/host-bridge'
@@ -347,12 +351,12 @@ export class EngineHost {
 
   private async spawn(fromRecovery = false): Promise<void> {
     if (this.shuttingDown) {
-      throw new Error('EngineHost is shutting down')
+      throw new WorkerExitedError('EngineHost is shutting down')
     }
     if (!fromRecovery && this.recovering) {
       await this.recovering
       if (this.shuttingDown) {
-        throw new Error('EngineHost is shutting down')
+        throw new WorkerExitedError('EngineHost is shutting down')
       }
     }
     if (this.readyPromise && this.child) return this.readyPromise
@@ -413,7 +417,12 @@ export class EngineHost {
       }
       this.abortStartup = failStartup
       startupTimer = setTimeout(() => {
-        failStartup(new Error(`engine worker timed out starting up after ${startupTimeoutMs}ms`))
+        failStartup(
+          new TransportTimeoutError(`engine worker timed out starting up after ${startupTimeoutMs}ms`, {
+            operation: 'startup',
+            timeoutMs: startupTimeoutMs,
+          }),
+        )
       }, startupTimeoutMs)
 
       child.on('message', (raw: unknown) => {
@@ -467,7 +476,7 @@ export class EngineHost {
         if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
           const entry = this.pending.get(msg.id)!
           this.pending.delete(msg.id)
-          if (msg.type === 'error') entry.reject(new Error(String(msg.message ?? 'engine error')))
+          if (msg.type === 'error') entry.reject(new EngineRefusalError(String(msg.message ?? 'engine error')))
           else entry.resolve(msg)
         }
       })
@@ -495,12 +504,14 @@ export class EngineHost {
         this.forgetSlotsOut()
         this.clearViewportTables()
         this.dropViewerSurfaces()
-        for (const entry of this.pending.values()) entry.reject(new Error(`engine worker exited (${code})`))
+        for (const entry of this.pending.values()) {
+          entry.reject(new WorkerExitedError(`engine worker exited (${code})`, { exitCode: code }))
+        }
         this.pending.clear()
         if (!ready) {
           if (!settled) {
             settled = true
-            reject(new Error(`engine worker exited before ready (${code})`))
+            reject(new WorkerExitedError(`engine worker exited before ready (${code})`, { exitCode: code }))
           }
           return
         }
@@ -1164,10 +1175,16 @@ export class EngineHost {
     timeoutMs: number,
   ): Promise<Record<string, unknown>> {
     const id = this.nextId++
+    const operation = String(msg.type)
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        reject(new Error(`engine worker timed out waiting for ${String(msg.type)}`))
+        reject(
+          new TransportTimeoutError(`engine worker timed out waiting for ${operation}`, {
+            operation,
+            timeoutMs,
+          }),
+        )
       }, timeoutMs)
       this.pending.set(id, {
         resolve: (value) => {
@@ -1184,7 +1201,11 @@ export class EngineHost {
       } catch (err) {
         this.pending.delete(id)
         clearTimeout(timer)
-        reject(err instanceof Error ? err : new Error(String(err)))
+        reject(
+          new WorkerExitedError(err instanceof Error ? err.message : String(err), {
+            cause: err instanceof Error ? err : undefined,
+          }),
+        )
       }
     })
   }
@@ -1197,7 +1218,7 @@ export class EngineHost {
     await this.spawn(fromRecovery)
     const child = this.child
     if (!child) {
-      throw new Error(`engine worker is not running for ${String(msg.type)}`)
+      throw new WorkerExitedError(`engine worker is not running for ${String(msg.type)}`)
     }
     return this.sendWorkerRequest(child, msg, timeoutMs)
   }
@@ -2003,6 +2024,16 @@ export class EngineHost {
     return String(res.projectJson ?? '')
   }
 
+  async sessionSnapshot(compositionId?: string): Promise<SessionSnapshot> {
+    const res = await this.request({ type: 'sessionSnapshot', compositionId }, 15000)
+    return {
+      revision: Number(res.revision ?? 0),
+      projectJson: String(res.projectJson ?? ''),
+      undoDepth: Number(res.undoDepth ?? 0),
+      redoDepth: Number(res.redoDepth ?? 0),
+    }
+  }
+
   /** An expression or template question for the session (JSON request, JSON answer). */
   async queryExpression(request: string): Promise<string> {
     const res = await this.request({ type: 'queryExpression', request }, 15000)
@@ -2020,9 +2051,18 @@ export class EngineHost {
     media?: Record<string, string>,
   ): Promise<number> {
     const clonedMedia = media ? { ...media } : undefined
-    this.activeSession = { journalPath, projectJson, media: clonedMedia }
-    const res = await this.request({ type: 'openWithJournal', projectJson, journalPath, media: clonedMedia }, 15000)
-    return Number(res.revision ?? 0)
+    const candidate = { journalPath, projectJson, media: clonedMedia }
+    this.activeSession = candidate
+    try {
+      const res = await this.request({ type: 'openWithJournal', projectJson, journalPath, media: clonedMedia }, 15000)
+      return Number(res.revision ?? 0)
+    } catch (err) {
+      // Only a genuine refusal clears activeSession; on timeout/crash keep it so recovery can restore it.
+      if (err instanceof EngineRefusalError && this.activeSession === candidate) {
+        this.activeSession = null
+      }
+      throw err
+    }
   }
 
   async checkJournal(journalPath: string): Promise<JournalStatus> {

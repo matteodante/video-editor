@@ -92,6 +92,11 @@ vi.mock('../src/frames', () => ({
 }))
 
 import {
+  EngineRefusalError,
+  TransportTimeoutError,
+  WorkerExitedError,
+} from '@editor/host-bridge'
+import {
   EngineHost,
   ensureWindowsAddonRuntimeEnv,
   type EngineOpenParams,
@@ -1481,6 +1486,66 @@ describe('EngineHost media viewers', () => {
     await expect(host.openViewer('program' as never, viewerSpec())).rejects.toThrow(/not a media viewer key/)
     await expect(host.openViewer('source', viewerSpec({ path: 'clip.mp4' }))).rejects.toThrow(/absolute path/)
     expect(forkedChildren.flatMap((c) => c.posted).some((m) => m.type === 'openViewer')).toBe(false)
+    await host.closeAndShutdown()
+  })
+
+  it('classifies worker errors as EngineRefusalError, exits as WorkerExitedError, timeouts as TransportTimeoutError, and serves sessionSnapshot (#10/#48)', async () => {
+    forkBehavior = (child) => {
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({ type: 'error', id: msg.id, message: 'the item `clip-b` is reversed' }),
+          )
+        } else if (msg.type === 'sessionSnapshot') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'sessionSnapshotResult',
+              id: msg.id,
+              revision: 7,
+              projectJson: '{"schemaVersion":"2.1"}',
+              undoDepth: 3,
+              redoDepth: 1,
+            }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9100))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      startupTimeoutMs: 30,
+      maxRestarts: 0,
+    })
+
+    await expect(host.openWithJournal('{}', '/tmp/j.ndjson')).rejects.toBeInstanceOf(EngineRefusalError)
+
+    const snap = await host.sessionSnapshot('comp-1')
+    expect(snap).toEqual({
+      revision: 7,
+      projectJson: '{"schemaVersion":"2.1"}',
+      undoDepth: 3,
+      redoDepth: 1,
+    })
+
+    // In-flight applyCommand when worker exits rejects with WorkerExitedError.
+    const pendingApply = host.applyCommand({ op: 'setProjectMetadata', master_bus_db: -3 })
+    await vi.waitFor(() =>
+      expect(forkedChildren[0]!.posted.some((m) => m.type === 'applyCommand')).toBe(true),
+    )
+    forkedChildren[0]!.emitExit(1)
+    await expect(pendingApply).rejects.toBeInstanceOf(WorkerExitedError)
+
+    // Startup timeout rejects with TransportTimeoutError.
+    forkBehavior = () => {}
+    await expect(host.applyCommand({ op: 'setProjectMetadata', master_bus_db: -3 })).rejects.toBeInstanceOf(
+      TransportTimeoutError,
+    )
+
     await host.closeAndShutdown()
   })
 })

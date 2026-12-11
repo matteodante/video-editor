@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { stripSessionErrorPrefix } from '@editor/host-bridge'
 import { i18n } from '@/i18n'
 
 /** The edits only the engine session applies; without a session they cannot run at all. */
@@ -10,12 +11,7 @@ export type SessionEditKind = 'ripple' | 'roll' | 'slip' | 'slide' | 'insert' | 
  * needs only the sentence.
  */
 export function sessionRefusalReason(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error)
-  return raw
-    .replace(/^(?:Error:\s*)+/, '')
-    .replace(/^Error invoking remote method '[^']*':\s*/, '')
-    .replace(/^(?:Error:\s*)+/, '')
-    .trim()
+  return stripSessionErrorPrefix(error)
 }
 
 /** The timeline item a refusal names (`the item \`id\` ...`), when it names one. */

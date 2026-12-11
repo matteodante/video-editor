@@ -9,8 +9,8 @@
       "remove": "Rimuovi",
       "cancel": "Annulla",
       "apply": "Applica",
-      "preValue": "Prima dell’espressione",
-      "postValue": "Dopo l’espressione",
+      "preValue": "Pre-espressione",
+      "postValue": "Post-espressione",
       "sourceLabel": "Codice dell’espressione di {{property}}",
       "applyHint": "Ctrl/Cmd+Invio per applicare",
       "checking": "Verifica in corso…",
@@ -23,8 +23,8 @@
       "openGuide": "Apri la guida alla sintassi delle espressioni",
       "closeGuide": "Chiudi la guida alla sintassi delle espressioni",
       "guide": "Guida alla sintassi delle espressioni",
-      "presets": "Preimpostazioni…",
-      "presetsLabel": "Preimpostazioni espressione"
+      "presets": "Preset…",
+      "presetsLabel": "Preset espressione"
     },
     "diagnostic": {
       "compile": "Errore di sintassi",

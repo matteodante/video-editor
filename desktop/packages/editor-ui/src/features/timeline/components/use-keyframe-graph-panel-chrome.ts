@@ -17,6 +17,7 @@ interface KeyframeGraphPanelChromeParams {
   isOpen: boolean
   placement: 'bottom' | 'top' | 'side' | undefined
   surface: KeyframeEditorSurface | undefined
+  minContentHeightOverride?: number
 }
 
 interface KeyframeGraphPanelChrome {
@@ -34,6 +35,7 @@ export function useKeyframeGraphPanelChrome({
   isOpen,
   placement,
   surface,
+  minContentHeightOverride = 0,
 }: KeyframeGraphPanelChromeParams): KeyframeGraphPanelChrome {
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -131,7 +133,8 @@ export function useKeyframeGraphPanelChrome({
     }
   }, [isResizing, placement, maxContentHeight])
 
-  const clampedContentHeight = Math.min(contentHeight, maxContentHeight)
+  const effectiveMinHeight = Math.max(MIN_CONTENT_HEIGHT, minContentHeightOverride)
+  const clampedContentHeight = Math.min(maxContentHeight, Math.max(contentHeight, effectiveMinHeight))
 
   return {
     containerRef,
