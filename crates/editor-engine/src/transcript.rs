@@ -290,6 +290,9 @@ pub fn transcribe_file_with_slots(
         return Err(VisionError::Cancelled.into());
     }
     let mut model = load_model(req)?;
+    if !progress(TranscribeStage::Transcribing, 0.0) {
+        return Err(VisionError::Cancelled.into());
+    }
     let options = TranscribeOptions {
         language: req.language.clone(),
     };

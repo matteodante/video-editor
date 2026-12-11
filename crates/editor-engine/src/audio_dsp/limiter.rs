@@ -281,6 +281,15 @@ impl LimiterProcessor {
         self.enabled
     }
 
+    /// Lookahead delay in samples when active (`24..=496` at 48 kHz).
+    pub fn latency_samples(&self) -> usize {
+        if self.enabled {
+            self.lookahead_samples
+        } else {
+            0
+        }
+    }
+
     pub fn gain_reduction_db(&self) -> f64 {
         self.last_gr_db
     }

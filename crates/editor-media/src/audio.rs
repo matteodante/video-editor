@@ -197,6 +197,10 @@ unsafe fn append(
 }
 
 pub const MIX_SAMPLE_RATE: u32 = 48_000;
+const MONO_16K_SAMPLE_RATE: u32 = 16_000;
+/// Upper bound on initial `Vec::with_capacity` preallocation in `decode_mono_16k_with` (10 min at
+/// 16 kHz = ~38.4 MiB) so corrupt huge container durations cannot OOM-abort before decoding starts.
+const MAX_MONO_16K_INITIAL_CAPACITY: usize = MONO_16K_SAMPLE_RATE as usize * 60 * 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaveformPeaks {
@@ -225,9 +229,12 @@ pub struct AudioDecoder {
     seek_target_sample: Option<u64>,
     swr_scratch: Vec<f32>,
     container_seeks: u64,
-    /// Samples per frame out of the resampler: 2 for the stereo downmix, the source's channel count when
-    /// a channel map picks channels.
+    /// Samples per frame out of the resampler: 2 for the stereo downmix, 1 for mono 16 kHz speech,
+    /// or the source's channel count when a channel map picks channels.
     swr_channels: usize,
+    /// Output sample rate configured on `self.swr` (`MIX_SAMPLE_RATE` for playback/export, `16_000`
+    /// for speech transcription).
+    out_rate: u32,
     /// The source channels played on the left and right when a channel map is set; `None` on a side is
     /// a channel the source does not have, which plays silence.
     pick: Option<[Option<usize>; 2]>,
@@ -241,7 +248,7 @@ unsafe impl Send for AudioDecoder {}
 impl AudioDecoder {
     /// Opens the file's primary audio stream, downmixed to stereo at the mix rate.
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
-        Self::open_with(path, None)
+        Self::open_configured(path, None, MIX_SAMPLE_RATE, 2)
     }
 
     /// Opens the file's primary audio stream and plays only the given channels (0-based, in the stream's
@@ -250,10 +257,21 @@ impl AudioDecoder {
     /// channel count plays silence on its side. An empty map is [`AudioDecoder::open`]. (Files that carry
     /// each channel as its own mono stream expose only their primary stream here.)
     pub fn open_mapped(path: &Path, map: &[u16]) -> Result<Self, DecodeError> {
-        Self::open_with(path, (!map.is_empty()).then_some(map))
+        Self::open_configured(path, (!map.is_empty()).then_some(map), MIX_SAMPLE_RATE, 2)
     }
 
-    fn open_with(path: &Path, map: Option<&[u16]>) -> Result<Self, DecodeError> {
+    /// Opens the file's primary audio stream resampled directly to 16 kHz mono float32 via FFmpeg's
+    /// band-limited `SwrContext` (avoiding high-frequency aliasing).
+    fn open_mono_16k(path: &Path) -> Result<Self, DecodeError> {
+        Self::open_configured(path, None, MONO_16K_SAMPLE_RATE, 1)
+    }
+
+    fn open_configured(
+        path: &Path,
+        map: Option<&[u16]>,
+        out_rate: u32,
+        out_channels: i32,
+    ) -> Result<Self, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain_error("AudioDecoder::open", "path has a NUL"))?;
@@ -313,8 +331,8 @@ impl AudioDecoder {
                 let mut out_layout: ff::AVChannelLayout = std::mem::zeroed();
                 let (swr_channels, pick) = match map {
                     None => {
-                        ff::av_channel_layout_default(&mut out_layout, 2);
-                        (2, None)
+                        ff::av_channel_layout_default(&mut out_layout, out_channels);
+                        (out_channels as usize, None)
                     }
                     Some(map) => {
                         ff::av_channel_layout_copy(&mut out_layout, &in_layout);
@@ -331,7 +349,7 @@ impl AudioDecoder {
                     &mut swr,
                     &out_layout,
                     ff::AVSampleFormat::AV_SAMPLE_FMT_FLT,
-                    MIX_SAMPLE_RATE as i32,
+                    out_rate as i32,
                     &in_layout,
                     (*codec_ctx).sample_fmt,
                     source_rate as i32,
@@ -342,6 +360,12 @@ impl AudioDecoder {
                 ff::av_channel_layout_uninit(&mut out_layout);
                 if r < 0 || swr.is_null() {
                     return Err(av_error("swr_alloc_set_opts2", r));
+                }
+                if out_channels == 1 {
+                    // Normalize multi-channel -> mono downmix matrix so dual-mono stereo sums to
+                    // 0.5 * (L + R) instead of 1/sqrt(2) * (L + R) (preventing +3 dB clipping).
+                    let _ =
+                        ff::av_opt_set(swr.cast(), c"rematrix_maxval".as_ptr(), c"1.0".as_ptr(), 0);
                 }
                 let r = ff::swr_init(swr);
                 if r < 0 {
@@ -385,6 +409,7 @@ impl AudioDecoder {
                     swr_scratch: Vec::with_capacity(8192),
                     container_seeks: 0,
                     swr_channels,
+                    out_rate,
                     pick,
                     discard: Vec::new(),
                 })
@@ -546,6 +571,35 @@ impl AudioDecoder {
         Ok(written)
     }
 
+    fn read_mono_into(&mut self, out_mono: &mut [f32]) -> Result<usize, DecodeError> {
+        let want_frames = out_mono.len();
+        if want_frames == 0 {
+            return Ok(0);
+        }
+        let mut written = 0usize;
+        while written < want_frames {
+            let avail = self.pending.len().saturating_sub(self.pending_start);
+            if avail > 0 {
+                let take = avail.min(want_frames - written);
+                out_mono[written..written + take]
+                    .copy_from_slice(&self.pending[self.pending_start..self.pending_start + take]);
+                self.pending_start += take;
+                self.next_out_sample += take as u64;
+                written += take;
+                if self.pending_start >= self.pending.len() {
+                    self.pending.clear();
+                    self.pending_start = 0;
+                }
+                continue;
+            }
+            if self.eof {
+                break;
+            }
+            self.decode_more()?;
+        }
+        Ok(written)
+    }
+
     fn decode_more(&mut self) -> Result<(), DecodeError> {
         self.pending.clear();
         self.pending_start = 0;
@@ -598,7 +652,7 @@ impl AudioDecoder {
                     let frame_pts = (*self.frame).pts;
                     let nb_in = (*self.frame).nb_samples.max(0);
                     let delay = ff::swr_get_delay(self.swr, self.source_rate as i64).max(0);
-                    let out_cap = (((delay + nb_in as i64) * MIX_SAMPLE_RATE as i64)
+                    let out_cap = (((delay + nb_in as i64) * self.out_rate as i64)
                         / self.source_rate as i64
                         + 32) as usize;
                     self.swr_scratch.resize(out_cap * self.swr_channels, 0.0);
@@ -617,7 +671,7 @@ impl AudioDecoder {
                     if let Some(target) = self.seek_target_sample {
                         let frame_start = if frame_pts != ff::AV_NOPTS_VALUE {
                             let sec = ((frame_pts - self.stream_start_pts) as f64) * tb;
-                            (sec * MIX_SAMPLE_RATE as f64).round() as i64
+                            (sec * self.out_rate as f64).round() as i64
                         } else {
                             target as i64
                         };
@@ -649,7 +703,7 @@ impl AudioDecoder {
     fn push_pending(&mut self, from: usize, to: usize) {
         let (pending, scratch, n) = (&mut self.pending, &self.swr_scratch, self.swr_channels);
         match self.pick {
-            None => pending.extend_from_slice(&scratch[from * 2..to * 2]),
+            None => pending.extend_from_slice(&scratch[from * n..to * n]),
             Some([left, right]) => {
                 for frame in scratch[from * n..to * n].chunks_exact(n) {
                     pending.push(left.map_or(0.0, |c| frame[c]));
@@ -761,8 +815,22 @@ pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, DecodeError> {
     Ok(samples.unwrap_or_default())
 }
 
-/// Decodes `path` to mono 16 kHz `f32`, invoking `on_duration(duration_seconds)` immediately after opening
-/// the container (before allocating the output buffer or reading packets) to create state `S`, and
+fn bounded_mono_16k_initial_capacity(duration_seconds: f64) -> usize {
+    if !duration_seconds.is_finite() || duration_seconds <= 0.0 {
+        return 0;
+    }
+    let expected_f = (duration_seconds * f64::from(MONO_16K_SAMPLE_RATE)).ceil();
+    if !expected_f.is_finite() || expected_f >= MAX_MONO_16K_INITIAL_CAPACITY as f64 {
+        return MAX_MONO_16K_INITIAL_CAPACITY;
+    }
+    (expected_f as usize)
+        .saturating_add(64)
+        .min(MAX_MONO_16K_INITIAL_CAPACITY)
+}
+
+/// Decodes `path` to mono 16 kHz `f32` via a band-limited 16 kHz mono `SwrContext`, invoking
+/// `on_duration(duration_seconds)` immediately after opening the container (before allocating the
+/// output buffer or reading packets) to create state `S`, and
 /// `on_progress(&mut state, fraction, decoded_samples)` after each decoded chunk. Returning `Ok(false)` from
 /// `on_progress` stops decode immediately and returns `Ok((state, None))`.
 pub fn decode_mono_16k_with<S, E>(
@@ -771,31 +839,30 @@ pub fn decode_mono_16k_with<S, E>(
     mut on_progress: impl FnMut(&mut S, f32, usize) -> Result<bool, E>,
     mut map_decode: impl FnMut(DecodeError) -> E,
 ) -> Result<(S, Option<Vec<f32>>), E> {
-    const STRIDE: usize = MIX_SAMPLE_RATE as usize / 16_000;
-    let mut decoder = AudioDecoder::open(path).map_err(&mut map_decode)?;
+    let mut decoder = AudioDecoder::open_mono_16k(path).map_err(&mut map_decode)?;
     let mut state = on_duration(decoder.duration_seconds)?;
-    let expected = (decoder.duration_seconds * 16_000.0).ceil().max(0.0) as usize;
-    let mut mono = Vec::with_capacity(expected.saturating_add(64));
-    let mut buf = vec![0.0_f32; STRIDE * 1024 * 2];
-    let mut carry_sum = 0.0_f32;
-    let mut carry_count = 0usize;
+    let expected = if decoder.duration_seconds.is_finite() && decoder.duration_seconds > 0.0 {
+        let est = (decoder.duration_seconds * f64::from(MONO_16K_SAMPLE_RATE)).ceil();
+        if est.is_finite() && est < usize::MAX as f64 {
+            est as usize
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    let mut mono = Vec::with_capacity(bounded_mono_16k_initial_capacity(decoder.duration_seconds));
+    let mut buf = vec![0.0_f32; 2048];
     loop {
-        let got = decoder
-            .read_stereo_into(&mut buf)
-            .map_err(&mut map_decode)?;
+        let got = decoder.read_mono_into(&mut buf).map_err(&mut map_decode)?;
         if got == 0 {
             break;
         }
-        for i in 0..got {
-            let mid = 0.5 * (buf[i * 2] + buf[i * 2 + 1]);
-            carry_sum += mid;
-            carry_count += 1;
-            if carry_count == STRIDE {
-                mono.push(carry_sum / (STRIDE as f32));
-                carry_sum = 0.0;
-                carry_count = 0;
-            }
-        }
+        mono.extend(
+            buf[..got]
+                .iter()
+                .map(|&s| if s.is_finite() { s } else { 0.0 }),
+        );
         let fraction = if expected > 0 {
             (mono.len() as f32 / expected as f32).clamp(0.0, 1.0)
         } else {
@@ -1086,5 +1153,46 @@ mod tests {
         assert_eq!(dec.read_stereo_into(&mut back_buf).expect("read back"), 512);
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn decode_mono_16k_uses_band_limited_resampler_rejecting_above_nyquist_aliasing() {
+        let path = temp_wav_path("mono16k_antialias");
+        let sr = 48_000u32;
+        let mut samples = Vec::with_capacity(sr as usize * 2);
+        // 12 kHz tone is above the 8 kHz Nyquist of 16 kHz: 3:1 boxcar decimation folds it
+        // into 4 kHz with ~0.33 amplitude (~0.23 RMS), whereas libswresample's anti-aliasing
+        // low-pass filter attenuates it well below -35 dB.
+        for i in 0..sr as usize {
+            let v =
+                (0.8 * (TAU * 12_000.0 * (i as f32 / sr as f32)).sin() * 32767.0).round() as i16;
+            samples.push(v);
+            samples.push(v);
+        }
+        write_wav_s16(&path, sr, 2, &samples);
+
+        let pcm = decode_mono_16k(&path).expect("decode mono 16k");
+        // Ignore the tiny edge transients (first/last 256 samples).
+        let mid = &pcm[256..pcm.len().saturating_sub(256)];
+        let rms = (mid.iter().map(|&s| s * s).sum::<f32>() / mid.len().max(1) as f32).sqrt();
+        assert!(
+            rms < 0.02,
+            "12 kHz tone aliased through 16 kHz resample (rms={rms}, expected < 0.02)"
+        );
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn bounded_mono_16k_initial_capacity_caps_corrupt_durations() {
+        assert_eq!(bounded_mono_16k_initial_capacity(0.0), 0);
+        assert_eq!(bounded_mono_16k_initial_capacity(-5.0), 0);
+        assert_eq!(bounded_mono_16k_initial_capacity(f64::NAN), 0);
+        assert_eq!(bounded_mono_16k_initial_capacity(f64::INFINITY), 0);
+        assert_eq!(
+            bounded_mono_16k_initial_capacity(1e12),
+            MAX_MONO_16K_INITIAL_CAPACITY
+        );
+        assert_eq!(bounded_mono_16k_initial_capacity(10.0), 160_064);
     }
 }

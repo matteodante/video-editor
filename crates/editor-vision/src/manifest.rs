@@ -43,12 +43,23 @@ impl ModelManifest {
     }
 
     /// Memory to reserve before transcribing `audio_seconds` of audio: the measured peak plus the decoded audio
-    /// (16 kHz mono `f32`, 64 kB a second).
+    /// (16 kHz mono `f32`, 64 kB a second). Uses saturating arithmetic so corrupt huge container durations never
+    /// overflow or wrap.
     pub fn reservation_bytes(&self, audio_seconds: f64) -> u64 {
-        let audio = (audio_seconds.max(0.0) * f64::from(crate::provider::SAMPLE_RATE)).ceil()
-            as u64
-            * std::mem::size_of::<f32>() as u64;
-        self.peak_bytes + audio
+        if audio_seconds.is_nan() || audio_seconds <= 0.0 {
+            return self.peak_bytes;
+        }
+        if !audio_seconds.is_finite() {
+            return u64::MAX;
+        }
+        let samples_f = (audio_seconds * f64::from(crate::provider::SAMPLE_RATE)).ceil();
+        let samples = if !samples_f.is_finite() || samples_f >= u64::MAX as f64 {
+            u64::MAX
+        } else {
+            samples_f as u64
+        };
+        let audio = samples.saturating_mul(std::mem::size_of::<f32>() as u64);
+        self.peak_bytes.saturating_add(audio)
     }
 
     pub fn file(&self, name: &str) -> Option<&'static ModelFile> {
@@ -375,5 +386,25 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn reservation_bytes_saturates_on_corrupt_or_non_finite_durations() {
+        assert_eq!(WHISPER_BASE.reservation_bytes(0.0), WHISPER_BASE.peak_bytes);
+        assert_eq!(
+            WHISPER_BASE.reservation_bytes(-100.0),
+            WHISPER_BASE.peak_bytes
+        );
+        assert_eq!(
+            WHISPER_BASE.reservation_bytes(f64::NAN),
+            WHISPER_BASE.peak_bytes
+        );
+        assert_eq!(
+            WHISPER_BASE.reservation_bytes(f64::NEG_INFINITY),
+            WHISPER_BASE.peak_bytes
+        );
+        assert_eq!(WHISPER_BASE.reservation_bytes(f64::INFINITY), u64::MAX);
+        assert_eq!(WHISPER_BASE.reservation_bytes(1e30), u64::MAX);
+        assert_eq!(WHISPER_BASE.reservation_bytes(f64::MAX), u64::MAX);
     }
 }

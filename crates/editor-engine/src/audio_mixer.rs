@@ -32,7 +32,8 @@ use editor_core::audio_dsp::{
 use editor_core::keyframes::interpolate;
 use editor_core::loudness::LoudnessMeter;
 use editor_media::audio::AudioDecoder;
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -434,6 +435,122 @@ pub struct AudioMixer {
     plugin_worker_bin: Option<PathBuf>,
     pdc_plan: PdcPlan,
     plugin_crash_events: Vec<PluginCrashEvent>,
+    /// Topological execution order of strips covering outputs, sends, and acyclic sidechain edges.
+    strip_order: Vec<usize>,
+    /// Effective cycle-free sidechain source index per strip (aligned with `plan.strips`).
+    effective_sidechain: Vec<Option<usize>>,
+}
+
+fn pair_mut<T>(slice: &mut [T], a: usize, b: usize) -> Option<(&mut T, &mut T)> {
+    if a == b || a >= slice.len() || b >= slice.len() {
+        return None;
+    }
+    if a < b {
+        let (left, right) = slice.split_at_mut(b);
+        Some((&mut left[a], &mut right[0]))
+    } else {
+        let (left, right) = slice.split_at_mut(a);
+        Some((&mut right[0], &mut left[b]))
+    }
+}
+
+fn can_reach(adj: &[Vec<usize>], start: usize, goal: usize) -> bool {
+    let mut visited = vec![false; adj.len()];
+    let mut stack = vec![start];
+    visited[start] = true;
+    while let Some(node) = stack.pop() {
+        if node == goal {
+            return true;
+        }
+        for &next in &adj[node] {
+            if !visited[next] {
+                visited[next] = true;
+                stack.push(next);
+            }
+        }
+    }
+    false
+}
+
+/// Computes a deterministic topological execution order over `strips` honoring outputs, sends, and
+/// sidechain edges. Any sidechain edge that would introduce a cycle with audio routing or earlier
+/// sidechain edges is rejected cleanly (`effective_sidechain[v] = None`).
+fn build_strip_schedule(
+    strips: &[MixStrip],
+    order: &mut Vec<usize>,
+    effective_sidechain: &mut Vec<Option<usize>>,
+) {
+    let n = strips.len();
+    order.clear();
+    effective_sidechain.clear();
+    effective_sidechain.resize(n, None);
+    if n == 0 {
+        return;
+    }
+
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (u, strip) in strips.iter().enumerate() {
+        if let Some(v) = strip.output
+            && v < n
+            && v != u
+            && !adj[u].contains(&v)
+        {
+            adj[u].push(v);
+        }
+        for send in &strip.sends {
+            let v = send.target;
+            if v < n && v != u && !adj[u].contains(&v) {
+                adj[u].push(v);
+            }
+        }
+    }
+
+    for (v, strip) in strips.iter().enumerate() {
+        if let Some(u) = strip.sidechain_source
+            && u < n
+            && u != v
+            && !can_reach(&adj, v, u)
+        {
+            effective_sidechain[v] = Some(u);
+            if !adj[u].contains(&v) {
+                adj[u].push(v);
+            }
+        }
+    }
+
+    let mut indegree = vec![0usize; n];
+    for edges in &adj {
+        for &v in edges {
+            indegree[v] += 1;
+        }
+    }
+
+    let mut ready = BinaryHeap::new();
+    for (i, &deg) in indegree.iter().enumerate() {
+        if deg == 0 {
+            ready.push(Reverse(i));
+        }
+    }
+
+    order.reserve(n.saturating_sub(order.capacity()));
+    while let Some(Reverse(u)) = ready.pop() {
+        order.push(u);
+        for &v in &adj[u] {
+            indegree[v] -= 1;
+            if indegree[v] == 0 {
+                ready.push(Reverse(v));
+            }
+        }
+    }
+
+    // Defensive fallback if malformed input routing contained an audio cycle.
+    if order.len() < n {
+        for i in 0..n {
+            if !order.contains(&i) {
+                order.push(i);
+            }
+        }
+    }
 }
 
 fn resolve_paths_into(
@@ -521,6 +638,8 @@ impl AudioMixer {
             plugin_worker_bin: None,
             pdc_plan: PdcPlan::default(),
             plugin_crash_events: Vec::new(),
+            strip_order: Vec::new(),
+            effective_sidechain: Vec::new(),
         };
         mixer.install(plan, files);
         mixer
@@ -572,6 +691,8 @@ impl AudioMixer {
             plugin_worker_bin: Some(worker_bin),
             pdc_plan: PdcPlan::default(),
             plugin_crash_events: Vec::new(),
+            strip_order: Vec::new(),
+            effective_sidechain: Vec::new(),
         };
         mixer.install(plan, files);
         mixer
@@ -592,10 +713,12 @@ impl AudioMixer {
             .position(|s| s.id == strip_id)
             .and_then(|idx| self.strips.get(idx))
             .map_or(0, |st| {
-                st.plugins
+                let plugin_lat = st
+                    .plugins
                     .iter()
                     .map(|p| p.handle.active_latency_samples())
-                    .fold(0u32, u32::saturating_add)
+                    .fold(0u32, u32::saturating_add);
+                st.dsp.latency_samples().saturating_add(plugin_lat)
             })
     }
 
@@ -890,6 +1013,24 @@ impl AudioMixer {
             }
         }
 
+        let routing_same = same_strips
+            && self.plan.strips.iter().zip(&plan.strips).all(|(a, b)| {
+                a.output == b.output
+                    && a.sidechain_source == b.sidechain_source
+                    && a.sends.len() == b.sends.len()
+                    && a.sends
+                        .iter()
+                        .zip(&b.sends)
+                        .all(|(x, y)| x.target == y.target)
+            });
+        if !routing_same {
+            build_strip_schedule(
+                &plan.strips,
+                &mut self.strip_order,
+                &mut self.effective_sidechain,
+            );
+        }
+
         self.bus_eq = plan
             .bus_audio_eq
             .as_ref()
@@ -907,8 +1048,11 @@ impl AudioMixer {
     }
 
     fn recompute_pdc(&mut self) {
-        let has_plugins = self.strips.iter().any(|st| !st.plugins.is_empty());
-        if !has_plugins && self.pdc_plan.master_latency_samples == 0 {
+        let has_latency = self
+            .strips
+            .iter()
+            .any(|st| st.dsp.latency_samples() > 0 || !st.plugins.is_empty());
+        if !has_latency && self.pdc_plan.master_latency_samples == 0 {
             return;
         }
         let nodes: Vec<PdcStripNode> = self
@@ -917,11 +1061,13 @@ impl AudioMixer {
             .iter()
             .zip(&self.strips)
             .map(|(strip, st)| {
-                let insert_latency_samples = st
+                let plugin_latency = st
                     .plugins
                     .iter()
                     .map(|p| p.handle.active_latency_samples())
                     .fold(0u32, u32::saturating_add);
+                let insert_latency_samples =
+                    st.dsp.latency_samples().saturating_add(plugin_latency);
                 PdcStripNode {
                     insert_latency_samples,
                     output: strip.output,
@@ -1162,74 +1308,107 @@ impl AudioMixer {
             }
         }
 
-        // Strips run in signal order: everything a strip feeds comes later in the list.
+        // Strips run in topological order across outputs, sends, and acyclic sidechain edges so
+        // every strip feeding or sidechaining another has already produced its post-fader buffer.
         let mut pdc_dirty = false;
-        for i in 0..plan.strips.len() {
+        let samples_len = frames * 2;
+        for order_pos in 0..self.strip_order.len() {
+            let i = self.strip_order[order_pos];
             let strip = &plan.strips[i];
-            let (head, tail) = self.strips.split_at_mut(i + 1);
-            let (prev, current_slice) = head.split_at_mut(i);
-            let s = &mut current_slice[0];
             if strip.muted {
-                // Silent, sends included; the loudness windows see the silence.
-                self.master32[..frames * 2].fill(0.0);
-                s.loudness.push_interleaved(&self.master32[..frames * 2]);
+                // Zero the strip buffer so muted audio never leaks into downstream sidechains,
+                // sends, or outputs; the loudness windows see the silence.
+                let s = &mut self.strips[i];
+                s.input[..samples_len].fill(0.0);
+                self.master32[..samples_len].fill(0.0);
+                s.loudness.push_interleaved(&self.master32[..samples_len]);
                 continue;
             }
-            if s.dsp.is_active() {
-                let sidechain = strip.sidechain_source.and_then(|sc_idx| {
-                    if sc_idx < i {
-                        Some(&prev[sc_idx].input[..frames * 2])
-                    } else if sc_idx > i {
-                        tail.get(sc_idx - i - 1).map(|st| &st.input[..frames * 2])
-                    } else {
-                        None
+            if self.strips[i].dsp.is_active() {
+                if let Some(sc_idx) = self.effective_sidechain.get(i).copied().flatten() {
+                    if let Some((s, sc)) = pair_mut(&mut self.strips, i, sc_idx) {
+                        s.dsp.process_block(
+                            &mut s.input[..samples_len],
+                            Some(&sc.input[..samples_len]),
+                        );
+                        s.gain_reduction_db =
+                            s.gain_reduction_db.max(s.dsp.gain_reduction_db() as f32);
                     }
-                });
-                s.dsp.process_block(&mut s.input[..frames * 2], sidechain);
-                s.gain_reduction_db = s.gain_reduction_db.max(s.dsp.gain_reduction_db() as f32);
+                } else {
+                    let s = &mut self.strips[i];
+                    s.dsp.process_block(&mut s.input[..samples_len], None);
+                    s.gain_reduction_db = s.gain_reduction_db.max(s.dsp.gain_reduction_db() as f32);
+                }
             }
-            if !s.plugins.is_empty() {
+            if !self.strips[i].plugins.is_empty() {
+                let s = &mut self.strips[i];
                 for active in &mut s.plugins {
                     let prev_lat = active.handle.active_latency_samples();
                     let crashed = active
                         .handle
-                        .process_interleaved_f64(&mut s.input[..frames * 2], frames);
+                        .process_interleaved_f64(&mut s.input[..samples_len], frames);
                     if crashed || active.handle.active_latency_samples() != prev_lat {
                         pdc_dirty = true;
                     }
                 }
             }
             for (send_idx, send) in strip.sends.iter().enumerate() {
-                if send.pre_fader {
-                    let target = &mut tail[send.target - i - 1].input;
-                    s.send_delays[send_idx].process_add(&s.input, target, send.gain, frames);
+                if send.pre_fader
+                    && let Some((s, target)) = pair_mut(&mut self.strips, i, send.target)
+                {
+                    s.send_delays[send_idx].process_add(
+                        &s.input,
+                        &mut target.input,
+                        send.gain,
+                        frames,
+                    );
                 }
             }
-            for f in 0..frames {
-                s.input[f * 2] *= s.gain_l[f];
-                s.input[f * 2 + 1] *= s.gain_r[f];
+            {
+                let s = &mut self.strips[i];
+                for f in 0..frames {
+                    s.input[f * 2] *= s.gain_l[f];
+                    s.input[f * 2 + 1] *= s.gain_r[f];
+                }
             }
             for (send_idx, send) in strip.sends.iter().enumerate() {
-                if !send.pre_fader {
-                    let target = &mut tail[send.target - i - 1].input;
-                    s.send_delays[send_idx].process_add(&s.input, target, send.gain, frames);
+                if !send.pre_fader
+                    && let Some((s, target)) = pair_mut(&mut self.strips, i, send.target)
+                {
+                    s.send_delays[send_idx].process_add(
+                        &s.input,
+                        &mut target.input,
+                        send.gain,
+                        frames,
+                    );
                 }
             }
-            let dest = match strip.output {
-                Some(o) => &mut tail[o - i - 1].input,
-                None => &mut self.master,
-            };
-            s.output_delay.process_add(&s.input, dest, 1.0, frames);
-            for f in 0..frames {
-                let (l, r) = (s.input[f * 2] as f32, s.input[f * 2 + 1] as f32);
-                s.peak[0] = s.peak[0].max(l.abs());
-                s.peak[1] = s.peak[1].max(r.abs());
-                s.sum_sq[0] += f64::from(l) * f64::from(l);
-                s.sum_sq[1] += f64::from(r) * f64::from(r);
-                self.master32[f * 2] = l;
-                self.master32[f * 2 + 1] = r;
+            match strip.output {
+                Some(o) => {
+                    if let Some((s, target)) = pair_mut(&mut self.strips, i, o) {
+                        s.output_delay
+                            .process_add(&s.input, &mut target.input, 1.0, frames);
+                    }
+                }
+                None => {
+                    let s = &mut self.strips[i];
+                    s.output_delay
+                        .process_add(&s.input, &mut self.master, 1.0, frames);
+                }
             }
-            s.loudness.push_interleaved(&self.master32[..frames * 2]);
+            {
+                let s = &mut self.strips[i];
+                for f in 0..frames {
+                    let (l, r) = (s.input[f * 2] as f32, s.input[f * 2 + 1] as f32);
+                    s.peak[0] = s.peak[0].max(l.abs());
+                    s.peak[1] = s.peak[1].max(r.abs());
+                    s.sum_sq[0] += f64::from(l) * f64::from(l);
+                    s.sum_sq[1] += f64::from(r) * f64::from(r);
+                    self.master32[f * 2] = l;
+                    self.master32[f * 2 + 1] = r;
+                }
+                s.loudness.push_interleaved(&self.master32[..samples_len]);
+            }
         }
         if pdc_dirty {
             for st in &mut self.strips {
@@ -2213,6 +2392,291 @@ mod tests {
             "block 1 sample 0 dropped to zero ({}) from stateless WSOLA reset; pos {first_block_pos}->{second_block_pos}",
             block[0]
         );
+
+        let _ = fs::remove_file(&wav_path);
+    }
+
+    #[test]
+    fn builtin_channel_strip_dsp_latency_is_included_in_pdc_without_external_plugins() {
+        use editor_core::audio::mixer::{MixStrip, StripKind};
+        use editor_core::audio_dsp::ChannelStripDsp;
+
+        let mut proc = ChannelStripProcessor::new(DSP_SAMPLE_RATE);
+        assert_eq!(proc.latency_samples(), 0);
+
+        let mut dsp_vi = ChannelStripDsp::default();
+        dsp_vi.voice_isolation.enabled = true;
+        dsp_vi.voice_isolation.amount = 0.7;
+        proc.update_config(&dsp_vi);
+        assert_eq!(proc.latency_samples(), 256);
+
+        let mut dsp_all = dsp_vi.clone();
+        dsp_all.limiter.enabled = true;
+        dsp_all.limiter.lookahead_ms = 5.0; // 240 samples at 48 kHz
+        dsp_all.loudness_normalizer.enabled = true; // 240 samples at 48 kHz
+        proc.update_config(&dsp_all);
+        assert_eq!(proc.latency_samples(), 256 + 240 + 240);
+
+        dsp_all.bypass = true;
+        proc.update_config(&dsp_all);
+        assert_eq!(proc.latency_samples(), 0);
+
+        // Two parallel tracks: Track 0 has Voice Isolation (256 samples), Track 1 is dry.
+        let make_plan = |vi_enabled: bool| {
+            let mut dsp0 = ChannelStripDsp::default();
+            dsp0.voice_isolation.enabled = vi_enabled;
+            dsp0.voice_isolation.amount = 0.8;
+            AudioPlan {
+                fps: 30.0,
+                rate: Rate::new(30, 1),
+                duration_in_frames: 60,
+                master_db: 0.0,
+                bus_audio_eq: None,
+                clips: Vec::new(),
+                transitions: Vec::new(),
+                strips: vec![
+                    MixStrip {
+                        id: "track-vi".into(),
+                        kind: StripKind::Track,
+                        volume_db: 0.0,
+                        pan: 0.0,
+                        muted: false,
+                        output: None,
+                        sends: Vec::new(),
+                        volume_lane: Vec::new(),
+                        pan_lane: Vec::new(),
+                        dsp: dsp0,
+                        sidechain_source: None,
+                        plugins: Vec::new(),
+                    },
+                    MixStrip {
+                        id: "track-dry".into(),
+                        kind: StripKind::Track,
+                        volume_db: 0.0,
+                        pan: 0.0,
+                        muted: false,
+                        output: None,
+                        sends: Vec::new(),
+                        volume_lane: Vec::new(),
+                        pan_lane: Vec::new(),
+                        dsp: ChannelStripDsp::default(),
+                        sidechain_source: None,
+                        plugins: Vec::new(),
+                    },
+                ],
+            }
+        };
+
+        let mut mixer = AudioMixer::new(Arc::new(make_plan(true)), HashMap::new());
+        assert_eq!(mixer.strip_latency_samples("track-vi"), 256);
+        assert_eq!(mixer.total_pdc_latency_samples(), 256);
+        assert_eq!(mixer.pdc_plan().strips[0].output_delay_samples, 0);
+        assert_eq!(mixer.pdc_plan().strips[1].output_delay_samples, 256);
+
+        // Disabling DSP updates PDC back to 0 immediately.
+        mixer.update(Arc::new(make_plan(false)), HashMap::new());
+        assert_eq!(mixer.strip_latency_samples("track-vi"), 0);
+        assert_eq!(mixer.total_pdc_latency_samples(), 0);
+        assert_eq!(mixer.pdc_plan().strips[1].output_delay_samples, 0);
+    }
+
+    #[test]
+    fn sidechain_topological_order_supports_bus_ducking_rejects_cycles_and_zeroes_muted_sources() {
+        use editor_core::audio::mixer::{MixStrip, StripKind};
+        use editor_core::audio_dsp::ChannelStripDsp;
+
+        let wav_path = std::env::temp_dir().join(format!(
+            "audio_mixer_sidechain_test_{}.wav",
+            std::process::id()
+        ));
+        let sr = 48_000u32;
+        let frames_total = sr as usize / 2;
+        let data_bytes = (frames_total * 2 * 2) as u32;
+        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&sr.to_le_bytes());
+        wav.extend_from_slice(&(sr * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_bytes.to_le_bytes());
+        for i in 0..frames_total {
+            let v = (0.8 * (std::f32::consts::TAU * 440.0 * (i as f32 / sr as f32)).sin() * 32767.0)
+                .round() as i16;
+            wav.extend_from_slice(&v.to_le_bytes());
+            wav.extend_from_slice(&v.to_le_bytes());
+        }
+        fs::write(&wav_path, &wav).expect("write test wav");
+
+        let make_clip = |id: &str, track_id: &str, strip: usize| AudioClip {
+            id: id.into(),
+            track_id: track_id.into(),
+            media_id: "m0".into(),
+            from: 0,
+            duration_in_frames: 15,
+            source_start: 0,
+            source_start_exact: 0.0,
+            source_rate: Rate::new(30, 1),
+            volume_db: 0.0,
+            volume_keyframes: Vec::new(),
+            fade_in: Fade {
+                frames: 0,
+                curve: 0.0,
+                curve_x: 0.52,
+            },
+            fade_out: Fade {
+                frames: 0,
+                curve: 0.0,
+                curve_x: 0.52,
+            },
+            muted: false,
+            speed: 1.0,
+            is_reversed: false,
+            pitch_semitones: 0.0,
+            eq: None,
+            ducking: None,
+            strip,
+            channel_map: None,
+        };
+
+        let mut music_dsp = ChannelStripDsp::default();
+        music_dsp.compressor.enabled = true;
+        music_dsp.compressor.threshold_db = -24.0;
+        music_dsp.compressor.ratio = 8.0;
+        music_dsp.compressor.attack_ms = 1.0;
+        music_dsp.compressor.release_ms = 50.0;
+        music_dsp.compressor.sidechain_strip_id = Some("bus-dialogue".into());
+
+        // Strip 0: music track (sidechains from bus-dialogue at index 2!)
+        // Strip 1: dialogue track (outputs to bus-dialogue at index 2)
+        // Strip 2: dialogue bus (outputs to Master)
+        let build_plan = |dialogue_bus_muted: bool| AudioPlan {
+            fps: 30.0,
+            rate: Rate::new(30, 1),
+            duration_in_frames: 15,
+            master_db: 0.0,
+            bus_audio_eq: None,
+            clips: vec![
+                make_clip("c-music", "track-music", 0),
+                make_clip("c-dialogue", "track-dialogue", 1),
+            ],
+            transitions: Vec::new(),
+            strips: vec![
+                MixStrip {
+                    id: "track-music".into(),
+                    kind: StripKind::Track,
+                    volume_db: 0.0,
+                    pan: 0.0,
+                    muted: false,
+                    output: None,
+                    sends: Vec::new(),
+                    volume_lane: Vec::new(),
+                    pan_lane: Vec::new(),
+                    dsp: music_dsp.clone(),
+                    sidechain_source: Some(2),
+                    plugins: Vec::new(),
+                },
+                MixStrip {
+                    id: "track-dialogue".into(),
+                    kind: StripKind::Track,
+                    volume_db: 0.0,
+                    pan: 0.0,
+                    muted: false,
+                    output: Some(2),
+                    sends: Vec::new(),
+                    volume_lane: Vec::new(),
+                    pan_lane: Vec::new(),
+                    dsp: ChannelStripDsp::default(),
+                    sidechain_source: None,
+                    plugins: Vec::new(),
+                },
+                MixStrip {
+                    id: "bus-dialogue".into(),
+                    kind: StripKind::Bus,
+                    volume_db: 0.0,
+                    pan: 0.0,
+                    muted: dialogue_bus_muted,
+                    output: None,
+                    sends: Vec::new(),
+                    volume_lane: Vec::new(),
+                    pan_lane: Vec::new(),
+                    dsp: ChannelStripDsp::default(),
+                    sidechain_source: None,
+                    plugins: Vec::new(),
+                },
+            ],
+        };
+
+        let files = HashMap::from([("m0".into(), wav_path.clone())]);
+        let mut mixer = AudioMixer::new(Arc::new(build_plan(false)), files.clone());
+        // Topological order must run track-dialogue (1) -> bus-dialogue (2) -> track-music (0).
+        assert_eq!(mixer.strip_order, vec![1, 2, 0]);
+        assert_eq!(mixer.effective_sidechain, vec![Some(2), None, None]);
+
+        let mut out = vec![0.0_f32; BLOCK_FRAMES * 2];
+        for b in 0..4usize {
+            mixer.mix_block((b * BLOCK_FRAMES) as u64, &mut out, 1.0, false);
+        }
+        let gr_active = mixer.strip_meters()[0].gain_reduction_db;
+        assert!(
+            gr_active > 6.0,
+            "music track sidechained from dialogue bus must duck (got {gr_active} dB GR)"
+        );
+
+        // When bus-dialogue is muted, its buffer must be zeroed so zero muted audio leaks into sidechain.
+        let mut muted_mixer = AudioMixer::new(Arc::new(build_plan(true)), files);
+        for b in 0..4usize {
+            muted_mixer.mix_block((b * BLOCK_FRAMES) as u64, &mut out, 1.0, false);
+        }
+        let gr_muted = muted_mixer.strip_meters()[0].gain_reduction_db;
+        assert!(
+            gr_muted < 0.01,
+            "muted sidechain bus must not leak into compressor (got {gr_muted} dB GR)"
+        );
+
+        // Cycle rejection: A sidechains B and B sidechains A -> second edge rejected cleanly.
+        let cyclic = vec![
+            MixStrip {
+                id: "a".into(),
+                kind: StripKind::Track,
+                volume_db: 0.0,
+                pan: 0.0,
+                muted: false,
+                output: None,
+                sends: Vec::new(),
+                volume_lane: Vec::new(),
+                pan_lane: Vec::new(),
+                dsp: ChannelStripDsp::default(),
+                sidechain_source: Some(1),
+                plugins: Vec::new(),
+            },
+            MixStrip {
+                id: "b".into(),
+                kind: StripKind::Track,
+                volume_db: 0.0,
+                pan: 0.0,
+                muted: false,
+                output: None,
+                sends: Vec::new(),
+                volume_lane: Vec::new(),
+                pan_lane: Vec::new(),
+                dsp: ChannelStripDsp::default(),
+                sidechain_source: Some(0),
+                plugins: Vec::new(),
+            },
+        ];
+        let mut order = Vec::new();
+        let mut eff = Vec::new();
+        build_strip_schedule(&cyclic, &mut order, &mut eff);
+        assert_eq!(order.len(), 2);
+        assert_eq!(eff, vec![Some(1), None]);
+        assert_eq!(order, vec![1, 0]);
 
         let _ = fs::remove_file(&wav_path);
     }

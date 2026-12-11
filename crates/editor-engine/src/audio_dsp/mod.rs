@@ -100,6 +100,20 @@ impl ChannelStripProcessor {
                 || self.loudness_normalizer.is_active())
     }
 
+    /// Total algorithmic latency in samples introduced by active channel-strip DSP processors
+    /// (Voice Isolation: 256, Limiter lookahead: 24..=496, Loudness Normalizer: 240 at 48 kHz).
+    pub fn latency_samples(&self) -> u32 {
+        if self.bypass {
+            return 0;
+        }
+        let total = self
+            .voice_isolation
+            .latency_samples()
+            .saturating_add(self.limiter.latency_samples())
+            .saturating_add(self.loudness_normalizer.latency_samples());
+        u32::try_from(total).unwrap_or(u32::MAX)
+    }
+
     /// Live compressor gain reduction in dB (`>= 0.0`) from the most recent block.
     pub fn compressor_gain_reduction_db(&self) -> f64 {
         if self.bypass {

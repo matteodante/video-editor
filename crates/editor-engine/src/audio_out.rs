@@ -147,6 +147,8 @@ pub struct AudioClock {
     played_epoch: AtomicU64,
     output_rate: AtomicU32,
     output_channels: AtomicU32,
+    /// Total mixer PDC latency (samples) currently compensated in live presentation timestamps.
+    pdc_latency_samples: AtomicU32,
     /// How long each `mix_block` of the worker took while playing, in wall time and in the worker's CPU
     /// time (see [`AudioClock::mix_timing`]).
     mix_wall: BlockTimes,
@@ -179,12 +181,18 @@ impl AudioClock {
             played_epoch: AtomicU64::new(u64::MAX),
             output_rate: AtomicU32::new(0),
             output_channels: AtomicU32::new(0),
+            pdc_latency_samples: AtomicU32::new(0),
             mix_wall: BlockTimes::new(),
             mix_cpu: BlockTimes::new(),
             inline_opens: AtomicU64::new(0),
             ahead_opens: AtomicU64::new(0),
             mix: Mutex::new(MixSnapshot::default()),
         }
+    }
+
+    /// Total mixer PDC latency (samples) currently compensated in presentation timestamps.
+    pub fn pdc_latency_samples(&self) -> u32 {
+        self.pdc_latency_samples.load(Ordering::Acquire)
     }
 
     /// Whether the worker raised itself for a device: the time-constraint policy on macOS, the playback
@@ -952,6 +960,7 @@ fn build_48k_stereo_stream(
 
 #[derive(Clone, Copy)]
 struct ActiveSpan {
+    start_sample: u64,
     end_sample: Option<u64>,
     repeat_sample: Option<u64>,
     rate_num: u32,
@@ -962,6 +971,7 @@ struct ActiveSpan {
 impl Default for ActiveSpan {
     fn default() -> Self {
         Self {
+            start_sample: 0,
             end_sample: None,
             repeat_sample: None,
             rate_num: 1,
@@ -969,6 +979,16 @@ impl Default for ActiveSpan {
             timeline_frac: 0.0,
         }
     }
+}
+
+/// Converts a raw mixed timeline sample position into the audible presentation sample after
+/// subtracting the mixer's cumulative PDC pipeline latency (clamped at `0` and at the active
+/// playback start so live A/V stays synced without jumping backwards on non-zero play/seek).
+#[inline]
+fn pdc_presentation_sample(raw_next: u64, pdc_latency_samples: u32, span_start: u64) -> u64 {
+    raw_next
+        .saturating_sub(u64::from(pdc_latency_samples))
+        .max(span_start)
 }
 
 fn resolve_span_bounds(
@@ -1081,6 +1101,9 @@ fn audio_thread(
     editor_media::thread::mark_playback();
     let mut mixer = AudioMixer::new(plan, files);
     mixer.enable_open_ahead();
+    clock
+        .pdc_latency_samples
+        .store(mixer.total_pdc_latency_samples(), Ordering::Release);
     let mut live = if force_headless {
         None
     } else {
@@ -1124,6 +1147,9 @@ fn audio_thread(
             match cmd {
                 AudioCmd::Update(p, f) => {
                     mixer.update(p, f);
+                    clock
+                        .pdc_latency_samples
+                        .store(mixer.total_pdc_latency_samples(), Ordering::Release);
                     if playing {
                         mixer.prepare_at(mix_sample);
                     }
@@ -1145,6 +1171,7 @@ fn audio_thread(
                         resolve_span_bounds(end_frame, repeat_frame, rate, total_frames, fps);
                     mix_sample = start_sample;
                     span = ActiveSpan {
+                        start_sample,
                         end_sample,
                         repeat_sample,
                         rate_num: rate.0.max(1),
@@ -1169,6 +1196,7 @@ fn audio_thread(
                 }
                 AudioCmd::Seek(s) => {
                     mix_sample = s;
+                    span.start_sample = s;
                     span.timeline_frac = 0.0;
                     draining_end_since = None;
                     mixer.seek(s);
@@ -1205,11 +1233,18 @@ fn audio_thread(
             continue;
         }
 
-        if let Some(end_s) = span.end_sample
+        let pdc_pre = mixer.total_pdc_latency_samples();
+        let effective_end = match (span.end_sample, span.repeat_sample) {
+            (Some(end_s), None) => Some(end_s.saturating_add(u64::from(pdc_pre))),
+            (end, _) => end,
+        };
+
+        if let Some(end_s) = effective_end
             && mix_sample >= end_s
         {
             if let Some(rep_s) = span.repeat_sample {
                 mix_sample = rep_s;
+                span.start_sample = rep_s;
                 span.timeline_frac = 0.0;
                 draining_end_since = None;
                 mixer.seek(rep_s);
@@ -1300,11 +1335,11 @@ fn audio_thread(
         }
 
         let out_frames = if is_unit_rate {
-            match span.end_sample {
+            match effective_end {
                 Some(end_s) => (end_s - mix_sample).min(BLOCK_FRAMES as u64) as usize,
                 None => BLOCK_FRAMES,
             }
-        } else if let Some(end_s) = span.end_sample {
+        } else if let Some(end_s) = effective_end {
             let rem = (end_s.saturating_sub(mix_sample) as f64) - span.timeline_frac;
             let max_out = (rem / rate_f64).ceil().max(1.0) as usize;
             BLOCK_FRAMES.min(max_out)
@@ -1324,22 +1359,24 @@ fn audio_thread(
         interval.start();
         let cpu_started = editor_media::thread::thread_cpu_time();
         let mix_started = Instant::now();
-        let (meter, src_frames, next_frac) = if is_unit_rate {
+        let (meter, src_frames, next_frac, pdc_latency) = if is_unit_rate {
             let meter = mixer.mix_block(mix_sample, &mut block[..out_frames * 2], mon_g, mon_m);
+            let pdc = mixer.total_pdc_latency_samples();
             for i in 0..out_frames {
+                let raw_next = mix_sample + i as u64 + 1;
                 push_frames[i] = RingFrame {
                     epoch,
-                    next_sample: mix_sample + i as u64 + 1,
+                    next_sample: pdc_presentation_sample(raw_next, pdc, span.start_sample),
                     l: block[i * 2],
                     r: block[i * 2 + 1],
                 };
             }
-            (meter, out_frames, 0.0)
+            (meter, out_frames, 0.0, pdc)
         } else {
             let adv = span.timeline_frac + (out_frames as f64) * rate_f64;
             let mut src_frames = adv.floor() as usize;
             let mut next_frac = adv - (src_frames as f64);
-            if let Some(end_s) = span.end_sample {
+            if let Some(end_s) = effective_end {
                 let max_src = (end_s - mix_sample) as usize;
                 if src_frames >= max_src {
                     src_frames = max_src;
@@ -1369,18 +1406,23 @@ fn audio_thread(
                 block[..out_frames * 2].fill(0.0);
                 MixMeter::default()
             };
+            let pdc = mixer.total_pdc_latency_samples();
             for i in 0..out_frames {
                 let step = ((span.timeline_frac + ((i + 1) as f64) * rate_f64).floor() as usize)
                     .min(src_frames);
+                let raw_next = mix_sample + step as u64;
                 push_frames[i] = RingFrame {
                     epoch,
-                    next_sample: mix_sample + step as u64,
+                    next_sample: pdc_presentation_sample(raw_next, pdc, span.start_sample),
                     l: block[i * 2],
                     r: block[i * 2 + 1],
                 };
             }
-            (meter, src_frames, next_frac)
+            (meter, src_frames, next_frac, pdc)
         };
+        clock
+            .pdc_latency_samples
+            .store(pdc_latency, Ordering::Release);
         let took = mix_started.elapsed();
         let cpu = cpu_started.zip(editor_media::thread::thread_cpu_time());
         interval.finish();
@@ -1396,16 +1438,23 @@ fn audio_thread(
         if let Some(ref mut l) = live {
             let pushed = l.prod.push_slice(&push_frames[..out_frames]);
             if pushed > 0 {
-                mix_sample = push_frames[pushed - 1].next_sample;
+                if is_unit_rate {
+                    mix_sample += pushed as u64;
+                } else {
+                    let pushed_src = ((span.timeline_frac + (pushed as f64) * rate_f64).floor()
+                        as usize)
+                        .min(src_frames);
+                    mix_sample += pushed_src as u64;
+                }
                 span.timeline_frac = if pushed == out_frames { next_frac } else { 0.0 };
             }
-            if span.repeat_sample.is_none() && span.end_sample.is_some_and(|e| mix_sample >= e) {
+            if span.repeat_sample.is_none() && effective_end.is_some_and(|e| mix_sample >= e) {
                 clock.span_end_epoch.store(epoch, Ordering::Release);
             }
             if pending_start_clock {
                 prefilled_frames += pushed;
                 if prefilled_frames >= LIVE_START_PREFILL_FRAMES
-                    || span.end_sample.is_some_and(|e| mix_sample >= e)
+                    || effective_end.is_some_and(|e| mix_sample >= e)
                     || l.prod.vacant_len() < BLOCK_FRAMES
                 {
                     pending_start_clock = false;
@@ -1416,7 +1465,8 @@ fn audio_thread(
         } else {
             mix_sample += src_frames as u64;
             span.timeline_frac = next_frac;
-            clock.advance_clock_if_epoch(epoch, mix_sample);
+            let presented = pdc_presentation_sample(mix_sample, pdc_latency, span.start_sample);
+            clock.advance_clock_if_epoch(epoch, presented);
             let block_dur = Duration::from_secs_f64((out_frames as f64) / (AUDIO_MIX_RATE as f64));
             next_headless_tick += block_dur;
             if next_headless_tick + Duration::from_millis(100) < Instant::now() {
@@ -1732,5 +1782,76 @@ mod tests {
             consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
         }
         assert_eq!(underruns(), before, "the span ended");
+    }
+
+    #[test]
+    fn pdc_presentation_sample_subtracts_latency_and_clamps_cleanly() {
+        assert_eq!(pdc_presentation_sample(0, 256, 0), 0);
+        assert_eq!(pdc_presentation_sample(100, 256, 0), 0);
+        assert_eq!(pdc_presentation_sample(256, 256, 0), 0);
+        assert_eq!(pdc_presentation_sample(512, 256, 0), 256);
+        assert_eq!(pdc_presentation_sample(48_100, 256, 48_000), 48_000);
+        assert_eq!(pdc_presentation_sample(48_512, 256, 48_000), 48_256);
+    }
+
+    #[test]
+    fn headless_playback_compensates_audio_clock_for_mixer_pdc_latency() {
+        use editor_core::audio::mixer::{MixStrip, StripKind};
+        use editor_core::audio_dsp::ChannelStripDsp;
+        use editor_core::time::Rate;
+
+        let mut dsp = ChannelStripDsp::default();
+        dsp.voice_isolation.enabled = true;
+        dsp.voice_isolation.amount = 1.0; // 256-sample latency
+
+        let plan = AudioPlan {
+            fps: 30.0,
+            rate: Rate::new(30, 1),
+            duration_in_frames: 30,
+            master_db: 0.0,
+            bus_audio_eq: None,
+            clips: Vec::new(),
+            transitions: Vec::new(),
+            strips: vec![MixStrip {
+                id: "track-vi".into(),
+                kind: StripKind::Track,
+                volume_db: 0.0,
+                pan: 0.0,
+                muted: false,
+                output: None,
+                sends: Vec::new(),
+                volume_lane: Vec::new(),
+                pan_lane: Vec::new(),
+                dsp,
+                sidechain_source: None,
+                plugins: Vec::new(),
+            }],
+        };
+
+        let output = AudioOutput::spawn_headless(Arc::new(plan), HashMap::new());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while output.clock().pdc_latency_samples() != 256 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(output.clock().pdc_latency_samples(), 256);
+
+        // Play bounded 1-frame span (1600 samples @ 30fps): with 256-sample PDC tail flush,
+        // clock must converge to 1600 (never running 256 samples ahead).
+        output.play_span(&Span {
+            from: 0,
+            end: Some(1),
+            rate: (1, 1),
+            repeat: None,
+        });
+        let play_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < play_deadline {
+            let t = output.telemetry();
+            if !t.playing && t.sample_position >= 1_600 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let tel = output.telemetry();
+        assert_eq!(tel.sample_position, 1_600);
     }
 }

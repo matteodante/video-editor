@@ -85,8 +85,16 @@ if (!ocioDir) {
   )
 }
 
-console.log('1/6 Building release editor-addon and editor-cli...')
+console.log('1/6 Building release editor-addon, editor-cli, editor-audio-worker, and editor-ofx-worker...')
 run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
+  cwd: repoRoot,
+  env: releaseCargoEnv(repoRoot),
+})
+run('cargo', ['build', '--release', '-p', 'editor-audio-host', '--bin', 'editor-audio-worker'], {
+  cwd: repoRoot,
+  env: releaseCargoEnv(repoRoot),
+})
+run('cargo', ['build', '--release', '-p', 'editor-plugins', '--bin', 'editor-ofx-worker'], {
   cwd: repoRoot,
   env: releaseCargoEnv(repoRoot),
 })
@@ -110,6 +118,8 @@ const cargoTargetDir = process.env.CARGO_TARGET_DIR
   : path.join(repoRoot, 'target')
 const addonBin = path.join(cargoTargetDir, 'release/editor_addon.dll')
 const editorBin = path.join(cargoTargetDir, 'release/editor.exe')
+const audioWorkerBin = path.join(cargoTargetDir, 'release/editor-audio-worker.exe')
+const ofxWorkerBin = path.join(cargoTargetDir, 'release/editor-ofx-worker.exe')
 const ffmpegRootDir = resolveVendorDir('ffmpeg/windows-x86_64', 'bin/avcodec-63.dll')
 const ffmpegBinDir = path.join(ffmpegRootDir, 'bin')
 const dxcDir = resolveVendorDir('dxc/windows-x86_64', 'dxcompiler.dll')
@@ -208,8 +218,12 @@ if (existsSync(winIconSrc)) {
 
 const packagedAddon = path.join(distDir, 'editor_bridge.node')
 const packagedEditor = path.join(binDir, 'editor.exe')
+const packagedAudioWorker = path.join(binDir, 'editor-audio-worker.exe')
+const packagedOfxWorker = path.join(binDir, 'editor-ofx-worker.exe')
 copyFileSync(addonBin, packagedAddon)
 copyFileSync(editorBin, packagedEditor)
+copyFileSync(audioWorkerBin, packagedAudioWorker)
+copyFileSync(ofxWorkerBin, packagedOfxWorker)
 
 copyFileSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
 copyFileSync(path.join(repoRoot, 'scripts/setup-agent.mjs'), path.join(mcpDir, 'setup-agent.mjs'))

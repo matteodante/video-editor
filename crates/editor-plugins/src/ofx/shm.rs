@@ -12,7 +12,7 @@ use crate::ofx::platform::{
 };
 use std::collections::BTreeMap;
 use std::process::Child;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const HOST_SPIN_ITERS: u32 = 4_000;
@@ -342,14 +342,26 @@ impl WorkerFrameChannel {
 
     /// Blocks until the host submits a frame render request or requests shutdown.
     pub fn wait_request(&self) -> Option<WorkerFrameRequest> {
+        self.wait_request_with_stop(None)
+    }
+
+    /// Blocks until the host submits a frame render request, requests shutdown, or `parent_eof`
+    /// becomes `true` (indicating the host process died / closed its stdin pipe).
+    pub fn wait_request_with_stop(
+        &self,
+        parent_eof: Option<&AtomicBool>,
+    ) -> Option<WorkerFrameRequest> {
         let h = self.region.header();
         loop {
+            if parent_eof.is_some_and(|f| f.load(Ordering::Acquire)) {
+                return None;
+            }
             for _ in 0..WORKER_SPIN_ITERS {
                 let st = h.state.load(Ordering::Acquire);
                 if st == STATE_HOST_READY {
                     return Some(self.read_request_metadata());
                 }
-                if st == STATE_SHUTDOWN {
+                if st == STATE_SHUTDOWN || parent_eof.is_some_and(|f| f.load(Ordering::Relaxed)) {
                     return None;
                 }
                 std::hint::spin_loop();
@@ -361,7 +373,7 @@ impl WorkerFrameChannel {
                 h.worker_sleeping.store(0, Ordering::Release);
                 return Some(self.read_request_metadata());
             }
-            if st == STATE_SHUTDOWN {
+            if st == STATE_SHUTDOWN || parent_eof.is_some_and(|f| f.load(Ordering::Acquire)) {
                 h.worker_sleeping.store(0, Ordering::Release);
                 return None;
             }

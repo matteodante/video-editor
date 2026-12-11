@@ -103,6 +103,66 @@ impl DecodedWindow {
     fn is_silent(&self) -> bool {
         self.no_speech_prob > NO_SPEECH_THRESHOLD && self.avg_logprob < LOGPROB_THRESHOLD
     }
+
+    /// Suppress a window that is either silent or still fails fallback quality thresholds
+    /// (repetitive looping or low confidence) after exhausting all fallback temperatures.
+    fn should_suppress(&self) -> bool {
+        self.is_silent() || self.needs_fallback()
+    }
+}
+
+/// Computes `(start, end)` bounds (in seconds) for a single-segment window where `slices` is empty,
+/// honoring the leading timestamp token (`tokens.first()`) when present.
+fn single_segment_bounds(
+    tokens: &[u32],
+    ts_begin: u32,
+    offset: f64,
+    window_seconds: f64,
+) -> (f64, f64) {
+    let ts = |t: u32| f64::from(t - ts_begin) * TIME_PRECISION;
+    let start_rel = tokens
+        .first()
+        .copied()
+        .filter(|&t| t >= ts_begin)
+        .map_or(0.0, |t| ts(t).min(window_seconds));
+    let end_rel = tokens
+        .iter()
+        .rev()
+        .find(|&&t| t >= ts_begin)
+        .map_or(window_seconds, |&t| ts(t).min(window_seconds));
+    let end_rel = if end_rel > start_rel {
+        end_rel
+    } else {
+        window_seconds.max(start_rel)
+    };
+    (offset + start_rel, offset + end_rel)
+}
+
+/// Drives temperature fallback over `TEMPERATURES`, polling `should_continue` before each
+/// temperature so cancellation returns `VisionError::Cancelled` immediately without executing
+/// remaining temperatures.
+fn run_temperature_fallback<F>(
+    seed: u64,
+    should_continue: &mut dyn FnMut() -> bool,
+    mut decode_at: F,
+) -> Result<DecodedWindow, VisionError>
+where
+    F: FnMut(f32, &mut Sampler, &mut dyn FnMut() -> bool) -> Result<DecodedWindow, VisionError>,
+{
+    let mut attempt = None;
+    for (i, &temperature) in TEMPERATURES.iter().enumerate() {
+        if !should_continue() {
+            return Err(VisionError::Cancelled);
+        }
+        let mut sampler = Sampler::new(seed ^ ((i as u64) << 56));
+        let decoded = decode_at(temperature, &mut sampler, should_continue)?;
+        let done = !decoded.needs_fallback();
+        attempt = Some(decoded);
+        if done {
+            break;
+        }
+    }
+    attempt.ok_or_else(|| VisionError::InvalidModel("no decoding temperatures".into()))
 }
 
 /// Bytes of `text` over its zlib-compressed size: repetitive (looping) text compresses well.
@@ -355,7 +415,11 @@ impl Whisper {
         language: u32,
         temperature: f32,
         sampler: &mut Sampler,
+        should_continue: &mut dyn FnMut() -> bool,
     ) -> Result<DecodedWindow, VisionError> {
+        if !should_continue() {
+            return Err(VisionError::Cancelled);
+        }
         let transcribe = self
             .generation
             .task_to_id
@@ -374,6 +438,9 @@ impl Whisper {
         let mut sum_logprob = 0.0f32;
         let eot = self.generation.eos_token_id;
         loop {
+            if !should_continue() {
+                return Err(VisionError::Cancelled);
+            }
             self.apply_rules(&mut logits, &tokens);
             let next = if temperature > 0.0 {
                 sample(&logits, temperature, sampler)
@@ -406,25 +473,18 @@ impl Whisper {
     }
 
     /// Decodes a window greedily, then at each higher temperature while the result loops or is unsure; keeps the
-    /// last attempt, as OpenAI's `decode_with_fallback`.
+    /// last attempt, as OpenAI's `decode_with_fallback`. Polls `should_continue` before each temperature and each
+    /// token step so cancellation aborts immediately without holding `ACTIVE_TRANSCRIPTION`.
     fn decode_with_fallback(
         &mut self,
         encoder_states: &DynValue,
         language: u32,
         seed: u64,
+        should_continue: &mut dyn FnMut() -> bool,
     ) -> Result<DecodedWindow, VisionError> {
-        let mut attempt = None;
-        for (i, &temperature) in TEMPERATURES.iter().enumerate() {
-            let mut sampler = Sampler::new(seed ^ ((i as u64) << 56));
-            let decoded =
-                self.decode_window(encoder_states, language, temperature, &mut sampler)?;
-            let done = !decoded.needs_fallback();
-            attempt = Some(decoded);
-            if done {
-                break;
-            }
-        }
-        attempt.ok_or_else(|| VisionError::InvalidModel("no decoding temperatures".into()))
+        run_temperature_fallback(seed, should_continue, |temperature, sampler, keep_going| {
+            self.decode_window(encoder_states, language, temperature, sampler, keep_going)
+        })
     }
 
     /// Memory diagnosis: decodes the first 30 s window of `samples` in stages and calls `after(stage, detail)` once
@@ -883,10 +943,12 @@ impl TranscriptProvider for Whisper {
             }
             None => None,
         };
+        let mut fallback_language: Option<(String, u32)> = None;
         let mut segments = Vec::new();
         let mut seek = 0usize;
         while seek < total_frames {
-            if !progress(seek as f32 / total_frames as f32) {
+            let base_progress = seek as f32 / total_frames as f32;
+            if !progress(base_progress) {
                 return Err(VisionError::Cancelled);
             }
             let window_frames = (total_frames - seek).min(WINDOW_FRAMES);
@@ -895,19 +957,33 @@ impl TranscriptProvider for Whisper {
             let offset = seek as f64 / 100.0;
             let window_seconds = window_frames as f64 / 100.0;
             let states = self.encode(&samples[from..to])?;
-            let lang_id = match &language {
-                Some((_, id)) => *id,
+            if !progress(base_progress) {
+                return Err(VisionError::Cancelled);
+            }
+            let (lang_id, detected_lang) = match &language {
+                Some((_, id)) => (*id, None),
                 None => {
                     let detected = self.detect_language(&states)?;
                     let id = detected.1;
-                    language = Some(detected);
-                    id
+                    (id, Some(detected))
                 }
             };
-            let decoded = self.decode_with_fallback(&states, lang_id, seek as u64 + 1)?;
-            if decoded.is_silent() {
+            let decoded =
+                self.decode_with_fallback(&states, lang_id, seek as u64 + 1, &mut || {
+                    progress(base_progress)
+                })?;
+            if decoded.should_suppress() {
                 seek += window_frames;
                 continue;
+            }
+            // Only lock auto-detected language on voiced non-silent windows so a quiet/silent
+            // leading window cannot pin the entire clip to a misdetected language.
+            if let Some(detected) = detected_lang {
+                if voicing.has_voiced_in(seek, seek + window_frames) {
+                    language = Some(detected);
+                } else {
+                    fallback_language.get_or_insert(detected);
+                }
             }
             let DecodedWindow { tokens, probs, .. } = decoded;
             let ts = |t: u32| f64::from(t - ts_begin) * TIME_PRECISION;
@@ -942,13 +1018,8 @@ impl TranscriptProvider for Whisper {
                     (last_ts - ts_begin) as usize * INPUT_STRIDE
                 }
             } else {
-                let duration = tokens
-                    .iter()
-                    .rev()
-                    .find(|&&t| t > ts_begin)
-                    .map_or(window_seconds, |&t| ts(t).min(window_seconds));
-                if let Some(s) = self.segment(&tokens, &probs, offset, offset + duration, &voicing)
-                {
+                let (start, end) = single_segment_bounds(&tokens, ts_begin, offset, window_seconds);
+                if let Some(s) = self.segment(&tokens, &probs, start, end, &voicing) {
                     segments.push(s);
                 }
                 window_frames
@@ -961,7 +1032,10 @@ impl TranscriptProvider for Whisper {
         }
         progress(1.0);
         Ok(SpeechTranscript {
-            language: language.map(|(code, _)| code).unwrap_or_default(),
+            language: language
+                .or(fallback_language)
+                .map(|(code, _)| code)
+                .unwrap_or_default(),
             segments,
             silences: voicing
                 .silences(MIN_SILENCE_SECONDS)
@@ -1101,5 +1175,88 @@ mod tests {
             vec!["Hello", "world."]
         );
         assert!((en[1].1 - 0.7).abs() < 1e-5);
+    }
+
+    #[test]
+    fn single_segment_bounds_preserves_initial_timestamp_token() {
+        let ts_begin = 50_364u32;
+        // <|1.20|> (60 * 0.02s) .. <|4.80|> (240 * 0.02s)
+        let tokens = [ts_begin + 60, 100, 101, ts_begin + 240];
+        let (s, e) = single_segment_bounds(&tokens, ts_begin, 10.0, 30.0);
+        assert!((s - 11.20).abs() < 1e-6, "start={s}");
+        assert!((e - 14.80).abs() < 1e-6, "end={e}");
+
+        // Leading timestamp only (no closing timestamp): end falls back to offset + window_seconds.
+        let open_end = [ts_begin + 150, 100, 101];
+        let (s2, e2) = single_segment_bounds(&open_end, ts_begin, 30.0, 20.0);
+        assert!((s2 - 33.0).abs() < 1e-6, "start={s2}");
+        assert!((e2 - 50.0).abs() < 1e-6, "end={e2}");
+    }
+
+    #[test]
+    fn exhausted_fallback_windows_are_suppressed() {
+        let window = |avg_logprob, no_speech_prob, compression_ratio| DecodedWindow {
+            tokens: Vec::new(),
+            probs: Vec::new(),
+            avg_logprob,
+            no_speech_prob,
+            compression_ratio,
+        };
+        assert!(!window(-0.3, 0.05, 1.4).should_suppress());
+        // Exhausted T=1.0 looping hallucination (high compression ratio, low no_speech_prob).
+        assert!(window(-0.4, 0.1, 3.8).should_suppress());
+        // Exhausted T=1.0 low-confidence hallucination.
+        assert!(window(-1.8, 0.2, 1.5).should_suppress());
+        // Silent window.
+        assert!(window(-1.5, 0.85, 1.2).should_suppress());
+    }
+
+    #[test]
+    fn voicing_sanitizes_non_finite_pcm_and_distinguishes_silent_vs_voiced_windows() {
+        // Window 0 (30 s): silence + injected NaN / +/-Inf poison values.
+        // Window 1 (2 s): clear voiced 440 Hz tone.
+        let mut samples = vec![0.0_f32; mel::WINDOW_SAMPLES + 32_000];
+        samples[10] = f32::NAN;
+        samples[500] = f32::INFINITY;
+        samples[900] = f32::NEG_INFINITY;
+        for (i, s) in samples[mel::WINDOW_SAMPLES..].iter_mut().enumerate() {
+            *s = 0.5 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 16_000.0).sin();
+        }
+        let voicing = Voicing::from_samples(&samples);
+        assert!(
+            !voicing.has_voiced_in(0, mel::WINDOW_FRAMES),
+            "silent window 0 with NaN/Inf must not be marked voiced"
+        );
+        assert!(
+            voicing.has_voiced_in(mel::WINDOW_FRAMES, mel::WINDOW_FRAMES + 200),
+            "voiced window 1 must be marked voiced"
+        );
+    }
+
+    #[test]
+    fn temperature_fallback_aborts_immediately_on_cooperative_cancellation() {
+        let mut temps_tried = 0usize;
+        let mut checks = 0usize;
+        let mut should_continue = || {
+            checks += 1;
+            // Allow first temperature to run, cancel before second temperature begins.
+            checks <= 1
+        };
+        let res = run_temperature_fallback(1, &mut should_continue, |_temp, _sampler, _| {
+            temps_tried += 1;
+            // Force needs_fallback() == true so fallback would normally continue to T=0.2..1.0.
+            Ok(DecodedWindow {
+                tokens: Vec::new(),
+                probs: Vec::new(),
+                avg_logprob: -2.0,
+                no_speech_prob: 0.1,
+                compression_ratio: 3.5,
+            })
+        });
+        assert!(matches!(res, Err(VisionError::Cancelled)));
+        assert_eq!(
+            temps_tried, 1,
+            "cancelled fallback must not execute remaining temperatures"
+        );
     }
 }

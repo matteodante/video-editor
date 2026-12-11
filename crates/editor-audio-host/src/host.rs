@@ -7,43 +7,75 @@
 //! tracks), emits a structured [`PluginCrashEvent`], and supports clean one-click [`reload`].
 
 use crate::ffi::audio_shm::{MAX_PARAM_CHANGES_PER_BLOCK, ParamChangeSlot};
+use crate::ffi::shm::WorkerJobObject;
 use crate::ipc::HostAudioChannel;
 use crate::{
     DEFAULT_SAMPLE_RATE, MAX_IPC_FRAMES, PluginCrashEvent, PluginHostError, PluginInstanceConfig,
     PluginSlotState,
 };
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(100);
+
+static NEXT_SHM_ID: AtomicU64 = AtomicU64::new(1);
 
 fn worker_exe_name() -> String {
     format!("editor-audio-worker{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// Locates the `editor-audio-worker` binary using an explicit override, `EDITOR_AUDIO_WORKER_BIN`,
-/// or directories adjacent to the current executable (including Cargo `target/<profile>/deps/..`).
+/// packaged `resources/app/bin` (or macOS `Resources/app/bin`) fallbacks beside `current_exe()`,
+/// directories adjacent to the current executable (including Cargo `target/<profile>/deps/..`),
+/// or `CARGO_TARGET_DIR/{debug,release}`.
 pub fn resolve_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, PluginHostError> {
+    resolve_worker_binary_with(
+        explicit,
+        std::env::var_os("EDITOR_AUDIO_WORKER_BIN"),
+        std::env::current_exe().ok().as_deref(),
+        std::env::var_os("CARGO_TARGET_DIR"),
+    )
+}
+
+fn resolve_worker_binary_with(
+    explicit: Option<&Path>,
+    env_override: Option<OsString>,
+    current_exe: Option<&Path>,
+    cargo_target_dir: Option<OsString>,
+) -> Result<PathBuf, PluginHostError> {
     if let Some(path) = explicit
         && path.is_file()
     {
         return Ok(path.to_path_buf());
     }
-    if let Some(env_path) = std::env::var_os("EDITOR_AUDIO_WORKER_BIN") {
+    if let Some(env_path) = env_override {
         let p = PathBuf::from(env_path);
         if p.is_file() {
             return Ok(p);
         }
     }
     let name = worker_exe_name();
-    if let Ok(exe) = std::env::current_exe()
+    if let Some(exe) = current_exe
         && let Some(dir) = exe.parent()
     {
-        for ancestor in dir.ancestors().take(5) {
+        for ancestor in dir.ancestors().take(6) {
             for cand in [
                 ancestor.join(&name),
+                ancestor
+                    .join("resources")
+                    .join("app")
+                    .join("bin")
+                    .join(&name),
+                ancestor
+                    .join("Resources")
+                    .join("app")
+                    .join("bin")
+                    .join(&name),
+                ancestor.join("bin").join(&name),
                 ancestor.join("debug").join(&name),
                 ancestor.join("release").join(&name),
             ] {
@@ -53,7 +85,7 @@ pub fn resolve_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, PluginH
             }
         }
     }
-    if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
+    if let Some(target_dir) = cargo_target_dir {
         let base = PathBuf::from(target_dir);
         for profile in ["debug", "release"] {
             let cand = base.join(profile).join(&name);
@@ -63,7 +95,7 @@ pub fn resolve_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, PluginH
         }
     }
     Err(PluginHostError::WorkerSpawn(format!(
-        "could not locate `{name}` binary beside executable or in CARGO_TARGET_DIR"
+        "could not locate `{name}` binary beside executable, in resources/app/bin, or in CARGO_TARGET_DIR"
     )))
 }
 
@@ -76,11 +108,14 @@ fn now_ms() -> u64 {
 struct LiveWorker {
     child: Child,
     channel: HostAudioChannel,
+    stdin_guard: Option<ChildStdin>,
+    _job: Option<WorkerJobObject>,
 }
 
 impl LiveWorker {
     fn shutdown(mut self) {
         self.channel.signal_shutdown();
+        drop(self.stdin_guard.take());
         let deadline = std::time::Instant::now() + Duration::from_millis(50);
         while std::time::Instant::now() < deadline {
             if matches!(self.child.try_wait(), Ok(Some(_))) {
@@ -109,7 +144,6 @@ pub struct OutOfProcessPluginSlot {
     in_r: Vec<f32>,
     out_l: Vec<f32>,
     out_r: Vec<f32>,
-    spawn_seq: u64,
 }
 
 impl OutOfProcessPluginSlot {
@@ -141,7 +175,6 @@ impl OutOfProcessPluginSlot {
             in_r: vec![0.0; MAX_IPC_FRAMES],
             out_l: vec![0.0; MAX_IPC_FRAMES],
             out_r: vec![0.0; MAX_IPC_FRAMES],
-            spawn_seq: 0,
         };
         slot.launch_worker()?;
         Ok(slot)
@@ -301,19 +334,8 @@ impl OutOfProcessPluginSlot {
 
     fn launch_worker(&mut self) -> Result<(), PluginHostError> {
         let worker_bin = resolve_worker_binary(self.worker_bin.as_deref())?;
-        self.spawn_seq = self.spawn_seq.wrapping_add(1);
-        let shm_name = format!(
-            "ed_ap_{}_{}_{}_{}",
-            std::process::id(),
-            now_ms() & 0xFFFFF,
-            self.spawn_seq,
-            self.config
-                .slot_id
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .take(8)
-                .collect::<String>()
-        );
+        let shm_seq = NEXT_SHM_ID.fetch_add(1, Ordering::Relaxed);
+        let shm_name = format!("ed_ap_{:x}_{:x}", std::process::id(), shm_seq);
         let channel = HostAudioChannel::create(&shm_name, self.watchdog_timeout)?;
 
         let mut cmd = Command::new(&worker_bin);
@@ -330,20 +352,26 @@ impl OutOfProcessPluginSlot {
             &self.sample_rate.to_string(),
             "--latency",
             &self.config.initial_latency_samples.to_string(),
+            "--watch-parent-stdin",
         ]);
         if let Some(&gain) = self.config.parameters.get(&crate::worker::PARAM_GAIN) {
             cmd.args(["--gain", &gain.to_string()]);
         }
-        cmd.stdin(Stdio::null())
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
 
         let mut child = cmd.spawn().map_err(|e| {
             PluginHostError::WorkerSpawn(format!("failed to spawn {}: {e}", worker_bin.display()))
         })?;
+        let stdin_guard = child.stdin.take();
+        let job = WorkerJobObject::new_kill_on_close()
+            .ok()
+            .and_then(|j| j.assign(&child).ok().map(|()| j));
         let latency = match channel.wait_worker_ready(&mut child, DEFAULT_STARTUP_TIMEOUT) {
             Ok(lat) => lat,
             Err(err) => {
+                drop(stdin_guard);
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(err);
@@ -351,7 +379,12 @@ impl OutOfProcessPluginSlot {
         };
 
         self.reported_latency_samples = latency;
-        self.live = Some(LiveWorker { child, channel });
+        self.live = Some(LiveWorker {
+            child,
+            channel,
+            stdin_guard,
+            _job: job,
+        });
         self.pending_params.clear();
         for (&param_id, &value) in &self.config.parameters {
             // Do not re-arm a test crash parameter automatically upon user reload.
@@ -406,5 +439,60 @@ impl Drop for OutOfProcessPluginSlot {
         if let Some(live) = self.live.take() {
             live.shutdown();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_worker_binary_finds_packaged_resources_app_bin_and_macos_helper_bundle() {
+        let base = std::env::temp_dir().join(format!(
+            "ed_audio_resolve_{}_{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let name = worker_exe_name();
+
+        // Windows portable / installed layout: `<AppDir>/Video Editor.exe` -> `<AppDir>/resources/app/bin/<name>`
+        let win_root = base.join("win_app");
+        let win_bin = win_root
+            .join("resources")
+            .join("app")
+            .join("bin")
+            .join(&name);
+        std::fs::create_dir_all(win_bin.parent().unwrap()).unwrap();
+        std::fs::write(&win_bin, b"stub").unwrap();
+        let win_exe = win_root.join("Video Editor.exe");
+        let found_win = resolve_worker_binary_with(None, None, Some(&win_exe), None).unwrap();
+        assert_eq!(found_win, win_bin);
+
+        // macOS Electron utilityProcess Helper layout:
+        // `<App>.app/Contents/Frameworks/App Helper.app/Contents/MacOS/App Helper`
+        // -> `<App>.app/Contents/Resources/app/bin/<name>` (4 ancestors up from MacOS)
+        let mac_contents = base.join("Video Editor.app").join("Contents");
+        let mac_bin = mac_contents
+            .join("Resources")
+            .join("app")
+            .join("bin")
+            .join(&name);
+        std::fs::create_dir_all(mac_bin.parent().unwrap()).unwrap();
+        std::fs::write(&mac_bin, b"stub").unwrap();
+        let mac_helper_exe = mac_contents
+            .join("Frameworks")
+            .join("Video Editor Helper.app")
+            .join("Contents")
+            .join("MacOS")
+            .join("Video Editor Helper");
+        let found_mac =
+            resolve_worker_binary_with(None, None, Some(&mac_helper_exe), None).unwrap();
+        assert_eq!(
+            std::fs::canonicalize(&found_mac).unwrap(),
+            std::fs::canonicalize(&mac_bin).unwrap()
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

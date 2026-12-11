@@ -52,10 +52,16 @@ fn main() -> ExitCode {
     let mut sample_rate = DEFAULT_SAMPLE_RATE;
     let mut initial_latency = 0u32;
     let mut initial_gain = 1.0_f32;
+    let mut watch_parent_stdin = false;
 
     let mut i = 0;
     while i < args.len() {
         let key = args[i].as_str();
+        if key == "--watch-parent-stdin" {
+            watch_parent_stdin = true;
+            i += 1;
+            continue;
+        }
         let val = args.get(i + 1).map(String::as_str);
         match (key, val) {
             ("--shm", Some(v)) => {
@@ -117,6 +123,7 @@ fn main() -> ExitCode {
         sample_rate,
         initial_latency,
         initial_gain,
+        watch_parent_stdin,
     };
     match run_worker(&run_args) {
         Ok(()) => ExitCode::SUCCESS,

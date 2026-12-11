@@ -1,12 +1,19 @@
 //! Cross-platform CLAP, VST3, and AudioUnit plugin scanner with standard OS directories,
 //! custom user paths, fast bundle discovery, and optional crash-isolated out-of-process probing.
 
+use crate::ffi::shm::WorkerJobObject;
 use crate::ffi::{audiounit, clap, vst3};
 use crate::host::resolve_worker_binary;
 use crate::{PluginDescriptor, PluginFormat, PluginHostError};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+/// Default bounded timeout for a single out-of-process audio plugin probe.
+pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_PROBE_PIPE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Result of scanning system and custom plugin directories.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -118,17 +125,89 @@ pub fn probe_bundle_in_process(
     }
 }
 
+fn drain_pipe_bounded<R: Read + Send + 'static>(
+    pipe: Option<R>,
+) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(r) = pipe {
+            let _ = r.take(MAX_PROBE_PIPE_BYTES).read_to_end(&mut out);
+        }
+        out
+    })
+}
+
+fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+) -> Result<Output, PluginHostError> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| PluginHostError::WorkerSpawn(format!("failed to run scanner worker: {e}")))?;
+    let job = WorkerJobObject::new_kill_on_close()
+        .ok()
+        .and_then(|j| j.assign(&child).ok().map(|()| j));
+    let stdout_handle = drain_pipe_bounded(child.stdout.take());
+    let stderr_handle = drain_pipe_bounded(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    drop(job);
+                    let _ = child.wait();
+                    return Err(PluginHostError::WatchdogTimeout {
+                        timeout_ms: timeout.as_millis() as u64,
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                drop(job);
+                let _ = child.wait();
+                return Err(PluginHostError::WorkerSpawn(format!(
+                    "failed while waiting on scanner worker: {e}"
+                )));
+            }
+        }
+    };
+    drop(job);
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
 /// Probes a single plugin bundle inside an isolated `editor-audio-worker --scan` child process
-/// so a defective or ABI-incompatible binary can never crash the main application.
+/// with a bounded timeout so a defective, modal-dialog, or hung plugin can never crash or block
+/// the main application.
 pub fn probe_bundle_out_of_process(
     format: PluginFormat,
     path: &Path,
 ) -> Result<Vec<PluginDescriptor>, PluginHostError> {
-    let worker = resolve_worker_binary(None)?;
-    let output = Command::new(&worker)
-        .args(["--scan", format.as_str(), &path.to_string_lossy()])
-        .output()
-        .map_err(|e| PluginHostError::WorkerSpawn(format!("failed to run scanner worker: {e}")))?;
+    probe_bundle_out_of_process_with_timeout(format, path, None, DEFAULT_PROBE_TIMEOUT)
+}
+
+/// Same as [`probe_bundle_out_of_process`], with explicit worker binary override and timeout.
+pub fn probe_bundle_out_of_process_with_timeout(
+    format: PluginFormat,
+    path: &Path,
+    worker_bin: Option<&Path>,
+    timeout: Duration,
+) -> Result<Vec<PluginDescriptor>, PluginHostError> {
+    let worker = resolve_worker_binary(worker_bin)?;
+    let mut cmd = Command::new(&worker);
+    cmd.args(["--scan", format.as_str(), &path.to_string_lossy()]);
+    let output = run_command_with_timeout(&mut cmd, timeout)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(PluginHostError::WorkerCrashed {
@@ -188,4 +267,38 @@ pub fn scan_plugins(
 
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scanner_subprocess_timeout_kills_and_reaps_hung_process() {
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "ping", "-n", "30", "127.0.0.1"]);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        };
+
+        let started = Instant::now();
+        let err = run_command_with_timeout(&mut cmd, Duration::from_millis(150))
+            .expect_err("hung probe subprocess must time out");
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(err, PluginHostError::WatchdogTimeout { .. }),
+            "expected WatchdogTimeout, got {err:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "timeout kill/reap took too long: {elapsed:?}"
+        );
+    }
 }

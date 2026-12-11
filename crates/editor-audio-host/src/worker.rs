@@ -12,6 +12,7 @@ use crate::ffi::{
 use crate::ipc::WorkerAudioChannel;
 use crate::{MAX_IPC_FRAMES, PluginDescriptor, PluginFormat, PluginHostError, PluginParamInfo};
 use std::path::Path;
+use std::sync::Arc;
 
 pub const BUILTIN_GAIN_ID: &str = "builtin.gain";
 pub const BUILTIN_DELAY_GAIN_ID: &str = "builtin.delay_gain";
@@ -242,6 +243,7 @@ pub struct WorkerRunArgs {
     pub sample_rate: u32,
     pub initial_latency: u32,
     pub initial_gain: f32,
+    pub watch_parent_stdin: bool,
 }
 
 fn instantiate_plugin(
@@ -272,9 +274,28 @@ fn instantiate_plugin(
     }
 }
 
-/// Runs the isolated plugin worker processing loop until `CMD_SHUTDOWN`.
+/// Runs the isolated plugin worker processing loop until `CMD_SHUTDOWN` or parent stdin EOF.
 pub fn run_worker(args: &WorkerRunArgs) -> Result<(), PluginHostError> {
-    let channel = WorkerAudioChannel::open(&args.shm_name)?;
+    let channel = Arc::new(WorkerAudioChannel::open(&args.shm_name)?);
+    if args.watch_parent_stdin {
+        let ch = Arc::clone(&channel);
+        let _ = std::thread::Builder::new()
+            .name("audio-worker-stdin-watch".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut stdin = std::io::stdin().lock();
+                let mut buf = [0u8; 64];
+                loop {
+                    match stdin.read(&mut buf) {
+                        Ok(0) | Err(_) => {
+                            ch.signal_parent_eof();
+                            break;
+                        }
+                        Ok(_) => {}
+                    }
+                }
+            });
+    }
     let mut plugin = instantiate_plugin(args)?;
     channel.mark_ready(plugin.latency_samples());
 

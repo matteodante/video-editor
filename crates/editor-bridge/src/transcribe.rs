@@ -140,7 +140,7 @@ impl Task for TranscribeTask {
                 );
                 job.permille
                     .store((f.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
-                !job.cancel.load(Ordering::Relaxed)
+                !job.cancel.load(Ordering::Acquire)
             },
         );
         jobs().remove(&self.job_id);
@@ -232,13 +232,14 @@ pub fn transcribe_progress(job_id: String) -> Option<TranscribeProgressJs> {
     })
 }
 
-/// Asks a running transcription to stop; it fails with "cancelled" at its next check (after the audio decode,
-/// before the model loads, and between 30 s windows). Returns whether the job was running.
+/// Asks a running transcription to stop; it fails with "cancelled" at its next check (during decode,
+/// before/after model load, and per temperature/token step inside Whisper). Returns whether the job
+/// was running.
 #[napi(js_name = "transcribeCancel")]
 pub fn transcribe_cancel(job_id: String) -> bool {
     match jobs().get(&job_id) {
         Some(job) => {
-            job.cancel.store(true, Ordering::Relaxed);
+            job.cancel.store(true, Ordering::Release);
             true
         }
         None => false,

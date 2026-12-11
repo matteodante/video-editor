@@ -142,3 +142,89 @@ fn ipc_perf_four_active_plugins_under_1ms_p99() {
         "IPC p99 overhead {p99_ms:.4} ms exceeded {budget_ms:.2} ms budget"
     );
 }
+
+#[test]
+fn concurrent_spawns_with_colliding_slot_ids_never_collide_on_shm() {
+    let worker = worker_bin();
+    let handles: Vec<_> = (0..6)
+        .map(|i| {
+            let w = worker.clone();
+            std::thread::spawn(move || {
+                // Intentionally share identical 8-char prefix (`effect12`) across all threads.
+                let mut slot = OutOfProcessPluginSlot::spawn(
+                    make_config(&format!("effect12_{i}"), BUILTIN_GAIN_ID, 0, 1.0 + i as f64),
+                    48_000,
+                    Some(w),
+                )
+                .expect("spawn concurrent worker without SHM collision");
+                let mut buf = [0.5_f64; BLOCK_FRAMES * 2];
+                assert!(!slot.process_interleaved_f64(&mut buf, BLOCK_FRAMES));
+                let expected = 0.5 * (1.0 + i as f64);
+                assert!(
+                    (buf[0] - expected).abs() < 1e-5,
+                    "slot {i}: expected {expected}, got {}",
+                    buf[0]
+                );
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("worker thread panicked");
+    }
+}
+
+#[test]
+fn worker_exits_cleanly_on_parent_stdin_eof_without_shutdown_command() {
+    use editor_audio_host::ipc::HostAudioChannel;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    let shm_name = format!("ed_ap_eof_{}", std::process::id());
+    let channel = HostAudioChannel::create(&shm_name, Duration::from_millis(500))
+        .expect("create host channel");
+    let mut child = Command::new(worker_bin())
+        .args([
+            "--shm",
+            &shm_name,
+            "--format",
+            "builtinTest",
+            "--plugin-id",
+            BUILTIN_GAIN_ID,
+            "--plugin-path",
+            "",
+            "--sample-rate",
+            "48000",
+            "--latency",
+            "0",
+            "--watch-parent-stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn audio worker");
+    let stdin_guard = child.stdin.take().expect("piped stdin");
+    channel
+        .wait_worker_ready(&mut child, Duration::from_secs(5))
+        .expect("worker ready");
+
+    // Simulate sudden host death closing the stdin pipe without sending CMD_SHUTDOWN.
+    drop(stdin_guard);
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let exited = loop {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(
+        exited,
+        "audio worker must exit promptly on parent stdin EOF"
+    );
+}

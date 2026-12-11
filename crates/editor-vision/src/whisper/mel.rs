@@ -54,7 +54,9 @@ impl MelFrontEnd {
     pub fn features(&self, samples: &[f32]) -> Vec<f32> {
         let take = samples.len().min(WINDOW_SAMPLES);
         let mut audio = vec![0f32; WINDOW_SAMPLES];
-        audio[..take].copy_from_slice(&samples[..take]);
+        for (dst, &src) in audio[..take].iter_mut().zip(&samples[..take]) {
+            *dst = if src.is_finite() { src } else { 0.0 };
+        }
         let padded = reflect_pad(&audio, N_FFT / 2);
 
         let mut mel = vec![0f32; N_MELS * WINDOW_FRAMES];
@@ -83,7 +85,9 @@ impl MelFrontEnd {
                         }
                         for (m, c) in col.iter_mut().enumerate() {
                             let row = &self.filters[m * N_BINS..(m + 1) * N_BINS];
-                            *c = dot(&power, row).max(1e-10).log10();
+                            let p = dot(&power, row);
+                            let safe_p = if p.is_finite() { p.max(1e-10) } else { 1e-10 };
+                            *c = safe_p.log10();
                         }
                     }
                 });
@@ -225,5 +229,30 @@ mod tests {
         // the silent tail after 1 s sits at the clamp floor
         let tail = mel[10 * WINDOW_FRAMES + 2000];
         assert!(tail < column[loudest.0]);
+    }
+
+    #[test]
+    fn non_finite_pcm_samples_are_sanitized_to_zero() {
+        let front = MelFrontEnd::new();
+        let mut clean = vec![0.0_f32; 16_000];
+        for (i, s) in clean.iter_mut().enumerate() {
+            *s = 0.4 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 16_000.0).sin();
+        }
+        let mut poisoned = clean.clone();
+        poisoned[42] = f32::NAN;
+        poisoned[1000] = f32::INFINITY;
+        poisoned[2000] = f32::NEG_INFINITY;
+        let mut expected_clean = clean;
+        expected_clean[42] = 0.0;
+        expected_clean[1000] = 0.0;
+        expected_clean[2000] = 0.0;
+
+        let mel_poisoned = front.features(&poisoned);
+        let mel_expected = front.features(&expected_clean);
+        assert!(
+            mel_poisoned.iter().all(|v| v.is_finite()),
+            "mel output must remain 100% finite on NaN/Inf PCM input"
+        );
+        assert_eq!(mel_poisoned, mel_expected);
     }
 }

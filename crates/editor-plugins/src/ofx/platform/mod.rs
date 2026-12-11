@@ -187,6 +187,45 @@ mod os {
     const FILE_MAP_ALL_ACCESS: u32 = 0x000F_001F;
     const EVENT_ALL_ACCESS: u32 = 0x001F_0003;
     const WAIT_OBJECT_0: u32 = 0x0000_0000;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectBasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectExtendedLimitInformation {
+        basic_limit_information: JobObjectBasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -226,6 +265,14 @@ mod os {
         fn SetEvent(h_event: WinHandle) -> i32;
         fn WaitForSingleObject(h_handle: WinHandle, dw_milliseconds: u32) -> u32;
         fn GetLastError() -> u32;
+        fn CreateJobObjectW(lp_job_attributes: *const c_void, lp_name: *const u16) -> WinHandle;
+        fn SetInformationJobObject(
+            h_job: WinHandle,
+            job_object_information_class: u32,
+            lp_job_object_information: *const c_void,
+            cb_job_object_information_length: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(h_job: WinHandle, h_process: WinHandle) -> i32;
     }
 
     fn to_wide_local(name: &str) -> Vec<u16> {
@@ -261,10 +308,18 @@ mod os {
                     wide.as_ptr(),
                 )
             };
+            let last_err = unsafe { GetLastError() };
             if handle.is_null() {
-                let err = unsafe { GetLastError() };
                 return Err(OfxHostError::Ipc(format!(
-                    "CreateFileMappingW({name}, {len}) failed (Win32 error {err})"
+                    "CreateFileMappingW({name}, {len}) failed (Win32 error {last_err})"
+                )));
+            }
+            if last_err == ERROR_ALREADY_EXISTS {
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                return Err(OfxHostError::Ipc(format!(
+                    "CreateFileMappingW({name}) collision: shared memory already exists"
                 )));
             }
             // SAFETY: `handle` is valid and `len` matches the allocation size.
@@ -361,10 +416,18 @@ mod os {
             // Auto-reset event (`b_manual_reset = 0`), initially unsignaled.
             // SAFETY: `wide` is NUL-terminated UTF-16.
             let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, wide.as_ptr()) };
+            let last_err = unsafe { GetLastError() };
             if handle.is_null() {
-                let err = unsafe { GetLastError() };
                 return Err(OfxHostError::Ipc(format!(
-                    "CreateEventW({name}) failed (Win32 error {err})"
+                    "CreateEventW({name}) failed (Win32 error {last_err})"
+                )));
+            }
+            if last_err == ERROR_ALREADY_EXISTS {
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                return Err(OfxHostError::Ipc(format!(
+                    "CreateEventW({name}) collision: named event already exists"
                 )));
             }
             Ok(Self { handle })
@@ -408,6 +471,73 @@ mod os {
             }
         }
     }
+
+    pub(super) struct WorkerJobObject {
+        handle: WinHandle,
+    }
+
+    // SAFETY: Win32 job object handles are thread-safe kernel objects.
+    unsafe impl Send for WorkerJobObject {}
+    unsafe impl Sync for WorkerJobObject {}
+
+    impl WorkerJobObject {
+        pub(super) fn new_kill_on_close() -> Result<Self, OfxHostError> {
+            // SAFETY: Creates an anonymous Win32 job object with KILL_ON_JOB_CLOSE.
+            let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if handle.is_null() {
+                let err = unsafe { GetLastError() };
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "CreateJobObjectW failed (Win32 error {err})"
+                )));
+            }
+            let mut info = JobObjectExtendedLimitInformation::default();
+            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = unsafe {
+                SetInformationJobObject(
+                    handle,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    std::ptr::from_ref(&info).cast::<c_void>(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                )
+            };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "SetInformationJobObject(KILL_ON_JOB_CLOSE) failed (Win32 error {err})"
+                )));
+            }
+            Ok(Self { handle })
+        }
+
+        pub(super) fn assign(&self, child: &std::process::Child) -> Result<(), OfxHostError> {
+            use std::os::windows::io::AsRawHandle;
+            let proc_handle = child.as_raw_handle();
+            // SAFETY: Both `self.handle` (job object) and `proc_handle` (live child) are valid handles.
+            let ok = unsafe { AssignProcessToJobObject(self.handle, proc_handle) };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "AssignProcessToJobObject failed (Win32 error {err})"
+                )));
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for WorkerJobObject {
+        fn drop(&mut self) {
+            if !self.handle.is_null() {
+                // SAFETY: Closes the job handle; if the child is still alive, Windows terminates it.
+                unsafe {
+                    let _ = CloseHandle(self.handle);
+                }
+                self.handle = std::ptr::null_mut();
+            }
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -436,9 +566,8 @@ mod os {
     impl ShmRegion {
         pub(super) fn create(name: &str, len: usize) -> Result<Self, OfxHostError> {
             let c_name = shm_c_name(name)?;
-            // SAFETY: POSIX `shm_open`, `ftruncate`, `mmap`, and `close` on valid fd.
+            // SAFETY: POSIX `shm_open` (`O_CREAT | O_EXCL`), `ftruncate`, `mmap`, and `close`.
             unsafe {
-                let _ = libc::shm_unlink(c_name.as_ptr());
                 let fd = libc::shm_open(
                     c_name.as_ptr(),
                     libc::O_CREAT | libc::O_EXCL | libc::O_RDWR,
@@ -509,6 +638,9 @@ mod os {
                         std::io::Error::last_os_error()
                     )));
                 }
+                // Unlink the POSIX SHM directory entry immediately once mapped so crashing/SIGKILL
+                // on either side never leaks an orphaned SHM entry (existing mappings stay valid).
+                let _ = libc::shm_unlink(c_name.as_ptr());
                 Ok(Self {
                     name: c_name,
                     owner: false,
@@ -561,6 +693,18 @@ mod os {
         pub(super) fn wait(&self, timeout: Duration) -> bool {
             std::thread::sleep(timeout.min(Duration::from_micros(250)));
             false
+        }
+    }
+
+    pub(super) struct WorkerJobObject;
+
+    impl WorkerJobObject {
+        pub(super) fn new_kill_on_close() -> Result<Self, OfxHostError> {
+            Ok(Self)
+        }
+
+        pub(super) fn assign(&self, _child: &std::process::Child) -> Result<(), OfxHostError> {
+            Ok(())
         }
     }
 }
@@ -768,5 +912,41 @@ impl RawShmFrameRegion {
     #[inline]
     pub fn wait_worker_to_host(&self, timeout: Duration) -> bool {
         self.worker_to_host.wait(timeout)
+    }
+}
+
+/// OS process lifetime guard binding a child OFX worker to its host:
+/// - Windows: Win32 Job Object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+/// - Unix/macOS: no-op (paired with piped-stdin EOF monitoring and eager `shm_unlink`).
+pub struct WorkerJobObject {
+    inner: os::WorkerJobObject,
+}
+
+impl WorkerJobObject {
+    pub fn new_kill_on_close() -> Result<Self, OfxHostError> {
+        Ok(Self {
+            inner: os::WorkerJobObject::new_kill_on_close()?,
+        })
+    }
+
+    pub fn assign(&self, child: &std::process::Child) -> Result<(), OfxHostError> {
+        self.inner.assign(child)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ofx_shm_create_rejects_duplicate_name_collision() {
+        let name = format!("ed_ofx_dup_{}", std::process::id());
+        let first = RawShmFrameRegion::create(&name, 16, 16).expect("create first ofx shm");
+        let second = RawShmFrameRegion::create(&name, 16, 16);
+        assert!(
+            second.is_err(),
+            "second RawShmFrameRegion::create with identical name must fail instead of clobbering live mapping"
+        );
+        drop(first);
     }
 }

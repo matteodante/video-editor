@@ -261,3 +261,90 @@ fn bench_4k_rgba_f32_shared_memory_handoff() {
         (w as f64 * h as f64 * 16.0) / (1024.0 * 1024.0)
     );
 }
+
+#[test]
+fn concurrent_ofx_spawns_with_colliding_instance_prefixes_never_collide_on_shm() {
+    let worker = worker_bin();
+    let handles: Vec<_> = (0..6)
+        .map(|i| {
+            let w = worker.clone();
+            std::thread::spawn(move || {
+                let mut params = BTreeMap::new();
+                let gain = 1.0 + i as f64;
+                params.insert("gain".into(), OfxParamValue::Double(gain));
+                // Intentionally share identical 6-char prefix (`effect`) across all slots.
+                let mut slot = OutOfProcessOfxSlot::spawn(
+                    make_config(&format!("effect-{i}"), BUILTIN_OFX_GAIN_ID, params),
+                    16,
+                    16,
+                    Some(w),
+                )
+                .expect("spawn concurrent OFX worker without SHM collision");
+                let input = vec![0.25_f32; 16 * 16 * 4];
+                let mut output = vec![0.0_f32; input.len()];
+                let outcome = slot
+                    .render_rgba_f32(0.0, 16, 16, None, &input, &mut output)
+                    .expect("render concurrent OFX slot");
+                assert_eq!(outcome, OfxRenderOutcome::Rendered);
+                let expected = 0.25 * gain as f32;
+                assert!(
+                    (output[0] - expected).abs() < 1e-5,
+                    "slot {i}: expected {expected}, got {}",
+                    output[0]
+                );
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("OFX worker thread panicked");
+    }
+}
+
+#[test]
+fn ofx_worker_exits_cleanly_on_parent_stdin_eof_without_shutdown_command() {
+    use editor_plugins::ofx::shm::HostFrameChannel;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    let shm_name = format!("ed_ofx_eof_{}", std::process::id());
+    let channel = HostFrameChannel::create(&shm_name, 16, 16, Duration::from_secs(2))
+        .expect("create host frame channel");
+    let mut child = Command::new(worker_bin())
+        .args([
+            "--shm",
+            &shm_name,
+            "--plugin-id",
+            BUILTIN_OFX_GAIN_ID,
+            "--max-width",
+            "16",
+            "--max-height",
+            "16",
+            "--watch-parent-stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn ofx worker");
+    let stdin_guard = child.stdin.take().expect("piped stdin");
+    channel
+        .wait_worker_ready(&mut child, Duration::from_secs(5))
+        .expect("ofx worker ready");
+
+    // Simulate sudden host death closing the stdin pipe without sending CMD_SHUTDOWN.
+    drop(stdin_guard);
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let exited = loop {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(exited, "OFX worker must exit promptly on parent stdin EOF");
+}

@@ -179,8 +179,16 @@ if (!ocioDir) {
   )
 }
 
-console.log('1/6 Building release editor-addon and editor-cli...')
+console.log('1/6 Building release editor-addon, editor-cli, editor-audio-worker, and editor-ofx-worker...')
 run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
+  cwd: repoRoot,
+  env: releaseCargoEnv(repoRoot),
+})
+run('cargo', ['build', '--release', '-p', 'editor-audio-host', '--bin', 'editor-audio-worker'], {
+  cwd: repoRoot,
+  env: releaseCargoEnv(repoRoot),
+})
+run('cargo', ['build', '--release', '-p', 'editor-plugins', '--bin', 'editor-ofx-worker'], {
   cwd: repoRoot,
   env: releaseCargoEnv(repoRoot),
 })
@@ -196,6 +204,8 @@ const cargoTargetDir = process.env.CARGO_TARGET_DIR
   : path.join(repoRoot, 'target')
 const addonBin = path.join(cargoTargetDir, 'release/libeditor_addon.dylib')
 const editorBin = path.join(cargoTargetDir, 'release/editor')
+const audioWorkerBin = path.join(cargoTargetDir, 'release/editor-audio-worker')
+const ofxWorkerBin = path.join(cargoTargetDir, 'release/editor-ofx-worker')
 const ffmpegLibCandidates = [
   ...rpathsOf(addonBin),
   path.join(repoRoot, 'vendor/ffmpeg/macos-arm64/lib'),
@@ -257,9 +267,15 @@ cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursiv
 
 const packagedAddon = path.join(distDir, 'editor_bridge.node')
 const packagedEditor = path.join(binDir, 'editor')
+const packagedAudioWorker = path.join(binDir, 'editor-audio-worker')
+const packagedOfxWorker = path.join(binDir, 'editor-ofx-worker')
 cpSync(addonBin, packagedAddon)
 cpSync(editorBin, packagedEditor)
+cpSync(audioWorkerBin, packagedAudioWorker)
+cpSync(ofxWorkerBin, packagedOfxWorker)
 chmodSync(packagedEditor, 0o755)
+chmodSync(packagedAudioWorker, 0o755)
+chmodSync(packagedOfxWorker, 0o755)
 
 cpSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
 chmodSync(path.join(mcpDir, 'launcher.mjs'), 0o755)
@@ -337,9 +353,13 @@ for (const notice of ['COPYING.LGPLv2.1', 'NOTICE.txt']) {
 
 rewriteBinaryRpaths(packagedAddon, '@loader_path/../ffmpeg', '@loader_path/editor_bridge.node')
 rewriteBinaryRpaths(packagedEditor, '@loader_path/../ffmpeg')
+rewriteBinaryRpaths(packagedAudioWorker, '@loader_path/../ffmpeg')
+rewriteBinaryRpaths(packagedOfxWorker, '@loader_path/../ffmpeg')
 
 assertSelfContainedMachO(packagedAddon, 'editor_bridge.node')
 assertSelfContainedMachO(packagedEditor, 'bin/editor')
+assertSelfContainedMachO(packagedAudioWorker, 'bin/editor-audio-worker')
+assertSelfContainedMachO(packagedOfxWorker, 'bin/editor-ofx-worker')
 for (const dylib of FFMPEG_DYLIBS) {
   assertSelfContainedMachO(path.join(ffmpegBundleDir, dylib), dylib)
 }

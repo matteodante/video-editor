@@ -90,10 +90,16 @@ fn main() -> ExitCode {
     let mut plugin_path = None;
     let mut max_width: u32 = 1920;
     let mut max_height: u32 = 1080;
+    let mut watch_parent_stdin = false;
 
     let mut i = 0;
     while i < args.len() {
         let key = args[i].as_str();
+        if key == "--watch-parent-stdin" {
+            watch_parent_stdin = true;
+            i += 1;
+            continue;
+        }
         let val = args.get(i + 1).map(String::as_str);
         match (key, val) {
             ("--shm", Some(v)) => {
@@ -143,6 +149,7 @@ fn main() -> ExitCode {
         plugin_path,
         max_width,
         max_height,
+        watch_parent_stdin,
     };
     match run_ofx_worker(&run_args) {
         Ok(()) => ExitCode::SUCCESS,

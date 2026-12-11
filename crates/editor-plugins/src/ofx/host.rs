@@ -7,41 +7,72 @@
 //! [`OfxCrashEvent`], and supports clean one-click [`OutOfProcessOfxSlot::reload`].
 
 use crate::ofx::params::OfxParamValue;
+use crate::ofx::platform::WorkerJobObject;
 use crate::ofx::shm::{HostFrameChannel, encode_param_slots};
 use crate::{OfxCrashEvent, OfxHostError, OfxInstanceConfig, OfxSlotState};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_WATCHDOG_TIMEOUT: Duration = Duration::from_secs(5);
+
+static NEXT_SHM_ID: AtomicU64 = AtomicU64::new(1);
 
 fn worker_exe_name() -> String {
     format!("editor-ofx-worker{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// Locates the `editor-ofx-worker` binary using an explicit override, `EDITOR_OFX_WORKER_BIN`,
+/// packaged `resources/app/bin` (or macOS `Resources/app/bin`) fallbacks beside `current_exe()`,
 /// ancestors of `current_exe()`, or `CARGO_TARGET_DIR/{debug,release}`.
 pub fn resolve_ofx_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, OfxHostError> {
+    resolve_ofx_worker_binary_with(
+        explicit,
+        std::env::var_os("EDITOR_OFX_WORKER_BIN"),
+        std::env::current_exe().ok().as_deref(),
+        std::env::var_os("CARGO_TARGET_DIR"),
+    )
+}
+
+fn resolve_ofx_worker_binary_with(
+    explicit: Option<&Path>,
+    env_override: Option<OsString>,
+    current_exe: Option<&Path>,
+    cargo_target_dir: Option<OsString>,
+) -> Result<PathBuf, OfxHostError> {
     if let Some(path) = explicit
         && path.is_file()
     {
         return Ok(path.to_path_buf());
     }
-    if let Some(env_path) = std::env::var_os("EDITOR_OFX_WORKER_BIN") {
+    if let Some(env_path) = env_override {
         let p = PathBuf::from(env_path);
         if p.is_file() {
             return Ok(p);
         }
     }
     let name = worker_exe_name();
-    if let Ok(exe) = std::env::current_exe()
+    if let Some(exe) = current_exe
         && let Some(dir) = exe.parent()
     {
-        for ancestor in dir.ancestors().take(5) {
+        for ancestor in dir.ancestors().take(6) {
             for cand in [
                 ancestor.join(&name),
+                ancestor
+                    .join("resources")
+                    .join("app")
+                    .join("bin")
+                    .join(&name),
+                ancestor
+                    .join("Resources")
+                    .join("app")
+                    .join("bin")
+                    .join(&name),
+                ancestor.join("bin").join(&name),
                 ancestor.join("debug").join(&name),
                 ancestor.join("release").join(&name),
             ] {
@@ -51,7 +82,7 @@ pub fn resolve_ofx_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, Ofx
             }
         }
     }
-    if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
+    if let Some(target_dir) = cargo_target_dir {
         let base = PathBuf::from(target_dir);
         for profile in ["debug", "release"] {
             let cand = base.join(profile).join(&name);
@@ -61,7 +92,7 @@ pub fn resolve_ofx_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, Ofx
         }
     }
     Err(OfxHostError::WorkerSpawn(format!(
-        "could not locate `{name}` binary beside executable or in CARGO_TARGET_DIR"
+        "could not locate `{name}` binary beside executable, in resources/app/bin, or in CARGO_TARGET_DIR"
     )))
 }
 
@@ -86,11 +117,14 @@ pub enum OfxRenderOutcome {
 struct LiveWorker {
     child: Child,
     channel: HostFrameChannel,
+    stdin_guard: Option<ChildStdin>,
+    _job: Option<WorkerJobObject>,
 }
 
 impl LiveWorker {
     fn shutdown(mut self) {
         self.channel.signal_shutdown();
+        drop(self.stdin_guard.take());
         let deadline = std::time::Instant::now() + Duration::from_millis(100);
         while std::time::Instant::now() < deadline {
             if matches!(self.child.try_wait(), Ok(Some(_))) {
@@ -114,7 +148,6 @@ pub struct OutOfProcessOfxSlot {
     state: OfxSlotState,
     crash_count: u32,
     crash_events: Vec<OfxCrashEvent>,
-    spawn_seq: u64,
 }
 
 impl OutOfProcessOfxSlot {
@@ -138,7 +171,6 @@ impl OutOfProcessOfxSlot {
             live: None,
             crash_count: 0,
             crash_events: Vec::new(),
-            spawn_seq: 0,
         };
         slot.launch_worker()?;
         Ok(slot)
@@ -331,21 +363,8 @@ impl OutOfProcessOfxSlot {
 
     fn launch_worker(&mut self) -> Result<(), OfxHostError> {
         let worker_bin = resolve_ofx_worker_binary(self.worker_bin.as_deref())?;
-        self.spawn_seq = self.spawn_seq.wrapping_add(1);
-        let suffix: String = self
-            .config
-            .instance_id
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .take(6)
-            .collect();
-        let shm_name = format!(
-            "ed_ofx_{}_{}_{}_{}",
-            std::process::id(),
-            now_ms() & 0xFFFF,
-            self.spawn_seq,
-            suffix
-        );
+        let shm_seq = NEXT_SHM_ID.fetch_add(1, Ordering::Relaxed);
+        let shm_name = format!("ed_ofx_{:x}_{:x}", std::process::id(), shm_seq);
         let channel = HostFrameChannel::create(
             &shm_name,
             self.max_width,
@@ -363,24 +382,35 @@ impl OutOfProcessOfxSlot {
             &self.max_width.to_string(),
             "--max-height",
             &self.max_height.to_string(),
+            "--watch-parent-stdin",
         ]);
         if !self.config.bundle_path.is_empty() {
             cmd.args(["--plugin-path", &self.config.bundle_path]);
         }
-        cmd.stdin(Stdio::null())
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
 
         let mut child = cmd.spawn().map_err(|e| {
             OfxHostError::WorkerSpawn(format!("failed to spawn {}: {e}", worker_bin.display()))
         })?;
+        let stdin_guard = child.stdin.take();
+        let job = WorkerJobObject::new_kill_on_close()
+            .ok()
+            .and_then(|j| j.assign(&child).ok().map(|()| j));
         if let Err(err) = channel.wait_worker_ready(&mut child, DEFAULT_STARTUP_TIMEOUT) {
+            drop(stdin_guard);
             let _ = child.kill();
             let _ = child.wait();
             return Err(err);
         }
 
-        self.live = Some(LiveWorker { child, channel });
+        self.live = Some(LiveWorker {
+            child,
+            channel,
+            stdin_guard,
+            _job: job,
+        });
         self.state = if self.config.bypassed {
             OfxSlotState::Bypassed
         } else {
@@ -421,5 +451,56 @@ impl Drop for OutOfProcessOfxSlot {
         if let Some(live) = self.live.take() {
             live.shutdown();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_ofx_worker_binary_finds_packaged_resources_app_bin_and_macos_helper_bundle() {
+        let base = std::env::temp_dir().join(format!(
+            "ed_ofx_resolve_{}_{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let name = worker_exe_name();
+
+        let win_root = base.join("win_app");
+        let win_bin = win_root
+            .join("resources")
+            .join("app")
+            .join("bin")
+            .join(&name);
+        std::fs::create_dir_all(win_bin.parent().unwrap()).unwrap();
+        std::fs::write(&win_bin, b"stub").unwrap();
+        let win_exe = win_root.join("Video Editor.exe");
+        let found_win = resolve_ofx_worker_binary_with(None, None, Some(&win_exe), None).unwrap();
+        assert_eq!(found_win, win_bin);
+
+        let mac_contents = base.join("Video Editor.app").join("Contents");
+        let mac_bin = mac_contents
+            .join("Resources")
+            .join("app")
+            .join("bin")
+            .join(&name);
+        std::fs::create_dir_all(mac_bin.parent().unwrap()).unwrap();
+        std::fs::write(&mac_bin, b"stub").unwrap();
+        let mac_helper_exe = mac_contents
+            .join("Frameworks")
+            .join("Video Editor Helper.app")
+            .join("Contents")
+            .join("MacOS")
+            .join("Video Editor Helper");
+        let found_mac =
+            resolve_ofx_worker_binary_with(None, None, Some(&mac_helper_exe), None).unwrap();
+        assert_eq!(
+            std::fs::canonicalize(&found_mac).unwrap(),
+            std::fs::canonicalize(&mac_bin).unwrap()
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

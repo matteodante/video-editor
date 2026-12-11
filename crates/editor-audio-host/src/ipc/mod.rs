@@ -196,6 +196,14 @@ impl WorkerAudioChannel {
         self.shm.worker_to_host_event().signal();
     }
 
+    /// Signals clean worker loop termination when the parent host's stdin pipe reaches EOF.
+    pub fn signal_parent_eof(&self) {
+        let h = self.shm.header();
+        h.command.store(CMD_SHUTDOWN, Ordering::Relaxed);
+        h.state.store(STATE_SHUTDOWN, Ordering::Release);
+        self.shm.host_to_worker_event().signal();
+    }
+
     /// Blocks until the host submits a work command or signals shutdown.
     pub fn wait_request(
         &self,

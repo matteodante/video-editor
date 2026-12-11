@@ -7,10 +7,17 @@
 
 use crate::ofx::ffi::host_impl::{builtin_ofx_descriptors, inspect_ofx_binary_in_process};
 use crate::ofx::host::resolve_ofx_worker_binary;
+use crate::ofx::platform::WorkerJobObject;
 use crate::{OfxHostError, OfxPluginDescriptor};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+/// Default bounded timeout for a single out-of-process OpenFX plugin probe.
+pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_PROBE_PIPE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Result of scanning OpenFX 1.5 plugin directories.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -168,17 +175,85 @@ pub fn probe_ofx_binary_in_process(path: &Path) -> Result<Vec<OfxPluginDescripto
 /// third-party `.ofx` binaries printing diagnostic text to C `stdout` never corrupt parsing.
 pub const PROBE_JSON_SENTINEL: &str = "__EDITOR_OFX_PROBE_JSON__";
 
+fn drain_pipe_bounded<R: Read + Send + 'static>(
+    pipe: Option<R>,
+) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(r) = pipe {
+            let _ = r.take(MAX_PROBE_PIPE_BYTES).read_to_end(&mut out);
+        }
+        out
+    })
+}
+
+fn run_command_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<Output, OfxHostError> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| OfxHostError::WorkerSpawn(format!("failed to run ofx scanner worker: {e}")))?;
+    let job = WorkerJobObject::new_kill_on_close()
+        .ok()
+        .and_then(|j| j.assign(&child).ok().map(|()| j));
+    let stdout_handle = drain_pipe_bounded(child.stdout.take());
+    let stderr_handle = drain_pipe_bounded(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    drop(job);
+                    let _ = child.wait();
+                    return Err(OfxHostError::WatchdogTimeout {
+                        timeout_ms: timeout.as_millis() as u64,
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                drop(job);
+                let _ = child.wait();
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "failed while waiting on ofx scanner worker: {e}"
+                )));
+            }
+        }
+    };
+    drop(job);
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
 /// Probes a single `.ofx` binary inside a fresh isolated `editor-ofx-worker --probe <binary>`
-/// subprocess so a defective or crashing plugin binary can never crash the host.
+/// subprocess with a bounded timeout so a defective, modal-dialog, or hung plugin binary can never
+/// crash or block the host.
 pub fn probe_ofx_binary_out_of_process(
     path: &Path,
     worker_bin: Option<&Path>,
 ) -> Result<Vec<OfxPluginDescriptor>, OfxHostError> {
+    probe_ofx_binary_out_of_process_with_timeout(path, worker_bin, DEFAULT_PROBE_TIMEOUT)
+}
+
+/// Same as [`probe_ofx_binary_out_of_process`], with an explicit subprocess timeout.
+pub fn probe_ofx_binary_out_of_process_with_timeout(
+    path: &Path,
+    worker_bin: Option<&Path>,
+    timeout: Duration,
+) -> Result<Vec<OfxPluginDescriptor>, OfxHostError> {
     let worker = resolve_ofx_worker_binary(worker_bin)?;
-    let output = Command::new(&worker)
-        .args(["--probe", &path.to_string_lossy()])
-        .output()
-        .map_err(|e| OfxHostError::WorkerSpawn(format!("failed to run ofx scanner worker: {e}")))?;
+    let mut cmd = Command::new(&worker);
+    cmd.args(["--probe", &path.to_string_lossy()]);
+    let output = run_command_with_timeout(&mut cmd, timeout)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(OfxHostError::WorkerCrashed {
@@ -242,4 +317,38 @@ pub fn scan_ofx_plugins(
 
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ofx_scanner_subprocess_timeout_kills_and_reaps_hung_process() {
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "ping", "-n", "30", "127.0.0.1"]);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        };
+
+        let started = Instant::now();
+        let err = run_command_with_timeout(&mut cmd, Duration::from_millis(150))
+            .expect_err("hung OFX probe subprocess must time out");
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(err, OfxHostError::WatchdogTimeout { .. }),
+            "expected WatchdogTimeout, got {err:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "timeout kill/reap took too long: {elapsed:?}"
+        );
+    }
 }

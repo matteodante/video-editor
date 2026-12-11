@@ -105,6 +105,15 @@ impl LoudnessNormalizerProcessor {
         self.enabled
     }
 
+    /// True-peak ceiling guard lookahead latency in samples when active (`240` at 48 kHz).
+    pub fn latency_samples(&self) -> usize {
+        if self.enabled {
+            self.true_peak_guard.latency_samples()
+        } else {
+            0
+        }
+    }
+
     pub fn applied_gain_db(&self) -> f64 {
         20.0 * self.current_gain.max(1e-12).log10()
     }

@@ -24,7 +24,19 @@ impl Voicing {
         let db: Vec<f32> = samples
             .chunks(FRAME_SAMPLES)
             .map(|frame| {
-                let energy = frame.iter().map(|s| s * s).sum::<f32>() / frame.len().max(1) as f32;
+                let energy = frame
+                    .iter()
+                    .map(|&s| {
+                        let v = if s.is_finite() { s } else { 0.0 };
+                        v * v
+                    })
+                    .sum::<f32>()
+                    / frame.len().max(1) as f32;
+                let energy = if energy.is_finite() {
+                    energy.max(0.0)
+                } else {
+                    0.0
+                };
                 10.0 * (energy + 1e-12).log10()
             })
             .collect();
@@ -43,6 +55,16 @@ impl Voicing {
 
     pub fn is_voiced(&self, frame: usize) -> bool {
         self.voiced.get(frame).copied().unwrap_or(false)
+    }
+
+    /// Returns `true` if at least one analysis frame in `[start_frame, end_frame)` is voiced.
+    pub fn has_voiced_in(&self, start_frame: usize, end_frame: usize) -> bool {
+        let start = start_frame.min(self.voiced.len());
+        let end = end_frame.min(self.voiced.len());
+        if start >= end {
+            return false;
+        }
+        self.voiced[start..end].iter().any(|&v| v)
     }
 
     pub fn frames(&self) -> usize {
