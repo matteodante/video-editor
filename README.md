@@ -12,11 +12,13 @@
   </p>
 
   <p>
+    <a href="https://matteodante.github.io/video-editor/">Website</a> &nbsp;·&nbsp;
     <a href="#download">Download</a> &nbsp;·&nbsp;
     <a href="#let-claude-code-install-it-for-you">Claude Code Setup</a> &nbsp;·&nbsp;
     <a href="#what-you-can-make">What You Can Make</a> &nbsp;·&nbsp;
     <a href="#how-it-compares">How It Compares</a> &nbsp;·&nbsp;
-    <a href="#benchmarks">Benchmarks</a>
+    <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
+    <a href="#features-plugins--automation">Features</a>
   </p>
 </div>
 

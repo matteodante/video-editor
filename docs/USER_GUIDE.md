@@ -1,4 +1,4 @@
-# Video Editor 2.1.0 User Guide
+# Video Editor 2.1 User Guide
 
 Practical reference for editing, grading, compositing, mixing, and exporting in the native macOS and Windows desktop application.
 
@@ -50,7 +50,7 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 
 ## 7. Interchange, Collect Project Files, Render Queue & Export
 
-- **Editorial Interchange:** Use **File / Interchange** (or `editor interchange export|import`) to exchange timelines with other NLEs via **OpenTimelineIO (`.otio`)**, **Final Cut Pro XML 1.10 (`.fcpxml`)**, **CMX 3600 EDL (`.edl`)**, and **audio-stem AAF (`.aaf`)**, or import an **After Effects ExtendScript JSON** bridge export.
+- **Editorial Interchange:** Use **File / Interchange** (or `editor interchange export|import`) to exchange timelines with other NLEs via **OpenTimelineIO (`.otio`)**, **Final Cut Pro XML 1.10 (`.fcpxml`)**, **CMX 3600 EDL (`.edl`)**, and **audio-stem AAF (`.aaf`)**, or run [`scripts/ae-export-bridge.jsx`](../scripts/ae-export-bridge.jsx) in After Effects (CS6–CC 2026) to import an **After Effects ExtendScript JSON** bridge export (not direct binary `.aep` open).
 - **Collect Project Files:** Archive or move a project cleanly with **Collect Project Files** (copies used media, LUTs, fonts, and project JSON into a self-contained folder with relative paths).
 - **Render Queue & Delivery Codecs:** Open **Export** (`Ctrl/Cmd+Shift+E`) to render immediately or **Add to Render Queue** (persists across launches, supports pause/resume/retry and marker-based segment splitting). Supported outputs include:
   - **Delivery:** 10-bit HEVC Main 10 (SDR + HDR PQ/HLG), H.264, AV1 (NVENC / SVT-AV1).

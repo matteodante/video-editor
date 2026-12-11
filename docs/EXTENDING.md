@@ -136,7 +136,7 @@ export const customExtensions: EditorExtensions = {
 mountEditor(customExtensions)
 ```
 
-## 4. Runtime Plugin Hosts & Bridges (`2.1.0`)
+## 4. Runtime Plugin Hosts & Bridges (`2.1`)
 
 End-user runtime extensions run outside the editor core process or inside a strict sandbox so third-party crashes never destabilize playback or sessions:
 
