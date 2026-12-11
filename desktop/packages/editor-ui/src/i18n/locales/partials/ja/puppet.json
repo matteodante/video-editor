@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "パペット＆ワープ",
+    "modeLabel": "ワープツールモード",
+    "pinToolLabel": "パペットピンの種類",
+    "pinListTitle": "ピン ({{count}})",
+    "emptyPinsHint": "キャンバスをクリックしてパペットピンを配置します。",
+    "tabs": {
+      "puppet": "パペット",
+      "meshWarp": "メッシュワープ",
+      "bezierWarp": "ベジェワープ",
+      "liquify": "ゆがみ"
+    },
+    "pinKinds": {
+      "position": "位置",
+      "bend": "ベンド",
+      "starch": "スターチ",
+      "overlap": "オーバーラップ"
+    },
+    "mesh": {
+      "density": "密度",
+      "expansion": "拡張",
+      "showOverlay": "メッシュを表示"
+    },
+    "pinProps": {
+      "rotation": "回転",
+      "scale": "スケール",
+      "amount": "量",
+      "extent": "範囲",
+      "inFront": "手前"
+    },
+    "meshWarp": {
+      "rows": "行",
+      "cols": "列"
+    },
+    "bezierWarp": {
+      "hint": "キャンバス上の12個のコーナーと接線ハンドルをドラッグします。",
+      "handles": {
+        "topLeft": "左上",
+        "topRight": "右上",
+        "bottomRight": "右下",
+        "bottomLeft": "左下"
+      }
+    },
+    "liquify": {
+      "brushLabel": "ゆがみブラシ",
+      "brushSize": "ブラシサイズ",
+      "pressure": "筆圧",
+      "feather": "ぼかし",
+      "distortion": "ゆがみ率",
+      "strokeCount": "{{count}} ストローク",
+      "reconstructAll": "すべて復元",
+      "brushes": {
+        "push": "押し出し",
+        "bloat": "膨張",
+        "pucker": "収縮",
+        "twirlCw": "時計回り渦",
+        "twirlCcw": "反時計回り渦",
+        "reconstruct": "復元"
+      }
+    },
+    "actions": {
+      "done": "完了",
+      "reset": "リセット",
+      "deletePin": "削除"
+    }
+  }
+}

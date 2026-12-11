@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "操控点与变形",
+    "modeLabel": "变形工具模式",
+    "pinToolLabel": "操控点类型",
+    "pinListTitle": "操控点 ({{count}})",
+    "emptyPinsHint": "在画布上点击以放置操控点。",
+    "tabs": {
+      "puppet": "操控点",
+      "meshWarp": "网格变形",
+      "bezierWarp": "贝塞尔变形",
+      "liquify": "液化"
+    },
+    "pinKinds": {
+      "position": "位置",
+      "bend": "弯曲",
+      "starch": "刚性",
+      "overlap": "重叠"
+    },
+    "mesh": {
+      "density": "密度",
+      "expansion": "扩展",
+      "showOverlay": "显示网格"
+    },
+    "pinProps": {
+      "rotation": "旋转",
+      "scale": "缩放",
+      "amount": "强度",
+      "extent": "范围",
+      "inFront": "前置深度"
+    },
+    "meshWarp": {
+      "rows": "行数",
+      "cols": "列数"
+    },
+    "bezierWarp": {
+      "hint": "在画布上拖动 12 个角点与切线手柄。",
+      "handles": {
+        "topLeft": "左上",
+        "topRight": "右上",
+        "bottomRight": "右下",
+        "bottomLeft": "左下"
+      }
+    },
+    "liquify": {
+      "brushLabel": "液化画笔",
+      "brushSize": "画笔大小",
+      "pressure": "压力",
+      "feather": "羽化",
+      "distortion": "扭曲程度",
+      "strokeCount": "{{count}} 笔划",
+      "reconstructAll": "全部重建",
+      "brushes": {
+        "push": "推挤",
+        "bloat": "膨胀",
+        "pucker": "褶皱",
+        "twirlCw": "顺时针旋转",
+        "twirlCcw": "逆时针旋转",
+        "reconstruct": "重建"
+      }
+    },
+    "actions": {
+      "done": "完成",
+      "reset": "重置",
+      "deletePin": "移除"
+    }
+  }
+}

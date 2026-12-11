@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Marionetta e Deformazione",
+    "modeLabel": "Modalità strumento di deformazione",
+    "pinToolLabel": "Tipo di perno marionetta",
+    "pinListTitle": "Perni ({{count}})",
+    "emptyPinsHint": "Fai clic sul canvas per posizionare un perno.",
+    "tabs": {
+      "puppet": "Marionetta",
+      "meshWarp": "Deformazione Griglia",
+      "bezierWarp": "Deformazione Bézier",
+      "liquify": "Fluidifica"
+    },
+    "pinKinds": {
+      "position": "Posizione",
+      "bend": "Piegatura",
+      "starch": "Rigidità",
+      "overlap": "Sovrapposizione"
+    },
+    "mesh": {
+      "density": "Densità",
+      "expansion": "Espansione",
+      "showOverlay": "Mostra mesh"
+    },
+    "pinProps": {
+      "rotation": "Rotazione",
+      "scale": "Scala",
+      "amount": "Quantità",
+      "extent": "Estensione",
+      "inFront": "In primo piano"
+    },
+    "meshWarp": {
+      "rows": "Righe",
+      "cols": "Colonne"
+    },
+    "bezierWarp": {
+      "hint": "Trascina i 12 angoli e le maniglie tangenti sul canvas.",
+      "handles": {
+        "topLeft": "Alto sinistra",
+        "topRight": "Alto destra",
+        "bottomRight": "Basso destra",
+        "bottomLeft": "Basso sinistra"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Pennello Fluidifica",
+      "brushSize": "Dimensione pennello",
+      "pressure": "Pressione",
+      "feather": "Sfumatura",
+      "distortion": "Distorsione",
+      "strokeCount": "{{count}} tratti",
+      "reconstructAll": "Ricostruisci tutto",
+      "brushes": {
+        "push": "Spingi",
+        "bloat": "Gonfia",
+        "pucker": "Piega verso l'interno",
+        "twirlCw": "Vortice orario",
+        "twirlCcw": "Vortice antiorario",
+        "reconstruct": "Ricostruisci"
+      }
+    },
+    "actions": {
+      "done": "Fine",
+      "reset": "Ripristina",
+      "deletePin": "Rimuovi"
+    }
+  }
+}

@@ -516,6 +516,28 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/plugins.json` | `v2` | OpenFX 1.5 plugin manager, parameter inspector, and crash-recovery strings |
+| `desktop/packages/editor-ui/src/features/editor/components/particles/` | `v2` | 3D GPU particle emitter inspector, 3D viewport emitter overlay, presets, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/particles.json` | `v2` | 3D GPU particle system strings |
+| `desktop/packages/editor-ui/src/features/preview/components/puppet/` | `v2` | Puppet Pin overlay (Position/Bend/Starch/Overlap), Mesh/Bezier/Liquify warp inspector, store, geometry, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/puppet.json` | `v2` | Puppet Pin, Mesh Warp, Bezier Warp, and Liquify strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |

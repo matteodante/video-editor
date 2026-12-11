@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Marionete e Distorção",
+    "modeLabel": "Modo da ferramenta de distorção",
+    "pinToolLabel": "Tipo de pino de marionete",
+    "pinListTitle": "Pinos ({{count}})",
+    "emptyPinsHint": "Clique na tela para posicionar um pino.",
+    "tabs": {
+      "puppet": "Marionete",
+      "meshWarp": "Distorção de Malha",
+      "bezierWarp": "Distorção Bézier",
+      "liquify": "Dissolver"
+    },
+    "pinKinds": {
+      "position": "Posição",
+      "bend": "Curvatura",
+      "starch": "Rigidez",
+      "overlap": "Sobreposição"
+    },
+    "mesh": {
+      "density": "Densidade",
+      "expansion": "Expansão",
+      "showOverlay": "Mostrar malha"
+    },
+    "pinProps": {
+      "rotation": "Rotação",
+      "scale": "Escala",
+      "amount": "Quantidade",
+      "extent": "Extensão",
+      "inFront": "Na frente"
+    },
+    "meshWarp": {
+      "rows": "Linhas",
+      "cols": "Colunas"
+    },
+    "bezierWarp": {
+      "hint": "Arraste os 12 cantos e alças tangentes na tela.",
+      "handles": {
+        "topLeft": "Superior esquerdo",
+        "topRight": "Superior direito",
+        "bottomRight": "Inferior direito",
+        "bottomLeft": "Inferior esquerdo"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Pincel Dissolver",
+      "brushSize": "Tamanho do pincel",
+      "pressure": "Pressão",
+      "feather": "Difusão",
+      "distortion": "Distorção",
+      "strokeCount": "{{count}} traços",
+      "reconstructAll": "Reconstruir tudo",
+      "brushes": {
+        "push": "Empurrar",
+        "bloat": "Inchar",
+        "pucker": "Enrugar",
+        "twirlCw": "Girar horário",
+        "twirlCcw": "Girar anti-horário",
+        "reconstruct": "Reconstruir"
+      }
+    },
+    "actions": {
+      "done": "Concluir",
+      "reset": "Redefinir",
+      "deletePin": "Remover"
+    }
+  }
+}

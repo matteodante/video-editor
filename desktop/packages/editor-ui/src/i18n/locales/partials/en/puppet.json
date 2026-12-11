@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Puppet & Warp",
+    "modeLabel": "Warp tool mode",
+    "pinToolLabel": "Puppet pin type",
+    "pinListTitle": "Pins ({{count}})",
+    "emptyPinsHint": "Click on the canvas to place a Puppet pin.",
+    "tabs": {
+      "puppet": "Puppet",
+      "meshWarp": "Mesh Warp",
+      "bezierWarp": "Bezier Warp",
+      "liquify": "Liquify"
+    },
+    "pinKinds": {
+      "position": "Position",
+      "bend": "Bend",
+      "starch": "Starch",
+      "overlap": "Overlap"
+    },
+    "mesh": {
+      "density": "Density",
+      "expansion": "Expansion",
+      "showOverlay": "Show mesh"
+    },
+    "pinProps": {
+      "rotation": "Rotation",
+      "scale": "Scale",
+      "amount": "Amount",
+      "extent": "Extent",
+      "inFront": "In Front"
+    },
+    "meshWarp": {
+      "rows": "Rows",
+      "cols": "Columns"
+    },
+    "bezierWarp": {
+      "hint": "Drag the 12 boundary corners and tangent handles on the canvas.",
+      "handles": {
+        "topLeft": "Top Left",
+        "topRight": "Top Right",
+        "bottomRight": "Bottom Right",
+        "bottomLeft": "Bottom Left"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Liquify brush",
+      "brushSize": "Brush Size",
+      "pressure": "Pressure",
+      "feather": "Feather",
+      "distortion": "Distortion",
+      "strokeCount": "{{count}} strokes",
+      "reconstructAll": "Reconstruct All",
+      "brushes": {
+        "push": "Push",
+        "bloat": "Bloat",
+        "pucker": "Pucker",
+        "twirlCw": "Twirl CW",
+        "twirlCcw": "Twirl CCW",
+        "reconstruct": "Reconstruct"
+      }
+    },
+    "actions": {
+      "done": "Done",
+      "reset": "Reset",
+      "deletePin": "Remove"
+    }
+  }
+}
