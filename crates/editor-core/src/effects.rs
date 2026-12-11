@@ -118,6 +118,7 @@ use Slot::{
 #[derive(Clone, Copy)]
 enum DataKind {
     Curves,
+    HueCurves,
     GradientMap,
     Lut3d,
     AsciiAtlas,
@@ -357,6 +358,35 @@ const DEFS: &[Def] = &[
         data: Some(DataKind::Curves),
         compute: false,
     },
+    Def {
+        id: "gpu-hue-curves",
+        batch_kind: 0,
+        slots: Some(&[Num("strength", 1.0), Zero, Zero, Zero]),
+        data: Some(DataKind::HueCurves),
+        compute: false,
+    },
+    simple(
+        "gpu-color-match",
+        0,
+        Some(&[
+            Num("slopeR", 1.0),
+            Num("slopeG", 1.0),
+            Num("slopeB", 1.0),
+            Num("saturation", 1.0),
+            Num("offsetR", 0.0),
+            Num("offsetG", 0.0),
+            Num("offsetB", 0.0),
+            Num("lift", 0.0),
+            Num("powerR", 1.0),
+            Num("powerG", 1.0),
+            Num("powerB", 1.0),
+            Num("gamma", 1.0),
+            Num("gain", 1.0),
+            Num("strength", 1.0),
+            Zero,
+            Zero,
+        ]),
+    ),
     simple(
         "gpu-color-wheels",
         0,
@@ -1012,6 +1042,8 @@ pub const EFFECTS: &[&str] = &[
     "gpu-posterize",
     "gpu-threshold",
     "gpu-curves",
+    "gpu-hue-curves",
+    "gpu-color-match",
     "gpu-color-wheels",
     "gpu-secondary-qualifier",
     "gpu-power-window",
@@ -1293,6 +1325,17 @@ fn build_data_texture(
                 key,
                 width: crate::cube::CURVES_LUT_WIDTH,
                 height: 1,
+                depth: 1,
+                rgba16f,
+            }
+        }
+        DataKind::HueCurves => {
+            let (key, rgba16f) = build_hue_curves_lut(&effect.params);
+            DataTexture {
+                kind: DataTextureKind::Tex2dRgba16F,
+                key,
+                width: HUE_CURVES_LUT_WIDTH,
+                height: HUE_CURVES_LUT_HEIGHT,
                 depth: 1,
                 rgba16f,
             }
@@ -1621,6 +1664,13 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
         if let Some(data) = d.data {
             match data {
                 DataKind::Curves => push_unique(d.id, "curves", PropertyKind::Enum),
+                DataKind::HueCurves => {
+                    push_unique(d.id, "hueVsSatPoints", PropertyKind::Enum);
+                    push_unique(d.id, "hueVsHuePoints", PropertyKind::Enum);
+                    push_unique(d.id, "hueVsLumaPoints", PropertyKind::Enum);
+                    push_unique(d.id, "lumaVsSatPoints", PropertyKind::Enum);
+                    push_unique(d.id, "satVsSatPoints", PropertyKind::Enum);
+                }
                 DataKind::GradientMap => push_unique(d.id, "stops", PropertyKind::Enum),
                 DataKind::Lut3d => push_unique(d.id, "cube", PropertyKind::Enum),
                 DataKind::AsciiAtlas => push_unique(d.id, "font", PropertyKind::Enum),
@@ -1629,6 +1679,311 @@ pub fn all_param_metadata() -> Vec<EffectParamMeta> {
         }
     }
     out
+}
+
+pub const HUE_CURVES_LUT_WIDTH: u32 = 257;
+pub const HUE_CURVES_LUT_HEIGHT: u32 = 2;
+const HUE_CURVES_MAX_POINTS: usize = 24;
+const HUE_CURVES_MIN_GAP: f64 = 0.015;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HueCurvePoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+fn sanitize_hue_curve_points(points: Vec<HueCurvePoint>, periodic: bool) -> Vec<HueCurvePoint> {
+    let mut cleaned: Vec<HueCurvePoint> = points
+        .into_iter()
+        .filter(|p| p.x.is_finite() && p.y.is_finite())
+        .map(|p| {
+            let x = if periodic {
+                let wrapped = p.x.rem_euclid(1.0);
+                if wrapped >= 1.0 - 1.0e-6 {
+                    0.0
+                } else {
+                    wrapped
+                }
+            } else {
+                p.x.clamp(0.0, 1.0)
+            };
+            HueCurvePoint {
+                x,
+                y: p.y.clamp(0.0, 1.0),
+            }
+        })
+        .collect();
+    cleaned.sort_by(|a, b| a.x.total_cmp(&b.x));
+    cleaned.truncate(HUE_CURVES_MAX_POINTS);
+
+    let mut result: Vec<HueCurvePoint> = Vec::with_capacity(cleaned.len());
+    for pt in cleaned {
+        if result
+            .last()
+            .is_some_and(|prev| (pt.x - prev.x).abs() < HUE_CURVES_MIN_GAP)
+        {
+            continue;
+        }
+        result.push(pt);
+    }
+    if periodic
+        && result.len() >= 2
+        && let (Some(first), Some(last)) = (result.first(), result.last())
+        && (first.x + 1.0 - last.x) < HUE_CURVES_MIN_GAP
+    {
+        result.pop();
+    }
+    result
+}
+
+pub fn parse_hue_curve_points(raw: &str, periodic: bool) -> Vec<HueCurvePoint> {
+    if raw.trim().is_empty() {
+        return Vec::new();
+    }
+    let Ok(pairs) = serde_json::from_str::<Vec<[f64; 2]>>(raw) else {
+        return Vec::new();
+    };
+    let pts: Vec<HueCurvePoint> = pairs
+        .into_iter()
+        .map(|[x, y]| HueCurvePoint { x, y })
+        .collect();
+    sanitize_hue_curve_points(pts, periodic)
+}
+
+/// Evaluates a smooth periodic Fritsch-Carlson monotone cubic Hermite spline over hue `h in [0, 1)`.
+/// Neutral output is `0.5`. Wraps seamlessly across the red boundary (`0.0 == 1.0`).
+pub fn evaluate_periodic_hue_curve(raw_points: &[HueCurvePoint], h: f64) -> f64 {
+    let pts = sanitize_hue_curve_points(raw_points.to_vec(), true);
+    let n = pts.len();
+    if n == 0 {
+        return 0.5;
+    }
+    if n == 1 {
+        return pts[0].y.clamp(0.0, 1.0);
+    }
+
+    let mut dx = vec![0.0; n];
+    let mut slopes = vec![0.0; n];
+    for i in 0..n {
+        let next = (i + 1) % n;
+        let width = if next > i {
+            pts[next].x - pts[i].x
+        } else {
+            (pts[0].x + 1.0) - pts[i].x
+        }
+        .max(1.0e-6);
+        dx[i] = width;
+        slopes[i] = (pts[next].y - pts[i].y) / width;
+    }
+
+    let mut tangents = vec![0.0; n];
+    for i in 0..n {
+        let prev = slopes[(i + n - 1) % n];
+        let next = slopes[i];
+        tangents[i] = if prev * next <= 0.0 {
+            0.0
+        } else {
+            0.5 * (prev + next)
+        };
+    }
+
+    for i in 0..n {
+        let next = (i + 1) % n;
+        let s = slopes[i];
+        if s.abs() < 1.0e-9 {
+            tangents[i] = 0.0;
+            tangents[next] = 0.0;
+            continue;
+        }
+        let a = tangents[i] / s;
+        let b = tangents[next] / s;
+        let mag2 = a * a + b * b;
+        if mag2 > 9.0 {
+            let scale = 3.0 / mag2.sqrt();
+            tangents[i] = scale * a * s;
+            tangents[next] = scale * b * s;
+        }
+    }
+
+    let wrapped = h.rem_euclid(1.0);
+    let (seg, dist) = if wrapped < pts[0].x || wrapped >= pts[n - 1].x {
+        let d = if wrapped < pts[0].x {
+            (wrapped + 1.0) - pts[n - 1].x
+        } else {
+            wrapped - pts[n - 1].x
+        };
+        (n - 1, d)
+    } else {
+        let mut found = 0;
+        for i in 0..n - 1 {
+            if wrapped >= pts[i].x && wrapped <= pts[i + 1].x {
+                found = i;
+                break;
+            }
+        }
+        (found, wrapped - pts[found].x)
+    };
+
+    let next = (seg + 1) % n;
+    let width = dx[seg];
+    let t = (dist / width).clamp(0.0, 1.0);
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+    let h10 = t3 - 2.0 * t2 + t;
+    let h01 = -2.0 * t3 + 3.0 * t2;
+    let h11 = t3 - t2;
+    let y = h00 * pts[seg].y
+        + h10 * width * tangents[seg]
+        + h01 * pts[next].y
+        + h11 * width * tangents[next];
+    y.clamp(0.0, 1.0)
+}
+
+/// Evaluates a smooth clamped Fritsch-Carlson monotone cubic Hermite spline over `x in [0, 1]`.
+/// Neutral output is `0.5`. Flat-extends endpoints when they do not lie on `0.0` or `1.0`.
+pub fn evaluate_clamped_vector_curve(raw_points: &[HueCurvePoint], x: f64) -> f64 {
+    let mut pts = sanitize_hue_curve_points(raw_points.to_vec(), false);
+    if pts.is_empty() {
+        return 0.5;
+    }
+    if pts.len() == 1 {
+        return pts[0].y.clamp(0.0, 1.0);
+    }
+    if pts[0].x > 1.0e-4 {
+        let y0 = pts[0].y;
+        pts.insert(0, HueCurvePoint { x: 0.0, y: y0 });
+    } else {
+        pts[0].x = 0.0;
+    }
+    if let Some(last) = pts.last().copied() {
+        if last.x < 1.0 - 1.0e-4 {
+            pts.push(HueCurvePoint { x: 1.0, y: last.y });
+        } else if let Some(last_mut) = pts.last_mut() {
+            last_mut.x = 1.0;
+        }
+    }
+
+    let input = x.clamp(0.0, 1.0);
+    let n = pts.len();
+    let seg_count = n - 1;
+    let mut slopes = vec![0.0; seg_count];
+    for i in 0..seg_count {
+        let w = (pts[i + 1].x - pts[i].x).max(1.0e-6);
+        slopes[i] = (pts[i + 1].y - pts[i].y) / w;
+    }
+    let mut tangents = vec![0.0; n];
+    tangents[0] = slopes[0];
+    tangents[n - 1] = slopes[seg_count - 1];
+    for i in 1..n - 1 {
+        let prev = slopes[i - 1];
+        let next = slopes[i];
+        tangents[i] = if prev * next <= 0.0 {
+            0.0
+        } else {
+            0.5 * (prev + next)
+        };
+    }
+    for i in 0..seg_count {
+        let s = slopes[i];
+        if s.abs() < 1.0e-9 {
+            tangents[i] = 0.0;
+            tangents[i + 1] = 0.0;
+            continue;
+        }
+        let a = tangents[i] / s;
+        let b = tangents[i + 1] / s;
+        let mag2 = a * a + b * b;
+        if mag2 > 9.0 {
+            let scale = 3.0 / mag2.sqrt();
+            tangents[i] = scale * a * s;
+            tangents[i + 1] = scale * b * s;
+        }
+    }
+
+    let mut seg = seg_count - 1;
+    for i in 0..seg_count {
+        if input >= pts[i].x && input <= pts[i + 1].x {
+            seg = i;
+            break;
+        }
+    }
+    let left = pts[seg];
+    let right = pts[seg + 1];
+    let width = (right.x - left.x).max(1.0e-6);
+    let t = ((input - left.x) / width).clamp(0.0, 1.0);
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+    let h10 = t3 - 2.0 * t2 + t;
+    let h01 = -2.0 * t3 + 3.0 * t2;
+    let h11 = t3 - t2;
+    let y = h00 * left.y
+        + h10 * width * tangents[seg]
+        + h01 * right.y
+        + h11 * width * tangents[seg + 1];
+    y.clamp(0.0, 1.0)
+}
+
+fn read_hue_curve_param(
+    params: &BTreeMap<String, Param>,
+    key: &str,
+    periodic: bool,
+) -> Vec<HueCurvePoint> {
+    match params.get(key) {
+        Some(Param::Text(raw)) => parse_hue_curve_points(raw, periodic),
+        _ => Vec::new(),
+    }
+}
+
+/// Bakes all five vector curves into a `257 x 2` `Rgba16Float` LUT storing signed deltas
+/// `y - 0.5 in [-0.5, 0.5]` (maximizing half-float precision near neutral `0.0`):
+/// - Row 0 (`y = 0`): periodic hue domain `i / 256.0` for `i = 0..=256` (texel 256 duplicates texel 0
+///   so hardware linear sampling wraps seamlessly across red `0/1`) -> `(hueVsSat, hueVsHue, hueVsLuma, 1.0)`
+/// - Row 1 (`y = 1`): clamped `[0, 1]` domain `i / 256.0` for `i = 0..=256` -> `(lumaVsSat, satVsSat, 0.0, 1.0)`
+pub fn build_hue_curves_lut(params: &BTreeMap<String, Param>) -> (String, Vec<u16>) {
+    let hue_vs_sat = read_hue_curve_param(params, "hueVsSatPoints", true);
+    let hue_vs_hue = read_hue_curve_param(params, "hueVsHuePoints", true);
+    let hue_vs_luma = read_hue_curve_param(params, "hueVsLumaPoints", true);
+    let luma_vs_sat = read_hue_curve_param(params, "lumaVsSatPoints", false);
+    let sat_vs_sat = read_hue_curve_param(params, "satVsSatPoints", false);
+
+    let mut key = String::from("hue-curves:");
+    for (tag, pts) in [
+        ("hs", &hue_vs_sat),
+        ("hh", &hue_vs_hue),
+        ("hl", &hue_vs_luma),
+        ("ls", &luma_vs_sat),
+        ("ss", &sat_vs_sat),
+    ] {
+        key.push_str(tag);
+        key.push(':');
+        for p in pts {
+            key.push_str(&format!("{:.4},{:.4};", p.x, p.y));
+        }
+    }
+
+    let w = HUE_CURVES_LUT_WIDTH as usize;
+    let steps = f64::from(HUE_CURVES_LUT_WIDTH - 1);
+    let mut out = Vec::with_capacity(w * HUE_CURVES_LUT_HEIGHT as usize * 4);
+    for i in 0..HUE_CURVES_LUT_WIDTH {
+        let h = if i == HUE_CURVES_LUT_WIDTH - 1 {
+            0.0
+        } else {
+            f64::from(i) / steps
+        };
+        let r = (evaluate_periodic_hue_curve(&hue_vs_sat, h) - 0.5) as f32;
+        let g = (evaluate_periodic_hue_curve(&hue_vs_hue, h) - 0.5) as f32;
+        let b = (evaluate_periodic_hue_curve(&hue_vs_luma, h) - 0.5) as f32;
+        crate::cube::push_rgba16f(&mut out, r, g, b, 1.0);
+    }
+    for i in 0..HUE_CURVES_LUT_WIDTH {
+        let x = f64::from(i) / steps;
+        let r = (evaluate_clamped_vector_curve(&luma_vs_sat, x) - 0.5) as f32;
+        let g = (evaluate_clamped_vector_curve(&sat_vs_sat, x) - 0.5) as f32;
+        crate::cube::push_rgba16f(&mut out, r, g, 0.0, 1.0);
+    }
+    (key, out)
 }
 
 #[cfg(test)]
@@ -1806,5 +2161,73 @@ mod tests {
         assert_ne!(pd.key, md.key);
         assert!(md.key.ends_with("@cm:test-aces"));
         assert_ne!(pd.rgba16f, md.rgba16f);
+    }
+
+    #[test]
+    fn hue_curves_periodic_spline_wraps_smoothly_across_red() {
+        let pts = vec![
+            HueCurvePoint { x: 0.05, y: 0.85 },
+            HueCurvePoint { x: 0.45, y: 0.5 },
+            HueCurvePoint { x: 0.92, y: 0.8 },
+        ];
+        let left = evaluate_periodic_hue_curve(&pts, 0.999);
+        let zero = evaluate_periodic_hue_curve(&pts, 0.0);
+        let right = evaluate_periodic_hue_curve(&pts, 0.001);
+        assert!((left - zero).abs() < 0.01, "left={left} zero={zero}");
+        assert!((right - zero).abs() < 0.01, "right={right} zero={zero}");
+        assert!(
+            zero > 0.78 && zero < 0.86,
+            "unexpected red-wrap value {zero}"
+        );
+        // Control points are interpolated accurately
+        assert!((evaluate_periodic_hue_curve(&pts, 0.05) - 0.85).abs() < 1e-6);
+        assert!((evaluate_periodic_hue_curve(&pts, 0.45) - 0.5).abs() < 1e-6);
+        assert!((evaluate_periodic_hue_curve(&pts, 0.92) - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn hue_curves_and_color_match_register_passes_and_defaults() {
+        let hue_fx = Effect {
+            id: "hc".into(),
+            kind: "gpu-hue-curves".into(),
+            params: BTreeMap::new(),
+        };
+        let cm_fx = Effect {
+            id: "cm".into(),
+            kind: "gpu-color-match".into(),
+            params: BTreeMap::new(),
+        };
+        let planned = passes(&[hue_fx, cm_fx], 1920.0, 1080.0, 0.0).unwrap();
+        assert_eq!(planned.len(), 2);
+        let Pass::Data {
+            kind,
+            uniforms: hu,
+            data,
+        } = &planned[0]
+        else {
+            panic!("expected Data pass for gpu-hue-curves");
+        };
+        assert_eq!(kind, "gpu-hue-curves");
+        assert_eq!(hu.len(), 16);
+        assert_eq!(read_f32s(hu)[0], 1.0);
+        assert_eq!((data.width, data.height, data.depth), (257, 2, 1));
+        assert_eq!(data.rgba16f.len(), 257 * 2 * 4);
+
+        let Pass::Single {
+            kind: cm_kind,
+            uniforms: cu,
+        } = &planned[1]
+        else {
+            panic!("expected Single pass for gpu-color-match");
+        };
+        assert_eq!(cm_kind, "gpu-color-match");
+        assert_eq!(cu.len(), 64);
+        let vals = read_f32s(cu);
+        assert_eq!(
+            vals,
+            vec![
+                1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0
+            ]
+        );
     }
 }

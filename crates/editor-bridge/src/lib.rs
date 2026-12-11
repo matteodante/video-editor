@@ -3354,6 +3354,66 @@ pub fn render_project_frame(
     })
 }
 
+#[napi(object)]
+#[derive(Clone, Debug)]
+pub struct ShotColorMatchJs {
+    pub slope_r: f64,
+    pub slope_g: f64,
+    pub slope_b: f64,
+    pub offset_r: f64,
+    pub offset_g: f64,
+    pub offset_b: f64,
+    pub power_r: f64,
+    pub power_g: f64,
+    pub power_b: f64,
+    pub saturation: f64,
+    pub lift: Vec<f64>,
+    pub gamma: Vec<f64>,
+    pub gain: Vec<f64>,
+    pub source_luma_mean: f64,
+    pub reference_luma_mean: f64,
+    pub sample_count: u32,
+}
+
+#[napi]
+pub fn compute_shot_color_match(
+    source_rgba: Buffer,
+    reference_rgba: Buffer,
+) -> Result<ShotColorMatchJs> {
+    if source_rgba.len() < 4 || !source_rgba.len().is_multiple_of(4) {
+        return Err(Error::from_reason(
+            "source_rgba must be a non-empty RGBA8 buffer",
+        ));
+    }
+    if reference_rgba.len() < 4 || !reference_rgba.len().is_multiple_of(4) {
+        return Err(Error::from_reason(
+            "reference_rgba must be a non-empty RGBA8 buffer",
+        ));
+    }
+    let result = editor_engine::color_match::compute_shot_color_match_rgba8(
+        source_rgba.as_ref(),
+        reference_rgba.as_ref(),
+    );
+    Ok(ShotColorMatchJs {
+        slope_r: f64::from(result.cdl.slope[0]),
+        slope_g: f64::from(result.cdl.slope[1]),
+        slope_b: f64::from(result.cdl.slope[2]),
+        offset_r: f64::from(result.cdl.offset[0]),
+        offset_g: f64::from(result.cdl.offset[1]),
+        offset_b: f64::from(result.cdl.offset[2]),
+        power_r: f64::from(result.cdl.power[0]),
+        power_g: f64::from(result.cdl.power[1]),
+        power_b: f64::from(result.cdl.power[2]),
+        saturation: f64::from(result.cdl.saturation),
+        lift: result.lift.into_iter().map(f64::from).collect(),
+        gamma: result.gamma.into_iter().map(f64::from).collect(),
+        gain: result.gain.into_iter().map(f64::from).collect(),
+        source_luma_mean: f64::from(result.source_luma_mean),
+        reference_luma_mean: f64::from(result.reference_luma_mean),
+        sample_count: result.sample_count,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

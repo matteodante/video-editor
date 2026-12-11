@@ -185,7 +185,6 @@
     "grid": "Griglia",
     "type": "Tipo",
     "grainSize": "Dimensione della grana",
-    "shape": "Forma",
     "sizeX": "Larghezza",
     "sizeY": "Altezza",
     "feather": "Sfumatura",
@@ -282,5 +281,44 @@
     "importFailed": "Impossibile leggere questo file .cube",
     "intensity": "Intensità",
     "unsupportedBrowser": "L'importazione delle LUT richiede un browser basato su Chromium"
+  },
+  "names": {
+    "gpu-hue-curves": "Curve di tonalità",
+    "gpu-color-match": "Corrispondenza colore"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Curve vettoriali di tonalità",
+    "hueVsSat": "Tonalità vs Sat",
+    "hueVsSatShort": "T/S",
+    "hueVsHue": "Tonalità vs Tonalità",
+    "hueVsHueShort": "T/T",
+    "hueVsLuma": "Tonalità vs Luma",
+    "hueVsLumaShort": "T/L",
+    "lumaVsSat": "Luma vs Sat",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Sat vs Sat",
+    "satVsSatShort": "S/S",
+    "pickHue": "Campione",
+    "pickHueTooltip": "Campiona un colore dal fotogramma per segnarne la posizione sulla curva",
+    "resetCurve": "Ripristina curva",
+    "editorAriaLabel": "Editor curva {{curve}}",
+    "pointAriaLabel": "Punto di controllo {{index}} di {{curve}}",
+    "hint": "Fai clic per aggiungere un punto. Trascina per regolare. Doppio clic per rimuovere."
+  },
+  "colorMatch": {
+    "referenceClip": "Riferimento",
+    "noReferenceClip": "Fotogramma acquisito",
+    "captureReference": "Cattura rif.",
+    "matchColor": "Abbina colore",
+    "reset": "Ripristina",
+    "cdlSlope": "Pendenza (RGB)",
+    "cdlOffset": "Offset (RGB)",
+    "cdlPower": "Potenza (RGB)",
+    "fineTune": "Regolazione fine",
+    "referenceCaptured": "Fotogramma di riferimento acquisito",
+    "matched": "Corrispondenza colore applicata",
+    "captureReferenceFirst": "Acquisisci prima un fotogramma di riferimento",
+    "captureUnavailable": "Acquisizione anteprima non disponibile",
+    "matchFailed": "Impossibile calcolare la corrispondenza colore"
   }
 }

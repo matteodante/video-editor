@@ -174,6 +174,19 @@ pub const EFFECT_SHADERS: &[EffectShader] = &[
         0,
         DataBinding::D2,
     ),
+    data_fx(
+        "gpu-hue-curves",
+        include_str!("wgsl/gpu-hue-curves.wgsl"),
+        "hueCurvesFragment",
+        16,
+        DataBinding::D2,
+    ),
+    simple(
+        "gpu-color-match",
+        include_str!("wgsl/gpu-color-match.wgsl"),
+        "colorMatchFragment",
+        64,
+    ),
     simple(
         "gpu-color-wheels",
         include_str!("wgsl/gpu-color-wheels.wgsl"),
@@ -1522,7 +1535,7 @@ mod tests {
             WorkingFormat::Float16,
         )
         .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(EFFECT_SHADERS.len(), 59);
+        assert_eq!(EFFECT_SHADERS.len(), 61);
         assert!(EFFECT_SHADERS.iter().all(|s| chain.has(s.id)));
     }
 
@@ -3354,5 +3367,418 @@ mod tests {
             &other,
         );
         assert!(near(kept[0], [0.0; 4], 1e-6), "{:?}", kept[0]);
+    }
+
+    fn test_f32_to_f16(value: f32) -> u16 {
+        let bits = value.to_bits();
+        let sign = ((bits >> 16) & 0x8000) as u16;
+        let exp = ((bits >> 23) & 0xff) as i32;
+        let frac = bits & 0x7f_ffff;
+        if exp == 0xff {
+            return sign
+                | 0x7c00
+                | if frac == 0 {
+                    0
+                } else {
+                    ((frac >> 13) as u16).max(1)
+                };
+        }
+        let exp16 = exp - 127 + 15;
+        if exp16 >= 31 {
+            return sign | 0x7c00;
+        }
+        if exp16 <= 0 {
+            if exp16 < -10 {
+                return sign;
+            }
+            let mant = (frac | 0x80_0000) >> (14 - exp16);
+            return sign | (mant as u16);
+        }
+        sign | ((exp16 as u16) << 10) | ((frac >> 13) as u16)
+    }
+
+    fn cpu_f64_rgb2hsv_hdr(c: [f64; 3]) -> [f64; 3] {
+        let r = c[0].max(0.0);
+        let g = c[1].max(0.0);
+        let b = c[2].max(0.0);
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        let d = max_c - min_c;
+        let mut h = 0.0;
+        if d > 1.0e-6 {
+            if (max_c - r).abs() <= 1.0e-15 {
+                h = (g - b) / d + if g < b { 6.0 } else { 0.0 };
+            } else if (max_c - g).abs() <= 1.0e-15 {
+                h = (b - r) / d + 2.0;
+            } else {
+                h = (r - g) / d + 4.0;
+            }
+            h = (h / 6.0).rem_euclid(1.0);
+        }
+        let s = if max_c > 1.0e-6 { d / max_c } else { 0.0 };
+        [h, s, max_c]
+    }
+
+    fn cpu_f64_hsv2rgb_hdr(c: [f64; 3]) -> [f64; 3] {
+        let [h, s, v] = c;
+        let k = [1.0, 2.0 / 3.0, 1.0 / 3.0];
+        let mut out = [0.0; 3];
+        for i in 0..3 {
+            let p = (((h + k[i]).rem_euclid(1.0)) * 6.0 - 3.0).abs();
+            let q = (p - 1.0).clamp(0.0, 1.0);
+            out[i] = v * (1.0 + (q - 1.0) * s);
+        }
+        out
+    }
+
+    fn cpu_f64_smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
+        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cpu_f64_hue_curves_oracle(
+        rgb: [f64; 3],
+        hue_vs_sat: &[f64; 257],
+        hue_vs_hue: &[f64; 257],
+        hue_vs_luma: &[f64; 257],
+        luma_vs_sat: &[f64; 257],
+        sat_vs_sat: &[f64; 257],
+        strength: f64,
+    ) -> [f64; 3] {
+        let orig = [rgb[0].max(0.0), rgb[1].max(0.0), rgb[2].max(0.0)];
+        let hsv = cpu_f64_rgb2hsv_hdr(orig);
+        let luma = 0.2126 * orig[0] + 0.7152 * orig[1] + 0.0722 * orig[2];
+
+        let sample_lut = |lut: &[f64; 257], t: f64| -> f64 {
+            let pos = t.clamp(0.0, 1.0) * 256.0;
+            let base = pos.floor();
+            let i0 = (base as usize).min(256);
+            let i1 = (i0 + 1).min(256);
+            let f = pos - base;
+            lut[i0] * (1.0 - f) + lut[i1] * f
+        };
+
+        let hs_d = sample_lut(hue_vs_sat, hsv[0].rem_euclid(1.0)) - 0.5;
+        let hh_d = sample_lut(hue_vs_hue, hsv[0].rem_euclid(1.0)) - 0.5;
+        let hl_d = sample_lut(hue_vs_luma, hsv[0].rem_euclid(1.0)) - 0.5;
+        let ls_d = sample_lut(luma_vs_sat, luma.clamp(0.0, 1.0)) - 0.5;
+        let ss_d = sample_lut(sat_vs_sat, hsv[1].clamp(0.0, 1.0)) - 0.5;
+
+        let chroma_mask = cpu_f64_smoothstep(0.0, 0.05, hsv[1]);
+        let new_h = (hsv[0] + hh_d * chroma_mask).rem_euclid(1.0);
+        let hue_sat_mult = 1.0 + hs_d * 2.0 * chroma_mask;
+        let new_s =
+            (hsv[1] * hue_sat_mult * (1.0 + ls_d * 2.0) * (1.0 + ss_d * 2.0)).clamp(0.0, 1.0);
+
+        let mut graded = cpu_f64_hsv2rgb_hdr([new_h, new_s, hsv[2]]);
+        let luma_gain = 2.0f64.powf(hl_d * 2.0 * chroma_mask);
+        for ch in &mut graded {
+            *ch *= luma_gain;
+        }
+        let k = strength.clamp(0.0, 1.0);
+        [
+            (orig[0] + (graded[0] - orig[0]) * k).max(0.0),
+            (orig[1] + (graded[1] - orig[1]) * k).max(0.0),
+            (orig[2] + (graded[2] - orig[2]) * k).max(0.0),
+        ]
+    }
+
+    fn pack_hue_curves_lut_rgba16f(
+        hue_vs_sat: &[f64; 257],
+        hue_vs_hue: &[f64; 257],
+        hue_vs_luma: &[f64; 257],
+        luma_vs_sat: &[f64; 257],
+        sat_vs_sat: &[f64; 257],
+    ) -> Vec<u16> {
+        let mut out = Vec::with_capacity(257 * 2 * 4);
+        for i in 0..257 {
+            out.push(test_f32_to_f16((hue_vs_sat[i] - 0.5) as f32));
+            out.push(test_f32_to_f16((hue_vs_hue[i] - 0.5) as f32));
+            out.push(test_f32_to_f16((hue_vs_luma[i] - 0.5) as f32));
+            out.push(test_f32_to_f16(1.0));
+        }
+        for i in 0..257 {
+            out.push(test_f32_to_f16((luma_vs_sat[i] - 0.5) as f32));
+            out.push(test_f32_to_f16((sat_vs_sat[i] - 0.5) as f32));
+            out.push(test_f32_to_f16(0.0));
+            out.push(test_f32_to_f16(1.0));
+        }
+        out
+    }
+
+    #[test]
+    fn hue_curves_gpu_matches_cpu_f64_oracle_red_wrap_and_hdr() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("chain");
+
+        // Smooth non-trivial analytic curves covering all 5 vector curves simultaneously,
+        // including an active peak right across the red wrap (h = 0 / 1).
+        let mut hs = [0.5f64; 257];
+        let mut hh = [0.5f64; 257];
+        let mut hl = [0.5f64; 257];
+        let mut ls = [0.5f64; 257];
+        let mut ss = [0.5f64; 257];
+        for i in 0..257 {
+            let h = if i == 256 { 0.0 } else { i as f64 / 256.0 };
+            let x = i as f64 / 256.0;
+            let tau = std::f64::consts::TAU;
+            hs[i] = (0.5 + 0.25 * (tau * h).cos()).clamp(0.0, 1.0); // peak at red h=0/1
+            hh[i] = (0.5 + 0.12 * (tau * (h - 0.15)).sin()).clamp(0.0, 1.0);
+            hl[i] = (0.5 + 0.20 * (tau * h).cos()).clamp(0.0, 1.0);
+            ls[i] = (0.35 + 0.30 * (std::f64::consts::PI * x).sin()).clamp(0.0, 1.0); // shadow & highlight rolloff
+            ss[i] = (0.65 - 0.25 * x).clamp(0.0, 1.0); // boost muted, tame vivid
+        }
+        let lut = pack_hue_curves_lut_rgba16f(&hs, &hh, &hl, &ls, &ss);
+
+        // Diverse test colors: red-wrap boundary (h ~ 0.9995 and h ~ 0.0005, 0.36 deg apart),
+        // primaries, skin tone, neutral gray, and super-white HDR highlights > 1.0.
+        let samples: Vec<[f32; 4]> = vec![
+            [0.90, 0.10, 0.1024, 1.0], // near red wrap (h ~ 0.9995)
+            [0.90, 0.1024, 0.10, 1.0], // near red wrap (h ~ 0.0005)
+            [0.85, 0.15, 0.15, 1.0],   // pure red
+            [0.15, 0.80, 0.25, 1.0],   // green
+            [0.12, 0.35, 0.92, 1.0],   // sky blue
+            [0.78, 0.62, 0.48, 1.0],   // warm skin tone
+            [0.50, 0.50, 0.50, 1.0],   // neutral gray (chromaMask == 0)
+            [2.40, 1.20, 0.60, 1.0],   // HDR highlight > 1.0 (must stay unclamped!)
+        ];
+        let w = samples.len() as u32;
+        let (_tex, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, 1, &samples);
+        let strength = 0.85f32;
+        let uniforms: Vec<u8> = [strength, 0.0, 0.0, 0.0]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src,
+                (w, 1),
+                &[ChainPass::Data {
+                    kind: "gpu-hue-curves",
+                    uniforms: &uniforms,
+                    data: ChainDataTexture {
+                        dimension: DataBinding::D2,
+                        key: "test:hue-curves-oracle",
+                        width: 257,
+                        height: 2,
+                        depth: 1,
+                        rgba16f: &lut,
+                    },
+                }],
+            )
+            .expect("paint hue curves");
+        gpu.queue.submit([enc.finish()]);
+        let got = read_picture_rgba32f(&gpu, &out_pic, w, 1);
+
+        let mut max_err = 0.0f64;
+        for (idx, (&inp, &actual)) in samples.iter().zip(got.iter()).enumerate() {
+            let expected = cpu_f64_hue_curves_oracle(
+                [inp[0] as f64, inp[1] as f64, inp[2] as f64],
+                &hs,
+                &hh,
+                &hl,
+                &ls,
+                &ss,
+                strength as f64,
+            );
+            let peak = f64::from(inp[0].max(inp[1]).max(inp[2])).max(1.0);
+            for ch in 0..3 {
+                let err = (actual[ch] as f64 - expected[ch]).abs();
+                max_err = max_err.max(err);
+                let tol = 1.0e-3 * peak;
+                assert!(
+                    err < tol,
+                    "sample {idx} ch {ch}: gpu={} oracle={} err={err} tol={tol}",
+                    actual[ch],
+                    expected[ch]
+                );
+            }
+        }
+        // Verify smooth red-wrap continuity: sample 0 (h ~ 0.996) and sample 1 (h ~ 0.004)
+        for ch in 0..3 {
+            assert!(
+                (got[0][ch] - got[1][ch]).abs() < 0.05,
+                "red wrap discontinuity on ch {ch}: left={} right={}",
+                got[0][ch],
+                got[1][ch]
+            );
+        }
+        // Verify neutral gray stays achromatic
+        assert!((got[6][0] - got[6][1]).abs() < 1e-4 && (got[6][1] - got[6][2]).abs() < 1e-4);
+        // Verify HDR highlight headroom is preserved cleanly above 1.0
+        assert!(
+            got[7][0] > 2.0,
+            "HDR highlight was clipped! got {:?}",
+            got[7]
+        );
+        eprintln!(
+            "hue_curves_oracle: max_err={max_err:.6}, hdr_out={:?}",
+            got[7]
+        );
+    }
+
+    #[test]
+    fn hue_curves_4k_gpu_pass_perf() {
+        let gpu = Gpu::new(false).expect("the GPU");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .expect("chain");
+        let (w, h) = (3840u32, 2160u32);
+        let src_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hue-curves-4k-src"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let src = Picture::from_view(src_tex.create_view(&Default::default()));
+
+        let mut hs = [0.5f64; 257];
+        let mut hh = [0.5f64; 257];
+        let mut hl = [0.5f64; 257];
+        let mut ls = [0.5f64; 257];
+        let mut ss = [0.5f64; 257];
+        for i in 0..257 {
+            let t = if i == 256 { 0.0 } else { i as f64 / 256.0 };
+            hs[i] = 0.5 + 0.2 * (std::f64::consts::TAU * t).cos();
+            hh[i] = 0.5 + 0.1 * (std::f64::consts::TAU * t).sin();
+            hl[i] = 0.5 + 0.15 * (std::f64::consts::TAU * t).cos();
+            ls[i] = 0.4 + 0.2 * (i as f64 / 256.0);
+            ss[i] = 0.6 - 0.15 * (i as f64 / 256.0);
+        }
+        let lut = pack_hue_curves_lut_rgba16f(&hs, &hh, &hl, &ls, &ss);
+        let uniforms: Vec<u8> = [1.0f32, 0.0, 0.0, 0.0]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+
+        let make_pass = || ChainPass::Data {
+            kind: "gpu-hue-curves",
+            uniforms: &uniforms,
+            data: ChainDataTexture {
+                dimension: DataBinding::D2,
+                key: "perf:hue-curves-4k",
+                width: 257,
+                height: 2,
+                depth: 1,
+                rgba16f: &lut,
+            },
+        };
+
+        // Warmup (uploads LUT + allocates pooled ping/pong targets + compiles driver pipeline)
+        for _ in 0..5 {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let _out = chain
+                .paint(&gpu.device, &mut enc, &src, (w, h), &[make_pass()])
+                .expect("warmup");
+            gpu.queue.submit([enc.finish()]);
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("poll");
+        }
+
+        // Measure 50 chained 4K gpu-hue-curves passes inside one paint() call so the
+        // trailing sanitize pass is amortized and we measure true per-pass shader cost.
+        let passes_per_batch = 50usize;
+        let batched: Vec<ChainPass<'_>> = (0..passes_per_batch).map(|_| make_pass()).collect();
+        let started = std::time::Instant::now();
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let _out = chain
+            .paint(&gpu.device, &mut enc, &src, (w, h), &batched)
+            .expect("bench");
+        gpu.queue.submit([enc.finish()]);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let avg_ms = started.elapsed().as_secs_f64() * 1000.0 / passes_per_batch as f64;
+        eprintln!(
+            "hue_curves_4k_gpu_pass_perf ({}): {:.3} ms/pass over {} 4K passes at 3840x2160",
+            gpu.adapter_name, avg_ms, passes_per_batch
+        );
+        let limit_ms = if cfg!(debug_assertions) { 2.0 } else { 0.8 };
+        assert!(
+            avg_ms < limit_ms,
+            "4K gpu-hue-curves pass took {avg_ms:.3} ms/pass (limit {limit_ms:.1} ms)"
+        );
+    }
+
+    #[test]
+    fn color_match_gpu_applies_cdl_and_preserves_hdr_headroom() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let chain = EffectChain::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+        )
+        .expect("chain");
+
+        let samples: Vec<[f32; 4]> = vec![
+            [0.25, 0.50, 0.75, 1.0],
+            [2.00, 1.50, 1.00, 1.0], // HDR highlight
+        ];
+        let (_tex, src) = upload_rgba32f_picture(&gpu.device, &gpu.queue, 2, 1, &samples);
+        let uniforms: Vec<u8> = [
+            1.2f32, 1.0, 0.8, 1.0, // slope RGB + saturation
+            0.05, 0.0, -0.02, 0.0, // offset RGB + lift
+            1.1, 1.0, 0.9, 1.0, // power RGB + gamma
+            1.0, 1.0, 0.0, 0.0, // gain, strength, pad
+        ]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src,
+                (2, 1),
+                &[ChainPass::Single {
+                    kind: "gpu-color-match",
+                    uniforms: &uniforms,
+                }],
+            )
+            .expect("paint color match");
+        gpu.queue.submit([enc.finish()]);
+        let got = read_picture_rgba32f(&gpu, &out_pic, 2, 1);
+
+        let exp0 = [
+            (0.25f32 * 1.2 + 0.05).powf(1.1),
+            (0.50f32 * 1.0).powf(1.0),
+            (0.75f32 * 0.8 - 0.02).powf(0.9),
+        ];
+        for ch in 0..3 {
+            assert!(
+                (got[0][ch] - exp0[ch]).abs() < 1e-3,
+                "ch {ch}: got {} want {}",
+                got[0][ch],
+                exp0[ch]
+            );
+        }
+        // HDR value (2.0 * 1.2 + 0.05)^1.1 ~= 2.68 > 2.0, must stay unclamped!
+        assert!(
+            got[1][0] > 2.5,
+            "HDR highlight clipped in gpu-color-match: {:?}",
+            got[1]
+        );
     }
 }

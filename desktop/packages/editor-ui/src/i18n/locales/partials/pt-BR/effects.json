@@ -282,5 +282,44 @@
     "importFailed": "Não foi possível ler este arquivo .cube",
     "intensity": "Intensidade",
     "unsupportedBrowser": "A importação de LUT requer um navegador baseado em Chromium"
+  },
+  "names": {
+    "gpu-hue-curves": "Curvas de matiz",
+    "gpu-color-match": "Correspondência de cor"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Curvas vetoriais de matiz",
+    "hueVsSat": "Matiz vs Sat",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "Matiz vs Matiz",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "Matiz vs Luma",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "Luma vs Sat",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Sat vs Sat",
+    "satVsSatShort": "S/S",
+    "pickHue": "Amostra",
+    "pickHueTooltip": "Capture uma cor do quadro para marcar sua posição na curva",
+    "resetCurve": "Redefinir curva",
+    "editorAriaLabel": "Editor de curva {{curve}}",
+    "pointAriaLabel": "Ponto de controle {{index}} de {{curve}}",
+    "hint": "Clique para adicionar um ponto. Arraste para ajustar. Clique duas vezes para remover."
+  },
+  "colorMatch": {
+    "referenceClip": "Referência",
+    "noReferenceClip": "Quadro capturado",
+    "captureReference": "Capturar ref.",
+    "matchColor": "Igualar cor",
+    "reset": "Redefinir",
+    "cdlSlope": "Inclinação (RGB)",
+    "cdlOffset": "Desloc. (RGB)",
+    "cdlPower": "Potência (RGB)",
+    "fineTune": "Ajuste fino",
+    "referenceCaptured": "Quadro de referência capturado",
+    "matched": "Correspondência de cor aplicada",
+    "captureReferenceFirst": "Capture um quadro de referência primeiro",
+    "captureUnavailable": "Captura de prévia indisponível",
+    "matchFailed": "Não foi possível calcular a correspondência de cor"
   }
 }

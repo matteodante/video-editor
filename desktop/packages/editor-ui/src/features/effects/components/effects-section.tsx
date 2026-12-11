@@ -27,11 +27,14 @@ import {
   GpuEffectPanel,
   GpuWheelsPanel,
   GpuCurvesPanel,
+  GpuHueCurvesPanel,
+  GpuColorMatchPanel,
   GpuLutPanel,
   GpuGradientMapPanel,
   GpuPowerWindowPanel,
   GpuSecondaryQualifierPanel,
 } from './panels'
+import { ensureSecondaryColorEffectsRegistered } from '../utils/secondary-color-definitions'
 import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { useGpuEffectPreviewData } from '../hooks/use-gpu-effect-preview-data'
 import { EffectThumbnail } from './effect-thumbnail'
@@ -738,10 +741,61 @@ export const EffectsSection = memo(function EffectsSection({
     <div className="space-y-0">
       {effects.map((effect, effectIndex) => {
         if (effect.effect.type === 'gpu-effect') {
+          ensureSecondaryColorEffectsRegistered()
           const gpuEff = effect.effect as GpuEffect
           const def = getGpuEffect(gpuEff.gpuEffectType)
           if (!def) return null
           const displayGpuEffect = getResolvedDisplayGpuEffect(effect)
+
+          if (gpuEff.gpuEffectType === 'gpu-hue-curves') {
+            return (
+              <GpuHueCurvesPanel
+                key={effect.id}
+                itemIds={itemIds}
+                effect={effect}
+                gpuEffect={displayGpuEffect}
+                definition={def}
+                collapsible={gradePanelCollapsible}
+                onEditInColor={onEditInColor}
+                getKeyframeProperty={getKeyframeProperty}
+                onParamChange={handleGpuParamChange}
+                onParamLiveChange={handleGpuParamLiveChange}
+                onParamsBatchChange={handleGpuParamsBatchChange}
+                onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
+                onReset={handleResetGpuEffect}
+                onToggle={handleToggle}
+                onRemove={handleRemove}
+                onMove={handleMoveEffect}
+                canMoveUp={effectIndex > 0}
+                canMoveDown={effectIndex < effects.length - 1}
+              />
+            )
+          }
+
+          if (gpuEff.gpuEffectType === 'gpu-color-match') {
+            return (
+              <GpuColorMatchPanel
+                key={effect.id}
+                itemIds={itemIds}
+                effect={effect}
+                gpuEffect={displayGpuEffect}
+                definition={def}
+                collapsible={gradePanelCollapsible}
+                onEditInColor={onEditInColor}
+                getKeyframeProperty={getKeyframeProperty}
+                onParamChange={handleGpuParamChange}
+                onParamLiveChange={handleGpuParamLiveChange}
+                onParamsBatchChange={handleGpuParamsBatchChange}
+                onParamsBatchLiveChange={handleGpuParamsBatchLiveChange}
+                onReset={handleResetGpuEffect}
+                onToggle={handleToggle}
+                onRemove={handleRemove}
+                onMove={handleMoveEffect}
+                canMoveUp={effectIndex > 0}
+                canMoveDown={effectIndex < effects.length - 1}
+              />
+            )
+          }
 
           if (gpuEff.gpuEffectType === 'gpu-curves') {
             return (

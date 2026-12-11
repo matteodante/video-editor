@@ -283,5 +283,44 @@
     "importFailed": "이 .cube 파일을 읽을 수 없습니다",
     "intensity": "강도",
     "unsupportedBrowser": "LUT 가져오기에는 Chromium 기반 브라우저가 필요합니다"
+  },
+  "names": {
+    "gpu-hue-curves": "색조 곡선",
+    "gpu-color-match": "샷 색상 일치"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "벡터 색조 곡선",
+    "hueVsSat": "색조 대비 채도",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "색조 대비 색조",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "색조 대비 휘도",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "휘도 대비 채도",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "채도 대비 채도",
+    "satVsSatShort": "S/S",
+    "pickHue": "추출",
+    "pickHueTooltip": "프레임에서 색상을 추출해 곡선 위치를 표시합니다",
+    "resetCurve": "곡선 초기화",
+    "editorAriaLabel": "{{curve}} 곡선 편집기",
+    "pointAriaLabel": "{{curve}} 제어점 {{index}}",
+    "hint": "클릭하여 점을 추가하고 드래그하여 조절하며 더블 클릭으로 삭제합니다."
+  },
+  "colorMatch": {
+    "referenceClip": "기준",
+    "noReferenceClip": "캡처된 프레임",
+    "captureReference": "기준 캡처",
+    "matchColor": "색상 일치",
+    "reset": "초기화",
+    "cdlSlope": "기울기 (RGB)",
+    "cdlOffset": "오프셋 (RGB)",
+    "cdlPower": "파워 (RGB)",
+    "fineTune": "미세 조정",
+    "referenceCaptured": "기준 프레임이 캡처되었습니다",
+    "matched": "색상 일치가 적용되었습니다",
+    "captureReferenceFirst": "먼저 기준 프레임을 캡처하세요",
+    "captureUnavailable": "미리보기 프레임 캡처를 사용할 수 없습니다",
+    "matchFailed": "색상 일치를 계산할 수 없습니다"
   }
 }

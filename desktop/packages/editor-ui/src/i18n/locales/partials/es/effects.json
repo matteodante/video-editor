@@ -283,5 +283,44 @@
     "importFailed": "No se pudo leer este archivo .cube",
     "intensity": "Intensidad",
     "unsupportedBrowser": "La importación de LUT requiere un navegador basado en Chromium"
+  },
+  "names": {
+    "gpu-hue-curves": "Curvas de tono",
+    "gpu-color-match": "Igualar color de toma"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "Curvas vectoriales de tono",
+    "hueVsSat": "Tono vs Sat",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "Tono vs Tono",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "Tono vs Luma",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "Luma vs Sat",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "Sat vs Sat",
+    "satVsSatShort": "S/S",
+    "pickHue": "Muestra",
+    "pickHueTooltip": "Toma un color del fotograma para marcar su posición en la curva",
+    "resetCurve": "Restablecer curva",
+    "editorAriaLabel": "Editor de curva {{curve}}",
+    "pointAriaLabel": "Punto de control {{index}} de {{curve}}",
+    "hint": "Haz clic para agregar un punto. Arrastra para ajustar. Doble clic para eliminar."
+  },
+  "colorMatch": {
+    "referenceClip": "Referencia",
+    "noReferenceClip": "Fotograma capturado",
+    "captureReference": "Capturar ref.",
+    "matchColor": "Igualar color",
+    "reset": "Restablecer",
+    "cdlSlope": "Pendiente (RGB)",
+    "cdlOffset": "Desplaz. (RGB)",
+    "cdlPower": "Potencia (RGB)",
+    "fineTune": "Ajuste fino",
+    "referenceCaptured": "Fotograma de referencia capturado",
+    "matched": "Igualación de color aplicada",
+    "captureReferenceFirst": "Captura primero un fotograma de referencia",
+    "captureUnavailable": "Captura de vista previa no disponible",
+    "matchFailed": "No se pudo calcular la igualación de color"
   }
 }

@@ -283,5 +283,44 @@
     "importFailed": "この .cube ファイルを読み込めませんでした",
     "intensity": "強度",
     "unsupportedBrowser": "LUT の読み込みには Chromium ベースのブラウザが必要です"
+  },
+  "names": {
+    "gpu-hue-curves": "色相カーブ",
+    "gpu-color-match": "ショットカラーマッチ"
+  },
+  "hueCurves": {
+    "curveTabsAriaLabel": "ベクトル色相カーブ",
+    "hueVsSat": "色相 vs 彩度",
+    "hueVsSatShort": "H/S",
+    "hueVsHue": "色相 vs 色相",
+    "hueVsHueShort": "H/H",
+    "hueVsLuma": "色相 vs 輝度",
+    "hueVsLumaShort": "H/L",
+    "lumaVsSat": "輝度 vs 彩度",
+    "lumaVsSatShort": "L/S",
+    "satVsSat": "彩度 vs 彩度",
+    "satVsSatShort": "S/S",
+    "pickHue": "スポイト",
+    "pickHueTooltip": "フレームから色を採取してカーブ上の位置を表示します",
+    "resetCurve": "カーブをリセット",
+    "editorAriaLabel": "{{curve}} カーブエディタ",
+    "pointAriaLabel": "{{curve}} 制御点 {{index}}",
+    "hint": "クリックで点を追加、ドラッグで調整、ダブルクリックで削除します。"
+  },
+  "colorMatch": {
+    "referenceClip": "リファレンス",
+    "noReferenceClip": "キャプチャフレーム",
+    "captureReference": "参照を取得",
+    "matchColor": "カラーを一致",
+    "reset": "リセット",
+    "cdlSlope": "スロープ (RGB)",
+    "cdlOffset": "オフセット (RGB)",
+    "cdlPower": "パワー (RGB)",
+    "fineTune": "微調整",
+    "referenceCaptured": "リファレンスフレームを取得しました",
+    "matched": "カラーマッチを適用しました",
+    "captureReferenceFirst": "先にリファレンスフレームを取得してください",
+    "captureUnavailable": "プレビューフレームを取得できません",
+    "matchFailed": "カラーマッチを計算できませんでした"
   }
 }
