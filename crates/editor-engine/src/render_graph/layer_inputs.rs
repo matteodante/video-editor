@@ -93,7 +93,9 @@ impl FrameDrawer<'_, '_> {
         if frame >= layer.from && frame < layer.from + layer.duration_in_frames {
             self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut raw)?;
             let effects = self.layer_effects(scene, layer, frame);
-            if let Some(drawn) = raw.pop() {
+            if editor_core::compose::needs_effect_pass(layer, &effects)
+                && let Some(drawn) = raw.pop()
+            {
                 let (mut placement, source) = self.finished(
                     encoder,
                     scene,
@@ -105,6 +107,10 @@ impl FrameDrawer<'_, '_> {
                 )?;
                 placement.blend_mode = 0;
                 raw.push((placement, source));
+            } else {
+                for (placement, _) in &mut raw {
+                    placement.blend_mode = 0;
+                }
             }
         }
         Ok(Some(match raw.as_slice() {

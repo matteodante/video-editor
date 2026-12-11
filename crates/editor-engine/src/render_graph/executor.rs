@@ -3,8 +3,10 @@ use crate::render_graph::cache::{
     RenderGraphDiagnostics, TwoTierNodeCache, read_media_fingerprint,
 };
 use crate::render_graph::precomp::NestedScenes;
-use crate::scene::{FrameDrawer, PlacedLayer, ResolvedLayer, Source};
-use editor_core::compose::{Scene, canvas_placement};
+use crate::scene::{
+    FrameDrawer, LayerFinishOptions, MatteInput, PlacedLayer, ResolvedLayer, Source,
+};
+use editor_core::compose::{Scene, canvas_placement, layer_opacity};
 use editor_core::project::{AdjustmentLayer, Content, Draw, Layer, TransitionDraw};
 use editor_core::render_plan::{
     ContentHash, MediaFingerprint, RenderGraph, RenderNodeId, RenderNodeKind, compile_render_graph,
@@ -508,43 +510,53 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                 after.masks = Default::default();
             }
             after.blend_mode = layer.blend_mode;
-            return Ok(vec![(after, Source::Drawn(Rc::new(cached)))]);
+            let source = if any_enabled(&layer.layer_styles) {
+                let opacity = layer_opacity(&scene, layer, frame);
+                let styled = self
+                    .drawer
+                    .defer_styles(encoder, &scene, layer, &cached, opacity, frame)?;
+                Source::Styled(Rc::new(styled))
+            } else {
+                Source::Drawn(Rc::new(cached))
+            };
+            return Ok(vec![(after, source)]);
         }
 
         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
-        let mut raw = self.draw_raw(encoder, &scene, layer, frame, subcomp_root)?;
-        if let Some(matte) = matte {
-            raw = self.track_matted(encoder, &scene, layer, raw, matte, has_effects)?;
-        }
-
-        if !raw.is_empty() && has_effects {
-            let effects = self.drawer.layer_effects(&scene, layer, frame);
-            if (!effects.is_empty() || any_enabled(&layer.layer_styles))
-                && let Some(drawn) = raw.pop()
-            {
-                let mut effected = self.drawer.finished(
-                    encoder,
-                    &scene,
-                    layer,
-                    drawn,
-                    &effects,
-                    frame,
-                    self.omit_guide_layers,
-                )?;
-                if cacheable && self.drawer.node_cache.is_some() {
-                    // The cache keeps pictures that any reader can sample: a styled layer is stored drawn.
-                    if let Source::Styled(pic) = &effected.1 {
-                        effected.1 =
-                            Source::Drawn(Rc::new(self.drawer.styles_drawn(encoder, pic, size)));
-                    }
-                    if let Source::Drawn(pic) = &effected.1 {
-                        self.store_cached(encoder, hash, pic, size);
-                    }
-                }
-                raw.push(effected);
+        let raw = self.draw_raw(encoder, &scene, layer, frame, subcomp_root)?;
+        let matte_layers = match (matte, layer.track_matte.as_ref()) {
+            (Some(matte_id), Some(_)) if !raw.is_empty() => Some(self.eval_raw(encoder, matte_id)?),
+            _ => None,
+        };
+        let matte_input = match (&matte_layers, layer.track_matte.as_ref().map(|m| m.mode)) {
+            (Some(layers), Some(mode)) => {
+                let pic = match layers.first() {
+                    Some((_, source)) => Some(self.drawer.resolve_picture(source)?),
+                    None => None,
+                };
+                MatteInput::Resolved(pic, mode)
             }
-        }
-        Ok(raw)
+            _ => MatteInput::None,
+        };
+        let drawer = self.drawer;
+        let should_cache = has_effects && cacheable && drawer.node_cache.is_some();
+        let mut cache_hook = |enc: &mut wgpu::CommandEncoder, pic: &Picture| {
+            store_cached_node(drawer, enc, hash, pic, size);
+        };
+        drawer.finish_layer(
+            encoder,
+            &scene,
+            layer,
+            raw,
+            matte_input,
+            LayerFinishOptions {
+                frame,
+                omit_guide_layers: self.omit_guide_layers,
+                strip_masks_and_blend: false,
+            },
+            should_cache
+                .then_some(&mut cache_hook as &mut dyn FnMut(&mut wgpu::CommandEncoder, &Picture)),
+        )
     }
 
     /// What `layer` draws on `scene` at `frame` before its track matte, effects and styles: its nested composition's

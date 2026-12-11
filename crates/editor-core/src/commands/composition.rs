@@ -1,5 +1,7 @@
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError};
-use crate::project::{Composition, Project, Timeline};
+use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use crate::project::{Composition, Content, Project, Timeline};
+use crate::timeline::precomp::{natural_time_seconds, nested_duration_seconds};
+use editor_types::property::PropertyId;
 
 pub(super) fn exec(
     project: &mut Project,
@@ -51,6 +53,109 @@ pub(super) fn exec(
             Ok(InverseOp::RestoreComposition {
                 id: id.clone(),
                 comp,
+            })
+        }
+        Command::SetTimeRemap {
+            composition_id,
+            item_id,
+            enabled,
+            seconds,
+            frame,
+        } => {
+            let scene_fps = match composition_id.as_deref() {
+                None => project.fps,
+                Some(cid) => {
+                    project
+                        .compositions
+                        .get(cid)
+                        .ok_or_else(|| SessionError::NotFound {
+                            what: format!("composition `{cid}`"),
+                        })?
+                        .fps
+                }
+            };
+            let (nested_comp_id, layer_clone) = {
+                let tl = match composition_id.as_deref() {
+                    None => &project.timeline,
+                    Some(cid) => {
+                        &project
+                            .compositions
+                            .get(cid)
+                            .ok_or_else(|| SessionError::NotFound {
+                                what: format!("composition `{cid}`"),
+                            })?
+                            .timeline
+                    }
+                };
+                let layer = tl.layers.iter().find(|l| l.id == *item_id).ok_or_else(|| {
+                    SessionError::NotFound {
+                        what: format!("layer `{item_id}`"),
+                    }
+                })?;
+                let Content::Composition { id, .. } = &layer.content else {
+                    return Err(SessionError::Invalid {
+                        reason: format!("layer `{item_id}` is not a composition"),
+                    });
+                };
+                (id.clone(), layer.clone())
+            };
+            let nested_comp = project.compositions.get(&nested_comp_id).ok_or_else(|| {
+                SessionError::NotFound {
+                    what: format!("composition `{nested_comp_id}`"),
+                }
+            })?;
+            let next_remap = if *enabled {
+                if let Some(s) = *seconds {
+                    if !s.is_finite() {
+                        return Err(SessionError::Invalid {
+                            reason: "timeRemap seconds must be finite".into(),
+                        });
+                    }
+                    let max_sec = nested_duration_seconds(nested_comp);
+                    Some(s.clamp(0.0, max_sec))
+                } else {
+                    let at_frame = frame.unwrap_or(layer_clone.from);
+                    let natural = natural_time_seconds(scene_fps, &layer_clone, nested_comp, at_frame)
+                        .ok_or_else(|| SessionError::Invalid {
+                            reason: format!(
+                                "composition `{nested_comp_id}` has invalid fps or duration for time remap"
+                            ),
+                        })?;
+                    Some(natural)
+                }
+            } else {
+                None
+            };
+
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let old_keyframes = tl.keyframes.get(item_id).cloned();
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let old_time_remap = layer.time_remap;
+            layer.time_remap = next_remap;
+            if !*enabled && let Some(entry) = tl.keyframes.get_mut(item_id) {
+                let before_len = entry.lanes.len();
+                entry.lanes.retain(|l| l.property != PropertyId::TimeRemap);
+                if entry.lanes.len() != before_len {
+                    delta.changes.push(ChangeKind::Keyframes);
+                }
+                if entry.lanes.is_empty() && entry.links.is_empty() && entry.expressions.is_empty()
+                {
+                    tl.keyframes.remove(item_id);
+                }
+            }
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreTimeRemap {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_time_remap,
+                old_keyframes,
             })
         }
         Command::SetProjectMetadata {
@@ -243,6 +348,34 @@ pub(super) fn apply_inverse(
                 transition_breakages: Vec::new(),
             })
         }
+        InverseOp::RestoreTimeRemap {
+            composition_id,
+            item_id,
+            old_time_remap,
+            old_keyframes,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if let Some(layer) = tl.layers.iter_mut().find(|l| l.id == *item_id) {
+                layer.time_remap = *old_time_remap;
+            }
+            match old_keyframes {
+                Some(kf) => {
+                    tl.keyframes.insert(item_id.clone(), kf.clone());
+                }
+                None => {
+                    tl.keyframes.remove(item_id);
+                }
+            }
+            Ok(SessionDelta {
+                revision: 0,
+                command: delta_command.to_owned(),
+                composition_id: composition_id.clone(),
+                changes: vec![ChangeKind::Items, ChangeKind::Keyframes],
+                affected_item_ids: vec![item_id.clone()],
+                affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
+            })
+        }
         InverseOp::RestoreProjectMetadata {
             width,
             height,
@@ -334,5 +467,147 @@ pub(super) fn apply_inverse(
         _ => Err(SessionError::Invalid {
             reason: "unsupported composition inverse op".into(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::SCHEMA_VERSION;
+    use crate::session::Session;
+
+    fn precomp_project(source_fps: Option<f64>, with_lane: bool) -> String {
+        let source_fps_field = source_fps
+            .map(|fps| format!(r#", "sourceFps": {fps}"#))
+            .unwrap_or_default();
+        let keyframes = if with_lane {
+            r#"{"itemId": "c1", "lanes": [{"property": "timeRemap", "keyframes": [{"id": "k0", "frame": 0, "value": 0.5, "easing": "linear"}]}]}"#
+        } else {
+            ""
+        };
+        format!(
+            r##"{{
+              "schemaVersion": "{SCHEMA_VERSION}",
+              "metadata": {{"width": 256, "height": 144, "fps": 60}},
+              "timeline": {{
+                "tracks": [{{"id": "t1", "name": "V1", "kind": "video", "order": 0, "items": []}}],
+                "items": [{{
+                  "id": "c1", "type": "composition", "trackId": "t1", "compositionId": "sub",
+                  "from": 100, "durationInFrames": 120, "compositionWidth": 128, "compositionHeight": 72,
+                  "sourceStart": 12, "speed": 1{source_fps_field},
+                  "transform": {{"x": 0, "y": 0, "width": 128, "height": 72, "rotation": 0, "opacity": 1}}
+                }}],
+                "transitions": [],
+                "keyframes": [{keyframes}],
+                "compositions": [{{
+                  "id": "sub", "name": "sub", "fps": 24, "width": 128, "height": 72, "durationInFrames": 240,
+                  "tracks": [], "items": [], "transitions": [], "keyframes": []
+                }}]
+              }}
+            }}"##
+        )
+    }
+
+    #[test]
+    fn set_time_remap_computes_natural_time_with_composition_fps_and_undoes() {
+        let mut session = Session::from_json(&precomp_project(Some(48.0), false), 0)
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        session
+            .apply(
+                Command::SetTimeRemap {
+                    composition_id: None,
+                    item_id: "c1".into(),
+                    enabled: true,
+                    seconds: None,
+                    frame: Some(160),
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("enable: {e}"));
+        // 60 parent frames at 60 fps = 48 frames at source_fps 48; + sourceStart 12 = frame 60.
+        // At composition.fps = 24, frame 60 is 2.5 s (NOT 60 / 48 = 1.25 s).
+        let layer = session.project().timeline.layer("c1").expect("layer");
+        assert!((layer.time_remap.expect("enabled") - 2.5).abs() < 1e-9);
+
+        session.undo(None).unwrap_or_else(|e| panic!("undo: {e}"));
+        assert_eq!(
+            session
+                .project()
+                .timeline
+                .layer("c1")
+                .expect("layer")
+                .time_remap,
+            None
+        );
+    }
+
+    #[test]
+    fn set_time_remap_disable_clears_value_and_keyframe_lane_and_undoes_both() {
+        let mut session = Session::from_json(&precomp_project(None, true), 0)
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        session
+            .apply(
+                Command::SetTimeRemap {
+                    composition_id: None,
+                    item_id: "c1".into(),
+                    enabled: true,
+                    seconds: Some(999.0),
+                    frame: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("set clamped: {e}"));
+        // Clamped to (240 - 1) / 24 = 239 / 24.
+        let clamped = session
+            .project()
+            .timeline
+            .layer("c1")
+            .expect("layer")
+            .time_remap
+            .expect("set");
+        assert!((clamped - 239.0 / 24.0).abs() < 1e-9);
+
+        session
+            .apply(
+                Command::SetTimeRemap {
+                    composition_id: None,
+                    item_id: "c1".into(),
+                    enabled: false,
+                    seconds: None,
+                    frame: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("disable: {e}"));
+        assert_eq!(
+            session
+                .project()
+                .timeline
+                .layer("c1")
+                .expect("layer")
+                .time_remap,
+            None
+        );
+        assert!(session.project().timeline.keyframes("c1").is_none());
+
+        session.undo(None).unwrap_or_else(|e| panic!("undo: {e}"));
+        let restored = session
+            .project()
+            .timeline
+            .layer("c1")
+            .expect("layer")
+            .time_remap
+            .expect("restored");
+        assert!((restored - 239.0 / 24.0).abs() < 1e-9);
+        assert_eq!(
+            session
+                .project()
+                .timeline
+                .keyframes("c1")
+                .expect("restored lane")
+                .lane(&PropertyId::TimeRemap)
+                .len(),
+            1
+        );
     }
 }

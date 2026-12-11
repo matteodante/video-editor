@@ -1,4 +1,5 @@
-import type { CompositionItem, TimelineItem } from '@/types/timeline'
+import type { EditorCommand } from '@editor/host-bridge'
+import type { TimelineItem } from '@/types/timeline'
 import {
   applyLayerStyleUpdate,
   buildLayerStyleAnimatableProperty,
@@ -9,10 +10,12 @@ import {
   type LayerStyleKind,
   type LayerStyleUpdate,
 } from '@/types/layer-style'
+import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
+import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { execute } from './shared'
+import { execute, getLogger } from './shared'
 
 function findItem(itemId: string): TimelineItem | undefined {
   return useItemsStore.getState().itemById[itemId]
@@ -75,26 +78,49 @@ export function removeLayerStyle(itemId: string, styleId: string): void {
   )
 }
 
+export type SetTimeRemapInput =
+  | number
+  | null
+  | {
+      enabled: boolean
+      seconds?: number
+      frame?: number
+    }
+
 /**
- * Turn time remap on with `seconds` (nested composition time), edit it, or turn it off with
- * `null`, which also drops the `timeRemap` keyframe lane in the same undo step.
+ * Turn time remap on (at the engine's natural nested composition time at `frame`, or at an
+ * explicit `seconds` value), edit it, or turn it off with `null` / `{ enabled: false }`, which
+ * also drops the `timeRemap` keyframe lane in the same undo step.
  */
-export function setTimeRemap(itemId: string, seconds: number | null): void {
+export function setTimeRemap(itemId: string, value: SetTimeRemapInput): void {
   const item = findItem(itemId)
   if (item?.type !== 'composition') return
-  if (seconds !== null && !Number.isFinite(seconds)) return
-  execute(
-    'SET_TIME_REMAP',
-    () => {
-      const update: Partial<CompositionItem> = {
-        timeRemap: seconds === null ? undefined : Math.max(0, seconds),
-      }
-      useItemsStore.getState()._updateItem(itemId, update)
-      if (seconds === null) {
-        useKeyframesStore.getState()._removeKeyframesForProperty(itemId, 'timeRemap')
-      }
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { itemId, enabled: seconds !== null },
-  )
+  const opts =
+    typeof value === 'object' && value !== null
+      ? value
+      : value === null
+        ? { enabled: false }
+        : { enabled: true, seconds: value }
+  if (opts.seconds !== undefined && !Number.isFinite(opts.seconds)) return
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const command: EditorCommand = {
+    op: 'setTimeRemap',
+    composition_id: compositionId,
+    item_id: itemId,
+    enabled: opts.enabled,
+    ...(opts.seconds !== undefined ? { seconds: opts.seconds } : {}),
+    ...(opts.frame !== undefined ? { frame: Math.trunc(opts.frame) } : {}),
+  }
+  void useSessionStore
+    .getState()
+    .dispatchCommand(command, {
+      type: 'SET_TIME_REMAP',
+      payload: { itemId, enabled: opts.enabled },
+    })
+    .then((delta) => {
+      if (delta) useTimelineSettingsStore.getState().markDirty()
+    })
+    .catch((error) => {
+      getLogger().warn('setTimeRemap failed', error)
+    })
 }

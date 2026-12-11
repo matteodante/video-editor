@@ -992,7 +992,7 @@ fn a_float32_styled_layer_keeps_its_super_whites_under_glows_and_blend_modes() {
         for (path, compositor) in ["in place", "round trip"].into_iter().zip(&compositors) {
             let draw = |layers: &[(
                 crate::compositing::LayerPlacement,
-                &Picture,
+                crate::compositing::CompositeSource<'_>,
                 Option<&Picture>,
             )]| {
                 let target = bench.pool.take(
@@ -1008,7 +1008,7 @@ fn a_float32_styled_layer_keeps_its_super_whites_under_glows_and_blend_modes() {
                 read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
             };
             // The styled layer drawn by the compositor's styled layer pass, and the styles' own composite pass.
-            let composited = draw(&[(whole(1.0, "normal"), &deferred, None)]);
+            let composited = draw(&[(whole(1.0, "normal"), (&deferred).into(), None)]);
             let alone = read_back(&bench.gpu, &bench.pool, &applied, SIZE);
             for (name, image) in [("composited", &composited), ("styled", &alone)] {
                 assert_eq!(
@@ -1031,12 +1031,12 @@ fn a_float32_styled_layer_keeps_its_super_whites_under_glows_and_blend_modes() {
             // Over grey in Linear Dodge, a blend mode float16 clamps: the styled layer pass compiles the working
             // format's blend modes, as the plain layer pass does for the applied picture.
             let dodge_deferred = draw(&[
-                (whole(1.0, "normal"), &base, None),
-                (whole(1.0, "linear-dodge"), &deferred, None),
+                (whole(1.0, "normal"), (&base).into(), None),
+                (whole(1.0, "linear-dodge"), (&deferred).into(), None),
             ]);
             let dodge_applied = draw(&[
-                (whole(1.0, "normal"), &base, None),
-                (whole(1.0, "linear-dodge"), &applied, None),
+                (whole(1.0, "normal"), (&base).into(), None),
+                (whole(1.0, "linear-dodge"), (&applied).into(), None),
             ]);
             let worst = dodge_deferred
                 .iter()
@@ -1549,13 +1549,32 @@ fn styled_layers_blended_in_place_match_the_round_trip() {
         .defer(device, &mut encoder, &layer, SIZE, &every_style(), 0.8)
         .unwrap();
     bench.gpu.queue.submit([encoder.finish()]);
-    assert!(styled.is_styled());
     let layers = [
-        (whole(1.0, "normal"), &base, None),
-        (whole(0.9, "normal"), &styled, Some(&mask)),
-        (whole(0.7, "multiply"), &layer, None),
-        (whole(0.6, "normal"), &styled, None),
-        (whole(1.0, "normal"), &layer, Some(&mask)),
+        (
+            whole(1.0, "normal"),
+            crate::compositing::CompositeSource::from(&base),
+            None,
+        ),
+        (
+            whole(0.9, "normal"),
+            crate::compositing::CompositeSource::from(&styled),
+            Some(&mask),
+        ),
+        (
+            whole(0.7, "multiply"),
+            crate::compositing::CompositeSource::from(&layer),
+            None,
+        ),
+        (
+            whole(0.6, "normal"),
+            crate::compositing::CompositeSource::from(&styled),
+            None,
+        ),
+        (
+            whole(1.0, "normal"),
+            crate::compositing::CompositeSource::from(&layer),
+            Some(&mask),
+        ),
     ];
     let draw = |compositor: &crate::compositing::Compositor| {
         let target = bench.pool.take(
@@ -1605,7 +1624,7 @@ fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
         .collect();
     let mask = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &ramp);
     let styles = every_style();
-    let draw = |top: &Picture| {
+    let draw = |top: crate::compositing::CompositeSource<'_>| {
         let target = bench.pool.take(
             device,
             "styles test composite",
@@ -1619,7 +1638,11 @@ fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
             &mut encoder,
             target.texture(),
             &[
-                (whole(1.0, "normal"), &base, None),
+                (
+                    whole(1.0, "normal"),
+                    crate::compositing::CompositeSource::from(&base),
+                    None,
+                ),
                 (whole(0.7, "multiply"), top, Some(&mask)),
             ],
         );
@@ -1627,17 +1650,20 @@ fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
         read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
     };
     let mut encoder = device.create_command_encoder(&Default::default());
-    let applied = bench
+    let applied: Picture = bench
         .styler
         .apply(device, &mut encoder, &layer, SIZE, &styles, 0.8)
         .unwrap();
-    let deferred = bench
+    let deferred: crate::compositing::StyledPicture = bench
         .styler
         .defer(device, &mut encoder, &layer, SIZE, &styles, 0.8)
         .unwrap();
     bench.gpu.queue.submit([encoder.finish()]);
-    assert!(deferred.is_styled() && !applied.is_styled());
-    let (want, got, unstyled) = (draw(&applied), draw(&deferred), draw(&layer));
+    let (want, got, unstyled) = (
+        draw((&applied).into()),
+        draw((&deferred).into()),
+        draw((&layer).into()),
+    );
     let worst = want
         .iter()
         .zip(&got)

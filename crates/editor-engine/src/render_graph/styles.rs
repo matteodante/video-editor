@@ -7,56 +7,77 @@
 //! canvas like everything else on it.
 
 use crate::color_kit::ColorKit;
-use crate::scene::{FrameDrawer, Source};
+use crate::scene::{FrameDrawer, PreStyleCanvasHook, Source};
 use editor_core::compose::Scene;
 use editor_core::effects::Effect;
 use editor_core::project::{Layer, LayerStyle};
 use editor_core::timeline::layer_styles::{any_enabled, styles_at};
-use editor_gpu::compositing::LayerPlacement;
+use editor_gpu::compositing::{LayerPlacement, Picture, StyledPicture};
 use editor_gpu::styles::{CanvasStyle, StrokeAt};
 use editor_types::layer::{LayerStyleKind, StrokePosition};
 use std::rc::Rc;
 
 impl FrameDrawer<'_, '_> {
-    /// `drawn` (what `layer` drew last) with `effects` and then the layer's styles applied. Without styles this is
-    /// [`FrameDrawer::effected`] (and `drawn` itself without effects either).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn finished(
+    /// Defers `layer`'s enabled styles onto the full-canvas pre-style `canvas` at `opacity`,
+    /// returning a [`StyledPicture`] that only the compositor can draw.
+    pub(crate) fn defer_styles(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         layer: &Layer,
-        drawn: (LayerPlacement, Source),
-        effects: &[Effect],
+        canvas: &Picture,
+        opacity: f32,
         frame: i64,
-        omit_guide_layers: bool,
-    ) -> Result<(LayerPlacement, Source), String> {
+    ) -> Result<StyledPicture, String> {
         let mut styles = canvas_styles(scene, layer, frame);
         if let Some(kit) = self.color {
             for style in &mut styles {
                 in_working_space(style, kit)?;
             }
         }
-        if styles.is_empty() {
-            return if effects.is_empty() {
-                Ok(drawn)
-            } else {
-                self.effected(
-                    encoder,
-                    scene,
-                    layer,
-                    drawn,
-                    effects,
-                    (frame, omit_guide_layers),
-                )
-            };
-        }
         let styler = self
             .effects
             .and_then(|kit| kit.styles)
             .ok_or("a layer with layer styles, with no layer style shaders loaded")?;
+        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
+        styler.defer(self.device, encoder, canvas, size, &styles, opacity)
+    }
+
+    /// `drawn` (what `layer` drew last) with `effects` and then the layer's styles applied.
+    /// When `on_pre_style_canvas` is provided, it receives the full-canvas picture AFTER effects
+    /// and BEFORE style deferral so the node cache stores the concrete pre-style canvas and
+    /// cache hits run the exact same deferred compositor pass as uncached export.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_effects_and_styles(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        drawn: (LayerPlacement, Source),
+        effects: &[Effect],
+        styled_opacity: f32,
+        frame: i64,
+        omit_guide_layers: bool,
+        on_pre_style_canvas: Option<PreStyleCanvasHook<'_>>,
+    ) -> Result<(LayerPlacement, Source), String> {
+        if !any_enabled(&layer.layer_styles) {
+            if effects.is_empty() {
+                return Ok(drawn);
+            }
+            let (after, source) = self.effected(
+                encoder,
+                scene,
+                layer,
+                drawn,
+                effects,
+                (frame, omit_guide_layers),
+            )?;
+            if let (Some(hook), Source::Drawn(pic)) = (on_pre_style_canvas, &source) {
+                hook(encoder, pic);
+            }
+            return Ok((after, source));
+        }
         let (mut placement, source) = drawn;
-        let opacity = placement.opacity;
         placement.opacity = 1.0;
         let (after, canvas) =
             self.on_effect_canvas(encoder, scene, layer, (placement, source), (frame, true))?;
@@ -72,9 +93,38 @@ impl FrameDrawer<'_, '_> {
                 (frame, omit_guide_layers),
             )?
         };
-        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        let styled = styler.defer(self.device, encoder, &canvas, size, &styles, opacity)?;
+        if let Some(hook) = on_pre_style_canvas {
+            hook(encoder, &canvas);
+        }
+        let styled = self.defer_styles(encoder, scene, layer, &canvas, styled_opacity, frame)?;
         Ok((after, Source::Styled(Rc::new(styled))))
+    }
+
+    /// `drawn` (what `layer` drew last) with `effects` and then the layer's styles applied. Without styles this is
+    /// [`FrameDrawer::effected`] (and `drawn` itself without effects either).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finished(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        layer: &Layer,
+        drawn: (LayerPlacement, Source),
+        effects: &[Effect],
+        frame: i64,
+        omit_guide_layers: bool,
+    ) -> Result<(LayerPlacement, Source), String> {
+        let opacity = drawn.0.opacity;
+        self.finish_effects_and_styles(
+            encoder,
+            scene,
+            layer,
+            drawn,
+            effects,
+            opacity,
+            frame,
+            omit_guide_layers,
+            None,
+        )
     }
 }
 

@@ -12,10 +12,9 @@
 
 use crate::render_graph::executor::ExecContext;
 use crate::scene::{FrameDrawer, Source};
-use editor_core::compose::Scene;
+use editor_core::compose::{Scene, needs_effect_pass};
 use editor_core::project::{Layer, TrackMatteMode};
 use editor_core::render_plan::{ContentHash, RenderNodeId, RenderNodeKind};
-use editor_core::timeline::layer_styles::any_enabled;
 use editor_gpu::compositing::{LayerPlacement, Picture};
 use std::rc::Rc;
 
@@ -68,7 +67,7 @@ impl FrameDrawer<'_, '_> {
             return Ok(None);
         }
         let effects = self.layer_effects(scene, source, frame);
-        if (!effects.is_empty() || any_enabled(&source.layer_styles))
+        if needs_effect_pass(source, &effects)
             && let Some(drawn) = raw.pop()
         {
             raw.push(self.finished(
@@ -225,30 +224,5 @@ impl<'a> ExecContext<'_, 'a, '_, '_> {
             self.store_cached(encoder, hash, &picture, size);
         }
         Ok(vec![(on_canvas(size, 0), Source::Drawn(picture))])
-    }
-
-    /// `raw`, what `layer` drew, shown through its track matte node `matte`.
-    pub(super) fn track_matted(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        scene: &Scene<'a>,
-        layer: &Layer,
-        raw: Vec<(LayerPlacement, Source)>,
-        matte: RenderNodeId,
-        effects_follow: bool,
-    ) -> Result<Vec<(LayerPlacement, Source)>, String> {
-        let Some(mode) = layer.track_matte.as_ref().map(|m| m.mode) else {
-            return Ok(raw);
-        };
-        if raw.is_empty() {
-            return Ok(raw);
-        }
-        let matte = self.eval_raw(encoder, matte)?;
-        let picture = match matte.first() {
-            Some((_, source)) => Some(self.drawer.resolve_source(source)?),
-            None => None,
-        };
-        self.drawer
-            .apply_track_matte(encoder, scene, layer, raw, picture, mode, effects_follow)
     }
 }

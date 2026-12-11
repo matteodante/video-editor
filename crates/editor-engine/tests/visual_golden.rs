@@ -557,8 +557,8 @@ fn golden_layer_styles_six_through_the_node_cache() {
             .map(|(a, b)| a.abs_diff(*b))
             .max()
             .unwrap_or(0);
-        assert!(
-            worst <= 1,
+        assert_eq!(
+            worst, 0,
             "the {name} frame differs from the uncached one by {worst} codes"
         );
     }
@@ -662,8 +662,8 @@ fn styled_layers_draw_alike_through_the_node_cache_in_nested_comps_transitions_a
             .map(|(a, b)| a.abs_diff(*b))
             .max()
             .unwrap_or(0);
-        assert!(
-            worst <= 1,
+        assert_eq!(
+            worst, 0,
             "the {name} frame differs from the uncached one by {worst} codes"
         );
     }
@@ -693,6 +693,72 @@ fn styled_layers_draw_alike_through_the_node_cache_in_nested_comps_transitions_a
         changed(rx - 35, ry - 22, rx + 35, ry + 22) > 50,
         "the reader's inner glow and its styled source"
     );
+}
+
+/// A fading styled layer (`opacity < 1`) produces bit-identical pixels through the node cache (both on store and on
+/// disk readback) and uncached export, because the cache stores the pre-style canvas and cache hits run the exact same
+/// deferred compositor pass with `layer_opacity`.
+#[test]
+fn fading_styled_layer_through_the_node_cache_matches_export_bit_for_bit() {
+    let project = json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "id": "golden-fading-styled-cache",
+        "name": "Fading styled cache",
+        "metadata": { "width": W, "height": H, "fps": 30, "backgroundColor": "#606468" },
+        "timeline": {
+            "tracks": [track("t1", 0, true)],
+            "items": [{
+                "id": "card",
+                "type": "shape",
+                "trackId": "t1",
+                "from": 0,
+                "durationInFrames": 30,
+                "shapeType": "rectangle",
+                "fillColor": "#3377cc",
+                "transform": { "x": 0, "y": 0, "width": 80, "height": 50, "rotation": 0, "opacity": 0.6 },
+                "layerStyles": [
+                    { "id": "ds", "kind": "dropShadow", "color": "#000000", "opacity": 0.8, "angle": 120,
+                      "distance": 6, "spread": 0, "size": 4 },
+                    { "id": "st", "kind": "stroke", "color": "#ffdd40", "opacity": 1.0, "size": 3,
+                      "position": "outside" }
+                ]
+            }],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    })
+    .to_string();
+    let uncached = render_frames(&project, HashMap::new(), &[5]).remove(0);
+    let dir = std::env::temp_dir().join(format!("golden-fading-styled-{}", std::process::id()));
+    let gpu = Gpu::new(true).expect("GPU");
+    let api = EngineApi::open(&project, HashMap::new())
+        .expect("open project")
+        .with_disk_cache(editor_engine::disk_cache::DiskCacheConfig::with_dir(
+            &dir,
+            1 << 28,
+        ));
+    let (_, _, stored, first) = api
+        .render_frame_rgba_with_diagnostics(&gpu, 5, false)
+        .expect("render stored");
+    let (_, _, read, second) = api
+        .render_frame_rgba_with_diagnostics(&gpu, 5, false)
+        .expect("render read back");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(first.vram_bytes > 0, "nothing stored: {first:?}");
+    assert!(second.ssd_hits > 0, "nothing read back: {second:?}");
+    for (name, frame) in [("stored", &stored), ("read back", &read)] {
+        let worst = frame
+            .iter()
+            .zip(&uncached)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert_eq!(
+            worst, 0,
+            "the {name} fading styled frame differs from uncached export by {worst} codes"
+        );
+    }
 }
 
 /// A white disc on a hidden track displaces the left edge of a white bar by its luminance.

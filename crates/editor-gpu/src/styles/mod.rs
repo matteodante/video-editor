@@ -40,7 +40,7 @@
 //! jumps of at most half of `next_pow2(size + 2)`. One full-resolution pass then reads the layer, every mask and the
 //! stroke's nearest crossings and writes the styled picture.
 
-use crate::compositing::Picture;
+use crate::compositing::{Picture, StyledPicture};
 use crate::pool::{PooledTexture, TexturePool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -922,9 +922,9 @@ impl LayerStyler {
     }
 
     /// What [`LayerStyler::apply`] draws, left for the compositor to draw: the masks and the stroke's edges are drawn
-    /// now, and the returned picture is `layer` carrying them, which the compositor's layer pass styles as it draws it,
-    /// without the full-resolution styled picture in between. The picture is drawn at the canvas's own size and place
-    /// and only by the compositor (see [`Picture::is_styled`]).
+    /// now, and the returned [`StyledPicture`] carries them so the compositor's layer pass styles it as it draws it,
+    /// without the full-resolution styled picture in between. Because [`StyledPicture`] is distinct from [`Picture`],
+    /// non-compositor callers cannot accidentally read the unstyled underlying texture.
     pub fn defer(
         &self,
         device: &wgpu::Device,
@@ -933,7 +933,7 @@ impl LayerStyler {
         size: (u32, u32),
         styles: &[CanvasStyle],
         opacity: f32,
-    ) -> Result<Picture, String> {
+    ) -> Result<StyledPicture, String> {
         let mut untimed = Timing {
             query_set: None,
             started: false,
@@ -948,13 +948,16 @@ impl LayerStyler {
         )?;
         let (group, params) =
             self.composite_group(device, layer, &plan, masks.as_ref(), edges.as_ref())?;
-        Ok(layer.with_styles(StyledLayer {
-            group,
-            _layer: layer.clone(),
-            _masks: masks,
-            _edges: edges,
-            _params: params,
-        }))
+        Ok(StyledPicture::new(
+            layer.clone(),
+            StyledLayer {
+                group,
+                _layer: layer.clone(),
+                _masks: masks,
+                _edges: edges,
+                _params: params,
+            },
+        ))
     }
 
     fn encode(

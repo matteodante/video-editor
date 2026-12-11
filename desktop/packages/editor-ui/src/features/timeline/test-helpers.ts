@@ -260,6 +260,64 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
               : styles.filter((style) => style.id !== cmd.style_id)
           target.layerStyles = next.length > 0 ? next : undefined
         }
+      } else if (cmd.op === 'setTimeRemap') {
+        // Mirrors Rust `commands/composition.rs` + `timeline/precomp.rs::natural_time_seconds`.
+        const targetTimeline =
+          compKey === '__root__'
+            ? after.timeline
+            : after.timeline.compositions?.find((c) => c.id === compKey)
+        const list = targetTimeline?.items as Array<Record<string, unknown>> | undefined
+        const target = list?.find((item) => item.id === cmd.item_id)
+        if (target && target.type === 'composition') {
+          const nestedComp = after.timeline.compositions?.find((c) => c.id === target.compositionId)
+          if (cmd.enabled) {
+            const compFps = nestedComp?.fps ?? 0
+            const compDur = nestedComp?.durationInFrames ?? 0
+            const maxSec =
+              compDur > 1 && Number.isFinite(compFps) && compFps > 0 ? (compDur - 1) / compFps : Number.POSITIVE_INFINITY
+            if (cmd.seconds != null) {
+              target.timeRemap = Math.min(maxSec, Math.max(0, cmd.seconds))
+            } else if (nestedComp && compDur > 0 && Number.isFinite(compFps) && compFps > 0) {
+              const sceneFps =
+                compKey === '__root__'
+                  ? after.metadata.fps
+                  : (after.timeline.compositions?.find((c) => c.id === compKey)?.fps ?? after.metadata.fps)
+              const from = Number(target.from ?? 0)
+              const duration = Number(target.durationInFrames ?? 0)
+              const lastLayerFrame = from + Math.max(0, duration - 1)
+              const clampedFrame = Math.min(lastLayerFrame, Math.max(from, cmd.frame ?? from))
+              const relative = clampedFrame - from
+              const sourceStart = Number(target.sourceStart ?? 0)
+              const speed = Number(target.speed ?? 1)
+              const sourceFps = typeof target.sourceFps === 'number' ? target.sourceFps : compFps
+              const natural = sourceStart + Math.round((relative * speed * sourceFps) / sceneFps)
+              const lastNested = Math.max(0, compDur - 1)
+              target.timeRemap = Math.min(lastNested, Math.max(0, natural)) / compFps
+            } else {
+              target.timeRemap = 0
+            }
+          } else {
+            delete target.timeRemap
+            const kfs = (targetTimeline as Record<string, unknown> | undefined)?.keyframes as
+              | Array<Record<string, unknown>>
+              | undefined
+            if (kfs) {
+              const idx = kfs.findIndex((entry) => entry.itemId === cmd.item_id)
+              if (idx >= 0) {
+                const entry = kfs[idx]!
+                const lanes = ((entry.lanes as Array<{ property: string }> | undefined) ?? []).filter(
+                  (l) => l.property !== 'timeRemap',
+                )
+                entry.lanes = lanes
+                const links = (entry.links as unknown[] | undefined) ?? []
+                const expressions = (entry.expressions as unknown[] | undefined) ?? []
+                if (lanes.length === 0 && links.length === 0 && expressions.length === 0) {
+                  kfs.splice(idx, 1)
+                }
+              }
+            }
+          }
+        }
       } else if (cmd.op === 'setProjectMetadata') {
         after.metadata = {
           ...after.metadata,

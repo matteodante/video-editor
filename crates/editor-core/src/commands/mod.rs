@@ -235,6 +235,12 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setTimeRemap",
+        domain: "composition",
+        description: "Enable (at natural composition time or explicit seconds) or disable Time Remapping on a composition layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "setProjectMetadata",
         domain: "composition",
         description: "Update canvas dimensions, fps, background, master bus dB, working format (float16 or float32), or the OpenColorIO colour management (null turns it off)",
@@ -735,6 +741,16 @@ pub enum Command {
     DeleteComposition {
         id: String,
     },
+    SetTimeRemap {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        enabled: bool,
+        #[serde(default)]
+        seconds: Option<f64>,
+        #[serde(default)]
+        frame: Option<i64>,
+    },
     SetProjectMetadata {
         width: Option<u32>,
         height: Option<u32>,
@@ -1035,6 +1051,7 @@ impl Command {
             Self::RemoveLayerStyle { .. } => "removeLayerStyle",
             Self::CreateComposition { .. } => "createComposition",
             Self::DeleteComposition { .. } => "deleteComposition",
+            Self::SetTimeRemap { .. } => "setTimeRemap",
             Self::SetProjectMetadata { .. } => "setProjectMetadata",
             Self::SetMediaPath { .. } => "setMediaPath",
             Self::RemoveMediaPath { .. } => "removeMediaPath",
@@ -1105,7 +1122,8 @@ impl Command {
             Self::CreateComposition { id, .. } | Self::DeleteComposition { id } => {
                 Some(id.as_str())
             }
-            Self::ApplyJsonPatch { composition_id, .. } => composition_id.as_deref(),
+            Self::ApplyJsonPatch { composition_id, .. }
+            | Self::SetTimeRemap { composition_id, .. } => composition_id.as_deref(),
             Self::SetProjectMetadata { .. }
             | Self::SetMediaPath { .. }
             | Self::RemoveMediaPath { .. } => None,
@@ -1349,6 +1367,12 @@ pub(crate) enum InverseOp {
         id: String,
         comp: Composition,
     },
+    RestoreTimeRemap {
+        composition_id: Option<String>,
+        item_id: String,
+        old_time_remap: Option<f64>,
+        old_keyframes: Option<ItemKeyframes>,
+    },
     RestoreProjectMetadata {
         width: u32,
         height: u32,
@@ -1497,6 +1521,7 @@ pub(crate) fn execute(
         | Command::RemoveLayerStyle { .. } => effects::exec(project, cmd, &mut delta)?,
         Command::CreateComposition { .. }
         | Command::DeleteComposition { .. }
+        | Command::SetTimeRemap { .. }
         | Command::SetProjectMetadata { .. }
         | Command::SetMediaPath { .. }
         | Command::RemoveMediaPath { .. }
@@ -1648,6 +1673,7 @@ pub(crate) fn apply_inverse(
         }
         InverseOp::RemoveComposition { .. }
         | InverseOp::RestoreComposition { .. }
+        | InverseOp::RestoreTimeRemap { .. }
         | InverseOp::RestoreProjectMetadata { .. }
         | InverseOp::RestoreMediaPath { .. }
         | InverseOp::RestorePatchedSections { .. } => {

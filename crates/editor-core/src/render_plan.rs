@@ -770,8 +770,7 @@ impl<'a> GraphBuilder<'a> {
 
         let effects = timeline.effects_for(layer, frame);
         // Layer styles bake onto the same canvas as effects, after them.
-        let styled = crate::timeline::layer_styles::any_enabled(&layer.layer_styles);
-        let has_effects = !effects.is_empty() || styled;
+        let has_effects = crate::compose::needs_effect_pass(layer, &effects);
         let sub_hash = subcomp_root.map(|r| self.node_hash(r));
         let hash = self.hash_layer(
             comp_id, timeline, layer, &effects, frame, canvas, logical, fps, sub_hash,
