@@ -1,3 +1,6 @@
+#[path = "gop_cache.rs"]
+pub mod gop_cache;
+
 use crate::audio_out::{AudioOutput, AudioTelemetry};
 use crate::color_kit::{ColorConfigWarning, ColorKit, OutputTarget, Signal};
 use crate::disk_cache::DiskCacheConfig;
@@ -107,6 +110,13 @@ enum Message {
 }
 
 #[derive(Default)]
+struct ReverseManual {
+    enabled: bool,
+    frame: Option<usize>,
+    idle: bool,
+}
+
+#[derive(Default)]
 struct Shared {
     reseeks: AtomicUsize,
     total_reseeks: AtomicUsize,
@@ -116,6 +126,8 @@ struct Shared {
     failure: Mutex<Option<String>>,
     color_warning: Mutex<Option<ColorConfigWarning>>,
     reverse: Arc<ReverseClock>,
+    reverse_manual: Mutex<ReverseManual>,
+    reverse_manual_cv: Condvar,
 }
 
 impl Shared {
@@ -192,6 +204,7 @@ pub struct Playback<P: FramePresenter> {
     /// The audio plan and files reverse play mixes from; `None` for a clip playback (no reverse play).
     audio_doc: Mutex<Option<AudioDoc>>,
     reverse_audio: Mutex<Option<ReverseAudio>>,
+    gop_state: Option<gop_cache::SharedGopState>,
 }
 
 type AudioDoc = (Arc<AudioPlan>, HashMap<String, PathBuf>);
@@ -656,6 +669,7 @@ where
             scope_presenter,
             budget,
             AudioSink::Device,
+            false,
             on_frame,
             on_scope,
         )
@@ -685,6 +699,7 @@ where
             None,
             budget,
             sink,
+            true,
             on_frame,
             |_| {},
         )
@@ -699,13 +714,19 @@ where
         scope_presenter: Option<P>,
         budget: MemoryBudget,
         sink: AudioSink,
+        is_media_viewer: bool,
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
         // Playback draws Motion Graphics Template instances as their own compositions.
-        let setup = ProjectSetup {
-            project: setup.project.for_render(),
-            ..setup
+        // A media viewer's one-layer project carries no templates, so skip expansion on open.
+        let setup = if is_media_viewer {
+            setup
+        } else {
+            ProjectSetup {
+                project: setup.project.for_render(),
+                ..setup
+            }
         };
         let size = setup.render_size();
         if presenter.size() != size {
@@ -719,6 +740,15 @@ where
         if frames <= 0 {
             return Err(EngineError("a project of no frames".into()));
         }
+        let gop_config = if is_media_viewer && budget.video_frame_cache_bytes > 0 {
+            viewer_gop_config(&setup, size, frames as usize, presenter.format(), budget)
+        } else {
+            None
+        };
+        let gop_state = gop_config
+            .as_ref()
+            .map(|cfg| gop_cache::new_shared_state(cfg.max_bytes));
+        let producer_gop = gop_config.zip(gop_state.clone());
         if let Some(provider) = &setup.stage_provider {
             let working =
                 crate::kits::working_format_for(&gpu.device, setup.project.working_format);
@@ -767,6 +797,7 @@ where
                     setup,
                     color_spaces,
                     budget,
+                    producer_gop,
                     presenter,
                     scope_presenter,
                     messages,
@@ -780,6 +811,7 @@ where
             },
         )?;
         playback.sink = sink;
+        playback.gop_state = gop_state;
         *playback
             .audio_doc
             .get_mut()
@@ -966,6 +998,7 @@ where
                     sink: AudioSink::Device,
                     audio_doc: Mutex::new(None),
                     reverse_audio: Mutex::new(None),
+                    gop_state: None,
                 });
             }
             Ok(Err(e)) => e,
@@ -1397,13 +1430,91 @@ where
     /// The audio clock: the reverse playhead while a reverse play runs, else the forward output's.
     pub fn audio_telemetry(&self) -> AudioTelemetry {
         if self.shared.reverse.is_running() {
-            return self.shared.reverse.telemetry();
+            let mut telemetry = self.shared.reverse.telemetry();
+            let manual = self
+                .shared
+                .reverse_manual
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if manual.enabled
+                && let Some(frame) = manual.frame
+            {
+                let sample =
+                    crate::reverse_audio::frame_to_sample(frame, self.shared.reverse.fps());
+                telemetry.frame = frame;
+                telemetry.sample_position = sample;
+                telemetry.time_seconds =
+                    sample as f64 / f64::from(crate::audio_mixer::AUDIO_MIX_RATE);
+            }
+            return telemetry;
         }
         self.audio
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|audio| audio.telemetry())
+            .unwrap_or_default()
+    }
+
+    /// Enables deterministic reverse frame stepping (used by tests to drive reverse playback without
+    /// wall-clock timing races while still running the real reverse audio mixer).
+    pub fn enable_deterministic_reverse(&self) {
+        let mut manual = self
+            .shared
+            .reverse_manual
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        manual.enabled = true;
+        manual.frame = None;
+        manual.idle = true;
+        self.shared.reverse_manual_cv.notify_all();
+    }
+
+    /// Advances a deterministic reverse session to `frame` (`Some(n)`), or finishes it (`None`).
+    pub fn step_reverse(&self, frame: Option<usize>) {
+        if frame.is_none() {
+            self.shared.reverse.stop();
+        }
+        let mut manual = self
+            .shared
+            .reverse_manual
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        manual.frame = frame;
+        if frame.is_some() {
+            manual.idle = false;
+        }
+        self.shared.reverse_manual_cv.notify_all();
+    }
+
+    /// Waits until reverse playback has stopped and the producer has exited reverse mode.
+    pub fn wait_reverse_stopped(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut manual = self
+            .shared
+            .reverse_manual
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        while self.shared.reverse.is_running() || (manual.enabled && !manual.idle) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let (guard, _) = self
+                .shared
+                .reverse_manual_cv
+                .wait_timeout(manual, left)
+                .unwrap_or_else(|e| e.into_inner());
+            manual = guard;
+        }
+        true
+    }
+
+    /// Snapshot of this viewer's decoded GOP cache statistics (zeros for non-viewer playbacks).
+    pub fn gop_cache_stats(&self) -> gop_cache::ViewerGopStats {
+        self.gop_state
+            .as_ref()
+            .map(gop_cache::stats_of)
             .unwrap_or_default()
     }
 
@@ -1433,6 +1544,18 @@ where
                     .map_err(EngineError)?,
             );
         }
+        {
+            let mut manual = self
+                .shared
+                .reverse_manual
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if manual.enabled {
+                manual.frame = Some(from);
+                manual.idle = false;
+                self.shared.reverse_manual_cv.notify_all();
+            }
+        }
         if let Some(reverse) = reverse.as_ref() {
             reverse.start(from, speed);
         }
@@ -1443,6 +1566,15 @@ where
     pub fn stop_reverse(&self) {
         if self.shared.reverse.is_running() {
             self.shared.reverse.stop();
+        }
+        let mut manual = self
+            .shared
+            .reverse_manual
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if manual.enabled {
+            manual.frame = None;
+            self.shared.reverse_manual_cv.notify_all();
         }
     }
 
@@ -2031,7 +2163,7 @@ fn produce<P: FramePresenter>(
     match opened {
         Ok(producer) => {
             if ready.send(Ok(())).is_ok() {
-                producer.run();
+                let _ = producer.run();
             }
         }
         Err(e) => {
@@ -2040,12 +2172,62 @@ fn produce<P: FramePresenter>(
     }
 }
 
+fn viewer_gop_config(
+    setup: &ProjectSetup,
+    render_size: (u32, u32),
+    total_frames: usize,
+    presenter_format: wgpu::TextureFormat,
+    budget: MemoryBudget,
+) -> Option<gop_cache::GopCacheConfig> {
+    let layers = setup.project.layers();
+    if setup.project.color_management.is_some() || layers.len() != 1 {
+        return None;
+    }
+    let layer = &layers[0];
+    if !layer.effects.is_empty() || layer.from != 0 {
+        return None;
+    }
+    let editor_core::project::Content::Video {
+        media_id,
+        input_color,
+        look,
+        stabilization,
+        motion_blur,
+        shadow_pieces,
+        shadow_ranges,
+        ..
+    } = &layer.content
+    else {
+        return None;
+    };
+    if input_color.is_some()
+        || look.is_some()
+        || stabilization.is_some()
+        || motion_blur.is_some()
+        || !shadow_pieces.is_empty()
+        || !shadow_ranges.is_empty()
+    {
+        return None;
+    }
+    let path = setup.files.get(media_id.as_str())?.clone();
+    Some(gop_cache::GopCacheConfig {
+        path,
+        fps: setup.project.fps,
+        total_frames,
+        render_size,
+        cache_format: gop_cache::GopCacheConfig::cache_format_for(presenter_format),
+        max_bytes: budget.video_frame_cache_bytes,
+        surface_cap: budget.decoder_surface_cap,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn produce_project<P: FramePresenter>(
     gpu: Gpu,
     setup: ProjectSetup,
     color_spaces: Arc<ColorSpaceRegistry>,
     budget: MemoryBudget,
+    gop: Option<(gop_cache::GopCacheConfig, gop_cache::SharedGopState)>,
     presenter: &Mutex<P>,
     scope_presenter: Option<&Mutex<P>>,
     messages: mpsc::Receiver<Message>,
@@ -2064,20 +2246,24 @@ fn produce_project<P: FramePresenter>(
         }
     };
     let working = crate::kits::working_format_for(&gpu.device, setup.project.working_format);
-    let kits = match ProjectKits::take(&gpu, color_spaces.clone(), working) {
+    let mut kits = match ProjectKits::take(&gpu, color_spaces.clone(), working) {
         Ok(kits) => kits,
         Err(e) => {
             let _ = ready.send(Err(e));
             return;
         }
     };
-    serve_project(
+    let presenter_format = presenter.lock().unwrap_or_else(|e| e.into_inner()).format();
+    let blit = kits.take_blit(&gpu.device, presenter_format);
+    let blit = serve_project(
         &gpu,
         &importer,
         &kits,
+        blit,
         color_spaces,
         setup,
         budget,
+        gop,
         presenter,
         scope_presenter,
         messages,
@@ -2088,6 +2274,7 @@ fn produce_project<P: FramePresenter>(
         ram_state,
         readback_pool,
     );
+    kits.return_blit(presenter_format, blit);
     kits.park();
 }
 
@@ -2101,6 +2288,8 @@ struct ProjectKits {
     effects: Effects,
     texts: Texts,
     transitions: Transitions,
+    blit_bgra: Option<Blit>,
+    blit_rgba: Option<Blit>,
 }
 
 /// Kit sets compiled for one device and not in use. A playback takes one instead of compiling its shaders (40 ms on an
@@ -2282,7 +2471,31 @@ impl ProjectKits {
             effects,
             texts,
             transitions,
+            blit_bgra: Some(Blit::new(device, wgpu::TextureFormat::Bgra8Unorm)),
+            blit_rgba: Some(Blit::new(device, wgpu::TextureFormat::Rgba8Unorm)),
         })
+    }
+
+    fn take_blit(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> Blit {
+        match format {
+            wgpu::TextureFormat::Bgra8Unorm => self
+                .blit_bgra
+                .take()
+                .unwrap_or_else(|| Blit::new(device, format)),
+            wgpu::TextureFormat::Rgba8Unorm => self
+                .blit_rgba
+                .take()
+                .unwrap_or_else(|| Blit::new(device, format)),
+            other => Blit::new(device, other),
+        }
+    }
+
+    fn return_blit(&mut self, format: wgpu::TextureFormat, blit: Blit) {
+        match format {
+            wgpu::TextureFormat::Bgra8Unorm => self.blit_bgra = Some(blit),
+            wgpu::TextureFormat::Rgba8Unorm => self.blit_rgba = Some(blit),
+            _ => {}
+        }
     }
 
     fn park(mut self) {
@@ -2299,9 +2512,11 @@ fn serve_project<P: FramePresenter>(
     gpu: &Gpu,
     importer: &Importer,
     kits: &ProjectKits,
+    blit: Blit,
     color_spaces: Arc<ColorSpaceRegistry>,
     setup: ProjectSetup,
     budget: MemoryBudget,
+    gop: Option<(gop_cache::GopCacheConfig, gop_cache::SharedGopState)>,
     presenter: &Mutex<P>,
     scope_presenter: Option<&Mutex<P>>,
     messages: mpsc::Receiver<Message>,
@@ -2311,7 +2526,7 @@ fn serve_project<P: FramePresenter>(
     ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
     ram_state: Arc<Mutex<RamPreviewTracker>>,
     readback_pool: Arc<Mutex<Vec<wgpu::Buffer>>>,
-) {
+) -> Blit {
     let size = setup.render_size();
     let initial_prewarms = setup.prewarm_stages();
     let ProjectSetup {
@@ -2342,13 +2557,22 @@ fn serve_project<P: FramePresenter>(
         .collect();
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
     let lotties = LottieKit::new(files.clone());
+    // `Videos` already has `frame_cache` (or `ViewerGopCache` for viewers) with exact `[from, until)` intervals;
+    // disabling `retain_previous` prevents the unbounded `stream.before` shortcut from returning a stale frame
+    // after a non-consecutive forward jump followed by a backward seek into the skipped gap (e.g. 17 -> 59 -> 30).
+    let video_cache_bytes = if gop.is_some() {
+        0
+    } else {
+        budget.video_frame_cache_bytes
+    };
     let mut videos = Videos::new(device, &gpu.queue, importer, files)
         .with_offline_slate(Some(offline_slate.clone()))
         .with_preview_size(size)
         .with_max_decoders(budget.max_decoders)
-        .with_frame_cache_bytes(budget.video_frame_cache_bytes)
+        .with_frame_cache_bytes(video_cache_bytes)
+        .with_retain_previous(false)
         .with_decoder_surface_cap(budget.decoder_surface_cap)
-        .with_lookahead(true)
+        .with_lookahead(gop.is_none())
         .with_working_format(kits.working);
     if let Some(idle_frames) = budget.idle_decoder_frames {
         videos = videos.with_idle_close(idle_frames);
@@ -2388,12 +2612,13 @@ fn serve_project<P: FramePresenter>(
     let mut maker = maker;
     if let Err(e) = maker.sync_color() {
         let _ = ready.send(Err(e));
-        return;
+        return blit;
     }
-    let mut producer = Producer::new(
+    let mut producer = Producer::new_with_blit(
         gpu,
         importer,
         to_code,
+        blit,
         Box::new(maker),
         size,
         frames,
@@ -2406,9 +2631,14 @@ fn serve_project<P: FramePresenter>(
     producer.ram_cache = ram_cache;
     producer.ram_state = Some(ram_state);
     producer.readback_pool = Some(readback_pool);
-    if ready.send(Ok(())).is_ok() {
-        producer.run();
+    if let Some((cfg, gop_state)) = gop {
+        producer.compositor = Some(&kits.compositor);
+        producer.gop_cache = Some(gop_cache::ViewerGopCache::new(gpu.clone(), cfg, gop_state));
     }
+    if ready.send(Ok(())).is_ok() {
+        return producer.run();
+    }
+    producer.blit
 }
 
 struct Opening {
@@ -2440,6 +2670,8 @@ struct Producer<'a, P> {
     request: u64,
     reseeks_before: usize,
     blit: Blit,
+    compositor: Option<&'a Compositor>,
+    gop_cache: Option<gop_cache::ViewerGopCache>,
     staged_size: (u32, u32),
     picture: wgpu::Texture,
     cached_picture: wgpu::Texture,
@@ -2544,6 +2776,36 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         deliveries: mpsc::Sender<Delivery>,
         shared: &'a Shared,
     ) -> Self {
+        let format = presenter.lock().unwrap_or_else(|e| e.into_inner()).format();
+        Self::new_with_blit(
+            gpu,
+            importer,
+            to_code,
+            Blit::new(&gpu.device, format),
+            maker,
+            size,
+            frames,
+            presenter,
+            messages,
+            deliveries,
+            shared,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_with_blit(
+        gpu: &'a Gpu,
+        importer: &'a Importer,
+        to_code: &'a YuvToLinear,
+        blit: Blit,
+        maker: Box<dyn Maker + 'a>,
+        size: (u32, u32),
+        frames: usize,
+        presenter: &'a Mutex<P>,
+        messages: mpsc::Receiver<Message>,
+        deliveries: mpsc::Sender<Delivery>,
+        shared: &'a Shared,
+    ) -> Self {
         use wgpu::TextureUsages as U;
         Self {
             gpu,
@@ -2562,10 +2824,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             scheduler: Scheduler::new(frames),
             request: 0,
             reseeks_before: 0,
-            blit: Blit::new(
-                &gpu.device,
-                presenter.lock().unwrap_or_else(|e| e.into_inner()).format(),
-            ),
+            blit,
+            compositor: None,
+            gop_cache: None,
             staged_size: size,
             picture: texture(
                 gpu,
@@ -2586,8 +2847,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
-    fn run(mut self) {
+    fn run(mut self) -> Blit {
         while self.step().is_ok() {}
+        self.blit
     }
 
     fn step(&mut self) -> Result<(), Gone> {
@@ -2640,27 +2902,68 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     /// (or for a message). When the clock stops (frame 0, or a stop) the last frame stays and the play ends.
     fn reverse(&mut self) -> Result<(), Gone> {
         let clock = Arc::clone(&self.shared.reverse);
-        let running = clock.is_running();
-        let n = clock.frame().min(self.scheduler.frames().saturating_sub(1));
-        if self.reverse_drawn != Some(n) {
-            self.reverse_drawn = Some(n);
-            self.still(n)?;
-            clock.open_gate();
-            if running {
+        let manual = {
+            let guard = self
+                .shared
+                .reverse_manual
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            (guard.enabled, guard.frame)
+        };
+        if manual.0 {
+            let running = clock.is_running();
+            if let Some(frame) = manual.1 {
+                let n = frame.min(self.scheduler.frames().saturating_sub(1));
+                if self.reverse_drawn != Some(n) {
+                    self.reverse_drawn = Some(n);
+                    self.still(n)?;
+                    return Ok(());
+                }
+            }
+            if !running || manual.1.is_none() {
+                {
+                    let mut guard = self
+                        .shared
+                        .reverse_manual
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    guard.idle = true;
+                    self.shared.reverse_manual_cv.notify_all();
+                }
+                self.scheduler.submit(Request::Stop);
                 return Ok(());
             }
-        }
-        if !running {
-            self.scheduler.submit(Request::Stop);
-            return Ok(());
-        }
-        match self.messages.recv_timeout(REVERSE_POLL) {
-            Ok(message) => {
-                self.take(message);
-                Ok(())
+            match self.messages.recv_timeout(REVERSE_POLL) {
+                Ok(message) => {
+                    self.take(message);
+                    Ok(())
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
+        } else {
+            let running = clock.is_running();
+            let n = clock.frame().min(self.scheduler.frames().saturating_sub(1));
+            if self.reverse_drawn != Some(n) {
+                self.reverse_drawn = Some(n);
+                self.still(n)?;
+                clock.open_gate();
+                if running {
+                    return Ok(());
+                }
+            }
+            if !running {
+                self.scheduler.submit(Request::Stop);
+                return Ok(());
+            }
+            match self.messages.recv_timeout(REVERSE_POLL) {
+                Ok(message) => {
+                    self.take(message);
+                    Ok(())
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => Err(Gone),
+            }
         }
     }
 
@@ -2723,6 +3026,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 match self.maker.update(revision, *project, files) {
                     Ok(()) => {
                         drop(self.stills.drain());
+                        if let Some(gop) = &mut self.gop_cache {
+                            gop.clear();
+                        }
                         if len > 0 {
                             self.scheduler.set_frames(len as usize);
                         }
@@ -2735,6 +3041,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             Message::Proxies(proxies) => {
                 self.maker.set_proxies(proxies);
                 drop(self.stills.drain());
+                if let Some(gop) = &mut self.gop_cache {
+                    gop.clear();
+                }
                 self.sync_ram_hashes();
                 if self.scheduler.is_stopped()
                     && let Some(n) = self.last_scope_frame
@@ -3354,6 +3663,24 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         if self.try_present_ram_cache(n, 0, target.slot, &target.texture, true)? {
             return Ok(());
         }
+        if let (Some(gop), Some(compositor)) = (self.gop_cache.as_mut(), self.compositor)
+            && let Ok(cached) = gop.get_or_render(self.importer, self.to_code, compositor, n)
+        {
+            let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+            if let Err(e) = self.blit.encode(
+                &self.gpu.device,
+                &mut encoder,
+                &cached,
+                &target.texture,
+                Presentation::Sdr,
+            ) {
+                self.fail(format!("frame {n}: {e}"), Some(target.slot));
+                return Ok(());
+            }
+            self.last_scope_frame = Some(n);
+            self.submit_video(encoder, n, 0, target.slot, true, None)?;
+            return self.maybe_emit_scope(&cached, true);
+        }
         let still = match self.stills.get(n as i64) {
             Some(still) => still.clone(),
             None => match self.make(n) {
@@ -3384,6 +3711,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     }
 
     fn ahead(&mut self, n: usize) {
+        if self.gop_cache.is_some() {
+            return;
+        }
         if let Some(cache_arc) = &self.ram_cache
             && let Ok(cache) = cache_arc.lock()
             && cache.is_cached(n)
