@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/media/logo.svg" width="112" height="112" alt="Video Editor logo" />
   <h1>Video Editor</h1>
-  <p><strong>A fast, free desktop video editor for Mac &amp; Windows.<br/>Edit by hand like a pro, or describe what you want and let Claude Code edit for you.</strong></p>
+  <p><strong>Free desktop video editor for Mac &amp; Windows.<br/>Edit by hand or with Claude Code.</strong></p>
 
   <p>
     <a href="https://github.com/matteodante/video-editor/releases/latest"><img src="https://img.shields.io/github/v/release/matteodante/video-editor?style=flat-square&color=111111&labelColor=222222&label=Release" alt="Latest Release" /></a>
@@ -24,9 +24,7 @@
 
 ![Video Editor 2.1 desktop UI framed on a dark studio backdrop](docs/media/hero-cover.jpg)
 
-Most video editors make you pick a frustrating tradeoff: pay $300+ for basic finishing tools, get stuck with watermarks and cloud accounts, or bounce between two or three separate apps just to color a shot, animate a title, and export clean 4K.
-
-**Video Editor** puts the whole studio inside one fast, free desktop app that runs right on your computer. Open it, drop your clips on the timeline, and finish your video without paying a monthly subscription or uploading a single gigabyte to the cloud.
+4K editing, 10-bit color, 3D titles, and pro audio in one fast local app. Free, open source, and offline.
 
 ## Sponsored by
 
@@ -39,7 +37,7 @@ Most video editors make you pick a frustrating tradeoff: pay $300+ for basic fin
     </td>
     <td>
       <a href="https://droneclean.app"><strong>DroneClean Studio</strong></a> — <strong>The video editor made for people who fly drones.</strong><br/>
-      Built directly on top of this open-source <code>video-editor</code> engine, adding built-in Gyroflow stabilization, DJI color profiles, and one-click AI drone shadow removal. Free for Mac &amp; Windows → <a href="https://droneclean.app"><strong>droneclean.app</strong></a>
+      Built on this engine with Gyroflow, DJI color profiles, and one-click AI shadow removal. Free for Mac &amp; Windows → <a href="https://droneclean.app"><strong>droneclean.app</strong></a>
     </td>
   </tr>
 </table>
@@ -55,7 +53,7 @@ Most video editors make you pick a frustrating tradeoff: pay $300+ for basic fin
 
 ### Let Claude Code install it for you
 
-Prefer not to set up anything by hand? Paste this into **Claude Code** (or **Cursor** / **Codex**) — it downloads the right version for your computer, connects the editor automatically, and checks that everything works:
+Paste this into **Claude Code** (or **Cursor** / **Codex**) to install and connect everything automatically:
 
 ```text
 Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md and install Video Editor from https://github.com/matteodante/video-editor/releases/latest for my OS. Connect the MCP server and skill (or guide me to click AI Agents -> Connect Claude & Cursor inside the app), then verify everything works by running a quick probe test.
@@ -67,49 +65,47 @@ Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/S
 
 ## What You Can Make
 
-Every screenshot and before/after below comes straight out of Video Editor's own engine — the exact same app you download above.
+### 60 fps editing
 
-### Cut smoothly, without waiting on proxies or lag
-
-Drop 4K footage straight onto the timeline and scrub through it at a steady 60 fps. Trim clips cleanly with precision tools, sync multi-camera shoots in one click, or transcribe interviews right on your machine and edit the video simply by deleting words — like editing a text document.
+Cut 4K clips, sync multi-cam shoots, or edit interviews by deleting words.
 
 ![Video Editor 2.1 Color Workspace with RGB Parade, Real 3D Particles, and 48 kHz Audio Mixer](docs/media/banner-color-3d.jpg)
 
-### Color that looks like cinema, not a cheap filter
+### True 10-bit color
 
-Flat footage straight off a camera comes alive in seconds. Shape skin tones, shadows, and highlights with Color Wheels, Curves, and `.cube` LUTs while watching live color scopes update in real time — and export in true 10-bit so skies and gradients stay clean instead of turning blocky.
+Grade log footage with Wheels, Curves, `.cube` LUTs, and live scopes.
 
 ![Original footage vs 10-bit GPU Color Grade and Bloom](docs/media/compare-color-grade.webp)
 
-### Real 3D titles, lights &amp; particles right on your timeline
+### Real 3D &amp; particles
 
-You don't need to export your clip to a separate effects app just to add depth. Extrude bold 3D titles, drop in 3D models, aim spotlights that cast soft shadows, and scatter thousands of animated particles directly over your footage in the same timeline.
+Extrude 3D titles, light scenes with soft shadows, and render 50k particles.
 
 ![Original clip vs 3D Extruded Text, Lights, and GPU Particles](docs/media/compare-3d-particles.webp)
 
-### Animated titles &amp; motion graphics that feel alive
+### Motion graphics
 
-Bring headlines in letter by letter, wrap text along custom paths, and layer clean drop shadows, outer glows, and animated vector shapes — all controllable with smooth keyframe easing curves.
+Animate headlines letter by letter with paths, shadows, and glows.
 
 ![Original clip vs Kinetic Text Animators and Layer Styles](docs/media/compare-motion-fx.webp)
 
-### Clean, balanced audio without opening another app
+### Built-in audio studio
 
-Switch to the Audio workspace whenever your sound needs polish. Balance dialogue and music on a full track mixer, strip away background hum with built-in Voice Isolation, hit broadcast loudness automatically, and load your favorite third-party audio plugins.
+Mix tracks, isolate voices offline, and load CLAP, VST3, or AudioUnit plugins.
 
 ![Audio workspace with Track Mixer, Voice Isolation, and loudness meters](docs/media/workspace-audio.jpg)
 
-### Or just tell Claude Code what you want
+### Edit with Claude Code
 
-In a rush or facing a pile of raw clips? Describe the edit in plain English — *"find the beats in this song, cut my clips to the rhythm, warm up the color, add a 3D title, and export 4K."* Claude Code edits your project safely with automatic backups and actually looks at real rendered frames to double-check its own framing before exporting.
+Describe the cut—Claude Code edits to the beat, checks real frames, and exports.
 
 ![Preview zoom-out revealing Video Editor 2.1 live timeline edited by Claude Code over MCP](docs/media/meta-zoomout-mcp.webp)
 
-<p align="center"><sub><strong>Edited by the agent, inside Video Editor</strong> — our launch preview was cut to the beat by Claude Code, then zoomed straight out of the live Preview to show the timeline underneath.</sub></p>
+<p align="center"><sub><strong>Edited by Claude Code inside Video Editor</strong> — cut to the beat, then zoomed out of the live Preview.</sub></p>
 
-### Silky slow motion &amp; natural motion blur — included free
+### Slow-mo &amp; 180° motion blur
 
-Two finishing effects that other editors hide behind $295 upgrades or expensive plugins come built in for free: slow any shot down smoothly to `0.15x` without choppy stuttering, and add natural 180° motion blur to fast camera moves and speed ramps.
+Smooth `0.15x` optical-flow slow motion and natural 180° motion blur—built in free.
 
 ![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
 
@@ -119,7 +115,7 @@ Two finishing effects that other editors hide behind $295 upgrades or expensive 
 
 ## How It Compares
 
-Most free editors either hold back 10-bit color and smooth slow motion for a $295 upgrade, stamp watermarks on exports, or bog down inside a browser tab. Video Editor gives you those tools locally, for free, while using **5x to 9x less memory** than peer open-source editors.
+Pro finishing tools locally, for free—at **5x–9x less memory** than peer open-source editors.
 
 | What matters when you edit | **Video Editor** | DaVinci Resolve Free | CapCut Free | Premiere + AE | Browser / Other OSS |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -132,13 +128,13 @@ Most free editors either hold back 10-bit color and smooth slow motion for a $29
 | **Memory used (4K export, Mac M4)** | **708 MB** | Heavy | Medium | Heavy | **3.5 – 6.6 GB** |
 | **Account, cloud, watermarks** | **None** | None | Account + watermarks | Mandatory account | Varies |
 
-> **An honest take on when to use something else:** Pick **DaVinci Resolve Studio** if you're grading a feature film in a shared studio; pick **Premiere / After Effects** if a client requires native `.prproj` or `.aep` files; pick a browser tool if you just need a quick 10-second trim without installing anything.
+> **When to use something else:** Resolve Studio for studio DI, Premiere/AE for `.prproj`/`.aep` handoffs, or a browser tool for quick trims.
 
 ---
 
 ## Benchmarks
 
-Every number below is the median of repeated runs on real hardware, and every exported file is checked with `ffprobe` to verify it actually wrote 10-bit color.
+Median of repeated runs on real hardware, verified with `ffprobe` for true 10-bit output.
 
 <!-- bench:headline -->
 
