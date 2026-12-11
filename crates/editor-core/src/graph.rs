@@ -251,15 +251,14 @@ pub fn world_affine_of(
     )
 }
 
-fn world_affine_in(
-    items: &dyn Items,
-    id: &str,
-    node: Node<'_>,
+fn world_affine_in<'a>(
+    items: &'a dyn Items,
+    id: &'a str,
+    node: Node<'a>,
     c: Context,
     s: &mut State,
 ) -> WorldTransform {
-    let mut state = Hierarchy::default();
-    hierarchy(items, id, Some(node), c, &mut state, s).unwrap_or(WorldTransform {
+    hierarchy(items, id, Some(node), c, s).unwrap_or(WorldTransform {
         resolved: node.base,
         affine: Affine::IDENTITY,
     })
@@ -323,8 +322,8 @@ enum Dependency {
 
 /// One evaluation's memo and guards. Expressions read through each other with one shared
 /// operation budget and one native stack (both reset when a top-level expression starts), a
-/// chain-depth limit and a cycle count: a value whose evaluation met a cycle is an error for the
-/// expression that read it.
+/// chain-depth limit, a cycle count, and a too-deep count: a value whose evaluation met a cycle
+/// or the chain-depth limit is an error for the expression that read it.
 #[derive(Default)]
 struct State {
     scalars: HashMap<(Dependency, u64), f64>,
@@ -335,11 +334,14 @@ struct State {
     budget: u64,
     depth: usize,
     cycles: u64,
+    too_deep: u64,
     /// The evaluator's native depth at the read now running, plus [`NESTED_DEPTH`]: where an
     /// expression that read runs starts.
     native_depth: u32,
     /// An expression this chain read hit the evaluator's recursion cap.
     out_of_stack: bool,
+    /// An expression or chain walk exhausted the shared operation budget.
+    out_of_budget: bool,
 }
 
 impl State {
@@ -348,6 +350,18 @@ impl State {
         self.budget = expression::MAX_OPERATIONS;
         self.native_depth = 0;
         self.out_of_stack = false;
+        self.out_of_budget = false;
+    }
+
+    /// Charges one hop of a parent or property-link chain walk when running inside an expression.
+    fn spend_hop(&mut self) -> bool {
+        if self.budget > 0 {
+            self.budget -= 1;
+            true
+        } else {
+            self.out_of_budget = true;
+            false
+        }
     }
 }
 
@@ -355,8 +369,10 @@ impl State {
 /// again without running the expression again.
 struct Failure {
     error: Diagnostic,
-    /// It met a cycle or the chain limit, as each of its readers does.
+    /// It met a cycle, as each of its readers does.
     cycled: bool,
+    /// It hit the expression chain-depth limit, as each of its readers does.
+    too_deep: bool,
 }
 
 /// How many expressions one expression may read through. It cuts cycles that cross
@@ -532,188 +548,466 @@ fn anchor_explicit(k: Option<&ItemKeyframes>) -> (bool, bool) {
     (ax, ay)
 }
 
-fn linked_scalar(
-    items: &dyn Items,
-    id: &str,
-    p: &PropertyId,
-    pre: f64,
-    c: Context,
-    s: &mut State,
-) -> f64 {
-    let dependency = Dependency::Link(id.to_string(), p.clone());
-    let key = (dependency.clone(), c.frame.to_bits());
-    if let Some(&v) = s.scalars.get(&key) {
-        return v;
-    }
-    if s.active.contains(&dependency) {
-        return pre;
-    }
-    let Some(link) = link_for(keyframes_of(items, id), p) else {
-        s.scalars.insert(key, pre);
-        return pre;
-    };
-    if items.node(&link.source_item).is_none() {
-        s.scalars.insert(key, pre);
-        return pre;
-    }
-    let Some(ref sp) = link.source else {
-        s.scalars.insert(key, pre);
-        return pre;
-    };
-    if sp.kind() != PropertyKind::Scalar {
-        s.scalars.insert(key, pre);
-        return pre;
-    }
-    s.active.insert(dependency.clone());
-    let sc = c.offset(link.offset);
-    let value = match referenced_linkable(items, &link.source_item, sp, sc, s) {
-        Some(PropertyValue::Scalar(v)) => v,
-        _ => pre,
-    };
-    s.active.remove(&dependency);
-    s.scalars.insert(key, value);
-    value
+#[derive(Clone, Copy)]
+enum LinkPre {
+    Scalar(f64),
+    Vec2([f64; 2]),
 }
 
-fn linked_vector(
-    items: &dyn Items,
-    id: &str,
-    p: &PropertyId,
-    pre: [f64; 2],
-    c: Context,
-    s: &mut State,
-) -> [f64; 2] {
-    let dependency = Dependency::Link(id.to_string(), p.clone());
-    let key = (dependency.clone(), c.frame.to_bits());
-    if let Some(&v) = s.vectors.get(&key) {
-        return v;
+impl LinkPre {
+    fn into_value(self) -> PropertyValue {
+        match self {
+            Self::Scalar(v) => PropertyValue::Scalar(v),
+            Self::Vec2(v) => PropertyValue::Vec2(v),
+        }
     }
-    if s.active.contains(&dependency) {
-        return pre;
+
+    fn kind(self) -> PropertyKind {
+        match self {
+            Self::Scalar(_) => PropertyKind::Scalar,
+            Self::Vec2(_) => PropertyKind::Vec2,
+        }
     }
-    let link = link_for(keyframes_of(items, id), p);
-    let Some((link, Some(sp))) = link.map(|l| (l, &l.source)) else {
-        s.vectors.insert(key, pre);
-        return pre;
-    };
-    if sp.kind() != PropertyKind::Vec2 || items.node(&link.source_item).is_none() {
-        s.vectors.insert(key, pre);
-        return pre;
-    }
-    s.active.insert(dependency.clone());
-    let sc = c.offset(link.offset);
-    let value = match referenced_linkable(items, &link.source_item, sp, sc, s) {
-        Some(PropertyValue::Vec2(v)) => v,
-        _ => pre,
-    };
-    s.active.remove(&dependency);
-    s.vectors.insert(key, value);
-    value
 }
 
-fn eval_vector_animated(
-    items: &dyn Items,
-    id: &str,
-    base: &ResolvedTransform,
+/// Compact representation of the 12 transform properties that participate in linkable resolution.
+#[derive(Clone, Copy)]
+enum TransformProp {
+    X,
+    Y,
+    Width,
+    Height,
+    AnchorX,
+    AnchorY,
+    Rotation,
+    Opacity,
+    CornerRadius,
+    Position,
+    Scale,
+    Anchor,
+}
+
+impl TransformProp {
+    fn from_id(p: &PropertyId) -> Option<Self> {
+        Some(match p {
+            PropertyId::X => Self::X,
+            PropertyId::Y => Self::Y,
+            PropertyId::Width => Self::Width,
+            PropertyId::Height => Self::Height,
+            PropertyId::AnchorX => Self::AnchorX,
+            PropertyId::AnchorY => Self::AnchorY,
+            PropertyId::Rotation => Self::Rotation,
+            PropertyId::Opacity => Self::Opacity,
+            PropertyId::CornerRadius => Self::CornerRadius,
+            PropertyId::Position => Self::Position,
+            PropertyId::Scale => Self::Scale,
+            PropertyId::Anchor => Self::Anchor,
+            _ => return None,
+        })
+    }
+
+    fn to_id(self) -> PropertyId {
+        match self {
+            Self::X => PropertyId::X,
+            Self::Y => PropertyId::Y,
+            Self::Width => PropertyId::Width,
+            Self::Height => PropertyId::Height,
+            Self::AnchorX => PropertyId::AnchorX,
+            Self::AnchorY => PropertyId::AnchorY,
+            Self::Rotation => PropertyId::Rotation,
+            Self::Opacity => PropertyId::Opacity,
+            Self::CornerRadius => PropertyId::CornerRadius,
+            Self::Position => PropertyId::Position,
+            Self::Scale => PropertyId::Scale,
+            Self::Anchor => PropertyId::Anchor,
+        }
+    }
+}
+
+struct LinkFrame {
+    key: (Dependency, u64),
+    pre: LinkPre,
+}
+
+struct ReferencedFrame<'a> {
+    id: &'a str,
+    node: Node<'a>,
+    target: PropertyId,
+    c: Context,
+    t: ResolvedTransform,
+    ax_explicit: bool,
+    ay_explicit: bool,
+    steps: [Option<TransformProp>; 6],
+    step_count: usize,
+    next_step: usize,
+    awaiting: Option<TransformProp>,
+}
+
+impl ReferencedFrame<'_> {
+    fn finish_step(
+        &mut self,
+        items: &dyn Items,
+        prop: &PropertyId,
+        post: PropertyValue,
+        s: &mut State,
+    ) {
+        let base = &self.node.base;
+        let val = expressed(items, self.id, prop, post.clone(), self.c, s).value;
+        if prop.kind() == PropertyKind::Vec2 {
+            let v = match (val, post) {
+                (PropertyValue::Vec2(v), _) | (_, PropertyValue::Vec2(v)) => v,
+                _ => vector_of(&self.t, base, prop),
+            };
+            apply_vector(&mut self.t, base, prop, v);
+        } else {
+            let v = match (val, post) {
+                (PropertyValue::Scalar(v), _) | (_, PropertyValue::Scalar(v)) => v,
+                _ => get(&self.t, prop),
+            };
+            set(&mut self.t, prop, v);
+        }
+    }
+
+    fn finalize(mut self) -> PropertyValue {
+        self.t.rescale_anchor(
+            &self.node.base,
+            self.ax_explicit,
+            self.ay_explicit,
+            true,
+            true,
+        );
+        let post = apply_post_motion(self.t, &self.node, self.c);
+        transform_prop_value(&post, &self.node.base, &self.target)
+    }
+}
+
+enum LinkStart<'a> {
+    Resolved(PropertyValue),
+    Push(Box<(LinkFrame, ReferencedFrame<'a>)>),
+}
+
+enum WorkFrame<'a> {
+    Link(Box<LinkFrame>),
+    Referenced(Box<ReferencedFrame<'a>>),
+}
+
+fn transform_prop_value(
     t: &ResolvedTransform,
-    vp: &PropertyId,
-    c: Context,
-    s: &mut State,
-) -> [f64; 2] {
-    let pre = vector_of(t, base, vp);
-    let post = linked_vector(items, id, vp, pre, c, s);
-    match expressed(items, id, vp, PropertyValue::Vec2(post), c, s).value {
-        PropertyValue::Vec2(v) => v,
-        _ => post,
-    }
-}
-
-fn eval_scalar_animated(
-    items: &dyn Items,
-    id: &str,
-    p: &PropertyId,
-    pre: f64,
-    c: Context,
-    s: &mut State,
-) -> f64 {
-    let post = linked_scalar(items, id, p, pre, c, s);
-    match expressed(items, id, p, PropertyValue::Scalar(post), c, s).value {
-        PropertyValue::Scalar(v) => v,
-        _ => post,
-    }
-}
-
-fn referenced_linkable(
-    items: &dyn Items,
-    id: &str,
-    target: &PropertyId,
-    c: Context,
-    s: &mut State,
-) -> Option<PropertyValue> {
-    let node = items.node(id)?;
-    let k = node.keyframes;
-    let mut t = bare_keyframes(&node, c);
-    let (ax_explicit, ay_explicit) = anchor_explicit(k);
-    if target.kind() == PropertyKind::Vec2 {
-        if has_graph(k, target) {
-            let v = eval_vector_animated(items, id, &node.base, &t, target, c, s);
-            apply_vector(&mut t, &node.base, target, v);
-        }
-        let (px, py) = vector_components(target);
-        for sp in [px, py] {
-            if has_graph(k, &sp) {
-                let sv = eval_scalar_animated(items, id, &sp, get(&t, &sp), c, s);
-                set(&mut t, &sp, sv);
-            }
-        }
-        if *target == PropertyId::Anchor && (!ax_explicit || !ay_explicit) {
-            if has_graph(k, &PropertyId::Scale) {
-                let v = eval_vector_animated(items, id, &node.base, &t, &PropertyId::Scale, c, s);
-                apply_vector(&mut t, &node.base, &PropertyId::Scale, v);
-            }
-            for sp in [PropertyId::Width, PropertyId::Height] {
-                if has_graph(k, &sp) {
-                    let sv = eval_scalar_animated(items, id, &sp, get(&t, &sp), c, s);
-                    set(&mut t, &sp, sv);
-                }
-            }
-        }
-        t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
-        let post = apply_post_motion(t, &node, c);
-        Some(PropertyValue::Vec2(vector_of(&post, &node.base, target)))
+    base: &ResolvedTransform,
+    prop: &PropertyId,
+) -> PropertyValue {
+    if prop.kind() == PropertyKind::Vec2 {
+        PropertyValue::Vec2(vector_of(t, base, prop))
     } else {
-        if let Some(ref vp) = parent_vector_of(target)
-            && has_graph(k, vp)
+        PropertyValue::Scalar(get(t, prop))
+    }
+}
+
+fn transform_prop_pre(
+    t: &ResolvedTransform,
+    base: &ResolvedTransform,
+    prop: &PropertyId,
+) -> LinkPre {
+    if prop.kind() == PropertyKind::Vec2 {
+        LinkPre::Vec2(vector_of(t, base, prop))
+    } else {
+        LinkPre::Scalar(get(t, prop))
+    }
+}
+
+fn referenced_steps(
+    k: Option<&ItemKeyframes>,
+    target: &PropertyId,
+    ax_explicit: bool,
+    ay_explicit: bool,
+) -> ([Option<TransformProp>; 6], usize) {
+    let mut steps: [Option<TransformProp>; 6] = [None; 6];
+    let mut len = 0usize;
+    let mut push = |p: &PropertyId| {
+        if has_graph(k, p)
+            && let Some(tp) = TransformProp::from_id(p)
+            && let Some(slot) = steps.get_mut(len)
         {
-            let v = eval_vector_animated(items, id, &node.base, &t, vp, c, s);
-            apply_vector(&mut t, &node.base, vp, v);
+            *slot = Some(tp);
+            len += 1;
         }
-        if has_graph(k, target) {
-            let sv = eval_scalar_animated(items, id, target, get(&t, target), c, s);
-            set(&mut t, target, sv);
+    };
+    if target.kind() == PropertyKind::Vec2 {
+        push(target);
+        let (px, py) = vector_components(target);
+        push(&px);
+        push(&py);
+        if *target == PropertyId::Anchor && (!ax_explicit || !ay_explicit) {
+            push(&PropertyId::Scale);
+            push(&PropertyId::Width);
+            push(&PropertyId::Height);
         }
+    } else {
+        if let Some(vp) = parent_vector_of(target) {
+            push(&vp);
+        }
+        push(target);
         if matches!(target, PropertyId::AnchorX | PropertyId::AnchorY)
             && ((*target == PropertyId::AnchorX && !ax_explicit)
                 || (*target == PropertyId::AnchorY && !ay_explicit))
         {
-            if has_graph(k, &PropertyId::Scale) {
-                let v = eval_vector_animated(items, id, &node.base, &t, &PropertyId::Scale, c, s);
-                apply_vector(&mut t, &node.base, &PropertyId::Scale, v);
-            }
+            push(&PropertyId::Scale);
             let size_prop = if *target == PropertyId::AnchorX {
                 PropertyId::Width
             } else {
                 PropertyId::Height
             };
-            if has_graph(k, &size_prop) {
-                let sv = eval_scalar_animated(items, id, &size_prop, get(&t, &size_prop), c, s);
-                set(&mut t, &size_prop, sv);
+            push(&size_prop);
+        }
+    }
+    (steps, len)
+}
+
+fn build_referenced_frame<'a>(
+    id: &'a str,
+    node: Node<'a>,
+    target: &PropertyId,
+    c: Context,
+) -> ReferencedFrame<'a> {
+    let k = node.keyframes;
+    let t = bare_keyframes(&node, c);
+    let (ax_explicit, ay_explicit) = anchor_explicit(k);
+    let (steps, step_count) = referenced_steps(k, target, ax_explicit, ay_explicit);
+    ReferencedFrame {
+        id,
+        node,
+        target: target.clone(),
+        c,
+        t,
+        ax_explicit,
+        ay_explicit,
+        steps,
+        step_count,
+        next_step: 0,
+        awaiting: None,
+    }
+}
+
+fn start_link<'a>(
+    items: &'a dyn Items,
+    id: &'a str,
+    p: &PropertyId,
+    pre: LinkPre,
+    c: Context,
+    s: &mut State,
+) -> LinkStart<'a> {
+    let Some(link) = link_for(keyframes_of(items, id), p) else {
+        return LinkStart::Resolved(pre.into_value());
+    };
+    let dependency = Dependency::Link(id.to_string(), p.clone());
+    let key = (dependency.clone(), c.frame.to_bits());
+    match pre {
+        LinkPre::Scalar(_) => {
+            if let Some(&v) = s.scalars.get(&key) {
+                return LinkStart::Resolved(PropertyValue::Scalar(v));
             }
         }
-        t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
-        let post = apply_post_motion(t, &node, c);
-        Some(PropertyValue::Scalar(get(&post, target)))
+        LinkPre::Vec2(_) => {
+            if let Some(&v) = s.vectors.get(&key) {
+                return LinkStart::Resolved(PropertyValue::Vec2(v));
+            }
+        }
     }
+    if s.active.contains(&dependency) {
+        return LinkStart::Resolved(pre.into_value());
+    }
+    let cache_pre = |s: &mut State, key: (Dependency, u64), pre: LinkPre| match pre {
+        LinkPre::Scalar(v) => {
+            s.scalars.insert(key, v);
+        }
+        LinkPre::Vec2(v) => {
+            s.vectors.insert(key, v);
+        }
+    };
+    let Some(source_node) = items.node(&link.source_item) else {
+        cache_pre(s, key, pre);
+        return LinkStart::Resolved(pre.into_value());
+    };
+    let Some(ref sp) = link.source else {
+        cache_pre(s, key, pre);
+        return LinkStart::Resolved(pre.into_value());
+    };
+    if sp.kind() != pre.kind() {
+        cache_pre(s, key, pre);
+        return LinkStart::Resolved(pre.into_value());
+    }
+    if s.depth > 0 && (s.out_of_stack || s.out_of_budget || !s.spend_hop()) {
+        return LinkStart::Resolved(pre.into_value());
+    }
+    s.active.insert(dependency);
+    let sc = c.offset(link.offset);
+    let ref_frame = build_referenced_frame(&link.source_item, source_node, sp, sc);
+    LinkStart::Push(Box::new((LinkFrame { key, pre }, ref_frame)))
+}
+
+/// Evaluates a property-link chain iteratively on an explicit heap stack so arbitrarily deep
+/// link chains consume O(1) native call stack.
+fn run_link_stack<'a>(
+    items: &'a dyn Items,
+    mut stack: Vec<WorkFrame<'a>>,
+    s: &mut State,
+) -> Option<PropertyValue> {
+    let mut returned: Option<PropertyValue> = None;
+    while let Some(top) = stack.last_mut() {
+        let aborted = s.depth > 0 && (s.out_of_stack || s.out_of_budget);
+        match top {
+            WorkFrame::Link(link) => {
+                let value = match (returned.take(), link.pre) {
+                    (Some(PropertyValue::Vec2(v)), LinkPre::Vec2(_)) => {
+                        if !aborted {
+                            s.vectors.insert(link.key.clone(), v);
+                        }
+                        PropertyValue::Vec2(v)
+                    }
+                    (Some(PropertyValue::Scalar(v)), LinkPre::Scalar(_)) => {
+                        if !aborted {
+                            s.scalars.insert(link.key.clone(), v);
+                        }
+                        PropertyValue::Scalar(v)
+                    }
+                    (_, LinkPre::Vec2(v)) => {
+                        if !aborted {
+                            s.vectors.insert(link.key.clone(), v);
+                        }
+                        PropertyValue::Vec2(v)
+                    }
+                    (_, LinkPre::Scalar(v)) => {
+                        if !aborted {
+                            s.scalars.insert(link.key.clone(), v);
+                        }
+                        PropertyValue::Scalar(v)
+                    }
+                };
+                s.active.remove(&link.key.0);
+                stack.pop();
+                returned = Some(value);
+            }
+            WorkFrame::Referenced(frame) => {
+                if aborted {
+                    stack.pop();
+                    returned = None;
+                    continue;
+                }
+                if let Some(tp) = frame.awaiting.take() {
+                    let prop = tp.to_id();
+                    let post = returned
+                        .take()
+                        .unwrap_or_else(|| transform_prop_value(&frame.t, &frame.node.base, &prop));
+                    frame.finish_step(items, &prop, post, s);
+                }
+                let mut pushed: Option<Box<(LinkFrame, ReferencedFrame<'a>)>> = None;
+                while frame.next_step < frame.step_count {
+                    if s.depth > 0 && (s.out_of_stack || s.out_of_budget) {
+                        break;
+                    }
+                    let tp = frame.steps.get(frame.next_step).copied().flatten();
+                    frame.next_step += 1;
+                    let Some(tp) = tp else {
+                        continue;
+                    };
+                    let prop = tp.to_id();
+                    let pre = transform_prop_pre(&frame.t, &frame.node.base, &prop);
+                    match start_link(items, frame.id, &prop, pre, frame.c, s) {
+                        LinkStart::Resolved(post) => {
+                            if s.depth > 0 && (s.out_of_stack || s.out_of_budget) {
+                                break;
+                            }
+                            frame.finish_step(items, &prop, post, s);
+                        }
+                        LinkStart::Push(pair) => {
+                            frame.awaiting = Some(tp);
+                            pushed = Some(pair);
+                            break;
+                        }
+                    }
+                }
+                if let Some(pair) = pushed {
+                    let (link_frame, ref_frame) = *pair;
+                    stack.push(WorkFrame::Link(Box::new(link_frame)));
+                    stack.push(WorkFrame::Referenced(Box::new(ref_frame)));
+                    continue;
+                }
+                if let Some(WorkFrame::Referenced(done)) = stack.pop() {
+                    returned = if s.depth > 0 && (s.out_of_stack || s.out_of_budget) {
+                        None
+                    } else {
+                        Some(done.finalize())
+                    };
+                }
+            }
+        }
+    }
+    returned
+}
+
+fn linked_scalar<'a>(
+    items: &'a dyn Items,
+    id: &'a str,
+    p: &PropertyId,
+    pre: f64,
+    c: Context,
+    s: &mut State,
+) -> f64 {
+    match start_link(items, id, p, LinkPre::Scalar(pre), c, s) {
+        LinkStart::Resolved(PropertyValue::Scalar(v)) => v,
+        LinkStart::Resolved(_) => pre,
+        LinkStart::Push(pair) => {
+            let (link_frame, ref_frame) = *pair;
+            let stack = vec![
+                WorkFrame::Link(Box::new(link_frame)),
+                WorkFrame::Referenced(Box::new(ref_frame)),
+            ];
+            match run_link_stack(items, stack, s) {
+                Some(PropertyValue::Scalar(v)) => v,
+                _ => pre,
+            }
+        }
+    }
+}
+
+fn linked_vector<'a>(
+    items: &'a dyn Items,
+    id: &'a str,
+    p: &PropertyId,
+    pre: [f64; 2],
+    c: Context,
+    s: &mut State,
+) -> [f64; 2] {
+    match start_link(items, id, p, LinkPre::Vec2(pre), c, s) {
+        LinkStart::Resolved(PropertyValue::Vec2(v)) => v,
+        LinkStart::Resolved(_) => pre,
+        LinkStart::Push(pair) => {
+            let (link_frame, ref_frame) = *pair;
+            let stack = vec![
+                WorkFrame::Link(Box::new(link_frame)),
+                WorkFrame::Referenced(Box::new(ref_frame)),
+            ];
+            match run_link_stack(items, stack, s) {
+                Some(PropertyValue::Vec2(v)) => v,
+                _ => pre,
+            }
+        }
+    }
+}
+
+fn referenced_linkable<'a>(
+    items: &'a dyn Items,
+    id: &'a str,
+    target: &PropertyId,
+    c: Context,
+    s: &mut State,
+) -> Option<PropertyValue> {
+    let node = items.node(id)?;
+    let frame = build_referenced_frame(id, node, target, c);
+    if frame.step_count == 0 {
+        return Some(frame.finalize());
+    }
+    run_link_stack(items, vec![WorkFrame::Referenced(Box::new(frame))], s)
 }
 
 /// What an expression gave: its value, or the value before it with the error that made it fall
@@ -759,31 +1053,34 @@ fn expressed(
     }
     if let Some(f) = s.failures.get(&key) {
         // What running it again would do to the reader: spend the rest of the budget or stack,
-        // meet the cycle again.
+        // meet the cycle or chain-depth limit again.
         if f.error.message == expression::BUDGET_MESSAGE {
             s.budget = 0;
+            s.out_of_budget = true;
         } else if f.error.message == expression::STACK_MESSAGE {
             s.out_of_stack = true;
         }
         if f.cycled {
             s.cycles += 1;
         }
+        if f.too_deep {
+            s.too_deep += 1;
+        }
         return Outcome::failed(pre, f.error.clone());
     }
-    if s.active.contains(&dependency) || s.depth >= MAX_CHAIN {
+    if s.active.contains(&dependency) {
         s.cycles += 1;
-        let message = if s.depth >= MAX_CHAIN {
-            TOO_DEEP
-        } else {
-            CYCLE
-        };
-        return Outcome::failed(pre, Diagnostic::whole(message));
+        return Outcome::failed(pre, Diagnostic::whole(CYCLE));
+    }
+    if s.depth >= MAX_CHAIN {
+        s.too_deep += 1;
+        return Outcome::failed(pre, Diagnostic::whole(TOO_DEEP));
     }
     if s.depth == 0 {
         s.top();
     }
     let canvas = items.node(id).map_or((0.0, 0.0), |n| n.canvas);
-    let (cycles, native_depth) = (s.cycles, s.native_depth);
+    let (cycles, too_deep, native_depth) = (s.cycles, s.too_deep, s.native_depth);
     s.active.insert(dependency.clone());
     s.depth += 1;
     let result = program.evaluate(
@@ -810,19 +1107,23 @@ fn expressed(
         }
         Err(error) => {
             let cycled = s.cycles != cycles;
+            let hit_depth = s.too_deep != too_deep;
             let ran_out = error.message == expression::BUDGET_MESSAGE
                 || error.message == expression::STACK_MESSAGE;
-            if error.message == expression::STACK_MESSAGE {
+            if error.message == expression::BUDGET_MESSAGE {
+                s.out_of_budget = true;
+            } else if error.message == expression::STACK_MESSAGE {
                 s.out_of_stack = true;
             }
             // From the top (the whole budget and stack, nothing above it) every error is the one
             // a reader would meet; below it only one that met neither a limit nor a cycle is.
-            if s.depth == 0 || !(cycled || ran_out) {
+            if s.depth == 0 || !(cycled || hit_depth || ran_out) {
                 s.failures.insert(
                     key,
                     Failure {
                         error: error.clone(),
                         cycled,
+                        too_deep: hit_depth,
                     },
                 );
             }
@@ -858,9 +1159,13 @@ fn expressed_legacy(
     if let Some(v) = s.expressions.get(&key) {
         return Outcome::ok(v.clone());
     }
-    if s.active.contains(&dependency) || s.depth >= MAX_CHAIN {
+    if s.active.contains(&dependency) {
         s.cycles += 1;
         return Outcome::failed(pre, Diagnostic::whole("Expression dependency cycle"));
+    }
+    if s.depth >= MAX_CHAIN {
+        s.too_deep += 1;
+        return Outcome::failed(pre, Diagnostic::whole(TOO_DEEP));
     }
     if s.depth == 0 {
         s.top();
@@ -913,7 +1218,8 @@ fn expressed_legacy(
 }
 
 /// The value of a property at `c`, after links and its expression, or before its expression
-/// when `pre_expression`. A value that met an expression cycle on the way is an error.
+/// when `pre_expression`. A value that met an expression cycle or the chain-depth limit on the
+/// way is an error.
 fn property_at(
     items: &dyn Items,
     id: &str,
@@ -923,9 +1229,13 @@ fn property_at(
     pre_expression: bool,
 ) -> Result<PropertyValue, String> {
     let cycles = s.cycles;
+    let too_deep = s.too_deep;
     let value = property_in(items, id, property, c, s, pre_expression);
     if s.cycles != cycles {
         return Err(CYCLE.into());
+    }
+    if s.too_deep != too_deep {
+        return Err(TOO_DEEP.into());
     }
     value
 }
@@ -1273,12 +1583,15 @@ impl<'i> GraphHost<'i, '_> {
                     depth: self.s.depth,
                     native_depth: self.s.native_depth,
                     out_of_stack: self.s.out_of_stack,
+                    out_of_budget: self.s.out_of_budget,
                     ..State::default()
                 };
                 let out = f(&scene, &mut sub, scene.fps);
                 self.s.budget = sub.budget;
                 self.s.cycles += sub.cycles;
+                self.s.too_deep += sub.too_deep;
                 self.s.out_of_stack |= sub.out_of_stack;
+                self.s.out_of_budget |= sub.out_of_budget;
                 Some(out)
             }
         }
@@ -1490,6 +1803,7 @@ impl expression::Host for GraphHost<'_, '_> {
             true
         } else {
             self.s.budget = 0;
+            self.s.out_of_budget = true;
             false
         }
     }
@@ -1504,6 +1818,10 @@ impl expression::Host for GraphHost<'_, '_> {
 
     fn out_of_stack(&mut self) -> bool {
         self.s.out_of_stack
+    }
+
+    fn out_of_budget(&mut self) -> bool {
+        self.s.out_of_budget
     }
 
     fn comp(&mut self, comp: Option<&str>) -> Option<CompInfo> {
@@ -1873,47 +2191,51 @@ fn apply_binding(
     }
 }
 
-#[derive(Default)]
-struct Hierarchy {
-    cache: HashMap<String, WorldTransform>,
-    active: HashSet<String>,
-}
-
-fn hierarchy(
-    items: &dyn Items,
-    id: &str,
-    own: Option<Node<'_>>,
+/// Walks a layer's parent chain iteratively so arbitrarily deep hierarchies consume O(1) native
+/// call stack.
+fn hierarchy<'a>(
+    items: &'a dyn Items,
+    id: &'a str,
+    own: Option<Node<'a>>,
     c: Context,
-    state: &mut Hierarchy,
     s: &mut State,
 ) -> Option<WorldTransform> {
-    if let Some(t) = state.cache.get(id) {
-        return Some(*t);
+    let mut active: HashSet<&'a str> = HashSet::new();
+    let mut chain: Vec<(ResolvedTransform, &'a Binding)> = Vec::new();
+    let mut current_id = id;
+    let mut current_node = own;
+    let mut parent_world: Option<WorldTransform> = loop {
+        let node = match current_node.take() {
+            Some(node) => node,
+            None => match items.node(current_id) {
+                Some(node) => node,
+                None => break None,
+            },
+        };
+        let local = local_in(items, current_id, node, c, s);
+        let own_world = WorldTransform {
+            resolved: local,
+            affine: matrix(reference(&local)),
+        };
+        let Some(binding) = node.binding else {
+            break Some(own_world);
+        };
+        if !active.insert(current_id) {
+            break Some(own_world);
+        }
+        if s.depth > 0 && (s.out_of_stack || s.out_of_budget || !s.spend_hop()) {
+            break Some(own_world);
+        }
+        chain.push((local, binding));
+        match binding.parent.as_deref() {
+            Some(parent) => current_id = parent,
+            None => break None,
+        }
+    };
+    while let Some((local, binding)) = chain.pop() {
+        parent_world = Some(apply_binding(&local, binding, parent_world.as_ref()));
     }
-    let node = match own {
-        Some(node) => node,
-        None => items.node(id)?,
-    };
-    let own = local_in(items, id, node, c, s);
-    let own_world = WorldTransform {
-        resolved: own,
-        affine: matrix(reference(&own)),
-    };
-    let Some(binding) = node.binding else {
-        return Some(own_world);
-    };
-    if state.active.contains(id) {
-        return Some(own_world);
-    }
-    state.active.insert(id.to_string());
-    let parent_world = match &binding.parent {
-        Some(parent) => hierarchy(items, parent, None, c, state, s),
-        None => None,
-    };
-    let resolved = apply_binding(&own, binding, parent_world.as_ref());
-    state.active.remove(id);
-    state.cache.insert(id.to_string(), resolved);
-    Some(resolved)
+    parent_world
 }
 
 #[cfg(test)]

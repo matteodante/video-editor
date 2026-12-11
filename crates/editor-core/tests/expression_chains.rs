@@ -13,10 +13,13 @@
 //! error without running it again, whichever of them runs first, and a reader of one that ran out
 //! of budget or met a cycle fails as if it had run it.
 
+use std::collections::HashMap;
+
 use editor_core::compose::Scene;
 use editor_core::graph::{expression_report, world};
 use editor_core::project::Project;
 use editor_core::property_registry::PropertyRegistry;
+use editor_core::render_plan::compile_render_graph;
 use editor_core::text::{Font, Measurer};
 use editor_types::property::PropertyValue;
 use serde_json::{Value, json};
@@ -24,10 +27,14 @@ use serde_json::{Value, json};
 /// The stack of a thread spawned with `std::thread::Builder` without `stack_size`: the engine's
 /// producer, delivery and export threads.
 const ENGINE_STACK: usize = 2 << 20;
+/// The Windows CLI main-thread stack size (1 MiB).
+const CLI_STACK: usize = 1 << 20;
 /// How many expressions one expression may read through (`graph.rs`), so the chain below has this
 /// many evaluations nested.
 const CHAIN: usize = 8;
 const STACK_ERROR: &str = "RangeError: Maximum call stack size exceeded";
+const CYCLE_ERROR: &str = "ReferenceError: expressions read each other in a cycle";
+const TOO_DEEP_ERROR: &str = "RangeError: expressions read through more than 8 other expressions";
 const FPS: f64 = 30.0;
 
 /// Every character is half the font size wide.
@@ -431,4 +438,474 @@ fn an_expression_a_legacy_expression_reads_runs_with_the_whole_budget() {
     ];
     let json = project(timeline(&[shape("l"), shape("m")], keyframes), Vec::new());
     assert_eq!(drawn(&json).0, 46.0);
+}
+
+fn on_cli_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(CLI_STACK)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("the evaluation thread")
+}
+
+fn reference_at(x: f64, y: f64) -> Value {
+    json!({"x": x, "y": y, "width": 100, "height": 100, "rotation": 0})
+}
+
+fn null_layer(id: &str) -> Value {
+    json!({"id": id, "type": "null", "trackId": format!("t-{id}"), "from": 0,
+           "durationInFrames": 30, "transform": transform()})
+}
+
+/// `depth` layers `p0 -> p1 -> ... -> p{depth-1}` parented in a chain. The root `p{depth-1}` is
+/// shifted to `x = 50` relative to its `parentReference` at `x = 0`, so every descendant inherits
+/// `+50` in `x`. Optional `root_expr` attaches an expression to the root's rotation.
+fn parent_chain_json(depth: usize, root_expr: Option<&str>) -> String {
+    let mut items = Vec::with_capacity(depth);
+    for i in 0..depth {
+        let id = format!("p{i}");
+        let mut item = if i == 0 { shape(&id) } else { null_layer(&id) };
+        if i + 1 < depth {
+            item["transformParent"] = json!({
+                "parentItemId": format!("p{}", i + 1),
+                "parentReference": reference_at(0.0, 0.0),
+                "childLocalReference": reference_at(0.0, 0.0),
+                "childWorldReference": reference_at(0.0, 0.0),
+            });
+        } else {
+            item["transform"]["x"] = json!(50.0);
+        }
+        items.push(item);
+    }
+    let keyframes = match root_expr {
+        Some(src) => vec![json!({
+            "itemId": format!("p{}", depth - 1),
+            "lanes": [],
+            "links": [],
+            "expressions": [ae("rotation", src)],
+        })],
+        None => Vec::new(),
+    };
+    project(timeline(&items, keyframes), Vec::new())
+}
+
+/// `depth` layers `l0 -> l1 -> ... -> l{depth-1}` linked on `rotation`, with the tail at `42`.
+fn scalar_link_chain_json(depth: usize, tail_expr: Option<&str>) -> String {
+    let mut items = Vec::with_capacity(depth);
+    let mut keyframes = Vec::with_capacity(depth);
+    for i in 0..depth {
+        let id = format!("l{i}");
+        let mut item = if i == 0 { shape(&id) } else { null_layer(&id) };
+        if i + 1 == depth {
+            item["transform"]["rotation"] = json!(42.0);
+        }
+        items.push(item);
+        if i + 1 < depth {
+            keyframes.push(json!({
+                "itemId": format!("l{i}"),
+                "lanes": [],
+                "links": [{
+                    "type": "link",
+                    "targetProperty": "rotation",
+                    "sourceItemId": format!("l{}", i + 1),
+                    "sourceProperty": "rotation",
+                    "enabled": true,
+                }],
+                "expressions": [],
+            }));
+        } else if let Some(src) = tail_expr {
+            keyframes.push(json!({
+                "itemId": format!("l{i}"),
+                "lanes": [],
+                "links": [],
+                "expressions": [ae("rotation", src)],
+            }));
+        }
+    }
+    project(timeline(&items, keyframes), Vec::new())
+}
+
+/// `depth` layers `v0 -> v1 -> ... -> v{depth-1}` linked on `position`, with the tail at `(75, -25)`.
+fn vector_link_chain_json(depth: usize) -> String {
+    let mut items = Vec::with_capacity(depth);
+    let mut keyframes = Vec::with_capacity(depth);
+    for i in 0..depth {
+        let id = format!("v{i}");
+        let mut item = if i == 0 { shape(&id) } else { null_layer(&id) };
+        if i + 1 == depth {
+            item["transform"]["x"] = json!(75.0);
+            item["transform"]["y"] = json!(-25.0);
+        }
+        items.push(item);
+        if i + 1 < depth {
+            keyframes.push(json!({
+                "itemId": format!("v{i}"),
+                "lanes": [],
+                "links": [{
+                    "type": "link",
+                    "targetProperty": "position",
+                    "sourceItemId": format!("v{}", i + 1),
+                    "sourceProperty": "position",
+                    "enabled": true,
+                }],
+                "expressions": [],
+            }));
+        }
+    }
+    project(timeline(&items, keyframes), Vec::new())
+}
+
+#[test]
+fn deep_parent_chain_without_expressions_does_not_overflow_small_stack() {
+    let json = parent_chain_json(5_000, None);
+    let p = parse(&json);
+    on_cli_stack(move || {
+        let drawn = world(&Scene::root(&p), "p0", 0.0, FPS).expect("p0 draws");
+        assert!(
+            (drawn.x - 50.0).abs() < 1e-6,
+            "expected inherited +50 x shift, got {}",
+            drawn.x
+        );
+        let graph = compile_render_graph(&p, 0, (1280, 720), 0, false, &HashMap::new())
+            .expect("render graph compiles without stack overflow");
+        assert!(!graph.nodes.is_empty());
+    });
+}
+
+#[test]
+fn deep_property_link_chain_without_expressions_does_not_overflow_small_stack() {
+    let scalar_project = parse(&scalar_link_chain_json(5_000, None));
+    let vector_project = parse(&vector_link_chain_json(5_000));
+    on_cli_stack(move || {
+        let drawn = world(&Scene::root(&scalar_project), "l0", 0.0, FPS).expect("l0 draws");
+        assert_eq!(drawn.rotation, 42.0);
+        let graph =
+            compile_render_graph(&scalar_project, 0, (1280, 720), 0, false, &HashMap::new())
+                .expect("scalar link render graph compiles");
+        assert!(!graph.nodes.is_empty());
+
+        let vec_drawn = world(&Scene::root(&vector_project), "v0", 0.0, FPS).expect("v0 draws");
+        assert_eq!((vec_drawn.x, vec_drawn.y), (75.0, -25.0));
+        let vec_graph =
+            compile_render_graph(&vector_project, 0, (1280, 720), 0, false, &HashMap::new())
+                .expect("vector link render graph compiles");
+        assert!(!vec_graph.nodes.is_empty());
+    });
+}
+
+#[test]
+fn too_deep_expression_chain_reports_depth_limit_not_cycle() {
+    // `CHAIN` (= 8) expressions reading through to a still 9th layer fits.
+    let fits = chain(0, CHAIN);
+    assert_eq!(
+        report(&fits, "l1", "rotation"),
+        Ok(PropertyValue::Scalar(0.0))
+    );
+
+    // `CHAIN + 1` (= 9) expressions with no cycle hits the chain-depth limit, NOT a cycle error.
+    let too_deep = chain(0, CHAIN + 1);
+    assert_eq!(
+        report(&too_deep, "l1", "rotation"),
+        Err(TOO_DEEP_ERROR.to_owned()),
+        "acyclic chain past MAX_CHAIN must report depth limit, not cycle"
+    );
+
+    // A second property reading the too-deep expression meets the depth limit too, not a cycle.
+    let mut items: Vec<Value> = (1..=CHAIN + 2).map(|k| shape(&format!("l{k}"))).collect();
+    let mut keyframes: Vec<Value> = (1..=CHAIN + 1)
+        .map(|k| {
+            let read = format!("thisComp.layer(\"l{}\").transform.rotation + 1", k + 1);
+            let mut exprs = vec![ae("rotation", &read)];
+            if k == 1 {
+                exprs.push(ae("opacity", "transform.rotation + 10"));
+            }
+            json!({"itemId": format!("l{k}"), "lanes": [], "links": [], "expressions": exprs})
+        })
+        .collect();
+    let with_reader = project(timeline(&items, keyframes.clone()), Vec::new());
+    assert_eq!(
+        report(&with_reader, "l1", "opacity"),
+        Err(TOO_DEEP_ERROR.to_owned())
+    );
+
+    // An 8-node cycle (at depth == MAX_CHAIN when it wraps back to l1) still reports a cycle.
+    items.truncate(CHAIN);
+    keyframes.truncate(CHAIN);
+    keyframes[0] = json!({
+        "itemId": "l1",
+        "lanes": [],
+        "links": [],
+        "expressions": [ae("rotation", "thisComp.layer(\"l2\").transform.rotation + 1")],
+    });
+    keyframes[CHAIN - 1] = json!({
+        "itemId": format!("l{CHAIN}"),
+        "lanes": [],
+        "links": [],
+        "expressions": [ae("rotation", "thisComp.layer(\"l1\").transform.rotation + 1")],
+    });
+    let full_cycle = project(timeline(&items, keyframes), Vec::new());
+    assert_eq!(
+        report(&full_cycle, "l1", "rotation"),
+        Err(CYCLE_ERROR.to_owned())
+    );
+
+    // A cross-composition chain past MAX_CHAIN reports the depth limit, not a cycle.
+    let mut comps = Vec::new();
+    for k in 1..=CHAIN + 1 {
+        let read = if k <= CHAIN {
+            format!("comp(\"c{}\").layer(\"x\").transform.rotation + 1", k + 1)
+        } else {
+            "5".to_owned()
+        };
+        let kf = vec![json!({"itemId": "x", "lanes": [], "links": [],
+            "expressions": [ae("rotation", &read)]})];
+        let mut t = timeline(&[shape("x")], kf);
+        t["id"] = json!(format!("c{k}"));
+        t["name"] = json!(format!("C{k}"));
+        t["fps"] = json!(FPS);
+        t["width"] = json!(640);
+        t["height"] = json!(360);
+        t["durationInFrames"] = json!(30);
+        comps.push(t);
+    }
+    let root_kf = vec![json!({"itemId": "r", "lanes": [], "links": [],
+        "expressions": [ae("rotation", "comp(\"c1\").layer(\"x\").transform.rotation + 1")]})];
+    let cross_comp = project(timeline(&[shape("r")], root_kf), comps);
+    assert_eq!(
+        report(&cross_comp, "r", "rotation"),
+        Err(TOO_DEEP_ERROR.to_owned())
+    );
+
+    // A legacy expression at the end of a CHAIN-deep AE chain also reports the depth limit.
+    let leg_items: Vec<Value> = (1..=CHAIN + 2).map(|k| shape(&format!("l{k}"))).collect();
+    let leg_kf: Vec<Value> = (1..=CHAIN + 1)
+        .map(|k| {
+            let expr = if k <= CHAIN {
+                ae(
+                    "rotation",
+                    &format!("thisComp.layer(\"l{}\").transform.rotation + 1", k + 1),
+                )
+            } else {
+                let mut e = ae("rotation", "value + 1");
+                e.as_object_mut().expect("expr").remove("language");
+                e
+            };
+            json!({"itemId": format!("l{k}"), "lanes": [], "links": [], "expressions": [expr]})
+        })
+        .collect();
+    let with_legacy_tail = project(timeline(&leg_items, leg_kf), Vec::new());
+    assert_eq!(
+        report(&with_legacy_tail, "l1", "rotation"),
+        Err(TOO_DEEP_ERROR.to_owned())
+    );
+}
+
+#[test]
+fn to_comp_through_deep_parent_chain_carries_stack_depth_without_overflow() {
+    const DEPTH: usize = 2_000;
+    let build = |a_depth: u32, root_depth: Option<u32>| -> String {
+        let root_expr =
+            root_depth.map(|d| format!("function g(n) {{ return n <= 0 ? 90 : g(n - 1) }} g({d})"));
+        let mut root_val: Value =
+            serde_json::from_str(&parent_chain_json(DEPTH, root_expr.as_deref()))
+                .expect("parent chain json");
+        let a_read = "thisComp.layer(\"p0\").toComp([0, 0])[0]";
+        root_val["timeline"]["tracks"]
+            .as_array_mut()
+            .expect("tracks")
+            .push(
+                json!({"id": "t-a", "kind": "video", "order": DEPTH, "visible": true, "items": []}),
+            );
+        root_val["timeline"]["items"]
+            .as_array_mut()
+            .expect("items")
+            .push(shape("a"));
+        root_val["timeline"]["keyframes"]
+            .as_array_mut()
+            .expect("keyframes")
+            .push(json!({
+                "itemId": "a",
+                "lanes": [],
+                "links": [],
+                "expressions": [ae("rotation", &deep(a_depth, a_read))],
+            }));
+        root_val.to_string()
+    };
+
+    on_engine_stack(move || {
+        let with = report(&build(0, Some(40)), "a", "rotation");
+        let without = report(&build(0, None), "a", "rotation");
+        assert!(with.is_ok() && without.is_ok(), "{with:?} vs {without:?}");
+        assert_ne!(with, without, "toComp through 2,000 parents runs root expr");
+
+        let n = deepest(|n| build(n, Some(0)), "a", "rotation");
+        assert_eq!(
+            report(&build(n, Some(40)), "a", "rotation"),
+            Err(STACK_ERROR.to_owned()),
+            "toComp through 2,000 parents carries stack depth without overflow"
+        );
+    });
+}
+
+#[test]
+fn link_chain_between_expressions_carries_stack_depth_without_overflow() {
+    const DEPTH: usize = 2_000;
+    let build = |a_depth: u32, tail_depth: Option<u32>| -> String {
+        let tail_expr =
+            tail_depth.map(|d| format!("function g(n) {{ return n <= 0 ? 90 : g(n - 1) }} g({d})"));
+        let mut root_val: Value =
+            serde_json::from_str(&scalar_link_chain_json(DEPTH, tail_expr.as_deref()))
+                .expect("link chain json");
+        let a_read = "thisComp.layer(\"l0\").transform.rotation";
+        root_val["timeline"]["tracks"]
+            .as_array_mut()
+            .expect("tracks")
+            .push(
+                json!({"id": "t-a", "kind": "video", "order": DEPTH, "visible": true, "items": []}),
+            );
+        root_val["timeline"]["items"]
+            .as_array_mut()
+            .expect("items")
+            .push(shape("a"));
+        root_val["timeline"]["keyframes"]
+            .as_array_mut()
+            .expect("keyframes")
+            .push(json!({
+                "itemId": "a",
+                "lanes": [],
+                "links": [],
+                "expressions": [ae("rotation", &deep(a_depth, a_read))],
+            }));
+        root_val.to_string()
+    };
+
+    on_engine_stack(move || {
+        let with = report(&build(0, Some(40)), "a", "rotation");
+        let without = report(&build(0, None), "a", "rotation");
+        assert_eq!(with, Ok(PropertyValue::Scalar(90.0)));
+        assert_eq!(without, Ok(PropertyValue::Scalar(42.0)));
+
+        let n = deepest(|n| build(n, Some(0)), "a", "rotation");
+        assert_eq!(
+            report(&build(n, Some(40)), "a", "rotation"),
+            Err(STACK_ERROR.to_owned()),
+            "reading through 2,000 links carries stack depth without overflow"
+        );
+    });
+}
+
+#[test]
+fn expression_loop_over_deep_parent_chain_hits_operation_budget() {
+    let mut root_val: Value =
+        serde_json::from_str(&parent_chain_json(5_000, None)).expect("parent chain json");
+    root_val["timeline"]["tracks"]
+        .as_array_mut()
+        .expect("tracks")
+        .push(json!({"id": "t-a", "kind": "video", "order": 5_000, "visible": true, "items": []}));
+    root_val["timeline"]["items"]
+        .as_array_mut()
+        .expect("items")
+        .push(shape("a"));
+    root_val["timeline"]["keyframes"]
+        .as_array_mut()
+        .expect("keyframes")
+        .push(json!({
+            "itemId": "a",
+            "lanes": [],
+            "links": [],
+            "expressions": [ae(
+                "rotation",
+                "var s = 0; for (var i = 0; i < 300; i++) { s += thisComp.layer(\"p0\").toComp([0, 0])[0]; } s"
+            )],
+        }));
+    let json = root_val.to_string();
+    on_cli_stack(move || {
+        assert_eq!(report(&json, "a", "rotation"), Err(BUDGET_ERROR.to_owned()));
+    });
+}
+
+#[test]
+fn expression_loop_over_deep_link_chain_hits_operation_budget() {
+    let mut root_val: Value =
+        serde_json::from_str(&scalar_link_chain_json(5_000, None)).expect("link chain json");
+    root_val["timeline"]["tracks"]
+        .as_array_mut()
+        .expect("tracks")
+        .push(json!({"id": "t-a", "kind": "video", "order": 5_000, "visible": true, "items": []}));
+    root_val["timeline"]["items"]
+        .as_array_mut()
+        .expect("items")
+        .push(shape("a"));
+    root_val["timeline"]["keyframes"]
+        .as_array_mut()
+        .expect("keyframes")
+        .push(json!({
+            "itemId": "a",
+            "lanes": [],
+            "links": [],
+            "expressions": [ae(
+                "rotation",
+                "var s = 0; for (var i = 0; i < 300; i++) { s += thisComp.layer(\"l0\").transform.rotation.valueAtTime(i * 0.01); } s"
+            )],
+        }));
+    let json = root_val.to_string();
+    on_cli_stack(move || {
+        assert_eq!(report(&json, "a", "rotation"), Err(BUDGET_ERROR.to_owned()));
+    });
+}
+
+#[test]
+fn aborted_link_walk_does_not_poison_link_cache() {
+    let build = |read_link: bool| -> String {
+        let mut root_val: Value =
+            serde_json::from_str(&scalar_link_chain_json(5_000, None)).expect("link chain json");
+        root_val["timeline"]["tracks"]
+            .as_array_mut()
+            .expect("tracks")
+            .push(
+                json!({"id": "t-a", "kind": "video", "order": 5_000, "visible": true, "items": []}),
+            );
+        root_val["timeline"]["items"]
+            .as_array_mut()
+            .expect("items")
+            .push(shape("a"));
+        // Burn just under `MAX_OPERATIONS` so reading `l0.rotation` (4,999 link hops) aborts
+        // mid-chain at frame 0. `a.rotation` (evaluated later in the same `animated()` State)
+        // is linked directly to `l0.rotation` and must still resolve to 42, not a cached 0.
+        let tail = if read_link {
+            "s + thisComp.layer(\"l0\").transform.rotation"
+        } else {
+            "s"
+        };
+        let src = format!("var s = 0; for (var i = 0; i < 142500; i++) {{ s += 1; }} {tail}");
+        root_val["timeline"]["keyframes"]
+            .as_array_mut()
+            .expect("keyframes")
+            .push(json!({
+                "itemId": "a",
+                "lanes": [],
+                "links": [{
+                    "type": "link",
+                    "targetProperty": "rotation",
+                    "sourceItemId": "l0",
+                    "sourceProperty": "rotation",
+                    "enabled": true,
+                }],
+                "expressions": [ae("x", &src)],
+            }));
+        root_val.to_string()
+    };
+    let without_read = build(false);
+    let with_read = build(true);
+    on_cli_stack(move || {
+        assert!(
+            report(&without_read, "a", "x").is_ok(),
+            "loop alone must fit in budget so the abort happens inside the link walk"
+        );
+        assert_eq!(report(&with_read, "a", "x"), Err(BUDGET_ERROR.to_owned()));
+        let p = parse(&with_read);
+        let drawn = world(&Scene::root(&p), "a", 0.0, FPS).expect("a draws");
+        assert_eq!(drawn.rotation, 42.0);
+    });
 }

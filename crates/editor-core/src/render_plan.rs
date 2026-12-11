@@ -1230,6 +1230,231 @@ fn hash_transition_timing(h: &mut Sha256, timing: TransitionTiming) {
     }
 }
 
+enum HashStep<'a> {
+    Parent(Option<&'a Binding>),
+    Deps(&'a ItemKeyframes),
+    DepList {
+        deps: Vec<String>,
+        next: usize,
+        reads_content: bool,
+    },
+}
+
+fn hash_dependency_graph<'a>(
+    h: &mut Sha256,
+    timeline: &'a Timeline,
+    visited: &mut HashSet<String>,
+    memo: &DependencyMemo,
+    mut stack: Vec<HashStep<'a>>,
+) {
+    while let Some(step) = stack.pop() {
+        match step {
+            HashStep::Parent(binding) => {
+                let Some(b) = binding else {
+                    h.u8(0);
+                    continue;
+                };
+                h.u8(1);
+                h.option_str(b.parent.as_deref());
+                hash_reference(h, b.parent_reference.as_ref());
+                hash_reference(h, Some(&b.child_local));
+                hash_reference(h, Some(&b.child_world));
+                if let Some(pid) = b.parent.as_deref()
+                    && visited.insert(pid.to_owned())
+                {
+                    if let Some(pl) = timeline.layer(pid) {
+                        h.u8(2);
+                        h.i64_le(pl.from);
+                        hash_transform_props(h, pl.transform.as_ref());
+                        hash_transform_override(h, pl.live.as_ref());
+                        hash_motion_layers(h, &pl.motion_layers);
+                        hash_motion_modifiers(h, &pl.motion_modifiers);
+                        stack.push(HashStep::Parent(pl.parent.as_ref()));
+                        if let Some(kf) = timeline.keyframes(&pl.id) {
+                            h.u8(1);
+                            hash_item_keyframes(h, kf);
+                            stack.push(HashStep::Deps(kf));
+                        } else {
+                            h.u8(0);
+                        }
+                    } else if let Some(c) = timeline.controller(pid) {
+                        h.u8(3);
+                        h.i64_le(c.from);
+                        hash_transform_props(h, c.transform.as_ref());
+                        hash_transform_override(h, c.live.as_ref());
+                        hash_motion_layers(h, &c.motion_layers);
+                        hash_motion_modifiers(h, &c.motion_modifiers);
+                        stack.push(HashStep::Parent(c.parent.as_ref()));
+                        if let Some(kf) = timeline.keyframes(&c.id) {
+                            h.u8(1);
+                            hash_item_keyframes(h, kf);
+                            stack.push(HashStep::Deps(kf));
+                        } else {
+                            h.u8(0);
+                        }
+                    } else if let Some(m) = timeline.mask(pid) {
+                        h.u8(4);
+                        h.i64_le(m.from);
+                        hash_transform_props(h, m.transform.as_ref());
+                        hash_transform_override(h, m.live.as_ref());
+                        hash_motion_layers(h, &m.motion_layers);
+                        hash_motion_modifiers(h, &m.motion_modifiers);
+                        stack.push(HashStep::Parent(m.parent.as_ref()));
+                        if let Some(kf) = timeline.keyframes(&m.id) {
+                            h.u8(1);
+                            hash_item_keyframes(h, kf);
+                            stack.push(HashStep::Deps(kf));
+                        } else {
+                            h.u8(0);
+                        }
+                    } else {
+                        h.u8(0);
+                    }
+                }
+            }
+            HashStep::Deps(kf) => {
+                let mut deps: Vec<String> = Vec::new();
+                for l in &kf.links {
+                    if l.enabled {
+                        deps.push(l.source_item.clone());
+                    }
+                }
+                let mut dynamic = false;
+                for e in kf.expressions.iter().filter(|e| e.enabled) {
+                    let references = e.references();
+                    if references.dynamic {
+                        // It may read any item: the timeline's digest covers them all.
+                        h.u8(5);
+                        h.bytes(&memo.timeline(timeline));
+                        dynamic = true;
+                        break;
+                    }
+                    for (comp, item_id) in &references.items {
+                        if comp.is_none() {
+                            deps.push(item_id.clone());
+                        }
+                    }
+                }
+                if dynamic {
+                    continue;
+                }
+                deps.sort();
+                deps.dedup();
+                h.u64_le(deps.len() as u64);
+                if !deps.is_empty() {
+                    stack.push(HashStep::DepList {
+                        deps,
+                        next: 0,
+                        reads_content: reads_content(kf),
+                    });
+                }
+            }
+            HashStep::DepList {
+                deps,
+                mut next,
+                reads_content,
+            } => {
+                while let Some(dep_id) = deps.get(next) {
+                    next += 1;
+                    h.str(dep_id);
+                    if !visited.insert(dep_id.clone()) {
+                        h.u8(0);
+                        continue;
+                    }
+                    if let Some(pl) = timeline.layer(dep_id) {
+                        h.u8(1);
+                        h.i64_le(pl.from);
+                        h.i64_le(pl.duration_in_frames);
+                        hash_transform_props(h, pl.transform.as_ref());
+                        hash_transform_override(h, pl.live.as_ref());
+                        hash_motion_layers(h, &pl.motion_layers);
+                        hash_motion_modifiers(h, &pl.motion_modifiers);
+                        hash_effects(h, &pl.effects);
+                        if reads_content {
+                            hash_expression_inputs(h, &pl.content);
+                        }
+                        let dkf = timeline.keyframes(&pl.id);
+                        if let Some(dkf) = dkf {
+                            h.u8(1);
+                            hash_item_keyframes(h, dkf);
+                        } else {
+                            h.u8(0);
+                        }
+                        if next < deps.len() {
+                            stack.push(HashStep::DepList {
+                                deps,
+                                next,
+                                reads_content,
+                            });
+                        }
+                        stack.push(HashStep::Parent(pl.parent.as_ref()));
+                        if let Some(dkf) = dkf {
+                            stack.push(HashStep::Deps(dkf));
+                        }
+                        break;
+                    } else if let Some(c) = timeline.controller(dep_id) {
+                        h.u8(2);
+                        h.i64_le(c.from);
+                        h.i64_le(c.duration_in_frames);
+                        hash_transform_props(h, c.transform.as_ref());
+                        hash_transform_override(h, c.live.as_ref());
+                        hash_motion_layers(h, &c.motion_layers);
+                        hash_motion_modifiers(h, &c.motion_modifiers);
+                        let dkf = timeline.keyframes(&c.id);
+                        if let Some(dkf) = dkf {
+                            h.u8(1);
+                            hash_item_keyframes(h, dkf);
+                        } else {
+                            h.u8(0);
+                        }
+                        if next < deps.len() {
+                            stack.push(HashStep::DepList {
+                                deps,
+                                next,
+                                reads_content,
+                            });
+                        }
+                        stack.push(HashStep::Parent(c.parent.as_ref()));
+                        if let Some(dkf) = dkf {
+                            stack.push(HashStep::Deps(dkf));
+                        }
+                        break;
+                    } else if let Some(m) = timeline.mask(dep_id) {
+                        h.u8(3);
+                        h.i64_le(m.from);
+                        h.i64_le(m.duration_in_frames);
+                        hash_transform_props(h, m.transform.as_ref());
+                        hash_transform_override(h, m.live.as_ref());
+                        hash_motion_layers(h, &m.motion_layers);
+                        hash_motion_modifiers(h, &m.motion_modifiers);
+                        let dkf = timeline.keyframes(&m.id);
+                        if let Some(dkf) = dkf {
+                            h.u8(1);
+                            hash_item_keyframes(h, dkf);
+                        } else {
+                            h.u8(0);
+                        }
+                        if next < deps.len() {
+                            stack.push(HashStep::DepList {
+                                deps,
+                                next,
+                                reads_content,
+                            });
+                        }
+                        stack.push(HashStep::Parent(m.parent.as_ref()));
+                        if let Some(dkf) = dkf {
+                            stack.push(HashStep::Deps(dkf));
+                        }
+                        break;
+                    } else {
+                        h.u8(4);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn hash_parent_chain(
     h: &mut Sha256,
     timeline: &Timeline,
@@ -1237,67 +1462,7 @@ fn hash_parent_chain(
     visited: &mut HashSet<String>,
     memo: &DependencyMemo,
 ) {
-    let Some(b) = binding else {
-        h.u8(0);
-        return;
-    };
-    h.u8(1);
-    h.option_str(b.parent.as_deref());
-    hash_reference(h, b.parent_reference.as_ref());
-    hash_reference(h, Some(&b.child_local));
-    hash_reference(h, Some(&b.child_world));
-    if let Some(pid) = b.parent.as_deref()
-        && visited.insert(pid.to_owned())
-    {
-        if let Some(pl) = timeline.layer(pid) {
-            h.u8(2);
-            h.i64_le(pl.from);
-            hash_transform_props(h, pl.transform.as_ref());
-            hash_transform_override(h, pl.live.as_ref());
-            hash_motion_layers(h, &pl.motion_layers);
-            hash_motion_modifiers(h, &pl.motion_modifiers);
-            if let Some(kf) = timeline.keyframes(&pl.id) {
-                h.u8(1);
-                hash_item_keyframes(h, kf);
-                hash_item_dependencies(h, timeline, kf, visited, memo);
-            } else {
-                h.u8(0);
-            }
-            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited, memo);
-        } else if let Some(c) = timeline.controller(pid) {
-            h.u8(3);
-            h.i64_le(c.from);
-            hash_transform_props(h, c.transform.as_ref());
-            hash_transform_override(h, c.live.as_ref());
-            hash_motion_layers(h, &c.motion_layers);
-            hash_motion_modifiers(h, &c.motion_modifiers);
-            if let Some(kf) = timeline.keyframes(&c.id) {
-                h.u8(1);
-                hash_item_keyframes(h, kf);
-                hash_item_dependencies(h, timeline, kf, visited, memo);
-            } else {
-                h.u8(0);
-            }
-            hash_parent_chain(h, timeline, c.parent.as_ref(), visited, memo);
-        } else if let Some(m) = timeline.mask(pid) {
-            h.u8(4);
-            h.i64_le(m.from);
-            hash_transform_props(h, m.transform.as_ref());
-            hash_transform_override(h, m.live.as_ref());
-            hash_motion_layers(h, &m.motion_layers);
-            hash_motion_modifiers(h, &m.motion_modifiers);
-            if let Some(kf) = timeline.keyframes(&m.id) {
-                h.u8(1);
-                hash_item_keyframes(h, kf);
-                hash_item_dependencies(h, timeline, kf, visited, memo);
-            } else {
-                h.u8(0);
-            }
-            hash_parent_chain(h, timeline, m.parent.as_ref(), visited, memo);
-        } else {
-            h.u8(0);
-        }
-    }
+    hash_dependency_graph(h, timeline, visited, memo, vec![HashStep::Parent(binding)]);
 }
 
 fn hash_reference(h: &mut Sha256, r: Option<&Reference>) {
@@ -1537,91 +1702,7 @@ fn hash_item_dependencies(
     visited: &mut HashSet<String>,
     memo: &DependencyMemo,
 ) {
-    let mut deps: Vec<String> = Vec::new();
-    for l in &kf.links {
-        if l.enabled {
-            deps.push(l.source_item.clone());
-        }
-    }
-    for e in kf.expressions.iter().filter(|e| e.enabled) {
-        let references = e.references();
-        if references.dynamic {
-            // It may read any item: the timeline's digest covers them all.
-            h.u8(5);
-            h.bytes(&memo.timeline(timeline));
-            return;
-        }
-        for (comp, item_id) in &references.items {
-            if comp.is_none() {
-                deps.push(item_id.clone());
-            }
-        }
-    }
-    deps.sort();
-    deps.dedup();
-    h.u64_le(deps.len() as u64);
-    for dep_id in deps {
-        h.str(&dep_id);
-        if !visited.insert(dep_id.clone()) {
-            h.u8(0);
-            continue;
-        }
-        if let Some(pl) = timeline.layer(&dep_id) {
-            h.u8(1);
-            h.i64_le(pl.from);
-            h.i64_le(pl.duration_in_frames);
-            hash_transform_props(h, pl.transform.as_ref());
-            hash_transform_override(h, pl.live.as_ref());
-            hash_motion_layers(h, &pl.motion_layers);
-            hash_motion_modifiers(h, &pl.motion_modifiers);
-            hash_effects(h, &pl.effects);
-            if reads_content(kf) {
-                hash_expression_inputs(h, &pl.content);
-            }
-            if let Some(dkf) = timeline.keyframes(&pl.id) {
-                h.u8(1);
-                hash_item_keyframes(h, dkf);
-                hash_item_dependencies(h, timeline, dkf, visited, memo);
-            } else {
-                h.u8(0);
-            }
-            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited, memo);
-        } else if let Some(c) = timeline.controller(&dep_id) {
-            h.u8(2);
-            h.i64_le(c.from);
-            h.i64_le(c.duration_in_frames);
-            hash_transform_props(h, c.transform.as_ref());
-            hash_transform_override(h, c.live.as_ref());
-            hash_motion_layers(h, &c.motion_layers);
-            hash_motion_modifiers(h, &c.motion_modifiers);
-            if let Some(dkf) = timeline.keyframes(&c.id) {
-                h.u8(1);
-                hash_item_keyframes(h, dkf);
-                hash_item_dependencies(h, timeline, dkf, visited, memo);
-            } else {
-                h.u8(0);
-            }
-            hash_parent_chain(h, timeline, c.parent.as_ref(), visited, memo);
-        } else if let Some(m) = timeline.mask(&dep_id) {
-            h.u8(3);
-            h.i64_le(m.from);
-            h.i64_le(m.duration_in_frames);
-            hash_transform_props(h, m.transform.as_ref());
-            hash_transform_override(h, m.live.as_ref());
-            hash_motion_layers(h, &m.motion_layers);
-            hash_motion_modifiers(h, &m.motion_modifiers);
-            if let Some(dkf) = timeline.keyframes(&m.id) {
-                h.u8(1);
-                hash_item_keyframes(h, dkf);
-                hash_item_dependencies(h, timeline, dkf, visited, memo);
-            } else {
-                h.u8(0);
-            }
-            hash_parent_chain(h, timeline, m.parent.as_ref(), visited, memo);
-        } else {
-            h.u8(4);
-        }
-    }
+    hash_dependency_graph(h, timeline, visited, memo, vec![HashStep::Deps(kf)]);
 }
 
 /// The content an expression can read from another layer: its text (`sourceRectAtTime`,
