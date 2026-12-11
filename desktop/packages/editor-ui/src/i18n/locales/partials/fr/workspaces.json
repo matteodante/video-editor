@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Espaces de travail de l’éditeur",
+    "presets": {
+      "edit": "Montage",
+      "color": "Couleur",
+      "motion": "Motion",
+      "audio": "Audio"
+    },
+    "manageWorkspaces": "Gérer les espaces de travail et les panneaux",
+    "dockLayoutTitle": "Disposition des panneaux",
+    "resetPreset": "Réinitialiser",
+    "dragHint": "Glissez les panneaux entre les zones d’ancrage pour personnaliser cet espace.",
+    "emptyZone": "Déposer un panneau ici",
+    "zones": {
+      "left": "Dock gauche",
+      "center": "Centre",
+      "right": "Dock droit",
+      "bottom": "Dock inférieur"
+    },
+    "panelsTitle": "Panneaux visibles",
+    "panels": {
+      "media": "Médias",
+      "preview": "Aperçu",
+      "properties": "Inspecteur",
+      "timeline": "Timeline",
+      "scopes": "Scopes",
+      "audioMixer": "Mixeur audio"
+    },
+    "customWorkspacesTitle": "Espaces personnalisés",
+    "noCustomWorkspaces": "Aucun espace personnalisé enregistré.",
+    "deleteCustomAria": "Supprimer l’espace personnalisé {{name}}",
+    "customNamePlaceholder": "Nom du nouvel espace…",
+    "saveCustom": "Enregistrer",
+    "transmit": {
+      "label": "Sortie",
+      "toggleAria": "Basculer la transmission vidéo sur second écran",
+      "startTooltip": "Envoyer un flux vidéo propre vers un second écran",
+      "stopTooltip": "Arrêter la transmission vidéo sur second écran",
+      "selectDisplayAria": "Choisir l’écran de sortie vidéo",
+      "menuTitle": "Sortie vidéo externe",
+      "refreshDisplays": "Actualiser les écrans",
+      "singleDisplayHint": "Un seul écran détecté. Vous pouvez tout de même ouvrir une sortie propre fenêtrée ou plein écran.",
+      "primaryBadge": "Principal",
+      "fullscreen": "Plein écran",
+      "windowed": "Fenêtré",
+      "stop": "Arrêter la sortie",
+      "waitingStream": "En attente du flux vidéo…",
+      "escHint": "Appuyez sur Échap pour quitter la sortie"
+    },
+    "collect": {
+      "menuAction": "Rassembler les fichiers du projet…",
+      "title": "Rassembler les fichiers du projet",
+      "description": "Copie tous les médias référencés, LUTs, profils couleur et fichiers annexes dans un dossier autonome.",
+      "desktopRequired": "Le rassemblement de fichiers est disponible dans l’application de bureau.",
+      "destinationLabel": "Dossier de destination",
+      "destinationPlaceholder": "Choisir un dossier vide ou nouveau…",
+      "browse": "Parcourir…",
+      "modeLabel": "Mode de copie des médias",
+      "modeFull": "Copie complète",
+      "modeFullHint": "Copie les fichiers originaux intégraux sans modification.",
+      "modeTrimmed": "Copie consolidée",
+      "modeTrimmedHint": "Découpe sans perte les plages utilisées avec des poignées configurables.",
+      "handlesLabel": "Poignées de montage",
+      "handlesFrames": "{{count}} images",
+      "collecting": "Rassemblement…",
+      "collectAction": "Rassembler",
+      "failed": "Échec du rassemblement des fichiers du projet.",
+      "successSummary": "{{count}} fichiers rassemblés ({{trimmed}} consolidés) — {{size}}"
+    }
+  }
+}

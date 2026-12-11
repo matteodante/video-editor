@@ -245,6 +245,14 @@ interface EngineAddon {
     outPath: string,
     media?: Record<string, string>,
   ): { path: string; width: number; height: number; layers: number }
+  collectProjectFiles?(request: {
+    projectJson: string
+    destinationDir: string
+    mode: string
+    handleFrames?: number
+    mediaFiles?: Record<string, string>
+    extraSidecars?: string[]
+  }): Record<string, unknown>
 }
 
 const addonPath = process.env.EDITOR_ENGINE_ADDON
@@ -1262,6 +1270,27 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'abort':
         addon.nativeAbort()
         break
+      case 'collectProjectFiles': {
+        if (typeof addon.collectProjectFiles !== 'function') {
+          throw new Error('collectProjectFiles is not available in this engine build')
+        }
+        const rawReq = (msg.request ?? {}) as Record<string, unknown>
+        const summary = addon.collectProjectFiles({
+          projectJson: String(rawReq.projectJson ?? ''),
+          destinationDir: String(rawReq.destinationDir ?? ''),
+          mode: String(rawReq.mode ?? 'full'),
+          handleFrames: typeof rawReq.handleFrames === 'number' ? rawReq.handleFrames : undefined,
+          mediaFiles:
+            rawReq.mediaFiles && typeof rawReq.mediaFiles === 'object'
+              ? (rawReq.mediaFiles as Record<string, string>)
+              : undefined,
+          extraSidecars: Array.isArray(rawReq.extraSidecars)
+            ? rawReq.extraSidecars.map((entry) => String(entry))
+            : undefined,
+        })
+        reply({ type: 'collectProjectFilesResult', summary })
+        break
+      }
       default:
         throw new Error(`unknown engine worker message: ${String(msg.type)}`)
     }

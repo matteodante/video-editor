@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Espaços de trabalho do editor",
+    "presets": {
+      "edit": "Edição",
+      "color": "Cor",
+      "motion": "Motion",
+      "audio": "Áudio"
+    },
+    "manageWorkspaces": "Gerenciar espaços de trabalho e painéis",
+    "dockLayoutTitle": "Layout dos painéis",
+    "resetPreset": "Redefinir",
+    "dragHint": "Arraste os painéis entre zonas de encaixe para personalizar este espaço.",
+    "emptyZone": "Solte um painel aqui",
+    "zones": {
+      "left": "Dock esquerdo",
+      "center": "Centro",
+      "right": "Dock direito",
+      "bottom": "Dock inferior"
+    },
+    "panelsTitle": "Painéis visíveis",
+    "panels": {
+      "media": "Mídia",
+      "preview": "Prévia",
+      "properties": "Inspetor",
+      "timeline": "Linha do tempo",
+      "scopes": "Scopes",
+      "audioMixer": "Mixer de áudio"
+    },
+    "customWorkspacesTitle": "Espaços personalizados",
+    "noCustomWorkspaces": "Nenhum espaço personalizado salvo ainda.",
+    "deleteCustomAria": "Excluir espaço personalizado {{name}}",
+    "customNamePlaceholder": "Nome do novo espaço…",
+    "saveCustom": "Salvar",
+    "transmit": {
+      "label": "Transmitir",
+      "toggleAria": "Alternar saída de vídeo no segundo monitor",
+      "startTooltip": "Enviar saída de vídeo limpa para uma segunda tela",
+      "stopTooltip": "Parar saída de vídeo no segundo monitor",
+      "selectDisplayAria": "Escolher tela de transmissão de vídeo",
+      "menuTitle": "Saída de vídeo externa",
+      "refreshDisplays": "Atualizar telas",
+      "singleDisplayHint": "Apenas uma tela detectada. Você ainda pode abrir uma transmissão limpa em janela ou tela cheia.",
+      "primaryBadge": "Principal",
+      "fullscreen": "Tela cheia",
+      "windowed": "Janela",
+      "stop": "Parar transmissão",
+      "waitingStream": "Aguardando fluxo de vídeo…",
+      "escHint": "Pressione Esc para sair da transmissão"
+    },
+    "collect": {
+      "menuAction": "Coletar arquivos do projeto…",
+      "title": "Coletar arquivos do projeto",
+      "description": "Copia todas as mídias, LUTs, configurações de cor e arquivos auxiliares para uma pasta portátil.",
+      "desktopRequired": "Coletar arquivos do projeto está disponível no aplicativo desktop.",
+      "destinationLabel": "Pasta de destino",
+      "destinationPlaceholder": "Escolha uma pasta nova ou vazia…",
+      "browse": "Procurar…",
+      "modeLabel": "Modo de cópia de mídia",
+      "modeFull": "Cópia completa",
+      "modeFullHint": "Copia os arquivos originais completos sem alterações.",
+      "modeTrimmed": "Cópia aparada",
+      "modeTrimmedHint": "Apara sem perdas os trechos usados com margens configuráveis de quadros.",
+      "handlesLabel": "Margens de corte",
+      "handlesFrames": "{{count}} quadros",
+      "collecting": "Coletando…",
+      "collectAction": "Coletar arquivos",
+      "failed": "Falha ao coletar os arquivos do projeto.",
+      "successSummary": "{{count}} arquivos coletados ({{trimmed}} aparados) — {{size}}"
+    }
+  }
+}

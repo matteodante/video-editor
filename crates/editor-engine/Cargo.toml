@@ -18,6 +18,7 @@ editor-color.workspace = true
 editor-vision = { path = "../editor-vision" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 # only for the FFmpeg folder its build script exports (the test binaries' rpath, build.rs)
 editor-ffmpeg-sys.workspace = true

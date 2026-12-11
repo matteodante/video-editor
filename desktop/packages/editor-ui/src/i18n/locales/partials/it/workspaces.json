@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Spazi di lavoro dell’editor",
+    "presets": {
+      "edit": "Montaggio",
+      "color": "Colore",
+      "motion": "Motion",
+      "audio": "Audio"
+    },
+    "manageWorkspaces": "Gestisci spazi di lavoro e pannelli",
+    "dockLayoutTitle": "Layout pannelli",
+    "resetPreset": "Ripristina",
+    "dragHint": "Trascina i pannelli tra le aree dock per personalizzare questo spazio di lavoro.",
+    "emptyZone": "Rilascia qui un pannello",
+    "zones": {
+      "left": "Dock sinistro",
+      "center": "Centro",
+      "right": "Dock destro",
+      "bottom": "Dock inferiore"
+    },
+    "panelsTitle": "Pannelli visibili",
+    "panels": {
+      "media": "Media",
+      "preview": "Anteprima",
+      "properties": "Ispettore",
+      "timeline": "Timeline",
+      "scopes": "Scopes",
+      "audioMixer": "Mixer audio"
+    },
+    "customWorkspacesTitle": "Spazi personalizzati",
+    "noCustomWorkspaces": "Nessuno spazio personalizzato salvato.",
+    "deleteCustomAria": "Elimina spazio personalizzato {{name}}",
+    "customNamePlaceholder": "Nome nuovo spazio…",
+    "saveCustom": "Salva",
+    "transmit": {
+      "label": "Trasmetti",
+      "toggleAria": "Attiva o disattiva uscita video su secondo monitor",
+      "startTooltip": "Invia un segnale video pulito a un secondo schermo",
+      "stopTooltip": "Interrompi uscita video su secondo monitor",
+      "selectDisplayAria": "Seleziona schermo per uscita video",
+      "menuTitle": "Uscita video esterna",
+      "refreshDisplays": "Aggiorna schermi",
+      "singleDisplayHint": "Un solo schermo rilevato. Puoi comunque aprire un’anteprima pulita in finestra o a schermo intero.",
+      "primaryBadge": "Principale",
+      "fullscreen": "Schermo intero",
+      "windowed": "Finestra",
+      "stop": "Ferma trasmissione",
+      "waitingStream": "In attesa del flusso video…",
+      "escHint": "Premi Esc per uscire dalla trasmissione"
+    },
+    "collect": {
+      "menuAction": "Raccogli file del progetto…",
+      "title": "Raccogli file del progetto",
+      "description": "Copia tutti i media, LUT, configurazioni colore e file sidecar in una cartella portatile autonoma.",
+      "desktopRequired": "La raccolta dei file di progetto è disponibile nell’app desktop.",
+      "destinationLabel": "Cartella di destinazione",
+      "destinationPlaceholder": "Scegli una cartella nuova o vuota…",
+      "browse": "Sfoglia…",
+      "modeLabel": "Modalità di copia media",
+      "modeFull": "Copia completa",
+      "modeFullHint": "Copia i file multimediali originali completi senza modifiche.",
+      "modeTrimmed": "Copia tagliata",
+      "modeTrimmedHint": "Taglia senza ricodifica gli intervalli usati con margini configurabili.",
+      "handlesLabel": "Margini (handle)",
+      "handlesFrames": "{{count}} fotogrammi",
+      "collecting": "Raccolta in corso…",
+      "collectAction": "Raccogli file",
+      "failed": "Impossibile raccogliere i file del progetto.",
+      "successSummary": "Raccolti {{count}} file ({{trimmed}} tagliati) — {{size}}"
+    }
+  }
+}

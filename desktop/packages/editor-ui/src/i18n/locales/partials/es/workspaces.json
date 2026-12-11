@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Espacios de trabajo del editor",
+    "presets": {
+      "edit": "Edición",
+      "color": "Color",
+      "motion": "Movimiento",
+      "audio": "Audio"
+    },
+    "manageWorkspaces": "Gestionar espacios de trabajo y paneles",
+    "dockLayoutTitle": "Disposición de paneles",
+    "resetPreset": "Restablecer",
+    "dragHint": "Arrastra los paneles entre zonas de acoplamiento para personalizar este espacio.",
+    "emptyZone": "Suelta un panel aquí",
+    "zones": {
+      "left": "Panel izquierdo",
+      "center": "Centro",
+      "right": "Panel derecho",
+      "bottom": "Panel inferior"
+    },
+    "panelsTitle": "Paneles visibles",
+    "panels": {
+      "media": "Medios",
+      "preview": "Vista previa",
+      "properties": "Inspector",
+      "timeline": "Línea de tiempo",
+      "scopes": "Scopes",
+      "audioMixer": "Mezclador de audio"
+    },
+    "customWorkspacesTitle": "Espacios personalizados",
+    "noCustomWorkspaces": "Aún no hay espacios personalizados guardados.",
+    "deleteCustomAria": "Eliminar espacio personalizado {{name}}",
+    "customNamePlaceholder": "Nombre del nuevo espacio…",
+    "saveCustom": "Guardar",
+    "transmit": {
+      "label": "Salida",
+      "toggleAria": "Alternar salida de vídeo en segundo monitor",
+      "startTooltip": "Enviar salida de vídeo limpia a una segunda pantalla",
+      "stopTooltip": "Detener salida de vídeo en segundo monitor",
+      "selectDisplayAria": "Seleccionar pantalla de salida de vídeo",
+      "menuTitle": "Salida de vídeo externa",
+      "refreshDisplays": "Actualizar pantallas",
+      "singleDisplayHint": "Solo se detectó una pantalla. Aún puedes abrir una vista previa limpia en ventana o pantalla completa.",
+      "primaryBadge": "Principal",
+      "fullscreen": "Pantalla completa",
+      "windowed": "Ventana",
+      "stop": "Detener salida",
+      "waitingStream": "Esperando señal de vídeo…",
+      "escHint": "Pulsa Esc para salir de la transmisión"
+    },
+    "collect": {
+      "menuAction": "Recopilar archivos del proyecto…",
+      "title": "Recopilar archivos del proyecto",
+      "description": "Copia todos los medios, LUTs, configuraciones de color y archivos asociados en una carpeta portátil.",
+      "desktopRequired": "Recopilar archivos del proyecto está disponible en la aplicación de escritorio.",
+      "destinationLabel": "Carpeta de destino",
+      "destinationPlaceholder": "Elige una carpeta nueva o vacía…",
+      "browse": "Examinar…",
+      "modeLabel": "Modo de copia de medios",
+      "modeFull": "Copia completa",
+      "modeFullHint": "Copia los archivos originales completos sin cambios.",
+      "modeTrimmed": "Copia recortada",
+      "modeTrimmedHint": "Recorta sin pérdida los rangos usados con márgenes de fotogramas configurables.",
+      "handlesLabel": "Márgenes de recorte",
+      "handlesFrames": "{{count}} fotogramas",
+      "collecting": "Recopilando…",
+      "collectAction": "Recopilar archivos",
+      "failed": "No se pudieron recopilar los archivos del proyecto.",
+      "successSummary": "Se recopilaron {{count}} archivos ({{trimmed}} recortados) — {{size}}"
+    }
+  }
+}

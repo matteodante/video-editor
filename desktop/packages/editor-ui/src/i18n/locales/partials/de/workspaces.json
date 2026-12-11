@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Editor-Arbeitsbereiche",
+    "presets": {
+      "edit": "Schnitt",
+      "color": "Farbe",
+      "motion": "Motion",
+      "audio": "Audio"
+    },
+    "manageWorkspaces": "Arbeitsbereiche und Panel-Docks verwalten",
+    "dockLayoutTitle": "Dock-Layout",
+    "resetPreset": "Zurücksetzen",
+    "dragHint": "Ziehe Panels zwischen Dock-Bereichen, um diesen Arbeitsbereich anzupassen.",
+    "emptyZone": "Panel hier ablegen",
+    "zones": {
+      "left": "Linkes Dock",
+      "center": "Mitte",
+      "right": "Rechtes Dock",
+      "bottom": "Unteres Dock"
+    },
+    "panelsTitle": "Sichtbare Panels",
+    "panels": {
+      "media": "Medien",
+      "preview": "Vorschau",
+      "properties": "Inspektor",
+      "timeline": "Timeline",
+      "scopes": "Scopes",
+      "audioMixer": "Audio-Mixer"
+    },
+    "customWorkspacesTitle": "Eigene Arbeitsbereiche",
+    "noCustomWorkspaces": "Noch keine eigenen Arbeitsbereiche gespeichert.",
+    "deleteCustomAria": "Eigenen Arbeitsbereich {{name}} löschen",
+    "customNamePlaceholder": "Name des Arbeitsbereichs…",
+    "saveCustom": "Speichern",
+    "transmit": {
+      "label": "Ausgabe",
+      "toggleAria": "Videoausgabe auf Zweitmonitor umschalten",
+      "startTooltip": "Saubere Videoausgabe an einen zweiten Monitor senden",
+      "stopTooltip": "Videoausgabe auf Zweitmonitor beenden",
+      "selectDisplayAria": "Monitor für Videoausgabe auswählen",
+      "menuTitle": "Video-Transmit-Ausgabe",
+      "refreshDisplays": "Monitore aktualisieren",
+      "singleDisplayHint": "Ein Monitor erkannt. Du kannst dennoch eine saubere Fenster- oder Vollbildvorschau öffnen.",
+      "primaryBadge": "Primär",
+      "fullscreen": "Vollbild",
+      "windowed": "Fenster",
+      "stop": "Ausgabe stoppen",
+      "waitingStream": "Warte auf Videostream…",
+      "escHint": "Esc zum Beenden der Ausgabe drücken"
+    },
+    "collect": {
+      "menuAction": "Projektdateien sammeln…",
+      "title": "Projektdateien sammeln",
+      "description": "Kopiert alle verwendeten Medien, LUTs, Farbkonfigurationen und Begleitdateien in einen portablen Ordner.",
+      "desktopRequired": "Projektdateien sammeln ist nur in der Desktop-App verfügbar.",
+      "destinationLabel": "Zielordner",
+      "destinationPlaceholder": "Leeren oder neuen Ordner auswählen…",
+      "browse": "Durchsuchen…",
+      "modeLabel": "Medienkopiermodus",
+      "modeFull": "Vollständige Kopie",
+      "modeFullHint": "Komplette Originalmedien unverändert kopieren.",
+      "modeTrimmed": "Getrimmte Kopie",
+      "modeTrimmedHint": "Verwendete Clip-Bereiche verlustfrei mit einstellbarem Fleisch trimmen.",
+      "handlesLabel": "Trim-Fleisch",
+      "handlesFrames": "{{count}} Frames",
+      "collecting": "Wird gesammelt…",
+      "collectAction": "Dateien sammeln",
+      "failed": "Projektdateien konnten nicht gesammelt werden.",
+      "successSummary": "{{count}} Dateien gesammelt ({{trimmed}} getrimmt) — {{size}}"
+    }
+  }
+}

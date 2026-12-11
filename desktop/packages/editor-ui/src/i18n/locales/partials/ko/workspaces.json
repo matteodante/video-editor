@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "편집기 작업 영역",
+    "presets": {
+      "edit": "편집",
+      "color": "색상",
+      "motion": "모션",
+      "audio": "오디오"
+    },
+    "manageWorkspaces": "작업 영역 및 패널 도크 관리",
+    "dockLayoutTitle": "도크 레이아웃",
+    "resetPreset": "초기화",
+    "dragHint": "패널을 도크 영역 간에 드래그하여 이 작업 영역을 사용자 지정하세요.",
+    "emptyZone": "여기에 패널 놓기",
+    "zones": {
+      "left": "왼쪽 도크",
+      "center": "중앙",
+      "right": "오른쪽 도크",
+      "bottom": "하단 도크"
+    },
+    "panelsTitle": "표시 패널",
+    "panels": {
+      "media": "미디어",
+      "preview": "미리보기",
+      "properties": "인스펙터",
+      "timeline": "타임라인",
+      "scopes": "스코프",
+      "audioMixer": "오디오 믹서"
+    },
+    "customWorkspacesTitle": "사용자 지정 작업 영역",
+    "noCustomWorkspaces": "저장된 사용자 지정 작업 영역이 없습니다.",
+    "deleteCustomAria": "사용자 지정 작업 영역 {{name}} 삭제",
+    "customNamePlaceholder": "새 작업 영역 이름…",
+    "saveCustom": "저장",
+    "transmit": {
+      "label": "외부 출력",
+      "toggleAria": "보조 모니터 비디오 출력 전환",
+      "startTooltip": "보조 디스플레이로 깨끗한 비디오 출력 전송",
+      "stopTooltip": "보조 모니터 비디오 출력 중지",
+      "selectDisplayAria": "비디오 출력 디스플레이 선택",
+      "menuTitle": "비디오 출력 디스플레이",
+      "refreshDisplays": "디스플레이 새로고침",
+      "singleDisplayHint": "디스플레이가 1개만 감지되었습니다. 창 모드 또는 전체 화면 출력 미리보기를 열 수 있습니다.",
+      "primaryBadge": "기본",
+      "fullscreen": "전체 화면",
+      "windowed": "창 모드",
+      "stop": "출력 중지",
+      "waitingStream": "비디오 스트림 대기 중…",
+      "escHint": "Esc를 눌러 출력을 종료하세요"
+    },
+    "collect": {
+      "menuAction": "프로젝트 파일 수집…",
+      "title": "프로젝트 파일 수집",
+      "description": "참조된 미디어, LUT, 색상 설정 및 사이드카 파일을 독립형 휴대 폴더로 복사합니다.",
+      "desktopRequired": "프로젝트 파일 수집은 데스크톱 앱에서 사용할 수 있습니다.",
+      "destinationLabel": "대상 폴더",
+      "destinationPlaceholder": "비어 있거나 새 폴더 선택…",
+      "browse": "찾아보기…",
+      "modeLabel": "미디어 복사 모드",
+      "modeFull": "전체 복사",
+      "modeFullHint": "원본 미디어 파일 전체를 그대로 복사합니다.",
+      "modeTrimmed": "트리밍 복사",
+      "modeTrimmedHint": "사용된 클립 구간을 지정한 핸들 프레임과 함께 무손실 트리밍합니다.",
+      "handlesLabel": "트림 핸들",
+      "handlesFrames": "{{count}}프레임",
+      "collecting": "수집 중…",
+      "collectAction": "파일 수집",
+      "failed": "프로젝트 파일을 수집하지 못했습니다.",
+      "successSummary": "{{count}}개 파일 수집됨(트리밍 {{trimmed}}개) — {{size}}"
+    }
+  }
+}

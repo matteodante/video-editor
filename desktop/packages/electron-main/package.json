@@ -14,7 +14,9 @@
     "./app-shell": "./src/app-shell.ts",
     "./ai-host": "./src/ai-host.ts",
     "./workspace-fs": "./src/workspace-fs.ts",
-    "./workspace-ipc": "./src/workspace-ipc.ts"
+    "./workspace-ipc": "./src/workspace-ipc.ts",
+    "./second-monitor": "./src/second-monitor.ts",
+    "./project-collect-ipc": "./src/project-collect-ipc.ts"
   },
   "dependencies": {
     "@editor/host-bridge": "0.0.0"

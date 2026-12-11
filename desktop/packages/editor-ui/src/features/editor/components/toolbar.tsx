@@ -43,6 +43,7 @@ import { useDebugStore } from '@/features/editor/stores/debug-store'
 import { useItemsStore, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { CaptionsDialog, captionsBridge, type CaptionsDialogMode } from '@/features/captions'
+import { SecondMonitorControl } from '@/features/workspaces'
 
 const SAVE_ANIMATION_MIN_MS = 1800
 
@@ -72,6 +73,7 @@ interface ToolbarProps {
   onSave?: () => Promise<void>
   onExport?: () => void
   onExportBundle?: () => void
+  onCollectProject?: () => void
   onOpenRenderQueue?: () => void
   renderQueueCount?: number
 }
@@ -82,6 +84,7 @@ export const Toolbar = memo(function Toolbar({
   onSave,
   onExport,
   onExportBundle,
+  onCollectProject,
   onOpenRenderQueue,
   renderQueueCount = 0,
 }: ToolbarProps) {
@@ -215,8 +218,9 @@ export const Toolbar = memo(function Toolbar({
         </div>
       </div>
 
-      <div className="flex flex-1 items-center justify-center">
+      <div className="flex flex-1 items-center justify-center gap-2">
         <WorkspaceSwitcher />
+        <SecondMonitorControl />
       </div>
 
       <LocalInferenceStatusPill />
@@ -347,6 +351,16 @@ export const Toolbar = memo(function Toolbar({
               <FolderArchive className="h-4 w-4" />
               {t('toolbar.downloadProjectZip')}
             </DropdownMenuItem>
+            {onCollectProject && (
+              <DropdownMenuItem
+                onClick={onCollectProject}
+                className="gap-2"
+                data-testid="toolbar-collect-project-entry"
+              >
+                <FolderArchive className="h-4 w-4" />
+                {t('workspaces.collect.menuAction')}
+              </DropdownMenuItem>
+            )}
             {hasCaptionFiles && (
               <>
                 <DropdownMenuSeparator />

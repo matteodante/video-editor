@@ -114,6 +114,15 @@ export const CAPTIONS_FOR_TIMELINE_CHANNEL = 'editor:captions:forTimeline'
 export const CAPTIONS_SAVE_FILE_CHANNEL = 'editor:captions:saveFile'
 export const CAPTIONS_WRITE_BESIDE_CHANNEL = 'editor:captions:writeBeside'
 
+export const PROJECT_COLLECT_CHANNEL = 'editor:project:collect'
+
+export const SECOND_MONITOR_LIST_DISPLAYS_CHANNEL = 'editor:secondMonitor:listDisplays'
+export const SECOND_MONITOR_GET_STATE_CHANNEL = 'editor:secondMonitor:getState'
+export const SECOND_MONITOR_OPEN_CHANNEL = 'editor:secondMonitor:open'
+export const SECOND_MONITOR_CLOSE_CHANNEL = 'editor:secondMonitor:close'
+export const SECOND_MONITOR_TOGGLE_CHANNEL = 'editor:secondMonitor:toggle'
+export const SECOND_MONITOR_STATE_EVENT_CHANNEL = 'editor:secondMonitor:stateEvent'
+
 export const MEDIA_PROBE_CHANNEL = 'editor:media:probe'
 export const MEDIA_THUMBNAIL_CHANNEL = 'editor:media:extractThumbnail'
 export const MEDIA_FILMSTRIP_CHANNEL = 'editor:media:extractFilmstrip'

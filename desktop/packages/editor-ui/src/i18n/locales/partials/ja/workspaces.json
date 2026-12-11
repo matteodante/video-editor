@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "エディターワークスペース",
+    "presets": {
+      "edit": "編集",
+      "color": "カラー",
+      "motion": "モーション",
+      "audio": "オーディオ"
+    },
+    "manageWorkspaces": "ワークスペースとパネルドックを管理",
+    "dockLayoutTitle": "ドックレイアウト",
+    "resetPreset": "リセット",
+    "dragHint": "パネルをドック領域間でドラッグしてワークスペースをカスタマイズできます。",
+    "emptyZone": "ここにパネルをドロップ",
+    "zones": {
+      "left": "左ドック",
+      "center": "中央",
+      "right": "右ドック",
+      "bottom": "下ドック"
+    },
+    "panelsTitle": "表示パネル",
+    "panels": {
+      "media": "メディア",
+      "preview": "プレビュー",
+      "properties": "インスペクター",
+      "timeline": "タイムライン",
+      "scopes": "スコープ",
+      "audioMixer": "オーディオミキサー"
+    },
+    "customWorkspacesTitle": "カスタムワークスペース",
+    "noCustomWorkspaces": "保存されたカスタムワークスペースはまだありません。",
+    "deleteCustomAria": "カスタムワークスペース {{name}} を削除",
+    "customNamePlaceholder": "新しいワークスペース名…",
+    "saveCustom": "保存",
+    "transmit": {
+      "label": "外部出力",
+      "toggleAria": "セカンドモニター映像出力の切り替え",
+      "startTooltip": "セカンドディスプレイにクリーンな映像を出力",
+      "stopTooltip": "セカンドモニター映像出力を停止",
+      "selectDisplayAria": "映像出力先ディスプレイを選択",
+      "menuTitle": "ビデオ出力ディスプレイ",
+      "refreshDisplays": "ディスプレイを更新",
+      "singleDisplayHint": "ディスプレイは1台のみ検出されました。ウィンドウ表示またはフルスクリーン出力を開けます。",
+      "primaryBadge": "メイン",
+      "fullscreen": "フルスクリーン",
+      "windowed": "ウィンドウ",
+      "stop": "出力を停止",
+      "waitingStream": "映像ストリームを待機中…",
+      "escHint": "Esc キーで外部出力を終了"
+    },
+    "collect": {
+      "menuAction": "プロジェクトファイルを収集…",
+      "title": "プロジェクトファイルを収集",
+      "description": "参照されているメディア、LUT、カラー設定、サイドカーファイルを自己完結型のポータブルフォルダーにコピーします。",
+      "desktopRequired": "プロジェクトファイルの収集はデスクトップアプリで利用できます。",
+      "destinationLabel": "保存先フォルダー",
+      "destinationPlaceholder": "空または新規のフォルダーを選択…",
+      "browse": "参照…",
+      "modeLabel": "メディアコピーモード",
+      "modeFull": "フルコピー",
+      "modeFullHint": "元のメディアファイル全体を変更せずコピーします。",
+      "modeTrimmed": "トリムコピー",
+      "modeTrimmedHint": "使用範囲を指定ハンドルフレーム付きで無劣化トリムします。",
+      "handlesLabel": "トリムハンドル",
+      "handlesFrames": "{{count}} フレーム",
+      "collecting": "収集中…",
+      "collectAction": "ファイルを収集",
+      "failed": "プロジェクトファイルの収集に失敗しました。",
+      "successSummary": "{{count}} 件のファイルを収集しました（トリム {{trimmed}} 件） — {{size}}"
+    }
+  }
+}

@@ -29,7 +29,7 @@ export function MissingMediaDialog() {
   const mediaById = useMediaLibraryStore((s) => s.mediaById)
   const relinkMedia = useMediaLibraryStore((s) => s.relinkMedia)
   const relinkMediaPath = useMediaLibraryStore((s) => s.relinkMediaPath)
-  const relinkMediaPathBatch = useMediaLibraryStore((s) => s.relinkMediaPathBatch)
+  const relinkMissingMediaFromFolder = useMediaLibraryStore((s) => s.relinkMissingMediaFromFolder)
   const markMediaHealthy = useMediaLibraryStore((s) => s.markMediaHealthy)
   const dismissMissingMediaWarnings = useMediaLibraryStore((s) => s.dismissMissingMediaWarnings)
 
@@ -54,40 +54,13 @@ export function MissingMediaDialog() {
   const permissionDenied = brokenItems.filter((b) => b.errorType === 'permission_denied')
   const fileMissing = brokenItems.filter((b) => b.errorType === 'file_missing')
 
-  const scanNativeDirectoryForMatches = useCallback(
-    async (dirPath: string, itemsToMatch: typeof brokenItems) => {
-      const files = getHostBridge()?.files
-      if (!files) return []
-      const fileNames = Array.from(new Set(itemsToMatch.map((item) => item.fileName)))
-      const matches = await files.scanFolderForMedia(dirPath, fileNames)
-      const relinks: Array<{
-        mediaId: string
-        info: { path: string; name: string; size: number; mtimeMs: number }
-      }> = []
-      for (const item of itemsToMatch) {
-        const hit =
-          matches[item.fileName] ??
-          matches[item.fileName.toLowerCase()] ??
-          Object.entries(matches).find(
-            ([name]) => name.toLowerCase() === item.fileName.toLowerCase(),
-          )?.[1]
-        if (hit) {
-          relinks.push({ mediaId: item.mediaId, info: hit })
-        }
-      }
-      return relinks
-    },
-    [],
-  )
-
   const handleScanProjectFolder = useCallback(async () => {
     if (!projectRootFolderPath || brokenItems.length === 0) return
 
     setScanningProjectFolder(true)
     try {
-      const foundRelinks = await scanNativeDirectoryForMatches(projectRootFolderPath, brokenItems)
-      if (foundRelinks.length > 0) {
-        const { success } = await relinkMediaPathBatch(foundRelinks)
+      const { success } = await relinkMissingMediaFromFolder(projectRootFolderPath, brokenItems)
+      if (success.length > 0) {
         setRelinkedIds((prev) => new Set([...prev, ...success]))
         logger.info(`Auto-relinked ${success.length} files from project folder`)
       }
@@ -96,7 +69,7 @@ export function MissingMediaDialog() {
     } finally {
       setScanningProjectFolder(false)
     }
-  }, [projectRootFolderPath, brokenItems, relinkMediaPathBatch, scanNativeDirectoryForMatches])
+  }, [projectRootFolderPath, brokenItems, relinkMissingMediaFromFolder])
 
   useEffect(() => {
     if (showDialog && projectRootFolderPath && brokenItems.length > 0 && !autoScanned) {
@@ -165,9 +138,8 @@ export function MissingMediaDialog() {
     try {
       const dirPath = await files.pickDirectory()
       if (!dirPath) return
-      const foundRelinks = await scanNativeDirectoryForMatches(dirPath, brokenItems)
-      if (foundRelinks.length > 0) {
-        const { success } = await relinkMediaPathBatch(foundRelinks)
+      const { success } = await relinkMissingMediaFromFolder(dirPath, brokenItems)
+      if (success.length > 0) {
         setRelinkedIds((prev) => new Set([...prev, ...success]))
       }
     } catch (error) {

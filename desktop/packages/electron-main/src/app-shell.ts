@@ -10,6 +10,7 @@ import {
   session,
   shell,
   systemPreferences,
+  utilityProcess,
   type MenuItemConstructorOptions,
 } from 'electron'
 import { execFile } from 'node:child_process'
@@ -70,6 +71,13 @@ import {
   type ViewportAttachRequest,
 } from './channels'
 import { EngineHost } from './engine-host'
+import { setSecondMonitorFrameTarget } from './frames'
+import { registerProjectCollectIpc } from './project-collect-ipc'
+import {
+  forwardSecondMonitorState,
+  registerSecondMonitorIpc,
+  SecondMonitorController,
+} from './second-monitor'
 import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
 import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveOnnxRuntimePath } from './ai-host'
 import { LiveLog } from './live-log'
@@ -219,6 +227,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   ])
 
   let host: EngineHost | null = null
+  let secondMonitor: SecondMonitorController | null = null
   let liveLog: LiveLog | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
   const stopWatchdog = () => {
@@ -236,6 +245,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
   app.on('window-all-closed', () => {
     stopWatchdog()
+    secondMonitor?.dispose()
+    secondMonitor = null
     liveLog?.write('main', 'session.closing')
     void Promise.resolve(host?.closeAndShutdown()).finally(() => {
       liveLog?.write('main', 'session.closed')
@@ -418,6 +429,45 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     host.start()
     registerViewerIpc({ ipcMain, getHost: () => host })
+    registerProjectCollectIpc({
+      ipcMain,
+      utilityProcess,
+      workerScript: options.workerScript,
+      addonPath: options.addonPath,
+    })
+    secondMonitor = new SecondMonitorController({
+      screen,
+      transmitUrl: `${options.scheme}://app/transmit`,
+      preloadPath: options.preloadPath,
+      title: `${options.appTitle} — Video Transmit`,
+      getHost: () => host,
+      setFrameTarget: setSecondMonitorFrameTarget,
+      onStateChange: forwardSecondMonitorState((channel, state) => {
+        if (!win.isDestroyed()) {
+          win.webContents.send(channel, state)
+        }
+      }),
+      createWindow: (winOpts) =>
+        new BrowserWindow({
+          x: winOpts.x,
+          y: winOpts.y,
+          width: winOpts.width,
+          height: winOpts.height,
+          fullscreen: winOpts.fullscreen,
+          frame: winOpts.frame,
+          backgroundColor: winOpts.backgroundColor,
+          title: winOpts.title,
+          autoHideMenuBar: winOpts.autoHideMenuBar,
+          ...(winIcon && existsSync(winIcon) ? { icon: winIcon } : {}),
+          webPreferences: {
+            preload: winOpts.preloadPath,
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+          },
+        }),
+    })
+    registerSecondMonitorIpc({ ipcMain, controller: secondMonitor })
 
     const mergeMedia = (incoming?: Record<string, string>) =>
       incoming ? { ...baseMediaMap, ...incoming } : baseMediaMap
@@ -709,6 +759,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     watchdogTimer.unref()
     win.on('closed', () => {
       stopWatchdog()
+      secondMonitor?.dispose()
+      secondMonitor = null
     })
 
     await win.loadURL(`${options.scheme}://app${options.startRoute ?? '/projects'}`)

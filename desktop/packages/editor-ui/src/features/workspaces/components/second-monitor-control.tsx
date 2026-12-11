@@ -1,0 +1,217 @@
+import { memo, useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Check, ChevronDown, Monitor, MonitorOff, RefreshCw } from 'lucide-react'
+import type { SecondMonitorState, TransmitDisplayInfo } from '@editor/host-bridge'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Separator } from '@/components/ui/separator'
+import { getHostBridge } from '@/studio/desktop/bridge'
+import { cn } from '@/shared/ui/cn'
+
+export const SecondMonitorControl = memo(function SecondMonitorControl() {
+  const { t } = useTranslation()
+  const bridge = getHostBridge()?.secondMonitor ?? null
+  const [state, setState] = useState<SecondMonitorState>({
+    open: false,
+    displayId: null,
+    fullscreen: false,
+    displays: [],
+  })
+  const [openMenu, setOpenMenu] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const refreshState = useCallback(async () => {
+    if (!bridge) return
+    try {
+      const next = await bridge.getState()
+      setState(next)
+    } catch {
+      // Ignore if shell is tearing down.
+    }
+  }, [bridge])
+
+  useEffect(() => {
+    if (!bridge) return
+    void refreshState()
+    return bridge.onStateChange((next) => {
+      setState(next)
+    })
+  }, [bridge, refreshState])
+
+  if (!bridge) {
+    return null
+  }
+
+  const handleToggle = async () => {
+    setBusy(true)
+    try {
+      const next = await bridge.toggle()
+      setState(next)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSelectDisplay = async (display: TransmitDisplayInfo, fullscreen: boolean) => {
+    setBusy(true)
+    try {
+      const next = await bridge.open({ displayId: display.id, fullscreen })
+      setState(next)
+      setOpenMenu(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCloseTransmit = async () => {
+    setBusy(true)
+    try {
+      const next = await bridge.close()
+      setState(next)
+      setOpenMenu(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const singleDisplay = state.displays.length <= 1
+
+  return (
+    <div className="flex items-center">
+      <Button
+        type="button"
+        variant={state.open ? 'secondary' : 'outline'}
+        size="sm"
+        disabled={busy}
+        onClick={() => void handleToggle()}
+        data-testid="second-monitor-toggle-btn"
+        aria-pressed={state.open}
+        aria-label={t('workspaces.transmit.toggleAria')}
+        data-tooltip={
+          state.open ? t('workspaces.transmit.stopTooltip') : t('workspaces.transmit.startTooltip')
+        }
+        data-tooltip-side="bottom"
+        className={cn(
+          'h-7 gap-1.5 rounded-r-none border-r-0 px-2 text-xs',
+          state.open && 'border-primary/50 bg-primary/15 text-primary',
+        )}
+      >
+        <Monitor className="h-3.5 w-3.5" />
+        <span className="hidden xl:inline">{t('workspaces.transmit.label')}</span>
+      </Button>
+
+      <Popover
+        open={openMenu}
+        onOpenChange={(next) => {
+          setOpenMenu(next)
+          if (next) void refreshState()
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant={state.open ? 'secondary' : 'outline'}
+            size="icon"
+            disabled={busy}
+            className={cn(
+              'h-7 w-6 rounded-l-none px-0',
+              state.open && 'border-primary/50 bg-primary/15 text-primary',
+            )}
+            data-testid="second-monitor-picker-trigger"
+            aria-label={t('workspaces.transmit.selectDisplayAria')}
+          >
+            <ChevronDown className="h-3 w-3" />
+          </Button>
+        </PopoverTrigger>
+
+        <PopoverContent align="end" sideOffset={8} className="w-72 p-2.5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold">{t('workspaces.transmit.menuTitle')}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={() => void refreshState()}
+                aria-label={t('workspaces.transmit.refreshDisplays')}
+              >
+                <RefreshCw className="h-3 w-3" />
+              </Button>
+            </div>
+
+            {singleDisplay && (
+              <p className="text-[11px] text-muted-foreground">
+                {t('workspaces.transmit.singleDisplayHint')}
+              </p>
+            )}
+
+            <div className="space-y-1">
+              {state.displays.map((display) => {
+                const isSelected = state.open && state.displayId === display.id
+                return (
+                  <div
+                    key={display.id}
+                    className="flex flex-col gap-1 rounded-md border border-border/60 p-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium">{display.label}</span>
+                      {display.primary && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {t('workspaces.transmit.primaryBadge')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isSelected && state.fullscreen ? 'default' : 'secondary'}
+                        className="h-6 flex-1 gap-1 text-[11px]"
+                        disabled={busy}
+                        data-testid={`transmit-display-fullscreen-${display.id}`}
+                        onClick={() => void handleSelectDisplay(display, true)}
+                      >
+                        {isSelected && state.fullscreen && <Check className="h-3 w-3" />}
+                        {t('workspaces.transmit.fullscreen')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isSelected && !state.fullscreen ? 'default' : 'outline'}
+                        className="h-6 flex-1 gap-1 text-[11px]"
+                        disabled={busy}
+                        data-testid={`transmit-display-windowed-${display.id}`}
+                        onClick={() => void handleSelectDisplay(display, false)}
+                      >
+                        {isSelected && !state.fullscreen && <Check className="h-3 w-3" />}
+                        {t('workspaces.transmit.windowed')}
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {state.open && (
+              <>
+                <Separator />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-full justify-start gap-2 text-xs text-destructive hover:text-destructive"
+                  onClick={() => void handleCloseTransmit()}
+                  data-testid="transmit-stop-btn"
+                >
+                  <MonitorOff className="h-3.5 w-3.5" />
+                  {t('workspaces.transmit.stop')}
+                </Button>
+              </>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+})

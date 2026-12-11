@@ -151,6 +151,10 @@ export interface MediaLibraryActions {
       info: { path: string; name: string; size: number; mtimeMs: number }
     }>,
   ) => Promise<{ success: string[]; failed: string[] }>
+  relinkMissingMediaFromFolder: (
+    dirPath: string,
+    targets?: ReadonlyArray<{ mediaId: string; fileName: string }>,
+  ) => Promise<{ matched: number; success: string[]; failed: string[] }>
   openMissingMediaDialog: () => void
   closeMissingMediaDialog: () => void
 

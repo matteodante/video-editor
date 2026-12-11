@@ -17,6 +17,7 @@ pub mod plan;
 pub mod playback;
 pub mod player;
 pub mod pool;
+pub mod project_collect;
 pub mod proxy;
 pub mod ram_cache;
 pub mod render_graph;

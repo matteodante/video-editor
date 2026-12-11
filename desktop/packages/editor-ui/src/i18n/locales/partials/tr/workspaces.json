@@ -1,0 +1,72 @@
+{
+  "workspaces": {
+    "ariaLabel": "Düzenleyici çalışma alanları",
+    "presets": {
+      "edit": "Kurgu",
+      "color": "Renk",
+      "motion": "Hareket",
+      "audio": "Ses"
+    },
+    "manageWorkspaces": "Çalışma alanlarını ve panel yuvalarını yönet",
+    "dockLayoutTitle": "Panel Yerleşimi",
+    "resetPreset": "Sıfırla",
+    "dragHint": "Bu çalışma alanını özelleştirmek için panelleri yuvalar arasında sürükleyin.",
+    "emptyZone": "Paneli buraya bırakın",
+    "zones": {
+      "left": "Sol Yuva",
+      "center": "Orta",
+      "right": "Sağ Yuva",
+      "bottom": "Alt Yuva"
+    },
+    "panelsTitle": "Görünür Paneller",
+    "panels": {
+      "media": "Medya",
+      "preview": "Önizleme",
+      "properties": "Denetçi",
+      "timeline": "Zaman Çizelgesi",
+      "scopes": "Kapsamlar",
+      "audioMixer": "Ses Mikseri"
+    },
+    "customWorkspacesTitle": "Özel Çalışma Alanları",
+    "noCustomWorkspaces": "Henüz kaydedilmiş özel çalışma alanı yok.",
+    "deleteCustomAria": "{{name}} özel çalışma alanını sil",
+    "customNamePlaceholder": "Yeni çalışma alanı adı…",
+    "saveCustom": "Kaydet",
+    "transmit": {
+      "label": "Yayın",
+      "toggleAria": "İkinci monitör video çıkışını aç/kapat",
+      "startTooltip": "İkinci ekrana temiz video çıkışı gönder",
+      "stopTooltip": "İkinci monitör video çıkışını durdur",
+      "selectDisplayAria": "Video çıkışı ekranını seç",
+      "menuTitle": "Harici Video Çıkışı",
+      "refreshDisplays": "Ekranları yenile",
+      "singleDisplayHint": "Tek ekran algılandı. Yine de temiz bir pencere veya tam ekran önizleme açabilirsiniz.",
+      "primaryBadge": "Birincil",
+      "fullscreen": "Tam Ekran",
+      "windowed": "Pencereli",
+      "stop": "Yayını Durdur",
+      "waitingStream": "Video akışı bekleniyor…",
+      "escHint": "Çıkmak için Esc tuşuna basın"
+    },
+    "collect": {
+      "menuAction": "Proje Dosyalarını Topla…",
+      "title": "Proje Dosyalarını Topla",
+      "description": "Kullanılan tüm medyaları, LUT'ları, renk yapılandırmalarını ve yan dosyaları taşınabilir bir klasöre kopyalar.",
+      "desktopRequired": "Proje Dosyalarını Topla özelliği masaüstü uygulamasında kullanılabilir.",
+      "destinationLabel": "Hedef Klasör",
+      "destinationPlaceholder": "Boş veya yeni bir klasör seçin…",
+      "browse": "Gözat…",
+      "modeLabel": "Medya Kopyalama Modu",
+      "modeFull": "Tam Kopya",
+      "modeFullHint": "Orijinal medya dosyalarının tamamını değiştirmeden kopyalar.",
+      "modeTrimmed": "Kırpılmış Kopya",
+      "modeTrimmedHint": "Kullanılan klip aralıklarını ayarlanabilir kare payıyla kayıpsız kırpar.",
+      "handlesLabel": "Kırpma Payı",
+      "handlesFrames": "{{count}} kare",
+      "collecting": "Toplanıyor…",
+      "collectAction": "Dosyaları Topla",
+      "failed": "Proje dosyaları toplanamadı.",
+      "successSummary": "{{count}} dosya toplandı ({{trimmed}} kırpıldı) — {{size}}"
+    }
+  }
+}
