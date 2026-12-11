@@ -1,0 +1,273 @@
+#[path = "../gop_cache.rs"]
+pub mod gop_cache;
+
+mod control;
+mod kits;
+mod maker;
+mod producer;
+#[cfg(test)]
+mod tests;
+
+pub use kits::{parked_project_kits, prewarm_project_kits};
+pub use maker::Maker;
+
+use self::maker::collect_stage_prewarms;
+use crate::audio_out::AudioOutput;
+use crate::color_kit::ColorConfigWarning;
+use crate::disk_cache::DiskCacheConfig;
+use crate::plan::ClipPlayback;
+use crate::ram_cache::{EvictPolicy, PreviewRamCache, RamPreviewState};
+use crate::render_graph::Scene3dViewOptions;
+use crate::render_graph::multicam::MulticamGridLayout;
+use crate::reverse_audio::{ReverseAudio, ReverseClock};
+use crate::scene::{ClipStageProvider, VideoStagePrewarm};
+use crate::schedule::{Request, Span};
+use editor_core::audio::AudioPlan;
+use editor_core::project::{Project, RenderProject};
+use editor_core::time::Rate;
+use editor_gpu::scopes::{ScopeConfig, ScopeMode};
+use editor_gpu::stage::ClipStage;
+use editor_gpu::viewport::FramePresenter;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::Instant;
+
+pub struct ClipSetup {
+    pub path: PathBuf,
+    pub playback: ClipPlayback,
+    pub frames: usize,
+    pub stage: Option<Box<dyn ClipStage>>,
+    pub raw_size: (u32, u32),
+    pub source_rate: Rate,
+}
+
+pub struct ProjectSetup {
+    pub project: Project,
+    pub files: HashMap<String, PathBuf>,
+    pub pictures: HashMap<String, (Vec<u8>, (u32, u32))>,
+    pub size: Option<(u32, u32)>,
+    pub stage_provider: Option<Arc<dyn ClipStageProvider>>,
+    pub disk_cache: Option<DiskCacheConfig>,
+}
+
+impl ProjectSetup {
+    pub fn render_size(&self) -> (u32, u32) {
+        self.size
+            .unwrap_or((self.project.width, self.project.height))
+    }
+
+    pub fn prewarm_stages(&self) -> Vec<VideoStagePrewarm> {
+        let Some(provider) = &self.stage_provider else {
+            return Vec::new();
+        };
+        let prewarms = collect_stage_prewarms(&self.project, &self.files, 0);
+        if !prewarms.is_empty() {
+            provider.prewarm_video_stages(&prewarms);
+        }
+        prewarms
+    }
+}
+
+struct RenderProjectSetup {
+    project: RenderProject,
+    files: HashMap<String, PathBuf>,
+    pictures: HashMap<String, (Vec<u8>, (u32, u32))>,
+    size: Option<(u32, u32)>,
+    stage_provider: Option<Arc<dyn ClipStageProvider>>,
+    disk_cache: Option<DiskCacheConfig>,
+    font_book: Option<crate::fonts::BundledFontBook>,
+}
+
+impl RenderProjectSetup {
+    fn from_setup(
+        setup: ProjectSetup,
+        is_media_viewer: bool,
+        font_book: Option<crate::fonts::BundledFontBook>,
+    ) -> Self {
+        let project = if is_media_viewer {
+            RenderProject::from_already_expanded_media_viewer(setup.project)
+        } else {
+            setup.project.into_render()
+        };
+        Self {
+            project,
+            files: setup.files,
+            pictures: setup.pictures,
+            size: setup.size,
+            stage_provider: setup.stage_provider,
+            disk_cache: setup.disk_cache,
+            font_book,
+        }
+    }
+
+    fn render_size(&self) -> (u32, u32) {
+        self.size
+            .unwrap_or((self.project.width, self.project.height))
+    }
+
+    fn prewarm_stages(&self) -> Vec<VideoStagePrewarm> {
+        let Some(provider) = &self.stage_provider else {
+            return Vec::new();
+        };
+        let prewarms = collect_stage_prewarms(&self.project, &self.files, 0);
+        if !prewarms.is_empty() {
+            provider.prewarm_video_stages(&prewarms);
+        }
+        prewarms
+    }
+}
+
+pub struct Delivered<D> {
+    pub n: usize,
+    pub revision: u64,
+    pub tick: u64,
+    pub request: u64,
+    pub frame: D,
+    pub from_cache: bool,
+    pub ready: Instant,
+}
+
+pub struct ScopeDelivered<D> {
+    pub mode: ScopeMode,
+    pub frame: D,
+}
+
+enum Message {
+    Request(u64, Request),
+    Release(usize, u64),
+    ReleaseScope(usize, u64),
+    ConfigureScopes(ScopeConfig),
+    Document(u64, Box<RenderProject>, HashMap<String, PathBuf>),
+    Proxies(HashMap<String, PathBuf>),
+    CameraView(Scene3dViewOptions),
+    MulticamView(Option<MulticamGridLayout>),
+}
+
+#[derive(Default)]
+struct ReverseManual {
+    enabled: bool,
+    frame: Option<usize>,
+    idle: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    reseeks: AtomicUsize,
+    total_reseeks: AtomicUsize,
+    release_errors: AtomicUsize,
+    delivery_dead: AtomicBool,
+    ram_readbacks_in_flight: AtomicUsize,
+    failure: Mutex<Option<String>>,
+    color_warning: Mutex<Option<ColorConfigWarning>>,
+    reverse: Arc<ReverseClock>,
+    reverse_manual: Mutex<ReverseManual>,
+    reverse_manual_cv: Condvar,
+}
+
+impl Shared {
+    fn fail(&self, what: String) {
+        self.failure
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert(what);
+    }
+
+    fn set_color_warning(&self, warning: Option<ColorConfigWarning>) {
+        *self.color_warning.lock().unwrap_or_else(|e| e.into_inner()) = warning;
+    }
+}
+
+struct ReadbackJob {
+    n: usize,
+    hash: u64,
+    buf: wgpu::Buffer,
+    width: u32,
+    height: u32,
+    bytes_per_row: usize,
+    evict: EvictPolicy,
+}
+
+#[derive(Default)]
+struct RamPreviewTracker {
+    request: u64,
+    state: RamPreviewState,
+    origin: usize,
+    end: usize,
+    cursor: usize,
+}
+
+enum Delivery {
+    Video {
+        n: usize,
+        tick: u64,
+        revision: u64,
+        request: u64,
+        slot: usize,
+        submission: wgpu::SubmissionIndex,
+        from_cache: bool,
+        readback: Option<ReadbackJob>,
+    },
+    Scope {
+        mode: ScopeMode,
+        slot: usize,
+        submission: wgpu::SubmissionIndex,
+    },
+    RamReadback {
+        submission: wgpu::SubmissionIndex,
+        readback: ReadbackJob,
+    },
+    RamPreviewComplete {
+        request: u64,
+    },
+}
+
+pub struct Playback<P: FramePresenter> {
+    requests: Mutex<(u64, mpsc::Sender<Message>)>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+    presenter: Arc<Mutex<P>>,
+    shared: Arc<Shared>,
+    audio: Mutex<Option<AudioOutput>>,
+    monitor: Mutex<(f32, bool)>,
+    audio_sync_deferred: AtomicBool,
+    armed_audio: Mutex<Option<(u64, Span)>>,
+    ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
+    ram_state: Arc<Mutex<RamPreviewTracker>>,
+    frames: AtomicUsize,
+    size: (u32, u32),
+    sink: AudioSink,
+    /// The audio plan and files reverse play mixes from; `None` for a clip playback (no reverse play).
+    audio_doc: Mutex<Option<AudioDoc>>,
+    reverse_audio: Mutex<Option<ReverseAudio>>,
+    gop_state: Option<gop_cache::SharedGopState>,
+}
+
+type AudioDoc = (Arc<AudioPlan>, HashMap<String, PathBuf>);
+
+#[derive(Clone, Copy)]
+enum AudioSink {
+    Device,
+    Headless,
+}
+
+static LIVE_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn live_threads() -> usize {
+    LIVE_THREADS.load(Ordering::Relaxed)
+}
+
+pub(crate) struct Running;
+
+impl Running {
+    pub(crate) fn new() -> Self {
+        LIVE_THREADS.fetch_add(1, Ordering::Relaxed);
+        Running
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        LIVE_THREADS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
