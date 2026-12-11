@@ -11,6 +11,7 @@ pub mod cube;
 pub mod effects;
 pub mod expression;
 pub mod graph;
+pub mod interchange;
 pub mod journal;
 pub mod keyframes;
 pub mod lottie;

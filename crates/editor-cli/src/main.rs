@@ -4,6 +4,7 @@
 )]
 
 mod captions;
+mod interchange;
 
 use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError};
 use editor_core::lottie::LottieTiming;
@@ -376,6 +377,7 @@ fn main() -> ExitCode {
                 "export needs --out <file.mp4|.mov|.webm|sequence-dir>",
             )),
         },
+        Some("interchange") => interchange::run(&args[1..]).map_err(CliError::from),
         Some("render-queue") => run_render_queue(&args[1..]).map_err(CliError::from),
         _ => Err(CliError::from(USAGE)),
     };
@@ -392,7 +394,8 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]
+       editor interchange <export|import> <input> --out <output> [--format otio|fcpxml|edl|aaf] [--name <title>] [--drop-frame] [--sample-rate <hz>] [--fps <fps>] [--width W --height H]";
 
 fn resolve_project_media(
     project_file: &Path,

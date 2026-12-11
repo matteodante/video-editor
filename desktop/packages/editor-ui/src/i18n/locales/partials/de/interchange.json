@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Format",
+    "modes": {
+      "export": "Timeline exportieren",
+      "import": "Timeline importieren"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "Mehrspur-Schnitte, Lücken, Marker, Übergänge und Geschwindigkeitsänderungen für DaVinci Resolve und OpenTimelineIO."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Apple Final Cut Pro XML 1.10 mit Haupt-Storyline, verbundenen Video-/Audiospuren, Markern, Übergängen und TimeMaps."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "Standard-CMX-3600-Schnittliste mit SMPTE-Timecodes, Blenden, Wipes, M2-Geschwindigkeitsereignissen und Markern."
+      },
+      "aaf": {
+        "label": "Audio-Stem AAF",
+        "description": "Mehrspur-Audio-Stems mit Clip-Gain, linearen Fades, Markern und externen WAV-Verweisen für Pro Tools, Logic und Reaper."
+      }
+    },
+    "options": {
+      "sequenceName": "Sequenzname",
+      "dropFrame": "SMPTE-Drop-Frame-Timecode",
+      "defaultFps": "Standard-Bildrate",
+      "sampleRate": "Audio-Abtastrate",
+      "includeEmbeddedAudio": "Eingebettetes Video-Audio einschließen"
+    },
+    "export": {
+      "title": "Timeline-Austausch exportieren",
+      "description": "Sende Schnitte, Spuren, Marker und Audio-Stems an ein anderes Schnittprogramm oder eine DAW.",
+      "action": "Exportieren…",
+      "running": "Exportiere…",
+      "completed": "Timeline exportiert nach {{path}}"
+    },
+    "import": {
+      "title": "Timeline-Austausch importieren",
+      "description": "Öffne eine OTIO-, FCPXML-1.10-, CMX-3600-EDL- oder Audio-Stem-AAF-Sequenz.",
+      "action": "Datei wählen…",
+      "running": "Importiere…",
+      "completed": "Sequenz „{{name}}“ importiert"
+    },
+    "warnings": {
+      "heading": "Austausch-Hinweise ({{count}})",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "dismiss": "Hinweise schließen",
+      "trackBadge": "Spur {{trackId}}",
+      "clipBadge": "Clip {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "Der Timeline-Austausch erfordert die Desktop-Engine."
+    }
+  }
+}

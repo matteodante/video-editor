@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Formato",
+    "modes": {
+      "export": "Esporta timeline",
+      "import": "Importa timeline"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "Tagli multitraccia, spazi vuoti, marcatori, transizioni e variazioni di velocità per DaVinci Resolve e flussi OpenTimelineIO."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Apple Final Cut Pro XML 1.10 con storyline principale, corsie video/audio collegate, marcatori, transizioni e mappe velocità."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "Edit Decision List CMX 3600 standard con timecode SMPTE, dissolvenze, tendine, eventi velocità M2 e marcatori."
+      },
+      "aaf": {
+        "label": "AAF stem audio",
+        "description": "Stem audio multitraccia con guadagno clip, dissolvenze lineari, marcatori e riferimenti WAV per Pro Tools, Logic e Reaper."
+      }
+    },
+    "options": {
+      "sequenceName": "Nome sequenza",
+      "dropFrame": "Timecode SMPTE Drop-Frame",
+      "defaultFps": "Frequenza fotogrammi predefinita",
+      "sampleRate": "Frequenza di campionamento",
+      "includeEmbeddedAudio": "Includi audio incorporato nei video"
+    },
+    "export": {
+      "title": "Esporta interscambio timeline",
+      "description": "Invia tagli, tracce, marcatori e stem audio a un altro NLE o DAW.",
+      "action": "Esporta…",
+      "running": "Esportazione…",
+      "completed": "Timeline esportata in {{path}}"
+    },
+    "import": {
+      "title": "Importa interscambio timeline",
+      "description": "Apri una sequenza OTIO, FCPXML 1.10, CMX 3600 EDL o AAF stem audio.",
+      "action": "Scegli file…",
+      "running": "Importazione…",
+      "completed": "Sequenza \"{{name}}\" importata"
+    },
+    "warnings": {
+      "heading": "Avvisi di interscambio ({{count}})",
+      "copy": "Copia",
+      "copied": "Copiato",
+      "dismiss": "Chiudi avvisi",
+      "trackBadge": "Traccia {{trackId}}",
+      "clipBadge": "Clip {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "L'interscambio timeline richiede il motore desktop."
+    }
+  }
+}

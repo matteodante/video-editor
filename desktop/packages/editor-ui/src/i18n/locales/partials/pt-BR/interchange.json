@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "Formato",
+    "modes": {
+      "export": "Exportar linha do tempo",
+      "import": "Importar linha do tempo"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "Cortes multipista, lacunas, marcadores, transições e alterações de velocidade para DaVinci Resolve e OpenTimelineIO."
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "Apple Final Cut Pro XML 1.10 com storyline principal, faixas conectadas de vídeo/áudio, marcadores e timeMaps."
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "Lista de decisões de edição CMX 3600 padrão com timecodes SMPTE, dissoluções, wipes, velocidade M2 e marcadores."
+      },
+      "aaf": {
+        "label": "AAF de stems de áudio",
+        "description": "Stems de áudio multipista com ganho de clipe, fades lineares, marcadores e caminhos WAV para Pro Tools, Logic e Reaper."
+      }
+    },
+    "options": {
+      "sequenceName": "Nome da sequência",
+      "dropFrame": "Timecode SMPTE Drop-Frame",
+      "defaultFps": "Taxa de quadros padrão",
+      "sampleRate": "Taxa de amostragem de áudio",
+      "includeEmbeddedAudio": "Incluir áudio embutido do vídeo"
+    },
+    "export": {
+      "title": "Exportar intercâmbio de linha do tempo",
+      "description": "Envie cortes, faixas, marcadores e stems de áudio para outro NLE ou DAW.",
+      "action": "Exportar…",
+      "running": "Exportando…",
+      "completed": "Linha do tempo exportada para {{path}}"
+    },
+    "import": {
+      "title": "Importar intercâmbio de linha do tempo",
+      "description": "Abra uma sequência OTIO, FCPXML 1.10, CMX 3600 EDL ou AAF de stems de áudio.",
+      "action": "Escolher arquivo…",
+      "running": "Importando…",
+      "completed": "Sequência \"{{name}}\" importada"
+    },
+    "warnings": {
+      "heading": "Avisos de intercâmbio ({{count}})",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "dismiss": "Dispensar avisos",
+      "trackBadge": "Faixa {{trackId}}",
+      "clipBadge": "Clipe {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "O intercâmbio de linha do tempo requer o motor desktop."
+    }
+  }
+}

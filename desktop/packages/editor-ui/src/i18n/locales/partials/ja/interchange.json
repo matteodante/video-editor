@@ -1,0 +1,59 @@
+{
+  "interchange": {
+    "formatLabel": "フォーマット",
+    "modes": {
+      "export": "タイムラインを書き出す",
+      "import": "タイムラインを読み込む"
+    },
+    "formats": {
+      "otio": {
+        "label": "OpenTimelineIO",
+        "description": "DaVinci Resolve や OpenTimelineIO 向けのマルチトラック編集、ギャップ、マーカー、トランジション、速度変更。"
+      },
+      "fcpxml": {
+        "label": "FCPXML 1.10",
+        "description": "プライマリストーリーライン、接続クリップ、マーカー、トランジション、タイムマップ対応の Apple FCPXML 1.10。"
+      },
+      "edl": {
+        "label": "CMX 3600 EDL",
+        "description": "SMPTE タイムコード、ディゾルブ、ワイプ、M2 速度イベント、ロケーターマーカー対応の標準 CMX 3600 EDL。"
+      },
+      "aaf": {
+        "label": "オーディオステム AAF",
+        "description": "Pro Tools、Logic、Reaper 向けのクリップゲイン、リニアフェード、マーカー、外部 WAV 参照付きマルチトラック音声 AAF。"
+      }
+    },
+    "options": {
+      "sequenceName": "シーケンス名",
+      "dropFrame": "SMPTE ドロップフレームタイムコード",
+      "defaultFps": "デフォルトフレームレート",
+      "sampleRate": "サンプルレート",
+      "includeEmbeddedAudio": "動画の埋め込み音声を含める"
+    },
+    "export": {
+      "title": "タイムライン交換を書き出す",
+      "description": "カット、トラック、マーカー、オーディオステムを他の NLE や DAW に渡します。",
+      "action": "書き出す…",
+      "running": "書き出し中…",
+      "completed": "{{path}} にタイムラインを書き出しました"
+    },
+    "import": {
+      "title": "タイムライン交換を読み込む",
+      "description": "OTIO、FCPXML 1.10、CMX 3600 EDL、またはオーディオステム AAF を開きます。",
+      "action": "ファイルを選択…",
+      "running": "読み込み中…",
+      "completed": "シーケンス「{{name}}」を読み込みました"
+    },
+    "warnings": {
+      "heading": "交換に関する注意 ({{count}})",
+      "copy": "コピー",
+      "copied": "コピー済み",
+      "dismiss": "警告を閉じる",
+      "trackBadge": "トラック {{trackId}}",
+      "clipBadge": "クリップ {{clipId}}"
+    },
+    "errors": {
+      "engineUnavailable": "タイムライン交換にはデスクトップエンジンが必要です。"
+    }
+  }
+}
