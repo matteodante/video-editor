@@ -402,6 +402,7 @@ pub fn is_warp_effect_kind(kind: &str) -> bool {
     matches!(
         kind,
         "gpu-puppet"
+            | "gpu-puppet-pin"
             | "puppet"
             | "puppet-pin"
             | "gpu-mesh-warp"
@@ -445,7 +446,7 @@ pub fn parse_warp_op_from_effect(
     };
 
     match effect.kind.as_str() {
-        "gpu-puppet" | "puppet" | "puppet-pin" => {
+        "gpu-puppet" | "gpu-puppet-pin" | "puppet" | "puppet-pin" => {
             let pins: Vec<PuppetPin> = match get_str("pins") {
                 Some(raw) => serde_json::from_str(raw)
                     .map_err(|e| format!("invalid puppet pins JSON: {e}"))?,

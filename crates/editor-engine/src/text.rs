@@ -7,7 +7,7 @@ use editor_core::text_motion::{
     GlyphMotionContext, GlyphMotionState, evaluate_glyph_motion, get_active_slot,
     segment_text_units,
 };
-use editor_text::{Face, FaceChain, Script, ShapedLine, shape_line};
+use editor_text::{Face, FaceChain, Script, ShapedLine, shape_line_with_level};
 use editor_types::text::{PathVerb, Shadow, TextDraw, TextPaint, TextShape};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -162,8 +162,20 @@ pub fn shape_text<'a>(
     text: &'a str,
     letter_spacing: f64,
 ) -> (ShapedLine, Chain<'a>) {
+    shape_text_with_direction(drawn, font, text, letter_spacing, None)
+}
+
+/// Like [`shape_text`], with an explicit UAX #9 paragraph base direction (`default_rtl`) so wrapped
+/// continuation lines of an RTL paragraph preserve RTL ordering even when starting with digits or Latin.
+pub fn shape_text_with_direction<'a>(
+    drawn: &Drawn,
+    font: &'a Font,
+    text: &'a str,
+    letter_spacing: f64,
+    default_rtl: Option<bool>,
+) -> (ShapedLine, Chain<'a>) {
     let mut chain = Chain::new(drawn, font, text);
-    let line = shape_line(text, font.size, letter_spacing, &mut chain);
+    let line = shape_line_with_level(text, font.size, letter_spacing, default_rtl, &mut chain);
     (line, chain)
 }
 
@@ -313,12 +325,13 @@ fn ink_text(
     y: f64,
     turn_mat: Option<[f64; 6]>,
     foreground: [f32; 4],
+    default_rtl: Option<bool>,
 ) -> Ink {
     let slant = if font.italic { ITALIC_SLANT } else { 0.0 };
     let bold_of = |d: &Drawn| d.bold.then(|| fake_bold_width(font.size));
     let mut fills = vec![(bold_of(drawn), Vec::new())];
     let mut colored = Vec::new();
-    let (line, chain) = shape_text(drawn, font, text, letter_spacing);
+    let (line, chain) = shape_text_with_direction(drawn, font, text, letter_spacing, default_rtl);
     for run in &line.runs {
         let run_face = chain.drawn(run.face);
         let bold = bold_of(run_face);
@@ -472,6 +485,7 @@ pub fn paint(
                 y,
                 turn_mat,
                 opaque(line.color),
+                Some(line.rtl),
             );
             if let Some((width, c)) = style.stroke {
                 push(
@@ -518,6 +532,7 @@ pub fn paint(
                     y,
                     turn_mat,
                     opaque(run.color),
+                    Some(run.rtl),
                 );
                 prepared.push((run, ink));
             }
@@ -888,6 +903,7 @@ fn paint_with_motion(
             color: [u8; 3],
             x: f64,
             char_offset: usize,
+            rtl: bool,
         }
         let segments: Vec<MotionSegment<'_>> = if line.runs.is_empty() {
             vec![MotionSegment {
@@ -897,6 +913,7 @@ fn paint_with_motion(
                 color: line.color,
                 x: line_x,
                 char_offset: 0,
+                rtl: line.rtl,
             }]
         } else {
             let mut out = Vec::with_capacity(line.runs.len());
@@ -909,6 +926,7 @@ fn paint_with_motion(
                     color: run.color,
                     x: line_x + run.offset_x,
                     char_offset,
+                    rtl: run.rtl,
                 });
                 char_offset += run.text.chars().count();
             }
@@ -923,6 +941,7 @@ fn paint_with_motion(
                 color: fill_rgb,
                 x: seg_x,
                 char_offset,
+                rtl,
             } = seg_item;
             if seg_text.is_empty() {
                 continue;
@@ -930,7 +949,8 @@ fn paint_with_motion(
             let drawn = faces(font)
                 .ok_or_else(|| format!("the font {} {} is not loaded", font.family, font.weight))?;
             let slant = if font.italic { ITALIC_SLANT } else { 0.0 };
-            let (shaped, chain) = shape_text(&drawn, font, seg_text, letter_spacing);
+            let (shaped, chain) =
+                shape_text_with_direction(&drawn, font, seg_text, letter_spacing, Some(rtl));
             let foreground = opaque(fill_rgb);
             for p in motion_glyphs(&shaped, &drawn, font, seg_text, letter_spacing, seg_x) {
                 let run_face = chain.drawn(p.face);
@@ -1206,6 +1226,7 @@ fn paint_with_animators(
                 underline: bool,
                 local_offset_x: f64,
                 char_offset: usize,
+                rtl: bool,
             }
             let raw_segs: Vec<RawSegment<'_>> = if line.runs.is_empty() {
                 vec![RawSegment {
@@ -1216,6 +1237,7 @@ fn paint_with_animators(
                     underline: line.underline,
                     local_offset_x: 0.0,
                     char_offset: 0,
+                    rtl: line.rtl,
                 }]
             } else {
                 let mut out = Vec::with_capacity(line.runs.len());
@@ -1229,6 +1251,7 @@ fn paint_with_animators(
                         underline: run.underline,
                         local_offset_x: run.offset_x,
                         char_offset,
+                        rtl: run.rtl,
                     });
                     char_offset += run.text.chars().count();
                 }
@@ -1243,6 +1266,7 @@ fn paint_with_animators(
                 underline,
                 local_offset_x,
                 char_offset,
+                rtl,
             } in raw_segs
             {
                 if seg_text.is_empty() {
@@ -1251,7 +1275,8 @@ fn paint_with_animators(
                 let drawn = faces(font).ok_or_else(|| {
                     format!("the font {} {} is not loaded", font.family, font.weight)
                 })?;
-                let (shaped, chain) = shape_text(&drawn, font, seg_text, letter_spacing);
+                let (shaped, chain) =
+                    shape_text_with_direction(&drawn, font, seg_text, letter_spacing, Some(rtl));
                 let clusters = shaped.clusters();
                 for c in &clusters {
                     let slice = seg_text.get(c.range.clone()).unwrap_or("");

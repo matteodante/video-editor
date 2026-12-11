@@ -610,6 +610,23 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/tracker.json` | `v2` | 2D point, planar, and mask tracker strings |
+| `desktop/packages/electron-main/src/bridge-ipc.ts` | `v2` | Electron main IPC registrations for native bridge handlers |
+| `desktop/packages/electron-main/src/bridge-ipc.test.ts` | `v2` | Vitest specs for Electron main bridge IPC handlers |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/item-patch.ts` | `v2` | typed item-patch helper for clip inspector sections |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/particles-section.tsx` | `v2` | clip inspector section for 3D GPU particle emitters |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/roto-keyer-section.tsx` | `v2` | clip inspector section for AI Roto and keyer matte controls |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/scene3d-section.tsx` | `v2` | clip inspector section for 3D layers, lights, extrusion, and materials |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/shape-modifiers-section.tsx` | `v2` | clip inspector section for procedural shape modifier stacks |
+| `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/vfx-tracking-warp-section.tsx` | `v2` | clip inspector section for 2D/3D tracking and warp overlays |
+| `desktop/packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx` | `v2` | toolbar host wiring feature dialogs (workspaces, plugins, interchange, multicam, collect) |
+| `desktop/packages/editor-ui/src/features/editor/components/ux-panels-regression.test.tsx` | `v2` | Vitest regression specs for clip inspector sections, toolbar dialogs, and VFX panels |
+| `desktop/packages/editor-ui/src/features/effects/components/ofx-effects-host.tsx` | `v2` | OpenFX effect parameter inspector host in the Effects panel |
+| `desktop/packages/editor-ui/src/features/effects/deps/projects-contract.ts` | `v2` | effects feature dependency contract for current project store access |
+| `desktop/packages/editor-ui/src/features/effects/stores/color-match-reference-store.ts` | `v2` | reactive store holding Shot Color Match reference clip/frame selection |
+| `desktop/packages/editor-ui/src/features/effects/utils/native-shot-color-match.ts` | `v2` | HostBridge adapter for native Rust Shot Color Match |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene3d-viewport-store.ts` | `v2` | reactive viewport state for 3D gizmos and active camera view |
+| `desktop/packages/editor-ui/src/features/preview/components/vfx-overlays-container.tsx` | `v2` | viewport container composing tracker, puppet, camera-tracker, and 3D gizmo overlays |
+| `desktop/packages/editor-ui/src/i18n/i18n-locale-sync.test.ts` | `v2` | Vitest specs verifying locale key parity across all 10 editor languages |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |

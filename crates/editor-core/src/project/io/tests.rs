@@ -2453,3 +2453,117 @@ fn new_tracks_alias_and_gltf_editorial_meta_owned() {
         "cleared originId on gltf must not resurrect"
     );
 }
+
+#[test]
+fn warp_and_plugin_effects_round_trip_and_invalidate_render_hash() {
+    use crate::effects::Param;
+    use crate::render_plan::compile_render_graph;
+    use std::collections::HashMap;
+
+    let json = project(
+        r#"{
+            "id": "v1",
+            "type": "image",
+            "trackId": "track-0",
+            "from": 0,
+            "durationInFrames": 30,
+            "mediaId": "m0",
+            "effects": [
+                {
+                    "id": "fx-puppet",
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-puppet",
+                        "params": { "pins": "[]", "density": 8, "bypassed": false }
+                    }
+                },
+                {
+                    "id": "fx-puppet-pin",
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-puppet-pin",
+                        "params": { "pins": "[]", "iterations": 6 }
+                    }
+                },
+                {
+                    "id": "fx-mesh",
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-mesh-warp",
+                        "params": { "rows": 4, "cols": 4, "grid": "{}" }
+                    }
+                },
+                {
+                    "id": "fx-bezier",
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-bezier-warp",
+                        "params": { "spec": "{}", "subdivisions": 24 }
+                    }
+                },
+                {
+                    "id": "fx-liquify",
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-liquify",
+                        "params": { "strokes": "[]", "filter": "bicubic", "distortionPct": 50 }
+                    }
+                },
+                {
+                    "id": "fx-ofx",
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "ofx.org.editor.gain",
+                        "params": { "pluginId": "org.editor.gain", "gain": 1.5, "bypassed": false }
+                    }
+                },
+                {
+                    "id": "fx-wasm",
+                    "enabled": false,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "wasm.org.editor.wasm.tint_gain",
+                        "params": { "pluginId": "org.editor.wasm.tint_gain", "mix": 0.75, "tint": "[1,0.5,0.2,1]" }
+                    }
+                }
+            ]
+        }"#,
+        "",
+    );
+
+    let parsed = Project::parse(&json).expect("parse warp + plugin effects");
+    let saved = parsed.to_json().expect("serialize warp + plugin effects");
+    let reloaded = Project::parse(&saved).expect("reload warp + plugin effects");
+
+    let effects = &reloaded.timeline.layers[0].effects;
+    assert_eq!(effects.len(), 7);
+    assert_eq!(effects[0].kind, "gpu-puppet");
+    assert_eq!(effects[1].kind, "gpu-puppet-pin");
+    assert_eq!(effects[2].kind, "gpu-mesh-warp");
+    assert_eq!(effects[3].kind, "gpu-bezier-warp");
+    assert_eq!(effects[4].kind, "gpu-liquify");
+    assert_eq!(effects[5].kind, "ofx.org.editor.gain");
+    assert_eq!(effects[5].params.get("gain"), Some(&Param::Number(1.5)));
+    assert_eq!(effects[6].kind, "wasm.org.editor.wasm.tint_gain");
+    assert!(!effects[6].enabled);
+
+    let fps = HashMap::new();
+    let g_before =
+        compile_render_graph(&reloaded, 0, (1280, 720), 0, false, &fps).expect("compile before");
+    let hash_before = g_before.node(g_before.root.unwrap()).unwrap().hash;
+    let mut toggled = reloaded;
+    toggled.timeline.layers[0].effects[6].enabled = true;
+    let g_after =
+        compile_render_graph(&toggled, 0, (1280, 720), 0, false, &fps).expect("compile after");
+    let hash_after = g_after.node(g_after.root.unwrap()).unwrap().hash;
+    assert_ne!(
+        hash_before, hash_after,
+        "toggling Effect.enabled must invalidate render graph hash"
+    );
+}

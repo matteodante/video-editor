@@ -251,6 +251,14 @@ pub const PRESENTATION_TOKENS: &[&str] = &[
 ];
 
 pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
+    (
+        "crates/editor-audio-host/src/host.rs",
+        "static NEXT_SHM_ID: AtomicU64",
+    ),
+    (
+        "crates/editor-plugins/src/ofx/host.rs",
+        "static NEXT_SHM_ID: AtomicU64",
+    ),
     ("crates/editor-vision/src/runtime.rs", "static ENVIRONMENT:"),
     ("crates/editor-vision/src/runtime.rs", "static INIT:"),
     ("crates/editor-bridge/src/lib.rs", "static REG:"),

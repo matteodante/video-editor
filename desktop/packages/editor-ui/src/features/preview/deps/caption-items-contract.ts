@@ -1,1 +1,4 @@
-export { appendVirtualTranscriptCaptionTrack } from '@/features/media-library/utils/caption-items'
+export {
+  appendVirtualTranscriptCaptionTrack,
+  materializeVirtualTranscriptCaptionsOnTimeline,
+} from '@/features/media-library/utils/caption-items'

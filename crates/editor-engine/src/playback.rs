@@ -2378,7 +2378,7 @@ fn viewer_gop_config(
         return None;
     }
     let layer = &layers[0];
-    if !layer.effects.is_empty() || layer.from != 0 {
+    if layer.effects.iter().any(|e| e.enabled) || layer.from != 0 {
         return None;
     }
     let editor_core::project::Content::Video {

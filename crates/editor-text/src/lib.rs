@@ -16,7 +16,10 @@ pub mod woff;
 
 pub use cluster::{cluster_covered, cluster_script, is_default_ignorable, is_emoji_cluster};
 pub use harfrust::{Script, Tag};
-pub use line::{ClusterGlyph, FaceChain, LineCluster, LineRun, RunCluster, ShapedLine, shape_line};
+pub use line::{
+    ClusterGlyph, FaceChain, LineCluster, LineRun, RunCluster, ShapedLine, shape_line,
+    shape_line_slice, shape_line_with_level,
+};
 
 use editor_types::text::PathVerb;
 use harfrust::{Buffer, Direction, Feature, Font, ShapeOptions, ShaperFont, shape};

@@ -319,7 +319,7 @@ describe('createWindowOpenHandler (UX-04)', () => {
   it('opens safe https URLs externally, allows controlled WindowPortal and same-origin popouts, and denies unsafe protocols', () => {
     const opened: string[] = []
     const handler = createWindowOpenHandler({
-      appScheme: 'droneclean',
+      appScheme: 'editor',
       preloadPath: '/app/preload.cjs',
       openExternal: async (url) => {
         opened.push(url)
@@ -327,8 +327,8 @@ describe('createWindowOpenHandler (UX-04)', () => {
     })
 
     // External HTTPS -> shell.openExternal + deny new BrowserWindow
-    expect(handler({ url: 'https://droneclean.app/auth/device?code=ABCD' })).toEqual({ action: 'deny' })
-    expect(opened).toEqual(['https://droneclean.app/auth/device?code=ABCD'])
+    expect(handler({ url: 'https://example.com/auth/device?code=ABCD' })).toEqual({ action: 'deny' })
+    expect(opened).toEqual(['https://example.com/auth/device?code=ABCD'])
 
     // WindowPortal about:blank / empty URL -> allow hardened popout
     const blankRes = handler({ url: 'about:blank' })
@@ -342,7 +342,7 @@ describe('createWindowOpenHandler (UX-04)', () => {
     expect(handler({ url: '' }).action).toBe('allow')
 
     // Same-origin app route -> allow with preload
-    const docsRes = handler({ url: 'droneclean://app/docs' })
+    const docsRes = handler({ url: 'editor://app/docs' })
     expect(docsRes.action).toBe('allow')
     if (docsRes.action === 'allow') {
       expect(docsRes.overrideBrowserWindowOptions?.webPreferences).toMatchObject({

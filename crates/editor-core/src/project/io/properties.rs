@@ -449,6 +449,18 @@ pub(super) fn live_preview(
     })
 }
 
+fn is_warp_effect_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "gpu-puppet" | "gpu-puppet-pin" | "gpu-mesh-warp" | "gpu-bezier-warp" | "gpu-liquify"
+    )
+}
+
+fn is_plugin_effect_kind(kind: &str) -> bool {
+    kind.strip_prefix("ofx.").is_some_and(|id| !id.is_empty())
+        || kind.strip_prefix("wasm.").is_some_and(|id| !id.is_empty())
+}
+
 pub(super) fn effects(
     map: &Map<String, Value>,
     what: &str,
@@ -493,7 +505,9 @@ pub(super) fn effects(
             )));
         }
         let kind = string(effect, "gpuEffectType", what)?;
-        if !EFFECTS.contains(&kind) {
+        let is_warp = is_warp_effect_kind(kind);
+        let is_plugin = is_plugin_effect_kind(kind);
+        if !EFFECTS.contains(&kind) && !is_warp && !is_plugin {
             if !enabled {
                 continue;
             }
@@ -515,54 +529,58 @@ pub(super) fn effects(
                         )));
                     }
                 };
-                let fits = match (&param, key.as_str()) {
-                    (Param::Bool(_), "wrap" | "preserveTransparency") => true,
-                    (
-                        Param::Text(_),
-                        "layer" | "horizontalSource" | "verticalSource" | "channel",
-                    ) => true,
-                    (
-                        Param::Number(_),
-                        "wrap"
-                        | "preserveTransparency"
-                        | "layer"
-                        | "horizontalSource"
-                        | "verticalSource"
-                        | "channel",
-                    ) => false,
-                    (
-                        Param::Bool(_),
-                        "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
-                        | "animate" | "originalColors" | "inverted" | "matchSourceColor"
-                        | "transparentBg" | "edgeDetect",
-                    ) => true,
-                    (
-                        Param::Text(_),
-                        "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize"
-                        | "lutData" | "skyColor" | "horizonColor" | "masterPoints" | "redPoints"
-                        | "greenPoints" | "bluePoints" | "colorA" | "colorB" | "dotColor"
-                        | "bgColor" | "direction" | "method" | "mode" | "palette" | "pattern"
-                        | "charset" | "glowColor" | "colorBack" | "colorShadow" | "colorHighlight"
-                        | "distortionShape" | "colorFront" | "grid" | "type" | "dotStyle" | "style"
-                        | "charSet" | "customChars" | "font" | "textColor" | "inkColor"
-                        | "paperColor" | "order" | "orientation",
-                    ) => true,
-                    (
-                        Param::Number(_),
-                        "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
-                        | "animate" | "originalColors" | "inverted" | "matchSourceColor"
-                        | "transparentBg" | "edgeDetect" | "keyColor" | "shape" | "preset"
-                        | "customStops" | "lutName" | "lutSize" | "lutData" | "skyColor"
-                        | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
-                        | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor" | "direction"
-                        | "method" | "mode" | "palette" | "pattern" | "charset" | "glowColor"
-                        | "colorBack" | "colorShadow" | "colorHighlight" | "distortionShape"
-                        | "colorFront" | "grid" | "type" | "dotStyle" | "style" | "charSet"
-                        | "customChars" | "font" | "textColor" | "inkColor" | "paperColor"
-                        | "order" | "orientation",
-                    ) => false,
-                    (Param::Number(_), _) => true,
-                    _ => false,
+                let fits = if is_warp || is_plugin {
+                    true
+                } else {
+                    match (&param, key.as_str()) {
+                        (Param::Bool(_), "wrap" | "preserveTransparency") => true,
+                        (
+                            Param::Text(_),
+                            "layer" | "horizontalSource" | "verticalSource" | "channel",
+                        ) => true,
+                        (
+                            Param::Number(_),
+                            "wrap"
+                            | "preserveTransparency"
+                            | "layer"
+                            | "horizontalSource"
+                            | "verticalSource"
+                            | "channel",
+                        ) => false,
+                        (
+                            Param::Bool(_),
+                            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
+                            | "animate" | "originalColors" | "inverted" | "matchSourceColor"
+                            | "transparentBg" | "edgeDetect",
+                        ) => true,
+                        (
+                            Param::Text(_),
+                            "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize"
+                            | "lutData" | "skyColor" | "horizonColor" | "masterPoints"
+                            | "redPoints" | "greenPoints" | "bluePoints" | "colorA" | "colorB"
+                            | "dotColor" | "bgColor" | "direction" | "method" | "mode" | "palette"
+                            | "pattern" | "charset" | "glowColor" | "colorBack" | "colorShadow"
+                            | "colorHighlight" | "distortionShape" | "colorFront" | "grid" | "type"
+                            | "dotStyle" | "style" | "charSet" | "customChars" | "font"
+                            | "textColor" | "inkColor" | "paperColor" | "order" | "orientation",
+                        ) => true,
+                        (
+                            Param::Number(_),
+                            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
+                            | "animate" | "originalColors" | "inverted" | "matchSourceColor"
+                            | "transparentBg" | "edgeDetect" | "keyColor" | "shape" | "preset"
+                            | "customStops" | "lutName" | "lutSize" | "lutData" | "skyColor"
+                            | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
+                            | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor"
+                            | "direction" | "method" | "mode" | "palette" | "pattern" | "charset"
+                            | "glowColor" | "colorBack" | "colorShadow" | "colorHighlight"
+                            | "distortionShape" | "colorFront" | "grid" | "type" | "dotStyle"
+                            | "style" | "charSet" | "customChars" | "font" | "textColor"
+                            | "inkColor" | "paperColor" | "order" | "orientation",
+                        ) => false,
+                        (Param::Number(_), _) => true,
+                        _ => false,
+                    }
                 };
                 if !fits {
                     return Err(refuse(format!(

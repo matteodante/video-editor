@@ -49,6 +49,7 @@ import { useProjectStore } from '@/features/preview/deps/projects-contract'
 import { useHdrCapabilities, useSettingsStore } from '@/features/preview/deps/settings'
 import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
 import { proxyService } from '@/features/preview/deps/media-library-contract'
+import { materializeVirtualTranscriptCaptionsOnTimeline } from '@/features/preview/deps/caption-items'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { AlertTriangle, Link2Off } from 'lucide-react'
@@ -324,17 +325,23 @@ export function buildVideoPreviewDocument(
     projectMedia,
     allItems,
   )
-  return {
-    ...file,
-    schemaVersion: '2.1',
-    metadata: effectiveMetadata,
-    ...(Object.keys(media).length > 0 ? { media } : {}),
-    timeline: {
+  const materializedTimeline = materializeVirtualTranscriptCaptionsOnTimeline(
+    {
       ...timeline,
       items,
       masterBusDb: playback.masterBusDb,
       busAudioEq: playback.busAudioEq ?? null,
     },
+    metaFps || 30,
+    metaWidth,
+    metaHeight,
+  )
+  return {
+    ...file,
+    schemaVersion: '2.1',
+    metadata: effectiveMetadata,
+    ...(Object.keys(media).length > 0 ? { media } : {}),
+    timeline: materializedTimeline,
   } as unknown as CanonicalProjectDoc
 }
 

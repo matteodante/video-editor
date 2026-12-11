@@ -2017,6 +2017,7 @@ fn hash_effects(h: &mut Sha256, effects: &[Effect]) {
     for e in effects {
         h.str(&e.id);
         h.str(&e.kind);
+        h.bool(e.enabled);
         h.u64_le(e.params.len() as u64);
         for (k, v) in &e.params {
             h.str(k);
