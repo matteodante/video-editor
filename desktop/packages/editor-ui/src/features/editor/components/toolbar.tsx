@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import {
@@ -118,6 +118,7 @@ export const Toolbar = memo(function Toolbar({
     plugin: WasmPluginDescriptor
   } | null>(null)
   const [aeReport, setAeReport] = useState<AeImportReport | null>(null)
+  const [aeProjectJson, setAeProjectJson] = useState<string | null>(null)
   const hasCaptionFiles = captionsBridge() !== null
   const [isSaveAnimating, setIsSaveAnimating] = useState(false)
   const [saveAnimationKey, setSaveAnimationKey] = useState(0)
@@ -214,6 +215,7 @@ export const Toolbar = memo(function Toolbar({
     if (jsonText === null) return
     try {
       const result = await host.plugins.importAeBridgeJson(jsonText || '{}', project.name)
+      setAeProjectJson(result.projectJson ?? null)
       setAeReport(mapAeReport(result.report))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
@@ -293,6 +295,24 @@ export const Toolbar = memo(function Toolbar({
     height: project?.height,
     fps: project ? formatProjectFps(project.fps) : undefined,
   })
+  type ToolbarFeatureDialogsPropsWithAeProject = ComponentProps<typeof ToolbarFeatureDialogs> & {
+    aeProjectJson?: string | null
+  }
+  const featureDialogProps: ToolbarFeatureDialogsPropsWithAeProject = {
+    project,
+    interchangeMode,
+    onCloseInterchange: () => setInterchangeMode(null),
+    ofxManagerOpen: showOfxManager,
+    onCloseOfxManager: () => setShowOfxManager(false),
+    wasmCandidate,
+    onCloseWasmCandidate: () => setWasmCandidate(null),
+    aeReport,
+    aeProjectJson,
+    onCloseAeReport: () => {
+      setAeReport(null)
+      setAeProjectJson(null)
+    },
+  }
 
   return (
     <div
@@ -355,17 +375,7 @@ export const Toolbar = memo(function Toolbar({
 
       <CaptionsDialog mode={captionsDialogMode} onClose={() => setCaptionsDialogMode(null)} />
 
-      <ToolbarFeatureDialogs
-        project={project}
-        interchangeMode={interchangeMode}
-        onCloseInterchange={() => setInterchangeMode(null)}
-        ofxManagerOpen={showOfxManager}
-        onCloseOfxManager={() => setShowOfxManager(false)}
-        wasmCandidate={wasmCandidate}
-        onCloseWasmCandidate={() => setWasmCandidate(null)}
-        aeReport={aeReport}
-        onCloseAeReport={() => setAeReport(null)}
-      />
+      <ToolbarFeatureDialogs {...featureDialogProps} />
 
       <div className="flex shrink-0 items-center gap-1">
         {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEBUG_PANEL === 'true') && (
