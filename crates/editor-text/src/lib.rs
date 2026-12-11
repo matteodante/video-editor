@@ -162,18 +162,8 @@ fn coverage_ranges(font_ref: &skrifa::FontRef<'_>) -> Vec<(u32, u32)> {
     ranges
 }
 
-pub fn probe_font_file(path: &std::path::Path) -> Vec<ProbedFace> {
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(str::to_ascii_lowercase);
-    if !matches!(ext.as_deref(), Some("ttf" | "otf" | "ttc")) {
-        return Vec::new();
-    }
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    let Ok(file) = FileRef::new(&bytes) else {
+pub fn probe_font_bytes(bytes: &[u8]) -> Vec<ProbedFace> {
+    let Ok(file) = FileRef::new(bytes) else {
         return Vec::new();
     };
     let probe_one = |index: u32, font_ref: skrifa::FontRef<'_>| -> Option<ProbedFace> {
@@ -226,6 +216,20 @@ pub fn probe_font_file(path: &std::path::Path) -> Vec<ProbedFace> {
             .filter_map(|i| ttc.get(i).ok().and_then(|f| probe_one(i, f)))
             .collect(),
     }
+}
+
+pub fn probe_font_file(path: &std::path::Path) -> Vec<ProbedFace> {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase);
+    if !matches!(ext.as_deref(), Some("ttf" | "otf" | "ttc")) {
+        return Vec::new();
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    probe_font_bytes(&bytes)
 }
 
 fn advances_at(reference: &skrifa::FontRef<'_>, coords: &[NormalizedCoord]) -> Arc<[f64]> {

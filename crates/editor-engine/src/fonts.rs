@@ -1,22 +1,13 @@
 use crate::text::{Drawn, Fallbacks, FontBook, chosen_weight};
 use editor_core::text::{BUNDLED_FAMILIES, Font};
-use editor_text::{Face, Script, Tag, cluster_covered, is_emoji_cluster, probe_font_file};
+use editor_text::{Face, Script, Tag, cluster_covered, is_emoji_cluster, probe_font_bytes};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 
-const WEIGHTS: &[u16] = &[100, 200, 300, 400, 500, 600, 700, 800, 900];
+pub use crate::desktop_font_provider::DesktopFontProvider;
 
-/// The fontsource subsets tried first, in this order, for what a family's `latin` subset lacks; the others follow by
-/// name.
-const SUBSET_ORDER: &[&str] = &[
-    "latin-ext",
-    "vietnamese",
-    "cyrillic",
-    "cyrillic-ext",
-    "greek",
-    "greek-ext",
-];
+const WEIGHTS: &[u16] = &[100, 200, 300, 400, 500, 600, 700, 800, 900];
 
 const ARABIC_FAMILIES: &[&str] = &[
     "Noto Sans Arabic",
@@ -54,59 +45,228 @@ const BROAD_FAMILIES: &[&str] = &[
 /// Faces never drawn as a fallback: they draw a placeholder box for every character they map.
 const NEVER_FALLBACK: &[&str] = &["LastResort"];
 
-fn package_slug(family: &str) -> String {
-    family.to_ascii_lowercase().replace(' ', "-")
+/// Encoded font payload returned by a [`FontProvider`].
+#[derive(Clone, Debug)]
+pub enum FontData {
+    /// WOFF 1.0 payload decoded via [`Face::from_woff`].
+    Woff(Vec<u8>),
+    /// Raw TrueType/OpenType/TTC bytes with a collection face index.
+    Sfnt { bytes: Arc<Vec<u8>>, index: u32 },
 }
 
-fn locate_fontsource_root() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(env_dir) = std::env::var("EDITOR_FONTS_DIR")
-        && !env_dir.is_empty()
-    {
-        candidates.push(PathBuf::from(env_dir));
+/// Metadata for a discoverable font face (system or host-supplied) that can be lazily loaded via
+/// [`FontProvider::load_system_face`].
+#[derive(Clone, Debug)]
+pub struct FontDescriptor {
+    /// Opaque provider-owned key passed back to [`FontProvider::load_system_face`].
+    pub id: String,
+    pub family: String,
+    pub weight: u16,
+    pub weight_axis: Option<(u16, u16)>,
+    pub italic: bool,
+    pub color: bool,
+    pub coverage: Arc<[(u32, u32)]>,
+}
+
+/// Transport- and platform-agnostic font source for [`BundledFontBook`] and [`crate::api::EngineApi`].
+///
+/// Desktop hosts default to [`DesktopFontProvider`], while headless, mobile, or sandboxed hosts can
+/// inject [`MemoryFontProvider`], [`NoopFontProvider`], or any custom implementation with zero
+/// filesystem coupling.
+pub trait FontProvider: Send + Sync {
+    /// Family names to eagerly load as bundled primary faces.
+    fn bundled_families(&self) -> Vec<String> {
+        BUNDLED_FAMILIES.iter().map(|s| (*s).to_owned()).collect()
     }
-    if let Ok(exe) = std::env::current_exe() {
-        for ancestor in exe.ancestors().take(8) {
-            candidates.push(ancestor.join("Resources").join("fonts").join("@fontsource"));
-            candidates.push(ancestor.join("Resources").join("fonts"));
-            candidates.push(ancestor.join("resources").join("fonts").join("@fontsource"));
-            candidates.push(ancestor.join("resources").join("fonts"));
-            candidates.push(ancestor.join("node_modules").join("@fontsource"));
-            candidates.push(
-                ancestor
-                    .join("video-editor")
-                    .join("desktop")
-                    .join("node_modules")
-                    .join("@fontsource"),
+
+    /// Loads the primary bundled face payload for `family` at `weight` (e.g. Latin subset).
+    fn load_bundled_face(&self, family: &str, weight: u16) -> Option<FontData>;
+
+    /// Loads additional script subsets for a bundled `family` at `weight`, in preferred fallback order.
+    fn load_bundled_subsets(&self, family: &str, weight: u16) -> Vec<FontData>;
+
+    /// Discovers available system or host-supplied faces for lazy loading and script fallback.
+    fn discover_system_faces(&self) -> Vec<FontDescriptor>;
+
+    /// Whether [`Self::discover_system_faces`] should run on a background thread (`true` for desktop OS
+    /// folder scans; `false` for fast in-memory or closed providers).
+    fn discover_async(&self) -> bool {
+        false
+    }
+
+    /// Loads the raw payload for a face previously advertised by [`Self::discover_system_faces`].
+    fn load_system_face(&self, id: &str) -> Option<FontData>;
+}
+
+/// Empty [`FontProvider`] for headless or sandboxed hosts that perform no font I/O.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoopFontProvider;
+
+impl FontProvider for NoopFontProvider {
+    fn bundled_families(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn load_bundled_face(&self, _family: &str, _weight: u16) -> Option<FontData> {
+        None
+    }
+
+    fn load_bundled_subsets(&self, _family: &str, _weight: u16) -> Vec<FontData> {
+        Vec::new()
+    }
+
+    fn discover_system_faces(&self) -> Vec<FontDescriptor> {
+        Vec::new()
+    }
+
+    fn load_system_face(&self, _id: &str) -> Option<FontData> {
+        None
+    }
+}
+
+/// Pure in-memory [`FontProvider`] for headless, mobile, WASM, or test hosts without filesystem access.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryFontProvider {
+    bundled: HashMap<(String, u16), FontData>,
+    subsets: HashMap<(String, u16), Vec<FontData>>,
+    system_descriptors: Vec<FontDescriptor>,
+    system_data: HashMap<String, FontData>,
+    next_id: usize,
+}
+
+impl MemoryFontProvider {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_bundled_woff(
+        &mut self,
+        family: impl Into<String>,
+        weight: u16,
+        bytes: Vec<u8>,
+    ) -> &mut Self {
+        self.bundled
+            .insert((family.into(), weight), FontData::Woff(bytes));
+        self
+    }
+
+    pub fn add_bundled_sfnt(
+        &mut self,
+        family: impl Into<String>,
+        weight: u16,
+        bytes: Arc<Vec<u8>>,
+        index: u32,
+    ) -> &mut Self {
+        self.bundled
+            .insert((family.into(), weight), FontData::Sfnt { bytes, index });
+        self
+    }
+
+    pub fn add_bundled_subset_woff(
+        &mut self,
+        family: impl Into<String>,
+        weight: u16,
+        bytes: Vec<u8>,
+    ) -> &mut Self {
+        self.subsets
+            .entry((family.into(), weight))
+            .or_default()
+            .push(FontData::Woff(bytes));
+        self
+    }
+
+    pub fn add_bundled_subset_sfnt(
+        &mut self,
+        family: impl Into<String>,
+        weight: u16,
+        bytes: Arc<Vec<u8>>,
+        index: u32,
+    ) -> &mut Self {
+        self.subsets
+            .entry((family.into(), weight))
+            .or_default()
+            .push(FontData::Sfnt { bytes, index });
+        self
+    }
+
+    /// Probes in-memory SFNT/TTF/OTF/TTC bytes and registers every contained face as a lazy system face.
+    pub fn add_system_sfnt(&mut self, bytes: Arc<Vec<u8>>) -> &mut Self {
+        for probed in probe_font_bytes(&bytes) {
+            let id = format!("mem-{}", self.next_id);
+            self.next_id += 1;
+            self.system_data.insert(
+                id.clone(),
+                FontData::Sfnt {
+                    bytes: Arc::clone(&bytes),
+                    index: probed.index,
+                },
             );
+            self.system_descriptors.push(FontDescriptor {
+                id,
+                family: probed.family,
+                weight: probed.weight,
+                weight_axis: probed.weight_axis,
+                italic: probed.italic,
+                color: probed.color,
+                coverage: Arc::from(probed.coverage),
+            });
         }
+        self
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        for ancestor in cwd.ancestors().take(6) {
-            candidates.push(ancestor.join("node_modules").join("@fontsource"));
-            candidates.push(
-                ancestor
-                    .join("video-editor")
-                    .join("desktop")
-                    .join("node_modules")
-                    .join("@fontsource"),
-            );
+
+    /// Registers an explicit descriptor and its encoded payload as a system face.
+    pub fn add_system_descriptor(
+        &mut self,
+        descriptor: FontDescriptor,
+        data: FontData,
+    ) -> &mut Self {
+        self.system_data.insert(descriptor.id.clone(), data);
+        self.system_descriptors.push(descriptor);
+        self
+    }
+}
+
+impl FontProvider for MemoryFontProvider {
+    fn bundled_families(&self) -> Vec<String> {
+        let mut set: BTreeSet<String> = self.bundled.keys().map(|(f, _)| f.clone()).collect();
+        for &fam in &BUNDLED_FAMILIES {
+            if self.bundled.keys().any(|(f, _)| f == fam) {
+                set.insert(fam.to_owned());
+            }
         }
+        set.into_iter().collect()
     }
-    #[cfg(debug_assertions)]
-    {
-        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        candidates.push(manifest_dir.join("../../desktop/node_modules/@fontsource"));
+
+    fn load_bundled_face(&self, family: &str, weight: u16) -> Option<FontData> {
+        self.bundled.get(&(family.to_owned(), weight)).cloned()
     }
-    candidates
-        .into_iter()
-        .find(|dir| dir.join("inter").join("files").is_dir())
+
+    fn load_bundled_subsets(&self, family: &str, weight: u16) -> Vec<FontData> {
+        self.subsets
+            .get(&(family.to_owned(), weight))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn discover_system_faces(&self) -> Vec<FontDescriptor> {
+        self.system_descriptors.clone()
+    }
+
+    fn load_system_face(&self, id: &str) -> Option<FontData> {
+        self.system_data.get(id).cloned()
+    }
+}
+
+fn decode_font_data(data: FontData) -> Option<Face> {
+    match data {
+        FontData::Woff(bytes) => Face::from_woff(&bytes).ok(),
+        FontData::Sfnt { bytes, index } => Face::from_shared(bytes, index).ok(),
+    }
 }
 
 #[derive(Clone)]
 struct SystemCandidate {
-    path: PathBuf,
-    index: u32,
+    id: String,
     italic: bool,
     /// The `wght` a variable face is instanced at for this weight (none: the face as it is).
     instance: Option<u16>,
@@ -131,8 +291,6 @@ struct SystemFonts {
     weights: HashMap<String, Vec<u16>>,
     candidates: HashMap<(String, u16), SystemCandidate>,
     faces: HashMap<(String, u16), Arc<Face>>,
-    /// Each font file's bytes, read once and shared by its faces and their instances.
-    files: HashMap<PathBuf, Arc<Vec<u8>>>,
     /// The families the last fallback stage tries, in order.
     order: Vec<String>,
 }
@@ -169,113 +327,38 @@ impl ScanSync {
     }
 }
 
-fn system_font_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    #[cfg(target_os = "macos")]
-    {
-        dirs.push(PathBuf::from("/System/Library/Fonts"));
-        dirs.push(PathBuf::from("/Library/Fonts"));
-        if let Ok(home) = std::env::var("HOME")
-            && !home.is_empty()
-        {
-            dirs.push(PathBuf::from(home).join("Library").join("Fonts"));
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_owned());
-        dirs.push(PathBuf::from(windir).join("Fonts"));
-        if let Ok(local) = std::env::var("LOCALAPPDATA")
-            && !local.is_empty()
-        {
-            dirs.push(
-                PathBuf::from(local)
-                    .join("Microsoft")
-                    .join("Windows")
-                    .join("Fonts"),
-            );
-        }
-    }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    {
-        dirs.push(PathBuf::from("/usr/share/fonts"));
-        dirs.push(PathBuf::from("/usr/local/share/fonts"));
-        if let Ok(home) = std::env::var("HOME")
-            && !home.is_empty()
-        {
-            dirs.push(
-                PathBuf::from(home)
-                    .join(".local")
-                    .join("share")
-                    .join("fonts"),
-            );
-        }
-    }
-    dirs
-}
-
-fn collect_font_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
-    if depth == 0 || !dir.is_dir() {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        if meta.is_dir() {
-            collect_font_files(&path, depth - 1, out);
-        } else if meta.is_file() {
-            let ext = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(str::to_ascii_lowercase);
-            if matches!(ext.as_deref(), Some("ttf" | "otf" | "ttc")) {
-                out.push(path);
-            }
-        }
-    }
-}
-
-/// The faces of `files`, each family's weights (a variable face's `wght` range adding every hundred within it) and
-/// the characters each face maps, so fallback can pick a face without opening a file.
-fn index_font_files(mut files: Vec<PathBuf>) -> SystemFonts {
-    files.sort();
+/// Indexes discovered [`FontDescriptor`]s, expanding variable faces' `wght` ranges into every
+/// hundred within range so fallback can pick a face without loading bytes eagerly.
+fn index_descriptors(descriptors: Vec<FontDescriptor>) -> SystemFonts {
     let mut weight_sets: HashMap<String, BTreeSet<u16>> = HashMap::new();
     let mut candidates: HashMap<(String, u16), SystemCandidate> = HashMap::new();
-    for path in files {
-        for probed in probe_font_file(&path) {
-            let coverage: Arc<[(u32, u32)]> = Arc::from(probed.coverage);
-            let mut offer = |weight: u16, instance: Option<u16>| {
-                weight_sets
-                    .entry(probed.family.clone())
-                    .or_default()
-                    .insert(weight);
-                let candidate = SystemCandidate {
-                    path: path.clone(),
-                    index: probed.index,
-                    italic: probed.italic,
-                    instance,
-                    color: probed.color,
-                    coverage: Arc::clone(&coverage),
-                };
-                let key = (probed.family.clone(), weight);
-                let replace = candidates
-                    .get(&key)
-                    .is_none_or(|existing| candidate.rank() < existing.rank());
-                if replace {
-                    candidates.insert(key, candidate);
-                }
+    for probed in descriptors {
+        let coverage = probed.coverage;
+        let mut offer = |weight: u16, instance: Option<u16>| {
+            weight_sets
+                .entry(probed.family.clone())
+                .or_default()
+                .insert(weight);
+            let candidate = SystemCandidate {
+                id: probed.id.clone(),
+                italic: probed.italic,
+                instance,
+                color: probed.color,
+                coverage: Arc::clone(&coverage),
             };
-            offer(probed.weight, None);
-            if let Some((lo, hi)) = probed.weight_axis {
-                for &w in WEIGHTS {
-                    if (lo..=hi).contains(&w) && w != probed.weight {
-                        offer(w, Some(w));
-                    }
+            let key = (probed.family.clone(), weight);
+            let replace = candidates
+                .get(&key)
+                .is_none_or(|existing| candidate.rank() < existing.rank());
+            if replace {
+                candidates.insert(key, candidate);
+            }
+        };
+        offer(probed.weight, None);
+        if let Some((lo, hi)) = probed.weight_axis {
+            for &w in WEIGHTS {
+                if (lo..=hi).contains(&w) && w != probed.weight {
+                    offer(w, Some(w));
                 }
             }
         }
@@ -300,17 +383,8 @@ fn index_font_files(mut files: Vec<PathBuf>) -> SystemFonts {
         weights,
         candidates,
         faces: HashMap::new(),
-        files: HashMap::new(),
         order,
     }
-}
-
-fn scan_system_fonts(dirs: &[PathBuf]) -> SystemFonts {
-    let mut files = Vec::new();
-    for dir in dirs {
-        collect_font_files(dir, 4, &mut files);
-    }
-    index_font_files(files)
 }
 
 /// The regional style a Han character is drawn in, from the text around it.
@@ -376,7 +450,7 @@ struct FallbackKey {
 }
 
 struct Inner {
-    root: Option<PathBuf>,
+    provider: Arc<dyn FontProvider>,
     bundled_weights: HashMap<String, Vec<u16>>,
     bundled_faces: FaceMap,
     /// A bundled family's subsets other than `latin` at one weight, loaded the first time a cluster needs them.
@@ -387,43 +461,45 @@ struct Inner {
     found: Mutex<HashMap<FallbackKey, Option<Drawn>>>,
 }
 
+#[derive(Clone)]
 pub struct BundledFontBook {
     inner: Arc<Inner>,
 }
 
-fn load_bundled(root: &Path) -> (HashMap<String, Vec<u16>>, FaceMap) {
+fn load_bundled(provider: &dyn FontProvider) -> (HashMap<String, Vec<u16>>, FaceMap) {
     let mut weights = HashMap::new();
     let mut faces = HashMap::new();
-    for &family in &BUNDLED_FAMILIES {
-        let slug = package_slug(family);
-        let files_dir = root.join(&slug).join("files");
-        if !files_dir.is_dir() {
-            continue;
-        }
+    for family in provider.bundled_families() {
         let mut loaded = Vec::new();
         for &w in WEIGHTS {
-            let file = files_dir.join(format!("{slug}-latin-{w}-normal.woff"));
-            let Ok(bytes) = std::fs::read(&file) else {
+            let Some(data) = provider.load_bundled_face(&family, w) else {
                 continue;
             };
-            if let Ok(face) = Face::from_woff(&bytes) {
-                faces.insert((family.to_owned(), w), Arc::new(face));
+            if let Some(face) = decode_font_data(data) {
+                faces.insert((family.clone(), w), Arc::new(face));
                 loaded.push(w);
             }
         }
         if !loaded.is_empty() {
-            weights.insert(family.to_owned(), loaded);
+            weights.insert(family, loaded);
         }
     }
     (weights, faces)
 }
 
 impl BundledFontBook {
-    fn build(root: Option<&Path>, system: SystemFonts, scan_done: bool) -> Self {
-        let (bundled_weights, bundled_faces) = root.map(load_bundled).unwrap_or_default();
-        BundledFontBook {
+    /// Builds a font book backed by any pluggable [`FontProvider`].
+    pub fn from_provider(provider: Arc<dyn FontProvider>) -> Self {
+        let (bundled_weights, bundled_faces) = load_bundled(provider.as_ref());
+        let run_async = provider.discover_async();
+        let (system, scan_done) = if run_async {
+            (SystemFonts::default(), false)
+        } else {
+            (index_descriptors(provider.discover_system_faces()), true)
+        };
+        let book = BundledFontBook {
             inner: Arc::new(Inner {
-                root: root.map(Path::to_path_buf),
+                provider,
                 bundled_weights,
                 bundled_faces,
                 subsets: Mutex::new(HashMap::new()),
@@ -431,39 +507,44 @@ impl BundledFontBook {
                 scan: ScanSync::new(scan_done),
                 found: Mutex::new(HashMap::new()),
             }),
+        };
+        if run_async {
+            let inner = Arc::clone(&book.inner);
+            if std::thread::Builder::new()
+                .name("os-font-scan".into())
+                .spawn(move || inner.scan_system())
+                .is_err()
+            {
+                book.inner.scan_system();
+            }
         }
+        book
     }
 
-    /// The fontsource families under `root`, with no system faces.
+    /// The bundled font families under `root`, with no system faces.
     pub fn load_from(root: &Path, _all_catalog: bool) -> Self {
-        Self::build(Some(root), SystemFonts::default(), true)
+        Self::from_provider(Arc::new(DesktopFontProvider::from_bundled_root(root)))
     }
 
-    /// The fontsource families under `root` (if any) and, as the system's faces, exactly the font files `files`.
+    /// The bundled font families under `root` (if any) and, as the system's faces, exactly `files`.
     pub fn from_files(root: Option<&Path>, files: &[PathBuf]) -> Self {
-        Self::build(root, index_font_files(files.to_vec()), true)
+        Self::from_provider(Arc::new(DesktopFontProvider::from_files(
+            root.map(Path::to_path_buf),
+            files.to_vec(),
+        )))
     }
 
     fn new_shared() -> Self {
-        let book = Self::build(
-            locate_fontsource_root().as_deref(),
-            SystemFonts::default(),
-            false,
-        );
-        let inner = Arc::clone(&book.inner);
-        if std::thread::Builder::new()
-            .name("os-font-scan".into())
-            .spawn(move || inner.scan_system())
-            .is_err()
-        {
-            book.inner.scan_system();
-        }
-        book
+        Self::from_provider(Arc::new(DesktopFontProvider::system()))
     }
 
     pub fn shared() -> &'static Self {
         static BOOK: OnceLock<BundledFontBook> = OnceLock::new();
         BOOK.get_or_init(Self::new_shared)
+    }
+
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     pub fn family_count(&self) -> usize {
@@ -482,7 +563,7 @@ impl BundledFontBook {
 
 impl Inner {
     fn scan_system(&self) {
-        let indexed = scan_system_fonts(&system_font_dirs());
+        let indexed = index_descriptors(self.provider.discover_system_faces());
         if let Ok(mut guard) = self.system.write() {
             *guard = indexed;
         }
@@ -507,26 +588,20 @@ impl Inner {
             return Some(Arc::clone(face));
         }
         self.scan.wait();
-        let (candidate, bytes) = {
+        let candidate = {
             let sys = self.system.read().ok()?;
             if let Some(face) = sys.faces.get(&key) {
                 return Some(Arc::clone(face));
             }
-            let candidate = sys.candidates.get(&key)?.clone();
-            let bytes = sys.files.get(&candidate.path).cloned();
-            (candidate, bytes)
+            sys.candidates.get(&key)?.clone()
         };
-        let bytes = match bytes {
-            Some(bytes) => bytes,
-            None => Arc::new(std::fs::read(&candidate.path).ok()?),
-        };
-        let face = Face::from_shared(Arc::clone(&bytes), candidate.index).ok()?;
+        let data = self.provider.load_system_face(&candidate.id)?;
+        let face = decode_font_data(data)?;
         let face = Arc::new(match candidate.instance {
             Some(w) => face.instance(&[(Tag::new(b"wght"), f32::from(w))]),
             None => face,
         });
         if let Ok(mut sys) = self.system.write() {
-            sys.files.entry(candidate.path).or_insert(bytes);
             return Some(Arc::clone(sys.faces.entry(key).or_insert(face)));
         }
         Some(face)
@@ -548,39 +623,11 @@ impl Inner {
         if let Some(found) = self.subsets.lock().ok().and_then(|s| s.get(&key).cloned()) {
             return found;
         }
-        let slug = package_slug(family);
-        let prefix = format!("{slug}-");
-        let suffix = format!("-{weight}-normal.woff");
-        let mut named: Vec<(usize, String, PathBuf)> = self
-            .root
-            .as_ref()
-            .and_then(|root| std::fs::read_dir(root.join(&slug).join("files")).ok())
+        let faces: Arc<[Arc<Face>]> = self
+            .provider
+            .load_bundled_subsets(family, weight)
             .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().into_string().ok()?;
-                let subset = name
-                    .strip_prefix(&prefix)?
-                    .strip_suffix(&suffix)?
-                    .to_owned();
-                if subset == "latin" || subset.contains("italic") {
-                    return None;
-                }
-                let rank = SUBSET_ORDER
-                    .iter()
-                    .position(|s| *s == subset)
-                    .unwrap_or(SUBSET_ORDER.len());
-                Some((rank, subset, entry.path()))
-            })
-            .collect();
-        named.sort();
-        let faces: Arc<[Arc<Face>]> = named
-            .into_iter()
-            .filter_map(|(_, _, path)| {
-                let bytes = std::fs::read(path).ok()?;
-                Face::from_woff(&bytes).ok().map(Arc::new)
-            })
+            .filter_map(|data| decode_font_data(data).map(Arc::new))
             .collect();
         if let Ok(mut s) = self.subsets.lock() {
             s.insert(key, Arc::clone(&faces));
@@ -714,6 +761,34 @@ mod tests {
         assert!(book.weights("Inter").contains(&400));
         assert!(book.face("Inter", 400).is_some());
         assert!(book.face("Inter", 700).is_some());
+    }
+
+    #[test]
+    fn noop_font_provider_exposes_no_fonts_without_scanning_disk() {
+        let book = BundledFontBook::from_provider(Arc::new(NoopFontProvider));
+        assert_eq!(book.family_count(), 0);
+        assert!(book.available_families().is_empty());
+        assert!(book.face("Inter", 400).is_none());
+    }
+
+    #[test]
+    fn memory_font_provider_loads_bundled_and_system_faces_without_os_scan() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-text/tests/fonts/test-bitmap-cbdt.ttf");
+        let sfnt = Arc::new(std::fs::read(&fixture).expect("read fixture font"));
+        let mut provider = MemoryFontProvider::new();
+        provider
+            .add_bundled_sfnt("InMemorySans", 400, Arc::clone(&sfnt), 0)
+            .add_system_sfnt(Arc::clone(&sfnt));
+        let book = BundledFontBook::from_provider(Arc::new(provider));
+        assert_eq!(book.family_count(), 1);
+        assert_eq!(book.weights("InMemorySans"), vec![400]);
+        assert!(book.face("InMemorySans", 400).is_some());
+        assert!(
+            book.available_families()
+                .iter()
+                .any(|f| f == "InMemorySans")
+        );
     }
 
     #[test]

@@ -7,6 +7,23 @@ use std::fmt;
 use std::path::Path;
 use std::ptr;
 
+#[cfg(target_os = "macos")]
+#[path = "decode_macos.rs"]
+mod platform;
+#[cfg(not(any(target_os = "macos", windows)))]
+#[path = "decode_other.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "decode_windows.rs"]
+mod platform;
+
+#[cfg(windows)]
+pub use platform::D3d11Device;
+#[cfg(windows)]
+pub(crate) use platform::d3d11_device_context;
+#[cfg(target_os = "macos")]
+pub use platform::prewarm_hardware_decoder;
+
 pub const HELD_OUTSIDE_THE_DECODER: usize = 4;
 const PTS_MATCH_TOLERANCE_SECONDS: f64 = 1e-4;
 
@@ -15,100 +32,6 @@ pub enum Backend {
     VideoToolbox,
     #[cfg(windows)]
     D3d11(D3d11Device),
-}
-
-#[cfg(windows)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct D3d11Device(ptr::NonNull<c_void>);
-
-#[cfg(windows)]
-#[repr(C)]
-struct ComTable {
-    query_interface: unsafe extern "system" fn(*mut c_void, *const c_void, *mut *mut c_void) -> i32,
-    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-    release: unsafe extern "system" fn(*mut c_void) -> u32,
-}
-
-#[cfg(windows)]
-impl D3d11Device {
-    pub fn try_take(device: impl editor_types::NativeDecoderDevice) -> Result<Self, DecodeError> {
-        ptr::NonNull::new(device.into_raw())
-            .map(Self)
-            .ok_or_else(|| plain_error("D3d11Device::try_take", "null D3D11 device pointer"))
-    }
-
-    fn table(&self) -> &ComTable {
-        // SAFETY: a COM object starts with the pointer to its table of functions, which outlives every reference
-        unsafe { &**(self.0.as_ptr() as *const *const ComTable) }
-    }
-
-    /// The device's pointer, with this value's reference, for FFmpeg to take.
-    fn into_raw(self) -> *mut c_void {
-        let raw = self.0.as_ptr();
-        std::mem::forget(self);
-        raw
-    }
-}
-
-#[cfg(windows)]
-impl Clone for D3d11Device {
-    fn clone(&self) -> Self {
-        // SAFETY: the object is alive while `self` holds its reference
-        unsafe { (self.table().add_ref)(self.0.as_ptr()) };
-        Self(self.0)
-    }
-}
-
-#[cfg(windows)]
-impl Drop for D3d11Device {
-    fn drop(&mut self) {
-        // SAFETY: gives back the reference `self` holds
-        unsafe { (self.table().release)(self.0.as_ptr()) };
-    }
-}
-
-// SAFETY: a COM pointer to a multithread-protected D3D11 device, only handed to FFmpeg.
-#[cfg(windows)]
-unsafe impl Send for D3d11Device {}
-#[cfg(windows)]
-unsafe impl Sync for D3d11Device {}
-
-/// The head of FFmpeg 9.0.2's `AVD3D11VADeviceContext` (libavutil/hwcontext_d3d11va.h), whose first field is the
-/// device: only that field is written, before `av_hwdevice_ctx_init` fills the rest (the immediate context, the video
-/// device and context, the default lock).
-#[cfg(windows)]
-#[repr(C)]
-struct D3d11DeviceContextHead {
-    device: *mut c_void,
-}
-
-/// An FFmpeg D3D11VA device context on the engine's D3D11 device. FFmpeg takes `shared`'s reference and releases it
-/// with the context.
-///
-/// # Safety
-/// `shared` is a D3D11 device.
-#[cfg(windows)]
-pub(crate) unsafe fn d3d11_device_context(
-    shared: D3d11Device,
-) -> Result<*mut ff::AVBufferRef, DecodeError> {
-    // SAFETY: a fresh context; its hwctx is FFmpeg 9.0.2's AVD3D11VADeviceContext, whose first field is the device
-    unsafe {
-        let mut device = ff::av_hwdevice_ctx_alloc(ff::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA);
-        if device.is_null() {
-            return Err(plain_error(
-                "av_hwdevice_ctx_alloc(d3d11va)",
-                "out of memory",
-            ));
-        }
-        let context = (*device).data as *mut ff::AVHWDeviceContext;
-        (*((*context).hwctx as *mut D3d11DeviceContextHead)).device = shared.into_raw();
-        let r = ff::av_hwdevice_ctx_init(device);
-        if r < 0 {
-            ff::av_buffer_unref(&mut device);
-            return Err(av_error("av_hwdevice_ctx_init(d3d11va)", r));
-        }
-        Ok(device)
-    }
 }
 
 #[derive(Debug)]
@@ -172,14 +95,6 @@ pub struct HwSurface {
 // CVPixelBuffers may be used and released from any thread.
 unsafe impl Send for HwSurface {}
 unsafe impl Sync for HwSurface {}
-
-impl HwSurface {
-    #[cfg(target_os = "macos")]
-    pub fn cv_pixel_buffer(&self) -> *mut c_void {
-        // SAFETY: self.frame is a valid VIDEOTOOLBOX frame for as long as self lives.
-        unsafe { (*self.frame).data[3] as *mut c_void }
-    }
-}
 
 // SAFETY: the frame's platform surface, valid while the AVFrame (owned by self) lives: data[3] is the CVPixelBufferRef
 // of a VIDEOTOOLBOX frame; for a D3D11 frame, the address of data[0] (its ID3D11Texture2D), followed by data[1] (its
@@ -664,29 +579,6 @@ pub fn live_decoders() -> usize {
     LIVE_DECODERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Two 64x64 frames of the testsrc2 test clip in HEVC Main 10, as the editor's own exporter writes them (1.8 KB).
-#[cfg(target_os = "macos")]
-const WARMUP_CLIP: &[u8] = include_bytes!("../assets/decode-warmup.mp4");
-
-/// Decodes one frame of a tiny clip with VideoToolbox, once per process, so the first clip a user opens does not pay
-/// for starting the hardware decoder: in the app on an M4, a 4K HEVC first frame took 147 ms in a process that had not
-/// decoded yet and 73 ms after one decode had run. The clip goes through a temporary file, removed at once.
-#[cfg(target_os = "macos")]
-pub fn prewarm_hardware_decoder() -> Result<(), DecodeError> {
-    static RAN: std::sync::Once = std::sync::Once::new();
-    let mut result = Ok(());
-    RAN.call_once(|| {
-        let path =
-            std::env::temp_dir().join(format!("editor-decode-warmup-{}.mp4", std::process::id()));
-        result = std::fs::write(&path, WARMUP_CLIP)
-            .map_err(|e| plain_error("prewarm", e.to_string()))
-            .and_then(|()| VideoDecoder::open(&path, Backend::VideoToolbox))
-            .and_then(|mut decoder| decoder.next_frame().map(drop));
-        let _ = std::fs::remove_file(&path);
-    });
-    result
-}
-
 pub struct SoftwareDecoder(VideoDecoder);
 
 impl SoftwareDecoder {
@@ -747,41 +639,6 @@ impl SoftwareDecoder {
     ) -> Result<(Option<f64>, bool), DecodeError> {
         self.0.decode_gop_through_of(seconds, on_frame)
     }
-}
-
-unsafe extern "C" fn pick_videotoolbox(
-    _ctx: *mut ff::AVCodecContext,
-    formats: *const ff::AVPixelFormat::Type,
-) -> ff::AVPixelFormat::Type {
-    let mut p = formats;
-    // SAFETY: FFmpeg passes a list terminated by AV_PIX_FMT_NONE.
-    unsafe {
-        while *p != ff::AVPixelFormat::AV_PIX_FMT_NONE {
-            if *p == ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX {
-                return *p;
-            }
-            p = p.add(1);
-        }
-    }
-    ff::AVPixelFormat::AV_PIX_FMT_NONE
-}
-
-#[cfg(windows)]
-unsafe extern "C" fn pick_d3d11(
-    _ctx: *mut ff::AVCodecContext,
-    formats: *const ff::AVPixelFormat::Type,
-) -> ff::AVPixelFormat::Type {
-    let mut p = formats;
-    // SAFETY: FFmpeg passes a list terminated by AV_PIX_FMT_NONE.
-    unsafe {
-        while *p != ff::AVPixelFormat::AV_PIX_FMT_NONE {
-            if *p == ff::AVPixelFormat::AV_PIX_FMT_D3D11 {
-                return *p;
-            }
-            p = p.add(1);
-        }
-    }
-    ff::AVPixelFormat::AV_PIX_FMT_NONE
 }
 
 pub(crate) fn checked_build() -> Result<(), DecodeError> {
@@ -879,8 +736,6 @@ impl VideoDecoder {
         backend: Option<Backend>,
         max_held_surfaces: usize,
     ) -> Result<Self, DecodeError> {
-        #[cfg(not(windows))]
-        let _ = max_held_surfaces;
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain_error("open", "path has a NUL"))?;
@@ -964,31 +819,8 @@ impl VideoDecoder {
             }
             match backend {
                 None => (*decoder.codec).thread_count = 0,
-                Some(Backend::VideoToolbox) => {
-                    (*decoder.codec).thread_count = 1;
-                    let mut device: *mut ff::AVBufferRef = ptr::null_mut();
-                    let r = ff::av_hwdevice_ctx_create(
-                        &mut device,
-                        ff::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
-                        ptr::null(),
-                        ptr::null_mut(),
-                        0,
-                    );
-                    if r < 0 {
-                        return Err(av_error("av_hwdevice_ctx_create(videotoolbox)", r));
-                    }
-                    (*decoder.codec).hw_device_ctx = device;
-                    (*decoder.codec).get_format = Some(pick_videotoolbox);
-                }
-                #[cfg(windows)]
-                Some(Backend::D3d11(shared)) => {
-                    (*decoder.codec).thread_count = 1;
-                    (*decoder.codec).hw_device_ctx = d3d11_device_context(shared)?;
-                    (*decoder.codec).get_format = Some(pick_d3d11);
-                    // D3D11VA decodes into a pool of surfaces fixed now: room for the frames a caller holds besides
-                    // the decoder's own references
-                    (*decoder.codec).extra_hw_frames =
-                        max_held_surfaces.min(HELD_OUTSIDE_THE_DECODER) as i32;
+                Some(hw) => {
+                    platform::configure_hw_decoder(decoder.codec, hw, max_held_surfaces)?;
                 }
             }
             (*decoder.codec).pkt_timebase = (*stream).time_base;

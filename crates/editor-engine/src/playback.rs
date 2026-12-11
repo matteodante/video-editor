@@ -92,10 +92,15 @@ struct RenderProjectSetup {
     size: Option<(u32, u32)>,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     disk_cache: Option<DiskCacheConfig>,
+    font_book: Option<crate::fonts::BundledFontBook>,
 }
 
 impl RenderProjectSetup {
-    fn from_setup(setup: ProjectSetup, is_media_viewer: bool) -> Self {
+    fn from_setup(
+        setup: ProjectSetup,
+        is_media_viewer: bool,
+        font_book: Option<crate::fonts::BundledFontBook>,
+    ) -> Self {
         let project = if is_media_viewer {
             RenderProject::from_already_expanded_media_viewer(setup.project)
         } else {
@@ -108,6 +113,7 @@ impl RenderProjectSetup {
             size: setup.size,
             stage_provider: setup.stage_provider,
             disk_cache: setup.disk_cache,
+            font_book,
         }
     }
 
@@ -659,13 +665,36 @@ where
         budget: MemoryBudget,
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
-        Self::spawn_project_with_scopes_and_budget(
+        Self::spawn_project_with_budget_and_fonts(
             gpu,
             setup,
             presenter,
             Arc::new(ColorSpaceRegistry::with_defaults()),
+            budget,
+            None,
+            on_frame,
+        )
+    }
+
+    pub fn spawn_project_with_budget_and_fonts(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        budget: MemoryBudget,
+        font_book: Option<crate::fonts::BundledFontBook>,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
+        Self::spawn_project_inner(
+            gpu,
+            setup,
+            presenter,
+            color_spaces,
             None,
             budget,
+            AudioSink::Device,
+            false,
+            font_book,
             on_frame,
             |_| {},
         )
@@ -713,6 +742,7 @@ where
             budget,
             AudioSink::Device,
             false,
+            None,
             on_frame,
             on_scope,
         )
@@ -743,6 +773,7 @@ where
             budget,
             sink,
             true,
+            None,
             on_frame,
             |_| {},
         )
@@ -758,12 +789,13 @@ where
         budget: MemoryBudget,
         sink: AudioSink,
         is_media_viewer: bool,
+        font_book: Option<crate::fonts::BundledFontBook>,
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
         // Playback draws Motion Graphics Template instances as their own compositions.
         // A media viewer's one-layer project carries no templates, so skip expansion on open.
-        let setup = RenderProjectSetup::from_setup(setup, is_media_viewer);
+        let setup = RenderProjectSetup::from_setup(setup, is_media_viewer, font_book);
         let size = setup.render_size();
         if presenter.size() != size {
             return Err(EngineError(format!(
@@ -2289,6 +2321,12 @@ fn produce_project<P: FramePresenter>(
             return;
         }
     };
+    kits.texts.set_font_book(
+        setup
+            .font_book
+            .clone()
+            .unwrap_or_else(|| crate::fonts::BundledFontBook::shared().clone()),
+    );
     let presenter_format = presenter.lock().unwrap_or_else(|e| e.into_inner()).format();
     let blit = kits.take_blit(&gpu.device, presenter_format);
     let blit = serve_project(
