@@ -262,17 +262,20 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
     ("crates/editor-vision/src/runtime.rs", "static ENVIRONMENT:"),
     ("crates/editor-vision/src/runtime.rs", "static INIT:"),
     ("crates/editor-bridge/src/lib.rs", "static REG:"),
-    ("crates/editor-bridge/src/lib.rs", "static JOBS:"),
+    ("crates/editor-bridge/src/media_tasks.rs", "static JOBS:"),
     (
-        "crates/editor-bridge/src/lib.rs",
+        "crates/editor-bridge/src/media_tasks.rs",
         "static NEXT_THUMB_TMP_SEQ: AtomicU64",
     ),
-    ("crates/editor-bridge/src/lib.rs", "static EXPORT_JOBS:"),
+    (
+        "crates/editor-bridge/src/export_jobs.rs",
+        "static EXPORT_JOBS:",
+    ),
     ("crates/editor-bridge/src/roto.rs", "static REG:"),
     ("crates/editor-bridge/src/plugins.rs", "static OFX_HOST:"),
     ("crates/editor-bridge/src/transcribe.rs", "static JOBS:"),
     (
-        "crates/editor-bridge/src/lib.rs",
+        "crates/editor-bridge/src/export_jobs.rs",
         "static NEXT_EXPORT_ID: AtomicUsize",
     ),
     (
@@ -309,11 +312,11 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
     ),
     ("crates/editor-engine/src/scene.rs", "static CACHE:"),
     (
-        "crates/editor-engine/src/playback.rs",
+        "crates/editor-engine/src/playback/mod.rs",
         "static LIVE_THREADS: AtomicUsize",
     ),
     (
-        "crates/editor-engine/src/playback.rs",
+        "crates/editor-engine/src/playback/kits.rs",
         "static PARKED_KITS: Mutex<ParkedKits>",
     ),
     (
@@ -1007,7 +1010,7 @@ pub const CREATE_TEXTURE_ALLOWLIST: &[&str] = &[
     "crates/editor-engine/src/api.rs",
     "crates/editor-engine/src/export.rs",
     "crates/editor-engine/src/gop_cache.rs",
-    "crates/editor-engine/src/playback.rs",
+    "crates/editor-engine/src/playback/producer.rs",
     "crates/editor-engine/src/player.rs",
     "crates/editor-engine/src/pool.rs",
     "crates/editor-engine/src/proxy.rs",
@@ -1015,7 +1018,7 @@ pub const CREATE_TEXTURE_ALLOWLIST: &[&str] = &[
     "crates/editor-engine/src/video.rs",
     "crates/editor-gpu/src/color.rs",
     "crates/editor-gpu/src/compositing/mod.rs",
-    "crates/editor-gpu/src/effect_chain/mod.rs",
+    "crates/editor-gpu/src/effect_chain/data_cache.rs",
     "crates/editor-gpu/src/effects/blur.rs",
     "crates/editor-gpu/src/input_color.rs",
     "crates/editor-gpu/src/pool.rs",
@@ -1050,7 +1053,7 @@ pub fn create_texture_problems(ve_root: &Path, prefix: &str) -> Vec<String> {
             continue;
         };
         let rel = rel_path.to_string_lossy().replace('\\', "/");
-        if CREATE_TEXTURE_ALLOWLIST.contains(&rel.as_str()) {
+        if rel.ends_with("/tests.rs") || CREATE_TEXTURE_ALLOWLIST.contains(&rel.as_str()) {
             continue;
         }
         let Ok(code) = std::fs::read_to_string(&file) else {
