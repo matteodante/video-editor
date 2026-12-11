@@ -15,19 +15,37 @@ use std::sync::Arc;
 
 const RATE: u32 = 48_000;
 
+fn active_target_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    let exe = std::env::current_exe().ok()?;
+    for ancestor in exe.ancestors() {
+        let name = ancestor.file_name().and_then(|s| s.to_str());
+        if matches!(name, Some("debug" | "release")) {
+            return ancestor.parent().map(Path::to_path_buf);
+        }
+    }
+    None
+}
+
 fn ensure_worker_binary() -> PathBuf {
     if let Ok(path) = resolve_worker_binary(None) {
         return path;
     }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let status = Command::new(cargo)
-        .args([
-            "build",
-            "-p",
-            "editor-audio-host",
-            "--bin",
-            "editor-audio-worker",
-        ])
+    let mut cmd = Command::new(cargo);
+    cmd.args([
+        "build",
+        "-p",
+        "editor-audio-host",
+        "--bin",
+        "editor-audio-worker",
+    ]);
+    if let Some(target_dir) = active_target_dir() {
+        cmd.arg("--target-dir").arg(target_dir);
+    }
+    let status = cmd
         .status()
         .expect("run cargo build for editor-audio-worker");
     assert!(status.success(), "building editor-audio-worker failed");

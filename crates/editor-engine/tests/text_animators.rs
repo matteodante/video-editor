@@ -46,7 +46,9 @@ fn outline_bbox(verbs: &[PathVerb]) -> Option<(f32, f32, f32, f32)> {
     lo_x.is_finite().then_some((lo_x, lo_y, hi_x, hi_y))
 }
 
-fn fill_bboxes(paint: &TextPaint) -> Vec<((f32, f32, f32, f32), [f32; 4])> {
+type BboxColor = ((f32, f32, f32, f32), [f32; 4]);
+
+fn fill_bboxes(paint: &TextPaint) -> Vec<BboxColor> {
     let mut out = Vec::new();
     for d in &paint.draws {
         if d.shadow.is_some() {
@@ -213,7 +215,9 @@ fn stacked_animators_transform_recolor_blur_and_render_on_gpu() {
     // Render through GPU TextPainter and verify non-empty output
     let rgba = render(&[painted], (640, 220), [18, 22, 30]);
     let lit = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|px| px[0] > 80 || px[1] > 80 || px[2] > 80)
         .count();
     assert!(
@@ -319,7 +323,12 @@ fn text_on_curved_path_places_and_rotates_glyphs_along_bezier() {
 
     // Verify GPU render produces visible curved text
     let rgba = render(&[painted], (640, 280), [16, 20, 28]);
-    let lit = rgba.chunks_exact(4).filter(|px| px[0] > 100).count();
+    let lit = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[0] > 100)
+        .count();
     assert!(lit > 800, "expected curved text pixels on GPU, got {lit}");
 }
 
@@ -403,7 +412,9 @@ fn mixed_script_bidi_and_emoji_animate_with_selectors_and_path() {
     );
     let rgba = render(&[painted], (640, 180), [24, 28, 36]);
     let lit = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|px| px[0] > 80 || px[2] > 100)
         .count();
     assert!(

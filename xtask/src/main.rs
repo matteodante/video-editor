@@ -111,6 +111,18 @@ fn verify() -> ExitCode {
             ) {
                 return false;
             }
+            if !run_cargo(
+                "build editor-audio-worker",
+                &[
+                    "build",
+                    "-p",
+                    "editor-audio-host",
+                    "--bin",
+                    "editor-audio-worker",
+                ],
+            ) {
+                return false;
+            }
             if use_nextest {
                 if !run_cargo(
                     "test (workspace via nextest)",

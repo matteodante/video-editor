@@ -856,13 +856,13 @@ mod tests {
             None,
         )
         .expect("clear path");
-        assert!(s.project().timeline.keyframes.get("txt1").is_none());
+        assert!(!s.project().timeline.keyframes.contains_key("txt1"));
 
         s.undo(None).expect("undo clear path");
         let Content::Text(restored) = &s.project().timeline.layers[0].content else {
             panic!("text");
         };
         assert!(restored.path.is_some());
-        assert!(s.project().timeline.keyframes.get("txt1").is_some());
+        assert!(s.project().timeline.keyframes.contains_key("txt1"));
     }
 }

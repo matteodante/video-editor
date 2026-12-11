@@ -479,6 +479,7 @@ pub fn check_unsafe_isolation(
         || editor_rel.starts_with("crates/editor-gpu/src/interop/")
         || editor_rel.starts_with("crates/editor-gpu/src/viewport/")
         || editor_rel == "crates/editor-color/src/ffi.rs"
+        || editor_rel == "crates/editor-bridge/src/stack_guard.rs"
         || editor_rel.starts_with("crates/editor-audio-host/src/ffi/")
         || editor_rel.starts_with("crates/editor-audio-host/src/platform/")
         || name == "xtask";

@@ -441,6 +441,22 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/export/utils/native-render-queue-bridge.ts` | `v2` | HostBridge adapter for persistent Rust Render Queue |
 | `desktop/packages/editor-ui/src/features/editor/components/roto/` | `v2` | AI Roto inspector, opt-in SAM 2 download prompt, keyer matte inspection controls, luma key panel, and Vitest specs |
 | `desktop/packages/editor-ui/src/features/audio-mixer/components/plugins/` | `v2` | out-of-process audio plugin scanner dialog, channel-strip plugin insert rack with PDC badge, crash-recovery banner, Session command builders, and Vitest specs |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/session-evaluation.ts` | `v2` | reactive Rust Session transform/property evaluator cache replacing duplicated TS keyframe interpolation |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/session-evaluation.test.ts` | `v2` | Vitest specs for Rust Session evaluation cache and fallback |
+| `desktop/packages/editor-ui/src/features/editor/components/text-animator/` | `v2` | stackable AE text animator inspector, model, and Vitest specs |
+| `desktop/packages/editor-ui/src/features/preview/components/text-path-overlay.tsx` | `v2` | interactive Bézier text-on-path viewport overlay handles |
+| `desktop/packages/editor-ui/src/features/preview/components/text-path-overlay.test.ts` | `v2` | Vitest specs for text-on-path viewport overlay geometry |
+| `desktop/packages/editor-ui/src/types/text-animator.ts` | `v2` | TypeScript types for stackable text animators, selectors, and text paths |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/text-animator.json` | `v2` | text animator and text-on-path strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |

@@ -41,16 +41,15 @@ pub fn resolve_worker_binary(explicit: Option<&Path>) -> Result<PathBuf, PluginH
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let candidates = [
-            dir.join(&name),
-            dir.parent()
-                .map_or_else(|| dir.join(&name), |p| p.join(&name)),
-            dir.join("debug").join(&name),
-            dir.join("release").join(&name),
-        ];
-        for cand in candidates {
-            if cand.is_file() {
-                return Ok(cand);
+        for ancestor in dir.ancestors().take(5) {
+            for cand in [
+                ancestor.join(&name),
+                ancestor.join("debug").join(&name),
+                ancestor.join("release").join(&name),
+            ] {
+                if cand.is_file() {
+                    return Ok(cand);
+                }
             }
         }
     }
