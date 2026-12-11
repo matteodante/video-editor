@@ -19,7 +19,7 @@
             "title": "Multicam editing with audio FFT and timecode sync, live 2×2 / 3×3 multi-angle switching grid, and lossless undoable flatten"
           },
           {
-            "title": "Secondary Color Hue Curves (Hue vs Hue/Sat/Lum, Lum vs Sat), Shot Color Match, upgraded Chroma/Luma keyers, and opt-in SAM 2.1 AI Roto"
+            "title": "Secondary Color Hue Curves (Hue vs Hue/Sat/Lum, Lum vs Sat), Shot Color Match, and upgraded Chroma/Luma keyers with matte preview and spill suppression"
           },
           {
             "title": "OpenColorIO 2.5 ACES 2.0 colour management, optional float32 scene-linear compositing, and HDR PQ/HLG viewport monitoring and export"

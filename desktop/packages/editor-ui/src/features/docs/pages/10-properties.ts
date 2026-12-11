@@ -15,7 +15,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'The right-hand Properties sidebar uses compact **Icon Tabs** so you can jump directly between **Transform / Layout**, **Color**, **Effects**, **3D & Particles**, **Tracking & Warp**, **Audio**, and **Text / Shapes** without long scrolling.',
+            'The right-hand Properties sidebar uses compact **Icon Tabs** so you can jump directly between **Transform**, contextual **Content**, **Effects**, **3D / VFX** (Scene 3D, Particles, Tracking & Warp, and Expression Controls), **Motion**, and **Audio** without long scrolling.',
             'Select one clip to edit its full set of properties, or select several clips to update a shared setting across all of them atomically.',
             'Only tabs relevant to the current selection appear; hover any icon tab for its label.',
           ],

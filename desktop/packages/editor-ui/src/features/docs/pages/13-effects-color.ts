@@ -43,7 +43,7 @@ const page = {
               'Stylize',
               'Vignette, Film Grain, Sharpen, Glow, Scanlines, CRT, VHS, Halftone, Dither, ASCII, Ink, Pixel Sort, Block Glitch, Color Glitch',
             ],
-            ['Keying & Roto', 'Upgraded Chroma Key, Luma Key, Set Matte, and opt-in SAM 2.1 AI Roto'],
+            ['Keying', 'Upgraded Chroma Key, Luma Key, and Set Matte (matte preview + spill suppression)'],
           ],
         },
         {
@@ -123,7 +123,7 @@ const page = {
           items: [
             '**Hue Curves**: Shape **Hue vs Hue**, **Hue vs Saturation**, **Hue vs Luminance**, and **Luminance vs Saturation** curves for targeted secondary grading.',
             '**Shot Color Match**: Pick any reference clip and frame to match exposure and color balance across shots automatically.',
-            '**Chroma Key, Luma Key & AI Roto**: Refine green/blue screens with matte preview and spill suppression, or use the opt-in Apache-2.0 **SAM 2.1** AI Roto provider in the Roto/Keyer inspector section.',
+            '**Chroma Key & Luma Key**: Refine green/blue screens with matte preview and spill suppression in the Roto/Keyer inspector section.',
             '**OpenColorIO & Float32 HDR**: Configure pinned ACES 2.0 configs (or local `.ocio` files) and optional `float32` (`Rgba32Float`) scene-linear compositing in **Project Settings → Color Management**, then toggle **HDR** view on macOS EDR or Windows scRGB displays.',
             '**LUTs & Adjustment Layers**: Import `.cube` 3D LUTs directly via native file pickers, isolate looks with **Power Windows**, or grade multiple tracks with an **Adjustment Layer**.',
           ],

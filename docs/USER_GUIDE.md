@@ -4,8 +4,8 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 
 ## 1. Workspaces & Icon-Tab Inspector
 
-- **Built-in Workspaces:** Switch between **Edit** (`Alt+1`), **Color** (`Alt+2`), and **Motion** (`Alt+3`), or open the **Workspaces** dialog to save custom dock layouts, reset defaults, or enable **Second-Monitor Transmit** on an external display.
-- **Icon-Tab Inspector:** Selecting a clip opens the right-hand inspector with compact icon tabs showing only the groups relevant to the selected layer(s) (Transform/Layout, Color, Effects, 3D/Particles, Tracking/Warp, Audio, Text/Shapes). Editing a shared field across a multi-selection updates all selected clips atomically.
+- **Built-in Workspaces:** Switch between **Edit** (`Alt+1`), **Color** (`Alt+2`), **Motion** (`Alt+3`), and **Audio**, or open the **Workspaces** dialog to save custom dock layouts, reset defaults, or enable **Second-Monitor Transmit** on an external display.
+- **Icon-Tab Inspector:** Selecting a clip opens the right-hand inspector with compact icon tabs showing only the groups relevant to the selected layer(s): **Transform**, contextual **Content**, **Effects**, **3D / VFX** (Scene 3D, Particles, Tracking & Warp, and Expression Controls), **Motion**, and **Audio**. Editing a shared field across a multi-selection updates all selected clips atomically.
 - **Persistent SSD Disk Cache:** Cached renders persist across sessions on disk with automatic LRU eviction and can be cleared safely without touching source media.
 - **10 Languages:** Switch UI language in **Settings** (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`).
 
@@ -22,15 +22,15 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 - **OpenColorIO & Working Format:** In **Project Settings → Color Management**, choose a pinned built-in ACES 2.0 config (`studio` or `cg`) or a local `.ocio` file, pick your working space, display, SDR view, and optional HDR view, and optionally switch the compositor to **`float32` (`Rgba32Float`)** scene-linear precision.
 - **HDR Viewport & Export:** Enable the preview **HDR** toggle on macOS EDR or Windows scRGB displays to monitor PQ/HLG output directly; non-HDR displays and media viewers tone-map cleanly via BT.2390.
 - **Primary & Secondary Grading:** In the **Color** workspace (`Alt+2`), grade with Color Wheels, RGB/Luma Curves, **Hue Curves** (Hue vs Hue, Hue vs Sat, Hue vs Lum, Lum vs Sat), `.cube` 3D LUTs, Power Windows, and **Shot Color Match** (pick a reference clip/frame to match automatically).
-- **Keying & Roto:** Use the upgraded **Chroma Key** and **Luma Key** effects with matte preview and spill suppression, or enable the opt-in Apache-2.0 **SAM 2.1 AI Roto** provider in the Roto/Keyer inspector section.
+- **Keying:** Use the upgraded **Chroma Key** and **Luma Key** effects with matte preview and spill suppression in the Roto/Keyer inspector section.
 - **GPU Scopes:** Monitor Waveform, RGB Parade, Vectorscope, and Histogram in real time.
 
 ## 4. 2.5D/3D Compositing, Lights, Particles, Tracking & Warp
 
-- **3D Layers, Cameras & Lights:** Toggle **3D Layer** in the 3D inspector section to edit Z-position, X/Y/Z orientation, and rotation. Add **1-node or 2-node Cameras** with Depth of Field bokeh, switch viewport camera angles (Active Camera, Top, Left, Custom View), and add **Directional, Point, Spot, or Ambient Lights** with 2×2 PCF soft shadows.
+- **3D Layers, Cameras & Lights:** Open the **3D / VFX** inspector tab and enable **3D Layer** in the Scene 3D section to edit Z-position, X/Y/Z orientation, and rotation. Add **1-node or 2-node Cameras** with Depth of Field bokeh, switch viewport camera angles (Active Camera, Top, Left, Custom View), and add **Directional, Point, Spot, or Ambient Lights** with 2×2 PCF soft shadows.
 - **3D Extrusion & glTF 2.0:** Extrude text and vector shapes with bevel depth and PBR materials, or import `.glb`/`.gltf` 3D models with studio IBL lighting.
-- **GPU Particle System:** Attach a 3D particle emitter in the **Particles** section (up to 50k GPU-simulated particles with deterministic frame-accurate seeking).
-- **2D, Planar, Mask & 3D Camera Tracking:** Open **Tracking & Warp** to run 2D point tracking, 4-corner planar tracking, or mask tracking and bind results to layers or Corner Pin. Run the **3D Camera Tracker** to solve camera motion via pure-Rust SfM and spawn a tracked 3D camera + ground-plane target layers.
+- **GPU Particle System:** Attach a 3D particle emitter in the **Particles** section inside **3D / VFX** (up to 50k GPU-simulated particles with deterministic frame-accurate seeking).
+- **2D, Planar, Mask & 3D Camera Tracking:** Open **Tracking & Warp** inside **3D / VFX** to run 2D point tracking, 4-corner planar tracking, or mask tracking and bind results to layers or Corner Pin. Run the **3D Camera Tracker** to solve camera motion via pure-Rust SfM and spawn a tracked 3D camera + ground-plane target layers.
 - **Warp & Deformation:** Place **Puppet Pins** directly in the viewport for ARAP mesh deformation, or add **Mesh Warp**, **Bezier Warp**, and **Liquify** GPU effects.
 
 ## 5. Text Animators, Shapes, Expressions & Templates
@@ -70,5 +70,5 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 | Split at Playhead / Ripple Delete | `Alt+C` / `Ctrl+Delete` (`Cmd+Delete`) |
 | Undo / Redo | `Ctrl+Z` / `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`) |
 | Add Marker / Prev / Next Marker | `M` / `[` / `]` |
-| Edit / Color / Motion Workspace | `Alt+1` / `Alt+2` / `Alt+3` |
+| Edit / Color / Motion / Audio Workspaces | `Alt+1` / `Alt+2` / `Alt+3` / Workspace bar |
 | Open Export Dialog | `Ctrl+Shift+E` (`Cmd+Shift+E`) |

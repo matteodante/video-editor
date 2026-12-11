@@ -367,7 +367,7 @@ function builtinGuideEntries() {
         'warp',
         'liquify',
       ],
-      text: 'Promote layers to 3D via `run` commands `setLayer3d` and `setTransform3d`; add 1/2-node cameras (`addCamera`, `updateCamera`), lights with 2x2 PCF shadows (`addLight3d`, `updateLight3d`, `removeLight3d`), 3D nulls (`addNull3d`), watertight extrusion (`setExtrusion`), and PBR glTF 2.0 models (`addGltfModel`). Add GPU 3D particles or ARAP/Mesh/Bezier/Liquify warps via `addEffect` + `updateEffectParam`. Apply 2D, planar, mask, and pure-Rust SfM 3D camera solves via `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, and `applyCameraSolve`.',
+      text: 'Promote layers to 3D via `run` commands `setLayer3d` and `setTransform3d`; add 1/2-node cameras (`addCamera`, `updateCamera`), lights with 2x2 PCF shadows (`addLight3d`, `updateLight3d`, `removeLight3d`), 3D nulls (`addNull3d`), watertight extrusion (`setExtrusion`), and PBR glTF 2.0 models (`addGltfModel`). Configure 3D GPU particles on a layer via `applyJsonPatch` (`metadata.particleSystem`); add ARAP/Mesh/Bezier/Liquify warps (`gpu-puppet`, `gpu-mesh-warp`, `gpu-bezier-warp`, `gpu-liquify`) via `addEffect` + `updateEffectParam`. Apply 2D, planar, mask, and pure-Rust SfM 3D camera solves via `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, and `applyCameraSolve`.',
     },
     {
       title: 'Multicam Editing › Audio/Timecode Sync, Live Grid & Flatten',
