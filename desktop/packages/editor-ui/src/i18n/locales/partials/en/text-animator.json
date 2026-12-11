@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Text Animators",
+    "hint": "Stack per-character, per-word, or per-line animators with Range and Wiggly selectors.",
+    "addAnimator": "Add Animator",
+    "defaultName": "Animator {{index}}",
+    "empty": "No text animators yet. Add one to animate characters, words, or lines.",
+    "enable": "Enable animator",
+    "disable": "Disable animator",
+    "moveUp": "Move animator up",
+    "moveDown": "Move animator down",
+    "removeAnimator": "Remove animator",
+    "addProperty": "Add Property",
+    "removeProperty": "Remove property",
+    "propertiesHeading": "Properties",
+    "selectorsHeading": "Selectors",
+    "addRangeSelector": "Add Range Selector",
+    "addWigglySelector": "Add Wiggly Selector",
+    "removeSelector": "Remove selector",
+    "rangeSelectorTitle": "Range Selector {{index}}",
+    "wigglySelectorTitle": "Wiggly Selector {{index}}",
+    "properties": {
+      "position": "Position",
+      "positionX": "Position X",
+      "positionY": "Position Y",
+      "scale": "Scale",
+      "scaleX": "Scale X",
+      "scaleY": "Scale Y",
+      "rotation": "Rotation",
+      "skew": "Skew",
+      "skewAxis": "Skew Axis",
+      "tracking": "Tracking",
+      "fillColor": "Fill Color",
+      "strokeColor": "Stroke Color",
+      "opacity": "Opacity",
+      "blur": "Blur"
+    },
+    "selector": {
+      "mode": "Mode",
+      "basedOn": "Based On",
+      "units": "Units",
+      "start": "Start",
+      "end": "End",
+      "offset": "Offset",
+      "shape": "Shape",
+      "smoothness": "Smoothness",
+      "easeHigh": "Ease High",
+      "easeLow": "Ease Low",
+      "amount": "Amount",
+      "randomizeOrder": "Randomize Order",
+      "randomSeed": "Random Seed",
+      "maxAmount": "Max Amount",
+      "minAmount": "Min Amount",
+      "wigglesPerSecond": "Wiggles / Sec",
+      "correlation": "Correlation",
+      "temporalPhase": "Temporal Phase",
+      "spatialPhase": "Spatial Phase",
+      "lockDimensions": "Lock Dimensions"
+    },
+    "modes": {
+      "add": "Add",
+      "subtract": "Subtract",
+      "intersect": "Intersect",
+      "min": "Min",
+      "max": "Max",
+      "difference": "Difference"
+    },
+    "basis": {
+      "characters": "Characters",
+      "charactersExcludingSpaces": "Chars Excl. Spaces",
+      "words": "Words",
+      "lines": "Lines"
+    },
+    "units": {
+      "percent": "Percentage",
+      "index": "Index"
+    },
+    "shapes": {
+      "square": "Square",
+      "rampUp": "Ramp Up",
+      "rampDown": "Ramp Down",
+      "triangle": "Triangle",
+      "round": "Round",
+      "smooth": "Smooth"
+    },
+    "path": {
+      "sectionTitle": "Text on Path",
+      "enable": "Follow Bézier Path",
+      "disable": "Disable Path",
+      "reset": "Reset Arch",
+      "addPoint": "Add Point",
+      "closed": "Closed Path",
+      "reversed": "Reverse Path",
+      "perpendicular": "Perpendicular to Path",
+      "forceAlignment": "Force Alignment",
+      "firstMargin": "First Margin",
+      "lastMargin": "Last Margin",
+      "hint": "Drag anchor points and Bézier handles directly in the viewport."
+    }
+  }
+}

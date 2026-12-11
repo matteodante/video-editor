@@ -4,11 +4,15 @@ use super::super::{
 };
 use super::helpers::{
     css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, number, object, parse_mask_vertices,
-    path_vertices_to_value, required_number, string, warn_unknown_keys,
+    parse_vertex_list, path_vertices_to_value, required_number, string, warn_unknown_keys,
 };
 use crate::shape::{ShapeLinearGradient, ShapeStyle};
 use crate::subtitle::{SubtitleCue, SubtitleSegment};
 use crate::text::{Font, HAlign, Span, TextShadow, TextStyle, VAlign};
+use crate::text_animator::{
+    AnimatorProperties, RangeSelector, RangeShape, RangeUnits, SelectorBasis, SelectorMode,
+    TextAnimator, TextPath, TextSelector, WigglySelector,
+};
 use crate::text_motion::{
     TextMotionEasing, TextMotionEffect, TextMotionOrder, TextMotionPresetId, TextMotionSpec,
     TextMotionUnit,
@@ -60,6 +64,8 @@ pub(super) const TEXT_ITEM_KEYS: &[&str] = &[
     "textStylePresetId",
     "textStyleScale",
     "textMotion",
+    "textAnimators",
+    "textPath",
     "textRole",
     "captionSource",
     "color",
@@ -572,6 +578,8 @@ pub(super) fn text_style(
     let background_radius = number(map, "backgroundRadius", what)?
         .unwrap_or(0.0)
         .max(0.0);
+    let animators = parse_text_animators(map, what, warnings)?;
+    let path = parse_text_path(map, what, warnings)?;
     Ok(TextStyle {
         text: item_text,
         font_size,
@@ -592,6 +600,406 @@ pub(super) fn text_style(
         inline,
         preset: text("textStylePresetId")?.is_some(),
         motion,
+        animators,
+        path,
+    })
+}
+
+fn parse_pair_f64(
+    map: &Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<Option<[f64; 2]>, ProjectError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(arr)) => match arr.as_slice() {
+            [a, b] => match (a.as_f64(), b.as_f64()) {
+                (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Ok(Some([x, y])),
+                _ => Err(refuse(format!(
+                    "{what}: `{key}` must be two finite numbers"
+                ))),
+            },
+            _ => Err(refuse(format!(
+                "{what}: `{key}` must be two finite numbers"
+            ))),
+        },
+        Some(_) => Err(refuse(format!(
+            "{what}: `{key}` must be two finite numbers"
+        ))),
+    }
+}
+
+fn opt_string<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<Option<&'a str>, ProjectError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(refuse(format!("{what}: `{key}` is not text"))),
+    }
+}
+
+fn parse_hex_opt(
+    map: &Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<Option<[u8; 3]>, ProjectError> {
+    match opt_string(map, key, what)? {
+        None => Ok(None),
+        Some(s) => hex_colour(s)
+            .map(Some)
+            .ok_or_else(|| refuse(format!("{what}: `{key}` is not a hex colour"))),
+    }
+}
+
+fn parse_text_selector(
+    v: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<TextSelector, ProjectError> {
+    let m = object(v, what)?;
+    let kind = opt_string(m, "type", what)?.unwrap_or("range");
+    let id = opt_string(m, "id", what)?
+        .filter(|s| !s.is_empty() && !s.contains(':'))
+        .ok_or_else(|| {
+            refuse(format!(
+                "{what}: selector `id` must be non-empty without `:`"
+            ))
+        })?
+        .to_owned();
+    let mode = match opt_string(m, "mode", what)? {
+        None => SelectorMode::Add,
+        Some(s) => SelectorMode::parse(s)
+            .ok_or_else(|| refuse(format!("{what}: unknown selector mode `{s}`")))?,
+    };
+    let based_on = match opt_string(m, "basedOn", what)? {
+        None => SelectorBasis::Characters,
+        Some(s) => SelectorBasis::parse(s)
+            .ok_or_else(|| refuse(format!("{what}: unknown selector basedOn `{s}`")))?,
+    };
+    match kind {
+        "range" => {
+            warn_unknown_keys(
+                m,
+                &[
+                    "type",
+                    "id",
+                    "mode",
+                    "basedOn",
+                    "units",
+                    "start",
+                    "end",
+                    "offset",
+                    "shape",
+                    "smoothness",
+                    "easeHigh",
+                    "easeLow",
+                    "randomizeOrder",
+                    "randomSeed",
+                    "amount",
+                ],
+                what,
+                warnings,
+            );
+            let units = match opt_string(m, "units", what)? {
+                None => RangeUnits::Percent,
+                Some(s) => RangeUnits::parse(s)
+                    .ok_or_else(|| refuse(format!("{what}: unknown range units `{s}`")))?,
+            };
+            let shape = match opt_string(m, "shape", what)? {
+                None => RangeShape::Square,
+                Some(s) => RangeShape::parse(s)
+                    .ok_or_else(|| refuse(format!("{what}: unknown range shape `{s}`")))?,
+            };
+            let def = RangeSelector::default();
+            let seed = number(m, "randomSeed", what)?
+                .map(|n| n.max(0.0).round() as u32)
+                .unwrap_or(def.random_seed);
+            Ok(TextSelector::Range(RangeSelector {
+                id,
+                mode,
+                based_on,
+                units,
+                start: number(m, "start", what)?.unwrap_or(def.start),
+                end: number(m, "end", what)?.unwrap_or(def.end),
+                offset: number(m, "offset", what)?.unwrap_or(def.offset),
+                shape,
+                smoothness: number(m, "smoothness", what)?
+                    .unwrap_or(def.smoothness)
+                    .clamp(0.0, 100.0),
+                ease_high: number(m, "easeHigh", what)?
+                    .unwrap_or(def.ease_high)
+                    .clamp(-100.0, 100.0),
+                ease_low: number(m, "easeLow", what)?
+                    .unwrap_or(def.ease_low)
+                    .clamp(-100.0, 100.0),
+                randomize_order: flag(m, "randomizeOrder", what)?.unwrap_or(def.randomize_order),
+                random_seed: seed,
+                amount: number(m, "amount", what)?
+                    .unwrap_or(def.amount)
+                    .clamp(-100.0, 100.0),
+            }))
+        }
+        "wiggly" => {
+            warn_unknown_keys(
+                m,
+                &[
+                    "type",
+                    "id",
+                    "mode",
+                    "basedOn",
+                    "maxAmount",
+                    "minAmount",
+                    "wigglesPerSecond",
+                    "correlation",
+                    "temporalPhase",
+                    "spatialPhase",
+                    "lockDimensions",
+                    "randomSeed",
+                ],
+                what,
+                warnings,
+            );
+            let def = WigglySelector::default();
+            let seed = number(m, "randomSeed", what)?
+                .map(|n| n.max(0.0).round() as u32)
+                .unwrap_or(def.random_seed);
+            Ok(TextSelector::Wiggly(WigglySelector {
+                id,
+                mode,
+                based_on,
+                max_amount: number(m, "maxAmount", what)?
+                    .unwrap_or(def.max_amount)
+                    .clamp(-100.0, 100.0),
+                min_amount: number(m, "minAmount", what)?
+                    .unwrap_or(def.min_amount)
+                    .clamp(-100.0, 100.0),
+                wiggles_per_second: number(m, "wigglesPerSecond", what)?
+                    .unwrap_or(def.wiggles_per_second),
+                correlation: number(m, "correlation", what)?
+                    .unwrap_or(def.correlation)
+                    .clamp(0.0, 100.0),
+                temporal_phase: number(m, "temporalPhase", what)?.unwrap_or(def.temporal_phase),
+                spatial_phase: number(m, "spatialPhase", what)?.unwrap_or(def.spatial_phase),
+                lock_dimensions: flag(m, "lockDimensions", what)?.unwrap_or(def.lock_dimensions),
+                random_seed: seed,
+            }))
+        }
+        other => Err(refuse(format!("{what}: unknown selector type `{other}`"))),
+    }
+}
+
+fn parse_text_animators(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<TextAnimator>, ProjectError> {
+    let list = match map.get("textAnimators") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err(refuse(format!("{what}: `textAnimators` is not a list"))),
+    };
+    let mut out = Vec::with_capacity(list.len());
+    for (idx, item) in list.iter().enumerate() {
+        let aw = format!("{what}.textAnimators[{idx}]");
+        let m = object(item, &aw)?;
+        warn_unknown_keys(
+            m,
+            &["id", "name", "enabled", "properties", "selectors"],
+            &aw,
+            warnings,
+        );
+        let id = opt_string(m, "id", &aw)?
+            .filter(|s| !s.is_empty() && !s.contains(':'))
+            .ok_or_else(|| refuse(format!("{aw}: `id` must be non-empty without `:`")))?
+            .to_owned();
+        let name = opt_string(m, "name", &aw)?.unwrap_or("Animator").to_owned();
+        let enabled = flag(m, "enabled", &aw)?.unwrap_or(true);
+        let properties = match m.get("properties") {
+            None | Some(Value::Null) => AnimatorProperties::default(),
+            Some(pv) => {
+                let pm = object(pv, &format!("{aw}.properties"))?;
+                warn_unknown_keys(
+                    pm,
+                    &[
+                        "position",
+                        "scale",
+                        "rotation",
+                        "skew",
+                        "skewAxis",
+                        "tracking",
+                        "fillColor",
+                        "strokeColor",
+                        "opacity",
+                        "blur",
+                    ],
+                    &format!("{aw}.properties"),
+                    warnings,
+                );
+                AnimatorProperties {
+                    position: parse_pair_f64(pm, "position", &aw)?,
+                    scale: parse_pair_f64(pm, "scale", &aw)?,
+                    rotation: number(pm, "rotation", &aw)?,
+                    skew: number(pm, "skew", &aw)?.map(|v| v.clamp(-85.0, 85.0)),
+                    skew_axis: number(pm, "skewAxis", &aw)?,
+                    tracking: number(pm, "tracking", &aw)?,
+                    fill_color: parse_hex_opt(pm, "fillColor", &aw)?,
+                    stroke_color: parse_hex_opt(pm, "strokeColor", &aw)?,
+                    opacity: number(pm, "opacity", &aw)?.map(|v| v.clamp(0.0, 100.0)),
+                    blur: number(pm, "blur", &aw)?.map(|v| v.max(0.0)),
+                }
+            }
+        };
+        let selectors = match m.get("selectors") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(arr)) => arr
+                .iter()
+                .enumerate()
+                .map(|(si, sv)| parse_text_selector(sv, &format!("{aw}.selectors[{si}]"), warnings))
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return Err(refuse(format!("{aw}: `selectors` is not a list"))),
+        };
+        out.push(TextAnimator {
+            id,
+            name,
+            enabled,
+            properties,
+            selectors,
+        });
+    }
+    Ok(out)
+}
+
+fn parse_text_path(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TextPath>, ProjectError> {
+    let val = match map.get("textPath") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(v) => v,
+    };
+    let pw = format!("{what}.textPath");
+    let m = object(val, &pw)?;
+    warn_unknown_keys(
+        m,
+        &[
+            "vertices",
+            "closed",
+            "reversed",
+            "perpendicular",
+            "forceAlignment",
+            "firstMargin",
+            "lastMargin",
+        ],
+        &pw,
+        warnings,
+    );
+    let vertices = match m.get("vertices") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) => parse_vertex_list(list, &pw, warnings)?,
+        Some(_) => return Err(refuse(format!("{pw}: `vertices` is not a list"))),
+    };
+    Ok(Some(TextPath {
+        vertices,
+        closed: flag(m, "closed", &pw)?.unwrap_or(false),
+        reversed: flag(m, "reversed", &pw)?.unwrap_or(false),
+        perpendicular: flag(m, "perpendicular", &pw)?.unwrap_or(true),
+        force_alignment: flag(m, "forceAlignment", &pw)?.unwrap_or(false),
+        first_margin: number(m, "firstMargin", &pw)?.unwrap_or(0.0),
+        last_margin: number(m, "lastMargin", &pw)?.unwrap_or(0.0),
+    }))
+}
+
+fn text_selector_to_value(sel: &TextSelector) -> Value {
+    match sel {
+        TextSelector::Range(r) => json!({
+            "type": "range",
+            "id": r.id,
+            "mode": r.mode.as_str(),
+            "basedOn": r.based_on.as_str(),
+            "units": r.units.as_str(),
+            "start": r.start,
+            "end": r.end,
+            "offset": r.offset,
+            "shape": r.shape.as_str(),
+            "smoothness": r.smoothness,
+            "easeHigh": r.ease_high,
+            "easeLow": r.ease_low,
+            "randomizeOrder": r.randomize_order,
+            "randomSeed": r.random_seed,
+            "amount": r.amount,
+        }),
+        TextSelector::Wiggly(w) => json!({
+            "type": "wiggly",
+            "id": w.id,
+            "mode": w.mode.as_str(),
+            "basedOn": w.based_on.as_str(),
+            "maxAmount": w.max_amount,
+            "minAmount": w.min_amount,
+            "wigglesPerSecond": w.wiggles_per_second,
+            "correlation": w.correlation,
+            "temporalPhase": w.temporal_phase,
+            "spatialPhase": w.spatial_phase,
+            "lockDimensions": w.lock_dimensions,
+            "randomSeed": w.random_seed,
+        }),
+    }
+}
+
+fn text_animator_to_value(anim: &TextAnimator) -> Value {
+    let mut props = Map::new();
+    let p = &anim.properties;
+    if let Some([x, y]) = p.position {
+        props.insert("position".into(), json!([x, y]));
+    }
+    if let Some([x, y]) = p.scale {
+        props.insert("scale".into(), json!([x, y]));
+    }
+    if let Some(v) = p.rotation {
+        props.insert("rotation".into(), json!(v));
+    }
+    if let Some(v) = p.skew {
+        props.insert("skew".into(), json!(v));
+    }
+    if let Some(v) = p.skew_axis {
+        props.insert("skewAxis".into(), json!(v));
+    }
+    if let Some(v) = p.tracking {
+        props.insert("tracking".into(), json!(v));
+    }
+    if let Some(c) = p.fill_color {
+        props.insert("fillColor".into(), Value::String(hex_rgb(c)));
+    }
+    if let Some(c) = p.stroke_color {
+        props.insert("strokeColor".into(), Value::String(hex_rgb(c)));
+    }
+    if let Some(v) = p.opacity {
+        props.insert("opacity".into(), json!(v));
+    }
+    if let Some(v) = p.blur {
+        props.insert("blur".into(), json!(v));
+    }
+    json!({
+        "id": anim.id,
+        "name": anim.name,
+        "enabled": anim.enabled,
+        "properties": Value::Object(props),
+        "selectors": Value::Array(anim.selectors.iter().map(text_selector_to_value).collect()),
+    })
+}
+
+fn text_path_to_value(path: &TextPath) -> Value {
+    json!({
+        "vertices": path_vertices_to_value(&path.vertices),
+        "closed": path.closed,
+        "reversed": path.reversed,
+        "perpendicular": path.perpendicular,
+        "forceAlignment": path.force_alignment,
+        "firstMargin": path.first_margin,
+        "lastMargin": path.last_margin,
     })
 }
 
@@ -811,6 +1219,15 @@ pub(super) fn write_text_content(m: &mut Map<String, Value>, ts: &TextStyle) {
     }
     if let Some(motion) = &ts.motion {
         m.insert("textMotion".into(), text_motion_to_value(motion));
+    }
+    if !ts.animators.is_empty() {
+        m.insert(
+            "textAnimators".into(),
+            Value::Array(ts.animators.iter().map(text_animator_to_value).collect()),
+        );
+    }
+    if let Some(path) = &ts.path {
+        m.insert("textPath".into(), text_path_to_value(path));
     }
     if let Some(bg) = ts.background {
         m.insert("backgroundColor".into(), Value::String(hex_rgba(bg)));

@@ -22,12 +22,16 @@ mod io;
 pub mod keyframes;
 pub mod nle_trim;
 pub mod templates;
+pub mod text;
 pub mod timeline;
 pub mod track;
 pub mod transcript;
 
 pub use nle_trim::{
     EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
+};
+pub use text::{
+    AnimatorPropertiesSpec, TextAnimatorSpec, TextPathSpec, TextPathVertexSpec, TextSelectorSpec,
 };
 pub use track::{PointTrackBindTarget, PointTrackSource};
 pub use transcript::SourceRangeCutTarget;
@@ -460,6 +464,30 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "applyMaskTrack",
         domain: "tracking",
         description: "Bake a planar-tracked closed mask polygon into animated maskPath keyframes",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addTextAnimator",
+        domain: "text",
+        description: "Append a stackable text animator with a default range selector to a text layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeTextAnimator",
+        domain: "text",
+        description: "Remove a text animator and prune its keyframe lanes in one undo step",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setTextAnimators",
+        domain: "text",
+        description: "Replace or reorder a text layer's animator stack, pruning orphaned keyframes",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setTextPath",
+        domain: "text",
+        description: "Set or clear a Bézier text path on a text layer, pruning margin keyframes when cleared",
         mutates_timeline: false,
     },
 ];
@@ -1069,6 +1097,27 @@ pub enum Command {
         #[serde(default)]
         timeline_frames: bool,
     },
+    AddTextAnimator {
+        composition_id: Option<String>,
+        item_id: String,
+        animator_id: String,
+        name: String,
+    },
+    RemoveTextAnimator {
+        composition_id: Option<String>,
+        item_id: String,
+        animator_id: String,
+    },
+    SetTextAnimators {
+        composition_id: Option<String>,
+        item_id: String,
+        animators: Vec<TextAnimatorSpec>,
+    },
+    SetTextPath {
+        composition_id: Option<String>,
+        item_id: String,
+        path: Option<TextPathSpec>,
+    },
 }
 
 impl Command {
@@ -1144,6 +1193,10 @@ impl Command {
             Self::ApplyPointTrack { .. } => "applyPointTrack",
             Self::ApplyPlanarTrack { .. } => "applyPlanarTrack",
             Self::ApplyMaskTrack { .. } => "applyMaskTrack",
+            Self::AddTextAnimator { .. } => "addTextAnimator",
+            Self::RemoveTextAnimator { .. } => "removeTextAnimator",
+            Self::SetTextAnimators { .. } => "setTextAnimators",
+            Self::SetTextPath { .. } => "setTextPath",
         }
     }
 
@@ -1220,7 +1273,11 @@ impl Command {
             | Self::SlideTrim { composition_id, .. }
             | Self::ApplyPointTrack { composition_id, .. }
             | Self::ApplyPlanarTrack { composition_id, .. }
-            | Self::ApplyMaskTrack { composition_id, .. } => composition_id.as_deref(),
+            | Self::ApplyMaskTrack { composition_id, .. }
+            | Self::AddTextAnimator { composition_id, .. }
+            | Self::RemoveTextAnimator { composition_id, .. }
+            | Self::SetTextAnimators { composition_id, .. }
+            | Self::SetTextPath { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1487,6 +1544,18 @@ pub(crate) enum InverseOp {
         undo: Box<nle_trim::NleUndo>,
     },
     RestoreTrackBinding(Box<track::TrackBindingSnapshot>),
+    RestoreTextAnimators {
+        composition_id: Option<String>,
+        item_id: String,
+        old_animators: Vec<crate::text_animator::TextAnimator>,
+        old_keyframes: Option<ItemKeyframes>,
+    },
+    RestoreTextPath {
+        composition_id: Option<String>,
+        item_id: String,
+        old_path: Option<crate::text_animator::TextPath>,
+        old_keyframes: Option<ItemKeyframes>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1624,6 +1693,10 @@ pub(crate) fn execute(
         Command::ApplyPointTrack { .. }
         | Command::ApplyPlanarTrack { .. }
         | Command::ApplyMaskTrack { .. } => track::exec(project, cmd, &mut delta)?,
+        Command::AddTextAnimator { .. }
+        | Command::RemoveTextAnimator { .. }
+        | Command::SetTextAnimators { .. }
+        | Command::SetTextPath { .. } => text::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1699,6 +1772,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("measuredTruePeakDbtp", "measured_true_peak_dbtp"),
         ("slotId", "slot_id"),
         ("paramId", "param_id"),
+        ("animatorId", "animator_id"),
     ];
     FIELD_ALIASES
 }
@@ -1759,5 +1833,8 @@ pub(crate) fn apply_inverse(
         }
         InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreTrackBinding(_) => track::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreTextAnimators { .. } | InverseOp::RestoreTextPath { .. } => {
+            text::apply_inverse(project, inv, delta_command)
+        }
     }
 }

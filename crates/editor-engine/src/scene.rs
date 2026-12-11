@@ -1,7 +1,7 @@
 use crate::color_kit::{ColorKit, OutputTarget, Signal};
 use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
-use crate::text::{Faces, FontBook, face_for, paint};
+use crate::text::{Faces, FontBook, face_for, measure_text, paint};
 use crate::video::VideoFrame;
 use editor_core::compose::{
     Scene, TextFrame, canvas_placement, layer_placement, needs_effect_pass, pin_layer,
@@ -465,9 +465,8 @@ pub struct TextKit<'a> {
 /// Text measured with the loaded faces, so expressions can call `sourceRectAtTime()`.
 impl Measurer for TextKit<'_> {
     fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
-        face_for(self.fonts, font).map_or(f64::NAN, |d| {
-            d.face.measure(text, font.size, letter_spacing)
-        })
+        face_for(self.fonts, font)
+            .map_or(f64::NAN, |d| measure_text(&d, font, text, letter_spacing))
     }
 
     fn metrics(&self, font: &Font) -> (f64, f64) {
@@ -481,9 +480,7 @@ pub struct FontMeasurer<'a>(pub &'a dyn FontBook);
 
 impl Measurer for FontMeasurer<'_> {
     fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
-        face_for(self.0, font).map_or(f64::NAN, |d| {
-            d.face.measure(text, font.size, letter_spacing)
-        })
+        face_for(self.0, font).map_or(f64::NAN, |d| measure_text(&d, font, text, letter_spacing))
     }
 
     fn metrics(&self, font: &Font) -> (f64, f64) {

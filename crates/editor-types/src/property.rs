@@ -219,6 +219,17 @@ pub enum PropertyId {
     TextShadowOffsetX,
     TextShadowOffsetY,
     TextShadowBlur,
+    TextPathFirstMargin,
+    TextPathLastMargin,
+    TextAnimator {
+        animator_id: String,
+        prop: String,
+    },
+    TextSelector {
+        animator_id: String,
+        selector_id: String,
+        param: String,
+    },
     StrokeWidth,
     TrimPathStart,
     TrimPathEnd,
@@ -291,6 +302,11 @@ impl PropertyId {
             },
             Self::SourceText => PropertyKind::Text,
             Self::TextColor | Self::FillColor | Self::StrokeColor => PropertyKind::ColorRgba,
+            Self::TextAnimator { prop, .. } => match prop.as_str() {
+                "position" | "scale" => PropertyKind::Vec2,
+                "fillColor" | "strokeColor" => PropertyKind::ColorRgba,
+                _ => PropertyKind::Scalar,
+            },
             Self::ExpressionControl { kind, .. } => kind.value_kind(),
             _ => PropertyKind::Scalar,
         }

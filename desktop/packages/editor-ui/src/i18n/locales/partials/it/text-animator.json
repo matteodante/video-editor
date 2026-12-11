@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Animatori testo",
+    "hint": "Impila animatori per carattere, parola o riga con selettori di intervallo e Wiggly.",
+    "addAnimator": "Aggiungi animatore",
+    "defaultName": "Animatore {{index}}",
+    "empty": "Nessun animatore testo. Aggiungine uno per animare caratteri, parole o righe.",
+    "enable": "Attiva animatore",
+    "disable": "Disattiva animatore",
+    "moveUp": "Sposta animatore in alto",
+    "moveDown": "Sposta animatore in basso",
+    "removeAnimator": "Rimuovi animatore",
+    "addProperty": "Aggiungi proprietà",
+    "removeProperty": "Rimuovi proprietà",
+    "propertiesHeading": "Proprietà",
+    "selectorsHeading": "Selettori",
+    "addRangeSelector": "Aggiungi selettore intervallo",
+    "addWigglySelector": "Aggiungi selettore Wiggly",
+    "removeSelector": "Rimuovi selettore",
+    "rangeSelectorTitle": "Selettore intervallo {{index}}",
+    "wigglySelectorTitle": "Selettore Wiggly {{index}}",
+    "properties": {
+      "position": "Posizione",
+      "positionX": "Posizione X",
+      "positionY": "Posizione Y",
+      "scale": "Scala",
+      "scaleX": "Scala X",
+      "scaleY": "Scala Y",
+      "rotation": "Rotazione",
+      "skew": "Inclinazione",
+      "skewAxis": "Asse inclinazione",
+      "tracking": "Tracking",
+      "fillColor": "Colore riempimento",
+      "strokeColor": "Colore traccia",
+      "opacity": "Opacità",
+      "blur": "Sfocatura"
+    },
+    "selector": {
+      "mode": "Modalità",
+      "basedOn": "Basato su",
+      "units": "Unità",
+      "start": "Inizio",
+      "end": "Fine",
+      "offset": "Offset",
+      "shape": "Forma",
+      "smoothness": "Morbidezza",
+      "easeHigh": "Ease alto",
+      "easeLow": "Ease basso",
+      "amount": "Quantità",
+      "randomizeOrder": "Ordine casuale",
+      "randomSeed": "Seme casuale",
+      "maxAmount": "Quantità max",
+      "minAmount": "Quantità min",
+      "wigglesPerSecond": "Oscillazioni / s",
+      "correlation": "Correlazione",
+      "temporalPhase": "Fase temporale",
+      "spatialPhase": "Fase spaziale",
+      "lockDimensions": "Blocca dimensioni"
+    },
+    "modes": {
+      "add": "Aggiungi",
+      "subtract": "Sottrai",
+      "intersect": "Interseca",
+      "min": "Min",
+      "max": "Max",
+      "difference": "Differenza"
+    },
+    "basis": {
+      "characters": "Caratteri",
+      "charactersExcludingSpaces": "Caratteri senza spazi",
+      "words": "Parole",
+      "lines": "Righe"
+    },
+    "units": {
+      "percent": "Percentuale",
+      "index": "Indice"
+    },
+    "shapes": {
+      "square": "Quadrato",
+      "rampUp": "Rampa crescente",
+      "rampDown": "Rampa decrescente",
+      "triangle": "Triangolo",
+      "round": "Rotondo",
+      "smooth": "Morbido"
+    },
+    "path": {
+      "sectionTitle": "Testo su tracciato",
+      "enable": "Segui tracciato Bézier",
+      "disable": "Disattiva tracciato",
+      "reset": "Ripristina arco",
+      "addPoint": "Aggiungi punto",
+      "closed": "Tracciato chiuso",
+      "reversed": "Inverti tracciato",
+      "perpendicular": "Perpendicolare al tracciato",
+      "forceAlignment": "Forza allineamento",
+      "firstMargin": "Primo margine",
+      "lastMargin": "Ultimo margine",
+      "hint": "Trascina i punti di ancoraggio e le maniglie Bézier direttamente nel viewport."
+    }
+  }
+}

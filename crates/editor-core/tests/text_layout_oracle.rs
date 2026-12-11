@@ -106,6 +106,8 @@ fn layouts_equal_0_1_11() {
             inline: item["spanLayout"].as_str() == Some("inline"),
             preset: false,
             motion: None,
+            animators: Vec::new(),
+            path: None,
         };
         if !item["textSpans"].is_null() {
             span_cases += 1;

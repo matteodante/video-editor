@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Animateurs de texte",
+    "hint": "Empilez des animateurs par caractère, mot ou ligne avec des sélecteurs de plage et Wiggly.",
+    "addAnimator": "Ajouter un animateur",
+    "defaultName": "Animateur {{index}}",
+    "empty": "Aucun animateur de texte. Ajoutez-en un pour animer caractères, mots ou lignes.",
+    "enable": "Activer l'animateur",
+    "disable": "Désactiver l'animateur",
+    "moveUp": "Monter l'animateur",
+    "moveDown": "Descendre l'animateur",
+    "removeAnimator": "Supprimer l'animateur",
+    "addProperty": "Ajouter une propriété",
+    "removeProperty": "Supprimer la propriété",
+    "propertiesHeading": "Propriétés",
+    "selectorsHeading": "Sélecteurs",
+    "addRangeSelector": "Ajouter un sélecteur de plage",
+    "addWigglySelector": "Ajouter un sélecteur Wiggly",
+    "removeSelector": "Supprimer le sélecteur",
+    "rangeSelectorTitle": "Sélecteur de plage {{index}}",
+    "wigglySelectorTitle": "Sélecteur Wiggly {{index}}",
+    "properties": {
+      "position": "Position",
+      "positionX": "Position X",
+      "positionY": "Position Y",
+      "scale": "Échelle",
+      "scaleX": "Échelle X",
+      "scaleY": "Échelle Y",
+      "rotation": "Rotation",
+      "skew": "Inclinaison",
+      "skewAxis": "Axe d'inclinaison",
+      "tracking": "Approche",
+      "fillColor": "Couleur de fond",
+      "strokeColor": "Couleur de contour",
+      "opacity": "Opacité",
+      "blur": "Flou"
+    },
+    "selector": {
+      "mode": "Mode",
+      "basedOn": "Basé sur",
+      "units": "Unités",
+      "start": "Début",
+      "end": "Fin",
+      "offset": "Décalage",
+      "shape": "Forme",
+      "smoothness": "Lissage",
+      "easeHigh": "Lissage haut",
+      "easeLow": "Lissage bas",
+      "amount": "Quantité",
+      "randomizeOrder": "Ordre aléatoire",
+      "randomSeed": "Graine aléatoire",
+      "maxAmount": "Quantité max.",
+      "minAmount": "Quantité min.",
+      "wigglesPerSecond": "Oscillations / s",
+      "correlation": "Corrélation",
+      "temporalPhase": "Phase temporelle",
+      "spatialPhase": "Phase spatiale",
+      "lockDimensions": "Verrouiller les dimensions"
+    },
+    "modes": {
+      "add": "Ajouter",
+      "subtract": "Soustraire",
+      "intersect": "Intersecter",
+      "min": "Min",
+      "max": "Max",
+      "difference": "Différence"
+    },
+    "basis": {
+      "characters": "Caractères",
+      "charactersExcludingSpaces": "Caractères hors espaces",
+      "words": "Mots",
+      "lines": "Lignes"
+    },
+    "units": {
+      "percent": "Pourcentage",
+      "index": "Indice"
+    },
+    "shapes": {
+      "square": "Carré",
+      "rampUp": "Rampe montante",
+      "rampDown": "Rampe descendante",
+      "triangle": "Triangle",
+      "round": "Rond",
+      "smooth": "Doux"
+    },
+    "path": {
+      "sectionTitle": "Texte sur tracé",
+      "enable": "Suivre le tracé Bézier",
+      "disable": "Désactiver le tracé",
+      "reset": "Réinitialiser l'arc",
+      "addPoint": "Ajouter un point",
+      "closed": "Tracé fermé",
+      "reversed": "Inverser le tracé",
+      "perpendicular": "Perpendiculaire au tracé",
+      "forceAlignment": "Forcer l'alignement",
+      "firstMargin": "Première marge",
+      "lastMargin": "Dernière marge",
+      "hint": "Faites glisser les points d'ancrage et les poignées Bézier directement dans le moniteur."
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "テキストアニメーター",
+    "hint": "範囲セレクターやウィグリーセレクターを使って、文字・単語・行ごとのアニメーターを重ねられます。",
+    "addAnimator": "アニメーターを追加",
+    "defaultName": "アニメーター {{index}}",
+    "empty": "テキストアニメーターがありません。追加して文字・単語・行をアニメーション化します。",
+    "enable": "アニメーターを有効化",
+    "disable": "アニメーターを無効化",
+    "moveUp": "アニメーターを上へ移動",
+    "moveDown": "アニメーターを下へ移動",
+    "removeAnimator": "アニメーターを削除",
+    "addProperty": "プロパティを追加",
+    "removeProperty": "プロパティを削除",
+    "propertiesHeading": "プロパティ",
+    "selectorsHeading": "セレクター",
+    "addRangeSelector": "範囲セレクターを追加",
+    "addWigglySelector": "ウィグリーセレクターを追加",
+    "removeSelector": "セレクターを削除",
+    "rangeSelectorTitle": "範囲セレクター {{index}}",
+    "wigglySelectorTitle": "ウィグリーセレクター {{index}}",
+    "properties": {
+      "position": "位置",
+      "positionX": "位置 X",
+      "positionY": "位置 Y",
+      "scale": "スケール",
+      "scaleX": "スケール X",
+      "scaleY": "スケール Y",
+      "rotation": "回転",
+      "skew": "傾斜",
+      "skewAxis": "傾斜軸",
+      "tracking": "トラッキング",
+      "fillColor": "塗りカラー",
+      "strokeColor": "線カラー",
+      "opacity": "不透明度",
+      "blur": "ブラー"
+    },
+    "selector": {
+      "mode": "モード",
+      "basedOn": "基準",
+      "units": "単位",
+      "start": "開始",
+      "end": "終了",
+      "offset": "オフセット",
+      "shape": "シェイプ",
+      "smoothness": "滑らかさ",
+      "easeHigh": "イーズ高",
+      "easeLow": "イーズ低",
+      "amount": "量",
+      "randomizeOrder": "順序をランダム化",
+      "randomSeed": "ランダムシード",
+      "maxAmount": "最大量",
+      "minAmount": "最小量",
+      "wigglesPerSecond": "ウィグル / 秒",
+      "correlation": "相関",
+      "temporalPhase": "時間位相",
+      "spatialPhase": "空間位相",
+      "lockDimensions": "次元を固定"
+    },
+    "modes": {
+      "add": "加算",
+      "subtract": "減算",
+      "intersect": "交差",
+      "min": "最小",
+      "max": "最大",
+      "difference": "差分"
+    },
+    "basis": {
+      "characters": "文字",
+      "charactersExcludingSpaces": "スペースを除く文字",
+      "words": "単語",
+      "lines": "行"
+    },
+    "units": {
+      "percent": "パーセント",
+      "index": "インデックス"
+    },
+    "shapes": {
+      "square": "矩形",
+      "rampUp": "上へ傾斜",
+      "rampDown": "下へ傾斜",
+      "triangle": "三角形",
+      "round": "円形",
+      "smooth": "スムーズ"
+    },
+    "path": {
+      "sectionTitle": "パスに沿うテキスト",
+      "enable": "ベジェパスに沿わせる",
+      "disable": "パスを無効化",
+      "reset": "アーチをリセット",
+      "addPoint": "ポイントを追加",
+      "closed": "パスを閉じる",
+      "reversed": "パスを反転",
+      "perpendicular": "パスに垂直",
+      "forceAlignment": "強制整列",
+      "firstMargin": "最初のマージン",
+      "lastMargin": "最後のマージン",
+      "hint": "ビューポート上でアンカーポイントとベジェハンドルを直接ドラッグできます。"
+    }
+  }
+}

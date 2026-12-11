@@ -156,6 +156,8 @@ pub fn resolve_subtitle_text(
         inline,
         preset: false,
         motion: None,
+        animators: Vec::new(),
+        path: None,
     })
 }
 

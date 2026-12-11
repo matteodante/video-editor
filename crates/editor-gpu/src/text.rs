@@ -2,7 +2,9 @@ use crate::compositing::Picture;
 use crate::compositing::masks::MaskRaster;
 use crate::pool::TexturePool;
 use editor_types::compose::MaskSet;
-use editor_types::text::{PathVerb, Shadow, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
+use editor_types::text::{
+    ColorBrush, ColorOp, PathVerb, Shadow, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape,
+};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use vello_gpu::kurbo::{
@@ -10,7 +12,15 @@ use vello_gpu::kurbo::{
 };
 use vello_gpu::peniko::{Color, ColorStop, Fill, Gradient};
 
+mod blur;
+mod color;
+mod image;
+#[cfg(test)]
+mod shape_tests;
+
 const MAX_DEPTHS: usize = 8;
+/// What the blurred groups' pages keep between frames: one 4K page and its blur.
+const BLUR_POOL_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = 32;
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -37,85 +47,188 @@ fn hash_paint(paint: &TextPaint, width: u32, height: u32, format: wgpu::TextureF
     width.hash(&mut h);
     height.hash(&mut h);
     format.hash(&mut h);
-    paint.draws.len().hash(&mut h);
-    for draw in &paint.draws {
-        for c in draw.color {
-            hash_f32(c, &mut h);
-        }
+    hash_draws(&paint.draws, &mut h);
+    h.finish()
+}
+
+fn hash_floats(values: &[f32], h: &mut DefaultHasher) {
+    for v in values {
+        hash_f32(*v, h);
+    }
+}
+
+fn hash_draws(draws: &[TextDraw], h: &mut DefaultHasher) {
+    draws.len().hash(h);
+    for draw in draws {
+        hash_floats(&draw.color, h);
         match &draw.shadow {
-            None => 0u8.hash(&mut h),
+            None => 0u8.hash(h),
             Some(s) => {
-                1u8.hash(&mut h);
-                hash_f32(s.blur, &mut h);
-                hash_f32(s.offset[0], &mut h);
-                hash_f32(s.offset[1], &mut h);
+                1u8.hash(h);
+                hash_f32(s.blur, h);
+                hash_floats(&s.offset, h);
             }
         }
-        match &draw.shape {
-            TextShape::Fill(p) => {
-                0u8.hash(&mut h);
-                hash_verbs(p, &mut h);
+        hash_shape(&draw.shape, h);
+    }
+}
+
+fn hash_shape(shape: &TextShape, h: &mut DefaultHasher) {
+    match shape {
+        TextShape::Fill(p) => {
+            0u8.hash(h);
+            hash_verbs(p, h);
+        }
+        TextShape::FillEvenOdd(p) => {
+            1u8.hash(h);
+            hash_verbs(p, h);
+        }
+        TextShape::LinearGradientFill {
+            path,
+            start,
+            end,
+            start_color,
+            end_color,
+        } => {
+            2u8.hash(h);
+            hash_verbs(path, h);
+            for v in start.iter().chain(end).chain(start_color).chain(end_color) {
+                hash_f32(*v, h);
             }
-            TextShape::FillEvenOdd(p) => {
-                1u8.hash(&mut h);
-                hash_verbs(p, &mut h);
+        }
+        TextShape::Stroke { path, width } => {
+            3u8.hash(h);
+            hash_verbs(path, h);
+            hash_f32(*width, h);
+        }
+        TextShape::VectorStroke {
+            path,
+            width,
+            cap,
+            join,
+            miter_limit,
+            dash,
+        } => {
+            4u8.hash(h);
+            hash_verbs(path, h);
+            hash_f32(*width, h);
+            (*cap as u8).hash(h);
+            (*join as u8).hash(h);
+            hash_f32(*miter_limit, h);
+            if let Some(([on, off], offst)) = dash {
+                1u8.hash(h);
+                hash_f32(*on, h);
+                hash_f32(*off, h);
+                hash_f32(*offst, h);
+            } else {
+                0u8.hash(h);
             }
-            TextShape::LinearGradientFill {
-                path,
-                start,
-                end,
-                start_color,
-                end_color,
-            } => {
-                2u8.hash(&mut h);
-                hash_verbs(path, &mut h);
-                for v in start.iter().chain(end).chain(start_color).chain(end_color) {
-                    hash_f32(*v, &mut h);
+        }
+        TextShape::Rect { rect, radius } => {
+            5u8.hash(h);
+            hash_floats(rect, h);
+            hash_f32(*radius, h);
+        }
+        TextShape::Bold { path, width } => {
+            6u8.hash(h);
+            hash_verbs(path, h);
+            hash_f32(*width, h);
+        }
+        TextShape::Color(ops) => {
+            7u8.hash(h);
+            ops.len().hash(h);
+            for op in ops {
+                match op {
+                    ColorOp::PushClip(verbs) => {
+                        0u8.hash(h);
+                        hash_verbs(verbs, h);
+                    }
+                    ColorOp::PopClip => 1u8.hash(h),
+                    ColorOp::PushLayer(mode) => {
+                        2u8.hash(h);
+                        (*mode as u8).hash(h);
+                    }
+                    ColorOp::PopLayer => 3u8.hash(h),
+                    ColorOp::Fill(brush) => {
+                        4u8.hash(h);
+                        hash_brush(brush, h);
+                    }
                 }
             }
-            TextShape::Stroke { path, width } => {
-                3u8.hash(&mut h);
-                hash_verbs(path, &mut h);
-                hash_f32(*width, &mut h);
-            }
-            TextShape::VectorStroke {
-                path,
-                width,
-                cap,
-                join,
-                miter_limit,
-                dash,
-            } => {
-                4u8.hash(&mut h);
-                hash_verbs(path, &mut h);
-                hash_f32(*width, &mut h);
-                (*cap as u8).hash(&mut h);
-                (*join as u8).hash(&mut h);
-                hash_f32(*miter_limit, &mut h);
-                if let Some(([on, off], offst)) = dash {
-                    1u8.hash(&mut h);
-                    hash_f32(*on, &mut h);
-                    hash_f32(*off, &mut h);
-                    hash_f32(*offst, &mut h);
-                } else {
-                    0u8.hash(&mut h);
-                }
-            }
-            TextShape::Rect { rect, radius } => {
-                5u8.hash(&mut h);
-                for v in rect {
-                    hash_f32(*v, &mut h);
-                }
-                hash_f32(*radius, &mut h);
-            }
-            TextShape::Bold { path, width } => {
-                6u8.hash(&mut h);
-                hash_verbs(path, &mut h);
-                hash_f32(*width, &mut h);
-            }
+        }
+        TextShape::Image { image, transform } => {
+            // the id names the pixels
+            8u8.hash(h);
+            image.id.hash(h);
+            image.width.hash(h);
+            image.height.hash(h);
+            hash_floats(transform, h);
+        }
+        TextShape::Blur { radius, draws } => {
+            9u8.hash(h);
+            hash_f32(*radius, h);
+            hash_draws(draws, h);
         }
     }
-    h.finish()
+}
+
+fn hash_brush(brush: &ColorBrush, h: &mut DefaultHasher) {
+    let (stops, extend, transform) = match brush {
+        ColorBrush::Solid(c) => {
+            0u8.hash(h);
+            hash_floats(c, h);
+            return;
+        }
+        ColorBrush::Linear {
+            p0,
+            p1,
+            stops,
+            extend,
+            transform,
+        } => {
+            1u8.hash(h);
+            hash_floats(p0, h);
+            hash_floats(p1, h);
+            (stops, extend, transform)
+        }
+        ColorBrush::Radial {
+            c0,
+            r0,
+            c1,
+            r1,
+            stops,
+            extend,
+            transform,
+        } => {
+            2u8.hash(h);
+            hash_floats(c0, h);
+            hash_f32(*r0, h);
+            hash_floats(c1, h);
+            hash_f32(*r1, h);
+            (stops, extend, transform)
+        }
+        ColorBrush::Sweep {
+            center,
+            start_angle,
+            end_angle,
+            stops,
+            extend,
+            transform,
+        } => {
+            3u8.hash(h);
+            hash_floats(center, h);
+            hash_f32(*start_angle, h);
+            hash_f32(*end_angle, h);
+            (stops, extend, transform)
+        }
+    };
+    stops.len().hash(h);
+    for stop in stops {
+        hash_f32(stop.offset, h);
+        hash_floats(&stop.color, h);
+    }
+    (*extend as u8).hash(h);
+    hash_floats(transform, h);
 }
 
 fn hash_verbs(verbs: &[PathVerb], h: &mut DefaultHasher) {
@@ -274,18 +387,102 @@ struct CachedPicture {
 pub struct TextPainter {
     format: wgpu::TextureFormat,
     straighten: Pass,
-    blur: Pass,
+    shadow_blur: Pass,
     lay: Pass,
+    blur: blur::BlurPasses,
     masks: MaskRaster,
     pool: TexturePool,
+    blur_pool: TexturePool,
+    images: image::ImageCache,
     vello: Option<Vello>,
     depths: Vec<((u16, u16), wgpu::TextureView)>,
     cache: Vec<CachedPicture>,
     cache_bytes: usize,
+    /// Brackets every command buffer the painter submits with GPU timestamps
+    #[cfg(test)]
+    timer: Option<shape_tests::Timer>,
+}
+
+/// What drawing a shape into a vello scene needs beyond the scene: the bitmap glyphs' textures, bound for the render
+/// that draws the scene, and the area a colour glyph's unclipped fill covers.
+struct SceneCtx<'a> {
+    images: &'a mut image::ImageCache,
+    device: &'a wgpu::Device,
+    queue: &'a wgpu::Queue,
+    bindings: vello_gpu::TextureBindings,
+    canvas: Rect,
+    /// Flatten curves within this many canvas pixels before vello sees them (see [`fill_path`])
+    flatten: Option<f64>,
 }
 
 fn color([r, g, b, a]: [f32; 4]) -> Color {
     Color::new([r, g, b, a])
+}
+
+/// Draws `shape` in `color` into `scene`, whose transform is `base`. A blur's draws are drawn plainly (the blur itself
+/// is [`blur`]'s), each in its own colour, faded together by the blur's alpha.
+fn draw_shape(
+    scene: &mut vello_gpu::Scene,
+    shape: &TextShape,
+    rgba: [f32; 4],
+    base: Affine,
+    ctx: &mut SceneCtx<'_>,
+) -> Result<(), String> {
+    let [r, g, b, a] = rgba;
+    match shape {
+        TextShape::Color(ops) => color::draw(scene, ops, a, ctx.canvas, ctx.flatten),
+        TextShape::Image { image, transform } => image::draw(scene, image, transform, a, base, ctx),
+        TextShape::Blur { draws, .. } => {
+            if a.is_nan() || a <= 0.0 {
+                return Ok(());
+            }
+            let faded = a < 1.0;
+            if faded {
+                scene.push_opacity_layer(a);
+            }
+            for draw in draws {
+                draw_shape(scene, &draw.shape, draw.color, base, ctx)?;
+            }
+            if faded {
+                scene.pop_layer();
+            }
+        }
+        TextShape::Bold { .. } => {
+            // its fill and its stroke overlap, so it fades as one
+            let faded = a < 1.0;
+            if faded {
+                scene.push_opacity_layer(a);
+            }
+            scene.set_paint(color([r, g, b, 1.0]));
+            fill_shape(scene, shape, ctx.flatten)?;
+            if faded {
+                scene.pop_layer();
+            }
+        }
+        _ => {
+            scene.set_paint(color(rgba));
+            fill_shape(scene, shape, ctx.flatten)?;
+        }
+    }
+    Ok(())
+}
+
+/// The shadow `draw` casts: a blurred group's is its draws' silhouette blurred by both (Gaussians add their
+/// variances), `None` for none.
+fn shadow_of(draw: &TextDraw) -> Option<Shadow> {
+    let shadow = draw.shadow?;
+    Some(match draw.shape {
+        TextShape::Blur { radius, .. } if radius.is_finite() && radius > 0.0 => Shadow {
+            blur: shadow.blur.max(0.0).hypot(radius),
+            offset: shadow.offset,
+        },
+        _ => shadow,
+    })
+}
+
+/// Whether `draw` is drawn by a blur run.
+fn blurred(draw: &TextDraw) -> bool {
+    draw.shadow.is_none() && matches!(draw.shape, TextShape::Blur { radius, .. } if radius > 0.0)
 }
 
 fn path(verbs: &[PathVerb]) -> BezPath {
@@ -303,24 +500,47 @@ fn path(verbs: &[PathVerb]) -> BezPath {
     path
 }
 
-fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), String> {
+/// Fills `path`. With `flatten`, its curves are flattened here within that many pixels of its own space first (a
+/// group a blur renders at a fraction of its size, see `blur::DECIMATED_FLATTENING`).
+fn fill_path(scene: &mut vello_gpu::Scene, path: &BezPath, flatten: Option<f64>) {
+    match flatten {
+        Some(tolerance) => scene.fill_path(&polyline(path, tolerance)),
+        None => scene.fill_path(path),
+    }
+}
+
+fn polyline(path: &BezPath, tolerance: f64) -> BezPath {
+    let mut lines = BezPath::new();
+    kurbo::flatten(path.iter(), tolerance, |el| lines.push(el));
+    lines
+}
+
+fn fill_shape(
+    scene: &mut vello_gpu::Scene,
+    shape: &TextShape,
+    flatten: Option<f64>,
+) -> Result<(), String> {
     match shape {
         TextShape::Rect { rect, radius } => {
             let [x, y, w, h] = rect.map(f64::from);
             if *radius > 0.0 {
                 let r = f64::from(*radius).min(w / 2.0).min(h / 2.0);
-                scene.fill_path(&RoundedRect::new(x, y, x + w, y + h, r).to_path(0.05));
+                fill_path(
+                    scene,
+                    &RoundedRect::new(x, y, x + w, y + h, r).to_path(0.05),
+                    flatten,
+                );
             } else {
                 scene.fill_rect(&Rect::new(x, y, x + w, y + h));
             }
         }
         TextShape::Fill(verbs) => {
             scene.set_fill_rule(Fill::NonZero);
-            scene.fill_path(&path(verbs));
+            fill_path(scene, &path(verbs), flatten);
         }
         TextShape::FillEvenOdd(verbs) => {
             scene.set_fill_rule(Fill::EvenOdd);
-            scene.fill_path(&path(verbs));
+            fill_path(scene, &path(verbs), flatten);
             scene.set_fill_rule(Fill::NonZero);
         }
         TextShape::LinearGradientFill {
@@ -340,22 +560,21 @@ fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), Str
             ]);
             scene.set_fill_rule(Fill::NonZero);
             scene.set_paint(gradient);
-            scene.fill_path(&path(verbs));
+            fill_path(scene, &path(verbs), flatten);
         }
         TextShape::Bold { path: verbs, width } => {
             scene.set_fill_rule(Fill::NonZero);
             let outline = path(verbs);
-            scene.fill_path(&outline);
+            fill_path(scene, &outline, flatten);
             let style = Stroke::new(f64::from(*width))
                 .with_join(Join::Miter)
                 .with_miter_limit(4.0)
                 .with_caps(Cap::Butt);
-            scene.fill_path(&kurbo::stroke(
-                outline,
-                &style,
-                &StrokeOpts::default(),
-                0.01,
-            ));
+            fill_path(
+                scene,
+                &kurbo::stroke(outline, &style, &StrokeOpts::default(), 0.01),
+                flatten,
+            );
         }
         TextShape::Stroke { path: verbs, width } => {
             // expanded here, within a hundredth of a pixel, and filled: vello's own stroker works within a quarter of a
@@ -363,7 +582,7 @@ fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), Str
             scene.set_fill_rule(Fill::NonZero);
             let style = Stroke::new(f64::from(*width)).with_join(Join::Round);
             let outline = kurbo::stroke(path(verbs), &style, &StrokeOpts::default(), 0.01);
-            scene.fill_path(&outline);
+            fill_path(scene, &outline, flatten);
         }
         TextShape::VectorStroke {
             path: verbs,
@@ -408,8 +627,10 @@ fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), Str
                 })
                 .with_miter_limit(f64::from(*miter_limit));
             let outline = kurbo::stroke(stroked_src, &style, &StrokeOpts::default(), 0.05);
-            scene.fill_path(&outline);
+            fill_path(scene, &outline, flatten);
         }
+        // their own paint: `draw_shape` draws them
+        TextShape::Color(_) | TextShape::Image { .. } | TextShape::Blur { .. } => {}
     }
     Ok(())
 }
@@ -498,7 +719,7 @@ impl TextPainter {
         Self {
             format,
             straighten: pass("text straighten", STRAIGHTEN_WGSL, false, plain(format)),
-            blur: pass(
+            shadow_blur: pass(
                 "text shadow blur",
                 SHADOW_BLUR_WGSL,
                 true,
@@ -517,18 +738,25 @@ impl TextPainter {
                     write_mask: wgpu::ColorWrites::ALL,
                 },
             ),
+            blur: blur::BlurPasses::new(device),
             masks: MaskRaster::new(device),
             pool,
+            blur_pool: TexturePool::with_budget_bytes(BLUR_POOL_BYTES),
+            images: image::ImageCache::default(),
             vello: None,
             depths: Vec::new(),
             cache: Vec::new(),
             cache_bytes: 0,
+            #[cfg(test)]
+            timer: None,
         }
     }
 
     pub fn clear_cache(&mut self) {
         self.cache.clear();
         self.cache_bytes = 0;
+        self.images.clear();
+        self.blur_pool.clear();
     }
 
     fn cache_get(&mut self, key: u64) -> Option<Picture> {
@@ -610,18 +838,41 @@ impl TextPainter {
         }
     }
 
-    fn render(
+    fn encoder(&mut self, device: &wgpu::Device) -> wgpu::CommandEncoder {
+        #[allow(unused_mut)]
+        let mut encoder = device.create_command_encoder(&Default::default());
+        #[cfg(test)]
+        if let Some(timer) = &mut self.timer {
+            timer.mark(&mut encoder, false);
+        }
+        encoder
+    }
+
+    #[allow(unused_mut)]
+    fn submit(&mut self, queue: &wgpu::Queue, mut encoder: wgpu::CommandEncoder) {
+        #[cfg(test)]
+        if let Some(timer) = &mut self.timer {
+            timer.mark(&mut encoder, true);
+        }
+        queue.submit([encoder.finish()]);
+    }
+
+    /// Records the render of `scene` onto `target` into `encoder`. Vello writes its buffers through the queue, so the
+    /// encoder is submitted before the next render.
+    #[allow(clippy::too_many_arguments)]
+    fn render_into(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
         scene: &vello_gpu::Scene,
         size: (u16, u16),
         target: &wgpu::TextureView,
         clear: bool,
+        bindings: &vello_gpu::TextureBindings,
     ) -> Result<(), String> {
         let depth = self.depth(device, queue, size);
         let vello = self.vello(device, queue);
-        let mut encoder = device.create_command_encoder(&Default::default());
         let mut options = vello_gpu::RenderOptions::default();
         if !clear {
             options.target_init = vello_gpu::TargetInit::SrcOver;
@@ -631,16 +882,40 @@ impl TextPainter {
             .render(
                 scene,
                 &mut vello.resources,
-                &mut encoder,
+                encoder,
                 vello_gpu::RenderTarget {
                     view: target,
                     depth_view: Some(&depth),
                 },
-                &vello_gpu::TextureBindings::new(),
+                bindings,
                 options,
             )
-            .map_err(|e| format!("vello: {e:?}"))?;
-        queue.submit([encoder.finish()]);
+            .map_err(|e| format!("vello: {e:?}"))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &vello_gpu::Scene,
+        size: (u16, u16),
+        target: &wgpu::TextureView,
+        clear: bool,
+        bindings: &vello_gpu::TextureBindings,
+    ) -> Result<(), String> {
+        let mut encoder = self.encoder(device);
+        self.render_into(
+            device,
+            queue,
+            &mut encoder,
+            scene,
+            size,
+            target,
+            clear,
+            bindings,
+        )?;
+        self.submit(queue, encoder);
         Ok(())
     }
 
@@ -702,6 +977,18 @@ impl TextPainter {
         buffer
     }
 
+    fn uniform4(device: &wgpu::Device, queue: &wgpu::Queue, values: [f32; 4]) -> wgpu::Buffer {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("text uniform"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        queue.write_buffer(&buffer, 0, &bytes);
+        buffer
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn shadow_batch(
         &mut self,
@@ -732,13 +1019,29 @@ impl TextPainter {
         );
         let mut scene = vello_gpu::Scene::new(qsize.0, qsize.1);
         scene.set_fill_rule(Fill::NonZero);
-        scene.set_transform(Affine::translate((f64::from(reach), f64::from(reach))));
+        let base = Affine::translate((f64::from(reach), f64::from(reach)));
+        scene.set_transform(base);
+        let reach_px = f64::from(reach);
+        let mut ctx = SceneCtx {
+            images: &mut self.images,
+            device,
+            queue,
+            bindings: vello_gpu::TextureBindings::new(),
+            flatten: None,
+            canvas: Rect::new(
+                -reach_px,
+                -reach_px,
+                f64::from(width) + reach_px,
+                f64::from(height) + reach_px,
+            ),
+        };
+        // a silhouette: a colour or bitmap glyph's own alpha, a blurred group's draws in their own alpha
+        let white = [1.0, 1.0, 1.0, 1.0];
         let first_a = draws[0].color[3];
         let uniform_alpha = draws.iter().all(|d| (d.color[3] - first_a).abs() <= 1e-6);
         if uniform_alpha {
-            scene.set_paint(color([1.0, 1.0, 1.0, 1.0]));
             for draw in draws {
-                fill_shape(&mut scene, &draw.shape)?;
+                draw_shape(&mut scene, &draw.shape, white, base, &mut ctx)?;
             }
         } else {
             let mut idx = 0usize;
@@ -751,9 +1054,8 @@ impl TextPainter {
                 if group_a < 1.0 {
                     scene.push_opacity_layer(group_a);
                 }
-                scene.set_paint(color([1.0, 1.0, 1.0, 1.0]));
                 for draw in &draws[idx..end] {
-                    fill_shape(&mut scene, &draw.shape)?;
+                    draw_shape(&mut scene, &draw.shape, white, base, &mut ctx)?;
                 }
                 if group_a < 1.0 {
                     scene.pop_layer();
@@ -761,7 +1063,16 @@ impl TextPainter {
                 idx = end;
             }
         }
-        self.render(device, queue, &scene, qsize, coverage.view(), true)?;
+        let bindings = ctx.bindings;
+        self.render(
+            device,
+            queue,
+            &scene,
+            qsize,
+            coverage.view(),
+            true,
+            &bindings,
+        )?;
         let ping = [
             self.pool.take(
                 device,
@@ -778,7 +1089,7 @@ impl TextPainter {
                 usage,
             ),
         ];
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = self.encoder(device);
         let passes = blur_passes(shadow);
         let mut buffers = Vec::new();
         for (k, p) in passes.iter().enumerate() {
@@ -798,7 +1109,7 @@ impl TextPainter {
             Self::fullscreen(
                 device,
                 &mut encoder,
-                &self.blur,
+                &self.shadow_blur,
                 source,
                 Some(buffer),
                 ping[k % 2].view(),
@@ -836,7 +1147,7 @@ impl TextPainter {
             drawn,
             load,
         );
-        queue.submit([encoder.finish()]);
+        self.submit(queue, encoder);
         Ok(())
     }
 
@@ -867,6 +1178,7 @@ impl TextPainter {
         );
         let mut drawn_once = false;
         let mut batch: Vec<&TextDraw> = Vec::new();
+        let canvas = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
         let flush =
             |painter: &mut Self, batch: &mut Vec<&TextDraw>, force: bool, drawn_once: &mut bool| {
                 if batch.is_empty() && !force {
@@ -874,57 +1186,85 @@ impl TextPainter {
                 }
                 let mut scene = vello_gpu::Scene::new(qsize.0, qsize.1);
                 scene.set_fill_rule(Fill::NonZero);
+                let mut ctx = SceneCtx {
+                    images: &mut painter.images,
+                    device,
+                    queue,
+                    bindings: vello_gpu::TextureBindings::new(),
+                    canvas,
+                    flatten: None,
+                };
                 for draw in batch.drain(..) {
-                    if matches!(draw.shape, TextShape::Bold { .. }) {
-                        let [r, g, b, a] = draw.color;
-                        scene.push_opacity_layer(a);
-                        scene.set_paint(color([r, g, b, 1.0]));
-                        fill_shape(&mut scene, &draw.shape)?;
-                        scene.pop_layer();
-                    } else {
-                        scene.set_paint(color(draw.color));
-                        fill_shape(&mut scene, &draw.shape)?;
-                    }
+                    draw_shape(
+                        &mut scene,
+                        &draw.shape,
+                        draw.color,
+                        Affine::IDENTITY,
+                        &mut ctx,
+                    )?;
                 }
-                painter.render(device, queue, &scene, qsize, drawn.view(), !*drawn_once)?;
+                let bindings = ctx.bindings;
+                painter.render(
+                    device,
+                    queue,
+                    &scene,
+                    qsize,
+                    drawn.view(),
+                    !*drawn_once,
+                    &bindings,
+                )?;
                 *drawn_once = true;
                 Ok(())
             };
+        // in order: runs of draws with the same shadow and colour, runs of blurred groups, and the plain draws between
+        let draws = &paint.draws;
         let mut i = 0usize;
-        while i < paint.draws.len() {
-            let draw = &paint.draws[i];
-            match &draw.shadow {
-                None => {
-                    batch.push(draw);
-                    i += 1;
-                }
-                Some(shadow) => {
-                    flush(self, &mut batch, false, &mut drawn_once)?;
-                    let rgb = [draw.color[0], draw.color[1], draw.color[2]];
-                    let mut group = vec![draw];
-                    i += 1;
-                    while i < paint.draws.len() {
-                        let next = &paint.draws[i];
-                        if next.shadow.as_ref() == Some(shadow)
-                            && [next.color[0], next.color[1], next.color[2]] == rgb
-                        {
-                            group.push(next);
-                            i += 1;
-                        } else {
-                            break;
-                        }
+        while i < draws.len() {
+            let draw = &draws[i];
+            if let Some(shadow) = shadow_of(draw) {
+                flush(self, &mut batch, false, &mut drawn_once)?;
+                let rgb = [draw.color[0], draw.color[1], draw.color[2]];
+                let mut group = vec![draw];
+                i += 1;
+                while i < draws.len() {
+                    let next = &draws[i];
+                    if shadow_of(next) == Some(shadow)
+                        && [next.color[0], next.color[1], next.color[2]] == rgb
+                    {
+                        group.push(next);
+                        i += 1;
+                    } else {
+                        break;
                     }
-                    self.shadow_batch(
-                        device,
-                        queue,
-                        &group,
-                        shadow,
-                        (width, height),
-                        drawn.view(),
-                        !drawn_once,
-                    )?;
-                    drawn_once = true;
                 }
+                self.shadow_batch(
+                    device,
+                    queue,
+                    &group,
+                    &shadow,
+                    (width, height),
+                    drawn.view(),
+                    !drawn_once,
+                )?;
+                drawn_once = true;
+            } else if blurred(draw) {
+                flush(self, &mut batch, false, &mut drawn_once)?;
+                let start = i;
+                while i < draws.len() && blurred(&draws[i]) {
+                    i += 1;
+                }
+                self.blur_run(
+                    device,
+                    queue,
+                    &draws[start..i],
+                    (width, height),
+                    drawn.view(),
+                    qdim,
+                    &mut drawn_once,
+                )?;
+            } else {
+                batch.push(draw);
+                i += 1;
             }
         }
         let force = !drawn_once;
@@ -937,7 +1277,7 @@ impl TextPainter {
             self.format,
             picture_usage,
         );
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = self.encoder(device);
         Self::fullscreen(
             device,
             &mut encoder,
@@ -947,7 +1287,7 @@ impl TextPainter {
             picture.view(),
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         );
-        queue.submit([encoder.finish()]);
+        self.submit(queue, encoder);
         let out = Picture::from_pooled(picture);
         let bytes = (width as usize) * (height as usize) * bytes_per_pixel(self.format);
         self.cache_insert(key, bytes, out.clone());

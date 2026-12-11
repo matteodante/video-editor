@@ -1151,3 +1151,150 @@ fn audio_plugin_insert_slots_round_trip_survive_stale_patch_and_undo_redo() {
     }
     assert_eq!(session.to_json().unwrap(), saved);
 }
+
+#[test]
+fn text_animators_and_text_path_roundtrip_and_omit_when_empty() {
+    use super::read::read_document;
+    use super::write::project_to_value;
+    let base_doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t1", "order": 0, "visible": true }],
+            "items": [{
+                "id": "txt1",
+                "type": "text",
+                "trackId": "t1",
+                "from": 0,
+                "durationInFrames": 90,
+                "text": "Kinetic",
+                "fontSize": 64,
+                "fontFamily": "Inter",
+                "fontWeight": "normal",
+                "color": "#ffffff",
+                "transform": { "x": 0, "y": 0, "width": 600, "height": 200 }
+            }]
+        }
+    });
+    let base_project = read_document(&base_doc, None).expect("read base");
+    let base_serialized = serde_json::to_string(&project_to_value(&base_project)).expect("ser");
+    assert!(
+        !base_serialized.contains("textAnimators") && !base_serialized.contains("textPath"),
+        "existing projects without animators or path must not emit textAnimators/textPath"
+    );
+    let base_re = read_document(
+        &serde_json::from_str(&base_serialized).expect("parse"),
+        None,
+    )
+    .expect("re-read");
+    let base_re_serialized = serde_json::to_string(&project_to_value(&base_re)).expect("re-ser");
+    assert_eq!(
+        base_serialized, base_re_serialized,
+        "byte-for-byte roundtrip"
+    );
+
+    let animated_doc: serde_json::Value = serde_json::from_str(
+        r##"{
+            "schemaVersion": "2.1",
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t1", "order": 0, "visible": true }],
+                "items": [{
+                    "id": "txt1",
+                    "type": "text",
+                    "trackId": "t1",
+                    "from": 0,
+                    "durationInFrames": 90,
+                    "text": "Kinetic",
+                    "fontSize": 64,
+                    "fontFamily": "Inter",
+                    "fontWeight": "normal",
+                    "color": "#ffffff",
+                    "transform": { "x": 0, "y": 0, "width": 600, "height": 200 },
+                    "textAnimators": [{
+                        "id": "a1",
+                        "name": "Bounce",
+                        "enabled": true,
+                        "properties": {
+                            "position": [0.0, -30.0],
+                            "scale": [120.0, 80.0],
+                            "rotation": 15.0,
+                            "skew": 10.0,
+                            "skewAxis": 5.0,
+                            "tracking": 4.0,
+                            "fillColor": "#ff8800",
+                            "strokeColor": "#0088ff",
+                            "opacity": 75.0,
+                            "blur": 6.0
+                        },
+                        "selectors": [
+                            {
+                                "type": "range",
+                                "id": "r1",
+                                "mode": "add",
+                                "basedOn": "words",
+                                "units": "percent",
+                                "start": 10.0,
+                                "end": 90.0,
+                                "offset": 5.0,
+                                "shape": "smooth",
+                                "smoothness": 80.0,
+                                "easeHigh": 25.0,
+                                "easeLow": -25.0,
+                                "randomizeOrder": true,
+                                "randomSeed": 42,
+                                "amount": 95.0
+                            },
+                            {
+                                "type": "wiggly",
+                                "id": "w1",
+                                "mode": "intersect",
+                                "basedOn": "characters",
+                                "maxAmount": 100.0,
+                                "minAmount": -50.0,
+                                "wigglesPerSecond": 3.5,
+                                "correlation": 30.0,
+                                "temporalPhase": 45.0,
+                                "spatialPhase": 90.0,
+                                "lockDimensions": false,
+                                "randomSeed": 7
+                            }
+                        ]
+                    }],
+                    "textPath": {
+                        "vertices": [
+                            { "position": [0.1, 0.7], "inHandle": [0.0, 0.0], "outHandle": [0.2, -0.4] },
+                            { "position": [0.9, 0.7], "inHandle": [-0.2, -0.4], "outHandle": [0.0, 0.0] }
+                        ],
+                        "closed": false,
+                        "reversed": true,
+                        "perpendicular": true,
+                        "forceAlignment": true,
+                        "firstMargin": 12.0,
+                        "lastMargin": 18.0
+                    }
+                }]
+            }
+        }"##,
+    )
+    .expect("parse animated json");
+    let p1 = read_document(&animated_doc, None).expect("read animated");
+    assert!(
+        p1.warnings.is_empty(),
+        "unexpected warnings: {:?}",
+        p1.warnings
+    );
+    let v1 = project_to_value(&p1);
+    let p2 = read_document(&v1, None).expect("re-read animated");
+    let Content::Text(ts1) = &p1.timeline.layers[0].content else {
+        panic!("expected text");
+    };
+    let Content::Text(ts2) = &p2.timeline.layers[0].content else {
+        panic!("expected text");
+    };
+    assert_eq!(ts1.animators, ts2.animators);
+    assert_eq!(ts1.path, ts2.path);
+    assert_eq!(ts1.animators.len(), 1);
+    assert_eq!(ts1.animators[0].selectors.len(), 2);
+    assert!(ts1.path.is_some());
+}

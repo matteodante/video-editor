@@ -28,6 +28,8 @@ export type BuiltInAnimatableProperty =
   | 'textShadowOffsetX'
   | 'textShadowOffsetY'
   | 'textShadowBlur'
+  | 'textPathFirstMargin'
+  | 'textPathLastMargin'
   | 'strokeWidth'
   | 'trimPathStart'
   | 'trimPathEnd'
@@ -44,6 +46,12 @@ export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
 
 /** `layerStyle:<kind>:<styleId>:<param>` (Rust `PropertyId::LayerStyle`). */
 export type LayerStyleAnimatableProperty = `layerStyle:${string}:${string}:${string}`
+
+/** `textAnimator:<animatorId>:<prop>` (Rust `PropertyId::TextAnimator`). */
+export type TextAnimatorAnimatableProperty = `textAnimator:${string}:${string}`
+
+/** `textSelector:<animatorId>:<selectorId>:<param>` (Rust `PropertyId::TextSelector`). */
+export type TextSelectorAnimatableProperty = `textSelector:${string}:${string}:${string}`
 
 /** Seconds of a nested composition's own time, on composition items (Rust `PropertyId::TimeRemap`). */
 export type TimeRemapAnimatableProperty = 'timeRemap'
@@ -64,6 +72,8 @@ export type AnimatableProperty =
   | PathVertexAnimatableProperty
   | EffectAnimatableProperty
   | LayerStyleAnimatableProperty
+  | TextAnimatorAnimatableProperty
+  | TextSelectorAnimatableProperty
   | TimeRemapAnimatableProperty
 
 export const ANIMATION_CORE_VERSION = 2 as const
@@ -439,6 +449,8 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   textShadowOffsetX: 'Shadow X',
   textShadowOffsetY: 'Shadow Y',
   textShadowBlur: 'Shadow Blur',
+  textPathFirstMargin: 'Path First Margin',
+  textPathLastMargin: 'Path Last Margin',
   strokeWidth: 'Stroke Width',
   trimPathStart: 'Trim Paths Start',
   trimPathEnd: 'Trim Paths End',

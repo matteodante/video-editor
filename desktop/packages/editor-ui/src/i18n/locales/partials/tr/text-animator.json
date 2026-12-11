@@ -1,0 +1,101 @@
+{
+  "textAnimator": {
+    "sectionTitle": "Metin Animatörleri",
+    "hint": "Aralık ve Wiggly seçicileriyle karakter, kelime veya satır bazlı animatörler yığınlayın.",
+    "addAnimator": "Animatör Ekle",
+    "defaultName": "Animatör {{index}}",
+    "empty": "Henüz metin animatörü yok. Karakterleri, kelimeleri veya satırları canlandırmak için bir tane ekleyin.",
+    "enable": "Animatörü etkinleştir",
+    "disable": "Animatörü devre dışı bırak",
+    "moveUp": "Animatörü yukarı taşı",
+    "moveDown": "Animatörü aşağı taşı",
+    "removeAnimator": "Animatörü kaldır",
+    "addProperty": "Özellik Ekle",
+    "removeProperty": "Özelliği kaldır",
+    "propertiesHeading": "Özellikler",
+    "selectorsHeading": "Seçiciler",
+    "addRangeSelector": "Aralık Seçici Ekle",
+    "addWigglySelector": "Wiggly Seçici Ekle",
+    "removeSelector": "Seçiciyi kaldır",
+    "rangeSelectorTitle": "Aralık Seçici {{index}}",
+    "wigglySelectorTitle": "Wiggly Seçici {{index}}",
+    "properties": {
+      "position": "Konum",
+      "positionX": "Konum X",
+      "positionY": "Konum Y",
+      "scale": "Ölçek",
+      "scaleX": "Ölçek X",
+      "scaleY": "Ölçek Y",
+      "rotation": "Döndürme",
+      "skew": "Eğim",
+      "skewAxis": "Eğim Ekseni",
+      "tracking": "Harf Aralığı",
+      "fillColor": "Dolgu Rengi",
+      "strokeColor": "Kontur Rengi",
+      "opacity": "Opaklık",
+      "blur": "Bulanıklık"
+    },
+    "selector": {
+      "mode": "Mod",
+      "basedOn": "Temel",
+      "units": "Birimler",
+      "start": "Başlangıç",
+      "end": "Bitiş",
+      "offset": "Kaydırma",
+      "shape": "Şekil",
+      "smoothness": "Yumuşaklık",
+      "easeHigh": "Üst Yumuşatma",
+      "easeLow": "Alt Yumuşatma",
+      "amount": "Miktar",
+      "randomizeOrder": "Sırayı Karıştır",
+      "randomSeed": "Rastgele Tohum",
+      "maxAmount": "Maks. Miktar",
+      "minAmount": "Min. Miktar",
+      "wigglesPerSecond": "Salınım / sn",
+      "correlation": "Korelasyon",
+      "temporalPhase": "Zaman Fazı",
+      "spatialPhase": "Uzamsal Faz",
+      "lockDimensions": "Boyutları Kilitle"
+    },
+    "modes": {
+      "add": "Ekle",
+      "subtract": "Çıkar",
+      "intersect": "Kesiştir",
+      "min": "Min",
+      "max": "Maks",
+      "difference": "Fark"
+    },
+    "basis": {
+      "characters": "Karakterler",
+      "charactersExcludingSpaces": "Boşluksuz Karakterler",
+      "words": "Kelimeler",
+      "lines": "Satırlar"
+    },
+    "units": {
+      "percent": "Yüzde",
+      "index": "Dizin"
+    },
+    "shapes": {
+      "square": "Kare",
+      "rampUp": "Yükselen Rampa",
+      "rampDown": "Alçalan Rampa",
+      "triangle": "Üçgen",
+      "round": "Yuvarlak",
+      "smooth": "Yumuşak"
+    },
+    "path": {
+      "sectionTitle": "Yol Üzerinde Metin",
+      "enable": "Bézier Yolunu İzle",
+      "disable": "Yolu Devre Dışı Bırak",
+      "reset": "Yayı Sıfırla",
+      "addPoint": "Nokta Ekle",
+      "closed": "Kapalı Yol",
+      "reversed": "Yolu Ters Çevir",
+      "perpendicular": "Yola Dik",
+      "forceAlignment": "Hizalamayı Zorla",
+      "firstMargin": "İlk Kenar Boşluğu",
+      "lastMargin": "Son Kenar Boşluğu",
+      "hint": "Bağlantı noktalarını ve Bézier tutamaçlarını doğrudan önizlemede sürükleyin."
+    }
+  }
+}
