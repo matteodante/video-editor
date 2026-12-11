@@ -1,0 +1,254 @@
+mod placement;
+mod properties;
+mod text_shape;
+
+#[cfg(test)]
+mod tests;
+
+pub use placement::{
+    PinnedLayer, canvas_placement, layer_opacity, layer_placement, mask_set, mask_set_tessellated,
+    mask_shape, mask_shape_scaled, mip_level, needs_effect_pass, pin_layer,
+    pre_pin_layer_placement, transition_placement,
+};
+pub(crate) use properties::rgb;
+pub use properties::{
+    express_effects, is_shape_property, is_text_property, set_shape_property, set_text_property,
+    shape_property, static_property, text_property,
+};
+pub use text_shape::{
+    TextFrame, Turn, animated_text, pre_pin_shape_frame, pre_pin_text_frame, shape_frame,
+    shape_frame_with_modifiers, text_frame, text_rect, text_style_at,
+};
+
+use crate::graph;
+use crate::project::{Composition, Content, Layer, Project, Timeline};
+use crate::text::Measurer;
+use crate::time::timeline_to_source_frames;
+use crate::transforms::{Affine, ResolvedTransform, resolve_transform};
+
+/// A composition's timeline as it draws: canvas pixels, logical size and frame rate, with the
+/// project it belongs to (`comp: None` is the root timeline) and the measurer expressions lay
+/// text out with for `sourceRectAtTime()`.
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub timeline: &'a Timeline,
+    pub canvas: (f64, f64),
+    pub logical: (f64, f64),
+    pub fps: f64,
+    pub project: &'a Project,
+    pub comp: Option<&'a str>,
+    pub measurer: Option<&'a dyn Measurer>,
+}
+
+impl std::fmt::Debug for Scene<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scene")
+            .field("comp", &self.comp)
+            .field("canvas", &self.canvas)
+            .field("logical", &self.logical)
+            .field("fps", &self.fps)
+            .field("measured", &self.measurer.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
+    match layer.content {
+        Content::Composition { width, height, .. } => Some((width, height)),
+        Content::Text(_)
+        | Content::Shape(_)
+        | Content::Subtitle(_)
+        | Content::GltfModel(_)
+        | Content::Null => None,
+        Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => layer.source_size,
+    }
+}
+
+pub(crate) fn layer_node<'s>(scene: &'s Scene, layer: &'s Layer) -> graph::Node<'s> {
+    graph::Node {
+        from: layer.from as f64,
+        base: resolve_transform(layer.transform.as_ref(), scene.logical, layer_source(layer)),
+        keyframes: scene.timeline.keyframes(&layer.id),
+        motion_layers: &layer.motion_layers,
+        motion_modifiers: &layer.motion_modifiers,
+        canvas: scene.logical,
+        binding: layer.parent.as_ref(),
+        live: layer.live.as_ref(),
+    }
+}
+
+impl graph::Items for Scene<'_> {
+    fn node(&self, id: &str) -> Option<graph::Node<'_>> {
+        let t = self.timeline;
+        if let Some(layer) = t.layer(id) {
+            return Some(layer_node(self, layer));
+        }
+        let (from, transform, motion_layers, motion_modifiers, binding, live) =
+            if let Some(m) = t.mask(id) {
+                (
+                    m.from,
+                    m.transform.as_ref(),
+                    m.motion_layers.as_slice(),
+                    m.motion_modifiers.as_slice(),
+                    m.parent.as_ref(),
+                    m.live.as_ref(),
+                )
+            } else {
+                let c = t.controller(id)?;
+                (
+                    c.from,
+                    c.transform.as_ref(),
+                    c.motion_layers.as_slice(),
+                    c.motion_modifiers.as_slice(),
+                    c.parent.as_ref(),
+                    c.live.as_ref(),
+                )
+            };
+        Some(graph::Node {
+            from: from as f64,
+            base: resolve_transform(transform, self.logical, None),
+            keyframes: t.keyframes(id),
+            motion_layers,
+            motion_modifiers,
+            canvas: self.logical,
+            binding,
+            live,
+        })
+    }
+
+    fn scope(&self) -> Option<graph::Scope<'_>> {
+        Some(graph::Scope {
+            project: self.project,
+            comp: self.comp,
+            timeline: self.timeline,
+            logical: self.logical,
+            measurer: self.measurer,
+        })
+    }
+}
+
+impl<'a> Scene<'a> {
+    pub fn root(project: &'a Project) -> Self {
+        let size = (f64::from(project.width), f64::from(project.height));
+        Scene {
+            timeline: &project.timeline,
+            canvas: size,
+            logical: size,
+            fps: project.fps,
+            project,
+            comp: None,
+            measurer: None,
+        }
+    }
+
+    /// The composition `id` at its own size, as an expression in another composition reads it.
+    pub fn composition(
+        project: &'a Project,
+        id: &str,
+        measurer: Option<&'a dyn Measurer>,
+    ) -> Option<Self> {
+        let (id, composition) = project.compositions.get_key_value(id)?;
+        let size = (composition.width, composition.height);
+        Some(Scene {
+            timeline: &composition.timeline,
+            canvas: size,
+            logical: size,
+            fps: composition.fps,
+            project,
+            comp: Some(id.as_str()),
+            measurer,
+        })
+    }
+
+    /// This scene with a text measurer, so expressions can call `sourceRectAtTime()`.
+    pub fn measured(self, measurer: Option<&'a dyn Measurer>) -> Self {
+        Scene { measurer, ..self }
+    }
+
+    pub fn root_at(project: &'a Project, size: (u32, u32)) -> Self {
+        Scene {
+            canvas: (f64::from(size.0), f64::from(size.1)),
+            ..Self::root(project)
+        }
+    }
+
+    pub fn scale(&self) -> (f64, f64, f64) {
+        let x = self.canvas.0 / self.logical.0.max(1.0);
+        let y = self.canvas.1 / self.logical.1.max(1.0);
+        (x, y, x.min(y))
+    }
+
+    pub fn unscaled(&self) -> bool {
+        self.canvas == self.logical
+    }
+
+    pub fn to_canvas(&self, transform: &mut ResolvedTransform) {
+        if self.unscaled() {
+            return;
+        }
+        let (x, y, uniform) = self.scale();
+        transform.x *= x;
+        transform.y *= y;
+        transform.width *= x;
+        transform.height *= y;
+        transform.anchor_x *= x;
+        transform.anchor_y *= y;
+        transform.corner_radius *= uniform;
+    }
+
+    pub fn affine_to_canvas(&self, affine: Affine) -> Affine {
+        if self.unscaled() {
+            return affine;
+        }
+        let (sx, sy, _) = self.scale();
+        Affine {
+            a: affine.a * sx,
+            b: affine.b * sy,
+            c: affine.c * sx,
+            d: affine.d * sy,
+            e: affine.e * sx,
+            f: affine.f * sy,
+        }
+    }
+
+    pub fn inside(
+        &self,
+        project: &'a Project,
+        layer: &Layer,
+        frame: i64,
+    ) -> Option<(Scene<'a>, i64)> {
+        let Content::Composition {
+            id, width, height, ..
+        } = &layer.content
+        else {
+            return None;
+        };
+        let (id, composition): (&'a String, &'a Composition) =
+            project.compositions.get_key_value(id)?;
+        let local = crate::timeline::precomp::nested_frame(self, layer, composition, frame)?;
+        let canvas = crate::timeline::precomp::nested_canvas(
+            self,
+            project,
+            layer,
+            composition,
+            (*width, *height),
+            frame,
+        );
+        Some((
+            Scene {
+                timeline: &composition.timeline,
+                canvas,
+                logical: (*width, *height),
+                fps: composition.fps,
+                project,
+                comp: Some(id.as_str()),
+                measurer: self.measurer,
+            },
+            local,
+        ))
+    }
+}
+
+pub fn composition_frame(start: i64, frames: i64, speed: f64, fps: f64, source_fps: f64) -> i64 {
+    start + timeline_to_source_frames(frames as f64, speed, fps, source_fps) as i64
+}
