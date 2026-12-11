@@ -202,29 +202,65 @@ Reproduce on your own machine (generates its own 4K test clips): `node scripts/b
 
 ---
 
-## Full Technical Specs, Plugins &amp; CLI
+## Features, Plugins &amp; Automation
 
-Want the complete breakdown under the hood? Expand any section below.
+Every major capability, what it does under the hood, and when to reach for it.
 
-<details>
-<summary><strong>Full feature &amp; format specs (Editing, Color, 3D, Audio, Plugins, Export)</strong></summary>
+### Editing &amp; Timeline
 
-- **Editorial:** Multi-track 60 fps Metal / DirectX 12 timeline, Source Monitor, 3/4-point Insert &amp; Overwrite, Ripple/Roll/Slip/Slide trim, J/K/L shuttle with audio scrub, Multicam sync &amp; live switching grid, Nested Precomps &amp; Track Mattes, local Whisper transcription &amp; text-based editing (`.srt`, `.vtt`, `.ass`).
-- **Color &amp; HDR:** OpenColorIO 2.5 (ACES 2.0), optional float32 linear pipeline, Color Wheels, RGB/Luma &amp; Hue Curves, Power Windows, Shot Color Match, `.cube` 3D LUTs, HDR PQ/HLG live preview &amp; export, live GPU Waveform / RGB Parade / Vectorscope / Histogram.
-- **3D, Tracking &amp; Motion:** 3D Cameras with Depth of Field, Directional/Point/Spot/Ambient Lights with soft shadows, Extruded 3D Text &amp; Shapes, `.glb`/`.gltf` PBR models, 50,000-particle GPU system, 2D Point / Planar / Mask &amp; 3D Camera Tracker, Puppet Pin / Mesh Warp / Liquify, Text Animators, Text-on-Path, Lottie, AE-compatible Expressions, Motion Graphics Templates.
-- **67 Built-in GPU Effects &amp; 45 Transitions:** Optical-Flow Slow-Mo, 180° Vector Motion Blur, Chroma/Luma Keyers, Animated Bezier Masks, 6 Layer Styles (Drop/Inner Shadow, Outer/Inner Glow, Bevel, Stroke), Glow, Film Grain, RGB Split, Fluted/Ripple Glass, CRT, VHS, Pixel Sort, Glitch, Displacement Map, and more.
-- **Audio &amp; Plugins:** Lock-free 48 kHz Track Mixer with Submix Buses, Sends, automation, 8-stage DSP strip, local Voice Isolation, EBU R128 / ITU-R BS.1770 LUFS meters, out-of-process **CLAP, VST3 &amp; AudioUnit** audio plugins, **OpenFX 1.5** video plugins, and sandboxed **WASM** effects.
-- **Export &amp; Interchange:** HEVC Main 10 (SDR + HDR PQ/HLG), H.264, AV1 (NVENC / SVT-AV1), ProRes 422 / HQ / 4444 Alpha (macOS), WebM VP9 Alpha, Avid DNxHR, OpenEXR &amp; PNG 8/16 sequences · AAC, Opus, PCM 16/24-bit · Persistent Render Queue · OTIO, FCPXML 1.10, CMX 3600 EDL, AAF &amp; AE JSON · Available in 10 languages.
+| Feature | What it does | When to use it |
+| :--- | :--- | :--- |
+| **60 fps GPU timeline** | Multi-track Metal (macOS) and DirectX 12 (Windows) compositing with hardware decode and RAM preview | Cutting 4K timelines smoothly without pre-rendering |
+| **Source Monitor &amp; 3/4-point edit** | Dedicated source viewer with In/Out marks, Insert/Overwrite, and J/K/L audio scrub | Reviewing long shoots and assembling selects fast |
+| **Dynamic 2-up trim** | Ripple, Roll, Slip, and Slide trimming with dual-frame live preview | Tightening pacing and dialog cuts to the exact frame |
+| **Multicam editing** | Audio FFT or timecode sync with a live 2×2 / 3×3 switching grid and undoable flatten | Interviews, concerts, and multi-angle shoots |
+| **Nested precomps &amp; track mattes** | Compound sequences with collapse transforms plus alpha/luma mattes | Grouping complex layers and reusable graphics |
+| **Local Whisper transcription** | Offline speech-to-text with word-level text cuts and `.srt`/`.vtt`/`.ass` export | Cutting talking-head videos by deleting sentences and generating captions |
+| **Optical-flow speed ramps** | GPU optical-flow frame interpolation down to `0.15x` with curve control | Smooth slow motion and speed-ramped transitions |
+| **180° vector motion blur** | GPU motion-vector shutter blur in a single render pass | Making crisp drone, action, or retimed footage look cinematic |
 
-</details>
+### Color, HDR &amp; Keying
 
-<details>
-<summary><strong>MCP tools &amp; headless CLI (`editor`)</strong></summary>
+| Feature | What it does | When to use it |
+| :--- | :--- | :--- |
+| **OpenColorIO 2.5 (ACES 2.0) &amp; float32** | Scene-linear color management with optional 32-bit float compositing and HDR PQ/HLG preview/export | Grading wide-gamut log cameras or delivering HDR masters |
+| **Wheels, curves &amp; `.cube` LUTs** | Primary Lift/Gamma/Gain wheels, RGB/Luma/Hue-vs-Hue/Sat/Lum curves, and 3D LUTs | Balancing exposure, skin tones, and creative looks |
+| **Power Windows &amp; Shot Color Match** | Tracked selective grading regions and automatic reference-frame color matching | Matching A-cam/B-cam angles or relighting a subject |
+| **Live GPU scopes** | Real-time Waveform, RGB Parade, Vectorscope, and Histogram | Verifying exposure, white balance, and broadcast-safe levels |
+| **Chroma/Luma keyers &amp; Bezier masks** | Matte preview, spill suppression, and animated feathered masks | Green-screen composites, sky replacements, and selective FX |
 
-- **7 Local MCP Tools** (paired with the [Agent Skill](skills/video-editor/SKILL.md)): `catalog`, `search`, `probe`, `beats`, `run` (89 typed Rust `Session` commands with rotating backups), `frame` (live GPU PNG inspection), and `export`.
-- **18 Native CLI Subcommands:** `probe`, `loudness`, `waveform`, `audio-pcm`, `frame`, `thumbnail`, `filmstrip`, `proxy`, `catalog`, `apply`, `render`, `export`, `render-queue`, `template`, `transcribe`, `captions`, `subtitles`, `interchange`.
+### 3D, Motion Graphics &amp; VFX
 
-</details>
+| Feature | What it does | When to use it |
+| :--- | :--- | :--- |
+| **2.5D/3D cameras &amp; lights** | 1-node and 2-node cameras with Depth of Field bokeh plus directional/point/spot/ambient lights with 2×2 PCF shadows | Parallax title cards, product callouts, and layered 3D scenes |
+| **Extruded 3D text &amp; glTF 2.0 PBR** | Watertight extruded 3D typography/shapes and imported `.glb`/`.gltf` models on the same timeline | 3D openers and object overlays without leaving the editor |
+| **50k GPU particle system** | Native WGSL particle emitters with physics, forces, and camera depth | Snow, sparks, dust motes, and atmospheric backdrops |
+| **2D, planar, mask &amp; 3D camera tracking** | Point/4-corner planar trackers and pure-Rust bundle-adjusted SfM 3D camera solver | Pinning callouts, screen replacements, and 3D titles onto moving footage |
+| **Warp &amp; distortion tools** | ARAP Puppet Pin, Mesh Warp, Bezier Warp, Liquify, and Displacement Map | Organic deformation, character motion, and stylized transitions |
+| **Text Animators, Lottie &amp; Expressions** | Per-character range selectors, Text-on-Path, HarfBuzz BiDi/CJK shaping, Lottie playback, and AE-compatible JS expressions with Expression Controls | Reusable lower thirds, kinetic typography, and data-driven motion templates |
+| **67 GPU effects, 45 transitions &amp; 6 layer styles** | Built-in Glow, Film Grain, RGB Split, Fluted/Ripple Glass, CRT, VHS, Glitch, Drop/Inner Shadow, Bevel, and Stroke | Finishing looks and motion polish with zero paid plugins |
+
+### Audio &amp; Extensibility
+
+| Feature | What it does | When to use it |
+| :--- | :--- | :--- |
+| **48 kHz lock-free Track Mixer** | Submix buses, pre/post-fader sends, lane automation, and ITU-R BS.1770-5 LUFS metering | Mixing dialogue, music, and SFX to YouTube or broadcast loudness targets |
+| **8-stage DSP strip &amp; Voice Isolation** | Built-in EQ, dynamics, limiter, and offline local neural voice isolation | Cleaning noisy room tone, wind, or camera mic audio locally |
+| **CLAP, VST3 &amp; AudioUnit plugins** | Out-of-process audio plugin hosting with automatic latency compensation (PDC) | Running your existing studio EQs, compressors, and reverbs safely |
+| **OpenFX 1.5 &amp; WASM video plugins** | Crash-isolated out-of-process OpenFX host and sandboxed Wasmtime GPU/CPU effects | Extending the effect library with third-party or custom code |
+
+### Export, Interchange &amp; Agent Automation
+
+| Feature | What it does | When to use it |
+| :--- | :--- | :--- |
+| **Mastering &amp; delivery export** | Hardware HEVC 10-bit (SDR/PQ/HLG), H.264, AV1 (NVENC/SVT-AV1), ProRes 422/HQ/4444 Alpha (macOS), WebM VP9 Alpha, DNxHR, OpenEXR 16f/32f, PNG 8/16, AAC/Opus/PCM | Delivering anything from web H.264 to 10-bit masters and alpha VFX plates |
+| **Persistent Render Queue &amp; Collect** | Background multi-job export queue and self-contained project archival | Batch rendering overnight or handing off a project folder |
+| **OTIO, FCPXML 1.10, EDL &amp; AAF** | Pure-Rust editorial and audio-stem interchange | Moving timelines between Resolve, Premiere, Final Cut, or a DAW |
+| **After Effects ExtendScript bridge** | Run [`scripts/ae-export-bridge.jsx`](scripts/ae-export-bridge.jsx) in AE (CS6–CC 2026) to import comps, 2D/3D layers, keyframes, masks, Text Animators, and expressions | Migrating After Effects compositions into a local open-source timeline (not direct `.aep` binary open) |
+| **8 local MCP tools** | `catalog`, `search`, `probe`, `beats`, `run` (89 typed Rust session commands), `frame` (live PNG inspection), `export`, and `cli` paired with the [Agent Skill](skills/video-editor/SKILL.md) | Letting Claude Code, Codex, or Cursor assemble, verify, and render edits |
+| **18 native CLI subcommands** | Headless `editor` binary (`probe`, `loudness`, `waveform`, `audio-pcm`, `frame`, `thumbnail`, `filmstrip`, `proxy`, `catalog`, `apply`, `render`, `export`, `render-queue`, `template`, `transcribe`, `captions`, `subtitles`, `interchange`) | CI render pipelines, batch scripting, and automated video generation |
+| **10 interface languages** | Full localization in English, Italian, Spanish, French, German, Portuguese (BR), Turkish, Japanese, Korean, and Simplified Chinese | Working in your native language with proper CJK typography |
 
 <details>
 <summary><strong>Build from source (for contributors &amp; developers)</strong></summary>
