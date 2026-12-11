@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "Orientación automática al trazado",
+      "description": "Alinea automáticamente la rotación con la tangente del trazado de movimiento"
+    },
+    "modifiers": {
+      "title": "Operadores de forma",
+      "add": "Añadir operador",
+      "empty": "Aún no hay operadores procedurales apilados. Añade uno arriba.",
+      "toggle": "Activar o desactivar operador",
+      "moveUp": "Subir operador",
+      "moveDown": "Bajar operador",
+      "remove": "Eliminar operador",
+      "kinds": {
+        "repeater": "Repetidor",
+        "wigglePaths": "Ondular trazados",
+        "zigZag": "Zig-Zag",
+        "roundCorners": "Redondear esquinas",
+        "offsetPaths": "Desplazar trazados",
+        "mergePaths": "Combinar trazados"
+      }
+    },
+    "common": {
+      "points": "Puntos",
+      "pointKinds": {
+        "corner": "Esquina",
+        "smooth": "Suave"
+      }
+    },
+    "repeater": {
+      "copies": "Copias",
+      "offset": "Desplazamiento",
+      "positionX": "Posición X",
+      "positionY": "Posición Y",
+      "scale": "Escala",
+      "rotation": "Rotación",
+      "startOpacity": "Opacidad inicial",
+      "endOpacity": "Opacidad final",
+      "composite": "Composición",
+      "composites": {
+        "above": "Encima",
+        "below": "Debajo"
+      }
+    },
+    "wigglePaths": {
+      "size": "Tamaño",
+      "detail": "Detalle",
+      "wigglesPerSecond": "Ondulaciones / seg",
+      "correlation": "Correlación",
+      "temporalPhase": "Fase temporal",
+      "spatialPhase": "Fase espacial",
+      "seed": "Semilla aleatoria"
+    },
+    "zigZag": {
+      "size": "Tamaño",
+      "ridgesPerSegment": "Crestas / segmento"
+    },
+    "roundCorners": {
+      "radius": "Radio"
+    },
+    "offsetPaths": {
+      "amount": "Cantidad",
+      "lineJoin": "Unión de línea",
+      "miterLimit": "Límite de inglete",
+      "joins": {
+        "miter": "Inglete",
+        "round": "Redonda",
+        "bevel": "Bisel"
+      }
+    },
+    "mergePaths": {
+      "mode": "Modo booleano",
+      "modes": {
+        "merge": "Combinar",
+        "add": "Añadir",
+        "subtract": "Restar",
+        "intersect": "Intersecar",
+        "exclude": "Excluir"
+      }
+    },
+    "graph": {
+      "graphMode": "Modo de gráfico",
+      "valueGraph": "Gráfico de valor",
+      "speedGraph": "Gráfico de velocidad",
+      "inSpeed": "Vel. entrada",
+      "inInfluence": "Infl. entrada",
+      "outSpeed": "Vel. salida",
+      "outInfluence": "Infl. salida",
+      "breakHandles": "Desvincular manejadores (Alt-arrastrar)",
+      "lockHandles": "Vincular continuidad de manejadores",
+      "handlesLocked": "Vinculados",
+      "handlesBroken": "Sueltos",
+      "copyEase": "Copiar curva",
+      "pasteEase": "Pegar curva",
+      "easeCopied": "Curva copiada: {{summary}}",
+      "easePasted": "Curva aplicada a {{count}} fotograma(s) clave",
+      "emptySpeedState": "Añade al menos dos fotogramas clave para ajustar la velocidad y la influencia."
+    }
+  }
+}

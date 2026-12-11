@@ -636,6 +636,19 @@ pub fn shape_verbs_with_transform(
     out
 }
 
+/// Generate separate `PathVerb` lists for multiple shapes sharing a transform (e.g. operands
+/// feeding a Merge Paths boolean operator).
+pub fn multi_shape_verbs_with_transform(
+    boxes: &[(&ShapeBox<'_>, bool)],
+    transform: ShapeTransform,
+) -> Vec<Vec<editor_types::text::PathVerb>> {
+    boxes
+        .iter()
+        .map(|(b, closed)| shape_verbs_with_transform(b, *closed, transform))
+        .filter(|verbs| !verbs.is_empty())
+        .collect()
+}
+
 pub fn as_rect(path: &[Verb]) -> Option<[f32; 4]> {
     let mut points = Vec::new();
     for (k, verb) in path.iter().enumerate() {

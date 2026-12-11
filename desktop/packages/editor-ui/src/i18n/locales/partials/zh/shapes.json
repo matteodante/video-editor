@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "沿路径自动定向",
+      "description": "根据运动路径切线方向自动对齐旋转角度"
+    },
+    "modifiers": {
+      "title": "形状运算符",
+      "add": "添加运算符",
+      "empty": "尚未堆叠程序化运算符。点击上方添加。",
+      "toggle": "切换运算符",
+      "moveUp": "上移运算符",
+      "moveDown": "下移运算符",
+      "remove": "移除运算符",
+      "kinds": {
+        "repeater": "中继器",
+        "wigglePaths": "摆动路径",
+        "zigZag": "波纹锯齿",
+        "roundCorners": "圆角",
+        "offsetPaths": "位移路径",
+        "mergePaths": "合并路径"
+      }
+    },
+    "common": {
+      "points": "点类型",
+      "pointKinds": {
+        "corner": "尖角",
+        "smooth": "平滑"
+      }
+    },
+    "repeater": {
+      "copies": "副本数",
+      "offset": "偏移",
+      "positionX": "位置 X",
+      "positionY": "位置 Y",
+      "scale": "缩放",
+      "rotation": "旋转",
+      "startOpacity": "起始不透明度",
+      "endOpacity": "结束不透明度",
+      "composite": "合成顺序",
+      "composites": {
+        "above": "上方",
+        "below": "下方"
+      }
+    },
+    "wigglePaths": {
+      "size": "大小",
+      "detail": "细节",
+      "wigglesPerSecond": "摆动 / 秒",
+      "correlation": "相关性",
+      "temporalPhase": "时间相位",
+      "spatialPhase": "空间相位",
+      "seed": "随机种子"
+    },
+    "zigZag": {
+      "size": "大小",
+      "ridgesPerSegment": "每段脊数"
+    },
+    "roundCorners": {
+      "radius": "半径"
+    },
+    "offsetPaths": {
+      "amount": "数量",
+      "lineJoin": "线段连接",
+      "miterLimit": "斜接限制",
+      "joins": {
+        "miter": "斜接",
+        "round": "圆角",
+        "bevel": "斜角"
+      }
+    },
+    "mergePaths": {
+      "mode": "布尔模式",
+      "modes": {
+        "merge": "合并",
+        "add": "相加",
+        "subtract": "相减",
+        "intersect": "相交",
+        "exclude": "排除交集"
+      }
+    },
+    "graph": {
+      "graphMode": "图表模式",
+      "valueGraph": "值图表",
+      "speedGraph": "速度图表",
+      "inSpeed": "入速度",
+      "inInfluence": "入影响",
+      "outSpeed": "出速度",
+      "outInfluence": "出影响",
+      "breakHandles": "断开入/出手柄 (按住 Alt 拖动)",
+      "lockHandles": "锁定入/出手柄连续性",
+      "handlesLocked": "已锁定",
+      "handlesBroken": "已断开",
+      "copyEase": "复制缓动",
+      "pasteEase": "粘贴缓动",
+      "easeCopied": "已复制缓动曲线：{{summary}}",
+      "easePasted": "已将缓动曲线粘贴到 {{count}} 个关键帧",
+      "emptySpeedState": "至少添加两个关键帧以调整速度和影响曲线。"
+    }
+  }
+}

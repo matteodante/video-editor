@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "Yol boyunca otomatik yönlendir",
+      "description": "Döndürmeyi hareket yolunun teğetine otomatik olarak hizalar"
+    },
+    "modifiers": {
+      "title": "Şekil Operatörleri",
+      "add": "Operatör Ekle",
+      "empty": "Henüz prosedürel operatör eklenmedi. Yukarıdan bir tane ekleyin.",
+      "toggle": "Operatörü aç/kapat",
+      "moveUp": "Operatörü yukarı taşı",
+      "moveDown": "Operatörü aşağı taşı",
+      "remove": "Operatörü kaldır",
+      "kinds": {
+        "repeater": "Yineleyici",
+        "wigglePaths": "Yolları Titreştir",
+        "zigZag": "Zikzak",
+        "roundCorners": "Köşeleri Yuvarla",
+        "offsetPaths": "Yolları Kaydır",
+        "mergePaths": "Yolları Birleştir"
+      }
+    },
+    "common": {
+      "points": "Noktalar",
+      "pointKinds": {
+        "corner": "Köşe",
+        "smooth": "Yumuşak"
+      }
+    },
+    "repeater": {
+      "copies": "Kopya",
+      "offset": "Kaydırma",
+      "positionX": "Konum X",
+      "positionY": "Konum Y",
+      "scale": "Ölçek",
+      "rotation": "Döndürme",
+      "startOpacity": "Başlangıç Opaklığı",
+      "endOpacity": "Bitiş Opaklığı",
+      "composite": "Sıralama",
+      "composites": {
+        "above": "Üstte",
+        "below": "Altta"
+      }
+    },
+    "wigglePaths": {
+      "size": "Boyut",
+      "detail": "Detay",
+      "wigglesPerSecond": "Titreşim / sn",
+      "correlation": "Korelasyon",
+      "temporalPhase": "Zaman Fazı",
+      "spatialPhase": "Uzamsal Faz",
+      "seed": "Rastgele Tohum"
+    },
+    "zigZag": {
+      "size": "Boyut",
+      "ridgesPerSegment": "Tepe / Segment"
+    },
+    "roundCorners": {
+      "radius": "Yarıçap"
+    },
+    "offsetPaths": {
+      "amount": "Miktar",
+      "lineJoin": "Çizgi Birleşimi",
+      "miterLimit": "Gönye Sınırı",
+      "joins": {
+        "miter": "Gönye",
+        "round": "Yuvarlak",
+        "bevel": "Eğimli"
+      }
+    },
+    "mergePaths": {
+      "mode": "Mantıksal Mod",
+      "modes": {
+        "merge": "Birleştir",
+        "add": "Ekle",
+        "subtract": "Çıkar",
+        "intersect": "Kesiştir",
+        "exclude": "Hariç Tut"
+      }
+    },
+    "graph": {
+      "graphMode": "Grafik modu",
+      "valueGraph": "Değer Grafiği",
+      "speedGraph": "Hız Grafiği",
+      "inSpeed": "Giriş hızı",
+      "inInfluence": "Giriş etkisi",
+      "outSpeed": "Çıkış hızı",
+      "outInfluence": "Çıkış etkisi",
+      "breakHandles": "Tutamakları ayır (Alt-sürükle)",
+      "lockHandles": "Tutamak sürekliliğini kilitle",
+      "handlesLocked": "Kilitli",
+      "handlesBroken": "Ayrık",
+      "copyEase": "Eğriyi Kopyala",
+      "pasteEase": "Eğriyi Yapıştır",
+      "easeCopied": "Eğri kopyalandı: {{summary}}",
+      "easePasted": "Eğri {{count}} anahtar kareye uygulandı",
+      "emptySpeedState": "Hız ve etkiyi şekillendirmek için en az iki anahtar kare ekleyin."
+    }
+  }
+}

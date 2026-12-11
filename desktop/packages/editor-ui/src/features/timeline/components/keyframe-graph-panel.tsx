@@ -10,7 +10,17 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHotkeys } from 'react-hotkeys-hook'
+import { ClipboardCopy, ClipboardPaste, Link2, Unlink2 } from 'lucide-react'
 import { KeyframeGraphPanelHeader } from './keyframe-graph-panel-header'
+import {
+  copyScalarEase,
+  copyVectorEase,
+  formatEaseSummary,
+  pasteEaseToScalarKeyframes,
+  pasteEaseToVectorKeyframes,
+  type HandleLinkMode,
+  type NormalizedEaseCurve,
+} from '@/features/keyframes'
 import { toast } from 'sonner'
 import { cn } from '@/shared/ui/cn'
 import { MotionBakeConfirmationDialog } from '@/shared/ui/motion-bake-confirmation-dialog'
@@ -141,6 +151,8 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   const keyframeEditorScrubbingRef = useRef(false)
   const [isPointerWithinEditor, setIsPointerWithinEditor] = useState(false)
   const [isFocusWithinEditor, setIsFocusWithinEditor] = useState(false)
+  const [copiedEaseCurve, setCopiedEaseCurve] = useState<NormalizedEaseCurve | null>(null)
+  const [handleLinkMode, setHandleLinkMode] = useState<HandleLinkMode>('locked')
 
   const _updateKeyframe = useKeyframesStore((s) => s._updateKeyframe)
   const _addKeyframe = useKeyframesStore((s) => s._addKeyframe)
@@ -526,6 +538,120 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     valueScrubCreatedKeyframesRef,
   })
 
+  const handleCopyEaseCurve = useCallback(() => {
+    if (activeVectorRow && vectorGraphMode === 'speed') {
+      const targetId =
+        [...selectedKeyframeIds].find((id) =>
+          activeVectorRow.keyframes.some((kf) => kf.id === id),
+        ) ??
+        activeVectorRow.currentKeyframeId ??
+        activeVectorRow.keyframes[0]?.id
+      if (targetId) {
+        const curve = copyVectorEase(activeVectorRow.keyframes, targetId, canvas.fps, handleLinkMode)
+        if (curve) {
+          setCopiedEaseCurve(curve)
+          toast.success(
+            t('shapes.graph.easeCopied', {
+              defaultValue: 'Ease curve copied: {{summary}}',
+              summary: formatEaseSummary(curve),
+            }),
+          )
+          return
+        }
+      }
+    }
+    const primary = selectedEditorKeyframes[0]
+    if (!primary) return
+    const curve = copyScalarEase(primary.keyframe, handleLinkMode)
+    setCopiedEaseCurve(curve)
+    toast.success(
+      t('shapes.graph.easeCopied', {
+        defaultValue: 'Ease curve copied: {{summary}}',
+        summary: formatEaseSummary(curve),
+      }),
+    )
+  }, [
+    activeVectorRow,
+    canvas.fps,
+    handleLinkMode,
+    selectedEditorKeyframes,
+    selectedKeyframeIds,
+    t,
+    vectorGraphMode,
+  ])
+
+  const handlePasteEaseCurve = useCallback(() => {
+    if (!copiedEaseCurve || !selectedItemForEditor) return
+    if (activeVectorRow && vectorGraphMode === 'speed') {
+      const targetIds = new Set(
+        selectedKeyframeIds.size > 0
+          ? [...selectedKeyframeIds]
+          : activeVectorRow.currentKeyframeId
+            ? [activeVectorRow.currentKeyframeId]
+            : [],
+      )
+      const updates = pasteEaseToVectorKeyframes(
+        activeVectorRow.keyframes,
+        targetIds,
+        copiedEaseCurve,
+        canvas.fps,
+      )
+      for (const update of updates) {
+        applyVectorKeyframeUpdates(
+          {
+            itemId: selectedItemForEditor.id,
+            property: activeVectorRow.proxyProperty,
+            keyframeId: update.keyframeId,
+          },
+          { temporalEase: update.temporalEase },
+          true,
+        )
+      }
+      if (updates.length > 0) {
+        toast.success(
+          t('shapes.graph.easePasted', {
+            defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',
+            count: updates.length,
+          }),
+        )
+      }
+      return
+    }
+    if (selectedEditorKeyframes.length === 0) return
+    let pastedCount = 0
+    for (const [prop, kfs] of Object.entries(keyframesByProperty)) {
+      if (!kfs?.length) continue
+      const updates = pasteEaseToScalarKeyframes(kfs, selectedKeyframeIds, copiedEaseCurve)
+      for (const update of updates) {
+        _updateKeyframe(selectedItemForEditor.id, prop as AnimatableProperty, update.keyframeId, {
+          easing: update.easing,
+          easingConfig: update.easingConfig,
+        })
+        pastedCount += 1
+      }
+    }
+    if (pastedCount > 0) {
+      toast.success(
+        t('shapes.graph.easePasted', {
+          defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',
+          count: pastedCount,
+        }),
+      )
+    }
+  }, [
+    _updateKeyframe,
+    activeVectorRow,
+    applyVectorKeyframeUpdates,
+    canvas.fps,
+    copiedEaseCurve,
+    keyframesByProperty,
+    selectedEditorKeyframes.length,
+    selectedItemForEditor,
+    selectedKeyframeIds,
+    t,
+    vectorGraphMode,
+  ])
+
   const isSidePlacement = placement === 'side'
 
   const sideContentHeight = Math.max(
@@ -704,6 +830,91 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
         showCloseButton={showCloseButton}
         onClose={onClose}
       />
+
+      {isOpen && effectiveEditorMode !== 'dopesheet' && selectedItemForEditor && (
+        <div
+          data-testid="graph-parity-toolbar"
+          className="flex h-7 items-center justify-between border-b border-border/60 bg-background/70 px-2 text-[10px]"
+        >
+          <div className="flex items-center gap-1" role="group" aria-label={t('shapes.graph.graphMode', { defaultValue: 'Graph mode' })}>
+            <button
+              type="button"
+              data-testid="graph-mode-value"
+              aria-pressed={vectorGraphMode === 'value'}
+              className={cn(
+                'rounded px-1.5 py-0.5 text-[10px] transition-colors',
+                vectorGraphMode === 'value'
+                  ? 'bg-secondary text-foreground font-medium'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              onClick={() => setVectorGraphMode('value')}
+            >
+              {t('shapes.graph.valueGraph', { defaultValue: 'Value Graph' })}
+            </button>
+            <button
+              type="button"
+              data-testid="graph-mode-speed"
+              aria-pressed={vectorGraphMode === 'speed'}
+              disabled={!activeVectorRow}
+              className={cn(
+                'rounded px-1.5 py-0.5 text-[10px] transition-colors disabled:opacity-40',
+                vectorGraphMode === 'speed'
+                  ? 'bg-secondary text-foreground font-medium'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              onClick={() => setVectorGraphMode('speed')}
+            >
+              {t('shapes.graph.speedGraph', { defaultValue: 'Speed Graph' })}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="graph-handle-link-toggle"
+              aria-pressed={handleLinkMode === 'broken'}
+              className={cn(
+                'flex h-5 items-center gap-1 rounded border border-border/60 px-1.5 text-[10px] transition-colors',
+                handleLinkMode === 'broken'
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
+              onClick={() => setHandleLinkMode((prev) => (prev === 'locked' ? 'broken' : 'locked'))}
+            >
+              {handleLinkMode === 'locked' ? (
+                <Link2 className="h-3 w-3" />
+              ) : (
+                <Unlink2 className="h-3 w-3" />
+              )}
+              <span>
+                {handleLinkMode === 'locked'
+                  ? t('shapes.graph.handlesLocked', { defaultValue: 'Locked' })
+                  : t('shapes.graph.handlesBroken', { defaultValue: 'Broken' })}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="graph-copy-ease-btn"
+              disabled={selectedEditorKeyframes.length === 0 && !activeVectorRow}
+              className="flex h-5 items-center gap-1 rounded border border-border/60 px-1.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              onClick={handleCopyEaseCurve}
+            >
+              <ClipboardCopy className="h-3 w-3" />
+              <span>{t('shapes.graph.copyEase', { defaultValue: 'Copy Ease' })}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="graph-paste-ease-btn"
+              disabled={!copiedEaseCurve || (selectedEditorKeyframes.length === 0 && !activeVectorRow)}
+              className="flex h-5 items-center gap-1 rounded border border-border/60 px-1.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              onClick={handlePasteEaseCurve}
+            >
+              <ClipboardPaste className="h-3 w-3" />
+              <span>{t('shapes.graph.pasteEase', { defaultValue: 'Paste Ease' })}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Keyframe editor content */}
       {isOpen && (

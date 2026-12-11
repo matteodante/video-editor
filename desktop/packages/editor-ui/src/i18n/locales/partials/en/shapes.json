@@ -1,0 +1,101 @@
+{
+  "shapes": {
+    "autoOrient": {
+      "title": "Auto-Orient Along Path",
+      "description": "Align rotation automatically with the spatial motion path tangent"
+    },
+    "modifiers": {
+      "title": "Shape Operators",
+      "add": "Add Operator",
+      "empty": "No procedural operators stacked yet. Add one above to modify this path.",
+      "toggle": "Toggle operator",
+      "moveUp": "Move operator up",
+      "moveDown": "Move operator down",
+      "remove": "Remove operator",
+      "kinds": {
+        "repeater": "Repeater",
+        "wigglePaths": "Wiggle Paths",
+        "zigZag": "Zig-Zag",
+        "roundCorners": "Round Corners",
+        "offsetPaths": "Offset Paths",
+        "mergePaths": "Merge Paths"
+      }
+    },
+    "common": {
+      "points": "Points",
+      "pointKinds": {
+        "corner": "Corner",
+        "smooth": "Smooth"
+      }
+    },
+    "repeater": {
+      "copies": "Copies",
+      "offset": "Offset",
+      "positionX": "Position X",
+      "positionY": "Position Y",
+      "scale": "Scale",
+      "rotation": "Rotation",
+      "startOpacity": "Start Opacity",
+      "endOpacity": "End Opacity",
+      "composite": "Composite",
+      "composites": {
+        "above": "Above",
+        "below": "Below"
+      }
+    },
+    "wigglePaths": {
+      "size": "Size",
+      "detail": "Detail",
+      "wigglesPerSecond": "Wiggles / Second",
+      "correlation": "Correlation",
+      "temporalPhase": "Temporal Phase",
+      "spatialPhase": "Spatial Phase",
+      "seed": "Random Seed"
+    },
+    "zigZag": {
+      "size": "Size",
+      "ridgesPerSegment": "Ridges / Segment"
+    },
+    "roundCorners": {
+      "radius": "Radius"
+    },
+    "offsetPaths": {
+      "amount": "Amount",
+      "lineJoin": "Line Join",
+      "miterLimit": "Miter Limit",
+      "joins": {
+        "miter": "Miter",
+        "round": "Round",
+        "bevel": "Bevel"
+      }
+    },
+    "mergePaths": {
+      "mode": "Boolean Mode",
+      "modes": {
+        "merge": "Merge",
+        "add": "Add",
+        "subtract": "Subtract",
+        "intersect": "Intersect",
+        "exclude": "Exclude"
+      }
+    },
+    "graph": {
+      "graphMode": "Graph mode",
+      "valueGraph": "Value Graph",
+      "speedGraph": "Speed Graph",
+      "inSpeed": "In speed",
+      "inInfluence": "In influence",
+      "outSpeed": "Out speed",
+      "outInfluence": "Out influence",
+      "breakHandles": "Break incoming/outgoing handles (Alt-drag)",
+      "lockHandles": "Lock incoming/outgoing handle continuity",
+      "handlesLocked": "Locked",
+      "handlesBroken": "Broken",
+      "copyEase": "Copy Ease",
+      "pasteEase": "Paste Ease",
+      "easeCopied": "Ease curve copied: {{summary}}",
+      "easePasted": "Ease curve pasted to {{count}} keyframe(s)",
+      "emptySpeedState": "Add at least two keyframes to shape velocity and influence over time."
+    }
+  }
+}
