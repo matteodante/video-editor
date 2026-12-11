@@ -560,6 +560,16 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/camera-tracker.json` | `v2` | SfM 3D camera tracker strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/wasm-ae.json` | `v2` | Wasmtime sandboxed plugins and After Effects bridge import strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
