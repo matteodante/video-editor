@@ -612,18 +612,30 @@ function sdkMethodMatchesCategory(method, category) {
   }
 }
 
-function rustCommandMatchesCategory(cmd, category) {
+export function rustCommandMatchesCategory(cmd, category) {
   switch (category) {
     case 'commands':
       return true
     case 'compositing':
-      return cmd.domain === 'track' || cmd.domain === 'timeline' || cmd.domain === 'composition'
+      return (
+        cmd.domain === 'track' ||
+        cmd.domain === 'timeline' ||
+        cmd.domain === 'composition' ||
+        cmd.domain === 'text' ||
+        cmd.domain === 'scene3d' ||
+        cmd.domain === 'multicam'
+      )
     case 'keyframes':
-      return cmd.domain === 'keyframes'
+      return cmd.domain === 'keyframes' || cmd.domain === 'tracking'
     case 'effects':
-      return cmd.domain === 'effects'
+      return cmd.domain === 'effects' || cmd.domain === 'tracking' || cmd.name === 'setEffectEnabled'
     case 'audio':
-      return cmd.name === 'applyJsonPatch' || cmd.domain === 'effects' || cmd.domain === 'mixer'
+      return (
+        cmd.name === 'applyJsonPatch' ||
+        cmd.domain === 'effects' ||
+        cmd.domain === 'mixer' ||
+        cmd.domain === 'multicam'
+      )
     case 'color':
     case 'retime':
     case 'stabilization':
@@ -632,6 +644,11 @@ function rustCommandMatchesCategory(cmd, category) {
     case 'track':
     case 'timeline':
     case 'composition':
+    case 'mixer':
+    case 'tracking':
+    case 'text':
+    case 'scene3d':
+    case 'multicam':
       return cmd.domain === category
     default:
       return false
@@ -737,7 +754,25 @@ export const MCP_TOOLS = [
       properties: {
         category: {
           type: 'string',
-          enum: ['all', 'retime', 'audio', 'color', 'stabilization', 'shadow', 'effects', 'compositing', 'keyframes', 'media', 'export', 'sdk', 'commands'],
+          enum: [
+            'all',
+            'retime',
+            'audio',
+            'color',
+            'stabilization',
+            'shadow',
+            'effects',
+            'compositing',
+            'keyframes',
+            'media',
+            'export',
+            'sdk',
+            'commands',
+            'tracking',
+            'text',
+            'scene3d',
+            'multicam',
+          ],
           description: 'Optional capability category filter (default "all")',
         },
         namespace: {

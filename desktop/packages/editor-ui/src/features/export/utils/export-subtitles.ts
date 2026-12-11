@@ -54,6 +54,42 @@ export async function writeSubtitleSidecar(cues: readonly SubtitleCue[], videoPa
   return captions.writeBeside(cues, videoPath)
 }
 
+function formatSrtTimestamp(seconds: number): string {
+  const totalMs = Math.max(0, Math.round(seconds * 1000))
+  const ms = totalMs % 1000
+  const totalSec = Math.floor(totalMs / 1000)
+  const sec = totalSec % 60
+  const totalMin = Math.floor(totalSec / 60)
+  const min = totalMin % 60
+  const hours = Math.floor(totalMin / 60)
+  return `${String(hours).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+}
+
+/** Formats export cues into a SubRip (`.srt`) document body for native render queue sidecar output. */
+export function formatSubtitleCuesAsSrt(cues: readonly SubtitleCue[]): string {
+  const blocks: string[] = []
+  let index = 1
+  for (const cue of cues) {
+    const text = cue.text.replace(/\r\n?/g, '\n').trim()
+    if (!text) continue
+    const start = Math.max(0, cue.start)
+    const end = Math.max(start + 0.001, cue.end)
+    blocks.push(`${index}\n${formatSrtTimestamp(start)} --> ${formatSrtTimestamp(end)}\n${text}`)
+    index += 1
+  }
+  return blocks.length > 0 ? `${blocks.join('\n\n')}\n` : ''
+}
+
+/** Derives the sidecar `.srt` path beside a video output path (e.g. `exports/movie.mp4` -> `exports/movie.srt`). */
+export function sidecarSrtPathForVideo(videoPath: string): string {
+  const lastSlash = Math.max(videoPath.lastIndexOf('/'), videoPath.lastIndexOf('\\'))
+  const lastDot = videoPath.lastIndexOf('.')
+  if (lastDot > lastSlash + 1) {
+    return `${videoPath.slice(0, lastDot)}.srt`
+  }
+  return `${videoPath}.srt`
+}
+
 function hasTranscriptCaptionTrack(item: TimelineItem): boolean {
   if (item.type !== 'video' && item.type !== 'audio') return false
   if (item.isReversed === true) return false

@@ -18,6 +18,7 @@ interface TranscriptIgnoreState {
   ranges: RangesByMediaId
   ignore: (rangesByMediaId: RangesByMediaId) => void
   restore: (rangesByMediaId: RangesByMediaId) => void
+  clearMedia: (mediaId: string) => void
   clear: () => void
   /**
    * Cuts the marked ranges from `targetItemIds` (when given) or every clip of their media;
@@ -84,6 +85,14 @@ export const useTranscriptIgnoreStore = create<TranscriptIgnoreState>((set, get)
 
   restore: (rangesByMediaId) =>
     set((state) => ({ ranges: subtractFrom(state.ranges, rangesByMediaId) })),
+
+  clearMedia: (mediaId) =>
+    set((state) => {
+      if (!(mediaId in state.ranges)) return state
+      const next = { ...state.ranges }
+      delete next[mediaId]
+      return { ranges: next }
+    }),
 
   clear: () => set({ ranges: {} }),
 

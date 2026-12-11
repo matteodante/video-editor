@@ -133,6 +133,9 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
   // as the engine does (absent when empty) so a rollback to it keeps them.
   const audioBuses = useMixerStore.getState().buses
   if (audioBuses.length > 0) rootTimeline.audioBuses = audioBuses
+  const timelineSettings = useTimelineSettingsStore.getState()
+  if (timelineSettings.rootCameras.length > 0) rootTimeline.cameras = timelineSettings.rootCameras
+  if (timelineSettings.rootLights.length > 0) rootTimeline.lights = timelineSettings.rootLights
 
   const compositions = compositionsState.compositions.map((comp) => {
     if (comp.id !== activeCompId) {
@@ -227,9 +230,10 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     const partial: Record<string, unknown> = { label: item.label }
     if ('src' in item && item.src) partial.src = item.src
     if ('audioSrc' in item && item.audioSrc) partial.audioSrc = item.audioSrc
-    if ('originId' in item && item.originId) partial.originId = item.originId
-    if ('linkedGroupId' in item && item.linkedGroupId) partial.linkedGroupId = item.linkedGroupId
     if ('thumbnailUrl' in item && item.thumbnailUrl) partial.thumbnailUrl = item.thumbnailUrl
+    if ('transcriptCaptions' in item && item.transcriptCaptions) {
+      partial.transcriptCaptions = item.transcriptCaptions
+    }
     // The session does not model an audio item's media length; edits write new audio items and
     // right halves without it.
     if (item.type === 'audio' && item.sourceDuration !== undefined) partial.sourceDuration = item.sourceDuration
@@ -443,6 +447,12 @@ export function projectSessionJsonToStores(
 
   usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
   useMixerStore.getState().setBuses(raw.timeline?.audioBuses ?? [])
+  useTimelineSettingsStore
+    .getState()
+    .setRootCameras(Array.isArray(raw.timeline?.cameras) ? raw.timeline.cameras : [])
+  useTimelineSettingsStore
+    .getState()
+    .setRootLights(Array.isArray(raw.timeline?.lights) ? raw.timeline.lights : [])
   usePlaybackStore
     .getState()
     .setBusAudioEq((activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined)

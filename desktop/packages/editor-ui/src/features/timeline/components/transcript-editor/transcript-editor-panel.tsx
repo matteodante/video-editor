@@ -133,7 +133,7 @@ interface TranscriptSegment {
   isClipStart: boolean
 }
 
-const SENTENCE_END = /[.?!…。！？]["')\]»”’」』）】》〉]*$/
+const SENTENCE_END = /[.?!…。！？؟۔]["')\]»”’」』）】》〉]*$/
 
 function buildSegments(
   tokens: readonly TranscriptToken[],
@@ -234,13 +234,14 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
         >
           {formatTimecode(segment.startSeconds)}
         </button>
-        <p className="min-w-0 break-words text-[13px] leading-7">
+        <p dir="auto" className="min-w-0 break-words text-[13px] leading-7">
           {sentenceRuns(segment, tokens).map((run) => {
             const first = tokens[run[0]!]!
             const last = tokens[run[run.length - 1]!]!
             return (
               <span
                 key={first.key}
+                dir="auto"
                 data-testid="transcript-sentence"
                 data-sentence-index={first.sentenceIndex}
                 data-start={first.sourceStart}
@@ -442,6 +443,11 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   }, [uniqueMediaIds, scope])
 
   useEffect(() => {
+    setAnchorIndex((prev) => (prev >= tokens.length ? -1 : prev))
+    setFocusIndex((prev) => (prev >= tokens.length ? -1 : prev))
+  }, [tokens])
+
+  useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
@@ -450,15 +456,18 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
 
   useEffect(() => {
     return mediaTranscriptionService.onTranscriptChanged((mediaId) => {
-      if (!requestedRef.current.has(mediaId)) return
-      requestedRef.current.delete(mediaId)
+      const wasRequested = requestedRef.current.delete(mediaId)
+      let hadState = false
       setMediaState((prev) => {
         if (!(mediaId in prev)) return prev
+        hadState = true
         const next = { ...prev }
         delete next[mediaId]
         return next
       })
-      setRefreshNonce((nonce) => nonce + 1)
+      if (wasRequested || hadState) {
+        setRefreshNonce((nonce) => nonce + 1)
+      }
     })
   }, [])
 

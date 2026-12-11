@@ -274,13 +274,15 @@ export function useClipboardShortcuts() {
         if (pasteItems.length === 0) return
 
         const preserveSourceTracks = new Set(pasteItems.map((item) => item.trackId)).size > 1
+        const orderedPasteItems = [...pasteItems].sort((a, b) => a.from - b.from)
+        const minCopiedFrom = orderedPasteItems[0]?.from ?? 0
 
         const findNextAvailableSpace = (
           trackId: string,
           startFrame: number,
           duration: number,
         ): number => {
-          const trackItems = storeItems
+          const trackItems = [...storeItems, ...newItems]
             .filter((item) => item.trackId === trackId)
             .sort((a, b) => a.from - b.from)
 
@@ -297,7 +299,7 @@ export function useClipboardShortcuts() {
         }
 
         const hasSpaceAt = (trackId: string, startFrame: number, duration: number): boolean => {
-          const trackItems = storeItems.filter((item) => item.trackId === trackId)
+          const trackItems = [...storeItems, ...newItems].filter((item) => item.trackId === trackId)
           for (const item of trackItems) {
             const itemEnd = item.from + item.durationInFrames
             if (startFrame < itemEnd && startFrame + duration > item.from) {
@@ -307,7 +309,7 @@ export function useClipboardShortcuts() {
           return true
         }
 
-        for (const itemData of pasteItems) {
+        for (const itemData of orderedPasteItems) {
           const newId = crypto.randomUUID()
           newItemIds.push(newId)
 
@@ -320,7 +322,8 @@ export function useClipboardShortcuts() {
             targetTrackId = tracks[0]!.id
           }
 
-          const desiredFrom = currentFrame
+          const relativeOffset = Math.max(0, itemData.from - minCopiedFrom)
+          const desiredFrom = currentFrame + relativeOffset
           const duration = itemData.durationInFrames
 
           let newFrom: number

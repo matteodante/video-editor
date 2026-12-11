@@ -1884,6 +1884,69 @@ class MediaLibraryService {
     return needsPermission
   }
 
+  private async probeRelinkMetadata(
+    filePath: string | undefined,
+    file: File | undefined,
+    fallbackMimeType: string,
+  ): Promise<Partial<MediaMetadata>> {
+    const probedUpdates: Partial<MediaMetadata> & { sampleRate?: number } = {}
+    const nativeProbe = typeof window !== 'undefined' ? window.editorHost?.media?.probe : undefined
+    if (filePath && nativeProbe) {
+      try {
+        const probed = await nativeProbe(filePath)
+        if (typeof probed.duration === 'number' && Number.isFinite(probed.duration) && probed.duration > 0) {
+          probedUpdates.duration = probed.duration
+        }
+        if (typeof probed.width === 'number' && probed.width > 0) probedUpdates.width = probed.width
+        if (typeof probed.height === 'number' && probed.height > 0) probedUpdates.height = probed.height
+        if (typeof probed.fps === 'number' && Number.isFinite(probed.fps) && probed.fps > 0) {
+          probedUpdates.fps = probed.fps
+        }
+        if (probed.codec) probedUpdates.codec = probed.codec
+        if (probed.audioCodec) probedUpdates.audioCodec = probed.audioCodec
+        if (typeof probed.audioChannels === 'number' && probed.audioChannels > 0) {
+          probedUpdates.audioChannels = probed.audioChannels
+        }
+        if (typeof probed.audioSampleRate === 'number' && probed.audioSampleRate > 0) {
+          probedUpdates.sampleRate = probed.audioSampleRate
+        }
+        return probedUpdates
+      } catch {
+        // Fall through to file-based probing when available.
+      }
+    }
+    if (file) {
+      try {
+        const mimeType = getMimeType(file) || fallbackMimeType
+        const { metadata } = await mediaProcessorService.processMedia(file, mimeType, {
+          generateThumbnail: false,
+          fastMetadata: true,
+          ...(filePath ? { sourcePath: filePath } : {}),
+        })
+        if (metadata.type === 'video') {
+          if (metadata.duration > 0) probedUpdates.duration = metadata.duration
+          if (metadata.width > 0) probedUpdates.width = metadata.width
+          if (metadata.height > 0) probedUpdates.height = metadata.height
+          if (metadata.fps > 0) probedUpdates.fps = metadata.fps
+          if (metadata.codec) probedUpdates.codec = metadata.codec
+          if (metadata.audioCodec) probedUpdates.audioCodec = metadata.audioCodec
+          if (metadata.audioChannels) probedUpdates.audioChannels = metadata.audioChannels
+        } else if (metadata.type === 'audio') {
+          if (metadata.duration > 0) probedUpdates.duration = metadata.duration
+          if (metadata.codec) probedUpdates.audioCodec = metadata.codec
+          if (metadata.channels) probedUpdates.audioChannels = metadata.channels
+          if (metadata.sampleRate) probedUpdates.sampleRate = metadata.sampleRate
+        } else if (metadata.type === 'image') {
+          if (metadata.width > 0) probedUpdates.width = metadata.width
+          if (metadata.height > 0) probedUpdates.height = metadata.height
+        }
+      } catch {
+        // Best-effort probe; keep existing metadata if unreadable in headless/mock contexts.
+      }
+    }
+    return probedUpdates
+  }
+
   async relinkMediaHandle(
     mediaId: string,
     newHandle: FileSystemFileHandle,
@@ -1901,8 +1964,10 @@ class MediaLibraryService {
     const file = await newHandle.getFile()
     const filePath = relinkedPath(media, file, getLinkedFilePath(file))
     const linked = media.storageType === 'handle'
+    const probedMetadata = await this.probeRelinkMetadata(filePath, file, media.mimeType)
 
     const updated = await updateMediaDB(mediaId, {
+      ...probedMetadata,
       ...(filePath ? { storageType: 'path' as const, filePath, fileHandle: undefined } : { fileHandle: newHandle }),
       fileName: file.name,
       fileSize: file.size,
@@ -1925,7 +1990,9 @@ class MediaLibraryService {
     if (!media) {
       throw new Error(`Media not found: ${mediaId}`)
     }
+    const probedMetadata = await this.probeRelinkMetadata(info.path, undefined, media.mimeType)
     const updated = await updateMediaDB(mediaId, {
+      ...probedMetadata,
       storageType: 'path',
       filePath: info.path,
       fileHandle: undefined,

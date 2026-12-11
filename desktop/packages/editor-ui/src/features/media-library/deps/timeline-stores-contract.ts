@@ -6,4 +6,5 @@ export {
   useCompositionsStore,
   type SubComposition,
 } from '@/features/timeline/stores/compositions-store'
+export { useTranscriptIgnoreStore } from '@/features/timeline/stores/transcript-ignore-store'
 export { wouldCreateCompositionCycle } from '@/features/timeline/utils/composition-graph'

@@ -49,25 +49,31 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
     ])
 
     const { snapshot } = job
-    const smartCopy = await trySmartCopyExport(
-      {
-        settings: job.clientSettings,
-        tracks: snapshot.tracks,
-        items: snapshot.items,
-        transitions: snapshot.transitions,
-        keyframes: snapshot.keyframes,
-        fps: snapshot.fps,
-        width: snapshot.width,
-        height: snapshot.height,
-        inPoint: job.inPoint,
-        outPoint: job.outPoint,
-        busAudioEq: snapshot.busAudioEq,
-        masterBusDb: snapshot.masterBusDb,
-        colorManaged: snapshot.colorManaged,
-      },
-      controller.signal,
-      (progress) => useRenderQueueStore.getState().updateJobProgress(job.id, progress),
-    )
+    const hasNativeDeliveryOverrides =
+      job.nativeCodec !== undefined ||
+      job.hdr !== undefined ||
+      (job.alphaMode !== undefined && job.alphaMode !== 'none')
+    const smartCopy = hasNativeDeliveryOverrides
+      ? { result: null }
+      : await trySmartCopyExport(
+          {
+            settings: job.clientSettings,
+            tracks: snapshot.tracks,
+            items: snapshot.items,
+            transitions: snapshot.transitions,
+            keyframes: snapshot.keyframes,
+            fps: snapshot.fps,
+            width: snapshot.width,
+            height: snapshot.height,
+            inPoint: job.inPoint,
+            outPoint: job.outPoint,
+            busAudioEq: snapshot.busAudioEq,
+            masterBusDb: snapshot.masterBusDb,
+            colorManaged: snapshot.colorManaged,
+          },
+          controller.signal,
+          (progress) => useRenderQueueStore.getState().updateJobProgress(job.id, progress),
+        )
 
     if (smartCopy.result) {
       const saved = await saveExportFile(job.projectId, job.fileName, smartCopy.result.blob)
@@ -114,6 +120,7 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
     const subtitles = prepareSubtitleExport(job.clientSettings.subtitleMode, composition)
     const { buildNativeProjectPayload } = await import('../deps/renderer')
     const nativePayload = buildNativeProjectPayload({
+      snapshot,
       inPoint: job.inPoint,
       outPoint: job.outPoint,
       omitSubtitles: subtitles.omitFromVideo,
@@ -213,6 +220,7 @@ export function useRenderQueueRunner(): void {
     let unsubscribeNative = () => {}
     let pollTimer: ReturnType<typeof setInterval> | null = null
     if (bridge) {
+      void useRenderQueueStore.getState().syncFromNativeQueue()
       if (bridge.subscribe) {
         unsubscribeNative = bridge.subscribe((snapshot) => {
           useRenderQueueStore.getState().applyNativeSnapshot(snapshot)

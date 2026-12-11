@@ -1,7 +1,7 @@
 import type { TimelineItem } from '@/types/timeline'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
-import { frameToSeconds, secondsToFrame, toRate } from '@/studio/time'
-import { sourceToTimelineFrames, timelineToSourceFrames } from './source-calculations'
+import { frameToSeconds, rateValue, toRate } from '@/studio/time'
+import { timelineToSourceFrames } from './source-calculations'
 
 function lookupMediaFps(mediaId: string | undefined): number | undefined {
   if (!mediaId) return undefined
@@ -29,8 +29,11 @@ export function sourceSecondsToTimelineFrame(
   sourceSeconds: number,
   timelineFps: number,
 ): number {
-  const sourceFps = getMediaSourceFps(item, timelineFps)
-  const sourceFrame = secondsToFrame(toRate(sourceFps), sourceSeconds)
+  const sourceRate = toRate(getMediaSourceFps(item, timelineFps))
+  const timelineRate = toRate(timelineFps)
+  const exactSourceFps = rateValue(sourceRate)
+  const exactTimelineFps = rateValue(timelineRate)
+  const speed = getMediaSpeed(item)
   const sourceStart = item.type === 'video' || item.type === 'audio' ? (item.sourceStart ?? 0) : 0
   const sourceEnd =
     item.type === 'video' || item.type === 'audio'
@@ -38,18 +41,18 @@ export function sourceSecondsToTimelineFrame(
         sourceStart +
           timelineToSourceFrames(
             item.durationInFrames,
-            getMediaSpeed(item),
-            timelineFps,
-            sourceFps,
+            speed,
+            exactTimelineFps,
+            exactSourceFps,
           ))
       : sourceStart
-  const deltaSourceFrames = item.isReversed ? sourceEnd - sourceFrame : sourceFrame - sourceStart
-  const timelineDelta = sourceToTimelineFrames(
-    deltaSourceFrames,
-    getMediaSpeed(item),
-    sourceFps,
-    timelineFps,
-  )
+  const anchorSeconds = item.isReversed
+    ? frameToSeconds(sourceRate, sourceEnd)
+    : frameToSeconds(sourceRate, sourceStart)
+  const deltaSeconds = item.isReversed
+    ? anchorSeconds - sourceSeconds
+    : sourceSeconds - anchorSeconds
+  const timelineDelta = (deltaSeconds * exactTimelineFps) / speed
   return Math.round(item.from + timelineDelta)
 }
 
@@ -58,14 +61,16 @@ export function getItemSourceSpanSeconds(
   timelineFps: number,
 ): { start: number; end: number } | null {
   if (item.type !== 'video' && item.type !== 'audio') return null
-  const sourceFps = getMediaSourceFps(item, timelineFps)
-  const sourceRate = toRate(sourceFps)
+  const sourceRate = toRate(getMediaSourceFps(item, timelineFps))
+  const timelineRate = toRate(timelineFps)
+  const exactSourceFps = rateValue(sourceRate)
+  const exactTimelineFps = rateValue(timelineRate)
   const sourceStart = item.sourceStart ?? 0
   const sourceFrames = timelineToSourceFrames(
     item.durationInFrames,
     getMediaSpeed(item),
-    timelineFps,
-    sourceFps,
+    exactTimelineFps,
+    exactSourceFps,
   )
   const sourceEnd = item.sourceEnd ?? sourceStart + sourceFrames
   return {

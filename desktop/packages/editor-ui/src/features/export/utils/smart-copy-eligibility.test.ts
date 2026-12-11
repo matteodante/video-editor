@@ -149,4 +149,158 @@ describe('smart copy of a timeline with subtitle items', () => {
       reason: 'timeline-layout',
     })
   })
+
+  it('handles caption text items (textRole: caption) via isExportSubtitleItem (AUD-03)', () => {
+    const captionText = {
+      id: 'cap-text-1',
+      type: 'text',
+      textRole: 'caption',
+      trackId: 'track-2',
+      from: 0,
+      durationInFrames: 120,
+      label: 'Caption',
+      text: 'Hello',
+    } as unknown as TimelineItem
+
+    const withBurn = assessSmartCopyEligibility({
+      settings: {
+        codec: 'avc',
+        container: 'mp4',
+        mode: 'video',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        fps: 30,
+        videoBitrate: 8_000_000,
+        audioBitrate: 192_000,
+        audioCodec: 'aac',
+        subtitleMode: 'burn',
+        smartCopy: true,
+      },
+      tracks: [track, captionTrack],
+      items: [clip, captionText],
+      transitions: [],
+      keyframes: [],
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      inPoint: null,
+      outPoint: null,
+      source,
+      colorManaged: false,
+    })
+    expect(withBurn.eligible).toBe(false)
+
+    const withOff = assessSmartCopyEligibility({
+      settings: {
+        codec: 'avc',
+        container: 'mp4',
+        mode: 'video',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        fps: 30,
+        videoBitrate: 8_000_000,
+        audioBitrate: 192_000,
+        audioCodec: 'aac',
+        subtitleMode: 'off',
+        smartCopy: true,
+      },
+      tracks: [track, captionTrack],
+      items: [clip, captionText],
+      transitions: [],
+      keyframes: [],
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      inPoint: null,
+      outPoint: null,
+      source,
+      colorManaged: false,
+    })
+    expect(withOff.eligible).toBe(true)
+  })
+
+  it('rejects Smart Copy for active track DSP/plugins and visual layerStyles, trackMatte, masks, and 3D transforms (UX-09)', () => {
+    const baseCtx = (): SmartCopyContext => ({
+      settings: {
+        codec: 'avc',
+        container: 'mp4',
+        mode: 'video',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        fps: 30,
+        videoBitrate: 8_000_000,
+        audioBitrate: 192_000,
+        audioCodec: 'aac',
+        subtitleMode: 'off',
+        smartCopy: true,
+      },
+      tracks: [track],
+      items: [clip],
+      transitions: [],
+      keyframes: [],
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      inPoint: null,
+      outPoint: null,
+      source,
+      colorManaged: false,
+    })
+
+    expect(assessSmartCopyEligibility(baseCtx()).eligible).toBe(true)
+
+    const trackWithDsp = {
+      ...track,
+      dsp: { bypass: false, voiceIsolation: { enabled: true, amount: 0.7 } },
+    } as unknown as TimelineTrack
+    expect(assessSmartCopyEligibility({ ...baseCtx(), tracks: [trackWithDsp] })).toMatchObject({
+      eligible: false,
+      reason: 'audio-processing',
+    })
+
+    const trackWithPlugin = {
+      ...track,
+      plugins: [{ id: 'p1', bypassed: false }],
+    } as unknown as TimelineTrack
+    expect(assessSmartCopyEligibility({ ...baseCtx(), tracks: [trackWithPlugin] })).toMatchObject({
+      eligible: false,
+      reason: 'audio-processing',
+    })
+
+    const clipWithStyle = {
+      ...clip,
+      layerStyles: [{ id: 's1', kind: 'dropShadow', enabled: true }],
+    } as unknown as TimelineItem
+    expect(assessSmartCopyEligibility({ ...baseCtx(), items: [clipWithStyle] })).toMatchObject({
+      eligible: false,
+      reason: 'visual-processing',
+    })
+
+    const clipWithMatte = {
+      ...clip,
+      trackMatte: { layerId: 'm1', mode: 'alpha' },
+    } as unknown as TimelineItem
+    expect(assessSmartCopyEligibility({ ...baseCtx(), items: [clipWithMatte] })).toMatchObject({
+      eligible: false,
+      reason: 'visual-processing',
+    })
+
+    const clipWithMask = {
+      ...clip,
+      masks: [{ id: 'mask-1' }],
+    } as unknown as TimelineItem
+    expect(assessSmartCopyEligibility({ ...baseCtx(), items: [clipWithMask] })).toMatchObject({
+      eligible: false,
+      reason: 'visual-processing',
+    })
+
+    const clipWith3d = {
+      ...clip,
+      transform3d: { is3d: true, position: [0, 0, 120] },
+    } as unknown as TimelineItem
+    expect(assessSmartCopyEligibility({ ...baseCtx(), items: [clipWith3d] })).toMatchObject({
+      eligible: false,
+      reason: 'visual-processing',
+    })
+  })
 })

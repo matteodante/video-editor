@@ -6,6 +6,7 @@ import type { Transition } from '@/types/transition'
 import { getMediaFileById, getMediaMetadataById } from '../deps/media-library'
 import type { ClientExportSettings, ClientRenderResult, RenderProgress } from '../deps/renderer'
 import { normalizeVideoCodec } from '../deps/renderer'
+import { isExportSubtitleItem } from './export-subtitles'
 
 function needsSourceStages(item: TimelineItem): boolean {
   if (item.type !== 'video') return false
@@ -78,14 +79,58 @@ function hasEnabledField<T extends object>(value: T, fields: Array<keyof T>): bo
   return fields.some((field) => value[field] === true)
 }
 
-/** Pan, a submix route, a send or an automation lane: the mixer changes the track's sound. */
+interface TrackAudioDspLike {
+  bypass?: boolean
+  voiceIsolation?: { enabled?: boolean; amount?: number }
+  noiseGate?: { enabled?: boolean }
+  deEsser?: { enabled?: boolean }
+  parametricEq?: { enabled?: boolean }
+  compressor?: { enabled?: boolean }
+  loudnessNormalizer?: { enabled?: boolean }
+  limiter?: { enabled?: boolean }
+}
+
+interface TrackAudioPluginSlotLike {
+  enabled?: boolean
+  bypassed?: boolean
+}
+
+function hasActiveTrackDsp(raw: TrackAudioDspLike | undefined): boolean {
+  if (!raw || raw.bypass === true) return false
+  if (raw.voiceIsolation?.enabled && (raw.voiceIsolation.amount ?? 1) > 0) return true
+  return Boolean(
+    raw.noiseGate?.enabled ||
+      raw.deEsser?.enabled ||
+      raw.parametricEq?.enabled ||
+      raw.compressor?.enabled ||
+      raw.loudnessNormalizer?.enabled ||
+      raw.limiter?.enabled,
+  )
+}
+
+function hasActiveTrackPlugins(plugins: readonly TrackAudioPluginSlotLike[] | undefined): boolean {
+  if (!plugins?.length) return false
+  return plugins.some((slot) => slot.bypassed !== true && slot.enabled !== false)
+}
+
+/** Pan, a submix route, a send, DSP/plugins, or an automation lane: the mixer changes the track's sound. */
 export function hasTrackMixRouting(track: TimelineTrack): boolean {
+  const extended = track as TimelineTrack & {
+    dsp?: TrackAudioDspLike
+    audioDsp?: TrackAudioDspLike
+    plugins?: readonly TrackAudioPluginSlotLike[]
+    pluginInserts?: readonly TrackAudioPluginSlotLike[]
+  }
   return (
     (track.pan ?? 0) !== 0 ||
     track.outputBusId !== undefined ||
     (track.sends?.length ?? 0) > 0 ||
     (track.automation?.volume?.length ?? 0) > 0 ||
-    (track.automation?.pan?.length ?? 0) > 0
+    (track.automation?.pan?.length ?? 0) > 0 ||
+    hasActiveTrackDsp(extended.dsp) ||
+    hasActiveTrackDsp(extended.audioDsp) ||
+    hasActiveTrackPlugins(extended.plugins) ||
+    hasActiveTrackPlugins(extended.pluginInserts)
   )
 }
 
@@ -143,6 +188,38 @@ function hasEnabledTranscriptCaptions(item: VideoItem): boolean {
   return item.transcriptCaptions?.enabled === true
 }
 
+function hasActiveLayerStyles(item: VideoItem): boolean {
+  return Boolean(item.layerStyles?.some((style) => style.enabled !== false))
+}
+
+function hasActive3dTransform(item: VideoItem): boolean {
+  const extended = item as VideoItem & {
+    is3d?: boolean
+    transform3d?: {
+      is3d?: boolean
+      position?: [number, number, number]
+      rotation?: [number, number, number]
+      scale?: [number, number, number]
+    } | null
+  }
+  if (extended.is3d === true) return true
+  if (extended.transform3d && extended.transform3d.is3d !== false) return true
+  return false
+}
+
+function hasItemMasks(item: VideoItem): boolean {
+  const extended = item as VideoItem & {
+    masks?: readonly unknown[]
+    isMask?: boolean
+    pathVertices?: readonly unknown[]
+  }
+  return Boolean(
+    extended.isMask ||
+      (extended.masks?.length ?? 0) > 0 ||
+      (extended.pathVertices?.length ?? 0) > 0,
+  )
+}
+
 function hasVisualProcessing(item: VideoItem, width: number, height: number): boolean {
   const transform = {
     x: 0,
@@ -170,6 +247,10 @@ function hasVisualProcessing(item: VideoItem, width: number, height: number): bo
     transform.flipVertical,
     item.crop,
     item.cornerPin,
+    item.trackMatte,
+    hasActiveLayerStyles(item),
+    hasItemMasks(item),
+    hasActive3dTransform(item),
     hasEnabledTranscriptCaptions(item),
     needsSourceStages(item),
   ].some(Boolean)
@@ -222,7 +303,7 @@ function getSmartCopyCandidate(
 ): SmartCopyCandidate | null {
   // A copied stream has no captions, and only a render writes a sidecar: subtitle items are skipped only when the
   // export neither burns nor writes them. Any other item is a layer the copy would drop.
-  const layers = subtitleMode === 'off' ? items.filter((item) => item.type !== 'subtitle') : items
+  const layers = subtitleMode === 'off' ? items.filter((item) => !isExportSubtitleItem(item)) : items
   const videos = layers.filter((item): item is VideoItem => item.type === 'video')
   const audios = layers.filter((item): item is AudioItem => item.type === 'audio')
   if (videos.length !== 1 || audios.length > 1 || layers.length !== 1 + audios.length) return null

@@ -13,6 +13,7 @@ const CARRIED_SPLIT_FIELDS = [
   'thumbnailUrl',
   'sourceDuration',
   'waveformData',
+  'transcriptCaptions',
 ] as const
 
 function cutItems(

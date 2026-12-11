@@ -9,7 +9,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { detectBeats, detectBeatsFromFile, parseWavBuffer } from './beats.mjs'
-import { handleToolCall, resolveEditorCliBin } from './tools.mjs'
+import { handleToolCall, resolveEditorCliBin, rustCommandMatchesCategory } from './tools.mjs'
 
 const execFileAsync = promisify(execFile)
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -245,6 +245,23 @@ test('initialize exposes instructions & tools/list includes catalog, probe, and 
     const init = await call('initialize', {})
     assert.equal(init.result.instructions, 'Custom agent directive')
   })
+})
+
+test('rustCommandMatchesCategory covers tracking, text, scene3d, multicam, and setEffectEnabled (DATA-59)', () => {
+  assert.equal(rustCommandMatchesCategory({ name: 'applyPointTrack', domain: 'tracking' }, 'tracking'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'applyPointTrack', domain: 'tracking' }, 'keyframes'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'applyPointTrack', domain: 'tracking' }, 'effects'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'addTextAnimator', domain: 'text' }, 'text'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'addTextAnimator', domain: 'text' }, 'compositing'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'addCamera', domain: 'scene3d' }, 'scene3d'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'addCamera', domain: 'scene3d' }, 'compositing'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'createMulticam', domain: 'multicam' }, 'multicam'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'createMulticam', domain: 'multicam' }, 'compositing'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'createMulticam', domain: 'multicam' }, 'audio'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'setEffectEnabled', domain: 'effects' }, 'effects'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'setEffectEnabled', domain: 'other' }, 'effects'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'addAudioBus', domain: 'mixer' }, 'mixer'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'addCamera', domain: 'scene3d' }, 'audio'), false)
 })
 
 test('catalog supports unfiltered listing, category, filter, and namespace filters', async () => {

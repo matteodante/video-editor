@@ -9,6 +9,8 @@ interface TimelineSettingsState {
   dirtyVersion: number
   savedVersion: number
   isTimelineLoading: boolean
+  rootCameras: unknown[]
+  rootLights: unknown[]
 }
 
 interface TimelineSettingsActions {
@@ -22,6 +24,8 @@ interface TimelineSettingsActions {
   markDirty: () => void
   markClean: (version?: number) => void
   setTimelineLoading: (loading: boolean) => void
+  setRootCameras: (cameras: unknown[]) => void
+  setRootLights: (lights: unknown[]) => void
 }
 
 export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineSettingsActions>()(
@@ -34,6 +38,8 @@ export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineS
     dirtyVersion: 0,
     savedVersion: 0,
     isTimelineLoading: true,
+    rootCameras: [],
+    rootLights: [],
 
     setFps: (fps) => set({ fps }),
     setScrollPosition: (position) => set({ scrollPosition: position }),
@@ -60,5 +66,7 @@ export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineS
         return { savedVersion: Math.max(state.savedVersion, version) }
       }),
     setTimelineLoading: (loading) => set({ isTimelineLoading: loading }),
+    setRootCameras: (cameras) => set({ rootCameras: cameras }),
+    setRootLights: (lights) => set({ rootLights: lights }),
   }),
 )

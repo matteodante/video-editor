@@ -25,6 +25,8 @@ export interface SubComposition {
   markers?: ProjectMarker[]
   inPoint?: number | null
   outPoint?: number | null
+  cameras?: unknown[]
+  lights?: unknown[]
 }
 
 function buildCompositionsMediaDependencyIds(compositions: SubComposition[]): string[] {

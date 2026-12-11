@@ -73,6 +73,7 @@ vi.mock('@/features/media-library/deps/timeline-stores', () => ({
     setState: vi.fn(),
   },
   useTimelineSettingsStore: { getState: () => ({ fps: 30 }) },
+  useTranscriptIgnoreStore: { getState: () => ({ clearMedia: vi.fn() }) },
 }))
 
 const { runMediaTranscriptionJob, cancelMediaTranscriptionJob } = await import(
@@ -441,5 +442,41 @@ describe('runMediaTranscriptionJob through the native engine', () => {
     expect(call.request.modelId).toBe('whisper-base')
     call.resolve(NATIVE)
     expect((await job).status).toBe('completed')
+  })
+
+  it('fingerprints transcripts and invalidates stale transcripts on relink, emitting onTranscriptChanged (DATA-11)', async () => {
+    const { isTranscriptFingerprintStale } = await import(
+      '@/infrastructure/storage/workspace-fs/transcripts'
+    )
+    expect(
+      isTranscriptFingerprintStale(
+        { fileSize: 100, fileLastModified: 1000, duration: 5.0 },
+        { fileSize: 100, fileLastModified: 1000, duration: 5.0 },
+      ),
+    ).toBe(false)
+    expect(
+      isTranscriptFingerprintStale(
+        { fileSize: 100, fileLastModified: 1000, duration: 5.0 },
+        { fileSize: 200, fileLastModified: 1000, duration: 5.0 },
+      ),
+    ).toBe(true)
+    expect(isTranscriptFingerprintStale(undefined, { fileSize: 100 })).toBe(true)
+
+    const job = runMediaTranscriptionJob('m1')
+    ;(await nextTranscribeCall(0)).resolve(NATIVE)
+    await job
+
+    const { mediaTranscriptionService } = await import('./media-transcription-service')
+    const changedIds: string[] = []
+    const unsub = mediaTranscriptionService.onTranscriptChanged((id: string) => changedIds.push(id))
+    const invalidated = await mediaTranscriptionService.invalidateStaleTranscript('m1', {
+      fileSize: 999_999,
+      fileLastModified: 999_999,
+      duration: 99,
+    })
+    unsub()
+
+    expect(invalidated).toBe(true)
+    expect(changedIds).toContain('m1')
   })
 })

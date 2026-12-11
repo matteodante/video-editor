@@ -5,6 +5,7 @@ export {
   useCompositionNavigationStore,
   useSequencesStore,
   useCompositionsStore,
+  useTranscriptIgnoreStore,
   type SubComposition,
   wouldCreateCompositionCycle,
 } from './timeline-stores-contract'

@@ -715,6 +715,8 @@ interface TimelinePersistenceSnapshot {
   busAudioEq?: AudioEqSettings
   masterBusDb: number
   audioBuses: AudioBus[]
+  rootCameras: unknown[]
+  rootLights: unknown[]
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
@@ -775,6 +777,8 @@ function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
     busAudioEq: heldRoot ? heldRoot.busAudioEq : playback.busAudioEq,
     masterBusDb: playback.masterBusDb,
     audioBuses: useMixerStore.getState().buses,
+    rootCameras: settings.rootCameras,
+    rootLights: settings.rootLights,
     markers: heldRoot ? heldRoot.markers : markers.markers,
     inPoint: heldRoot ? heldRoot.inPoint : markers.inPoint,
     outPoint: heldRoot ? heldRoot.outPoint : markers.outPoint,
@@ -792,6 +796,8 @@ function buildTimelineFromPersistenceSnapshot(
     ...(snapshot.busAudioEq && { busAudioEq: snapshot.busAudioEq }),
     masterBusDb: snapshot.masterBusDb,
     ...(snapshot.audioBuses.length > 0 && { audioBuses: snapshot.audioBuses }),
+    ...(snapshot.rootCameras.length > 0 && { cameras: snapshot.rootCameras }),
+    ...(snapshot.rootLights.length > 0 && { lights: snapshot.rootLights }),
     currentFrame: snapshot.currentFrame,
     zoomLevel: snapshot.zoomLevel,
     scrollPosition: snapshot.scrollPosition,
@@ -867,6 +873,8 @@ function buildTimelineFromPersistenceSnapshot(
           ...(c.markers?.length && { markers: c.markers as ProjectTimeline['markers'] }),
           ...(c.inPoint != null && { inPoint: c.inPoint }),
           ...(c.outPoint != null && { outPoint: c.outPoint }),
+          ...(c.cameras?.length && { cameras: c.cameras }),
+          ...(c.lights?.length && { lights: c.lights }),
         })),
       }
     })(),
@@ -904,45 +912,56 @@ export async function saveTimeline(projectId: string): Promise<void> {
   const event = logger.startEvent('saveTimeline', opId)
   event.set('projectId', projectId)
 
-  const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
-  const persistenceSnapshot = captureTimelinePersistenceSnapshot()
-  const rootTimeline = persistenceSnapshot.rootTimeline
-
-  const itemsState = {
-    items: rootTimeline.items,
-    tracks: rootTimeline.tracks,
-  }
-  const transitionsState = { transitions: rootTimeline.transitions }
-  const keyframesState = { keyframes: rootTimeline.keyframes }
-  const currentFrame = persistenceSnapshot.currentFrame
-
-  const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
-
-  event.merge({
-    itemCount: itemsState.items.length,
-    trackCount: itemsState.tracks.length,
-    transitionCount: transitionsState.transitions.length,
-    keyframeCount: keyframesState.keyframes.length,
-    currentFrame,
-  })
-
   try {
+    // Drain any queued/in-flight session commands (dispatchCommand, undo, redo) before snapshotting
+    // so saved UI metadata reflects the settled post-command store state.
+    await useSessionStore.getState().flush()
+
+    const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
+    const persistenceSnapshot = captureTimelinePersistenceSnapshot()
+    const rootTimeline = persistenceSnapshot.rootTimeline
+
+    const itemsState = {
+      items: rootTimeline.items,
+      tracks: rootTimeline.tracks,
+    }
+    const transitionsState = { transitions: rootTimeline.transitions }
+    const keyframesState = { keyframes: rootTimeline.keyframes }
+    const currentFrame = persistenceSnapshot.currentFrame
+
+    const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
+
+    event.merge({
+      itemCount: itemsState.items.length,
+      trackCount: itemsState.tracks.length,
+      transitionCount: transitionsState.transitions.length,
+      keyframeCount: keyframesState.keyframes.length,
+      currentFrame,
+    })
+
     const project = await getProject(projectId)
     if (!project) {
       throw new Error(`Project not found: ${projectId}`)
     }
 
+    const canonicalDoc = buildCanonicalProjectSnapshot()
+    const liveProject = useProjectStore.getState().currentProject
+    const effectiveMetadata =
+      (canonicalDoc?.id === projectId ? canonicalDoc.metadata : undefined) ??
+      (liveProject?.id === projectId ? liveProject.metadata : undefined) ??
+      project.metadata
+
     event.merge({
-      fps: project.metadata?.fps,
-      width: project.metadata?.width,
-      height: project.metadata?.height,
+      fps: effectiveMetadata?.fps,
+      width: effectiveMetadata?.width,
+      height: effectiveMetadata?.height,
     })
 
     let thumbnailId: string | undefined
     if (itemsState.items.length > 0) {
       try {
-        const width = project.metadata?.width || DEFAULT_PROJECT_WIDTH
-        const height = project.metadata?.height || DEFAULT_PROJECT_HEIGHT
+        const width = effectiveMetadata?.width || DEFAULT_PROJECT_WIDTH
+        const height = effectiveMetadata?.height || DEFAULT_PROJECT_HEIGHT
 
         const maxThumbWidth = 320
         const maxThumbHeight = 180
@@ -974,8 +993,8 @@ export async function saveTimeline(projectId: string): Promise<void> {
         }
 
         if (!thumbnailBlob) {
-          const fps = project.metadata?.fps || 30
-          const backgroundColor = project.metadata?.backgroundColor
+          const fps = effectiveMetadata?.fps || 30
+          const backgroundColor = effectiveMetadata?.backgroundColor
           const composition = convertTimelineToComposition(
             itemsState.tracks,
             itemsState.items,
@@ -1044,7 +1063,6 @@ export async function saveTimeline(projectId: string): Promise<void> {
     }
 
     const sessionStore = useSessionStore.getState()
-    await sessionStore.flush()
     const savedRevision = sessionStore.sessionOpen ? sessionStore.revision : (project.revision ?? 1)
     if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
       const projectDest = await window.editorHost.workspace.resolvePath(
@@ -1071,6 +1089,7 @@ export async function saveTimeline(projectId: string): Promise<void> {
       await updateProjectIndexOnly(projectId, project.name, updatedAt)
       const nextProject: Project = {
         ...project,
+        metadata: effectiveMetadata,
         schemaVersion: CANONICAL_SCHEMA_VERSION,
         revision: nextRev,
         timeline: canonicalTimeline,
@@ -1085,6 +1104,7 @@ export async function saveTimeline(projectId: string): Promise<void> {
       }))
     } else {
       await updateProject(projectId, {
+        metadata: effectiveMetadata,
         schemaVersion: CANONICAL_SCHEMA_VERSION,
         revision: savedRevision,
         timeline: canonicalTimeline,
@@ -1159,43 +1179,59 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
     useMarkersStore.getState().setInPoint(sanitizedInOutPoints.inPoint)
     useMarkersStore.getState().setOutPoint(sanitizedInOutPoints.outPoint)
     useTimelineSettingsStore.getState().setScrollPosition(t.scrollPosition || 0)
+    const timelineWith3d = t as ProjectTimeline & { cameras?: unknown[]; lights?: unknown[] }
+    useTimelineSettingsStore
+      .getState()
+      .setRootCameras(Array.isArray(timelineWith3d.cameras) ? timelineWith3d.cameras : [])
+    useTimelineSettingsStore
+      .getState()
+      .setRootLights(Array.isArray(timelineWith3d.lights) ? timelineWith3d.lights : [])
     usePlaybackStore.getState().setBusAudioEq(t.busAudioEq)
     usePlaybackStore.getState().setMasterBusDb(t.masterBusDb ?? 0)
 
     if (t.compositions && t.compositions.length > 0) {
       const hydratedCompositions = await Promise.all(
-        t.compositions.map(async (c) => ({
-          id: c.id,
-          name: c.name ?? c.id,
-          editorKind: (c.editorKind === 'composite-2d'
-            ? 'composite-2d'
-            : 'sequence') as CompositionEditorKind,
-          items: await (async () => {
-            const rev = await reverseConformService.hydrateItems(
-              withDefaultLabel(c.items as TimelineItem[]),
-            )
-            return mediaLifecycle?.hydrateTimelineItems
-              ? await mediaLifecycle.hydrateTimelineItems(rev)
-              : rev
-          })(),
-          tracks: c.tracks.map((tr) => ({
-            ...tr,
-            name: tr.name ?? tr.id,
-            height: tr.height ?? DEFAULT_TRACK_HEIGHT,
-          })) as TimelineTrack[],
-          transitions: (c.transitions ?? []) as Transition[],
-          keyframes: canonical21ToUiKeyframes(c.keyframes ?? []) as unknown as ItemKeyframes[],
-          fps: c.fps,
-          width: c.width,
-          height: c.height,
-          durationInFrames: c.durationInFrames,
-          ...(c.backgroundColor && { backgroundColor: c.backgroundColor }),
-          compositionControls: c.compositionControls,
-          ...(c.busAudioEq && { busAudioEq: c.busAudioEq }),
-          markers: c.markers ?? [],
-          inPoint: c.inPoint ?? null,
-          outPoint: c.outPoint ?? null,
-        })),
+        t.compositions.map(async (c) => {
+          const compWith3d = c as typeof c & { cameras?: unknown[]; lights?: unknown[] }
+          return {
+            id: c.id,
+            name: c.name ?? c.id,
+            editorKind: (c.editorKind === 'composite-2d'
+              ? 'composite-2d'
+              : 'sequence') as CompositionEditorKind,
+            items: await (async () => {
+              const rev = await reverseConformService.hydrateItems(
+                withDefaultLabel(c.items as TimelineItem[]),
+              )
+              return mediaLifecycle?.hydrateTimelineItems
+                ? await mediaLifecycle.hydrateTimelineItems(rev)
+                : rev
+            })(),
+            tracks: c.tracks.map((tr) => ({
+              ...tr,
+              name: tr.name ?? tr.id,
+              height: tr.height ?? DEFAULT_TRACK_HEIGHT,
+            })) as TimelineTrack[],
+            transitions: (c.transitions ?? []) as Transition[],
+            keyframes: canonical21ToUiKeyframes(c.keyframes ?? []) as unknown as ItemKeyframes[],
+            fps: c.fps,
+            width: c.width,
+            height: c.height,
+            durationInFrames: c.durationInFrames,
+            ...(c.backgroundColor && { backgroundColor: c.backgroundColor }),
+            compositionControls: c.compositionControls,
+            ...(c.busAudioEq && { busAudioEq: c.busAudioEq }),
+            markers: c.markers ?? [],
+            inPoint: c.inPoint ?? null,
+            outPoint: c.outPoint ?? null,
+            ...(Array.isArray(compWith3d.cameras) && compWith3d.cameras.length > 0
+              ? { cameras: compWith3d.cameras }
+              : {}),
+            ...(Array.isArray(compWith3d.lights) && compWith3d.lights.length > 0
+              ? { lights: compWith3d.lights }
+              : {}),
+          }
+        }),
       )
       useCompositionsStore.getState().setCompositions(hydratedCompositions)
     } else {
@@ -1238,6 +1274,8 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
     useCompositionsStore.getState().setCompositions([])
     useSequencesStore.getState().reset()
     useTimelineSettingsStore.getState().setScrollPosition(0)
+    useTimelineSettingsStore.getState().setRootCameras([])
+    useTimelineSettingsStore.getState().setRootLights([])
     useZoomStore.getState().setZoomLevel(1)
     usePlaybackStore.getState().setCurrentFrame(0)
     usePlaybackStore.getState().setBusAudioEq(undefined)

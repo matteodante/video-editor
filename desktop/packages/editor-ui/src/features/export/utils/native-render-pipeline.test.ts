@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExportBridge, ExportJobRequest, HostBridge } from '@editor/host-bridge'
 import type { ExtendedExportSettings } from '@/types/export'
-import { mapRequestedClientSettings, runRender, type RunRenderArgs } from './native-render-pipeline'
+import {
+  buildNativeProjectPayload,
+  mapRequestedClientSettings,
+  runRender,
+  type NativePayloadSnapshot,
+  type RunRenderArgs,
+} from './native-render-pipeline'
+import { formatSubtitleCuesAsSrt, sidecarSrtPathForVideo } from './export-subtitles'
+import { getNativeRenderQueueBridge } from './native-render-queue-bridge'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 
 function exportHost(): ExportJobRequest[] {
   const requests: ExportJobRequest[] = []
@@ -157,5 +166,85 @@ describe('runRender alpha delivery and professional codecs', () => {
     })
     expect(av1.codec).toBe('av1')
     expect(av1.audioCodec).toBe('aac')
+  })
+
+  it('builds queued payload from job.snapshot, materializes virtual transcript captions, and respects omitSubtitles (DATA-09, DATA-10, AUD-03)', () => {
+    const track: TimelineTrack = {
+      id: 'v1',
+      name: 'V1',
+      kind: 'video',
+      height: 72,
+      locked: false,
+      visible: true,
+      muted: false,
+      solo: false,
+      order: 0,
+      items: [],
+    }
+    const videoWithVirtualCaptions = {
+      id: 'clip-snap',
+      type: 'video',
+      trackId: 'v1',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Clip',
+      mediaId: 'm1',
+      sourceStart: 0,
+      sourceEnd: 90,
+      sourceFps: 30,
+      transcriptCaptions: {
+        type: 'transcript',
+        mediaId: 'm1',
+        enabled: true,
+        updatedAt: 1,
+        cues: [{ id: 'cue-1', startSeconds: 0.2, endSeconds: 1.4, text: 'Snapshot caption' }],
+      },
+    } as unknown as TimelineItem
+    const snapshot: NativePayloadSnapshot = {
+      tracks: [track],
+      items: [videoWithVirtualCaptions],
+      transitions: [],
+      keyframes: [],
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      masterBusDb: -3,
+    }
+
+    const withBurn = buildNativeProjectPayload({ snapshot, omitSubtitles: false })
+    const parsedBurn = JSON.parse(withBurn.projectJson) as {
+      metadata: { width: number; height: number; fps: number }
+      timeline: { items: Array<{ id: string; type: string; cues?: Array<{ text: string }> }>; masterBusDb: number }
+    }
+    expect(parsedBurn.metadata.width).toBe(1920)
+    expect(parsedBurn.timeline.masterBusDb).toBe(-3)
+    expect(parsedBurn.timeline.items.some((i) => i.id === 'clip-snap')).toBe(true)
+    const materializedSub = parsedBurn.timeline.items.find((i) => i.type === 'subtitle')
+    expect(materializedSub).toBeDefined()
+    expect(materializedSub?.cues?.[0]?.text).toBe('Snapshot caption')
+
+    const withoutSubs = buildNativeProjectPayload({ snapshot, omitSubtitles: true })
+    const parsedOff = JSON.parse(withoutSubs.projectJson) as {
+      timeline: { items: Array<{ type: string }> }
+    }
+    expect(parsedOff.timeline.items.some((i) => i.type === 'subtitle')).toBe(false)
+  })
+
+  it('formats SRT sidecar content/path and exposes window.editorHost.export.renderQueue (UX-03, AUD-03)', () => {
+    const srt = formatSubtitleCuesAsSrt([
+      { start: 0.5, end: 2.25, text: 'First line' },
+      { start: 3, end: 4.1, text: 'Second line' },
+    ])
+    expect(srt).toBe(
+      '1\n00:00:00,500 --> 00:00:02,250\nFirst line\n\n2\n00:00:03,000 --> 00:00:04,100\nSecond line\n',
+    )
+    expect(sidecarSrtPathForVideo('/exports/my.movie.mp4')).toBe('/exports/my.movie.srt')
+    expect(sidecarSrtPathForVideo('C:\\exports\\clip.mov')).toBe('C:\\exports\\clip.srt')
+
+    const fakeQueue = { snapshot: vi.fn(), enqueue: vi.fn() }
+    vi.stubGlobal('window', {
+      editorHost: { export: { renderQueue: fakeQueue } } as unknown as HostBridge,
+    })
+    expect(getNativeRenderQueueBridge()).toBe(fakeQueue)
   })
 })

@@ -1,5 +1,9 @@
 import type { ExportJobRequest } from '@editor/host-bridge'
+import type { AudioEqSettings } from '@/types/audio'
 import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
+import type { ItemKeyframes } from '@/types/keyframe'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import type { Transition } from '@/types/transition'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import {
   resolveDeliveryAudioCodec,
@@ -24,6 +28,7 @@ import {
 } from '../deps/timeline'
 import { useProjectStore } from '../deps/projects'
 import { useMediaLibraryStore } from '../deps/media-library'
+import { materializeVirtualTranscriptCaptionsOnTimeline } from '../deps/caption-items'
 import { withoutSubtitleItems } from './export-subtitles'
 import {
   getAudioBitrateForQuality,
@@ -137,34 +142,100 @@ export async function resolveClientSettings(
   return { clientSettings, exportMode, renderWholeProject, codecFallback }
 }
 
+export interface NativePayloadSnapshot {
+  tracks: TimelineTrack[]
+  items: TimelineItem[]
+  transitions: Transition[]
+  keyframes: ItemKeyframes[]
+  fps: number
+  width: number
+  height: number
+  backgroundColor?: string
+  busAudioEq?: AudioEqSettings
+  masterBusDb?: number
+  colorManaged?: boolean
+}
+
 export function buildNativeProjectPayload(range?: {
   inPoint?: number | null
   outPoint?: number | null
   /** Leaves out every subtitle item (the captions the export's subtitle mode governs). */
   omitSubtitles?: boolean
+  /** Authoritative queued job snapshot; when provided, live timeline stores are never consulted. */
+  snapshot?: NativePayloadSnapshot
 }): NativeProjectPayload {
   const currentProject = useProjectStore.getState().currentProject
-  if (!currentProject) {
+  if (!currentProject && !range?.snapshot) {
     throw new Error('No active project to export')
   }
-  void useItemsStore.getState()
-  void useTransitionsStore.getState()
-  void useKeyframesStore.getState()
-  void useMarkersStore.getState()
-  void useCompositionsStore.getState()
-  void useTimelineSettingsStore.getState()
+  const snapshot = range?.snapshot
+  let timeline: Record<string, unknown>
+  let effectiveFps: number
+  let effectiveWidth: number
+  let effectiveHeight: number
+  let effectiveMetadata: Record<string, unknown>
+  let masterBusDb: number
+  let busAudioEq: AudioEqSettings | null
 
-  const timeline = buildTimelineFromStores() as unknown as Record<string, unknown>
-  if (Array.isArray(timeline.keyframes)) {
-    timeline.keyframes = uiKeyframesToCanonical21(timeline.keyframes)
+  if (snapshot) {
+    const storedComps = useCompositionsStore.getState().compositions
+    const serializedComps = storedComps.map((comp) => ({
+      ...comp,
+      tracks: comp.tracks.map((track) => ({ ...track, items: [] })),
+      ...(comp.keyframes?.length ? { keyframes: uiKeyframesToCanonical21(comp.keyframes) } : {}),
+    }))
+    timeline = {
+      tracks: snapshot.tracks.map((track) => ({ ...track, items: [] })),
+      items: snapshot.items,
+      ...(snapshot.transitions.length > 0 ? { transitions: snapshot.transitions } : {}),
+      ...(snapshot.keyframes.length > 0
+        ? { keyframes: uiKeyframesToCanonical21(snapshot.keyframes) }
+        : {}),
+      ...(serializedComps.length > 0 ? { compositions: serializedComps } : {}),
+    }
+    effectiveFps = snapshot.fps
+    effectiveWidth = snapshot.width
+    effectiveHeight = snapshot.height
+    effectiveMetadata = {
+      ...(currentProject?.metadata ?? {}),
+      width: snapshot.width,
+      height: snapshot.height,
+      fps: snapshot.fps,
+      ...(snapshot.backgroundColor !== undefined ? { backgroundColor: snapshot.backgroundColor } : {}),
+    }
+    masterBusDb = snapshot.masterBusDb ?? 0
+    busAudioEq = snapshot.busAudioEq ?? null
+  } else {
+    void useItemsStore.getState()
+    void useTransitionsStore.getState()
+    void useKeyframesStore.getState()
+    void useMarkersStore.getState()
+    void useCompositionsStore.getState()
+    void useTimelineSettingsStore.getState()
+
+    timeline = buildTimelineFromStores() as unknown as Record<string, unknown>
+    if (Array.isArray(timeline.keyframes)) {
+      timeline.keyframes = uiKeyframesToCanonical21(timeline.keyframes)
+    }
+    if (Array.isArray(timeline.compositions)) {
+      timeline.compositions = (timeline.compositions as Array<Record<string, unknown>>).map((comp) =>
+        Array.isArray(comp.keyframes)
+          ? { ...comp, keyframes: uiKeyframesToCanonical21(comp.keyframes) }
+          : comp,
+      )
+    }
+    delete timeline.currentFrame
+    delete timeline.zoomLevel
+    delete timeline.scrollPosition
+    const playback = usePlaybackStore.getState()
+    effectiveFps = currentProject!.metadata.fps || 30
+    effectiveWidth = currentProject!.metadata.width
+    effectiveHeight = currentProject!.metadata.height
+    effectiveMetadata = { ...currentProject!.metadata }
+    masterBusDb = playback.masterBusDb
+    busAudioEq = playback.busAudioEq ?? null
   }
-  if (Array.isArray(timeline.compositions)) {
-    timeline.compositions = (timeline.compositions as Array<Record<string, unknown>>).map((comp) =>
-      Array.isArray(comp.keyframes)
-        ? { ...comp, keyframes: uiKeyframesToCanonical21(comp.keyframes) }
-        : comp,
-    )
-  }
+
   if (range?.omitSubtitles) {
     if (Array.isArray(timeline.items)) timeline.items = withoutSubtitleItems(timeline.items)
     if (Array.isArray(timeline.compositions)) {
@@ -172,13 +243,17 @@ export function buildNativeProjectPayload(range?: {
         Array.isArray(comp.items) ? { ...comp, items: withoutSubtitleItems(comp.items) } : comp,
       )
     }
+  } else {
+    timeline = materializeVirtualTranscriptCaptionsOnTimeline(
+      timeline,
+      effectiveFps,
+      effectiveWidth,
+      effectiveHeight,
+    )
   }
-  delete timeline.currentFrame
-  delete timeline.zoomLevel
-  delete timeline.scrollPosition
-  const playback = usePlaybackStore.getState()
+
   const mediaState = useMediaLibraryStore.getState()
-  const projectMedia = (currentProject as { media?: Record<string, string> }).media
+  const projectMedia = (currentProject as ({ media?: Record<string, string> } | null))?.media
   const allItems: unknown[] = [
     ...(Array.isArray(timeline.items) ? timeline.items : []),
     ...(Array.isArray(timeline.compositions)
@@ -191,17 +266,24 @@ export function buildNativeProjectPayload(range?: {
     projectMedia,
     allItems,
   )
-  const { rootFolderHandle: _handle, ...file } = currentProject as typeof currentProject & {
-    rootFolderHandle?: unknown
-  }
+  const { rootFolderHandle: _handle, ...file } = (currentProject ?? {
+    id: 'export-snapshot',
+    name: 'Export',
+    description: '',
+    createdAt: 0,
+    updatedAt: 0,
+    duration: 0,
+    metadata: effectiveMetadata,
+  }) as Record<string, unknown> & { rootFolderHandle?: unknown }
   const projectFile = {
     ...file,
+    metadata: effectiveMetadata,
     schemaVersion: '2.1',
     ...(Object.keys(mediaFiles).length > 0 ? { media: mediaFiles } : {}),
     timeline: {
       ...timeline,
-      masterBusDb: playback.masterBusDb,
-      busAudioEq: playback.busAudioEq ?? null,
+      masterBusDb,
+      busAudioEq,
     },
   }
   return {
@@ -229,10 +311,6 @@ export interface RunRenderArgs {
   alphaMode?: ExportAlphaMode
   /** Optional audio codec override (`aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`). */
   audioCodec?: string
-}
-
-interface ExportJobRequestWithAlpha extends ExportJobRequest {
-  readonly alphaMode?: ExportAlphaMode
 }
 
 export interface RunRenderOutcome {
@@ -373,7 +451,7 @@ export async function runRender({
     totalFrames: composition.durationInFrames ?? 0,
   })
 
-  const jobRequest: ExportJobRequestWithAlpha = {
+  const jobRequest: ExportJobRequest = {
     projectJson: payload.projectJson,
     mediaFiles: payload.mediaFiles,
     outPath: targetPath,

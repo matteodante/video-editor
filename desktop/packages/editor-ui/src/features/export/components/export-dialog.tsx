@@ -54,7 +54,14 @@ import {
   type ExportDynamicRange,
 } from '../utils/export-dynamic-range'
 import { resolveVideoBitrate } from '../deps/renderer'
-import { detectTranscriptSubtitles, SUBTITLE_EXPORT_MODES } from '../utils/export-subtitles'
+import {
+  detectTranscriptSubtitles,
+  formatSubtitleCuesAsSrt,
+  prepareSubtitleExport,
+  sidecarSrtPathForVideo,
+  SUBTITLE_EXPORT_MODES,
+} from '../utils/export-subtitles'
+import { convertTimelineToComposition } from '../utils/timeline-to-composition'
 import {
   findDominantVideoMediaId,
   getExportRange,
@@ -497,10 +504,33 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
         await workspace.ensureDir('exports')
         for (const job of jobs) {
           const outPath = await workspace.resolvePath(`exports/${job.fileName}`)
+          const { snapshot } = job
+          const composition = convertTimelineToComposition(
+            snapshot.tracks,
+            snapshot.items,
+            snapshot.transitions,
+            snapshot.fps,
+            snapshot.width,
+            snapshot.height,
+            job.inPoint,
+            job.outPoint,
+            snapshot.keyframes,
+            snapshot.backgroundColor,
+            snapshot.busAudioEq,
+            snapshot.masterBusDb,
+          )
+          const subtitles = prepareSubtitleExport(job.clientSettings.subtitleMode, composition)
           const payload = buildNativeProjectPayload({
+            snapshot,
             inPoint: job.inPoint,
             outPoint: job.outPoint,
+            omitSubtitles: subtitles.omitFromVideo,
           })
+          const sidecarSrtContent =
+            subtitles.sidecarCues && subtitles.sidecarCues.length > 0
+              ? formatSubtitleCuesAsSrt(subtitles.sidecarCues)
+              : undefined
+          const sidecarSrtPath = sidecarSrtContent ? sidecarSrtPathForVideo(outPath) : undefined
           const codec =
             job.nativeCodec ??
             (job.clientSettings.container === 'webm'
@@ -527,6 +557,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
             fromFrame: payload.fromFrame,
             toFrame: payload.toFrame,
             overwrite: true,
+            ...(sidecarSrtPath && sidecarSrtContent ? { sidecarSrtPath, sidecarSrtContent } : {}),
           })
         }
       } else {

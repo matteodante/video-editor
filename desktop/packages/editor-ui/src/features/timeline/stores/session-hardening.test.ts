@@ -11,6 +11,7 @@ import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import {
   buildCanonicalProjectSnapshot,
+  captureUiDisplayMeta,
   projectSessionJsonToStores,
 } from './session-projection'
 import { addMarker, setInPoint } from './actions/marker-actions'
@@ -29,7 +30,7 @@ import {
 import { getPropertyExpressions, type ItemKeyframes } from '@/types/keyframe'
 import { migrateProject, requiresLegacyUpgrade } from '@/shared/projects/migrations'
 import type { Project } from '@/types/project'
-import { hydrateTimelineStoresFromProject } from './timeline-persistence'
+import { buildTimelineFromStores, hydrateTimelineStoresFromProject } from './timeline-persistence'
 
 function baseDoc(overrides: Partial<SessionPatchDocLike> = {}): SessionPatchDocLike {
   return {
@@ -684,5 +685,236 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
       linkedGroupId: 'g-session',
       originId: 'origin-session',
     })
+  })
+
+  it('preserves 3D cameras and lights on root and sub-compositions across hydration, projection, and snapshots (DATA-01)', async () => {
+    const rootCam = { id: 'cam-root', name: 'Main Cam', fov: 50 }
+    const rootLight = { id: 'light-root', kind: 'point', intensity: 1.5 }
+    const compCam = { id: 'cam-sub', name: 'Sub Cam', fov: 35 }
+    const compLight = { id: 'light-sub', kind: 'directional', intensity: 0.8 }
+    const projectWith3d: Project = {
+      ...useProjectStore.getState().currentProject!,
+      timeline: {
+        tracks: [makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })],
+        items: [],
+        compositions: [
+          {
+            id: 'comp-3d',
+            name: '3D Comp',
+            editorKind: 'composite-2d',
+            tracks: [makeTimelineTrack({ id: 'ct1', name: 'V1', kind: 'video', order: 0 })],
+            items: [],
+            transitions: [],
+            keyframes: [],
+            fps: 30,
+            width: 1920,
+            height: 1080,
+            durationInFrames: 90,
+            cameras: [compCam],
+            lights: [compLight],
+          } as unknown as NonNullable<NonNullable<Project['timeline']>['compositions']>[number],
+        ],
+        cameras: [rootCam],
+        lights: [rootLight],
+      } as Project['timeline'],
+    }
+
+    await hydrateTimelineStoresFromProject(projectWith3d)
+
+    const canonical = buildCanonicalProjectSnapshot()
+    expect(canonical?.timeline.cameras).toEqual([rootCam])
+    expect(canonical?.timeline.lights).toEqual([rootLight])
+    expect(canonical?.timeline.compositions?.[0]?.cameras).toEqual([compCam])
+    expect(canonical?.timeline.compositions?.[0]?.lights).toEqual([compLight])
+
+    const saved = buildTimelineFromStores() as unknown as Record<string, unknown>
+    expect(saved.cameras).toEqual([rootCam])
+    expect(saved.lights).toEqual([rootLight])
+    expect((saved.compositions as Array<Record<string, unknown>>)?.[0]?.cameras).toEqual([compCam])
+    expect((saved.compositions as Array<Record<string, unknown>>)?.[0]?.lights).toEqual([compLight])
+
+    // Session re-projection updates root and sub-composition cameras/lights from Rust JSON.
+    const nextLight = { id: 'light-root-2', kind: 'spot', intensity: 2.0 }
+    projectSessionJsonToStores(
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [{ id: 't1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+          items: [],
+          cameras: [rootCam],
+          lights: [nextLight],
+          compositions: [
+            {
+              id: 'comp-3d',
+              name: '3D Comp',
+              tracks: [{ id: 'ct1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+              items: [],
+              fps: 30,
+              width: 1920,
+              height: 1080,
+              durationInFrames: 90,
+              cameras: [compCam],
+              lights: [compLight],
+            },
+          ],
+        },
+      }),
+      captureUiDisplayMeta(),
+    )
+    expect(buildCanonicalProjectSnapshot()?.timeline.lights).toEqual([nextLight])
+    expect(buildCanonicalProjectSnapshot()?.timeline.compositions?.[0]?.lights).toEqual([compLight])
+  })
+
+  it('preserves virtual transcriptCaptions and never resurrects cleared linkedGroupId/originId (DATA-09, DATA-25)', () => {
+    const captions = {
+      type: 'transcript' as const,
+      mediaId: 'm1',
+      enabled: true,
+      updatedAt: 100,
+      sourceTranscriptUpdatedAt: 100,
+      cues: [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.5, text: 'Hello world' }],
+    }
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 't1',
+        mediaId: 'm1',
+        linkedGroupId: 'old-group',
+        originId: 'old-origin',
+        transcriptCaptions: captions,
+      }),
+    ])
+    const meta = captureUiDisplayMeta()
+    expect(meta.itemsById['c1']).not.toHaveProperty('linkedGroupId')
+    expect(meta.itemsById['c1']).not.toHaveProperty('originId')
+    expect(meta.itemsById['c1']?.transcriptCaptions).toEqual(captions)
+
+    // Rust cleared linkedGroupId and originId (absent from session JSON), and ignores transcriptCaptions.
+    projectSessionJsonToStores(
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [{ id: 't1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+          items: [
+            {
+              id: 'c1',
+              type: 'video',
+              trackId: 't1',
+              from: 0,
+              durationInFrames: 90,
+              mediaId: 'm1',
+            },
+          ],
+        },
+      }),
+      meta,
+    )
+    const projected = useItemsStore.getState().itemById['c1']
+    expect(projected?.linkedGroupId).toBeUndefined()
+    expect(projected?.originId).toBeUndefined()
+    expect(projected?.transcriptCaptions).toEqual(captions)
+  })
+
+  it('hydrates UI undo/redo depth after recoverPendingJournal (DATA-22)', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    vi.spyOn(bridge, 'checkJournal').mockResolvedValueOnce({
+      exists: true,
+      recoverable: true,
+      baseRevision: 1,
+      entryCount: 3,
+      ignoredTruncatedTail: false,
+    })
+    vi.spyOn(bridge, 'recoverJournal').mockResolvedValueOnce(4)
+    bridge.snapshot = vi.fn(async () => ({
+      revision: 4,
+      undoDepth: 3,
+      redoDepth: 1,
+      projectJson: JSON.stringify(baseDoc()),
+    }))
+
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', baseDoc() as never, '/tmp/ws/projects/p1/session.journal.ndjson')
+    expect(useSessionStore.getState().pendingRecovery).not.toBeNull()
+
+    await useSessionStore.getState().recoverPendingJournal()
+    const state = useSessionStore.getState()
+    expect(state.pendingRecovery).toBeNull()
+    expect(state.sessionOpen).toBe(true)
+    expect(state.undoDepth).toBe(3)
+    expect(state.canUndo).toBe(true)
+    expect(state.redoDepth).toBe(1)
+    expect(state.canRedo).toBe(true)
+    expect(state.undoLabel).toBeTruthy()
+  })
+
+  it('guards context switches against in-flight undo rollback and evicts parked history entries (DATA-23)', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    let rejectUndo!: (err: Error) => void
+    vi.spyOn(bridge, 'undo').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectUndo = reject
+        }),
+    )
+    useSessionStore.setState({
+      sessionOpen: true,
+      activeContextKey: 'comp-a',
+      undoEntries: [{ command: { type: 'MOVE_ITEM' }, timestamp: 1 }],
+      redoEntries: [],
+      undoDepth: 1,
+      redoDepth: 0,
+      canUndo: true,
+      canRedo: false,
+      historyByContext: {
+        'comp-b': {
+          undoEntries: [
+            { command: { type: 'ADD_ITEM' }, timestamp: 2 },
+            { command: { type: 'TRIM_ITEM' }, timestamp: 3 },
+          ],
+          redoEntries: [],
+        },
+      },
+    })
+
+    const undoPromise = useSessionStore.getState().undo().catch(() => undefined)
+    await vi.waitFor(() => expect(rejectUndo).toBeTypeOf('function'))
+    // Switch to comp-b while comp-a's undo is still in flight.
+    useSessionStore.getState().setActiveContext('comp-b')
+    rejectUndo(new Error('undo refused'))
+    await undoPromise
+
+    // Comp-b's active stack must NOT be overwritten by comp-a's rollback!
+    const stateAfter = useSessionStore.getState()
+    expect(stateAfter.activeContextKey).toBe('comp-b')
+    expect(stateAfter.undoEntries.map((e) => e.command.type)).toEqual(['ADD_ITEM', 'TRIM_ITEM'])
+    expect(stateAfter.historyByContext['comp-a']?.undoEntries.map((e) => e.command.type)).toEqual([
+      'MOVE_ITEM',
+    ])
+
+    // Refused command queued in comp-b, then switch to comp-a before rejection -> parked comp-b entry evicted.
+    let rejectCmd!: (err: Error) => void
+    vi.spyOn(bridge, 'applyCommand').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectCmd = reject
+        }),
+    )
+    const cmdPromise = useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'rippleTrim', item_id: 'c1', edge: 'end', delta: -5 }, { type: 'RIPPLE_EDIT' })
+      .catch(() => null)
+    await vi.waitFor(() => expect(rejectCmd).toBeTypeOf('function'))
+    useSessionStore.getState().setActiveContext('comp-a')
+    rejectCmd(new Error('rippleTrim: refused'))
+    await cmdPromise
+    expect(useSessionStore.getState().historyByContext['comp-b']?.undoEntries.map((e) => e.command.type)).toEqual([
+      'ADD_ITEM',
+      'TRIM_ITEM',
+    ])
   })
 })

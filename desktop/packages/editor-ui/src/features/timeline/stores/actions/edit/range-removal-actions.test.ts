@@ -4,6 +4,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { Transition } from '@/types/transition'
 import type { TimelineItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { onDomainEvent } from '@/shared/utils/domain-events'
 import {
   installTestSessionBridge,
@@ -535,6 +536,8 @@ describe('cutSourceRanges', () => {
         ripple_track_ids: SYNC_TRACKS,
       },
       { type: 'REMOVE_SILENCE', payload: { id: 'a' } },
+      undefined,
+      1,
     )
   })
 })
@@ -558,5 +561,72 @@ describe('planSourceRangeCut', () => {
     expect(plan.rangeCount).toBe(1)
     expect(plan.seconds).toBeCloseTo(1.5)
     expect(plan.refusals).toEqual([])
+  })
+
+  it('refuses cuts when a linked partner sits on a locked track (DATA-47)', () => {
+    seed([
+      makeTimelineVideoItem({ id: 'v', durationInFrames: 90, sourceEnd: 90, linkedGroupId: 'g' }),
+      makeTimelineAudioItem({ id: 'au', durationInFrames: 90, sourceEnd: 90, linkedGroupId: 'g' }),
+    ])
+    useItemsStore.getState().setTracks(
+      useItemsStore.getState().tracks.map((track) => (track.id === 'track-a1' ? { ...track, locked: true } : track)),
+    )
+
+    const plan = planSourceRangeCut(['v'], { 'media-1': [{ start: 1, end: 2 }] })
+    expect(plan.refusals).toEqual([{ kind: 'linkedClips', names: ['clip.wav'] }])
+  })
+
+  it('preserves transcriptCaptions, remaps currentFrame, re-links J/L-cut slices by lineage, and omits originId from displayMeta (DATA-09, DATA-43, DATA-47)', async () => {
+    const captions = {
+      type: 'transcript' as const,
+      mediaId: 'media-1',
+      enabled: true,
+      updatedAt: 10,
+      cues: [{ id: 'c1', startSeconds: 0, endSeconds: 3, text: 'Hello' }],
+    }
+    seed([
+      makeTimelineVideoItem({
+        id: 'v',
+        from: 0,
+        durationInFrames: 90,
+        sourceStart: 0,
+        sourceEnd: 90,
+        linkedGroupId: 'g',
+        transcriptCaptions: captions,
+      }),
+      // J-cut audio starting 15 frames later with matching source offset (offset = from - sourceStart = 0).
+      makeTimelineAudioItem({
+        id: 'au',
+        from: 15,
+        durationInFrames: 75,
+        sourceStart: 15,
+        sourceEnd: 90,
+        linkedGroupId: 'g',
+      }),
+    ])
+    usePlaybackStore.getState().setCurrentFrame(75)
+    mirrorDeleteSourceRanges()
+
+    const result = await cutSourceRanges(
+      ['v', 'au'],
+      { 'media-1': [{ start: 1, end: 2 }] },
+      'REMOVE_TRANSCRIPT_SELECTION',
+    )
+
+    expect(result).toMatchObject({ cutClipCount: 2, removedRangeCount: 1, error: null })
+    // Frame 75 was after removed span [30, 60] (30 frames) -> remapped to 45.
+    expect(usePlaybackStore.getState().currentFrame).toBe(45)
+    const { itemById } = useItemsStore.getState()
+    // Virtual transcript captions survived on split right half.
+    expect(itemById['v~cut1']?.transcriptCaptions).toEqual(captions)
+    // J-cut pieces pair by lineage index even though v.from=0 != au.from=15.
+    expect(itemById['v']?.linkedGroupId).toBe(itemById['au']?.linkedGroupId)
+    expect(itemById['v~cut1']?.linkedGroupId).toBe(itemById['au~cut1']?.linkedGroupId)
+    expect(itemById['v']?.linkedGroupId).not.toBe(itemById['v~cut1']?.linkedGroupId)
+    // displayMeta must NOT store Rust-owned originId or linkedGroupId.
+    const meta = useSessionStore.getState().displayMeta?.itemsById ?? {}
+    expect(meta['v~cut1']).not.toHaveProperty('originId')
+    expect(meta['v~cut1']).not.toHaveProperty('linkedGroupId')
+    expect(meta['v~cut1']?.transcriptCaptions).toEqual(captions)
   })
 })

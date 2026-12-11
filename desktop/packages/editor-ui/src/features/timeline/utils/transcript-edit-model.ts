@@ -26,6 +26,7 @@ export function isTranscriptableItem(item: TimelineItem | undefined): item is Tr
     !!item &&
     (item.type === 'video' || item.type === 'audio') &&
     item.isReversed !== true &&
+    !item.speedCurve &&
     !!item.mediaId
   )
 }
@@ -81,13 +82,14 @@ export function buildTranscriptTokens(
     })
   }
 
-  const sorted = tokens.toSorted((left, right) => left.startFrame - right.startFrame)
+  const sorted = tokens.toSorted(
+    (left, right) => left.startFrame - right.startFrame || left.sourceStart - right.sourceStart,
+  )
 
   const seen = new Set<string>()
   const unique = sorted.filter((token) => {
-    const signature = `${token.startFrame}:${token.endFrame}:${token.text}`
-    if (seen.has(signature)) return false
-    seen.add(signature)
+    if (seen.has(token.key)) return false
+    seen.add(token.key)
     return true
   })
   let sentence = 0
@@ -101,15 +103,17 @@ export function buildTranscriptTokens(
 
 /** The engine's sentence rule (`ends_sentence`): a closing quote or bracket may follow the mark. */
 function endsSentence(text: string): boolean {
-  return /[.?!…。！？]["')\]»”’」』）】》〉]*$/.test(text.trim())
+  return /[.?!…。！？؟۔]["')\]»”’」』）】》〉]*$/.test(text.trim())
 }
 
 export function findActiveTokenIndex(
   tokens: readonly TranscriptToken[],
   currentFrame: number,
 ): number {
-  return tokens.findIndex(
-    (token) => currentFrame >= token.startFrame && currentFrame < token.endFrame,
+  return tokens.findIndex((token) =>
+    token.endFrame > token.startFrame
+      ? currentFrame >= token.startFrame && currentFrame < token.endFrame
+      : currentFrame === token.startFrame,
   )
 }
 

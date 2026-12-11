@@ -13,6 +13,7 @@ import { getSharedProxyKey } from '../utils/proxy-key'
 import {
   importFilmstripCache,
   importGifFrameCache,
+  importTranscriptIgnoreStore,
   importWaveformCache,
 } from '../deps/timeline-services'
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
@@ -35,6 +36,13 @@ function replaceMediaItem(set: Set, mediaId: string, updated: MediaMetadata): vo
 }
 
 function applySuccessfulRelink(set: Set, get: Get, mediaId: string, updated: MediaMetadata): void {
+  const previousMedia = get().mediaItems.find((item) => item.id === mediaId)
+  const sourceChanged =
+    !previousMedia ||
+    previousMedia.fileSize !== updated.fileSize ||
+    previousMedia.fileLastModified !== updated.fileLastModified ||
+    Math.abs((previousMedia.duration ?? 0) - (updated.duration ?? 0)) > 0.05
+
   blobUrlManager.invalidate(mediaId)
   proxyService.cancelProxy(mediaId)
   proxyService.setProxyKey(mediaId, getSharedProxyKey(updated))
@@ -54,12 +62,30 @@ function applySuccessfulRelink(set: Set, get: Get, mediaId: string, updated: Med
   void import('@/features/timeline/services/reverse-conform-service')
     .then(({ reverseConformService }) => reverseConformService.clearMedia(mediaId))
     .catch(() => undefined)
+  if (sourceChanged) {
+    void importTranscriptIgnoreStore()
+      .then(({ useTranscriptIgnoreStore }) => useTranscriptIgnoreStore.getState().clearMedia(mediaId))
+      .catch(() => undefined)
+  }
+  void import('../services/media-transcription-service')
+    .then(({ mediaTranscriptionService }) =>
+      mediaTranscriptionService.invalidateStaleTranscript(mediaId, {
+        fileSize: updated.fileSize,
+        fileLastModified: updated.fileLastModified,
+        duration: updated.duration,
+      }),
+    )
+    .catch(() => undefined)
   replaceMediaItem(set, mediaId, updated)
   const timelineActions = getMediaRelinkingTimelineActions()
   if (timelineActions) {
+    const timelineFps = timelineActions.getFps()
+    const sourceFps = updated.fps > 0 ? updated.fps : timelineFps
+    const sourceDuration =
+      updated.duration > 0 ? Math.round(updated.duration * sourceFps) : undefined
     for (const item of timelineActions.getItemsState().items) {
       if (item.mediaId !== mediaId) continue
-      timelineActions.updateProjectItem(item.id, {
+      const clipUpdates: Record<string, unknown> = {
         src: undefined,
         reverseConformSrc: undefined,
         reverseConformPath: undefined,
@@ -73,7 +99,19 @@ function applySuccessfulRelink(set: Set, get: Get, mediaId: string, updated: Med
         reverseConformPreviewFps: undefined,
         reverseConformStatus: undefined,
         reverseConformLocalStart: undefined,
-      })
+      }
+      if (updated.width > 0 && updated.height > 0) {
+        clipUpdates.sourceWidth = updated.width
+        clipUpdates.sourceHeight = updated.height
+      }
+      if (sourceDuration !== undefined) {
+        clipUpdates.sourceFps = sourceFps
+        clipUpdates.sourceDuration = sourceDuration
+      }
+      if (sourceChanged) {
+        clipUpdates.transcriptCaptions = undefined
+      }
+      timelineActions.updateProjectItem(item.id, clipUpdates as Partial<TimelineItem>)
     }
   }
   get().markMediaHealthy(mediaId)
@@ -89,6 +127,7 @@ function buildOrphanedClipRelinkUpdates(
     src: undefined,
     thumbnailUrl: undefined,
     waveformData: undefined,
+    transcriptCaptions: undefined,
   }
 
   if (newMedia.width > 0 && newMedia.height > 0) {

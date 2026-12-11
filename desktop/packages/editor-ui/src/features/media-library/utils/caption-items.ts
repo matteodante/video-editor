@@ -22,6 +22,7 @@ import {
   CAPTION_STYLE_PRESETS,
   resolveCaptionStylePatch,
 } from '@/shared/typography/caption-style-presets'
+import { frameToSeconds, rateValue, toRate } from '@/studio/time'
 
 const AI_CAPTION_FALLBACK_DURATION_SEC = 3
 
@@ -89,42 +90,6 @@ export function getCaptionFrameRange(
   }
 }
 
-function toSourceStartFrame(seconds: number, sourceFps: number): number {
-  return Math.max(0, Math.floor(seconds * sourceFps))
-}
-
-function toSourceEndFrame(seconds: number, sourceFps: number): number {
-  return Math.max(0, Math.ceil(seconds * sourceFps))
-}
-
-function sourceFramesToTimelineFramesFloor(
-  sourceFrames: number,
-  speed: number,
-  sourceFps: number,
-  timelineFps: number,
-): number {
-  if (sourceFrames <= 0) {
-    return 0
-  }
-
-  const sourceSeconds = sourceFrames / sourceFps
-  return Math.max(0, Math.floor((sourceSeconds * timelineFps) / speed))
-}
-
-function sourceFramesToTimelineFramesCeil(
-  sourceFrames: number,
-  speed: number,
-  sourceFps: number,
-  timelineFps: number,
-): number {
-  if (sourceFrames <= 0) {
-    return 0
-  }
-
-  const sourceSeconds = sourceFrames / sourceFps
-  return Math.max(0, Math.ceil((sourceSeconds * timelineFps) / speed))
-}
-
 function getClipSourceBounds(
   clip: AudioItem | VideoItem,
   timelineFps: number,
@@ -132,18 +97,32 @@ function getClipSourceBounds(
   sourceStart: number
   sourceEnd: number
   sourceFps: number
+  exactSourceFps: number
+  exactTimelineFps: number
+  sourceStartSeconds: number
+  sourceEndSeconds: number
   speed: number
 } {
   const speed = clip.speed ?? 1
   const sourceStart = clip.sourceStart ?? 0
   const sourceFps = clip.sourceFps ?? timelineFps
+  const sourceRate = toRate(sourceFps)
+  const timelineRate = toRate(timelineFps)
+  const exactSourceFps = rateValue(sourceRate)
+  const exactTimelineFps = rateValue(timelineRate)
   const derivedSourceEnd =
-    sourceStart + timelineToSourceFrames(clip.durationInFrames, speed, timelineFps, sourceFps)
+    sourceStart +
+    timelineToSourceFrames(clip.durationInFrames, speed, exactTimelineFps, exactSourceFps)
+  const sourceEnd = clip.sourceEnd ?? derivedSourceEnd
 
   return {
     sourceStart,
-    sourceEnd: clip.sourceEnd ?? derivedSourceEnd,
+    sourceEnd,
     sourceFps,
+    exactSourceFps,
+    exactTimelineFps,
+    sourceStartSeconds: frameToSeconds(sourceRate, sourceStart),
+    sourceEndSeconds: frameToSeconds(sourceRate, sourceEnd),
     speed,
   }
 }
@@ -153,36 +132,36 @@ export function getCaptionRangeForClip(
   segments: readonly MediaTranscriptSegment[],
   timelineFps: number,
 ): { startFrame: number; endFrame: number } | null {
+  if (clip.isReversed === true || clip.speedCurve) {
+    return null
+  }
   const normalizedSegments = normalizeCaptionSegments(segments)
   if (normalizedSegments.length === 0) {
     return null
   }
 
-  const { sourceStart, sourceEnd, sourceFps, speed } = getClipSourceBounds(clip, timelineFps)
+  const { sourceStartSeconds, sourceEndSeconds, exactTimelineFps, speed } = getClipSourceBounds(
+    clip,
+    timelineFps,
+  )
   let firstFrame: number | null = null
   let lastFrame: number | null = null
 
   for (const segment of normalizedSegments) {
-    const segmentSourceStart = toSourceStartFrame(segment.start, sourceFps)
-    const segmentSourceEnd = toSourceEndFrame(segment.end, sourceFps)
-    const overlapStart = Math.max(sourceStart, segmentSourceStart)
-    const overlapEnd = Math.min(sourceEnd, segmentSourceEnd)
+    const overlapStartSec = Math.max(sourceStartSeconds, segment.start)
+    const overlapEndSec = Math.min(sourceEndSeconds, segment.end)
 
-    if (overlapEnd <= overlapStart) {
+    if (overlapEndSec <= overlapStartSec) {
       continue
     }
 
-    const startOffset = sourceFramesToTimelineFramesFloor(
-      overlapStart - sourceStart,
-      speed,
-      sourceFps,
-      timelineFps,
+    const startOffset = Math.max(
+      0,
+      Math.floor(((overlapStartSec - sourceStartSeconds) * exactTimelineFps) / speed),
     )
-    const endOffset = sourceFramesToTimelineFramesCeil(
-      overlapEnd - sourceStart,
-      speed,
-      sourceFps,
-      timelineFps,
+    const endOffset = Math.max(
+      0,
+      Math.ceil(((overlapEndSec - sourceStartSeconds) * exactTimelineFps) / speed),
     )
 
     const startFrame = clip.from + Math.min(startOffset, clip.durationInFrames - 1)
@@ -486,30 +465,30 @@ export function buildCaptionTextItems({
   styleTemplate,
   sourceType = 'transcript',
 }: BuildCaptionTextItemsOptions): TextItem[] {
+  if (clip.isReversed === true || clip.speedCurve) {
+    return []
+  }
   const normalizedSegments = normalizeCaptionSegments(segments)
-  const { sourceStart, sourceEnd, sourceFps, speed } = getClipSourceBounds(clip, timelineFps)
+  const { sourceStartSeconds, sourceEndSeconds, exactTimelineFps, speed } = getClipSourceBounds(
+    clip,
+    timelineFps,
+  )
 
   return normalizedSegments.flatMap((segment) => {
-    const segmentSourceStart = toSourceStartFrame(segment.start, sourceFps)
-    const segmentSourceEnd = toSourceEndFrame(segment.end, sourceFps)
-    const overlapStart = Math.max(sourceStart, segmentSourceStart)
-    const overlapEnd = Math.min(sourceEnd, segmentSourceEnd)
+    const overlapStartSec = Math.max(sourceStartSeconds, segment.start)
+    const overlapEndSec = Math.min(sourceEndSeconds, segment.end)
 
-    if (overlapEnd <= overlapStart) {
+    if (overlapEndSec <= overlapStartSec) {
       return []
     }
 
-    const startOffset = sourceFramesToTimelineFramesFloor(
-      overlapStart - sourceStart,
-      speed,
-      sourceFps,
-      timelineFps,
+    const startOffset = Math.max(
+      0,
+      Math.floor(((overlapStartSec - sourceStartSeconds) * exactTimelineFps) / speed),
     )
-    const endOffset = sourceFramesToTimelineFramesCeil(
-      overlapEnd - sourceStart,
-      speed,
-      sourceFps,
-      timelineFps,
+    const endOffset = Math.max(
+      0,
+      Math.ceil(((overlapEndSec - sourceStartSeconds) * exactTimelineFps) / speed),
     )
     const from = clip.from + Math.min(startOffset, clip.durationInFrames - 1)
     const endFrame =
@@ -704,9 +683,11 @@ export function buildSubtitleSegmentForClip(
     styleTemplate,
     label,
   } = options
-  const { sourceStart, sourceEnd, sourceFps, speed } = getClipSourceBounds(clip, timelineFps)
-  const sourceStartSeconds = sourceStart / sourceFps
-  const sourceEndSeconds = sourceEnd / sourceFps
+  if (clip.isReversed === true || clip.speedCurve) return null
+  const { sourceStartSeconds, sourceEndSeconds, exactTimelineFps, speed } = getClipSourceBounds(
+    clip,
+    timelineFps,
+  )
 
   const overlappingCues: import('@/types/timeline').SubtitleSegmentCue[] = []
   let firstFromOffset = Number.POSITIVE_INFINITY
@@ -719,8 +700,8 @@ export function buildSubtitleSegmentForClip(
 
     const cueStartTimeline = (overlapStartSec - sourceStartSeconds) / speed
     const cueEndTimeline = (overlapEndSec - sourceStartSeconds) / speed
-    const cueStartFrames = Math.floor(cueStartTimeline * timelineFps)
-    const cueEndFrames = Math.ceil(cueEndTimeline * timelineFps)
+    const cueStartFrames = Math.floor(cueStartTimeline * exactTimelineFps)
+    const cueEndFrames = Math.ceil(cueEndTimeline * exactTimelineFps)
     if (cueEndFrames <= cueStartFrames) continue
 
     overlappingCues.push({
@@ -745,8 +726,8 @@ export function buildSubtitleSegmentForClip(
 
   const segmentRelativeCues = overlappingCues.map((cue) => ({
     id: cue.id,
-    startSeconds: cue.startSeconds - segmentFromOffset / timelineFps,
-    endSeconds: cue.endSeconds - segmentFromOffset / timelineFps,
+    startSeconds: cue.startSeconds - segmentFromOffset / exactTimelineFps,
+    endSeconds: cue.endSeconds - segmentFromOffset / exactTimelineFps,
     text: cue.text,
   }))
 
@@ -816,7 +797,7 @@ export function appendVirtualTranscriptCaptionTrack(
   for (const track of sourceTracks) {
     for (const item of track.items ?? []) {
       if ((item.type !== 'video' && item.type !== 'audio') || !item.mediaId) continue
-      if (item.isReversed === true) continue
+      if (item.isReversed === true || item.speedCurve) continue
       const transcriptCaptions = item.transcriptCaptions
       if (
         !transcriptCaptions?.enabled ||
@@ -872,6 +853,99 @@ export function appendVirtualTranscriptCaptionTrack(
   }
 
   return [...baseTracks, virtualTrack]
+}
+
+interface SerializedTimelineScope {
+  tracks?: unknown[]
+  items?: unknown[]
+  compositions?: Array<Record<string, unknown>>
+  [other: string]: unknown
+}
+
+function materializeVirtualCaptionsInScope(
+  tracksRaw: readonly unknown[],
+  itemsRaw: readonly unknown[],
+  timelineFps: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): { tracks: TimelineTrack[]; items: TimelineItem[] } {
+  const tracks = tracksRaw as TimelineTrack[]
+  const items = itemsRaw as TimelineItem[]
+  const itemsByTrack = new Map<string, TimelineItem[]>()
+  for (const item of items) {
+    const bucket = itemsByTrack.get(item.trackId)
+    if (bucket) {
+      bucket.push(item)
+    } else {
+      itemsByTrack.set(item.trackId, [item])
+    }
+  }
+  const hydratedTracks: TimelineTrack[] = tracks.map((track) => ({
+    ...track,
+    items: itemsByTrack.get(track.id) ?? [],
+  }))
+  const materialized = appendVirtualTranscriptCaptionTrack(
+    hydratedTracks,
+    timelineFps,
+    canvasWidth,
+    canvasHeight,
+  )
+  const outTracks: TimelineTrack[] = materialized.map((track) => ({
+    ...track,
+    items: [],
+  }))
+  const outItems: TimelineItem[] = materialized.flatMap((track) => track.items ?? [])
+  return { tracks: outTracks, items: outItems }
+}
+
+/**
+ * Materializes virtual clip-attached `item.transcriptCaptions` into canonical `Subtitle` layers
+ * (on `VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID`) across a serialized root timeline and its sub-compositions
+ * for native preview and export payloads.
+ */
+export function materializeVirtualTranscriptCaptionsOnTimeline<T extends SerializedTimelineScope>(
+  timeline: T,
+  timelineFps: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): T {
+  const rootResult =
+    Array.isArray(timeline.tracks) && Array.isArray(timeline.items)
+      ? materializeVirtualCaptionsInScope(
+          timeline.tracks,
+          timeline.items,
+          timelineFps,
+          canvasWidth,
+          canvasHeight,
+        )
+      : null
+
+  const compositions = Array.isArray(timeline.compositions)
+    ? timeline.compositions.map((comp) => {
+        if (!Array.isArray(comp.tracks) || !Array.isArray(comp.items)) return comp
+        const compFps = typeof comp.fps === 'number' && comp.fps > 0 ? comp.fps : timelineFps
+        const compW = typeof comp.width === 'number' && comp.width > 0 ? comp.width : canvasWidth
+        const compH = typeof comp.height === 'number' && comp.height > 0 ? comp.height : canvasHeight
+        const compResult = materializeVirtualCaptionsInScope(
+          comp.tracks,
+          comp.items,
+          compFps,
+          compW,
+          compH,
+        )
+        return {
+          ...comp,
+          tracks: compResult.tracks,
+          items: compResult.items,
+        }
+      })
+    : timeline.compositions
+
+  return {
+    ...timeline,
+    ...(rootResult ? { tracks: rootResult.tracks, items: rootResult.items } : {}),
+    ...(compositions !== undefined ? { compositions } : {}),
+  }
 }
 
 export function consolidateCaptionTextItemsToSegments(

@@ -28,6 +28,7 @@ vi.mock('@/infrastructure/storage', () => ({
 
 import { useItemsStore } from './items-store'
 import { useSessionStore } from './session-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
 import { installTestSessionBridge } from '../test-helpers'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { saveTimeline } from './timeline-persistence'
@@ -146,5 +147,35 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     )
     expect(updateProjectIndexOnlyMock).toHaveBeenCalledWith('proj-1', 'Test Project', expect.any(Number))
     expect(resolveUpdateProject).toBeNull()
+  })
+
+  it('preserves updated in-memory metadata on currentProject after saveTimeline instead of reverting to pre-save disk metadata (DATA-04)', async () => {
+    const saveProjectSpy = vi.spyOn(window.editorHost!.session!, 'saveProject')
+    ;(window.editorHost as unknown as Record<string, unknown>).workspace = {
+      resolvePath: vi.fn(async (rel: string) => `/tmp/ws/${rel}`),
+    }
+
+    // Mutate currentProject metadata in memory (simulating an unsaved resolution/fps/color update).
+    useProjectStore.setState((state) => ({
+      currentProject: state.currentProject
+        ? {
+            ...state.currentProject,
+            metadata: {
+              ...state.currentProject.metadata,
+              width: 3840,
+              height: 2160,
+              fps: 60,
+            },
+          }
+        : null,
+    }))
+
+    await saveTimeline('proj-1')
+    expect(saveProjectSpy).toHaveBeenCalledTimes(1)
+    expect(useProjectStore.getState().currentProject?.metadata).toMatchObject({
+      width: 3840,
+      height: 2160,
+      fps: 60,
+    })
   })
 })

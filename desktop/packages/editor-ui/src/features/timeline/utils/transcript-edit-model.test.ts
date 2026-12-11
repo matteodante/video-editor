@@ -4,8 +4,12 @@ import { makeTimelineAudioItem, makeTimelineVideoItem } from '../test-helpers'
 import {
   buildTranscriptTokens,
   collectTranscriptPauses,
+  findActiveTokenIndex,
+  isTranscriptableItem,
   type TranscriptableItem,
 } from './transcript-edit-model'
+import { buildTranscriptClipboardItems } from './transcript-clipboard'
+import { sourceSecondsToTimelineFrame } from './media-item-frames'
 
 function transcript(mediaId: string, words: MediaTranscriptWord[]): MediaTranscript {
   return {
@@ -76,5 +80,104 @@ describe('buildTranscriptTokens sentences', () => {
       ['then', 2],
       ['again', 3],
     ])
+  })
+
+  it('excludes speedCurve clips, keeps duplicate 0-frame words, highlights 0-frame tokens, and handles RTL punctuation (DATA-42, DATA-44, DATA-48)', () => {
+    const ramped = makeTimelineVideoItem({
+      id: 'ramped',
+      speedCurve: { keys: [{ frame: 0, speed: 0.5 }, { frame: 60, speed: 2 }] },
+    })
+    expect(isTranscriptableItem(ramped)).toBe(false)
+
+    // Two fast identical words rounding to the same 0-frame point at 23.976fps.
+    const fastWords: MediaTranscriptWord[] = [
+      { text: 'a', start: 0.001, end: 0.004 },
+      { text: 'a', start: 0.005, end: 0.008 },
+      { text: 'مرحبا؟', start: 0.5, end: 0.8 },
+      { text: 'نعم', start: 0.9, end: 1.2 },
+    ]
+    const clip = makeTimelineVideoItem({
+      id: 'clip-fast',
+      durationInFrames: 60,
+      sourceStart: 0,
+      sourceEnd: 60,
+      sourceFps: 23.976,
+    })
+    const tokens = buildTranscriptTokens(
+      [clip, ramped],
+      { 'media-1': transcript('media-1', fastWords) },
+      23.976,
+    )
+    expect(tokens).toHaveLength(4)
+    expect(tokens[0]?.text).toBe('a')
+    expect(tokens[1]?.text).toBe('a')
+    expect(tokens[0]?.startFrame).toBe(tokens[0]?.endFrame)
+    expect(findActiveTokenIndex(tokens, tokens[0]!.startFrame)).toBe(0)
+    // Arabic question mark ends sentence.
+    expect(tokens[2]?.sentenceIndex).toBe(0)
+    expect(tokens[3]?.sentenceIndex).toBe(1)
+  })
+
+  it('maps 29.97fps rational time without double rounding (DATA-41)', () => {
+    // At 30000/1001 fps, 1001 frames = 33.400033...s; 10.01s = exactly 300 frames.
+    const clip = makeTimelineVideoItem({
+      id: 'ntsc',
+      from: 0,
+      durationInFrames: 600,
+      sourceStart: 0,
+      sourceEnd: 600,
+      sourceFps: 29.97,
+    })
+    expect(sourceSecondsToTimelineFrame(clip, 10.01, 29.97)).toBe(300)
+  })
+
+  it('computes companion source ranges via companion timing delta in buildTranscriptClipboardItems (DATA-40, DATA-42)', () => {
+    const video = makeTimelineVideoItem({
+      id: 'v1',
+      from: 100,
+      durationInFrames: 120,
+      sourceStart: 0,
+      sourceEnd: 120,
+      sourceFps: 30,
+      linkedGroupId: 'grp-1',
+    })
+    // Linked audio from a different media / offset (L-cut starting at frame 90 with sourceStart=300).
+    const audio = makeTimelineAudioItem({
+      id: 'a1',
+      mediaId: 'media-ext-audio',
+      from: 90,
+      durationInFrames: 150,
+      sourceStart: 300,
+      sourceEnd: 450,
+      sourceFps: 30,
+      linkedGroupId: 'grp-1',
+    })
+    const slice = [
+      {
+        key: 'v1:0',
+        itemId: 'v1',
+        mediaId: 'media-1',
+        text: 'hello',
+        sourceStart: 1,
+        sourceEnd: 2,
+        startFrame: 130,
+        endFrame: 160,
+        sentenceIndex: 0,
+      },
+    ]
+    const clones = buildTranscriptClipboardItems(slice, { v1: video, a1: audio }, 30)
+    expect(clones).toHaveLength(2)
+    const clonedVideo = clones.find((c) => c.type === 'video')!
+    const clonedAudio = clones.find((c) => c.type === 'audio')!
+    expect(clonedVideo).toMatchObject({ from: 130, durationInFrames: 30, sourceStart: 30, sourceEnd: 60 })
+    // Audio offset from a1.from (90) to slice start (130) is +40 frames -> sourceStart = 300 + 40 = 340!
+    expect(clonedAudio).toMatchObject({
+      from: 130,
+      durationInFrames: 30,
+      sourceStart: 340,
+      sourceEnd: 370,
+      mediaId: 'media-ext-audio',
+    })
+    expect(clonedVideo.linkedGroupId).toBe(clonedAudio.linkedGroupId)
   })
 })

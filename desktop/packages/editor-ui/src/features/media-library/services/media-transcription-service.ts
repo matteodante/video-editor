@@ -10,6 +10,11 @@ import {
   getTranscriptMediaIds,
   saveTranscript,
 } from '@/infrastructure/storage'
+import {
+  isTranscriptFingerprintStale,
+  type FingerprintedMediaTranscript,
+  type TranscriptSourceFingerprint,
+} from '@/infrastructure/storage/workspace-fs/transcripts'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
   mediaCacheDir,
@@ -70,6 +75,7 @@ import {
   useCompositionsStore,
   useItemsStore,
   useTimelineSettingsStore,
+  useTranscriptIgnoreStore,
 } from '@/features/media-library/deps/timeline-stores'
 import { useSettingsStore } from '@/features/media-library/deps/settings-contract'
 import {
@@ -486,7 +492,38 @@ class MediaTranscriptionService {
 
   async deleteTranscript(mediaId: string): Promise<void> {
     await deleteTranscript(mediaId)
+    useTranscriptIgnoreStore.getState().clearMedia(mediaId)
     this.emitTranscriptChanged(mediaId)
+  }
+
+  /**
+   * Invalidates a stored transcript when a media item is relinked to a different or modified source file.
+   * Returns `true` if a stale transcript was removed (or no matching fingerprint could be confirmed).
+   */
+  async invalidateStaleTranscript(
+    mediaId: string,
+    nextFingerprint?: TranscriptSourceFingerprint,
+  ): Promise<boolean> {
+    let existing: FingerprintedMediaTranscript | undefined
+    try {
+      existing = (await getTranscript(mediaId)) as FingerprintedMediaTranscript | undefined
+    } catch {
+      existing = undefined
+    }
+    if (!existing) {
+      useTranscriptIgnoreStore.getState().clearMedia(mediaId)
+      this.emitTranscriptChanged(mediaId)
+      return false
+    }
+    const stale =
+      nextFingerprint === undefined ||
+      isTranscriptFingerprintStale(existing.sourceFingerprint, nextFingerprint)
+    if (!stale) return false
+    this.cancelTranscription(mediaId)
+    await deleteTranscript(mediaId).catch(() => undefined)
+    useTranscriptIgnoreStore.getState().clearMedia(mediaId)
+    this.emitTranscriptChanged(mediaId)
+    return true
   }
 
   async transcribeMedia(
@@ -775,7 +812,20 @@ class MediaTranscriptionService {
     this.throwIfCancelled(job)
 
     const transcript = toMediaTranscript(mediaId, modelId, job.language, native)
-    await saveTranscript(transcript)
+    const sourceFingerprint: TranscriptSourceFingerprint = {
+      ...(typeof media.fileSize === 'number' && Number.isFinite(media.fileSize)
+        ? { fileSize: media.fileSize }
+        : {}),
+      ...(typeof media.fileLastModified === 'number' && Number.isFinite(media.fileLastModified)
+        ? { fileLastModified: media.fileLastModified }
+        : {}),
+      ...(typeof media.duration === 'number' && Number.isFinite(media.duration) && media.duration > 0
+        ? { duration: media.duration }
+        : {}),
+    }
+    const fingerprinted: FingerprintedMediaTranscript =
+      Object.keys(sourceFingerprint).length > 0 ? { ...transcript, sourceFingerprint } : transcript
+    await saveTranscript(fingerprinted)
     this.syncExistingTranscriptCaptions(mediaId, transcript)
     this.emitTranscriptChanged(mediaId)
     logger.info('Saved transcript', {

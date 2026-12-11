@@ -169,18 +169,50 @@ let refusedOpen: { journalPath: string; media?: Record<string, string> } | null 
 let editsWithoutSession = 0
 /** Increments each time an open session refuses a command, so edits queued behind it rebase or drop. */
 let refusalEpoch = 0
-/** Last canonical doc accepted by the engine (in TS snapshot shape) for rebasing queued edits after a refusal. */
+/** Increments whenever an engine-authoritative command (dispatchCommand, undo, redo) mutates Rust outside commitDocDiff. */
+let rebaseEpoch = 0
+/** Number of direct `dispatchCommand` RPCs currently queued or running. */
+let pendingDirectCommands = 0
+/** Last canonical doc accepted by the engine (in TS snapshot shape) for rebasing queued edits after a refusal or direct command. */
 let lastAcceptedDoc: CanonicalProjectDoc | null = null
 
 type KeyedRecord = { id?: string; itemId?: string; [field: string]: unknown }
 
 const samePatchValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 
+const UI_ONLY_ITEM_KEYS = new Set([
+  'label',
+  'src',
+  'audioSrc',
+  'thumbnailUrl',
+  'transcriptCaptions',
+  'waveformData',
+])
+
+const UI_ONLY_AUDIO_ITEM_KEYS = new Set(['sourceEnd', 'sourceDuration'])
+
+const UI_ONLY_TRACK_KEYS = new Set(['items', 'name', 'kind', 'height'])
+
+function stripUiOnlyItemFields(record: KeyedRecord): KeyedRecord {
+  const isAudio = record.type === 'audio'
+  const out: KeyedRecord = {}
+  for (const [k, v] of Object.entries(record)) {
+    if (UI_ONLY_ITEM_KEYS.has(k)) continue
+    if (isAudio && UI_ONLY_AUDIO_ITEM_KEYS.has(k)) continue
+    out[k] = v
+  }
+  return out
+}
+
 function normalizeTracksForCompare(tracks: readonly unknown[]): Record<string, unknown>[] {
   return tracks.map((t) => {
     if (!t || typeof t !== 'object') return {}
-    const { items: _ignored, ...rest } = t as Record<string, unknown>
-    return rest
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(t as Record<string, unknown>)) {
+      if (UI_ONLY_TRACK_KEYS.has(k)) continue
+      out[k] = v
+    }
+    return out
   })
 }
 
@@ -239,6 +271,7 @@ function rebaseQueuedEdit(
   acceptedDoc: CanonicalProjectDoc,
   command: TimelineCommand,
   activeComp: string | null,
+  strictEntityMatch = true,
 ): { command: EditorCommand; afterDoc: CanonicalProjectDoc } | null {
   const origPatch = buildMinimalSessionPatch(baseDoc, afterDoc)
   if (!origPatch || origPatch.ops.length === 0) return null
@@ -278,16 +311,42 @@ function rebaseQueuedEdit(
     const acceptedList = scopeRecords(acceptedDoc, op.in, op.composition)
     const nextList = [...scopeRecords(rebasedAfter, op.in, op.composition)]
 
+    const compareRecord = (record: KeyedRecord): KeyedRecord =>
+      op.in === 'items' ? stripUiOnlyItemFields(record) : record
+
     if (op.op === 'upsert') {
       const id = String(op.value[keyField])
       const baseEntity = baseList.find((entry) => String(entry[keyField]) === id)
       const acceptedEntity = acceptedList.find((entry) => String(entry[keyField]) === id)
       if (baseEntity !== undefined) {
-        // Modified an existing entity: reject if it only existed or differed in the refused state.
-        if (acceptedEntity === undefined || !samePatchValue(baseEntity, acceptedEntity)) return null
+        if (acceptedEntity === undefined) return null
         const idx = nextList.findIndex((entry) => String(entry[keyField]) === id)
         if (idx < 0) return null
-        nextList[idx] = structuredClone(op.value)
+        if (strictEntityMatch) {
+          // Modified an existing entity after a refusal: reject if it differed in the refused state.
+          if (!samePatchValue(compareRecord(baseEntity), compareRecord(acceptedEntity))) {
+            return null
+          }
+          nextList[idx] = structuredClone(op.value)
+        } else {
+          // Field-level rebase after a direct engine command (dispatchCommand/undo/redo):
+          // apply only keys changed by this edit onto acceptedEntity, rejecting if the engine also
+          // modified any of those same keys.
+          const merged: KeyedRecord = structuredClone(acceptedEntity)
+          const allKeys = new Set([...Object.keys(baseEntity), ...Object.keys(op.value)])
+          for (const field of allKeys) {
+            if (samePatchValue(baseEntity[field], op.value[field])) continue
+            if (!samePatchValue(baseEntity[field], acceptedEntity[field])) {
+              return null
+            }
+            if (field in op.value && op.value[field] !== undefined) {
+              merged[field] = structuredClone(op.value[field])
+            } else {
+              delete merged[field]
+            }
+          }
+          nextList[idx] = merged
+        }
       } else {
         // Created a brand-new entity: ensure it does not collide with or depend on refused state.
         if (acceptedEntity !== undefined) return null
@@ -312,7 +371,12 @@ function rebaseQueuedEdit(
       const baseEntity = baseList.find((entry) => String(entry[keyField]) === op.id)
       const acceptedEntity = acceptedList.find((entry) => String(entry[keyField]) === op.id)
       if (acceptedEntity === undefined) return null
-      if (baseEntity !== undefined && !samePatchValue(baseEntity, acceptedEntity)) return null
+      if (
+        baseEntity !== undefined &&
+        !samePatchValue(compareRecord(baseEntity), compareRecord(acceptedEntity))
+      ) {
+        return null
+      }
       const filtered = nextList.filter((entry) => String(entry[keyField]) !== op.id)
       if (!setScopeRecords(rebasedAfter, op.in, op.composition, filtered)) return null
     }
@@ -388,6 +452,24 @@ function trimEntriesToEngineDepth(
     }
   }
   return keptReversed.reverse()
+}
+
+function syncEntriesToEngineDepth(
+  entries: SessionHistoryEntry[],
+  engineDepth: number,
+  fallbackCommandType = 'RECOVERED_EDIT',
+): SessionHistoryEntry[] {
+  const targetEngineDepth = Math.min(MAX_UNDO_HISTORY, Math.max(0, engineDepth))
+  const trimmed = trimEntriesToEngineDepth(entries, targetEngineDepth)
+  const existingEngineCount = trimmed.filter((entry) => !entry.uiOnly).length
+  const missing = targetEngineDepth - existingEngineCount
+  if (missing <= 0) return trimmed
+  const now = Date.now()
+  const synthetic: SessionHistoryEntry[] = Array.from({ length: missing }, () => ({
+    command: { type: fallbackCommandType },
+    timestamp: now,
+  }))
+  return [...synthetic, ...trimmed].slice(-MAX_UNDO_HISTORY)
 }
 
 function mergeDisplayMeta(prev: UiDisplayMeta | null, next: UiDisplayMeta): UiDisplayMeta {
@@ -520,30 +602,47 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     redo?: { cleared: SessionHistoryEntry[]; left: SessionHistoryEntry[] },
   ) => {
     set((state) => {
-      if (!state.undoEntries.includes(entry)) return state
-      const restoresRedo =
-        redo !== undefined &&
-        state.undoEntries[state.undoEntries.length - 1] === entry &&
-        state.redoEntries === redo.left
-      const undoEntries = state.undoEntries.filter((candidate) => candidate !== entry)
-      const top = undoEntries[undoEntries.length - 1]
-      const redoEntries = restoresRedo ? redo.cleared : state.redoEntries
-      const topRedo = redoEntries[redoEntries.length - 1]
-      return {
-        undoEntries,
-        undoDepth: undoEntries.length,
-        canUndo: undoEntries.length > 0,
-        lastCommandType: top?.command.type ?? null,
-        undoLabel: top ? formatTimelineCommandLabel(top.command) : null,
-        ...(restoresRedo
-          ? {
-              redoEntries,
-              redoDepth: redoEntries.length,
-              canRedo: redoEntries.length > 0,
-              redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
-            }
-          : {}),
+      if (state.undoEntries.includes(entry)) {
+        const restoresRedo =
+          redo !== undefined &&
+          state.undoEntries[state.undoEntries.length - 1] === entry &&
+          state.redoEntries === redo.left
+        const undoEntries = state.undoEntries.filter((candidate) => candidate !== entry)
+        const top = undoEntries[undoEntries.length - 1]
+        const redoEntries = restoresRedo ? redo.cleared : state.redoEntries
+        const topRedo = redoEntries[redoEntries.length - 1]
+        return {
+          undoEntries,
+          undoDepth: undoEntries.length,
+          canUndo: undoEntries.length > 0,
+          lastCommandType: top?.command.type ?? null,
+          undoLabel: top ? formatTimelineCommandLabel(top.command) : null,
+          ...(restoresRedo
+            ? {
+                redoEntries,
+                redoDepth: redoEntries.length,
+                canRedo: redoEntries.length > 0,
+                redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+              }
+            : {}),
+        }
       }
+      for (const [ctxKey, ctx] of Object.entries(state.historyByContext)) {
+        if (!ctx.undoEntries.includes(entry)) continue
+        const restoresRedo =
+          redo !== undefined &&
+          ctx.undoEntries[ctx.undoEntries.length - 1] === entry &&
+          ctx.redoEntries === redo.left
+        const undoEntries = ctx.undoEntries.filter((candidate) => candidate !== entry)
+        const redoEntries = restoresRedo ? redo.cleared : ctx.redoEntries
+        return {
+          historyByContext: {
+            ...state.historyByContext,
+            [ctxKey]: { undoEntries, redoEntries },
+          },
+        }
+      }
+      return state
     })
   }
 
@@ -753,6 +852,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const media = afterDoc.media
       const ticket = get().sessionOpen ? 0 : ++editsWithoutSession
       const queuedAtRefusalEpoch = refusalEpoch
+      const queuedAtRebaseEpoch = rebaseEpoch
+      const hadPendingDirect = pendingDirectCommands > 0 || undoRedoInFlight > 0
       void enqueueBridgeTask(async () => {
         if (!get().sessionOpen) {
           // The latest edit made without a session opens it from its own timeline, so the edits
@@ -762,9 +863,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         }
         let commandToSend = typedCmd
         let appliedAfterDoc = afterDoc
-        if (queuedAtRefusalEpoch !== refusalEpoch) {
-          // An earlier edit was refused while this edit was queued against its optimistic state.
-          // Recompute against the last accepted doc, or drop if it touched refused items/state.
+        const needsRebase =
+          queuedAtRefusalEpoch !== refusalEpoch ||
+          queuedAtRebaseEpoch !== rebaseEpoch ||
+          hadPendingDirect
+        if (needsRebase) {
+          // An earlier edit was refused or an engine-authoritative command (dispatchCommand/undo/redo)
+          // ran while this edit was queued against its optimistic state. Recompute against the latest
+          // accepted engine doc, or drop if it conflicts with the authoritative state.
           let acceptedBase = lastAcceptedDoc
           if (!acceptedBase) {
             try {
@@ -781,7 +887,15 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               return
             }
           }
-          const rebased = rebaseQueuedEdit(baseDoc, afterDoc, acceptedBase, command, activeComp)
+          const strictRefusalRebase = queuedAtRefusalEpoch !== refusalEpoch
+          const rebased = rebaseQueuedEdit(
+            baseDoc,
+            afterDoc,
+            acceptedBase,
+            command,
+            activeComp,
+            strictRefusalRebase,
+          )
           if (!rebased) {
             dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
             projectionStale = true
@@ -810,7 +924,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         }
         lastAcceptedDoc = appliedAfterDoc
         set({ revision: delta.revision })
-        if ((raced || racedEditDuringUndoRedo) && mutationEpoch === cmdEpoch) {
+        if (needsRebase) {
+          projectionStale = true
+        }
+        if (
+          (raced || racedEditDuringUndoRedo || needsRebase) &&
+          mutationEpoch === cmdEpoch &&
+          get().transactionDepth === 0
+        ) {
           let json: string
           try {
             json = await bridge.projectJson()
@@ -891,8 +1012,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       projectionStale = false
       lastAcceptedDoc = projected
       set((state) => {
-        const undoEntries = trimEntriesToEngineDepth(state.undoEntries, event.undoDepth)
-        const redoEntries = trimEntriesToEngineDepth(state.redoEntries, event.redoDepth)
+        const undoEntries = syncEntriesToEngineDepth(state.undoEntries, event.undoDepth)
+        const redoEntries = syncEntriesToEngineDepth(state.redoEntries, event.redoDepth)
         const topUndo = undoEntries[undoEntries.length - 1]
         const topRedo = redoEntries[redoEntries.length - 1]
         return {
@@ -940,57 +1061,67 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         set((state) => ({ revision: state.revision + 1 }))
         return null
       }
+      pendingDirectCommands += 1
       return enqueueBridgeTask(async () => {
-        let delta: SessionDelta
         try {
-          delta = await bridge.applyCommand(command, baseRevision, media)
-        } catch (err) {
-          const classified = classifySessionError(err)
-          if (isTransportSessionError(classified)) {
-            await tryResyncSessionFromEngine(bridge)
-            throw classified
-          }
-          dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-          throw classified
-        }
-        set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
-        if (mutationEpoch === cmdEpoch) {
-          let json: string
+          let delta: SessionDelta
           try {
-            json = await bridge.projectJson()
-          } catch (fetchErr) {
-            const classified = classifySessionError(fetchErr)
+            delta = await bridge.applyCommand(command, baseRevision, media)
+          } catch (err) {
+            const classified = classifySessionError(err)
             if (isTransportSessionError(classified)) {
               await tryResyncSessionFromEngine(bridge)
-            } else {
-              projectionStale = true
-              lastAcceptedDoc = null
+              throw classified
             }
+            dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
             throw classified
           }
-          try {
-            const currentMeta = get().displayMeta
-            const projected = projectSessionOrThrow(json, currentMeta)
-            projectionStale = false
-            lastAcceptedDoc = projected
-            set({
-              revision: delta.revision,
-              lastCommittedDoc: projected,
-              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
-            })
-          } catch (projErr) {
-            // The command applied in the engine; keep the undo step and mark projection stale.
+          rebaseEpoch += 1
+          set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+          if (mutationEpoch === cmdEpoch) {
+            let json: string
+            try {
+              json = await bridge.projectJson()
+            } catch (fetchErr) {
+              const classified = classifySessionError(fetchErr)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+              } else {
+                projectionStale = true
+                lastAcceptedDoc = null
+              }
+              throw classified
+            }
+            try {
+              const currentMeta = get().displayMeta
+              const projected = projectSessionOrThrow(json, currentMeta)
+              projectionStale = false
+              lastAcceptedDoc = projected
+              set({
+                revision: delta.revision,
+                lastCommittedDoc: projected,
+                displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+              })
+            } catch (projErr) {
+              // The command applied in the engine; keep the undo step and mark projection stale.
+              projectionStale = true
+              lastAcceptedDoc = null
+              throw projErr
+            }
+          } else {
+            // A newer mutation started while the session applied this command; snapshot the engine
+            // doc for rebasing queued edits and mark projection stale so the queue tail re-projects.
             projectionStale = true
-            lastAcceptedDoc = null
-            throw projErr
+            try {
+              lastAcceptedDoc = JSON.parse(await bridge.projectJson()) as CanonicalProjectDoc
+            } catch {
+              lastAcceptedDoc = null
+            }
           }
-        } else {
-          // A newer mutation started while the session applied this command; the task that drains
-          // the queue re-projects, so the stores do not keep missing this command's result.
-          projectionStale = true
-          lastAcceptedDoc = null
+          return delta
+        } finally {
+          pendingDirectCommands = Math.max(0, pendingDirectCommands - 1)
         }
-        return delta
       })
     },
 
@@ -1097,13 +1228,35 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
 
       if (bridge) {
-        const compId = activeCompositionArg(state.activeContextKey)
+        const startedContextKey = state.activeContextKey
+        const compId = activeCompositionArg(startedContextKey)
         const myEpoch = ++mutationEpoch
+        const rollbackUndoStack = () => {
+          const cur = get()
+          if (mutationEpoch === myEpoch && cur.activeContextKey === startedContextKey) {
+            set(prevStack)
+            return
+          }
+          if (cur.activeContextKey !== startedContextKey) {
+            const parked = cur.historyByContext[startedContextKey]
+            if (parked && parked.undoEntries === nextUndo && parked.redoEntries === nextRedo) {
+              set({
+                historyByContext: {
+                  ...cur.historyByContext,
+                  [startedContextKey]: {
+                    undoEntries: prevStack.undoEntries,
+                    redoEntries: prevStack.redoEntries,
+                  },
+                },
+              })
+            }
+          }
+        }
         undoRedoInFlight += 1
         await enqueueBridgeTask(async () => {
           try {
             if (!get().sessionOpen) {
-              if (mutationEpoch === myEpoch) set(prevStack)
+              rollbackUndoStack()
               return
             }
             let delta: SessionDelta
@@ -1115,13 +1268,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
                 await tryResyncSessionFromEngine(bridge)
                 throw classified
               }
-              if (mutationEpoch === myEpoch) {
-                set(prevStack)
-              }
+              rollbackUndoStack()
               throw classified
             }
+            rebaseEpoch += 1
             set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
             if (mutationEpoch !== myEpoch) {
+              projectionStale = true
               lastAcceptedDoc = null
               return
             }
@@ -1205,13 +1358,35 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
 
       if (bridge) {
-        const compId = activeCompositionArg(state.activeContextKey)
+        const startedContextKey = state.activeContextKey
+        const compId = activeCompositionArg(startedContextKey)
         const myEpoch = ++mutationEpoch
+        const rollbackRedoStack = () => {
+          const cur = get()
+          if (mutationEpoch === myEpoch && cur.activeContextKey === startedContextKey) {
+            set(prevStack)
+            return
+          }
+          if (cur.activeContextKey !== startedContextKey) {
+            const parked = cur.historyByContext[startedContextKey]
+            if (parked && parked.undoEntries === nextUndo && parked.redoEntries === nextRedo) {
+              set({
+                historyByContext: {
+                  ...cur.historyByContext,
+                  [startedContextKey]: {
+                    undoEntries: prevStack.undoEntries,
+                    redoEntries: prevStack.redoEntries,
+                  },
+                },
+              })
+            }
+          }
+        }
         undoRedoInFlight += 1
         await enqueueBridgeTask(async () => {
           try {
             if (!get().sessionOpen) {
-              if (mutationEpoch === myEpoch) set(prevStack)
+              rollbackRedoStack()
               return
             }
             let delta: SessionDelta
@@ -1223,13 +1398,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
                 await tryResyncSessionFromEngine(bridge)
                 throw classified
               }
-              if (mutationEpoch === myEpoch) {
-                set(prevStack)
-              }
+              rollbackRedoStack()
               throw classified
             }
+            rebaseEpoch += 1
             set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
             if (mutationEpoch !== myEpoch) {
+              projectionStale = true
               lastAcceptedDoc = null
               return
             }
@@ -1365,20 +1540,48 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           pending.journalPath,
           Object.keys(mergedMedia).length > 0 ? mergedMedia : undefined,
         )
-        const json = await bridge.projectJson()
+        const compId = activeCompositionArg(get().activeContextKey)
+        let json: string
+        let recoveredRevision = rev
+        let recoveredUndoDepth = Math.max(0, pending.status.entryCount)
+        let recoveredRedoDepth = 0
+        if (bridge.snapshot) {
+          const snap = await bridge.snapshot(compId)
+          json = snap.projectJson
+          recoveredRevision = Math.max(rev, snap.revision)
+          recoveredUndoDepth = snap.undoDepth
+          recoveredRedoDepth = snap.redoDepth
+        } else {
+          json = await bridge.projectJson()
+        }
         const currentMeta = get().displayMeta
         const projected = projectSessionOrThrow(json, currentMeta)
         projectionStale = false
         lastAcceptedDoc = projected
-        set({
-          pendingRecovery: null,
-          sessionOpen: true,
-          revision: rev,
-          lastCommittedDoc: projected,
-          displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+        set((state) => {
+          const undoEntries = syncEntriesToEngineDepth(state.undoEntries, recoveredUndoDepth)
+          const redoEntries = syncEntriesToEngineDepth(state.redoEntries, recoveredRedoDepth)
+          const topUndo = undoEntries[undoEntries.length - 1]
+          const topRedo = redoEntries[redoEntries.length - 1]
+          return {
+            pendingRecovery: null,
+            sessionOpen: true,
+            revision: recoveredRevision,
+            lastCommittedDoc: projected,
+            displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+            undoEntries,
+            redoEntries,
+            undoDepth: undoEntries.length,
+            redoDepth: redoEntries.length,
+            canUndo: undoEntries.length > 0,
+            canRedo: redoEntries.length > 0,
+            lastCommandType: topUndo?.command.type ?? null,
+            undoLabel: topUndo ? formatTimelineCommandLabel(topUndo.command) : null,
+            redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+          }
         })
         useTimelineSettingsStore.getState().markDirty()
-        return rev
+        return recoveredRevision
       })
     },
 
@@ -1413,6 +1616,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       refusedOpen = null
       editsWithoutSession = 0
       refusalEpoch = 0
+      rebaseEpoch = 0
+      pendingDirectCommands = 0
       lastAcceptedDoc = null
       set({
         revision: 0,
@@ -1441,6 +1646,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const key = historyContextKey(compositionId)
       const state = get()
       if (key === state.activeContextKey) return
+      mutationEpoch += 1
       const incoming = state.historyByContext[key] ?? { undoEntries: [], redoEntries: [] }
       const { [key]: _ignored, ...others } = state.historyByContext
       const topUndo = incoming.undoEntries[incoming.undoEntries.length - 1]
