@@ -111,7 +111,12 @@ pub fn resolve_subtitle_text(
     item_from: i64,
     fps: f64,
 ) -> Option<TextStyle> {
-    let fps = if fps > 0.0 { fps } else { 30.0 };
+    let fps = if fps.is_finite() && fps > 0.0 {
+        let r = crate::time::to_rate(fps);
+        (r.num as f64 / r.den as f64).max(1e-6)
+    } else {
+        30.0
+    };
     let seconds = (frame - item_from) as f64 / fps;
     let cue = find_active_cue(&segment.cues, seconds)?;
     let (runs, plain, alignment) = parse_cue_runs(&cue.text);
@@ -329,5 +334,37 @@ mod tests {
         assert_eq!(style.spans[1].font.weight, 700);
         assert!(style.spans[3].font.italic);
         assert_eq!(style.spans[3].color, [255, 0, 170]);
+    }
+
+    #[test]
+    fn resolve_subtitle_text_normalizes_ntsc_fps_via_to_rate() {
+        // At 29.97 (30000/1001), frame 3000 is exactly 100.1s (whereas 3000 / 29.97 = 100.1001001s).
+        let seg = SubtitleSegment {
+            cues: vec![SubtitleCue {
+                start_seconds: 100.10005,
+                end_seconds: 102.0,
+                text: "Later".into(),
+            }],
+            font_family: "Inter".to_owned(),
+            font_size: 40.0,
+            font_weight: 400,
+            italic: false,
+            underline: false,
+            color: [255, 255, 255],
+            background: None,
+            background_radius: 0.0,
+            align: HAlign::Center,
+            vertical: VAlign::Bottom,
+            line_height: 1.2,
+            letter_spacing: 0.0,
+            padding: 8.0,
+            stroke: None,
+            shadow: None,
+        };
+        assert!(
+            resolve_subtitle_text(&seg, 3000, 0, 29.97).is_none(),
+            "exact 30000/1001 time at frame 3000 is 100.1s (< 100.10005s)"
+        );
+        assert!(resolve_subtitle_text(&seg, 3001, 0, 29.97).is_some());
     }
 }

@@ -142,12 +142,29 @@ fn to_local_frame(sample_frame: i64, item_from: i64, timeline_frames: bool) -> f
     }
 }
 
+fn composition_canvas(
+    project: &Project,
+    composition_id: Option<&str>,
+) -> Result<(f64, f64), SessionError> {
+    match composition_id {
+        None => Ok((f64::from(project.width), f64::from(project.height))),
+        Some(cid) => {
+            let comp = project
+                .compositions
+                .get(cid)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("composition `{cid}`"),
+                })?;
+            Ok((comp.width, comp.height))
+        }
+    }
+}
+
 pub(super) fn exec(
     project: &mut Project,
     cmd: &Command,
     delta: &mut SessionDelta,
 ) -> Result<InverseOp, SessionError> {
-    let canvas = (f64::from(project.width), f64::from(project.height));
     match cmd {
         Command::ApplyPointTrack {
             composition_id,
@@ -156,6 +173,7 @@ pub(super) fn exec(
             track,
             timeline_frames,
         } => {
+            let canvas = composition_canvas(project, composition_id.as_deref())?;
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let Some((item_from, base)) = item_from_and_base_transform(tl, item_id, canvas) else {
                 return Err(SessionError::NotFound {
@@ -163,10 +181,10 @@ pub(super) fn exec(
                 });
             };
             let old_keyframes = tl.keyframes.get(item_id).cloned();
-            let entry = tl.keyframes.entry(item_id.clone()).or_default();
 
             let mut min_frame = i64::MAX;
             let mut max_frame = i64::MIN;
+            let mut staged_lanes: Vec<(PropertyId, Vec<UnifiedKeyframe>)> = Vec::new();
 
             match target {
                 PointTrackBindTarget::Transform {
@@ -175,6 +193,11 @@ pub(super) fn exec(
                     apply_rotation,
                     offset,
                 } => {
+                    if !offset[0].is_finite() || !offset[1].is_finite() {
+                        return Err(SessionError::Invalid {
+                            reason: "track offset must be finite".into(),
+                        });
+                    }
                     let mut x_kfs = Vec::new();
                     let mut y_kfs = Vec::new();
                     let mut w_kfs = Vec::new();
@@ -189,6 +212,11 @@ pub(super) fn exec(
                                 });
                             }
                             let [rx, ry] = curve.reference_position;
+                            if !rx.is_finite() || !ry.is_finite() {
+                                return Err(SessionError::Invalid {
+                                    reason: "track reference position must be finite".into(),
+                                });
+                            }
                             for s in &curve.samples {
                                 if !s.position[0].is_finite() || !s.position[1].is_finite() {
                                     return Err(SessionError::Invalid {
@@ -276,19 +304,19 @@ pub(super) fn exec(
                     }
 
                     if !x_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::X, x_kfs);
+                        staged_lanes.push((PropertyId::X, x_kfs));
                     }
                     if !y_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Y, y_kfs);
+                        staged_lanes.push((PropertyId::Y, y_kfs));
                     }
                     if !w_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Width, w_kfs);
+                        staged_lanes.push((PropertyId::Width, w_kfs));
                     }
                     if !h_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Height, h_kfs);
+                        staged_lanes.push((PropertyId::Height, h_kfs));
                     }
                     if !r_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Rotation, r_kfs);
+                        staged_lanes.push((PropertyId::Rotation, r_kfs));
                     }
                 }
                 PointTrackBindTarget::Stabilize {
@@ -311,6 +339,15 @@ pub(super) fn exec(
                     let mut h_kfs = Vec::new();
                     let mut r_kfs = Vec::new();
                     for s in &stab {
+                        if !s.dx.is_finite()
+                            || !s.dy.is_finite()
+                            || !s.scale.is_finite()
+                            || !s.rotation_deg.is_finite()
+                        {
+                            return Err(SessionError::Invalid {
+                                reason: "stabilize track sample must be finite".into(),
+                            });
+                        }
                         min_frame = min_frame.min(s.frame);
                         max_frame = max_frame.max(s.frame);
                         let lf = to_local_frame(s.frame, item_from, *timeline_frames);
@@ -352,19 +389,19 @@ pub(super) fn exec(
                         }
                     }
                     if !x_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::X, x_kfs);
+                        staged_lanes.push((PropertyId::X, x_kfs));
                     }
                     if !y_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Y, y_kfs);
+                        staged_lanes.push((PropertyId::Y, y_kfs));
                     }
                     if !w_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Width, w_kfs);
+                        staged_lanes.push((PropertyId::Width, w_kfs));
                     }
                     if !h_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Height, h_kfs);
+                        staged_lanes.push((PropertyId::Height, h_kfs));
                     }
                     if !r_kfs.is_empty() {
-                        upsert_lane(entry, PropertyId::Rotation, r_kfs);
+                        staged_lanes.push((PropertyId::Rotation, r_kfs));
                     }
                 }
                 PointTrackBindTarget::EffectPoint {
@@ -416,6 +453,11 @@ pub(super) fn exec(
                         });
                     }
                     for (frame, pos) in points {
+                        if !pos[0].is_finite() || !pos[1].is_finite() {
+                            return Err(SessionError::Invalid {
+                                reason: "effect point track sample must be finite".into(),
+                            });
+                        }
                         min_frame = min_frame.min(frame);
                         max_frame = max_frame.max(frame);
                         let lf = to_local_frame(frame, item_from, *timeline_frames);
@@ -432,24 +474,29 @@ pub(super) fn exec(
                             None,
                         ));
                     }
-                    upsert_lane(
-                        entry,
+                    staged_lanes.push((
                         PropertyId::Effect {
                             gpu_effect_type: gpu_effect_type.clone(),
                             effect_id: effect_id.clone(),
                             param_key: param_x.clone(),
                         },
                         x_kfs,
-                    );
-                    upsert_lane(
-                        entry,
+                    ));
+                    staged_lanes.push((
                         PropertyId::Effect {
                             gpu_effect_type: gpu_effect_type.clone(),
                             effect_id: effect_id.clone(),
                             param_key: param_y.clone(),
                         },
                         y_kfs,
-                    );
+                    ));
+                }
+            }
+
+            if !staged_lanes.is_empty() {
+                let entry = tl.keyframes.entry(item_id.clone()).or_default();
+                for (prop_id, kfs) in staged_lanes {
+                    upsert_lane(entry, prop_id, kfs);
                 }
             }
 
@@ -523,7 +570,7 @@ fn apply_planar_track(
             reason: "planar track has no samples".into(),
         });
     }
-    let canvas = (f64::from(project.width), f64::from(project.height));
+    let canvas = composition_canvas(project, composition_id.as_deref())?;
     let tl = timeline_mut(project, composition_id.as_deref())?;
     let layer_idx = tl
         .layers
@@ -554,7 +601,6 @@ fn apply_planar_track(
         .find(|s| s.frame == curve.reference_frame)
         .unwrap_or(&curve.samples[0]);
     let ref_pin = corner_pin_from_quad(&ref_sample.quad, origin, size);
-    tl.layers[layer_idx].pin = Some(ref_pin);
 
     let mut tl_kfs = Vec::with_capacity(curve.samples.len());
     let mut tr_kfs = Vec::with_capacity(curve.samples.len());
@@ -612,6 +658,8 @@ fn apply_planar_track(
             None,
         ));
     }
+
+    tl.layers[layer_idx].pin = Some(ref_pin);
 
     let entry = tl.keyframes.entry(item_id.to_owned()).or_default();
     upsert_point_control(
@@ -706,7 +754,6 @@ fn apply_mask_track(
         .copied()
         .map(Into::into)
         .collect();
-    tl.masks[mask_idx].shape = MaskShapeKind::Path(ref_verts);
 
     let mut path_kfs = Vec::with_capacity(curve.samples.len());
     let mut min_frame = i64::MAX;
@@ -745,6 +792,8 @@ fn apply_mask_track(
             spatial: None,
         });
     }
+
+    tl.masks[mask_idx].shape = MaskShapeKind::Path(ref_verts);
 
     let entry = tl.keyframes.entry(item_id.to_owned()).or_default();
     upsert_lane(entry, PropertyId::MaskPath, path_kfs);

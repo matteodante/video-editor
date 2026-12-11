@@ -469,10 +469,11 @@ pub(super) fn effects(
             what,
             warnings,
         );
-        if flag(e, "enabled", what)? != Some(true) {
-            continue;
-        }
+        let enabled = flag(e, "enabled", what)?.unwrap_or(true);
         if e.get("audioPulse").is_some_and(|v| !v.is_null()) {
+            if !enabled {
+                continue;
+            }
             return Err(refuse(format!(
                 "{what} has an effect driven by audio, which v2 does not draw yet"
             )));
@@ -484,12 +485,18 @@ pub(super) fn effects(
         )?;
         warn_unknown_keys(effect, &["type", "gpuEffectType", "params"], what, warnings);
         if string(effect, "type", what)? != "gpu-effect" {
+            if !enabled {
+                continue;
+            }
             return Err(refuse(format!(
                 "{what} has an effect that is not a GPU effect, which 0.1.11 does not draw"
             )));
         }
         let kind = string(effect, "gpuEffectType", what)?;
         if !EFFECTS.contains(&kind) {
+            if !enabled {
+                continue;
+            }
             return Err(refuse(format!(
                 "{what} has the effect `{kind}`, which v2 does not draw yet"
             )));
@@ -572,6 +579,7 @@ pub(super) fn effects(
                 .unwrap_or_default()
                 .to_owned(),
             kind: kind.to_owned(),
+            enabled,
             params,
         });
     }
@@ -691,7 +699,7 @@ pub(super) fn effects_to_value(effects: &[Effect]) -> Value {
                 }
                 json!({
                     "id": e.id,
-                    "enabled": true,
+                    "enabled": e.enabled,
                     "effect": {
                         "type": "gpu-effect",
                         "gpuEffectType": e.kind,

@@ -40,6 +40,7 @@ fn uniforms_equal_0_1_11() {
         let effect = Effect {
             id: String::new(),
             kind: id.to_owned(),
+            enabled: true,
             params: p,
         };
         let got = uniforms(
@@ -80,6 +81,7 @@ fn chains_are_cut_into_0_1_11_s_passes() {
             .map(|t| Effect {
                 id: String::new(),
                 kind: t.as_str().unwrap().to_owned(),
+                enabled: true,
                 params: BTreeMap::new(),
             })
             .collect();

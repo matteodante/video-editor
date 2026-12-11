@@ -43,6 +43,29 @@ pub(super) fn exec(
             Ok(InverseOp::RemoveComposition { id: id.clone() })
         }
         Command::DeleteComposition { id } => {
+            if !project.compositions.contains_key(id) {
+                return Err(SessionError::NotFound {
+                    what: format!("composition `{id}`"),
+                });
+            }
+            let referenced_by = |tl: &Timeline| -> bool {
+                tl.layers.iter().any(
+                    |l| matches!(&l.content, Content::Composition { id: cid, .. } if cid == id),
+                ) || tl
+                    .audio
+                    .iter()
+                    .any(|a| a.composition_id.as_deref() == Some(id.as_str()))
+            };
+            if referenced_by(&project.timeline)
+                || project
+                    .compositions
+                    .iter()
+                    .any(|(other_id, c)| other_id != id && referenced_by(&c.timeline))
+            {
+                return Err(SessionError::Invalid {
+                    reason: format!("composition `{id}` is still referenced by a layer"),
+                });
+            }
             let comp = project
                 .compositions
                 .remove(id)
@@ -144,7 +167,10 @@ pub(super) fn exec(
                 if entry.lanes.len() != before_len {
                     delta.changes.push(ChangeKind::Keyframes);
                 }
-                if entry.lanes.is_empty() && entry.links.is_empty() && entry.expressions.is_empty()
+                if entry.lanes.is_empty()
+                    && entry.links.is_empty()
+                    && entry.expressions.is_empty()
+                    && entry.controls.is_empty()
                 {
                     tl.keyframes.remove(item_id);
                 }

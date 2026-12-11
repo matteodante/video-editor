@@ -204,6 +204,12 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
+        name: "setEffectEnabled",
+        domain: "effects",
+        description: "Enable or disable an attached effect without removing it",
+        mutates_timeline: false,
+    },
+    CommandMeta {
         name: "reorderEffects",
         domain: "effects",
         description: "Reorder effects on an item",
@@ -687,6 +693,13 @@ pub struct NewLayerSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TransitionPropertySpec {
+    Number(f64),
+    List(Vec<Option<f64>>),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewTransitionSpec {
     pub id: String,
@@ -698,6 +711,8 @@ pub struct NewTransitionSpec {
     pub timing: Option<String>,
     pub direction: Option<String>,
     pub alignment: Option<f64>,
+    #[serde(default)]
+    pub properties: Option<Box<BTreeMap<String, TransitionPropertySpec>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -861,6 +876,13 @@ pub enum Command {
         effect_id: String,
         param: String,
         value: f64,
+    },
+    SetEffectEnabled {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        effect_id: String,
+        enabled: bool,
     },
     ReorderEffects {
         composition_id: Option<String>,
@@ -1425,6 +1447,7 @@ impl Command {
             Self::AddEffect { .. } => "addEffect",
             Self::RemoveEffect { .. } => "removeEffect",
             Self::UpdateEffectParam { .. } => "updateEffectParam",
+            Self::SetEffectEnabled { .. } => "setEffectEnabled",
             Self::ReorderEffects { .. } => "reorderEffects",
             Self::SetMaskExpansion { .. } => "setMaskExpansion",
             Self::SetMaskBooleanMode { .. } => "setMaskBooleanMode",
@@ -1518,14 +1541,13 @@ impl Command {
             | Self::AddEffect { composition_id, .. }
             | Self::RemoveEffect { composition_id, .. }
             | Self::UpdateEffectParam { composition_id, .. }
+            | Self::SetEffectEnabled { composition_id, .. }
             | Self::ReorderEffects { composition_id, .. }
             | Self::SetMaskExpansion { composition_id, .. }
             | Self::SetMaskBooleanMode { composition_id, .. }
             | Self::AddLayerStyle { composition_id, .. }
             | Self::RemoveLayerStyle { composition_id, .. } => composition_id.as_deref(),
-            Self::CreateComposition { id, .. } | Self::DeleteComposition { id } => {
-                Some(id.as_str())
-            }
+            Self::CreateComposition { .. } | Self::DeleteComposition { .. } => None,
             Self::ApplyJsonPatch { composition_id, .. }
             | Self::SetTimeRemap { composition_id, .. } => composition_id.as_deref(),
             Self::SetProjectMetadata { .. }
@@ -1773,6 +1795,12 @@ pub(crate) enum InverseOp {
         param: String,
         old_value: Option<Param>,
     },
+    RestoreEffectEnabled {
+        composition_id: Option<String>,
+        item_id: String,
+        effect_id: String,
+        old_enabled: bool,
+    },
     RestoreMaskExpansion {
         composition_id: Option<String>,
         item_id: String,
@@ -1896,6 +1924,7 @@ pub(crate) struct InversePair {
     pub undo: InverseOp,
     pub cmd_replay: Command,
     pub delta: SessionDelta,
+    pub old_shadow_removals: Option<crate::project::io::ShadowRemovalMap>,
 }
 
 pub(crate) fn timeline_mut<'a>(
@@ -1961,6 +1990,7 @@ pub(crate) fn execute(
         Command::AddEffect { .. }
         | Command::RemoveEffect { .. }
         | Command::UpdateEffectParam { .. }
+        | Command::SetEffectEnabled { .. }
         | Command::ReorderEffects { .. }
         | Command::SetMaskExpansion { .. }
         | Command::SetMaskBooleanMode { .. }
@@ -2125,6 +2155,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("angleIndex", "angle_index"),
         ("rollCutIndex", "roll_cut_index"),
         ("idPrefix", "id_prefix"),
+        ("newTracks", "new_tracks"),
     ];
     FIELD_ALIASES
 }
@@ -2164,6 +2195,7 @@ pub(crate) fn apply_inverse(
         InverseOp::RestoreKeyframes { .. } => keyframes::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreEffects { .. }
         | InverseOp::RestoreEffectParam { .. }
+        | InverseOp::RestoreEffectEnabled { .. }
         | InverseOp::RestoreMaskExpansion { .. }
         | InverseOp::RestoreMaskBooleanMode { .. }
         | InverseOp::RestoreLayerStyles { .. } => {

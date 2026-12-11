@@ -163,7 +163,7 @@ fn ends_sentence(text: &str) -> bool {
     let t = text.trim().trim_end_matches([
         '"', '\'', ')', ']', '»', '”', '’', '」', '』', '）', '】', '》', '〉',
     ]);
-    t.ends_with(['.', '?', '!', '…', '。', '！', '？'])
+    t.ends_with(['.', '?', '!', '…', '。', '！', '？', '؟', '۔'])
 }
 
 fn is_cjk_char(c: char) -> bool {
@@ -185,6 +185,10 @@ fn is_cjk_punctuation(c: char) -> bool {
     matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FFEF}')
 }
 
+fn is_trailing_rtl_punctuation(c: char) -> bool {
+    matches!(c, '؟' | '۔' | '؛' | '،')
+}
+
 fn needs_word_separator(previous: &str, next: &str) -> bool {
     let Some(prev_ch) = previous.trim_end().chars().last() else {
         return false;
@@ -195,7 +199,13 @@ fn needs_word_separator(previous: &str, next: &str) -> bool {
     !(is_cjk_char(prev_ch)
         || is_cjk_char(next_ch)
         || is_cjk_punctuation(prev_ch)
-        || is_cjk_punctuation(next_ch))
+        || is_cjk_punctuation(next_ch)
+        || is_trailing_rtl_punctuation(next_ch))
+}
+
+fn exact_fps(fps: f64) -> f64 {
+    let r = crate::time::to_rate(fps);
+    (r.num as f64 / r.den as f64).max(1e-6)
 }
 
 /// How one timeline item plays its media: record frames `[from, from + duration)` show source seconds
@@ -249,7 +259,8 @@ pub(crate) fn media_window<'a>(
     if a.composition_id.is_some() || a.is_reversed || !forward(a.speed) {
         return None;
     }
-    let source_fps = a.source_fps.unwrap_or(fps);
+    let proj_fps = exact_fps(fps);
+    let source_fps = exact_fps(a.source_fps.unwrap_or(fps));
     Some((
         a.media_id.as_str(),
         SourceWindow {
@@ -257,7 +268,7 @@ pub(crate) fn media_window<'a>(
             duration: a.duration_in_frames,
             source_start: a.source_start_exact / source_fps,
             speed: a.speed,
-            fps,
+            fps: proj_fps,
         },
     ))
 }
@@ -275,9 +286,10 @@ fn video_window(layer: &Layer, fps: f64) -> Option<(&str, SourceWindow)> {
     if t.reversed || t.speed_curve.is_some() || !forward(speed) {
         return None;
     }
-    let source_fps = clip.source_fps.unwrap_or(fps);
+    let proj_fps = exact_fps(fps);
+    let source_fps = exact_fps(clip.source_fps.unwrap_or(fps));
     let at_clip_from = t.source_start.unwrap_or(0.0).max(0.0) / source_fps;
-    let source_start = at_clip_from + (layer.from - clip.from) as f64 / fps * speed;
+    let source_start = at_clip_from + (layer.from - clip.from) as f64 / proj_fps * speed;
     Some((
         media_id.as_str(),
         SourceWindow {
@@ -285,7 +297,7 @@ fn video_window(layer: &Layer, fps: f64) -> Option<(&str, SourceWindow)> {
             duration: layer.duration_in_frames,
             source_start,
             speed,
-            fps,
+            fps: proj_fps,
         },
     ))
 }
@@ -318,24 +330,72 @@ pub fn timeline_cues(
     transcript: &Transcript,
     options: &CueOptions,
 ) -> Vec<SubtitleCue> {
-    let video: Vec<SourceWindow> = timeline
-        .layers
-        .iter()
-        .filter_map(|l| video_window(l, fps))
-        .filter(|(m, _)| *m == media_id)
-        .map(|(_, w)| w)
-        .collect();
-    let windows = if video.is_empty() {
+    let proj_fps = exact_fps(fps);
+    let any_solo = timeline.tracks.iter().any(|t| t.solo);
+    let track_audible = |track_id: &str| {
         timeline
-            .audio
+            .tracks
             .iter()
-            .filter_map(|a| media_window(timeline, &a.id, fps))
-            .filter(|(m, _)| *m == media_id)
-            .map(|(_, w)| w)
-            .collect()
-    } else {
-        video
+            .find(|t| t.id == track_id)
+            .is_none_or(|t| !t.muted && (!any_solo || t.solo))
     };
+
+    let mut raw_windows: Vec<SourceWindow> = Vec::new();
+    for layer in &timeline.layers {
+        let Content::Video { embedded_audio, .. } = &layer.content else {
+            continue;
+        };
+        if embedded_audio.muted || !track_audible(&layer.track_id) {
+            continue;
+        }
+        if let Some((m, w)) = video_window(layer, fps)
+            && m == media_id
+        {
+            raw_windows.push(w);
+        }
+    }
+    for audio in &timeline.audio {
+        if !track_audible(&audio.track_id) {
+            continue;
+        }
+        if let Some((m, w)) = media_window(timeline, &audio.id, fps)
+            && m == media_id
+        {
+            raw_windows.push(w);
+        }
+    }
+    // Merge overlapping or contiguous synced windows (e.g. a video clip and its L/J-cut audio)
+    // so duplicated spans don't repeat words or inject spurious cue breaks at the video cut edge.
+    raw_windows.sort_by(|a, b| {
+        a.from
+            .cmp(&b.from)
+            .then_with(|| a.source_start.total_cmp(&b.source_start))
+    });
+    let mut windows: Vec<SourceWindow> = Vec::with_capacity(raw_windows.len());
+    for w in raw_windows {
+        let merged = windows.iter_mut().find(|existing| {
+            let ex_end = existing.from.saturating_add(existing.duration);
+            let w_end = w.from.saturating_add(w.duration);
+            (existing.speed - w.speed).abs() < 1e-9
+                && (existing.sync_offset() - w.sync_offset()).abs() < 0.5 / proj_fps
+                && w.from <= ex_end
+                && w_end >= existing.from
+        });
+        if let Some(existing) = merged {
+            let new_from = existing.from.min(w.from);
+            let new_end = existing
+                .from
+                .saturating_add(existing.duration)
+                .max(w.from.saturating_add(w.duration));
+            if w.from < existing.from {
+                existing.source_start = w.source_start;
+            }
+            existing.from = new_from;
+            existing.duration = new_end.saturating_sub(new_from);
+        } else {
+            windows.push(w);
+        }
+    }
 
     struct Placed {
         start: f64,
@@ -344,22 +404,27 @@ pub fn timeline_cues(
         word: usize,
     }
     let words = transcript.words();
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<(usize, i64, i64)> = HashSet::new();
     let mut placed = Vec::new();
     for (wi, w) in windows.iter().enumerate() {
         let (lo, hi) = (w.source_start, w.source_end());
-        let window_end = (w.from + w.duration) as f64 / fps;
+        let window_end = (w.from + w.duration) as f64 / proj_fps;
         for (i, word) in words.iter().enumerate() {
             let mid = 0.5 * (word.start + word.end);
             if mid < lo || mid >= hi {
                 continue;
             }
             let start = w.record_seconds(word.start.max(lo));
-            let end = w.record_seconds(word.end.min(hi)).min(window_end);
-            if seen.insert((i, (start * fps).round() as i64)) {
+            let end = w
+                .record_seconds(word.end.min(hi))
+                .min(window_end)
+                .max(start);
+            let start_frame = (start * proj_fps).round() as i64;
+            let end_frame = (end * proj_fps).round() as i64;
+            if seen.insert((i, start_frame, end_frame)) {
                 placed.push(Placed {
                     start,
-                    end: end.max(start),
+                    end,
                     window: wi,
                     word: i,
                 });
@@ -613,6 +678,124 @@ mod tests {
         assert_eq!(
             cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
             vec!["你好世界。", "今天很好！", "真的吗？"]
+        );
+    }
+
+    #[test]
+    fn timeline_cues_preserves_l_cut_j_cut_muted_video_and_audio_only_clips() {
+        let t = Transcript {
+            language: Some("en".into()),
+            segments: vec![TranscriptSegment {
+                text: "One two three four.".into(),
+                start: 0.0,
+                end: 4.0,
+                words: vec![
+                    word("One", 0.1, 0.9),
+                    word("two", 1.1, 1.9),
+                    word("three", 2.1, 2.9),
+                    word("four.", 3.1, 3.9),
+                ],
+            }],
+            silences: None,
+        };
+
+        // L-cut: video plays [0..60) (0..2s) while synced audio continues [0..120) (0..4s).
+        let lcut = crate::project::Project::parse(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "lcut",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 60, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 0, "sourceFps": 30 },
+                    { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 120, "type": "audio",
+                      "mediaId": "m", "sourceStart": 0, "sourceFps": 30 }
+                ]
+            }
+        }"#,
+        )
+        .unwrap();
+        let cues = timeline_cues(&lcut.timeline, 30.0, "m", &t, &CueOptions::default());
+        assert_eq!(
+            cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+            vec!["One two three four."],
+            "L-cut must keep all four words in one continuous cue without dropping audio tail"
+        );
+
+        // Muted video + unmuted audio + standalone later audio clip of same mediaId.
+        let muted_and_extra = crate::project::Project::parse(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "muted",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 60, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 0, "sourceFps": 30, "muted": true },
+                    { "id": "snd1", "trackId": "a0", "from": 0, "durationInFrames": 120, "type": "audio",
+                      "mediaId": "m", "sourceStart": 0, "sourceFps": 30 },
+                    { "id": "snd2", "trackId": "a0", "from": 150, "durationInFrames": 60, "type": "audio",
+                      "mediaId": "m", "sourceStart": 60, "sourceFps": 30 }
+                ]
+            }
+        }"#,
+        )
+        .unwrap();
+        let cues2 = timeline_cues(
+            &muted_and_extra.timeline,
+            30.0,
+            "m",
+            &t,
+            &CueOptions::default(),
+        );
+        assert_eq!(
+            cues2.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+            vec!["One two three four.", "three four."]
+        );
+    }
+
+    #[test]
+    fn arabic_and_persian_punctuation_splits_sentences_without_leading_space() {
+        let t = Transcript {
+            language: Some("ar".into()),
+            segments: vec![TranscriptSegment {
+                text: "مرحبا، كيف حالك؟ بخير۔ شكرا؛".into(),
+                start: 0.0,
+                end: 4.0,
+                words: vec![
+                    word("مرحبا", 0.0, 0.4),
+                    word("،", 0.4, 0.5),
+                    word("كيف", 0.6, 1.0),
+                    word("حالك", 1.0, 1.4),
+                    word("؟", 1.4, 1.5),
+                    word("بخير", 1.8, 2.3),
+                    word("۔", 2.3, 2.4),
+                    word("شكرا", 2.6, 3.2),
+                    word("؛", 3.2, 3.3),
+                ],
+            }],
+            silences: None,
+        };
+        assert_eq!(t.sentences(), vec![0..5, 5..7, 7..9]);
+        let project = crate::project::Project::parse(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "ar",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 120, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 0, "sourceFps": 30 }
+                ]
+            }
+        }"#,
+        )
+        .unwrap();
+        let cues = timeline_cues(&project.timeline, 30.0, "m", &t, &CueOptions::default());
+        assert_eq!(
+            cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+            vec!["مرحبا، كيف حالك؟", "بخير۔", "شكرا؛"]
         );
     }
 }

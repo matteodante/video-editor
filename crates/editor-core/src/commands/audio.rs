@@ -669,11 +669,29 @@ fn map_clip_channels(
         .iter()
         .map(channel_map)
         .collect::<Result<Vec<_>, _>>()?;
-    let tl = timeline_mut(project, composition_id)?;
+    let media_keys = &project.media;
+    let tl = match composition_id {
+        None => &mut project.timeline,
+        Some(cid) => {
+            &mut project
+                .compositions
+                .get_mut(cid)
+                .ok_or_else(|| not_found(format!("composition `{cid}`")))?
+                .timeline
+        }
+    };
     let audio_index = tl.audio.iter().position(|a| a.id == item_id);
     let video_index = tl.layers.iter().position(|l| {
         l.id == item_id
-            && matches!(&l.content, Content::Video { embedded_audio, .. } if embedded_audio.has_src)
+            && matches!(
+                &l.content,
+                Content::Video {
+                    media_id,
+                    speaks,
+                    embedded_audio,
+                    ..
+                } if embedded_audio.has_src || *speaks || media_keys.contains_key(media_id)
+            )
     });
     if audio_index.is_none() && video_index.is_none() {
         return Err(not_found(format!("an audio or video clip `{item_id}`")));
@@ -699,30 +717,38 @@ fn map_clip_channels(
         new_ids.push(id);
     }
 
-    let mut added_tracks = Vec::new();
-    let mut next_order = tl.tracks.iter().map(|t| t.order).fold(0.0, f64::max);
+    // Validate all target track IDs up front before mutating `tl.tracks`.
+    let mut tracks_to_add: Vec<String> = Vec::new();
     for t in targets {
         if t.track_id.is_empty() {
             return Err(invalid("a target needs a track id"));
         }
-        if !tl.tracks.iter().any(|x| x.id == t.track_id) {
+        if !tl.tracks.iter().any(|x| x.id == t.track_id)
+            && !tracks_to_add.iter().any(|id| id == &t.track_id)
+        {
             if tl.audio_buses.iter().any(|b| b.id == t.track_id) {
                 return Err(invalid(format!("`{}` is a bus, not a track", t.track_id)));
             }
-            next_order += 1.0;
-            tl.tracks.push(Track {
-                id: t.track_id.clone(),
-                order: next_order,
-                visible: true,
-                solo: false,
-                muted: false,
-                volume: 0.0,
-                locked: false,
-                sync_locked: true,
-                routing: Routing::default(),
-            });
-            added_tracks.push(t.track_id.clone());
+            tracks_to_add.push(t.track_id.clone());
         }
+    }
+
+    let mut added_tracks = Vec::with_capacity(tracks_to_add.len());
+    let mut next_order = tl.tracks.iter().map(|t| t.order).fold(0.0, f64::max);
+    for track_id in tracks_to_add {
+        next_order += 1.0;
+        tl.tracks.push(Track {
+            id: track_id.clone(),
+            order: next_order,
+            visible: true,
+            solo: false,
+            muted: false,
+            volume: 0.0,
+            locked: false,
+            sync_locked: true,
+            routing: Routing::default(),
+        });
+        added_tracks.push(track_id);
     }
 
     let volume_lane = |tl: &Timeline, id: &str| -> Option<ItemKeyframes> {

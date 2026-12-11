@@ -117,6 +117,23 @@ pub(super) fn exec(
             continue;
         }
         let group = synced_items(tl, target_id, media_id.to_owned(), &primary, fps);
+        if let Some(target_link) = linked_group_of(tl, target_id) {
+            for partner_id in &group {
+                if partner_id == target_id {
+                    continue;
+                }
+                if linked_group_of(tl, partner_id) == Some(target_link)
+                    && let Some(track) = track_of(tl, partner_id)
+                    && locked.contains(track)
+                {
+                    return Err(SessionError::Invalid {
+                        reason: format!(
+                            "linked partner `{partner_id}` of `{target_id}` sits on locked track `{track}`"
+                        ),
+                    });
+                }
+            }
+        }
         let tracks = span_tracks(tl, &group, &effective_ripple_tracks, &locked);
         for track in tracks {
             if !spans_by_track.contains_key(&track) {
@@ -161,7 +178,7 @@ pub(super) fn exec(
     .and_then(|()| {
         let tl = timeline_mut(project, comp)?;
         keep_fades_on_outer_pieces(tl, &lineage);
-        split_audio_link_groups(tl, &lineage);
+        split_audio_link_groups(tl, &lineage, &spans_by_track);
         // Transitions follow the pieces: one at a cut item's end moves to the piece that now ends
         // there, and one its clips can no longer hold goes, with the reason the editor shows.
         let tl = project_timeline(project, comp);
@@ -224,8 +241,13 @@ fn span_tracks(
 }
 
 /// Gives each split slice of a linked group (across video/layers and audio items) its own distinct
-/// group id so deleting one piece never deletes every other piece of the original clip.
-fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>) {
+/// group id keyed by cut-interval lineage index (preserving J-cut and L-cut pairs whose pieces have
+/// different `from` frames) so deleting one piece never deletes every other piece of the original clip.
+fn split_audio_link_groups(
+    tl: &mut Timeline,
+    lineage: &HashMap<String, String>,
+    spans_by_track: &HashMap<String, Vec<(i64, i64)>>,
+) {
     if lineage.is_empty() {
         return;
     }
@@ -269,6 +291,25 @@ fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>)
             LinkSlot::Layer(i) => tl.layers[i].from,
         }
     }
+    fn slot_track(tl: &Timeline, slot: LinkSlot) -> &str {
+        match slot {
+            LinkSlot::Audio(i) => tl.audio[i].track_id.as_str(),
+            LinkSlot::Layer(i) => tl.layers[i].track_id.as_str(),
+        }
+    }
+    // Map a surviving piece's post-cut `from` back to its pre-cut start frame on its track.
+    let pre_cut_from = |track: &str, post_from: i64| -> i64 {
+        let mut orig = post_from;
+        if let Some(spans) = spans_by_track.get(track) {
+            for &(r0, r1) in spans {
+                if orig >= r0 {
+                    orig += r1 - r0;
+                }
+            }
+        }
+        orig
+    };
+
     let mut groups_to_split: Vec<(String, Vec<LinkSlot>)> = by_group
         .into_iter()
         .filter(|(_, slots)| slots.iter().any(|&s| lineage.contains_key(slot_id(tl, s))))
@@ -276,20 +317,37 @@ fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>)
     groups_to_split.sort_by(|a, b| a.0.cmp(&b.0));
 
     for (group_id, slots) in groups_to_split {
-        let starts: Vec<i64> = slots
+        // Collect all cut boundaries (pre-cut span starts) on any track belonging to this group.
+        let mut cut_starts: BTreeSet<i64> = BTreeSet::new();
+        for &slot in &slots {
+            if let Some(spans) = spans_by_track.get(slot_track(tl, slot)) {
+                for &(r0, _) in spans {
+                    cut_starts.insert(r0);
+                }
+            }
+        }
+        let cuts: Vec<i64> = cut_starts.into_iter().collect();
+        let slot_intervals: Vec<(LinkSlot, usize)> = slots
+            .into_iter()
+            .map(|slot| {
+                let orig = pre_cut_from(slot_track(tl, slot), slot_from(tl, slot));
+                (slot, cuts.partition_point(|&r0| r0 <= orig))
+            })
+            .collect();
+        let intervals: Vec<usize> = slot_intervals
             .iter()
-            .map(|&s| slot_from(tl, s))
+            .map(|&(_, interval)| interval)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        if starts.len() <= 1 {
+        if intervals.len() <= 1 {
             continue;
         }
-        // Keep the original group id on the first slice; every later slice gets its own fresh id.
-        let mut group_for_start: HashMap<i64, String> = HashMap::new();
-        group_for_start.insert(starts[0], group_id.clone());
+        // Keep the original group id on the first cut-interval slice; every later slice gets its own fresh id.
+        let mut group_for_interval: HashMap<usize, String> = HashMap::new();
+        group_for_interval.insert(intervals[0], group_id.clone());
         let mut counter = 1usize;
-        for &start in &starts[1..] {
+        for &interval in &intervals[1..] {
             let fresh = loop {
                 let candidate = format!("{group_id}~cut{counter}");
                 counter += 1;
@@ -297,11 +355,10 @@ fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>)
                     break candidate;
                 }
             };
-            group_for_start.insert(start, fresh);
+            group_for_interval.insert(interval, fresh);
         }
-        for slot in slots {
-            let start = slot_from(tl, slot);
-            if let Some(next_group) = group_for_start.get(&start) {
+        for (slot, interval) in slot_intervals {
+            if let Some(next_group) = group_for_interval.get(&interval) {
                 match slot {
                     LinkSlot::Audio(i) => tl.audio[i].linked_group_id = Some(next_group.clone()),
                     LinkSlot::Layer(i) => tl.layers[i].linked_group_id = Some(next_group.clone()),
@@ -706,6 +763,19 @@ fn merge_frame_spans(mut spans: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
     merged
 }
 
+fn linked_group_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
+    tl.audio
+        .iter()
+        .find(|a| a.id == id)
+        .and_then(|a| a.linked_group_id.as_deref())
+        .or_else(|| {
+            tl.layers
+                .iter()
+                .find(|l| l.id == id)
+                .and_then(|l| l.linked_group_id.as_deref())
+        })
+}
+
 /// The item itself, every item sharing its `linkedGroupId`, and every video or audio clip that plays the
 /// same media at the same speed and sync offset over an overlapping span (a clip and its own sound).
 fn synced_items(
@@ -715,19 +785,11 @@ fn synced_items(
     primary: &SourceWindow,
     fps: f64,
 ) -> Vec<String> {
-    let group_of = |id: &str| {
-        tl.audio
-            .iter()
-            .find(|a| a.id == id)
-            .and_then(|a| a.linked_group_id.clone())
-            .or_else(|| {
-                tl.layers
-                    .iter()
-                    .find(|l| l.id == id)
-                    .and_then(|l| l.linked_group_id.clone())
-            })
+    let exact_fps = {
+        let r = crate::time::to_rate(fps);
+        (r.num as f64 / r.den as f64).max(1e-6)
     };
-    let link = group_of(item_id);
+    let link = linked_group_of(tl, item_id);
     let overlaps = |w: &SourceWindow| {
         w.from < primary.from + primary.duration && w.from + w.duration > primary.from
     };
@@ -741,12 +803,12 @@ fn synced_items(
         if id == item_id {
             continue;
         }
-        let linked = link.is_some() && group_of(id) == link;
+        let linked = link.is_some() && linked_group_of(tl, id) == link;
         let synced = media_window(tl, id, fps).is_some_and(|(m, w)| {
             m == media_id
                 && overlaps(&w)
                 && (w.speed - primary.speed).abs() < 1e-9
-                && (w.sync_offset() - primary.sync_offset()).abs() < 0.5 / fps
+                && (w.sync_offset() - primary.sync_offset()).abs() < 0.5 / exact_fps
         });
         if linked || synced {
             out.push(id.to_owned());
@@ -1912,5 +1974,84 @@ mod tests {
 
         s.undo(None).unwrap();
         assert_eq!(s.to_json().unwrap(), before);
+    }
+
+    #[test]
+    fn delete_source_ranges_preserves_j_l_cut_link_groups_and_refuses_locked_linked_partner() {
+        // J-cut: linked audio starts at frame 0 (sourceStart 0), linked video starts at frame 30 (sourceStart 30).
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p-jcut", "name": "J-Cut",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [
+                    { "id": "v0", "order": 0 },
+                    { "id": "a0", "order": 1 }
+                ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 30, "durationInFrames": 90, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 30, "sourceFps": 30,
+                      "linkedGroupId": "g-jcut" },
+                    { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 120, "type": "audio",
+                      "mediaId": "m", "sourceStart": 0, "sourceFps": 30,
+                      "linkedGroupId": "g-jcut" }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        let before = s.to_json().unwrap();
+
+        // Locking linked partner's track `a0` must REFUSE the cut without mutating timeline.
+        let refused = Command::DeleteSourceRanges {
+            composition_id: None,
+            item_id: "cam".into(),
+            ranges: vec![SourceRange {
+                start: 2.0,
+                end: 2.5,
+            }],
+            cuts: Vec::new(),
+            ripple_track_ids: Vec::new(),
+            locked_track_ids: vec!["a0".into()],
+        };
+        assert!(
+            s.apply(refused, None).is_err(),
+            "cutting when linked partner is on a locked track must be refused"
+        );
+        assert_eq!(s.to_json().unwrap(), before);
+
+        // Unlocked cut at [2.0s, 2.5s) (frames [60, 75)) splits both cam and snd:
+        // Left J-cut pair (cam@30 and snd@0) MUST stay in the SAME linkedGroupId,
+        // and right pair (cam~cut1@60 and snd~cut1@60) MUST share a distinct linkedGroupId!
+        let cut = Command::DeleteSourceRanges {
+            composition_id: None,
+            item_id: "cam".into(),
+            ranges: vec![SourceRange {
+                start: 2.0,
+                end: 2.5,
+            }],
+            cuts: Vec::new(),
+            ripple_track_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
+        };
+        s.apply(cut, None).unwrap();
+        let tl = &s.project().timeline;
+        let cam_l = tl.layers.iter().find(|l| l.id == "cam").unwrap();
+        let cam_r = tl.layers.iter().find(|l| l.id == "cam~cut1").unwrap();
+        let snd_l = tl.audio.iter().find(|a| a.id == "snd").unwrap();
+        let snd_r = tl.audio.iter().find(|a| a.id == "snd~cut1").unwrap();
+        assert_eq!(
+            cam_l.linked_group_id, snd_l.linked_group_id,
+            "left J-cut video@30 and audio@0 must stay linked"
+        );
+        assert_eq!(
+            cam_r.linked_group_id, snd_r.linked_group_id,
+            "right J-cut video and audio must stay linked"
+        );
+        assert_ne!(
+            cam_l.linked_group_id, cam_r.linked_group_id,
+            "left and right slices must have distinct link groups"
+        );
     }
 }

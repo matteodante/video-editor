@@ -20,6 +20,7 @@ pub enum Param {
 pub struct Effect {
     pub id: String,
     pub kind: String,
+    pub enabled: bool,
     pub params: BTreeMap<String, Param>,
 }
 
@@ -45,10 +46,11 @@ pub fn resolve_animated_effects(
     relative_frame: f64,
 ) -> Vec<Effect> {
     let Some(k) = keyframes.filter(|k| k.has_effect_lanes()) else {
-        return effects.to_vec();
+        return effects.iter().filter(|e| e.enabled).cloned().collect();
     };
     effects
         .iter()
+        .filter(|effect| effect.enabled)
         .map(|effect| {
             let mut next = effect.clone();
             for (param_key, param) in &mut next.params {
@@ -1524,36 +1526,37 @@ pub fn passes_with_color(
     time: f64,
     color: Option<&EffectColorConvert<'_>>,
 ) -> Option<Vec<Pass>> {
+    let active: Vec<&Effect> = effects.iter().filter(|e| e.enabled).collect();
     let mut out = Vec::new();
     let mut i = 0;
-    while i < effects.len() {
-        let d = def(&effects[i].kind)?;
+    while i < active.len() {
+        let d = def(&active[i].kind)?;
         if d.batch_kind == 0 {
-            let u = uniforms_with_color(&effects[i], width, height, time, color)?;
+            let u = uniforms_with_color(active[i], width, height, time, color)?;
             let uniform_bytes = u.as_deref().map(words).unwrap_or_default();
             if d.compute {
                 out.push(Pass::Compute {
-                    kind: effects[i].kind.clone(),
+                    kind: active[i].kind.clone(),
                     uniforms: uniform_bytes,
                 });
             } else if matches!(d.data, Some(DataKind::Layer)) {
                 // No layer chosen yet: the effect leaves the picture as it is.
-                if let Some(layer_id) = layer_ref(&effects[i]) {
+                if let Some(layer_id) = layer_ref(active[i]) {
                     out.push(Pass::Layer {
-                        kind: effects[i].kind.clone(),
+                        kind: active[i].kind.clone(),
                         uniforms: uniform_bytes,
                         layer_id: layer_id.to_owned(),
                     });
                 }
             } else if let Some(data_kind) = d.data {
                 out.push(Pass::Data {
-                    kind: effects[i].kind.clone(),
+                    kind: active[i].kind.clone(),
                     uniforms: uniform_bytes,
-                    data: build_data_texture(data_kind, &effects[i], color),
+                    data: build_data_texture(data_kind, active[i], color),
                 });
             } else {
                 out.push(Pass::Single {
-                    kind: effects[i].kind.clone(),
+                    kind: active[i].kind.clone(),
                     uniforms: uniform_bytes,
                 });
             }
@@ -1561,15 +1564,15 @@ pub fn passes_with_color(
             continue;
         }
         let start = i;
-        while i < effects.len()
+        while i < active.len()
             && i - start < MAX_BATCH
-            && def(&effects[i].kind).is_some_and(|d| d.batch_kind != 0)
+            && def(&active[i].kind).is_some_and(|d| d.batch_kind != 0)
         {
             i += 1;
         }
-        let run = &effects[start..i];
+        let run = &active[start..i];
         if run.len() == 1 {
-            let u = uniforms_with_color(&run[0], width, height, time, color)?;
+            let u = uniforms_with_color(run[0], width, height, time, color)?;
             out.push(Pass::Single {
                 kind: run[0].kind.clone(),
                 uniforms: u.as_deref().map(words).unwrap_or_default(),
@@ -1594,6 +1597,9 @@ pub fn passes_with_color(
 
 /// The other layer a cross-layer effect reads (its `layer` param), when it is one and names a layer.
 pub fn layer_ref(effect: &Effect) -> Option<&str> {
+    if !effect.enabled {
+        return None;
+    }
     if !matches!(def(&effect.kind)?.data, Some(DataKind::Layer)) {
         return None;
     }
@@ -2112,16 +2118,19 @@ mod tests {
             Effect {
                 id: "b".into(),
                 kind: "gpu-gaussian-blur".into(),
+                enabled: true,
                 params: blur_params,
             },
             Effect {
                 id: "d".into(),
                 kind: "gpu-dither".into(),
+                enabled: true,
                 params: dither_params,
             },
             Effect {
                 id: "s".into(),
                 kind: "gpu-pixel-sort-hq".into(),
+                enabled: true,
                 params: BTreeMap::new(),
             },
         ];
@@ -2224,6 +2233,7 @@ mod tests {
             let fx = Effect {
                 id: "fx".into(),
                 kind: (*kind).to_owned(),
+                enabled: true,
                 params,
             };
             let plain = uniforms(&fx, 100.0, 100.0, 0.0).unwrap().unwrap();
@@ -2251,6 +2261,7 @@ mod tests {
         let grad = Effect {
             id: "g".into(),
             kind: "gpu-gradient-map".into(),
+            enabled: true,
             params: grad_params,
         };
         let plain_pass = passes(std::slice::from_ref(&grad), 100.0, 100.0, 0.0).unwrap();
@@ -2293,11 +2304,13 @@ mod tests {
         let hue_fx = Effect {
             id: "hc".into(),
             kind: "gpu-hue-curves".into(),
+            enabled: true,
             params: BTreeMap::new(),
         };
         let cm_fx = Effect {
             id: "cm".into(),
             kind: "gpu-color-match".into(),
+            enabled: true,
             params: BTreeMap::new(),
         };
         let planned = passes(&[hue_fx, cm_fx], 1920.0, 1080.0, 0.0).unwrap();
@@ -2340,6 +2353,7 @@ mod tests {
         let legacy_chroma = Effect {
             id: "ck0".into(),
             kind: "gpu-chroma-key".into(),
+            enabled: true,
             params: BTreeMap::new(),
         };
         let u_legacy = uniforms(&legacy_chroma, 1920.0, 1080.0, 0.0)
@@ -2360,6 +2374,7 @@ mod tests {
         let upgraded = Effect {
             id: "ck1".into(),
             kind: "gpu-chroma-key".into(),
+            enabled: true,
             params: ck_params,
         };
         let u_up = uniforms(&upgraded, 1920.0, 1080.0, 0.0).unwrap().unwrap();
@@ -2372,6 +2387,7 @@ mod tests {
         let luma_default = Effect {
             id: "lk0".into(),
             kind: "gpu-luma-key".into(),
+            enabled: true,
             params: BTreeMap::new(),
         };
         let u_lk = uniforms(&luma_default, 1920.0, 1080.0, 0.0)
@@ -2388,6 +2404,7 @@ mod tests {
         let luma_custom = Effect {
             id: "lk1".into(),
             kind: "gpu-luma-key".into(),
+            enabled: true,
             params: lk_params,
         };
         let u_lk_custom = uniforms(&luma_custom, 1920.0, 1080.0, 0.0)

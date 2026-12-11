@@ -360,6 +360,8 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
                     .chain(t.masks.iter().map(|m| &m.id))
                     .chain(t.controllers.iter().map(|c| &c.id))
                     .chain(t.adjustments.iter().map(|a| &a.id))
+                    .chain(t.cameras.iter().map(|c| &c.id))
+                    .chain(t.lights.iter().map(|l| &l.id))
                     .cloned()
                     .collect()
             };
@@ -371,6 +373,8 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
                 .chain(masks.iter().map(|m| &m.id))
                 .chain(controllers.iter().map(|c| &c.id))
                 .chain(adjustments.iter().map(|a| &a.id))
+                .chain(cameras.iter().map(|c| &c.id))
+                .chain(lights.iter().map(|l| &l.id))
                 .cloned()
                 .collect();
             for id in next_ids.into_iter().filter(|id| before.contains(id)) {
@@ -744,6 +748,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
                 | "busAudioEq"
                 | "audioBuses"
                 | "cameras"
+                | "lights"
                 | "id"
                 | "fps"
                 | "durationInFrames"
@@ -839,6 +844,7 @@ fn engine_reads_editorial_meta(item: &Map<String, Value>) -> bool {
                     | "shape"
                     | "subtitle"
                     | "null"
+                    | "gltf"
                     | "audio"
             )
         )
@@ -893,6 +899,10 @@ fn merge_keyed_array(
             {
                 continue;
             }
+            if !preserve_track_kind && key == "shadowRemoval" {
+                merge_shadow_removal(out_obj, val, overwrite_ui);
+                continue;
+            }
             if overwrite_ui && is_ui_display_key(key, preserve_track_kind) {
                 if val.is_null() {
                     out_obj.remove(key);
@@ -904,6 +914,311 @@ fn merge_keyed_array(
             if !out_obj.contains_key(key) {
                 out_obj.insert(key.clone(), val.clone());
             }
+        }
+    }
+}
+
+/// Deep-merges non-engine `shadowRemoval` fields (`mark`, `pending`, extra fields on `pieces` and
+/// `ranges`, and any future unknown keys) from `prior_val` into `out_obj["shadowRemoval"]` while
+/// keeping engine-owned `pieces`/`ranges` structure intact.
+pub(crate) fn merge_shadow_removal(
+    out_obj: &mut Map<String, Value>,
+    prior_val: &Value,
+    overwrite_ui: bool,
+) {
+    if prior_val.is_null() {
+        if overwrite_ui {
+            let empty_engine = out_obj
+                .get("shadowRemoval")
+                .and_then(Value::as_object)
+                .is_some_and(|sr| {
+                    sr.get("pieces")
+                        .and_then(Value::as_array)
+                        .is_none_or(Vec::is_empty)
+                        && sr
+                            .get("ranges")
+                            .and_then(Value::as_array)
+                            .is_none_or(Vec::is_empty)
+                });
+            if empty_engine {
+                out_obj.remove("shadowRemoval");
+            } else if let Some(out_sr) = out_obj
+                .get_mut("shadowRemoval")
+                .and_then(Value::as_object_mut)
+            {
+                out_sr.retain(|k, _| matches!(k.as_str(), "pieces" | "ranges"));
+            }
+        }
+        return;
+    }
+    let Some(prior_sr) = prior_val.as_object() else {
+        if !out_obj.contains_key("shadowRemoval") {
+            out_obj.insert("shadowRemoval".into(), prior_val.clone());
+        }
+        return;
+    };
+    let Some(out_sr) = out_obj
+        .get_mut("shadowRemoval")
+        .and_then(Value::as_object_mut)
+    else {
+        out_obj.insert("shadowRemoval".into(), prior_val.clone());
+        return;
+    };
+
+    for (k, v) in prior_sr {
+        if matches!(k.as_str(), "pieces" | "ranges") {
+            continue;
+        }
+        if overwrite_ui {
+            if v.is_null() {
+                out_sr.remove(k);
+            } else {
+                out_sr.insert(k.clone(), v.clone());
+            }
+        } else if !out_sr.contains_key(k) && !v.is_null() {
+            out_sr.insert(k.clone(), v.clone());
+        }
+    }
+    if overwrite_ui && !prior_sr.contains_key("pending") {
+        out_sr.remove("pending");
+    }
+
+    if let Some(prior_pieces) = prior_sr.get("pieces").and_then(Value::as_array) {
+        if let Some(out_pieces) = out_sr.get_mut("pieces").and_then(Value::as_array_mut) {
+            merge_shadow_entries(
+                out_pieces,
+                prior_pieces,
+                &["jobId", "startFrame", "frames", "fileName", "path"],
+                shadow_piece_key,
+                overwrite_ui,
+            );
+        } else {
+            out_sr.insert("pieces".into(), Value::Array(prior_pieces.clone()));
+        }
+    }
+
+    if let Some(prior_ranges) = prior_sr.get("ranges").and_then(Value::as_array) {
+        if let Some(out_ranges) = out_sr.get_mut("ranges").and_then(Value::as_array_mut) {
+            merge_shadow_entries(
+                out_ranges,
+                prior_ranges,
+                &["jobId", "startFrame", "endFrame"],
+                shadow_range_key,
+                overwrite_ui,
+            );
+        } else {
+            out_sr.insert("ranges".into(), Value::Array(prior_ranges.clone()));
+        }
+    }
+}
+
+type ShadowEntryKey<'a> = (Option<&'a str>, Option<i64>, Option<i64>);
+
+fn shadow_piece_key(obj: &Map<String, Value>) -> ShadowEntryKey<'_> {
+    (
+        obj.get("jobId")
+            .or_else(|| obj.get("id"))
+            .and_then(Value::as_str),
+        obj.get("startFrame").and_then(Value::as_i64),
+        obj.get("frames").and_then(Value::as_i64),
+    )
+}
+
+fn shadow_range_key(obj: &Map<String, Value>) -> ShadowEntryKey<'_> {
+    (
+        obj.get("jobId")
+            .or_else(|| obj.get("id"))
+            .and_then(Value::as_str),
+        obj.get("startFrame").and_then(Value::as_i64),
+        obj.get("endFrame").and_then(Value::as_i64),
+    )
+}
+
+fn merge_shadow_entries(
+    out_entries: &mut [Value],
+    prior_entries: &[Value],
+    engine_keys: &[&str],
+    key_fn: fn(&Map<String, Value>) -> ShadowEntryKey<'_>,
+    overwrite_ui: bool,
+) {
+    for out_entry in out_entries.iter_mut() {
+        let Some(out_map) = out_entry.as_object_mut() else {
+            continue;
+        };
+        let out_key = key_fn(out_map);
+        let prior_match = prior_entries
+            .iter()
+            .filter_map(Value::as_object)
+            .find(|p| key_fn(p) == out_key)
+            .or_else(|| {
+                let job = out_key.0.filter(|s| !s.is_empty())?;
+                let mut matches = prior_entries
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .filter(|p| key_fn(p).0 == Some(job));
+                let first = matches.next()?;
+                matches.next().is_none().then_some(first)
+            });
+        let Some(prior_map) = prior_match else {
+            continue;
+        };
+        for (k, v) in prior_map {
+            let is_engine = engine_keys.contains(&k.as_str());
+            if is_engine {
+                if !out_map.contains_key(k) && !v.is_null() {
+                    out_map.insert(k.clone(), v.clone());
+                }
+                continue;
+            }
+            if overwrite_ui {
+                if v.is_null() {
+                    out_map.remove(k);
+                } else {
+                    out_map.insert(k.clone(), v.clone());
+                }
+            } else if !out_map.contains_key(k) && !v.is_null() {
+                out_map.insert(k.clone(), v.clone());
+            }
+        }
+    }
+}
+
+/// Preserved opaque `shadowRemoval` sub-objects keyed by `(composition_id, item_id)` so
+/// [`crate::session::Session`] retains non-engine metadata (`mark`, `pending`, `credits`,
+/// `passJobId`, `availableUntil`, etc.) across `from_json` / `apply` / `to_json` round-trips
+/// without leaking `serde_json::Value` outside `project::io`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ShadowRemovalMap(BTreeMap<(Option<String>, String), Value>);
+
+impl ShadowRemovalMap {
+    pub(crate) fn from_project_json(json: &str) -> Self {
+        let mut out = Self::default();
+        if let Ok(root) = serde_json::from_str::<Value>(json) {
+            extract_shadow_removals(&root, &mut out.0);
+        }
+        out
+    }
+
+    pub(crate) fn update_from_patch(&mut self, patch_json: &str) {
+        let Ok(patch) = serde_json::from_str::<Value>(patch_json) else {
+            return;
+        };
+        let Some(ops) = patch.get("ops").and_then(Value::as_array) else {
+            return;
+        };
+        for op in ops {
+            let kind = op.get("op").and_then(Value::as_str);
+            let collection = op.get("in").and_then(Value::as_str);
+            if collection != Some("items") {
+                continue;
+            }
+            let comp_id = op
+                .get("composition")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            match kind {
+                Some("upsert") => {
+                    if let Some(obj) = op.get("value").and_then(Value::as_object)
+                        && let Some(id) = obj.get("id").and_then(Value::as_str)
+                    {
+                        let key = (comp_id, id.to_owned());
+                        match obj.get("shadowRemoval").filter(|v| !v.is_null()) {
+                            Some(sr) => {
+                                self.0.insert(key, sr.clone());
+                            }
+                            None => {
+                                self.0.remove(&key);
+                            }
+                        }
+                    }
+                }
+                Some("remove") => {
+                    if let Some(id) = op.get("id").and_then(Value::as_str) {
+                        self.0.remove(&(comp_id, id.to_owned()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn serialize_project(&self, project: &Project) -> Result<String, String> {
+        if self.0.is_empty() {
+            return project.to_json().map_err(|e| e.0);
+        }
+        let mut root = super::write::project_to_value(project);
+        apply_shadow_removals(&mut root, &self.0);
+        serde_json::to_string(&root).map_err(|e| format!("serialize project: {e}"))
+    }
+}
+
+fn extract_shadow_removals(root: &Value, out: &mut BTreeMap<(Option<String>, String), Value>) {
+    let Some(tl) = root.get("timeline") else {
+        return;
+    };
+    extract_timeline_shadows(tl, None, out);
+    if let Some(comps) = tl.get("compositions").and_then(Value::as_array) {
+        for comp in comps {
+            if let Some(cid) = comp.get("id").and_then(Value::as_str) {
+                extract_timeline_shadows(comp, Some(cid.to_owned()), out);
+            }
+        }
+    }
+}
+
+fn extract_timeline_shadows(
+    tl: &Value,
+    comp_id: Option<String>,
+    out: &mut BTreeMap<(Option<String>, String), Value>,
+) {
+    let Some(items) = tl.get("items").and_then(Value::as_array) else {
+        return;
+    };
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(id) = obj.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(sr) = obj.get("shadowRemoval").filter(|v| !v.is_null()) {
+            out.insert((comp_id.clone(), id.to_owned()), sr.clone());
+        }
+    }
+}
+
+fn apply_shadow_removals(root: &mut Value, shadows: &BTreeMap<(Option<String>, String), Value>) {
+    let Some(tl) = root.get_mut("timeline") else {
+        return;
+    };
+    apply_timeline_shadows(tl, None, shadows);
+    if let Some(comps) = tl.get_mut("compositions").and_then(Value::as_array_mut) {
+        for comp in comps {
+            let cid = comp.get("id").and_then(Value::as_str).map(str::to_owned);
+            if let Some(cid) = cid {
+                apply_timeline_shadows(comp, Some(cid), shadows);
+            }
+        }
+    }
+}
+
+fn apply_timeline_shadows(
+    tl: &mut Value,
+    comp_id: Option<String>,
+    shadows: &BTreeMap<(Option<String>, String), Value>,
+) {
+    let Some(items) = tl.get_mut("items").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for item in items {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        let Some(id) = obj.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        if let Some(sr) = shadows.get(&(comp_id.clone(), id)) {
+            merge_shadow_removal(obj, sr, false);
         }
     }
 }

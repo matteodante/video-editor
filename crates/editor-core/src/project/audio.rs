@@ -4,6 +4,7 @@ use super::{
 };
 use crate::audio::mixer::{TrackStrip, route};
 use crate::audio::{AudioClip, AudioPlan, AudioTransition, Fade, project_length};
+use crate::multicam::{MulticamAudioMode, MulticamSequence};
 use crate::transitions::{Window, participant_span};
 use editor_types::property::PropertyId;
 use std::collections::HashMap;
@@ -327,23 +328,45 @@ fn collect_timeline_audio(
                         }
                         win_lo = win_lo.max(0);
                         if win_hi > win_lo {
-                            collect_timeline_audio(
-                                ctx,
-                                WalkScope {
-                                    timeline: &comp.timeline,
-                                    timeline_fps: comp.fps,
-                                    parent_offset_frames: child_offset,
-                                    parent_speed: child_speed,
-                                    parent_muted: track_muted,
-                                    parent_volume_db: track_volume,
-                                    parent_window: Some((win_lo, win_hi)),
-                                    id_prefix: Some(qualify_id(id_prefix.as_deref(), &layer.id)),
-                                    depth: depth + 1,
-                                    strip,
-                                },
-                                clips,
-                                transitions,
-                            );
+                            let child_scope = WalkScope {
+                                timeline: &comp.timeline,
+                                timeline_fps: comp.fps,
+                                parent_offset_frames: child_offset,
+                                parent_speed: child_speed,
+                                parent_muted: track_muted,
+                                parent_volume_db: track_volume,
+                                parent_window: Some((win_lo, win_hi)),
+                                id_prefix: Some(qualify_id(id_prefix.as_deref(), &layer.id)),
+                                depth: depth + 1,
+                                strip,
+                            };
+                            if let Ok(Some(seq)) =
+                                MulticamSequence::from_layer_metadata(layer.metadata.as_ref())
+                                && seq.validate().is_ok()
+                            {
+                                let mut mc_clips = Vec::new();
+                                let mut mc_transitions = Vec::new();
+                                collect_timeline_audio(
+                                    ctx,
+                                    child_scope,
+                                    &mut mc_clips,
+                                    &mut mc_transitions,
+                                );
+                                apply_multicam_audio(
+                                    &seq,
+                                    layer.from,
+                                    layer.duration_in_frames,
+                                    depth,
+                                    parent_offset_frames,
+                                    time_scale,
+                                    (win_lo, win_hi),
+                                    root_fps_exact,
+                                    mc_clips,
+                                    clips,
+                                );
+                            } else {
+                                collect_timeline_audio(ctx, child_scope, clips, transitions);
+                            }
                         }
                     }
                 }
@@ -507,6 +530,136 @@ fn collect_timeline_audio(
             }
         }
         clips.push(clip);
+    }
+}
+
+fn multicam_angle_of_clip(seq: &MulticamSequence, clip: &AudioClip) -> Option<usize> {
+    let track_prefix = format!("{}-angle-track-", seq.id);
+    if let Some(rest) = clip.track_id.strip_prefix(&track_prefix)
+        && let Ok(idx) = rest.parse::<usize>()
+    {
+        return Some(idx);
+    }
+    let layer_prefix = format!("{}-angle-", seq.id);
+    let tail = clip.id.rsplit('/').next().unwrap_or(&clip.id);
+    if let Some(rest) = tail.strip_prefix(&layer_prefix)
+        && let Ok(idx) = rest.parse::<usize>()
+    {
+        return Some(idx);
+    }
+    None
+}
+
+fn slice_audio_clip(
+    base: &AudioClip,
+    win_lo: i64,
+    win_hi: i64,
+    root_fps_exact: f64,
+    new_id: String,
+) -> Option<AudioClip> {
+    let orig_from = base.from;
+    let orig_end = base.from.saturating_add(base.duration_in_frames);
+    let new_from = orig_from.max(win_lo);
+    let new_end = orig_end.min(win_hi);
+    if new_end <= new_from {
+        return None;
+    }
+    let mut clip = base.clone();
+    clip.id = new_id;
+    let left_trim = (new_from - orig_from).max(0);
+    let right_trim = (orig_end - new_end).max(0);
+    if left_trim > 0 || right_trim > 0 {
+        let src_fps_exact = clip.source_rate.num as f64 / clip.source_rate.den as f64;
+        let source_per_root = clip.speed * src_fps_exact / root_fps_exact;
+        if !clip.is_reversed && left_trim > 0 {
+            clip.source_start_exact += (left_trim as f64) * source_per_root;
+            clip.source_start = clip.source_start_exact.floor() as i64;
+        } else if clip.is_reversed && right_trim > 0 {
+            clip.source_start_exact += (right_trim as f64) * source_per_root;
+            clip.source_start = clip.source_start_exact.floor() as i64;
+        }
+        clip.from = new_from;
+        clip.duration_in_frames = new_end - new_from;
+        clip.fade_in.frames = (clip.fade_in.frames - left_trim).max(0);
+        clip.fade_out.frames = (clip.fade_out.frames - right_trim).max(0);
+        if left_trim > 0 {
+            for kf in &mut clip.volume_keyframes {
+                kf.frame -= left_trim as f64;
+            }
+        }
+    }
+    Some(clip)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_multicam_audio(
+    seq: &MulticamSequence,
+    layer_from: i64,
+    layer_duration: i64,
+    depth: u8,
+    parent_offset_frames: f64,
+    time_scale: f64,
+    window: (i64, i64),
+    root_fps_exact: f64,
+    mc_clips: Vec<AudioClip>,
+    out: &mut Vec<AudioClip>,
+) {
+    match seq.audio_mode {
+        MulticamAudioMode::LockedAngle { angle_index } => {
+            if !seq.angles.get(angle_index).is_some_and(|a| a.audio_enabled) {
+                return;
+            }
+            for clip in mc_clips {
+                if multicam_angle_of_clip(seq, &clip) == Some(angle_index) {
+                    out.push(clip);
+                }
+            }
+        }
+        MulticamAudioMode::FollowVideo => {
+            let Ok(segments) = seq.segments(layer_from, layer_duration) else {
+                return;
+            };
+            let (win_lo, win_hi) = window;
+            for (seg_idx, seg) in segments.iter().enumerate() {
+                if !seq
+                    .angles
+                    .get(seg.angle_index)
+                    .is_some_and(|a| a.audio_enabled)
+                {
+                    continue;
+                }
+                let seg_lo = if depth == 0 {
+                    seg.from
+                } else {
+                    (parent_offset_frames + (seg.from as f64) * time_scale).round() as i64
+                }
+                .max(win_lo);
+                let seg_hi = if depth == 0 {
+                    seg.from.saturating_add(seg.duration_in_frames)
+                } else {
+                    (parent_offset_frames
+                        + ((seg.from.saturating_add(seg.duration_in_frames)) as f64) * time_scale)
+                        .round() as i64
+                }
+                .min(win_hi);
+                if seg_hi <= seg_lo {
+                    continue;
+                }
+                for clip in &mc_clips {
+                    if multicam_angle_of_clip(seq, clip) == Some(seg.angle_index)
+                        && let Some(sliced) = slice_audio_clip(
+                            clip,
+                            seg_lo,
+                            seg_hi,
+                            root_fps_exact,
+                            format!("{}#mc{seg_idx}", clip.id),
+                        )
+                    {
+                        out.push(sliced);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -931,5 +1084,129 @@ pub(super) mod tests {
         assert_eq!((left3.from, left3.duration_in_frames), (0, 75));
         assert_eq!((right3.from, right3.duration_in_frames), (60, 60));
         assert!((right3.source_start_exact - 0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn unflattened_multicam_audio_respects_follow_video_cuts_and_locked_angle() {
+        use crate::commands::Command;
+        use crate::multicam::{MulticamAngle, MulticamAudioMode, MulticamSyncMethod};
+        use crate::session::Session;
+
+        let doc = r#"{
+            "schemaVersion": "2.1",
+            "id": "p-mc",
+            "name": "Multicam Audio",
+            "metadata": { "width": 640, "height": 360, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "v1", "order": 0, "visible": true }],
+                "items": []
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).expect("open");
+        s.set_media_paths([
+            ("m-a".to_owned(), "/Volumes/SSD/a.mp4".to_owned()),
+            ("m-b".to_owned(), "/Volumes/SSD/b.mp4".to_owned()),
+        ]);
+        s.apply(
+            Command::CreateMulticamSequence {
+                composition_id: None,
+                sequence_id: "mc-seq".into(),
+                item_id: "mc-clip".into(),
+                track_id: "v1".into(),
+                name: "Interview".into(),
+                from: 0,
+                duration_in_frames: 120,
+                angles: vec![
+                    MulticamAngle {
+                        angle_index: 0,
+                        label: "Cam A".into(),
+                        media_id: "m-a".into(),
+                        sync_offset_frames: 0,
+                        source_start_frames: 10,
+                        source_duration_frames: Some(300),
+                        source_fps: Some(30.0),
+                        audio_enabled: true,
+                        confidence: None,
+                    },
+                    MulticamAngle {
+                        angle_index: 1,
+                        label: "Cam B".into(),
+                        media_id: "m-b".into(),
+                        sync_offset_frames: 5,
+                        source_start_frames: 20,
+                        source_duration_frames: Some(300),
+                        source_fps: Some(30.0),
+                        audio_enabled: true,
+                        confidence: None,
+                    },
+                ],
+                audio_mode: MulticamAudioMode::FollowVideo,
+                sync_method: MulticamSyncMethod::Manual,
+                active_angle: 0,
+                replace_item_ids: Vec::new(),
+            },
+            None,
+        )
+        .expect("create multicam");
+
+        // Record a cut at frame 60 to angle 1.
+        s.apply(
+            Command::SwitchMulticamAngle {
+                composition_id: None,
+                item_id: "mc-clip".into(),
+                timeline_frame: 60,
+                angle_index: Some(1),
+                roll_cut_index: None,
+                audio_mode: None,
+            },
+            None,
+        )
+        .expect("switch angle");
+
+        // FollowVideo: angle 0 plays [0, 60) and angle 1 plays [60, 120) with shifted source_start.
+        let follow_plan = s.project().audio().expect("follow audio");
+        assert_eq!(follow_plan.clips.len(), 2, "{:?}", follow_plan.clips);
+        assert_eq!(follow_plan.clips[0].media_id, "m-a");
+        assert_eq!(
+            (
+                follow_plan.clips[0].from,
+                follow_plan.clips[0].duration_in_frames
+            ),
+            (0, 60)
+        );
+        assert!((follow_plan.clips[0].source_start_exact - 10.0).abs() < 1e-6);
+        assert_eq!(follow_plan.clips[1].media_id, "m-b");
+        assert_eq!(
+            (
+                follow_plan.clips[1].from,
+                follow_plan.clips[1].duration_in_frames
+            ),
+            (60, 60)
+        );
+        assert!((follow_plan.clips[1].source_start_exact - 85.0).abs() < 1e-6);
+
+        // LockedAngle(0): only angle 0 plays continuously over [0, 120), never mixing angle 1.
+        s.apply(
+            Command::SwitchMulticamAngle {
+                composition_id: None,
+                item_id: "mc-clip".into(),
+                timeline_frame: 0,
+                angle_index: None,
+                roll_cut_index: None,
+                audio_mode: Some(MulticamAudioMode::LockedAngle { angle_index: 0 }),
+            },
+            None,
+        )
+        .expect("lock angle 0");
+        let locked_plan = s.project().audio().expect("locked audio");
+        assert_eq!(locked_plan.clips.len(), 1, "{:?}", locked_plan.clips);
+        assert_eq!(locked_plan.clips[0].media_id, "m-a");
+        assert_eq!(
+            (
+                locked_plan.clips[0].from,
+                locked_plan.clips[0].duration_in_frames
+            ),
+            (0, 120)
+        );
     }
 }

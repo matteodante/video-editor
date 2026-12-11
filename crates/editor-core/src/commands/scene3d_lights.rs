@@ -180,16 +180,17 @@ fn apply_material_spec(
 }
 
 fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), SessionError> {
+    let mut next = light.clone();
     if let Some(name) = &patch.name {
-        light.name = name.clone();
+        next.name = name.clone();
     }
     if let Some(kind_str) = &patch.kind {
-        light.kind = Light3DKind::from_str_id(kind_str).ok_or_else(|| SessionError::Invalid {
+        next.kind = Light3DKind::from_str_id(kind_str).ok_or_else(|| SessionError::Invalid {
             reason: format!("unknown light kind `{kind_str}`"),
         })?;
     }
     if let Some(from) = patch.from {
-        light.from = from;
+        next.from = from;
     }
     if let Some(dur) = patch.duration_in_frames {
         if dur < 1 {
@@ -197,11 +198,11 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "light `durationInFrames` must be >= 1".into(),
             });
         }
-        light.duration_in_frames = dur;
+        next.duration_in_frames = dur;
     }
     if let Some(c) = patch.color {
         check_vec3_finite(c, "color")?;
-        light.color = c;
+        next.color = c;
     }
     if let Some(intensity) = patch.intensity {
         if !intensity.is_finite() || intensity < 0.0 {
@@ -209,10 +210,10 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`intensity` must be finite and >= 0".into(),
             });
         }
-        light.intensity = intensity;
+        next.intensity = intensity;
     }
     if let Some(falloff_str) = &patch.falloff {
-        light.falloff =
+        next.falloff =
             LightFalloff::from_str_id(falloff_str).ok_or_else(|| SessionError::Invalid {
                 reason: format!("unknown light falloff `{falloff_str}`"),
             })?;
@@ -223,7 +224,7 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`radius` must be finite and > 0".into(),
             });
         }
-        light.radius = radius;
+        next.radius = radius;
     }
     if let Some(dist) = patch.falloff_distance {
         if !dist.is_finite() || dist <= 0.0 {
@@ -231,7 +232,7 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`falloffDistance` must be finite and > 0".into(),
             });
         }
-        light.falloff_distance = dist;
+        next.falloff_distance = dist;
     }
     if let Some(cone) = patch.cone_angle_deg {
         if !cone.is_finite() || !(1.0..=178.0).contains(&cone) {
@@ -239,7 +240,7 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`coneAngleDeg` must be finite in [1, 178]".into(),
             });
         }
-        light.cone_angle_deg = cone;
+        next.cone_angle_deg = cone;
     }
     if let Some(feather) = patch.cone_feather {
         if !feather.is_finite() || !(0.0..=1.0).contains(&feather) {
@@ -247,10 +248,10 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`coneFeather` must be finite in [0, 1]".into(),
             });
         }
-        light.cone_feather = feather;
+        next.cone_feather = feather;
     }
     if let Some(casts) = patch.casts_shadows {
-        light.casts_shadows = casts;
+        next.casts_shadows = casts;
     }
     if let Some(darkness) = patch.shadow_darkness {
         if !darkness.is_finite() || !(0.0..=1.0).contains(&darkness) {
@@ -258,7 +259,7 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`shadowDarkness` must be finite in [0, 1]".into(),
             });
         }
-        light.shadow_darkness = darkness;
+        next.shadow_darkness = darkness;
     }
     if let Some(diff) = patch.shadow_diffusion {
         if !diff.is_finite() || !(0.0..=16.0).contains(&diff) {
@@ -266,7 +267,7 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`shadowDiffusion` must be finite in [0, 16]".into(),
             });
         }
-        light.shadow_diffusion = diff;
+        next.shadow_diffusion = diff;
     }
     if let Some(bias) = patch.shadow_bias {
         if !bias.is_finite() || !(0.0..=0.1).contains(&bias) {
@@ -274,26 +275,27 @@ fn apply_light_patch(light: &mut Light3D, patch: &Light3dPatch) -> Result<(), Se
                 reason: "`shadowBias` must be finite in [0, 0.1]".into(),
             });
         }
-        light.shadow_bias = bias;
+        next.shadow_bias = bias;
     }
     if let Some(pos) = patch.position {
         check_vec3_finite(pos, "position")?;
-        light.position = pos;
+        next.position = pos;
     }
     if let Some(target) = patch.target {
         check_vec3_finite(target, "target")?;
-        light.target = target;
+        next.target = target;
     }
     if let Some(dir) = patch.direction {
         check_vec3_finite(dir, "direction")?;
-        light.direction = dir;
+        next.direction = dir;
     }
     if let Some(parent_id) = &patch.parent_id {
-        light.parent_id = (!parent_id.is_empty()).then(|| parent_id.clone());
+        next.parent_id = (!parent_id.is_empty()).then(|| parent_id.clone());
     }
     if let Some(enabled) = patch.enabled {
-        light.enabled = enabled;
+        next.enabled = enabled;
     }
+    *light = next;
     Ok(())
 }
 

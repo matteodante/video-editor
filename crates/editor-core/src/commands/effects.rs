@@ -32,6 +32,7 @@ pub(super) fn exec(
             list.push(Effect {
                 id: effect_id.clone(),
                 kind: kind.clone(),
+                enabled: true,
                 params: param_map,
             });
             delta.changes.push(ChangeKind::Effects);
@@ -94,6 +95,31 @@ pub(super) fn exec(
                 effect_id: effect_id.clone(),
                 param: param.clone(),
                 old_value,
+            })
+        }
+        Command::SetEffectEnabled {
+            composition_id,
+            item_id,
+            effect_id,
+            enabled,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let list = find_effects_mut(tl, item_id)?;
+            let eff = list
+                .iter_mut()
+                .find(|e| e.id == *effect_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("effect `{effect_id}` on `{item_id}`"),
+                })?;
+            let old_enabled = eff.enabled;
+            eff.enabled = *enabled;
+            delta.changes.push(ChangeKind::Effects);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreEffectEnabled {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                effect_id: effect_id.clone(),
+                old_enabled,
             })
         }
         Command::ReorderEffects {
@@ -308,6 +334,31 @@ pub(super) fn apply_inverse(
                     eff.params.remove(param);
                 }
             }
+            Ok(SessionDelta {
+                revision: 0,
+                command: delta_command.to_owned(),
+                composition_id: composition_id.clone(),
+                changes: vec![ChangeKind::Effects],
+                affected_item_ids: vec![item_id.clone()],
+                affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
+            })
+        }
+        InverseOp::RestoreEffectEnabled {
+            composition_id,
+            item_id,
+            effect_id,
+            old_enabled,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let list = find_effects_mut(tl, item_id)?;
+            let eff = list
+                .iter_mut()
+                .find(|e| e.id == *effect_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("effect `{effect_id}` on `{item_id}`"),
+                })?;
+            eff.enabled = *old_enabled;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),

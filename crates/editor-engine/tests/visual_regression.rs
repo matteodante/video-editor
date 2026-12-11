@@ -1105,11 +1105,13 @@ fn visual_05_fp32_hdr_tonemap() {
                 Effect {
                     id: "exp".into(),
                     kind: "gpu-exposure".into(),
+                    enabled: true,
                     params: exp_params,
                 },
                 Effect {
                     id: "sat".into(),
                     kind: "gpu-saturation".into(),
+                    enabled: true,
                     params: sat_params,
                 },
             ],
@@ -1227,6 +1229,7 @@ fn visual_06_hue_curves_secondary_grade() {
             &[Effect {
                 id: "hc".into(),
                 kind: "gpu-hue-curves".into(),
+                enabled: true,
                 params,
             }],
             f64::from(W),
@@ -2305,6 +2308,7 @@ fn visual_14_chroma_and_luma_keyer() {
             &[Effect {
                 id: "ck".into(),
                 kind: "gpu-chroma-key".into(),
+                enabled: true,
                 params: ck_params,
             }],
             f64::from(W),
@@ -2323,6 +2327,7 @@ fn visual_14_chroma_and_luma_keyer() {
             &[Effect {
                 id: "lk".into(),
                 kind: "gpu-luma-key".into(),
+                enabled: true,
                 params: lk_params,
             }],
             f64::from(W),

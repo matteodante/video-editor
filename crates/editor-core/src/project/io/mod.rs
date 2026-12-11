@@ -19,7 +19,7 @@ pub use keyframes::{
 };
 #[cfg(test)]
 pub(crate) use patch::PatchTargets;
-pub(crate) use patch::patch_targets;
+pub(crate) use patch::{ShadowRemovalMap, patch_targets};
 pub use patch::{
     apply_compat_json_patch, document_revision, merge_non_engine_metadata,
     merge_non_engine_metadata_overlay, saved_project_json,

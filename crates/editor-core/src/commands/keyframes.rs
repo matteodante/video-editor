@@ -129,7 +129,10 @@ pub(super) fn exec(
             let old = tl.keyframes.get(item_id).cloned();
             if let Some(entry) = tl.keyframes.get_mut(item_id) {
                 entry.lanes.retain(|l| l.property != prop_id);
-                if entry.lanes.is_empty() && entry.links.is_empty() && entry.expressions.is_empty()
+                if entry.lanes.is_empty()
+                    && entry.links.is_empty()
+                    && entry.expressions.is_empty()
+                    && entry.controls.is_empty()
                 {
                     tl.keyframes.remove(item_id);
                 }

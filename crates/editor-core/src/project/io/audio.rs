@@ -556,7 +556,13 @@ pub(super) fn insert_audio_fade_fields(
 }
 
 pub(super) fn insert_eq_fields(m: &mut Map<String, Value>, eq: &AudioEqSettings, prefix: &str) {
-    let k = |name: &str| format!("{prefix}{name}");
+    let k = |name: &str| -> String {
+        if prefix.is_empty() {
+            lower_first(name)
+        } else {
+            format!("{prefix}{name}")
+        }
+    };
     m.insert(k("Enabled"), Value::Bool(eq.enabled));
     m.insert(k("OutputGainDb"), json!(eq.output_gain_db));
     m.insert(k("Band1Enabled"), Value::Bool(eq.band1_enabled));
@@ -567,10 +573,10 @@ pub(super) fn insert_eq_fields(m: &mut Map<String, Value>, eq: &AudioEqSettings,
     m.insert(k("Band1FrequencyHz"), json!(eq.band1_freq_hz));
     m.insert(k("Band1GainDb"), json!(eq.band1_gain_db));
     m.insert(k("Band1Q"), json!(eq.band1_q));
-    m.insert(k("Band1SlopeDb"), json!(eq.band1_slope_db));
+    m.insert(k("Band1SlopeDbPerOct"), json!(eq.band1_slope_db));
     m.insert(k("LowCutEnabled"), Value::Bool(eq.low_cut_enabled));
     m.insert(k("LowCutFrequencyHz"), json!(eq.low_cut_freq_hz));
-    m.insert(k("LowCutSlopeDb"), json!(eq.low_cut_slope_db));
+    m.insert(k("LowCutSlopeDbPerOct"), json!(eq.low_cut_slope_db));
     m.insert(k("LowEnabled"), Value::Bool(eq.low_enabled));
     m.insert(k("LowType"), Value::String(eq_band_str(eq.low_type).into()));
     m.insert(k("LowFrequencyHz"), json!(eq.low_freq_hz));
@@ -609,10 +615,10 @@ pub(super) fn insert_eq_fields(m: &mut Map<String, Value>, eq: &AudioEqSettings,
     m.insert(k("Band6FrequencyHz"), json!(eq.band6_freq_hz));
     m.insert(k("Band6GainDb"), json!(eq.band6_gain_db));
     m.insert(k("Band6Q"), json!(eq.band6_q));
-    m.insert(k("Band6SlopeDb"), json!(eq.band6_slope_db));
+    m.insert(k("Band6SlopeDbPerOct"), json!(eq.band6_slope_db));
     m.insert(k("HighCutEnabled"), Value::Bool(eq.high_cut_enabled));
     m.insert(k("HighCutFrequencyHz"), json!(eq.high_cut_freq_hz));
-    m.insert(k("HighCutSlopeDb"), json!(eq.high_cut_slope_db));
+    m.insert(k("HighCutSlopeDbPerOct"), json!(eq.high_cut_slope_db));
 }
 
 pub(super) fn audio_item_to_value(aud: &AudioItem) -> Value {

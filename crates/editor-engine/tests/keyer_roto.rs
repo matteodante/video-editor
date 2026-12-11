@@ -195,6 +195,7 @@ fn chroma_key_end_to_end_core_matte_choke_spill_and_views() {
         Effect {
             id: "ck".into(),
             kind: "gpu-chroma-key".into(),
+            enabled: true,
             params,
         }
     };
@@ -269,6 +270,7 @@ fn luma_key_end_to_end_threshold_invert_views_and_hdr() {
         Effect {
             id: "lk".into(),
             kind: "gpu-luma-key".into(),
+            enabled: true,
             params,
         }
     };

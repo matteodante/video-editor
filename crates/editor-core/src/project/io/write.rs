@@ -23,7 +23,7 @@ use crate::audio_dsp::AudioEqSettings;
 use crate::lottie::LoopMode;
 use crate::timeline::motion_blur::SmoothSlowMotion;
 use crate::timeline::speed::{Ease, SpeedCurve};
-use crate::transitions::Timing;
+use crate::transitions::{Property as TransitionProperty, Timing};
 use serde_json::{Map, Value, json};
 
 pub fn serialize_project(project: &Project) -> Result<String, ProjectError> {
@@ -352,16 +352,26 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
                 m.insert("motionBlur".into(), Value::Object(mbm));
             }
             if !shadow_pieces.is_empty() || !shadow_ranges.is_empty() {
+                let pieces: Vec<Value> = shadow_pieces
+                    .iter()
+                    .map(|p| {
+                        let mut pm = Map::new();
+                        pm.insert("jobId".into(), Value::String(p.job_id.clone()));
+                        pm.insert("startFrame".into(), json!(p.start_frame));
+                        pm.insert("frames".into(), json!(p.frames));
+                        if let Some(name) = &p.file_name {
+                            pm.insert("fileName".into(), Value::String(name.clone()));
+                        }
+                        if let Some(path) = &p.path {
+                            pm.insert("path".into(), Value::String(path.clone()));
+                        }
+                        Value::Object(pm)
+                    })
+                    .collect();
                 m.insert(
                     "shadowRemoval".into(),
                     json!({
-                        "pieces": shadow_pieces.iter().map(|p| json!({
-                            "jobId": p.job_id,
-                            "startFrame": p.start_frame,
-                            "frames": p.frames,
-                            "fileName": p.file_name,
-                            "path": p.path,
-                        })).collect::<Vec<_>>(),
+                        "pieces": pieces,
                         "ranges": shadow_ranges.iter().map(|r| json!({
                             "jobId": r.job_id,
                             "startFrame": r.start_frame,
@@ -571,6 +581,24 @@ fn timeline_to_value(
             if let Some(a) = tr.alignment {
                 tm.insert("alignment".into(), json!(a));
             }
+            if !tr.properties.is_empty() {
+                let mut pm = Map::new();
+                for (k, v) in &tr.properties {
+                    let pv = match v {
+                        TransitionProperty::Number(n) => json!(*n),
+                        TransitionProperty::List(list) => Value::Array(
+                            list.iter()
+                                .map(|item| match item {
+                                    Some(n) => json!(*n),
+                                    None => Value::Null,
+                                })
+                                .collect(),
+                        ),
+                    };
+                    pm.insert(k.clone(), pv);
+                }
+                tm.insert("properties".into(), Value::Object(pm));
+            }
             Value::Object(tm)
         })
         .collect();
@@ -584,7 +612,7 @@ fn timeline_to_value(
     out.insert("masterBusDb".into(), json!(master_bus_db));
     if let Some(eq) = bus_audio_eq {
         let mut eqm = Map::new();
-        insert_eq_fields(&mut eqm, eq, "audioEq");
+        insert_eq_fields(&mut eqm, eq, "");
         out.insert("busAudioEq".into(), Value::Object(eqm));
     }
     if !tl.audio_buses.is_empty() {
@@ -735,7 +763,7 @@ pub(super) fn composition_to_value(id: &str, c: &Composition) -> Value {
     tl_val
 }
 
-pub(super) fn project_to_value(project: &Project) -> Value {
+pub(crate) fn project_to_value(project: &Project) -> Value {
     let mut comp_keys: Vec<&String> = project.compositions.keys().collect();
     comp_keys.sort();
     let comps = Value::Array(

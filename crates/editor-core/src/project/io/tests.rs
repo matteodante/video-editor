@@ -1334,3 +1334,1122 @@ fn cameras_are_engine_owned_through_json_patches_and_round_trip() {
     assert_eq!(reparsed.timeline.cameras(), parsed.timeline.cameras());
     assert!(reparsed.timeline.cameras()[0].dof.enabled);
 }
+
+#[test]
+fn shadow_removal_preserves_mark_pending_and_extra_fields_through_session_patch_and_save() {
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p-shadow",
+        "name": "Shadow Test",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "v1", "order": 0, "visible": true }],
+            "items": [{
+                "id": "clip-1",
+                "trackId": "v1",
+                "from": 0,
+                "durationInFrames": 120,
+                "type": "video",
+                "mediaId": "m1",
+                "src": "clip.mp4",
+                "sourceWidth": 1920,
+                "sourceHeight": 1080,
+                "sourceFps": 30,
+                "sourceStart": 0,
+                "sourceDuration": 120,
+                "shadowRemoval": {
+                    "mark": { "x": 0.4, "y": 0.6, "sourceFrame": 12, "radius": 0.08 },
+                    "pending": [{
+                        "attemptId": "att-1",
+                        "uploadId": "up-1",
+                        "startFrame": 0,
+                        "frames": 60,
+                        "ranges": [{ "startFrame": 0, "endFrame": 60 }],
+                        "passJobId": "pass-1",
+                        "credits": 12,
+                        "segments": [{ "start": 0, "end": 60 }],
+                        "startedAt": "2026-12-11T00:00:00Z"
+                    }],
+                    "ranges": [{
+                        "startFrame": 0,
+                        "endFrame": 60,
+                        "credits": 12,
+                        "jobId": "job-1",
+                        "passJobId": "pass-1",
+                        "customRangeTag": "r-ok"
+                    }],
+                    "pieces": [{
+                        "jobId": "job-1",
+                        "path": "clean/job-1.mp4",
+                        "startFrame": 0,
+                        "frames": 60,
+                        "availableUntil": "2026-12-20T00:00:00Z",
+                        "customPieceTag": "p-ok"
+                    }],
+                    "extraRootFlag": true
+                }
+            }]
+        }
+    })
+    .to_string();
+
+    let mut session = Session::from_json(&doc, 1).expect("open session");
+    let out_val: serde_json::Value =
+        serde_json::from_str(&session.to_json().expect("to_json")).expect("parse out");
+    let sr = &out_val["timeline"]["items"][0]["shadowRemoval"];
+    assert_eq!(sr["mark"]["sourceFrame"], 12);
+    assert_eq!(sr["pending"][0]["attemptId"], "att-1");
+    assert_eq!(sr["ranges"][0]["credits"], 12);
+    assert_eq!(sr["ranges"][0]["passJobId"], "pass-1");
+    assert_eq!(sr["ranges"][0]["customRangeTag"], "r-ok");
+    assert_eq!(sr["pieces"][0]["availableUntil"], "2026-12-20T00:00:00Z");
+    assert_eq!(sr["pieces"][0]["customPieceTag"], "p-ok");
+    assert_eq!(sr["extraRootFlag"], true);
+
+    // Compat JSON patch preserves all shadowRemoval fields.
+    let (_, patched_json) = apply_compat_json_patch(
+        session.project(),
+        Some(&doc),
+        r#"{"ops":[{"op":"set","key":"masterBusDb","value":-3.0}]}"#,
+    )
+    .expect("patch");
+    let patched_val: serde_json::Value = serde_json::from_str(&patched_json).expect("json");
+    let psr = &patched_val["timeline"]["items"][0]["shadowRemoval"];
+    assert_eq!(psr["mark"]["x"], 0.4);
+    assert_eq!(psr["pending"][0]["uploadId"], "up-1");
+    assert_eq!(psr["ranges"][0]["passJobId"], "pass-1");
+    assert_eq!(psr["pieces"][0]["availableUntil"], "2026-12-20T00:00:00Z");
+
+    // Save with editor overlay that clears `pending` (clean finished) must NOT resurrect stale `pending`
+    // from disk `prior`, while keeping `mark`, `credits`, `passJobId`, `availableUntil`.
+    let mut editor_done: serde_json::Value = serde_json::from_str(&doc).expect("parse doc");
+    editor_done["timeline"]["items"][0]["shadowRemoval"]
+        .as_object_mut()
+        .expect("sr obj")
+        .remove("pending");
+    editor_done["timeline"]["items"][0]["shadowRemoval"]["mark"]["radius"] =
+        serde_json::json!(0.12);
+    let saved = saved_project_json(
+        &session.project().to_json().expect("engine json"),
+        Some(&doc),
+        Some(&editor_done.to_string()),
+        2,
+    )
+    .expect("save");
+    let saved_val: serde_json::Value = serde_json::from_str(&saved).expect("parse saved");
+    let ssr = &saved_val["timeline"]["items"][0]["shadowRemoval"];
+    assert!(
+        ssr.get("pending").is_none(),
+        "cleared pending must stay gone"
+    );
+    assert_eq!(ssr["mark"]["radius"], 0.12);
+    assert_eq!(ssr["ranges"][0]["credits"], 12);
+    assert_eq!(ssr["ranges"][0]["passJobId"], "pass-1");
+    assert_eq!(ssr["pieces"][0]["availableUntil"], "2026-12-20T00:00:00Z");
+
+    // Session ApplyJsonPatch updating shadowRemoval + undo/redo round-trip.
+    let patch_cmd = Command::ApplyJsonPatch {
+        composition_id: None,
+        patch_json: serde_json::json!({
+            "ops": [{
+                "op": "upsert",
+                "in": "items",
+                "value": editor_done["timeline"]["items"][0]
+            }]
+        })
+        .to_string(),
+    };
+    session.apply(patch_cmd, None).expect("apply shadow patch");
+    let after_val: serde_json::Value =
+        serde_json::from_str(&session.to_json().expect("to_json")).expect("parse");
+    assert!(
+        after_val["timeline"]["items"][0]["shadowRemoval"]
+            .get("pending")
+            .is_none()
+    );
+    assert_eq!(
+        after_val["timeline"]["items"][0]["shadowRemoval"]["mark"]["radius"],
+        0.12
+    );
+
+    session.undo(None).expect("undo shadow patch");
+    let undone_val: serde_json::Value =
+        serde_json::from_str(&session.to_json().expect("to_json")).expect("parse");
+    assert_eq!(
+        undone_val["timeline"]["items"][0]["shadowRemoval"]["pending"][0]["attemptId"],
+        "att-1"
+    );
+    assert_eq!(
+        undone_val["timeline"]["items"][0]["shadowRemoval"]["mark"]["radius"],
+        0.08
+    );
+}
+
+#[test]
+fn bus_audio_eq_and_all_four_eq_slopes_round_trip() {
+    let doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p-eq",
+        "name": "EQ Roundtrip",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "busAudioEq": {
+                "enabled": true,
+                "outputGainDb": -1.5,
+                "band1Enabled": true,
+                "band1SlopeDbPerOct": 24,
+                "lowCutEnabled": true,
+                "lowCutFrequencyHz": 95.0,
+                "lowCutSlopeDbPerOct": 18,
+                "lowGainDb": 3.25,
+                "band6Enabled": true,
+                "band6SlopeDbPerOct": 6,
+                "highCutEnabled": true,
+                "highCutFrequencyHz": 12000.0,
+                "highCutSlopeDbPerOct": 24
+            },
+            "tracks": [{ "id": "a1", "order": 0, "visible": true }],
+            "items": [{
+                "id": "aud-1",
+                "trackId": "a1",
+                "from": 0,
+                "durationInFrames": 60,
+                "type": "audio",
+                "mediaId": "m1",
+                "audioEqEnabled": true,
+                "audioEqBand1SlopeDbPerOct": 24,
+                "audioEqLowCutSlopeDbPerOct": 18,
+                "audioEqBand6SlopeDbPerOct": 6,
+                "audioEqHighCutSlopeDbPerOct": 24,
+                "audioEqLowGainDb": 2.5
+            }],
+            "compositions": [{
+                "id": "sub-1",
+                "width": 640,
+                "height": 360,
+                "fps": 30,
+                "durationInFrames": 60,
+                "busAudioEq": {
+                    "enabled": true,
+                    "lowGainDb": -4.0,
+                    "band1SlopeDbPerOct": 18,
+                    "lowCutSlopeDbPerOct": 6,
+                    "band6SlopeDbPerOct": 24,
+                    "highCutSlopeDbPerOct": 18
+                },
+                "tracks": [],
+                "items": []
+            }]
+        }
+    })
+    .to_string();
+
+    let p1 = Project::parse(&doc).expect("parse eq");
+    let json1 = p1.to_json().expect("serialize eq");
+    let p2 = Project::parse(&json1).expect("reparse eq");
+
+    let eq_root = p2.bus_audio_eq.as_ref().expect("root bus eq");
+    assert!(eq_root.enabled);
+    assert_eq!(eq_root.output_gain_db, -1.5);
+    assert_eq!(eq_root.low_gain_db, 3.25);
+    assert_eq!(eq_root.band1_slope_db, 24);
+    assert_eq!(eq_root.low_cut_slope_db, 18);
+    assert_eq!(eq_root.band6_slope_db, 6);
+    assert_eq!(eq_root.high_cut_slope_db, 24);
+
+    let eq_clip = p2.timeline.audio[0].eq.as_ref().expect("clip eq");
+    assert_eq!(eq_clip.band1_slope_db, 24);
+    assert_eq!(eq_clip.low_cut_slope_db, 18);
+    assert_eq!(eq_clip.band6_slope_db, 6);
+    assert_eq!(eq_clip.high_cut_slope_db, 24);
+    assert_eq!(eq_clip.low_gain_db, 2.5);
+
+    let eq_sub = p2.compositions["sub-1"]
+        .bus_audio_eq
+        .as_ref()
+        .expect("sub bus eq");
+    assert_eq!(eq_sub.low_gain_db, -4.0);
+    assert_eq!(eq_sub.band1_slope_db, 18);
+    assert_eq!(eq_sub.low_cut_slope_db, 6);
+    assert_eq!(eq_sub.band6_slope_db, 24);
+    assert_eq!(eq_sub.high_cut_slope_db, 18);
+
+    // Must also survive apply_compat_json_patch without wiping busAudioEq or slopes.
+    let (patched, _) = apply_compat_json_patch(
+        &p2,
+        None,
+        r#"{"ops":[{"op":"set","key":"masterBusDb","value":-2.0}]}"#,
+    )
+    .expect("patch eq");
+    assert_eq!(patched.bus_audio_eq, p2.bus_audio_eq);
+    assert_eq!(patched.timeline.audio[0].eq, p2.timeline.audio[0].eq);
+}
+
+#[test]
+fn deleted_lights_do_not_resurrect_on_save_or_patch() {
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let initial = project(
+        "",
+        r#", "lights": [{"id": "l1", "name": "Key", "trackId": "track-0", "from": 0, "durationInFrames": 30, "kind": "spot"}]"#,
+    );
+    let mut session = Session::from_json(&initial, 1).expect("open");
+    assert_eq!(session.project().timeline.lights().len(), 1);
+
+    session
+        .apply(
+            Command::RemoveLight3d {
+                composition_id: None,
+                light_id: "l1".into(),
+            },
+            None,
+        )
+        .expect("remove light");
+    assert!(session.project().timeline.lights().is_empty());
+
+    let engine_json = session.to_json().expect("to_json");
+    let saved = saved_project_json(&engine_json, Some(&initial), Some(&initial), 2).expect("save");
+    let reparsed = Project::parse(&saved).expect("reparse");
+    assert!(
+        reparsed.timeline.lights().is_empty(),
+        "deleted light must not resurrect from prior or editor overlay"
+    );
+}
+
+#[test]
+fn disabled_effects_preserved_and_toggled_via_set_effect_enabled() {
+    use crate::commands::{COMMAND_CATALOG, Command, normalize_command_json};
+    use crate::effects::{passes, resolve_animated_effects};
+    use crate::session::Session;
+
+    assert!(
+        COMMAND_CATALOG.iter().any(|m| m.name == "setEffectEnabled"),
+        "missing setEffectEnabled in COMMAND_CATALOG"
+    );
+
+    let initial = project(
+        r#"{"id":"img-1","type":"image","trackId":"track-0","from":0,"durationInFrames":60,"mediaId":"m0","sourceWidth":320,"sourceHeight":180,
+            "effects":[
+                {"id":"fx-on","enabled":true,"effect":{"type":"gpu-effect","gpuEffectType":"gpu-brightness","params":{"amount":0.2}}},
+                {"id":"fx-off","enabled":false,"effect":{"type":"gpu-effect","gpuEffectType":"gpu-contrast","params":{"amount":1.5}}}
+            ]}"#,
+        "",
+    );
+    let mut session = Session::from_json(&initial, 1).expect("open");
+    let layer = session.project().timeline.layer("img-1").expect("layer");
+    assert_eq!(layer.effects.len(), 2);
+    assert!(layer.effects[0].enabled);
+    assert!(!layer.effects[1].enabled);
+
+    // Evaluation helpers skip disabled effects.
+    let resolved = resolve_animated_effects(&layer.effects, None, 0.0);
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0].id, "fx-on");
+    let planned = passes(&layer.effects, 320.0, 180.0, 0.0).expect("passes");
+    assert_eq!(planned.len(), 1);
+
+    // Serialization and compat JSON patch preserve disabled effects.
+    let round_tripped = Project::parse(&session.to_json().expect("json")).expect("reparse");
+    assert_eq!(
+        round_tripped
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects
+            .len(),
+        2
+    );
+    assert!(
+        !round_tripped
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects[1]
+            .enabled
+    );
+
+    let (_, patched_json) = apply_compat_json_patch(
+        session.project(),
+        None,
+        r#"{"ops":[{"op":"set","key":"masterBusDb","value":-1.0}]}"#,
+    )
+    .expect("patch");
+    let patched = Project::parse(&patched_json).expect("reparse patched");
+    assert_eq!(
+        patched
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects
+            .len(),
+        2
+    );
+    assert!(!patched.timeline.layer("img-1").expect("layer").effects[1].enabled);
+
+    // Toggle via camelCase JSON and snake_case JSON (without composition_id, as ofx-commands.ts sends).
+    let enable_cmd: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setEffectEnabled",
+        "itemId": "img-1",
+        "effectId": "fx-off",
+        "enabled": true
+    })))
+    .expect("deserialize camelCase");
+    session.apply(enable_cmd, None).expect("enable effect");
+    assert!(
+        session
+            .project()
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects[1]
+            .enabled
+    );
+
+    let disable_cmd: Command = serde_json::from_value(serde_json::json!({
+        "op": "setEffectEnabled",
+        "item_id": "img-1",
+        "effect_id": "fx-on",
+        "enabled": false
+    }))
+    .expect("deserialize snake_case");
+    session.apply(disable_cmd, None).expect("disable effect");
+    assert!(
+        !session
+            .project()
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects[0]
+            .enabled
+    );
+
+    session.undo(None).expect("undo disable");
+    assert!(
+        session
+            .project()
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects[0]
+            .enabled
+    );
+    session.undo(None).expect("undo enable");
+    assert!(
+        !session
+            .project()
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects[1]
+            .enabled
+    );
+    session.redo(None).expect("redo enable");
+    assert!(
+        session
+            .project()
+            .timeline
+            .layer("img-1")
+            .expect("layer")
+            .effects[1]
+            .enabled
+    );
+}
+
+#[test]
+fn transition_properties_round_trip_and_add_transition_spec() {
+    use crate::commands::{Command, NewTransitionSpec, TransitionPropertySpec};
+    use crate::session::Session;
+    use crate::transitions::Property as TransitionProperty;
+
+    let initial = project(
+        r#"{"id":"c1","type":"image","trackId":"track-0","from":0,"durationInFrames":60,"mediaId":"m0"},
+           {"id":"c2","type":"image","trackId":"track-0","from":60,"durationInFrames":60,"mediaId":"m0"}"#,
+        "",
+    );
+    let mut session = Session::from_json(&initial, 1).expect("open");
+    let mut props = BTreeMap::new();
+    props.insert("softness".into(), TransitionPropertySpec::Number(0.35));
+    props.insert(
+        "stops".into(),
+        TransitionPropertySpec::List(vec![Some(0.0), None, Some(1.0)]),
+    );
+    session
+        .apply(
+            Command::AddTransition {
+                composition_id: None,
+                transition: NewTransitionSpec {
+                    id: "tr-1".into(),
+                    track_id: "track-0".into(),
+                    left_clip_id: "c1".into(),
+                    right_clip_id: "c2".into(),
+                    presentation: "fade".into(),
+                    duration_in_frames: 20.0,
+                    timing: Some("ease-in-out".into()),
+                    direction: None,
+                    alignment: Some(0.5),
+                    properties: Some(Box::new(props)),
+                },
+            },
+            None,
+        )
+        .expect("add transition");
+
+    let saved = session.to_json().expect("to_json");
+    let reparsed = Project::parse(&saved).expect("reparse");
+    let tr = &reparsed.timeline.transitions[0];
+    assert_eq!(
+        tr.properties.get("softness"),
+        Some(&TransitionProperty::Number(0.35))
+    );
+    assert_eq!(
+        tr.properties.get("stops"),
+        Some(&TransitionProperty::List(vec![Some(0.0), None, Some(1.0)]))
+    );
+}
+
+#[test]
+fn clear_keyframe_lane_and_disable_time_remap_preserve_expression_controls() {
+    use crate::commands::{Command, CommandPropertyValue};
+    use crate::session::Session;
+    use crate::template::ControlValue;
+
+    let initial = project(
+        r#"{"id":"comp-layer","type":"composition","trackId":"track-0","from":0,"durationInFrames":60,
+            "compositionId":"sub","compositionWidth":320,"compositionHeight":180}"#,
+        r#", "compositions":[{"id":"sub","width":320,"height":180,"fps":30,"durationInFrames":60,"tracks":[],"items":[]}]"#,
+    );
+    let mut session = Session::from_json(&initial, 1).expect("open");
+    session
+        .apply(
+            Command::SetExpressionControl {
+                composition_id: None,
+                item_id: "comp-layer".into(),
+                control_id: "ctrl-1".into(),
+                name: Some("Gain".into()),
+                kind: "slider".into(),
+                value: ControlValue::Number(42.0),
+            },
+            None,
+        )
+        .expect("set control");
+    session
+        .apply(
+            Command::SetKeyframe {
+                composition_id: None,
+                item_id: "comp-layer".into(),
+                property: "opacity".into(),
+                frame: 0.0,
+                value: CommandPropertyValue::Scalar(0.5),
+                easing: "linear".into(),
+            },
+            None,
+        )
+        .expect("set kf");
+    session
+        .apply(
+            Command::ClearKeyframeLane {
+                composition_id: None,
+                item_id: "comp-layer".into(),
+                property: "opacity".into(),
+            },
+            None,
+        )
+        .expect("clear lane");
+    assert_eq!(
+        session.project().timeline.keyframes["comp-layer"]
+            .controls
+            .len(),
+        1,
+        "ClearKeyframeLane must preserve Expression Controls"
+    );
+
+    session
+        .apply(
+            Command::SetTimeRemap {
+                composition_id: None,
+                item_id: "comp-layer".into(),
+                enabled: true,
+                seconds: Some(0.5),
+                frame: None,
+            },
+            None,
+        )
+        .expect("enable time remap");
+    session
+        .apply(
+            Command::SetTimeRemap {
+                composition_id: None,
+                item_id: "comp-layer".into(),
+                enabled: false,
+                seconds: None,
+                frame: None,
+            },
+            None,
+        )
+        .expect("disable time remap");
+    assert_eq!(
+        session.project().timeline.keyframes["comp-layer"]
+            .controls
+            .len(),
+        1,
+        "SetTimeRemap(false) must preserve Expression Controls"
+    );
+}
+
+#[test]
+fn create_and_delete_composition_undo_on_root_and_refuse_referenced_delete() {
+    use crate::commands::{Command, NewLayerKind, NewLayerSpec};
+    use crate::session::Session;
+
+    let mut session = Session::from_json(&project("", ""), 1).expect("open");
+    session
+        .apply(
+            Command::CreateComposition {
+                id: "c1".into(),
+                fps: 30.0,
+                duration_in_frames: 90,
+                width: 640.0,
+                height: 360.0,
+            },
+            None,
+        )
+        .expect("create comp");
+    assert_eq!(session.undo_depth(None), 1);
+    assert_eq!(session.undo_depth(Some("c1")), 0);
+    session.undo(None).expect("undo create on root");
+    assert!(!session.project().compositions.contains_key("c1"));
+    session.redo(None).expect("redo create on root");
+    assert!(session.project().compositions.contains_key("c1"));
+
+    // Reference c1 from a root layer: DeleteComposition must refuse.
+    session
+        .apply(
+            Command::AddLayer {
+                composition_id: None,
+                spec: NewLayerSpec {
+                    id: "ref-layer".into(),
+                    track_id: "track-0".into(),
+                    from: 0,
+                    duration_in_frames: 60,
+                    payload: NewLayerKind::Composition {
+                        composition_id: "c1".into(),
+                        width: 640.0,
+                        height: 360.0,
+                    },
+                    source_size: None,
+                    is_guide: None,
+                },
+            },
+            None,
+        )
+        .expect("add comp layer");
+    assert!(
+        session
+            .apply(Command::DeleteComposition { id: "c1".into() }, None)
+            .is_err(),
+        "DeleteComposition must refuse while referenced"
+    );
+
+    // Removing the layer allows deleting c1 and undoing on root restores it.
+    session
+        .apply(
+            Command::RemoveItem {
+                composition_id: None,
+                item_id: "ref-layer".into(),
+            },
+            None,
+        )
+        .expect("remove ref");
+    session
+        .apply(Command::DeleteComposition { id: "c1".into() }, None)
+        .expect("delete unreferenced comp");
+    assert!(!session.project().compositions.contains_key("c1"));
+    session.undo(None).expect("undo delete on root");
+    assert!(session.project().compositions.contains_key("c1"));
+}
+
+#[test]
+fn seven_commands_are_atomic_on_validation_error() {
+    use crate::commands::Command;
+    use crate::commands::audio::ChannelTarget;
+    use crate::commands::scene3d::{Camera3dPatch, CameraDofPatch};
+    use crate::commands::scene3d_lights::Light3dPatch;
+    use crate::commands::track::{PointTrackBindTarget, PointTrackSource};
+    use crate::session::Session;
+    use crate::track::{
+        MaskTrackCurve, MaskTrackSample, PlanarTrackCurve, PlanarTrackSample, PointTrackCurve,
+        TrackPathVertex, TrackPointSample,
+    };
+
+    let initial = project(
+        r#"{"id":"v1","type":"video","trackId":"track-0","from":0,"durationInFrames":60,"mediaId":"m0","src":"a.mp4","audioSrc":"embedded","sourceWidth":320,"sourceHeight":180,"sourceFps":30},
+           {"id":"msk-1","type":"shape","isMask":true,"shapeType":"rectangle","trackId":"track-0","from":0,"durationInFrames":60,"transform":{"width":100,"height":100}}"#,
+        r#", "audioBuses":[{"id":"bus-1","name":"Bus","volume":0}],
+           "cameras":[{"id":"cam-1","name":"Cam","trackId":"track-0","from":0,"durationInFrames":60,"mode":"oneNode","position":[0,0,-500],"pointOfInterest":[0,0,0]}],
+           "lights":[{"id":"light-1","name":"Key","trackId":"track-0","from":0,"durationInFrames":60,"kind":"spot"}]"#,
+    );
+    let mut session = Session::from_json(&initial, 1).expect("open");
+    let before = session.to_json().expect("before");
+
+    // 1. UpdateCamera: valid name + invalid focal_length_mm
+    assert!(
+        session
+            .apply(
+                Command::UpdateCamera {
+                    composition_id: None,
+                    camera_id: "cam-1".into(),
+                    patch: Box::new(Camera3dPatch {
+                        name: Some("Mutated".into()),
+                        focal_length_mm: Some(-10.0),
+                        dof: Some(CameraDofPatch {
+                            enabled: Some(true),
+                            focus_distance: None,
+                            aperture: None,
+                            blur_level: None,
+                            f_stop: None,
+                        }),
+                        ..Default::default()
+                    }),
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after cam"), before);
+
+    // 2. UpdateLight3d: valid name + invalid intensity
+    assert!(
+        session
+            .apply(
+                Command::UpdateLight3d {
+                    composition_id: None,
+                    light_id: "light-1".into(),
+                    patch: Box::new(Light3dPatch {
+                        name: Some("Mutated".into()),
+                        intensity: Some(-5.0),
+                        ..Default::default()
+                    }),
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after light"), before);
+
+    // 3. UpdateTrack: valid order + NaN volume
+    assert!(
+        session
+            .apply(
+                Command::UpdateTrack {
+                    composition_id: None,
+                    id: "track-0".into(),
+                    order: Some(9.0),
+                    visible: Some(false),
+                    solo: None,
+                    muted: None,
+                    volume: Some(f64::NAN),
+                    locked: None,
+                    sync_locked: None,
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after track"), before);
+
+    // 4. MapClipChannels: first target creates a new track, second target collides with bus-1
+    assert!(
+        session
+            .apply(
+                Command::MapClipChannels {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    targets: vec![
+                        ChannelTarget {
+                            track_id: "fresh-a1".into(),
+                            channels: vec![0],
+                            new_item_id: Some("a-ch0".into()),
+                        },
+                        ChannelTarget {
+                            track_id: "bus-1".into(),
+                            channels: vec![1],
+                            new_item_id: Some("a-ch1".into()),
+                        },
+                    ],
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after map"), before);
+
+    // 5. ApplyPointTrack: non-finite sample must not leave empty keyframe entry
+    assert!(
+        session
+            .apply(
+                Command::ApplyPointTrack {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    target: PointTrackBindTarget::Transform {
+                        apply_position: true,
+                        apply_scale: false,
+                        apply_rotation: false,
+                        offset: [0.0, 0.0],
+                    },
+                    track: PointTrackSource::Single(PointTrackCurve {
+                        reference_frame: 0,
+                        reference_position: [0.0, 0.0],
+                        samples: vec![TrackPointSample {
+                            frame: 0,
+                            position: [f64::NAN, 0.0],
+                            confidence: 1.0,
+                            occluded: false,
+                        }],
+                    }),
+                    timeline_frames: true,
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after point"), before);
+
+    // 6. ApplyPlanarTrack: second sample non-finite must not mutate layer.pin
+    let id_h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    assert!(
+        session
+            .apply(
+                Command::ApplyPlanarTrack {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    curve: PlanarTrackCurve {
+                        reference_frame: 0,
+                        reference_quad: [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0],],
+                        samples: vec![
+                            PlanarTrackSample {
+                                frame: 0,
+                                quad: [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+                                homography: id_h,
+                                confidence: 1.0,
+                                inlier_ratio: 1.0,
+                                occluded: false,
+                            },
+                            PlanarTrackSample {
+                                frame: 1,
+                                quad: [[f64::NAN, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+                                homography: id_h,
+                                confidence: 1.0,
+                                inlier_ratio: 1.0,
+                                occluded: false,
+                            },
+                        ],
+                    },
+                    rect_origin: None,
+                    rect_size: None,
+                    timeline_frames: true,
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after planar"), before);
+
+    // 7. ApplyMaskTrack: second sample invalid must not mutate mask.shape
+    let vtx = |x: f64, y: f64| TrackPathVertex {
+        position: [x, y],
+        in_handle: [0.0, 0.0],
+        out_handle: [0.0, 0.0],
+    };
+    assert!(
+        session
+            .apply(
+                Command::ApplyMaskTrack {
+                    composition_id: None,
+                    item_id: "msk-1".into(),
+                    curve: MaskTrackCurve {
+                        reference_frame: 0,
+                        width: 320.0,
+                        height: 180.0,
+                        samples: vec![
+                            MaskTrackSample {
+                                frame: 0,
+                                vertices: vec![vtx(0.0, 0.0), vtx(10.0, 0.0), vtx(5.0, 10.0)],
+                                homography: id_h,
+                                confidence: 1.0,
+                                occluded: false,
+                            },
+                            MaskTrackSample {
+                                frame: 1,
+                                vertices: vec![vtx(0.0, 0.0), vtx(10.0, 0.0)],
+                                homography: id_h,
+                                confidence: 1.0,
+                                occluded: false,
+                            },
+                        ],
+                    },
+                    timeline_frames: true,
+                },
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.to_json().expect("after mask"), before);
+}
+
+#[test]
+fn set_keyframe_works_on_cameras_and_lights_and_map_clip_channels_accepts_add_layer_video() {
+    use crate::commands::audio::ChannelTarget;
+    use crate::commands::{Command, CommandPropertyValue, NewLayerKind, NewLayerSpec};
+    use crate::session::Session;
+
+    let initial = project(
+        "",
+        r#", "cameras":[{"id":"cam-1","name":"Cam","trackId":"track-0","from":0,"durationInFrames":60,"mode":"oneNode","position":[0,0,-500],"pointOfInterest":[0,0,0]}],
+           "lights":[{"id":"light-1","name":"Key","trackId":"track-0","from":0,"durationInFrames":60,"kind":"spot"}]"#,
+    );
+    let mut session = Session::from_json(&initial, 1).expect("open");
+
+    // DATA-19: SetKeyframe on 3D camera & 3D light.
+    session
+        .apply(
+            Command::SetKeyframe {
+                composition_id: None,
+                item_id: "cam-1".into(),
+                property: "cameraZoom".into(),
+                frame: 10.0,
+                value: CommandPropertyValue::Scalar(50.0),
+                easing: "linear".into(),
+            },
+            None,
+        )
+        .expect("keyframe camera");
+    session
+        .apply(
+            Command::SetKeyframe {
+                composition_id: None,
+                item_id: "light-1".into(),
+                property: "lightIntensity".into(),
+                frame: 10.0,
+                value: CommandPropertyValue::Scalar(2.5),
+                easing: "linear".into(),
+            },
+            None,
+        )
+        .expect("keyframe light");
+    assert!(session.project().timeline.keyframes.contains_key("cam-1"));
+    assert!(session.project().timeline.keyframes.contains_key("light-1"));
+
+    // DATA-21: MapClipChannels accepts video clip added via AddLayer with media registered.
+    session
+        .apply(
+            Command::SetMediaPath {
+                media_id: "m-added".into(),
+                path: "/Volumes/SSD/clip0.mp4".into(),
+            },
+            None,
+        )
+        .expect("set media");
+    session
+        .apply(
+            Command::AddLayer {
+                composition_id: None,
+                spec: NewLayerSpec {
+                    id: "vid-added".into(),
+                    track_id: "track-0".into(),
+                    from: 0,
+                    duration_in_frames: 60,
+                    payload: NewLayerKind::Video {
+                        media_id: "m-added".into(),
+                        source_start: 0.0,
+                        source_duration: Some(60.0),
+                        source_fps: Some(30.0),
+                        speed: 1.0,
+                        muted: false,
+                    },
+                    source_size: Some((320.0, 180.0)),
+                    is_guide: None,
+                },
+            },
+            None,
+        )
+        .expect("add video layer");
+    session
+        .apply(
+            Command::MapClipChannels {
+                composition_id: None,
+                item_id: "vid-added".into(),
+                targets: vec![ChannelTarget {
+                    track_id: "a-mapped".into(),
+                    channels: vec![0],
+                    new_item_id: Some("vid-added-ch0".into()),
+                }],
+            },
+            None,
+        )
+        .expect("map channels on AddLayer video");
+    assert!(
+        session
+            .project()
+            .timeline
+            .audio
+            .iter()
+            .any(|a| a.id == "vid-added-ch0")
+    );
+}
+
+#[test]
+fn apply_point_and_planar_track_use_subcomposition_canvas_size() {
+    use crate::commands::Command;
+    use crate::commands::track::{PointTrackBindTarget, PointTrackSource};
+    use crate::session::Session;
+    use crate::track::{
+        PlanarTrackCurve, PlanarTrackSample, TrackPointSample, TwoPointSample, TwoPointTrackCurve,
+    };
+
+    let doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p-sub",
+        "name": "Subcomp Canvas",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+            "items": [],
+            "compositions": [{
+                "id": "sub",
+                "width": 640,
+                "height": 360,
+                "fps": 30,
+                "durationInFrames": 60,
+                "tracks": [{ "id": "st0", "order": 0, "visible": true }],
+                "items": [
+                    { "id": "pt-item", "type": "image", "trackId": "st0", "from": 0, "durationInFrames": 60, "mediaId": "m0" },
+                    { "id": "pl-item", "type": "image", "trackId": "st0", "from": 0, "durationInFrames": 60, "mediaId": "m0" }
+                ]
+            }]
+        }
+    })
+    .to_string();
+
+    let id_h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let mut session = Session::from_json(&doc, 1).expect("open");
+    session
+        .apply(
+            Command::ApplyPlanarTrack {
+                composition_id: Some("sub".into()),
+                item_id: "pl-item".into(),
+                curve: PlanarTrackCurve {
+                    reference_frame: 0,
+                    reference_quad: [[0.0, 0.0], [640.0, 0.0], [640.0, 360.0], [0.0, 360.0]],
+                    samples: vec![PlanarTrackSample {
+                        frame: 0,
+                        quad: [[0.0, 0.0], [640.0, 0.0], [640.0, 360.0], [0.0, 360.0]],
+                        homography: id_h,
+                        confidence: 1.0,
+                        inlier_ratio: 1.0,
+                        occluded: false,
+                    }],
+                },
+                rect_origin: None,
+                rect_size: None,
+                timeline_frames: true,
+            },
+            None,
+        )
+        .expect("planar track in subcomp");
+    let pin = session.project().compositions["sub"]
+        .timeline
+        .layer("pl-item")
+        .expect("layer")
+        .pin
+        .expect("pin");
+    assert!(
+        pin.top_left[0].abs() < 1e-6 && pin.top_left[1].abs() < 1e-6,
+        "{pin:?}"
+    );
+    assert!(
+        pin.bottom_right[0].abs() < 1e-6 && pin.bottom_right[1].abs() < 1e-6,
+        "{pin:?}"
+    );
+
+    session
+        .apply(
+            Command::ApplyPointTrack {
+                composition_id: Some("sub".into()),
+                item_id: "pt-item".into(),
+                target: PointTrackBindTarget::Transform {
+                    apply_position: false,
+                    apply_scale: true,
+                    apply_rotation: false,
+                    offset: [0.0, 0.0],
+                },
+                track: PointTrackSource::TwoPoint(TwoPointTrackCurve {
+                    reference_frame: 0,
+                    samples: vec![TwoPointSample {
+                        frame: 0,
+                        point_a: TrackPointSample {
+                            frame: 0,
+                            position: [0.0, 0.0],
+                            confidence: 1.0,
+                            occluded: false,
+                        },
+                        point_b: TrackPointSample {
+                            frame: 0,
+                            position: [100.0, 0.0],
+                            confidence: 1.0,
+                            occluded: false,
+                        },
+                        translation: [0.0, 0.0],
+                        scale: 0.5,
+                        rotation_deg: 0.0,
+                        confidence: 1.0,
+                    }],
+                }),
+                timeline_frames: true,
+            },
+            None,
+        )
+        .expect("point track in subcomp");
+    let w_val = session.project().compositions["sub"].timeline.keyframes["pt-item"]
+        .lane(&editor_types::property::PropertyId::Width)[0]
+        .value
+        .as_scalar()
+        .expect("width");
+    assert!((w_val - 320.0).abs() < 1e-6, "got {w_val}");
+}
+
+#[test]
+fn new_tracks_alias_and_gltf_editorial_meta_owned() {
+    use crate::commands::normalize_command_json;
+
+    let normalized = normalize_command_json(serde_json::json!({
+        "op": "insertEdit",
+        "newTracks": [{ "id": "t2", "order": 2 }]
+    }));
+    assert!(normalized.get("new_tracks").is_some());
+    assert!(normalized.get("newTracks").is_none());
+
+    let prior = project(
+        r#"{"id":"g1","type":"gltf","trackId":"track-0","from":0,"durationInFrames":30,"mediaId":"m0",
+            "linkedGroupId":"old-link","originId":"old-origin"}"#,
+        "",
+    );
+    let engine = project(
+        r#"{"id":"g1","type":"gltf","trackId":"track-0","from":0,"durationInFrames":30,"mediaId":"m0"}"#,
+        "",
+    );
+    let saved = saved_project_json(&engine, Some(&prior), Some(&prior), 2).expect("save");
+    let val: serde_json::Value = serde_json::from_str(&saved).expect("parse");
+    let item = &val["timeline"]["items"][0];
+    assert!(
+        item.get("linkedGroupId").is_none(),
+        "cleared linkedGroupId on gltf must not resurrect"
+    );
+    assert!(
+        item.get("originId").is_none(),
+        "cleared originId on gltf must not resurrect"
+    );
+}

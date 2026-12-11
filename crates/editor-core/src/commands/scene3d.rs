@@ -339,17 +339,18 @@ pub(super) fn exec(
                     what: format!("camera `{camera_id}`"),
                 })?;
             let old_camera = cam.clone();
+            let mut next = old_camera.clone();
             if let Some(name) = &patch.name {
-                cam.name = name.clone();
+                next.name = name.clone();
             }
             if let Some(mode_str) = &patch.mode {
-                cam.mode =
+                next.mode =
                     CameraNodeMode::from_str_id(mode_str).ok_or_else(|| SessionError::Invalid {
                         reason: format!("unknown camera mode `{mode_str}`"),
                     })?;
             }
             if let Some(from) = patch.from {
-                cam.from = from;
+                next.from = from;
             }
             if let Some(dur) = patch.duration_in_frames {
                 if dur < 1 {
@@ -357,19 +358,19 @@ pub(super) fn exec(
                         reason: "camera `durationInFrames` must be >= 1".into(),
                     });
                 }
-                cam.duration_in_frames = dur;
+                next.duration_in_frames = dur;
             }
             if let Some(pos) = patch.position {
-                cam.position = pos;
+                next.position = pos;
             }
             if let Some(poi) = patch.point_of_interest {
-                cam.point_of_interest = poi;
+                next.point_of_interest = poi;
             }
             if let Some(orient) = patch.orientation {
-                cam.orientation = orient;
+                next.orientation = orient;
             }
             if let Some(rot) = patch.rotation {
-                cam.rotation = rot;
+                next.rotation = rot;
             }
             if let Some(fl) = patch.focal_length_mm {
                 if !fl.is_finite() || fl <= 0.0 {
@@ -377,7 +378,7 @@ pub(super) fn exec(
                         reason: "`focalLengthMm` must be finite and > 0".into(),
                     });
                 }
-                cam.focal_length_mm = fl;
+                next.focal_length_mm = fl;
             }
             if let Some(fs) = patch.film_size_mm {
                 if !fs.is_finite() || fs <= 0.0 {
@@ -385,7 +386,7 @@ pub(super) fn exec(
                         reason: "`filmSizeMm` must be finite and > 0".into(),
                     });
                 }
-                cam.film_size_mm = fs;
+                next.film_size_mm = fs;
             }
             if let Some(z) = patch.zoom_px {
                 if !z.is_finite() || z <= 0.0 {
@@ -393,7 +394,7 @@ pub(super) fn exec(
                         reason: "`zoomPx` must be finite and > 0".into(),
                     });
                 }
-                cam.zoom_px = Some(z);
+                next.zoom_px = Some(z);
             }
             if let Some(near) = patch.near_plane {
                 if !near.is_finite() || near <= 0.0 {
@@ -401,25 +402,26 @@ pub(super) fn exec(
                         reason: "`nearPlane` must be finite and > 0".into(),
                     });
                 }
-                cam.near_plane = near;
+                next.near_plane = near;
             }
             if let Some(far) = patch.far_plane {
-                if !far.is_finite() || far <= cam.near_plane {
+                if !far.is_finite() || far <= next.near_plane {
                     return Err(SessionError::Invalid {
                         reason: "`farPlane` must be greater than `nearPlane`".into(),
                     });
                 }
-                cam.far_plane = far;
+                next.far_plane = far;
             }
             if let Some(dof_patch) = &patch.dof {
-                apply_dof_patch(&mut cam.dof, dof_patch)?;
+                apply_dof_patch(&mut next.dof, dof_patch)?;
             }
             if let Some(parent_id) = &patch.parent_id {
-                cam.parent_id = (!parent_id.is_empty()).then(|| parent_id.clone());
+                next.parent_id = (!parent_id.is_empty()).then(|| parent_id.clone());
             }
             if let Some(enabled) = patch.enabled {
-                cam.enabled = enabled;
+                next.enabled = enabled;
             }
+            *cam = next;
             let span = (cam.from, cam.from + cam.duration_in_frames);
             delta.changes.push(ChangeKind::Transforms);
             delta.affected_item_ids.push(camera_id.clone());
@@ -538,8 +540,9 @@ fn apply_dof_patch(
     dof: &mut CameraDepthOfField,
     patch: &CameraDofPatch,
 ) -> Result<(), SessionError> {
+    let mut next = *dof;
     if let Some(enabled) = patch.enabled {
-        dof.enabled = enabled;
+        next.enabled = enabled;
     }
     if let Some(focus_distance) = patch.focus_distance {
         if !focus_distance.is_finite() || focus_distance <= 0.0 {
@@ -547,7 +550,7 @@ fn apply_dof_patch(
                 reason: "`dof.focusDistance` must be finite and > 0".into(),
             });
         }
-        dof.focus_distance = focus_distance;
+        next.focus_distance = focus_distance;
     }
     if let Some(aperture) = patch.aperture {
         if !aperture.is_finite() || aperture < 0.0 {
@@ -555,7 +558,7 @@ fn apply_dof_patch(
                 reason: "`dof.aperture` must be finite and >= 0".into(),
             });
         }
-        dof.aperture = aperture;
+        next.aperture = aperture;
     }
     if let Some(blur_level) = patch.blur_level {
         if !blur_level.is_finite() || blur_level < 0.0 {
@@ -563,7 +566,7 @@ fn apply_dof_patch(
                 reason: "`dof.blurLevel` must be finite and >= 0".into(),
             });
         }
-        dof.blur_level = blur_level;
+        next.blur_level = blur_level;
     }
     if let Some(f_stop) = patch.f_stop {
         if !f_stop.is_finite() || f_stop <= 0.0 {
@@ -571,8 +574,9 @@ fn apply_dof_patch(
                 reason: "`dof.fStop` must be finite and > 0".into(),
             });
         }
-        dof.f_stop = f_stop;
+        next.f_stop = f_stop;
     }
+    *dof = next;
     Ok(())
 }
 

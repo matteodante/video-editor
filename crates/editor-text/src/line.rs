@@ -100,7 +100,8 @@ impl ShapedLine {
 }
 
 /// Whether `text` has a character that can open a right-to-left run (strong R or AL, an Arabic number, or an
-/// explicit right-to-left mark, embedding, override or isolate). Text without one is all at level 0.
+/// explicit right-to-left mark, embedding, override or isolate). Text without one is all at level 0 when
+/// the paragraph base direction is left-to-right.
 fn may_have_rtl(text: &str) -> bool {
     text.chars().any(|c| {
         matches!(
@@ -109,7 +110,7 @@ fn may_have_rtl(text: &str) -> bool {
                 | 0x200F
                 | 0x202B
                 | 0x202E
-                | 0x2067
+                | 0x2066..=0x2069
                 | 0xFB1D..=0xFDFF
                 | 0xFE70..=0xFEFF
                 | 0x10800..=0x10FFF
@@ -118,14 +119,21 @@ fn may_have_rtl(text: &str) -> bool {
     })
 }
 
-/// Each grapheme's embedding level after rules L1 (trailing whitespace back to the paragraph's level), the paragraph's
-/// direction from its first strong character.
-fn levels(text: &str, starts: &[usize]) -> Vec<u8> {
-    if !may_have_rtl(text) {
+/// Each grapheme's embedding level within `line_range` of `paragraph` after UAX #9 rules L1
+/// (trailing whitespace back to the paragraph's level), inheriting `default_rtl` when supplied or
+/// detecting the paragraph's direction from `paragraph`'s first strong character.
+fn levels(
+    paragraph: &str,
+    line_range: Range<usize>,
+    starts: &[usize],
+    default_rtl: Option<bool>,
+) -> Vec<u8> {
+    if default_rtl != Some(true) && !may_have_rtl(paragraph) {
         return vec![0; starts.len()];
     }
-    let info = ParagraphBidiInfo::new(text, None);
-    let per_byte = info.reordered_levels(0..text.len());
+    let default_level = default_rtl.map(|rtl| if rtl { Level::rtl() } else { Level::ltr() });
+    let info = ParagraphBidiInfo::new(paragraph, default_level);
+    let per_byte = info.reordered_levels(line_range);
     starts
         .iter()
         .map(|&s| per_byte.get(s).map_or(0, |l| l.number()))
@@ -152,13 +160,53 @@ pub fn shape_line(
     letter_spacing: f64,
     chain: &mut dyn FaceChain,
 ) -> ShapedLine {
+    shape_line_with_level(text, size, letter_spacing, None, chain)
+}
+
+/// Shapes a single line with an optional explicit paragraph base direction (`default_rtl`), so
+/// wrapped continuation lines of a right-to-left paragraph preserve RTL ordering even when the
+/// wrapped line starts with digits or Latin text.
+pub fn shape_line_with_level(
+    text: &str,
+    size: f64,
+    letter_spacing: f64,
+    default_rtl: Option<bool>,
+    chain: &mut dyn FaceChain,
+) -> ShapedLine {
+    shape_line_slice(
+        text,
+        0..text.len(),
+        size,
+        letter_spacing,
+        default_rtl,
+        chain,
+    )
+}
+
+/// Shapes byte slice `line_range` of `paragraph` using UAX #9 BiDi computed over the full
+/// `paragraph` (inheriting paragraph base direction and passing pre/post text for Arabic joining
+/// context across wrapped or inline-styled boundaries).
+pub fn shape_line_slice(
+    paragraph: &str,
+    line_range: Range<usize>,
+    size: f64,
+    letter_spacing: f64,
+    default_rtl: Option<bool>,
+    chain: &mut dyn FaceChain,
+) -> ShapedLine {
+    let Some(text) = paragraph.get(line_range.clone()) else {
+        return ShapedLine::default();
+    };
     if text.is_empty() {
         return ShapedLine::default();
     }
-    let graphemes: Vec<(usize, &str)> = text.grapheme_indices(true).collect();
+    let graphemes: Vec<(usize, &str)> = text
+        .grapheme_indices(true)
+        .map(|(rel, g)| (line_range.start + rel, g))
+        .collect();
     let starts: Vec<usize> = graphemes.iter().map(|g| g.0).collect();
-    let end_of = |i: usize| starts.get(i).copied().unwrap_or(text.len());
-    let levels = levels(text, &starts);
+    let end_of = |i: usize| starts.get(i).copied().unwrap_or(line_range.end);
+    let levels = levels(paragraph, line_range.clone(), &starts, default_rtl);
 
     // each cluster's script; a Common one (spaces, punctuation, digits, emoji) takes the script before it, or for the
     // ones opening the line the first real script after them
@@ -226,10 +274,11 @@ pub fn shape_line(
     let mut x = 0f32;
     for &at in &order {
         let item = &items[at];
-        let range = starts[item.graphemes.start]..end_of(item.graphemes.end);
+        let abs_range = starts[item.graphemes.start]..end_of(item.graphemes.end);
+        let rel_range = (abs_range.start - line_range.start)..(abs_range.end - line_range.start);
         let face = chain.face(item.face);
         let rtl = item.level % 2 == 1;
-        let run_text = &text[range.clone()];
+        let run_text = &paragraph[abs_range.clone()];
         let RunShape {
             glyphs: placed,
             width,
@@ -238,7 +287,11 @@ pub fn shape_line(
                 run_text,
                 size,
                 letter_spacing,
-                (item.script, &text[..range.start], &text[range.end..]),
+                (
+                    item.script,
+                    &paragraph[..abs_range.start],
+                    &paragraph[abs_range.end..],
+                ),
             )
         } else {
             face.shape_ltr(run_text, size, letter_spacing, Props::LeftToRight)
@@ -249,21 +302,22 @@ pub fn shape_line(
                 id: g.id,
                 x: f64::from(x + g.x),
                 y: g.y,
-                cluster: grapheme_start(range.start + g.cluster),
+                cluster: grapheme_start(abs_range.start + g.cluster) - line_range.start,
             })
             .collect();
+        let rel_starts: Vec<usize> = starts.iter().map(|&s| s - line_range.start).collect();
         let clusters = run_clusters(
             text,
-            &range,
+            &rel_range,
             item.graphemes.clone(),
-            (&starts, end_of(item.graphemes.end)),
+            (&rel_starts, end_of(item.graphemes.end) - line_range.start),
             &placed,
             (f64::from(x), letter_spacing),
             rtl,
         );
         runs.push(LineRun {
             face: item.face,
-            range,
+            range: rel_range,
             rtl,
             x: f64::from(x),
             width: f64::from(width),
@@ -327,4 +381,34 @@ fn run_clusters(
     }
     out.sort_by(|a, b| a.x0.total_cmp(&b.x0).then(a.start.cmp(&b.start)));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_respect_explicit_rtl_paragraph_direction_on_digit_continuation_lines() {
+        let line = "2026!";
+        let starts: Vec<usize> = line.grapheme_indices(true).map(|(i, _)| i).collect();
+        // Without paragraph context, "2026!" defaults to LTR (all level 0).
+        let ltr = levels(line, 0..line.len(), &starts, None);
+        assert_eq!(ltr, vec![0, 0, 0, 0, 0]);
+        // Inheriting an RTL paragraph base direction keeps "!" at level 1 (RTL) and "2026" at level 2 (EN).
+        let rtl = levels(line, 0..line.len(), &starts, Some(true));
+        assert_eq!(rtl, vec![2, 2, 2, 2, 1]);
+    }
+
+    #[test]
+    fn levels_over_paragraph_slice_preserve_paragraph_direction() {
+        let paragraph = "مرحبا 2026!";
+        let line2_start = paragraph.find("2026").unwrap_or(0);
+        let slice = &paragraph[line2_start..];
+        let starts: Vec<usize> = slice
+            .grapheme_indices(true)
+            .map(|(rel, _)| line2_start + rel)
+            .collect();
+        let got = levels(paragraph, line2_start..paragraph.len(), &starts, None);
+        assert_eq!(got, vec![2, 2, 2, 2, 1]);
+    }
 }

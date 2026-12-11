@@ -339,6 +339,7 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
                     .as_str()
                     .unwrap()
                     .to_owned(),
+                enabled: true,
                 params,
             }
         })

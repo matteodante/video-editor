@@ -1,6 +1,7 @@
 use super::{
     ChangeKind, Command, InverseOp, NewLayerKind, NewLayerSpec, NewTransitionSpec,
-    RemovedItemSnapshot, SessionDelta, SessionError, TrackSnapshot, TransformPatch, timeline_mut,
+    RemovedItemSnapshot, SessionDelta, SessionError, TrackSnapshot, TransformPatch,
+    TransitionPropertySpec, timeline_mut,
 };
 use crate::keyframes::ItemKeyframes;
 use crate::project::types::{AudioItem, Track};
@@ -12,7 +13,9 @@ use crate::time::{fraction_to_f64, to_rate};
 use crate::timeline::position::{ClipTiming, clip_source_position};
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformProperties};
-use crate::transitions::{Timing, Transition, is_supported_transition, resolve_windows};
+use crate::transitions::{
+    Property as TransitionProperty, Timing, Transition, is_supported_transition, resolve_windows,
+};
 use std::collections::BTreeMap;
 
 pub(super) fn exec(
@@ -107,6 +110,20 @@ pub(super) fn exec(
             locked,
             sync_locked,
         } => {
+            if let Some(o) = order
+                && !o.is_finite()
+            {
+                return Err(SessionError::Invalid {
+                    reason: "track order must be finite".into(),
+                });
+            }
+            if let Some(vol) = volume
+                && !vol.is_finite()
+            {
+                return Err(SessionError::Invalid {
+                    reason: "track volume must be finite".into(),
+                });
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let tr = tl.tracks.iter_mut().find(|t| t.id == *id).ok_or_else(|| {
                 SessionError::NotFound {
@@ -125,11 +142,6 @@ pub(super) fn exec(
                 routing: tr.routing.clone(),
             };
             if let Some(o) = order {
-                if !o.is_finite() {
-                    return Err(SessionError::Invalid {
-                        reason: "track order must be finite".into(),
-                    });
-                }
                 tr.order = *o;
             }
             if let Some(v) = visible {
@@ -142,11 +154,6 @@ pub(super) fn exec(
                 tr.muted = *m;
             }
             if let Some(vol) = volume {
-                if !vol.is_finite() {
-                    return Err(SessionError::Invalid {
-                        reason: "track volume must be finite".into(),
-                    });
-                }
                 tr.volume = *vol;
             }
             if let Some(l) = locked {
@@ -866,6 +873,8 @@ pub(super) fn has_item_id(tl: &Timeline, id: &str) -> bool {
         || tl.controllers.iter().any(|c| c.id == id)
         || tl.adjustments.iter().any(|a| a.id == id)
         || tl.audio.iter().any(|a| a.id == id)
+        || tl.cameras.iter().any(|c| c.id == id)
+        || tl.lights.iter().any(|l| l.id == id)
 }
 
 fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), SessionError> {
@@ -1476,10 +1485,26 @@ fn split_item(
                 embedded_audio.fade_in = NO_AUDIO_FADE;
             }
         }
+        if let Content::Composition {
+            source_start,
+            speed,
+            source_fps,
+            ..
+        } = &mut right.content
+        {
+            let proj_rate = to_rate(project_fps);
+            let src_rate = to_rate(source_fps.unwrap_or(project_fps));
+            let rate_ratio = (src_rate.num as f64 * proj_rate.den as f64)
+                / (src_rate.den as f64 * proj_rate.num as f64).max(1.0);
+            let delta_src = (left_dur as f64) * (*speed) * rate_ratio;
+            *source_start = source_start.saturating_add(delta_src.round() as i64);
+        }
         // Cue times count from the item's start: the right piece's start later by the left's length. The left
         // keeps its cues, the ones past its new end unseen (a trim back out shows them again), so undo is exact.
         if let Content::Subtitle(seg) = &mut right.content {
-            let split_seconds = left_dur as f64 / project_fps.max(1.0);
+            let proj_rate = to_rate(project_fps);
+            let split_seconds =
+                (left_dur as f64) * (proj_rate.den as f64) / (proj_rate.num as f64).max(1.0);
             seg.cues.retain(|cue| cue.end_seconds > split_seconds);
             for cue in &mut seg.cues {
                 cue.start_seconds = (cue.start_seconds - split_seconds).max(0.0);
@@ -1548,8 +1573,11 @@ fn split_item(
         right.from = split_frame;
         right.duration_in_frames = right_dur;
         right.origin_id = Some(origin.clone());
-        let src_fps = right.source_fps.unwrap_or(project_fps).max(1.0);
-        let delta_src = left_dur as f64 * right.speed * (src_fps / project_fps.max(1.0));
+        let proj_rate = to_rate(project_fps);
+        let src_rate = to_rate(right.source_fps.unwrap_or(project_fps));
+        let rate_ratio = (src_rate.num as f64 * proj_rate.den as f64)
+            / (src_rate.den as f64 * proj_rate.num as f64).max(1.0);
+        let delta_src = left_dur as f64 * right.speed * rate_ratio;
         right.source_start_exact = (right.source_start_exact + delta_src).max(0.0);
         right.source_start = right.source_start_exact.floor() as i64;
         if right.fade_in.0 > 0.0 {
@@ -1708,6 +1736,30 @@ fn build_transition(spec: &NewTransitionSpec) -> Result<Transition, SessionError
             });
         }
     };
+    let mut properties = BTreeMap::new();
+    if let Some(raw_props) = &spec.properties {
+        for (key, val) in raw_props.iter() {
+            let prop = match val {
+                TransitionPropertySpec::Number(n) => {
+                    if !n.is_finite() {
+                        return Err(SessionError::Invalid {
+                            reason: format!("transition property `{key}` must be finite"),
+                        });
+                    }
+                    TransitionProperty::Number(*n)
+                }
+                TransitionPropertySpec::List(list) => {
+                    if list.iter().flatten().any(|n| !n.is_finite()) {
+                        return Err(SessionError::Invalid {
+                            reason: format!("transition property `{key}` list must be finite"),
+                        });
+                    }
+                    TransitionProperty::List(list.clone())
+                }
+            };
+            properties.insert(key.clone(), prop);
+        }
+    }
     Ok(Transition {
         id: spec.id.clone(),
         presentation: spec.presentation.clone(),
@@ -1718,7 +1770,7 @@ fn build_transition(spec: &NewTransitionSpec) -> Result<Transition, SessionError
         duration_in_frames: spec.duration_in_frames,
         direction,
         alignment: spec.alignment,
-        properties: BTreeMap::new(),
+        properties,
     })
 }
 
@@ -1841,6 +1893,7 @@ mod tests {
                     duration_in_frames: 20.0,
                     direction: None,
                     alignment: Some(0.5),
+                    properties: None,
                 },
             },
             None,
@@ -1985,5 +2038,112 @@ mod tests {
         s.undo(None).expect("undo audio split");
         s.undo(None).expect("undo video split");
         assert_eq!(s.to_json().expect("after undo"), before);
+    }
+
+    #[test]
+    fn split_clip_advances_composition_source_start_and_syncs_ntsc_av() {
+        let doc = r#"{
+            "schemaVersion": "2.1",
+            "id": "p-split-comp",
+            "name": "Split Comp & NTSC",
+            "metadata": { "width": 640, "height": 360, "fps": 29.97 },
+            "timeline": {
+                "tracks": [
+                    { "id": "v1", "order": 0, "visible": true },
+                    { "id": "a1", "order": 1, "visible": true }
+                ],
+                "items": [
+                    {
+                        "id": "comp-clip", "trackId": "v1", "from": 0, "durationInFrames": 60,
+                        "type": "composition", "compositionId": "sub",
+                        "compositionWidth": 640, "compositionHeight": 360,
+                        "sourceStart": 10, "speed": 2.0, "sourceFps": 59.94
+                    },
+                    {
+                        "id": "ntsc-v", "trackId": "v1", "from": 100, "durationInFrames": 100,
+                        "type": "video", "mediaId": "m1", "src": "clip.mp4",
+                        "sourceWidth": 640, "sourceHeight": 360, "sourceFps": 29.97,
+                        "sourceStart": 0, "sourceDuration": 200
+                    },
+                    {
+                        "id": "ntsc-a", "trackId": "a1", "from": 100, "durationInFrames": 100,
+                        "type": "audio", "mediaId": "m1",
+                        "sourceStart": 0, "sourceFps": 29.97
+                    }
+                ],
+                "compositions": [{
+                    "id": "sub", "width": 640, "height": 360, "fps": 59.94, "durationInFrames": 300,
+                    "tracks": [], "items": []
+                }]
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).expect("open");
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "comp-clip".into(),
+                split_frame: 15,
+                new_item_id: "comp-clip-r".into(),
+            },
+            None,
+        )
+        .expect("split comp");
+        let right = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "comp-clip-r")
+            .expect("right comp");
+        let Content::Composition { source_start, .. } = right.content else {
+            panic!("expected composition");
+        };
+        // 10 + 15 * 2.0 * ((60000/1001) / (30000/1001)) = 10 + 60 = 70.
+        assert_eq!(source_start, 70);
+
+        // DATA-41: Splitting 29.97fps video & audio at exact same frame produces identical source_start.
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "ntsc-v".into(),
+                split_frame: 137,
+                new_item_id: "ntsc-v-r".into(),
+            },
+            None,
+        )
+        .expect("split ntsc video");
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "ntsc-a".into(),
+                split_frame: 137,
+                new_item_id: "ntsc-a-r".into(),
+            },
+            None,
+        )
+        .expect("split ntsc audio");
+        let vr = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "ntsc-v-r")
+            .expect("vr");
+        let Content::Video { clip: vr_clip, .. } = &vr.content else {
+            panic!("video");
+        };
+        let ar = s
+            .project()
+            .timeline
+            .audio
+            .iter()
+            .find(|a| a.id == "ntsc-a-r")
+            .expect("ar");
+        assert!(
+            (vr_clip.timing.source_start.unwrap_or(0.0) - ar.source_start_exact).abs() < 1e-9,
+            "29.97 video and audio split source_start must stay exact: {:?} vs {}",
+            vr_clip.timing.source_start,
+            ar.source_start_exact
+        );
     }
 }

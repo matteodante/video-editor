@@ -160,6 +160,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
     let gpu_effect = Effect {
         id: "fx-1".to_owned(),
         kind: "gpu-glow".to_owned(),
+        enabled: true,
         params: glow_params,
     };
 

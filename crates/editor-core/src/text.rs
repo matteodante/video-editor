@@ -176,6 +176,8 @@ pub struct Run {
     pub underline: bool,
     pub offset_x: f64,
     pub width: f64,
+    /// Whether this run has an odd UAX #9 BiDi embedding level (right-to-left).
+    pub rtl: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,6 +285,8 @@ pub struct Line {
     pub letter_spacing: f64,
     pub color: [u8; 3],
     pub underline: bool,
+    /// Paragraph base direction (UAX #9 P2/P3) inherited by every wrapped line of the paragraph.
+    pub rtl: bool,
     pub runs: Vec<Run>,
 }
 
@@ -302,6 +306,328 @@ pub struct TextLayout {
     pub background: Option<Background>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BidiClass {
+    L,
+    R,
+    Al,
+    En,
+    Es,
+    Et,
+    An,
+    Cs,
+    Nsm,
+    Ws,
+    On,
+    Lri,
+    Rli,
+    Fsi,
+    Pdi,
+}
+
+fn is_combining_mark(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x0300..=0x036F
+            | 0x0483..=0x0489
+            | 0x0591..=0x05BD
+            | 0x05BF
+            | 0x05C1..=0x05C2
+            | 0x05C4..=0x05C5
+            | 0x05C7
+            | 0x0610..=0x061A
+            | 0x064B..=0x065F
+            | 0x0670
+            | 0x06D6..=0x06DC
+            | 0x06DF..=0x06E4
+            | 0x06E7..=0x06E8
+            | 0x06EA..=0x06ED
+            | 0x0711
+            | 0x0730..=0x074A
+            | 0x07A6..=0x07B0
+            | 0x07EB..=0x07F3
+            | 0x0816..=0x0819
+            | 0x081B..=0x0823
+            | 0x0825..=0x0827
+            | 0x0829..=0x082D
+            | 0x0859..=0x085B
+            | 0x08D3..=0x08E1
+            | 0x08E3..=0x0903
+            | 0x093A..=0x094F
+            | 0x0951..=0x0957
+            | 0x0962..=0x0963
+            | 0x0E31
+            | 0x0E34..=0x0E3A
+            | 0x0E47..=0x0E4E
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0xFB1E
+            | 0xFE00..=0xFE0F
+            | 0xFE20..=0xFE2F
+            | 0x1F3FB..=0x1F3FF
+            | 0xE0100..=0xE01EF
+    )
+}
+
+fn is_regional_indicator(c: char) -> bool {
+    matches!(u32::from(c), 0x1F1E6..=0x1F1FF)
+}
+
+/// Splits `chars` into grapheme-cluster index ranges so combining marks/diacritics, variation
+/// selectors, ZWJ sequences, and regional-indicator pairs are never detached during word wrapping.
+fn grapheme_ranges(chars: &[char]) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let start = i;
+        let first = chars[i];
+        i += 1;
+        if first == '\r' && i < chars.len() && chars[i] == '\n' {
+            i += 1;
+            out.push(start..i);
+            continue;
+        }
+        if is_regional_indicator(first) && i < chars.len() && is_regional_indicator(chars[i]) {
+            i += 1;
+        }
+        while i < chars.len() {
+            let next = chars[i];
+            if is_combining_mark(next) || next == '\u{200C}' {
+                i += 1;
+            } else if next == '\u{200D}' {
+                i += 1;
+                if i < chars.len() {
+                    i += 1;
+                }
+            } else {
+                break;
+            }
+        }
+        out.push(start..i);
+    }
+    out
+}
+
+fn bidi_class(c: char) -> BidiClass {
+    match c {
+        '\u{200E}' => return BidiClass::L,
+        '\u{200F}' | '\u{202B}' | '\u{202E}' => return BidiClass::R,
+        '\u{061C}' => return BidiClass::Al,
+        '\u{2066}' => return BidiClass::Lri,
+        '\u{2067}' => return BidiClass::Rli,
+        '\u{2068}' => return BidiClass::Fsi,
+        '\u{2069}' => return BidiClass::Pdi,
+        ' ' | '\t' => return BidiClass::Ws,
+        '+' | '-' => return BidiClass::Es,
+        '#' | '$' | '%' | '€' | '£' | '¥' => return BidiClass::Et,
+        ',' | '.' | ':' | '/' | '\u{00A0}' | '\u{060C}' => return BidiClass::Cs,
+        '0'..='9' | '\u{06F0}'..='\u{06F9}' => return BidiClass::En,
+        '\u{0660}'..='\u{0669}' | '\u{066B}' | '\u{066C}' => return BidiClass::An,
+        _ => {}
+    }
+    if is_combining_mark(c) {
+        return BidiClass::Nsm;
+    }
+    match u32::from(c) {
+        0x0590..=0x05FF
+        | 0x07C0..=0x085F
+        | 0xFB1D..=0xFB4F
+        | 0x10800..=0x10FFF
+        | 0x1E800..=0x1EFFF => BidiClass::R,
+        0x0600..=0x07BF | 0x0860..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF => BidiClass::Al,
+        _ if c.is_alphabetic() => BidiClass::L,
+        _ => BidiClass::On,
+    }
+}
+
+fn has_rtl_chars(chars: &[char]) -> bool {
+    chars.iter().any(|&c| {
+        matches!(
+            bidi_class(c),
+            BidiClass::R | BidiClass::Al | BidiClass::An | BidiClass::Rli
+        )
+    })
+}
+
+/// UAX #9 rules P2/P3: determines the base direction of a single paragraph from its first strong
+/// directional character outside isolate sequences.
+pub fn paragraph_base_rtl(text: &str) -> bool {
+    let mut isolate_depth = 0usize;
+    for ch in text.chars() {
+        match bidi_class(ch) {
+            BidiClass::Lri | BidiClass::Rli | BidiClass::Fsi => isolate_depth += 1,
+            BidiClass::Pdi => isolate_depth = isolate_depth.saturating_sub(1),
+            BidiClass::R | BidiClass::Al if isolate_depth == 0 => return true,
+            BidiClass::L if isolate_depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// UAX #9 per-character resolved embedding levels for a line given its paragraph's `base_rtl`.
+pub fn bidi_levels(chars: &[char], base_rtl: bool) -> Vec<u8> {
+    let n = chars.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let base_level: u8 = u8::from(base_rtl);
+    if !base_rtl && !has_rtl_chars(chars) {
+        return vec![0; n];
+    }
+    let sos = if base_rtl { BidiClass::R } else { BidiClass::L };
+    let eos = sos;
+    let orig: Vec<BidiClass> = chars.iter().copied().map(bidi_class).collect();
+    let mut ty = orig.clone();
+
+    // W1: NSM takes the type of the previous character (or sos).
+    let mut prev = sos;
+    for t in &mut ty {
+        if *t == BidiClass::Nsm {
+            *t = prev;
+        } else if matches!(
+            *t,
+            BidiClass::Lri | BidiClass::Rli | BidiClass::Fsi | BidiClass::Pdi
+        ) {
+            prev = BidiClass::On;
+        } else {
+            prev = *t;
+        }
+    }
+
+    // W2: EN becomes AN when the last strong type was AL.
+    let mut last_strong = sos;
+    for t in &mut ty {
+        match *t {
+            BidiClass::L | BidiClass::R | BidiClass::Al => last_strong = *t,
+            BidiClass::En if last_strong == BidiClass::Al => *t = BidiClass::An,
+            _ => {}
+        }
+    }
+
+    // W3: AL -> R.
+    for t in &mut ty {
+        if *t == BidiClass::Al {
+            *t = BidiClass::R;
+        }
+    }
+
+    // W4: Single ES between EN..EN -> EN; single CS between EN..EN -> EN or AN..AN -> AN.
+    for i in 1..n.saturating_sub(1) {
+        match ty[i] {
+            BidiClass::Es if ty[i - 1] == BidiClass::En && ty[i + 1] == BidiClass::En => {
+                ty[i] = BidiClass::En;
+            }
+            BidiClass::Cs if ty[i - 1] == BidiClass::En && ty[i + 1] == BidiClass::En => {
+                ty[i] = BidiClass::En;
+            }
+            BidiClass::Cs if ty[i - 1] == BidiClass::An && ty[i + 1] == BidiClass::An => {
+                ty[i] = BidiClass::An;
+            }
+            _ => {}
+        }
+    }
+
+    // W5: Sequences of ET adjacent to EN become EN.
+    let mut i = 0;
+    while i < n {
+        if ty[i] == BidiClass::Et {
+            let start = i;
+            while i < n && ty[i] == BidiClass::Et {
+                i += 1;
+            }
+            let touches_en =
+                (start > 0 && ty[start - 1] == BidiClass::En) || (i < n && ty[i] == BidiClass::En);
+            if touches_en {
+                for slot in &mut ty[start..i] {
+                    *slot = BidiClass::En;
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+
+    // W6: Remaining ES, ET, CS -> ON.
+    for t in &mut ty {
+        if matches!(*t, BidiClass::Es | BidiClass::Et | BidiClass::Cs) {
+            *t = BidiClass::On;
+        }
+    }
+
+    // W7: EN -> L when previous strong type (or sos) is L.
+    let mut last_strong = sos;
+    for t in &mut ty {
+        match *t {
+            BidiClass::L | BidiClass::R => last_strong = *t,
+            BidiClass::En if last_strong == BidiClass::L => *t = BidiClass::L,
+            _ => {}
+        }
+    }
+
+    // N1/N2: Neutrals (ON, WS, isolate controls) take surrounding strong type if both match
+    // (EN/AN count as R), else paragraph direction.
+    let strong_for_neutral = |t: BidiClass| match t {
+        BidiClass::L => Some(BidiClass::L),
+        BidiClass::R | BidiClass::En | BidiClass::An => Some(BidiClass::R),
+        _ => None,
+    };
+    let mut i = 0;
+    while i < n {
+        if strong_for_neutral(ty[i]).is_none() {
+            let start = i;
+            while i < n && strong_for_neutral(ty[i]).is_none() {
+                i += 1;
+            }
+            let before = if start > 0 {
+                strong_for_neutral(ty[start - 1]).unwrap_or(sos)
+            } else {
+                sos
+            };
+            let after = if i < n {
+                strong_for_neutral(ty[i]).unwrap_or(eos)
+            } else {
+                eos
+            };
+            let resolved = if before == after { before } else { sos };
+            for slot in &mut ty[start..i] {
+                *slot = resolved;
+            }
+        } else {
+            i += 1;
+        }
+    }
+
+    // I1/I2: Resolve implicit embedding levels.
+    let mut levels = Vec::with_capacity(n);
+    for t in &ty {
+        let lvl = if base_level.is_multiple_of(2) {
+            match *t {
+                BidiClass::R => base_level + 1,
+                BidiClass::An | BidiClass::En => base_level + 2,
+                _ => base_level,
+            }
+        } else {
+            match *t {
+                BidiClass::L | BidiClass::An | BidiClass::En => base_level + 1,
+                _ => base_level,
+            }
+        };
+        levels.push(lvl);
+    }
+
+    // L1: Reset trailing whitespace to paragraph base level.
+    for idx in (0..n).rev() {
+        if orig[idx] == BidiClass::Ws {
+            levels[idx] = base_level;
+        } else {
+            break;
+        }
+    }
+    levels
+}
+
 fn break_word(
     word: &str,
     font: &Font,
@@ -309,14 +635,17 @@ fn break_word(
     max_width: f64,
     m: &dyn Measurer,
 ) -> Vec<String> {
+    let chars: Vec<char> = word.chars().collect();
+    let clusters = grapheme_ranges(&chars);
     let mut segments = Vec::new();
     let mut current = String::new();
-    for ch in word.chars() {
+    for range in clusters {
+        let cluster: String = chars[range].iter().collect();
         let mut test = current.clone();
-        test.push(ch);
+        test.push_str(&cluster);
         if m.measure(font, &test, letter_spacing) > max_width && !current.is_empty() {
             segments.push(std::mem::take(&mut current));
-            current.push(ch);
+            current = cluster;
         } else {
             current = test;
         }
@@ -327,17 +656,18 @@ fn break_word(
     segments
 }
 
-pub fn wrap(
+fn wrap_with_direction(
     text: &str,
     font: &Font,
     letter_spacing: f64,
     max_width: f64,
     m: &dyn Measurer,
-) -> Vec<String> {
+) -> Vec<(String, bool)> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
+        let para_rtl = paragraph_base_rtl(paragraph);
         if paragraph.is_empty() {
-            lines.push(String::new());
+            lines.push((String::new(), para_rtl));
             continue;
         }
         let mut current = String::new();
@@ -349,12 +679,14 @@ pub fn wrap(
             };
             if m.measure(font, &test, letter_spacing) > max_width {
                 if !current.is_empty() {
-                    lines.push(std::mem::take(&mut current));
+                    lines.push((std::mem::take(&mut current), para_rtl));
                 }
                 if m.measure(font, word, letter_spacing) > max_width {
                     let mut broken = break_word(word, font, letter_spacing, max_width, m);
                     current = broken.pop().unwrap_or_default();
-                    lines.extend(broken);
+                    for seg in broken {
+                        lines.push((seg, para_rtl));
+                    }
                 } else {
                     current = word.to_owned();
                 }
@@ -363,13 +695,26 @@ pub fn wrap(
             }
         }
         if !current.is_empty() {
-            lines.push(current);
+            lines.push((current, para_rtl));
         }
     }
     if lines.is_empty() {
-        lines.push(String::new());
+        lines.push((String::new(), false));
     }
     lines
+}
+
+pub fn wrap(
+    text: &str,
+    font: &Font,
+    letter_spacing: f64,
+    max_width: f64,
+    m: &dyn Measurer,
+) -> Vec<String> {
+    wrap_with_direction(text, font, letter_spacing, max_width, m)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
 }
 
 struct InlineWord {
@@ -483,21 +828,23 @@ fn break_inline_word(
     max_width: f64,
     m: &dyn Measurer,
 ) -> Vec<(Vec<char>, Vec<usize>)> {
+    let clusters = grapheme_ranges(chars);
     let mut segments = Vec::new();
     let mut cur_chars: Vec<char> = Vec::new();
     let mut cur_styles: Vec<usize> = Vec::new();
-    for (&ch, &st) in chars.iter().zip(styles.iter()) {
-        cur_chars.push(ch);
-        cur_styles.push(st);
-        if measure_styled(&cur_chars, &cur_styles, spans, m) > max_width && cur_chars.len() > 1 {
-            cur_chars.pop();
-            cur_styles.pop();
+    for range in clusters {
+        let prev_len = cur_chars.len();
+        cur_chars.extend_from_slice(&chars[range.clone()]);
+        cur_styles.extend_from_slice(&styles[range.clone()]);
+        if measure_styled(&cur_chars, &cur_styles, spans, m) > max_width && prev_len > 0 {
+            cur_chars.truncate(prev_len);
+            cur_styles.truncate(prev_len);
             segments.push((
                 std::mem::take(&mut cur_chars),
                 std::mem::take(&mut cur_styles),
             ));
-            cur_chars.push(ch);
-            cur_styles.push(st);
+            cur_chars.extend_from_slice(&chars[range.clone()]);
+            cur_styles.extend_from_slice(&styles[range]);
         }
     }
     if !cur_chars.is_empty() {
@@ -506,39 +853,92 @@ fn break_inline_word(
     segments
 }
 
-fn line_runs(text: &[char], styles: &[usize], spans: &[Span], m: &dyn Measurer) -> (Vec<Run>, f64) {
+fn line_runs(
+    text: &[char],
+    styles: &[usize],
+    spans: &[Span],
+    base_rtl: bool,
+    m: &dyn Measurer,
+) -> (Vec<Run>, f64) {
     if text.is_empty() {
         return (Vec::new(), 0.0);
     }
+    let levels = bidi_levels(text, base_rtl);
+    let has_bidi = base_rtl || levels.iter().any(|&l| l > 0);
     let first_span = styles
         .first()
         .and_then(|&s| spans.get(s))
         .unwrap_or(&spans[0]);
-    let uniform = styles.iter().all(|&s| {
-        spans
-            .get(s)
-            .is_none_or(|sp| same_typography(sp, first_span))
-    });
-    let mut runs = Vec::new();
+    let uniform = !has_bidi
+        && styles.iter().all(|&s| {
+            spans
+                .get(s)
+                .is_none_or(|sp| same_typography(sp, first_span))
+        });
+
+    struct Seg {
+        start: usize,
+        end: usize,
+        style_idx: usize,
+        level: u8,
+    }
+    let mut segs: Vec<Seg> = Vec::new();
     let mut run_start = 0;
-    let mut cursor_x = 0.0;
     for i in 1..=text.len() {
-        if i != text.len() && styles.get(i) == styles.get(run_start) {
+        if i != text.len()
+            && styles.get(i) == styles.get(run_start)
+            && levels.get(i) == levels.get(run_start)
+        {
             continue;
         }
-        let span = styles
-            .get(run_start)
-            .and_then(|&s| spans.get(s))
-            .unwrap_or(&spans[0]);
-        let run_text: String = text[run_start..i].iter().collect();
+        segs.push(Seg {
+            start: run_start,
+            end: i,
+            style_idx: styles.get(run_start).copied().unwrap_or(0),
+            level: levels.get(run_start).copied().unwrap_or(0),
+        });
+        run_start = i;
+    }
+
+    // UAX #9 rule L2: reverse contiguous subsequences of runs at each embedding level from
+    // highest down to lowest odd level.
+    if has_bidi && segs.len() > 1 {
+        let max_level = segs.iter().map(|s| s.level).max().unwrap_or(0);
+        let min_odd = segs
+            .iter()
+            .map(|s| s.level)
+            .filter(|l| l % 2 == 1)
+            .min()
+            .unwrap_or(max_level.saturating_add(1));
+        for lvl in (min_odd..=max_level).rev() {
+            let mut i = 0;
+            while i < segs.len() {
+                if segs[i].level >= lvl {
+                    let start = i;
+                    while i < segs.len() && segs[i].level >= lvl {
+                        i += 1;
+                    }
+                    segs[start..i].reverse();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    let mut runs = Vec::with_capacity(segs.len());
+    let mut cursor_x = 0.0;
+    for seg in segs {
+        let span = spans.get(seg.style_idx).unwrap_or(&spans[0]);
+        let run_text: String = text[seg.start..seg.end].iter().collect();
         let (offset_x, width) = if uniform {
-            let prefix: String = text[..run_start].iter().collect();
-            let prefix_width = if run_start == 0 {
+            let prefix: String = text[..seg.start].iter().collect();
+            let prefix_width = if seg.start == 0 {
                 0.0
             } else {
                 m.measure(&first_span.font, &prefix, first_span.letter_spacing)
             };
-            let through: String = text[..i].iter().collect();
+            let through: String = text[..seg.end].iter().collect();
             let through_width = m.measure(&first_span.font, &through, first_span.letter_spacing);
             cursor_x = through_width;
             (prefix_width, through_width - prefix_width)
@@ -556,8 +956,8 @@ fn line_runs(text: &[char], styles: &[usize], spans: &[Span], m: &dyn Measurer) 
             underline: span.underline,
             offset_x,
             width,
+            rtl: seg.level % 2 == 1,
         });
-        run_start = i;
     }
     (runs, cursor_x)
 }
@@ -570,8 +970,8 @@ fn inline_lines(
 ) -> Vec<Line> {
     let base = &spans[0];
     let mut lines = Vec::new();
-    let mut push_line = |text: Vec<char>, styles: Vec<usize>| {
-        let (runs, width) = line_runs(&text, &styles, spans, m);
+    let mut push_line = |text: Vec<char>, styles: Vec<usize>, base_rtl: bool| {
+        let (runs, width) = line_runs(&text, &styles, spans, base_rtl, m);
         let tallest = runs
             .iter()
             .map(|r| &r.font)
@@ -593,12 +993,18 @@ fn inline_lines(
             letter_spacing: base.letter_spacing,
             color: base.color,
             underline: false,
+            rtl: base_rtl,
             runs,
         });
     };
     for words in tokenize_inline(spans) {
+        let para_text: String = words
+            .iter()
+            .flat_map(|w| w.leading.iter().chain(w.text.iter()))
+            .collect();
+        let para_rtl = paragraph_base_rtl(&para_text);
         if words.is_empty() {
-            push_line(Vec::new(), Vec::new());
+            push_line(Vec::new(), Vec::new(), para_rtl);
             continue;
         }
         let mut cur_chars: Vec<char> = Vec::new();
@@ -620,6 +1026,7 @@ fn inline_lines(
                     push_line(
                         std::mem::take(&mut cur_chars),
                         std::mem::take(&mut cur_styles),
+                        para_rtl,
                     );
                     continuation = true;
                     has_words = false;
@@ -637,7 +1044,7 @@ fn inline_lines(
                         break_inline_word(&own_chars, &own_styles, spans, available_width, m);
                     if let Some((last_c, last_s)) = broken.pop() {
                         for (seg_c, seg_s) in broken {
-                            push_line(seg_c, seg_s);
+                            push_line(seg_c, seg_s, para_rtl);
                             continuation = true;
                         }
                         cur_chars = last_c;
@@ -656,7 +1063,7 @@ fn inline_lines(
             }
         }
         if has_words {
-            push_line(cur_chars, cur_styles);
+            push_line(cur_chars, cur_styles, para_rtl);
         }
     }
     lines
@@ -675,7 +1082,7 @@ pub fn layout(style: &TextStyle, box_width: f64, box_height: f64, m: &dyn Measur
             let line_height = span.font.size * style.line_height;
             let half_leading = (line_height - (ascent + descent)) / 2.0;
             let baseline_offset = half_leading + ascent;
-            for text in wrap(
+            for (text, rtl) in wrap_with_direction(
                 &span.text,
                 &span.font,
                 span.letter_spacing,
@@ -693,6 +1100,7 @@ pub fn layout(style: &TextStyle, box_width: f64, box_height: f64, m: &dyn Measur
                     letter_spacing: span.letter_spacing,
                     color: span.color,
                     underline: span.underline,
+                    rtl,
                     runs: Vec::new(),
                 });
             }
@@ -928,5 +1336,157 @@ mod tests {
             "run 1 width should be measured in its own span font ({want_big_w}), got {}",
             runs[1].width
         );
+    }
+
+    #[test]
+    fn rtl_inline_runs_reorder_visually_and_wrapped_lines_inherit_paragraph_direction() {
+        let base_font = Font {
+            family: "Inter".into(),
+            size: 20.0,
+            weight: 400,
+            italic: false,
+        };
+        let bold_font = Font {
+            weight: 700,
+            ..base_font.clone()
+        };
+        // Logical RTL: "مرحبا " + bold("بالعالم") -> Visual LTR: [bold("بالعالم") @ 0, "مرحبا " @ w0].
+        let style = TextStyle {
+            text: "مرحبا بالعالم".into(),
+            font_size: 20.0,
+            font_family: "Inter".into(),
+            font_weight: 400,
+            color: [255, 255, 255],
+            letter_spacing: 0.0,
+            line_height: 1.2,
+            align: HAlign::Center,
+            vertical: VAlign::Bottom,
+            padding: 0.0,
+            background: None,
+            background_radius: 0.0,
+            underline: false,
+            stroke: None,
+            shadow: None,
+            spans: vec![
+                Span {
+                    text: "مرحبا ".into(),
+                    font: base_font.clone(),
+                    letter_spacing: 0.0,
+                    color: [255, 255, 255],
+                    underline: false,
+                    own_size: false,
+                },
+                Span {
+                    text: "بالعالم".into(),
+                    font: bold_font.clone(),
+                    letter_spacing: 0.0,
+                    color: [255, 255, 0],
+                    underline: false,
+                    own_size: false,
+                },
+            ],
+            inline: true,
+            preset: false,
+            motion: None,
+            animators: Vec::new(),
+            path: None,
+        };
+        let laid = layout(&style, 600.0, 200.0, &MonoMeasurer);
+        assert_eq!(laid.lines.len(), 1);
+        assert!(laid.lines[0].rtl);
+        let runs = &laid.lines[0].runs;
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].text, "بالعالم");
+        assert_eq!(runs[0].offset_x, 0.0);
+        assert!(runs[0].rtl);
+        assert_eq!(runs[1].text, "مرحبا ");
+        assert!((runs[1].offset_x - runs[0].width).abs() < 1e-6);
+        assert!(runs[1].rtl);
+
+        // Mixed RTL paragraph with embedded LTR bold word: "مرحبا " + bold("Hello") + " بالعالم"
+        // Visual order left-to-right: [" بالعالم", "Hello", "مرحبا "].
+        let mixed = TextStyle {
+            spans: vec![
+                Span {
+                    text: "مرحبا ".into(),
+                    font: base_font.clone(),
+                    letter_spacing: 0.0,
+                    color: [255, 255, 255],
+                    underline: false,
+                    own_size: false,
+                },
+                Span {
+                    text: "Hello".into(),
+                    font: bold_font,
+                    letter_spacing: 0.0,
+                    color: [0, 255, 255],
+                    underline: false,
+                    own_size: false,
+                },
+                Span {
+                    text: " بالعالم".into(),
+                    font: base_font.clone(),
+                    letter_spacing: 0.0,
+                    color: [255, 255, 255],
+                    underline: false,
+                    own_size: false,
+                },
+            ],
+            ..style.clone()
+        };
+        let mixed_laid = layout(&mixed, 600.0, 200.0, &MonoMeasurer);
+        let vis_texts: Vec<&str> = mixed_laid.lines[0]
+            .runs
+            .iter()
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(vis_texts, vec![" بالعالم", "Hello", "مرحبا "]);
+
+        // Wrapped RTL paragraph: line 2 starts with digits "2026!" and MUST inherit paragraph rtl=true.
+        let wrapped_style = TextStyle {
+            text: "مرحبا 2026!".into(),
+            spans: vec![Span {
+                text: "مرحبا 2026!".into(),
+                font: base_font.clone(),
+                letter_spacing: 0.0,
+                color: [255, 255, 255],
+                underline: false,
+                own_size: false,
+            }],
+            inline: false,
+            ..style
+        };
+        let wrapped_laid = layout(&wrapped_style, 60.0, 200.0, &MonoMeasurer);
+        assert_eq!(wrapped_laid.lines.len(), 2);
+        assert_eq!(wrapped_laid.lines[0].text, "مرحبا");
+        assert!(wrapped_laid.lines[0].rtl);
+        assert_eq!(wrapped_laid.lines[1].text, "2026!");
+        assert!(
+            wrapped_laid.lines[1].rtl,
+            "continuation line starting with digits must inherit RTL paragraph direction"
+        );
+    }
+
+    #[test]
+    fn break_word_keeps_grapheme_clusters_and_arabic_diacritics_intact() {
+        let font = Font {
+            family: "Inter".into(),
+            size: 20.0,
+            weight: 400,
+            italic: false,
+        };
+        // MonoMeasurer gives 10px per char; "مَ" (base + fatha) is 2 chars = 20px, max_width = 25px.
+        // Breaking by char would detach the combining mark '\u{064E}' onto the next line!
+        let word = "مَرْحَبًا";
+        let pieces = wrap(word, &font, 0.0, 25.0, &MonoMeasurer);
+        assert!(pieces.len() >= 2, "expected word to wrap: {pieces:?}");
+        for piece in &pieces {
+            let first = piece.chars().next().expect("non-empty piece");
+            assert!(
+                !is_combining_mark(first),
+                "wrapped piece `{piece:?}` starts with a detached combining diacritic"
+            );
+        }
+        assert_eq!(pieces.concat(), word);
     }
 }

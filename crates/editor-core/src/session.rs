@@ -4,6 +4,7 @@ use crate::commands::{
     COMMAND_CATALOG, Command, InversePair, SessionDelta, SessionError, apply_inverse, execute,
 };
 use crate::project::Project;
+use crate::project::io::ShadowRemovalMap;
 
 const DEFAULT_MAX_HISTORY: usize = 500;
 
@@ -15,6 +16,7 @@ pub struct Session {
     redo_stacks: HashMap<Option<String>, Vec<InversePair>>,
     max_history: usize,
     dirty: bool,
+    shadow_removals: ShadowRemovalMap,
 }
 
 impl Session {
@@ -26,6 +28,7 @@ impl Session {
             redo_stacks: HashMap::new(),
             max_history: DEFAULT_MAX_HISTORY,
             dirty: false,
+            shadow_removals: ShadowRemovalMap::default(),
         }
     }
 
@@ -41,7 +44,9 @@ impl Session {
 
     pub fn from_json(json: &str, initial_revision: u64) -> Result<Self, SessionError> {
         let project = Project::parse(json).map_err(|e| SessionError::Parse { reason: e.0 })?;
-        Ok(Self::new(project, initial_revision))
+        let mut session = Self::new(project, initial_revision);
+        session.shadow_removals = ShadowRemovalMap::from_project_json(json);
+        Ok(session)
     }
 
     pub fn project(&self) -> &Project {
@@ -65,9 +70,9 @@ impl Session {
     }
 
     pub fn to_json(&self) -> Result<String, SessionError> {
-        self.project
-            .to_json()
-            .map_err(|e| SessionError::Parse { reason: e.0 })
+        self.shadow_removals
+            .serialize_project(&self.project)
+            .map_err(|reason| SessionError::Parse { reason })
     }
 
     pub fn catalog() -> &'static [crate::commands::CommandMeta] {
@@ -121,6 +126,13 @@ impl Session {
         }
         let comp_key = cmd.composition_id().map(str::to_owned);
         let (undo_op, mut delta) = execute(&mut self.project, &cmd)?;
+        let old_shadow_removals = if let Command::ApplyJsonPatch { patch_json, .. } = &cmd {
+            let old = self.shadow_removals.clone();
+            self.shadow_removals.update_from_patch(patch_json);
+            Some(old)
+        } else {
+            None
+        };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -128,6 +140,7 @@ impl Session {
             undo: undo_op,
             cmd_replay: cmd,
             delta: delta.clone(),
+            old_shadow_removals,
         };
         let stack = self.undo_stacks.entry(comp_key.clone()).or_default();
         stack.push(pair);
@@ -146,7 +159,16 @@ impl Session {
             .get_mut(&comp_key)
             .and_then(Vec::pop)
             .ok_or(SessionError::EmptyStack)?;
-        let mut delta = apply_inverse(&mut self.project, &pair.undo, &pair.delta.command)?;
+        let mut delta = match apply_inverse(&mut self.project, &pair.undo, &pair.delta.command) {
+            Ok(d) => d,
+            Err(err) => {
+                self.undo_stacks.entry(comp_key).or_default().push(pair);
+                return Err(err);
+            }
+        };
+        if let Some(old_shadows) = &pair.old_shadow_removals {
+            self.shadow_removals = old_shadows.clone();
+        }
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -161,7 +183,21 @@ impl Session {
             .get_mut(&comp_key)
             .and_then(Vec::pop)
             .ok_or(SessionError::EmptyStack)?;
-        let (undo_op, mut delta) = execute(&mut self.project, &pair.cmd_replay)?;
+        let (undo_op, mut delta) = match execute(&mut self.project, &pair.cmd_replay) {
+            Ok(res) => res,
+            Err(err) => {
+                self.redo_stacks.entry(comp_key).or_default().push(pair);
+                return Err(err);
+            }
+        };
+        let old_shadow_removals =
+            if let Command::ApplyJsonPatch { patch_json, .. } = &pair.cmd_replay {
+                let old = self.shadow_removals.clone();
+                self.shadow_removals.update_from_patch(patch_json);
+                Some(old)
+            } else {
+                None
+            };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -169,6 +205,7 @@ impl Session {
             undo: undo_op,
             cmd_replay: pair.cmd_replay,
             delta: delta.clone(),
+            old_shadow_removals,
         };
         let stack = self.undo_stacks.entry(comp_key).or_default();
         stack.push(next_pair);
@@ -177,5 +214,69 @@ impl Session {
             stack.drain(..excess);
         }
         Ok(delta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::commands::InverseOp;
+
+    #[test]
+    fn undo_and_redo_restore_popped_entry_on_error() {
+        let doc = r#"{
+            "schemaVersion": "2.1",
+            "id": "p-undo-err",
+            "name": "UndoErr",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+                "items": [{ "id": "i1", "type": "image", "trackId": "t0", "from": 0, "durationInFrames": 30, "mediaId": "m0" }]
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).unwrap();
+        s.apply(
+            Command::MoveItem {
+                composition_id: None,
+                item_id: "i1".into(),
+                new_from: 10,
+                new_track_id: None,
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(s.undo_depth(None), 1);
+
+        // Corrupt the undo target so apply_inverse returns Err(NotFound): stack entry must be restored!
+        s.undo_stacks.get_mut(&None).unwrap()[0].undo = InverseOp::RestoreMove {
+            composition_id: None,
+            item_id: "missing-item".into(),
+            old_from: 0,
+            old_track_id: "t0".into(),
+        };
+        assert!(s.undo(None).is_err());
+        assert_eq!(
+            s.undo_depth(None),
+            1,
+            "failed undo must push popped pair back onto undo_stacks"
+        );
+
+        // Same for redo: failed execute must push popped pair back onto redo_stacks!
+        let mut bad_redo = s.undo_stacks.get_mut(&None).unwrap().pop().unwrap();
+        bad_redo.cmd_replay = Command::MoveItem {
+            composition_id: None,
+            item_id: "missing-item".into(),
+            new_from: 20,
+            new_track_id: None,
+        };
+        s.redo_stacks.entry(None).or_default().push(bad_redo);
+        assert_eq!(s.redo_depth(None), 1);
+        assert!(s.redo(None).is_err());
+        assert_eq!(
+            s.redo_depth(None),
+            1,
+            "failed redo must push popped pair back onto redo_stacks"
+        );
     }
 }
