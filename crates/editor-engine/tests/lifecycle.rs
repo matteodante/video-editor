@@ -203,6 +203,7 @@ fn api_journal_records_undo_and_repairs_truncated_tail() {
                 flip_vertical: None,
                 opacity: None,
                 corner_radius: None,
+                aspect_ratio_locked: None,
             },
         },
         Some(1),

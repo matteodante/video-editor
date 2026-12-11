@@ -1663,6 +1663,9 @@ fn patch_transform(
         if let Some(v) = patch.corner_radius {
             next.corner_radius = Some(v);
         }
+        if let Some(v) = patch.aspect_ratio_locked {
+            next.aspect_ratio_locked = Some(v);
+        }
         *slot = Some(next);
         old
     };
@@ -1808,9 +1811,9 @@ pub(crate) fn recompute_timeline_derived(tl: &mut Timeline) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Command, NewTransitionSpec};
+    use super::super::{Command, NewTransitionSpec, TransformPatch};
     use super::NO_AUDIO_FADE;
-    use crate::project::Content;
+    use crate::project::{Content, Project};
     use crate::session::Session;
     use std::collections::BTreeMap;
 
@@ -2144,6 +2147,71 @@ mod tests {
             "29.97 video and audio split source_start must stay exact: {:?} vs {}",
             vr_clip.timing.source_start,
             ar.source_start_exact
+        );
+    }
+
+    #[test]
+    fn set_transform_preserves_aspect_ratio_locked_across_undo_redo() {
+        let doc = r##"{
+            "schemaVersion": "2.1",
+            "id": "t-aspect",
+            "name": "Aspect",
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{
+                    "id": "v0", "trackId": "t0", "from": 0, "durationInFrames": 60,
+                    "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff",
+                    "transform": { "x": 0, "y": 0, "width": 480, "height": 270, "aspectRatioLocked": true }
+                }],
+                "transitions": [], "keyframes": [], "compositions": []
+            }
+        }"##;
+        let mut s = Session::from_json(doc, 1).expect("open");
+        assert_eq!(
+            s.project().timeline.layers[0]
+                .transform
+                .and_then(|t| t.aspect_ratio_locked),
+            Some(true)
+        );
+
+        s.apply(
+            Command::SetTransform {
+                composition_id: None,
+                item_id: "v0".into(),
+                transform: TransformPatch {
+                    width: Some(756.0),
+                    height: Some(298.0),
+                    aspect_ratio_locked: Some(false),
+                    ..Default::default()
+                },
+            },
+            None,
+        )
+        .expect("set transform");
+        let after_apply = s.project().timeline.layers[0].transform.expect("transform");
+        assert_eq!(after_apply.width, Some(756.0));
+        assert_eq!(after_apply.height, Some(298.0));
+        assert_eq!(after_apply.aspect_ratio_locked, Some(false));
+
+        s.undo(None).expect("undo");
+        let after_undo = s.project().timeline.layers[0].transform.expect("transform");
+        assert_eq!(after_undo.width, Some(480.0));
+        assert_eq!(after_undo.height, Some(270.0));
+        assert_eq!(after_undo.aspect_ratio_locked, Some(true));
+
+        s.redo(None).expect("redo");
+        let after_redo = s.project().timeline.layers[0].transform.expect("transform");
+        assert_eq!(after_redo.width, Some(756.0));
+        assert_eq!(after_redo.height, Some(298.0));
+        assert_eq!(after_redo.aspect_ratio_locked, Some(false));
+        let json = s.to_json().expect("serialize");
+        let reparsed = Project::parse(&json).expect("reparse");
+        assert_eq!(
+            reparsed.timeline.layers[0]
+                .transform
+                .and_then(|t| t.aspect_ratio_locked),
+            Some(false)
         );
     }
 }

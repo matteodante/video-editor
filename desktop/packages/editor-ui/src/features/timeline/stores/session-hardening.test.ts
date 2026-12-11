@@ -917,4 +917,45 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
       'TRIM_ITEM',
     ])
   })
+
+  it('includes aspectRatioLocked in setTransform and falls through to applyJsonPatch when clearing a transform key', () => {
+    const before = baseDoc()
+    ;(before.timeline.items[0] as Record<string, unknown>).transform = {
+      x: 0,
+      y: 0,
+      width: 480,
+      height: 270,
+      aspectRatioLocked: true,
+      cornerRadius: 8,
+    }
+
+    const afterUnlock = structuredClone(before)
+    ;(afterUnlock.timeline.items[0] as Record<string, unknown>).transform = {
+      x: 0,
+      y: 0,
+      width: 756,
+      height: 298,
+      aspectRatioLocked: false,
+      cornerRadius: 8,
+    }
+    const unlockCmd = buildTypedCommandFromDiff('UPDATE_TRANSFORM', before, afterUnlock, null)
+    expect(unlockCmd).toEqual({
+      op: 'setTransform',
+      composition_id: null,
+      item_id: 'item-1',
+      transform: { width: 756, height: 298, aspectRatioLocked: false },
+    })
+
+    const afterClear = structuredClone(before)
+    ;(afterClear.timeline.items[0] as Record<string, unknown>).transform = {
+      x: 10,
+      y: 0,
+      width: 480,
+      height: 270,
+      aspectRatioLocked: true,
+      cornerRadius: undefined,
+    }
+    const clearCmd = buildTypedCommandFromDiff('UPDATE_TRANSFORM', before, afterClear, null)
+    expect(clearCmd?.op).toBe('applyJsonPatch')
+  })
 })

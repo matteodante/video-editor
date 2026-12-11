@@ -188,17 +188,30 @@ export function buildTypedCommandFromDiff(
             'flipVertical',
             'opacity',
             'cornerRadius',
+            'aspectRatioLocked',
           ] as const
           const bRest = { ...beforeItem, transform: undefined }
           const aRest = { ...afterItem, transform: undefined }
           if (sameValue(bRest, aRest)) {
-            for (const k of keys) {
-              const val = afterItem.transform[k]
-              if (val !== beforeItem.transform?.[k] && val !== undefined) {
-                patchTransform[k] = val
+            const keySet = new Set<string>(keys)
+            const beforeTransform = beforeItem.transform ?? {}
+            const afterTransform = afterItem.transform
+            const allKeys = new Set([
+              ...Object.keys(beforeTransform),
+              ...Object.keys(afterTransform),
+            ])
+            let canUseSetTransform = true
+            for (const k of allKeys) {
+              const beforeVal = beforeTransform[k]
+              const afterVal = afterTransform[k]
+              if (beforeVal === afterVal) continue
+              if (!keySet.has(k) || afterVal === undefined || afterVal === null) {
+                canUseSetTransform = false
+                break
               }
+              patchTransform[k] = afterVal
             }
-            if (Object.keys(patchTransform).length > 0) {
+            if (canUseSetTransform && Object.keys(patchTransform).length > 0) {
               return {
                 op: 'setTransform',
                 composition_id: activeCompositionId,

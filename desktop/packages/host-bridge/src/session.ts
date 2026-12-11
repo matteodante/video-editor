@@ -104,6 +104,7 @@ export interface TransformPatch {
   readonly flipVertical?: boolean | null
   readonly opacity?: number | null
   readonly cornerRadius?: number | null
+  readonly aspectRatioLocked?: boolean | null
 }
 
 export interface CropPatch {

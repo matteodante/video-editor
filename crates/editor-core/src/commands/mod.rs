@@ -589,7 +589,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     },
 ];
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformPatch {
     pub x: Option<f64>,
@@ -603,6 +603,8 @@ pub struct TransformPatch {
     pub flip_vertical: Option<bool>,
     pub opacity: Option<f64>,
     pub corner_radius: Option<f64>,
+    #[serde(default)]
+    pub aspect_ratio_locked: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -193,6 +193,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
                 flip_vertical: None,
                 opacity: Some(0.5 + (seq % 5) as f64 * 0.1),
                 corner_radius: Some(8.0),
+                aspect_ratio_locked: None,
             },
         },
         2 => Command::SetGuide {
@@ -519,6 +520,7 @@ fn journal_replay_from_every_offset_and_truncated_tail_recovery() {
                 flip_vertical: None,
                 opacity: None,
                 corner_radius: None,
+                aspect_ratio_locked: None,
             },
         },
         Command::RippleDelete {
@@ -734,6 +736,7 @@ fn perf_500_sequential_commands_on_100_clip_project_within_budget() {
                         flip_vertical: None,
                         opacity: Some(0.9),
                         corner_radius: None,
+                        aspect_ratio_locked: None,
                     },
                 },
                 None,
@@ -900,6 +903,7 @@ fn journal_undo_and_redo_replay_deterministically() {
                     flip_vertical: None,
                     opacity: None,
                     corner_radius: None,
+                    aspect_ratio_locked: None,
                 },
             },
         )
