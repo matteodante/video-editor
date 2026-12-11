@@ -512,6 +512,8 @@ pub(super) fn exec(
                 metadata: None,
                 track_matte: None,
                 control_overrides: BTreeMap::new(),
+                linked_group_id: None,
+                origin_id: None,
             });
             tl.last_end = tl.last_end.max(*from + *duration_in_frames);
             delta.changes.push(ChangeKind::Items);

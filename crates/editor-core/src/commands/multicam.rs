@@ -149,6 +149,8 @@ fn build_video_layer(
         metadata: None,
         track_matte: None,
         control_overrides: BTreeMap::new(),
+        linked_group_id: None,
+        origin_id: None,
     }
 }
 
@@ -182,7 +184,8 @@ fn build_audio_item(
         ducking: None,
         metadata: None,
         channel_map: None,
-        linked_group: None,
+        linked_group_id: None,
+        origin_id: None,
     }
 }
 
@@ -203,6 +206,8 @@ fn build_multicam_composition(
             solo: false,
             muted: !angle.audio_enabled,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Default::default(),
         });
         let source_start = angle
@@ -426,7 +431,6 @@ fn exec_create(
             source_start: 0,
             speed: 1.0,
             source_fps: Some(comp_fps),
-            linked_group: None,
         },
         source_size: Some((comp_w, comp_h)),
         transform: None,
@@ -450,6 +454,8 @@ fn exec_create(
         metadata,
         track_matte: None,
         control_overrides: BTreeMap::new(),
+        linked_group_id: None,
+        origin_id: None,
     });
     recompute_last_end(tl);
 
@@ -681,6 +687,8 @@ fn exec_flatten(
                                 solo: false,
                                 muted: false,
                                 volume: 0.0,
+                                locked: false,
+                                sync_locked: true,
                                 routing: Default::default(),
                             });
                             delta.changes.push(ChangeKind::Tracks);

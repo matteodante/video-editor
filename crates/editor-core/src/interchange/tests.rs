@@ -31,6 +31,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
         Track {
@@ -40,6 +42,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
         Track {
@@ -49,6 +53,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
         Track {
@@ -58,6 +64,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             solo: false,
             muted: false,
             volume: -2.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
     ];
@@ -142,6 +150,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             metadata: None,
             track_matte: None,
             control_overrides: BTreeMap::new(),
+            linked_group_id: None,
+            origin_id: None,
         }
     };
 
@@ -203,7 +213,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             ducking: None,
             metadata: None,
             channel_map: None,
-            linked_group: None,
+            linked_group_id: None,
+            origin_id: None,
         },
         AudioItem {
             id: "a2".to_owned(),
@@ -225,7 +236,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             ducking: None,
             metadata: None,
             channel_map: None,
-            linked_group: None,
+            linked_group_id: None,
+            origin_id: None,
         },
         AudioItem {
             id: "a_mx".to_owned(),
@@ -247,7 +259,8 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             ducking: None,
             metadata: None,
             channel_map: None,
-            linked_group: None,
+            linked_group_id: None,
+            origin_id: None,
         },
     ];
 
@@ -820,6 +833,8 @@ fn interchange_500_clip_perf() {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
         Track {
@@ -829,6 +844,8 @@ fn interchange_500_clip_perf() {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
         Track {
@@ -838,6 +855,8 @@ fn interchange_500_clip_perf() {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
         Track {
@@ -847,6 +866,8 @@ fn interchange_500_clip_perf() {
             solo: false,
             muted: false,
             volume: 0.0,
+            locked: false,
+            sync_locked: true,
             routing: Routing::default(),
         },
     ];
@@ -932,6 +953,8 @@ fn interchange_500_clip_perf() {
             metadata: None,
             track_matte: None,
             control_overrides: BTreeMap::new(),
+            linked_group_id: None,
+            origin_id: None,
         });
         let step = dur + if i % 7 == 0 { 10 } else { 0 };
         if on_v1 {
@@ -969,7 +992,8 @@ fn interchange_500_clip_perf() {
             ducking: None,
             metadata: None,
             channel_map: None,
-            linked_group: None,
+            linked_group_id: None,
+            origin_id: None,
         });
         let step = dur + if i % 6 == 0 { 15 } else { 0 };
         if on_a1 {

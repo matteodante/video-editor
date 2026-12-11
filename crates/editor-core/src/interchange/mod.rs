@@ -794,6 +794,8 @@ impl ProjectBuilder {
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                locked: false,
+                sync_locked: true,
                 routing: Routing::default(),
             });
         }
@@ -937,6 +939,8 @@ impl ProjectBuilder {
             metadata: None,
             track_matte: None,
             control_overrides: BTreeMap::new(),
+            linked_group_id: None,
+            origin_id: None,
         });
     }
 
@@ -986,7 +990,8 @@ impl ProjectBuilder {
             ducking: None,
             metadata: None,
             channel_map: None,
-            linked_group: None,
+            linked_group_id: None,
+            origin_id: None,
         });
     }
 
