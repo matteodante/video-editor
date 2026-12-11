@@ -103,6 +103,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/tests/audio_dsp.rs` | `v2` | transfer curve, true-peak ceiling, SNR improvement, LUFS accuracy, and zero-allocation tests for channel-strip DSP and voice isolation |
 | `crates/editor-engine/src/color_match.rs` | `v2` | automatic Shot Color Match ASC CDL and lift/gamma/gain solver with specular outlier clipping and CIE Delta-E metrics |
 | `crates/editor-engine/tests/color_match_oracle.rs` | `v2` | synthetic 24-patch ColorChecker GPU Delta-E recovery oracle for Shot Color Match |
+| `crates/editor-engine/src/gop_cache.rs` | `v2` | per-viewer bounded decoded-GOP frame cache with previous-GOP background prefetch for 2-up trim and backward scrub |
 | `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
@@ -190,6 +191,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-commands.ts` | `v2` | builds ripple, roll, slip and slide session commands with linked partners, sync-locked and locked tracks |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-commands.test.ts` | `v2` | trim command payloads |
 | `desktop/packages/editor-ui/src/features/timeline/utils/slide-utils.test.ts` | `v2` | slide continuity and the linked counterpart's slip |
+| `desktop/packages/editor-ui/src/features/timeline/hooks/use-timeline-slip-slide.test.ts` | `v2` | Vitest specs verifying TS drag-preview slide transition clamping parity with Rust `slide_preview_bounds` |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-actions.test.ts` | `v2` | trim actions dispatch Rust commands |
 | `desktop/packages/editor-ui/src/features/timeline/stores/display-meta-seed.ts` | `v2` | display metadata for items and cut right halves that session edits create |
 | `desktop/packages/editor-ui/src/features/timeline/stores/display-meta-seed.test.ts` | `v2` | right-half display metadata and link groups |

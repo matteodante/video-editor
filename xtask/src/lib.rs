@@ -983,6 +983,7 @@ pub fn brand_problems(editor_root: &Path) -> Vec<String> {
 pub const CREATE_TEXTURE_ALLOWLIST: &[&str] = &[
     "crates/editor-engine/src/api.rs",
     "crates/editor-engine/src/export.rs",
+    "crates/editor-engine/src/gop_cache.rs",
     "crates/editor-engine/src/playback.rs",
     "crates/editor-engine/src/player.rs",
     "crates/editor-engine/src/pool.rs",
