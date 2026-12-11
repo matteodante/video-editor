@@ -23,11 +23,13 @@ pub mod keyframes;
 pub mod nle_trim;
 pub mod templates;
 pub mod timeline;
+pub mod track;
 pub mod transcript;
 
 pub use nle_trim::{
     EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
 };
+pub use track::{PointTrackBindTarget, PointTrackSource};
 pub use transcript::SourceRangeCutTarget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,6 +377,24 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "timeline",
         description: "Move a clip between its neighbours, which absorb the move",
         mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "applyPointTrack",
+        domain: "tracking",
+        description: "Bake a 2D point or two-point track into transform, 2D stabilize, or effect point keyframes",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "applyPlanarTrack",
+        domain: "tracking",
+        description: "Bake a 4-corner planar track into corner-pin offsets and animated control keyframes",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "applyMaskTrack",
+        domain: "tracking",
+        description: "Bake a planar-tracked closed mask polygon into animated maskPath keyframes",
+        mutates_timeline: false,
     },
 ];
 
@@ -892,6 +912,35 @@ pub enum Command {
         #[serde(default)]
         origin_ids: BTreeMap<String, String>,
     },
+    ApplyPointTrack {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        target: track::PointTrackBindTarget,
+        track: track::PointTrackSource,
+        #[serde(default)]
+        timeline_frames: bool,
+    },
+    ApplyPlanarTrack {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        curve: crate::track::PlanarTrackCurve,
+        #[serde(default)]
+        rect_origin: Option<[f64; 2]>,
+        #[serde(default)]
+        rect_size: Option<[f64; 2]>,
+        #[serde(default)]
+        timeline_frames: bool,
+    },
+    ApplyMaskTrack {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        curve: crate::track::MaskTrackCurve,
+        #[serde(default)]
+        timeline_frames: bool,
+    },
 }
 
 impl Command {
@@ -953,6 +1002,9 @@ impl Command {
             Self::RollTrim { .. } => "rollTrim",
             Self::SlipTrim { .. } => "slipTrim",
             Self::SlideTrim { .. } => "slideTrim",
+            Self::ApplyPointTrack { .. } => "applyPointTrack",
+            Self::ApplyPlanarTrack { .. } => "applyPlanarTrack",
+            Self::ApplyMaskTrack { .. } => "applyMaskTrack",
         }
     }
 
@@ -1015,7 +1067,10 @@ impl Command {
             Self::RippleTrim { composition_id, .. }
             | Self::RollTrim { composition_id, .. }
             | Self::SlipTrim { composition_id, .. }
-            | Self::SlideTrim { composition_id, .. } => composition_id.as_deref(),
+            | Self::SlideTrim { composition_id, .. }
+            | Self::ApplyPointTrack { composition_id, .. }
+            | Self::ApplyPlanarTrack { composition_id, .. }
+            | Self::ApplyMaskTrack { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1275,6 +1330,7 @@ pub(crate) enum InverseOp {
         composition_id: Option<String>,
         undo: Box<nle_trim::NleUndo>,
     },
+    RestoreTrackBinding(Box<track::TrackBindingSnapshot>),
 }
 
 #[derive(Clone, Debug)]
@@ -1398,6 +1454,9 @@ pub(crate) fn execute(
         | Command::RollTrim { .. }
         | Command::SlipTrim { .. }
         | Command::SlideTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
+        Command::ApplyPointTrack { .. }
+        | Command::ApplyPlanarTrack { .. }
+        | Command::ApplyMaskTrack { .. } => track::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1464,6 +1523,9 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("linkedEdits", "linked_edits"),
         ("mediaDurations", "media_durations"),
         ("originIds", "origin_ids"),
+        ("timelineFrames", "timeline_frames"),
+        ("rectOrigin", "rect_origin"),
+        ("rectSize", "rect_size"),
     ];
     FIELD_ALIASES
 }
@@ -1522,5 +1584,6 @@ pub(crate) fn apply_inverse(
             templates::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreTrackBinding(_) => track::apply_inverse(project, inv, delta_command),
     }
 }

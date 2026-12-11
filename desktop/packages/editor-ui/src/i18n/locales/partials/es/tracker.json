@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "Rastreador",
+    "modeLabel": "Modo de rastreo",
+    "transportLabel": "Controles de rastreo",
+    "bindTargetLabel": "Aplicar a",
+    "modes": {
+      "point": "Punto",
+      "twoPoint": "2 puntos",
+      "planar": "Planar",
+      "mask": "Máscara"
+    },
+    "bindTargets": {
+      "transform": "Transformación",
+      "stabilize": "Estabilizar",
+      "cornerPin": "Fijación de esquinas",
+      "maskPath": "Trazado de máscara"
+    },
+    "actions": {
+      "trackBackward": "Rastrear atrás",
+      "stepBackward": "-1f",
+      "stepForward": "+1f",
+      "trackForward": "Rastrear adelante",
+      "perspectiveGrid": "Cuadrícula",
+      "apply": "Aplicar",
+      "reset": "Restablecer",
+      "close": "Listo"
+    },
+    "status": {
+      "confidence": "Bloqueo {{percent}}%",
+      "occluded": "Ocluido",
+      "tracking": "Rastreando fotograma {{frame}}"
+    }
+  }
+}

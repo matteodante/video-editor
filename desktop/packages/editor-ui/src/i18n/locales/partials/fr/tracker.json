@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "Suivi",
+    "modeLabel": "Mode de suivi",
+    "transportLabel": "Contrôles de suivi",
+    "bindTargetLabel": "Appliquer à",
+    "modes": {
+      "point": "Point",
+      "twoPoint": "2 points",
+      "planar": "Planaire",
+      "mask": "Masque"
+    },
+    "bindTargets": {
+      "transform": "Transformation",
+      "stabilize": "Stabiliser",
+      "cornerPin": "Quatre coins",
+      "maskPath": "Tracé de masque"
+    },
+    "actions": {
+      "trackBackward": "Suivre en arrière",
+      "stepBackward": "-1i",
+      "stepForward": "+1i",
+      "trackForward": "Suivre en avant",
+      "perspectiveGrid": "Grille",
+      "apply": "Appliquer",
+      "reset": "Réinitialiser",
+      "close": "Terminé"
+    },
+    "status": {
+      "confidence": "Verrouillage {{percent}}%",
+      "occluded": "Occulté",
+      "tracking": "Suivi de l'image {{frame}}"
+    }
+  }
+}

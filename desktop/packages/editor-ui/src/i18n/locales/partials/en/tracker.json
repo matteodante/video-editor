@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "Tracker",
+    "modeLabel": "Tracking mode",
+    "transportLabel": "Tracking transport",
+    "bindTargetLabel": "Apply to",
+    "modes": {
+      "point": "Point",
+      "twoPoint": "2-Point",
+      "planar": "Planar",
+      "mask": "Mask"
+    },
+    "bindTargets": {
+      "transform": "Transform",
+      "stabilize": "Stabilize",
+      "cornerPin": "Corner Pin",
+      "maskPath": "Mask Path"
+    },
+    "actions": {
+      "trackBackward": "Track Back",
+      "stepBackward": "-1f",
+      "stepForward": "+1f",
+      "trackForward": "Track Forward",
+      "perspectiveGrid": "Grid",
+      "apply": "Apply",
+      "reset": "Reset",
+      "close": "Done"
+    },
+    "status": {
+      "confidence": "Lock {{percent}}%",
+      "occluded": "Occluded",
+      "tracking": "Tracking frame {{frame}}"
+    }
+  }
+}

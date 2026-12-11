@@ -1,0 +1,35 @@
+{
+  "tracker": {
+    "title": "İzleyici",
+    "modeLabel": "İzleme modu",
+    "transportLabel": "İzleme kontrolleri",
+    "bindTargetLabel": "Uygulanacak hedef",
+    "modes": {
+      "point": "Nokta",
+      "twoPoint": "2 Nokta",
+      "planar": "Düzlemsel",
+      "mask": "Maske"
+    },
+    "bindTargets": {
+      "transform": "Dönüşüm",
+      "stabilize": "Dengele",
+      "cornerPin": "Köşe Sabitleme",
+      "maskPath": "Maske Yolu"
+    },
+    "actions": {
+      "trackBackward": "Geri İzle",
+      "stepBackward": "-1k",
+      "stepForward": "+1k",
+      "trackForward": "İleri İzle",
+      "perspectiveGrid": "Izgara",
+      "apply": "Uygula",
+      "reset": "Sıfırla",
+      "close": "Tamam"
+    },
+    "status": {
+      "confidence": "Kilit {{percent}}%",
+      "occluded": "Engellendi",
+      "tracking": "Kare {{frame}} izleniyor"
+    }
+  }
+}
