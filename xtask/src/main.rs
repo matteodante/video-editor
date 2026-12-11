@@ -31,10 +31,11 @@ use editor_xtask::{
     check_mutable_statics, check_napi_deps, check_napi_tokens, check_ort_and_network_deps,
     check_path_deps, check_pkg_config_deps, check_platform_crates, check_platform_tokens,
     check_presentation_tokens, check_unsafe_isolation, create_texture_problems, dependency_closure,
-    doc_hygiene_problems, has_cargo_nextest, leak_problems, licence_problems, npm_cmd,
-    origin_problems, package_rel_dir, packager_ocio_license_problems, pin_problems, private_refs,
-    run_captured, runtime_envs, rust_files, script_problems, search_path, strip_comments,
-    workspace_members, workspace_packages,
+    doc_hygiene_problems, font_provider_boundary_problems, has_cargo_nextest, leak_problems,
+    licence_problems, npm_cmd, origin_problems, package_rel_dir, packager_ocio_license_problems,
+    pin_problems, platform_file_split_problems, private_refs, run_captured, runtime_envs,
+    rust_files, script_problems, search_path, strip_comments, workspace_members,
+    workspace_packages,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -341,6 +342,9 @@ fn check_boundaries() -> ExitCode {
             "desktop/apps/standalone/scripts/package-win.mjs",
         ],
     ));
+    // Rule 15 (PR-38): strict platform file split and DesktopFontProvider isolation
+    problems.extend(platform_file_split_problems(&root, ""));
+    problems.extend(font_provider_boundary_problems(&root, ""));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS

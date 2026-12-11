@@ -342,6 +342,7 @@ pub struct ExportHooks {
     pub stage_provider: Option<Arc<dyn ClipStageProvider>>,
     pub memory_budget: Option<MemoryBudget>,
     pub preview_ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
+    pub font_book: Option<crate::fonts::BundledFontBook>,
 }
 
 impl Default for ExportHooks {
@@ -351,6 +352,7 @@ impl Default for ExportHooks {
             stage_provider: None,
             memory_budget: None,
             preview_ram_cache: None,
+            font_book: None,
         }
     }
 }
@@ -954,7 +956,10 @@ pub fn export_project_with_alpha_hooks(
             crate::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
         };
         let effect_kit = effects.kit_with_plan(&effect_plan);
-        let texts = crate::kits::Texts::new(&gpu.device, canvas_format);
+        let texts = match hooks.font_book.clone() {
+            Some(book) => crate::kits::Texts::with_font_book(&gpu.device, canvas_format, book),
+            None => crate::kits::Texts::new(&gpu.device, canvas_format),
+        };
         let text_kit = texts.kit(&gpu.queue);
         let transitions =
             crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;
@@ -1495,7 +1500,10 @@ fn export_rgba_pipeline(
         crate::kits::plan_effects_for_color(color, fx, w, h, t)
     };
     let effect_kit = effects.kit_with_plan(&effect_plan);
-    let texts = crate::kits::Texts::new(&gpu.device, canvas_format);
+    let texts = match hooks.font_book.clone() {
+        Some(book) => crate::kits::Texts::with_font_book(&gpu.device, canvas_format, book),
+        None => crate::kits::Texts::new(&gpu.device, canvas_format),
+    };
     let text_kit = texts.kit(&gpu.queue);
     let transitions =
         crate::kits::Transitions::with_pool(&gpu.device, canvas_format, working, pool.clone())?;

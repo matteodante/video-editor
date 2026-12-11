@@ -1431,6 +1431,380 @@ pub fn packager_ocio_license_problems(root: &Path, packagers: &[&str]) -> Vec<St
     problems
 }
 
+/// Shared files whose macOS and Windows hardware paths must live in dedicated per-OS modules (PR-38).
+pub const PLATFORM_SPLIT_FILES: &[&str] = &[
+    "crates/editor-gpu/src/interop/mod.rs",
+    "crates/editor-media/src/decode.rs",
+    "crates/editor-media/src/encode.rs",
+    "crates/editor-media/src/thread/mod.rs",
+    "crates/editor-engine/src/proxy.rs",
+];
+
+/// Tokens that indicate desktop filesystem font scanning and may appear only in
+/// `crates/editor-engine/src/desktop_font_provider.rs` (non-test code).
+pub const FONT_PROVIDER_FORBIDDEN_TOKENS: &[&str] = &[
+    "@fontsource",
+    "node_modules",
+    "/System/Library/Fonts",
+    "\\Windows\\Fonts",
+    "\\\\Windows\\\\Fonts",
+    "Library/Fonts",
+    "EDITOR_FONTS_DIR",
+    "EDITOR_FONT_DIRS",
+];
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Advances past a Rust string literal starting at `bytes[i]` (where `bytes[i] == b'"'`, or a raw
+/// string `r"..."` / `r#"..."#`, or byte/char literal `'...'`). Returns the index after the literal.
+fn skip_literal(bytes: &[u8], i: usize) -> Option<usize> {
+    let n = bytes.len();
+    if bytes[i] == b'"' {
+        let mut j = i + 1;
+        while j < n {
+            if bytes[j] == b'\\' {
+                j += 2;
+                continue;
+            }
+            if bytes[j] == b'"' {
+                return Some(j + 1);
+            }
+            j += 1;
+        }
+        return Some(n);
+    }
+    if bytes[i] == b'r' && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+        let mut j = i + 1;
+        let mut hashes = 0usize;
+        while j < n && bytes[j] == b'#' {
+            hashes += 1;
+            j += 1;
+        }
+        if j < n && bytes[j] == b'"' {
+            j += 1;
+            while j < n {
+                if bytes[j] == b'"' {
+                    let mut k = j + 1;
+                    let mut seen = 0usize;
+                    while seen < hashes && k < n && bytes[k] == b'#' {
+                        seen += 1;
+                        k += 1;
+                    }
+                    if seen == hashes {
+                        return Some(k);
+                    }
+                }
+                j += 1;
+            }
+            return Some(n);
+        }
+    }
+    if bytes[i] == b'\'' {
+        // Distinguish char literal ('a', '\n', '\x7f') from lifetime ('a, 'static).
+        let j = i + 1;
+        if j < n {
+            if bytes[j] == b'\\' {
+                let mut k = j + 2;
+                while k < n && bytes[k] != b'\'' && bytes[k] != b'\n' {
+                    k += 1;
+                }
+                if k < n && bytes[k] == b'\'' {
+                    return Some(k + 1);
+                }
+            } else if j + 1 < n && bytes[j + 1] == b'\'' {
+                return Some(j + 2);
+            }
+        }
+    }
+    None
+}
+
+/// Parses a balanced `(...)` slice starting at `bytes[open] == b'('`, returning `(inner, next_idx)`.
+fn parse_balanced_parens(source: &str, open: usize) -> Option<(&str, usize)> {
+    let bytes = source.as_bytes();
+    if bytes.get(open) != Some(&b'(') {
+        return None;
+    }
+    let mut depth = 1usize;
+    let mut i = open + 1;
+    while i < bytes.len() {
+        if let Some(next) = skip_literal(bytes, i) {
+            i = next;
+            continue;
+        }
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&source[open + 1..i], i + 1));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Checks if `bytes[i..]` starts with `#[cfg(` (allowing optional whitespace) and returns
+/// `(cfg_payload, index_after_closing_bracket)`.
+fn parse_cfg_attr(source: &str, i: usize) -> Option<(&str, usize)> {
+    let bytes = source.as_bytes();
+    if bytes.get(i) != Some(&b'#') {
+        return None;
+    }
+    let mut j = i + 1;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if bytes.get(j) != Some(&b'[') {
+        return None;
+    }
+    j += 1;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if !source[j..].starts_with("cfg") {
+        return None;
+    }
+    j += 3;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    let (inner, mut k) = parse_balanced_parens(source, j)?;
+    while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+        k += 1;
+    }
+    if bytes.get(k) != Some(&b']') {
+        return None;
+    }
+    Some((inner, k + 1))
+}
+
+/// Removes `#[cfg(...test...)]` items (both `mod tests { ... }` and helper `#[cfg(test)] fn ... { ... }`)
+/// from comment-stripped Rust code while preserving production code that appears after them.
+fn strip_cfg_test_items(code: &str) -> String {
+    let bytes = code.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0usize;
+    while i < n {
+        if let Some(next) = skip_literal(bytes, i) {
+            out.push_str(&code[i..next]);
+            i = next;
+            continue;
+        }
+        if let Some((payload, after_attr)) = parse_cfg_attr(code, i)
+            && has_word(payload, "test")
+        {
+            // Skip any chained attributes and the following item (terminated by `;` or balanced `{ ... }`).
+            let mut j = after_attr;
+            let mut paren = 0usize;
+            let mut bracket = 0usize;
+            while j < n {
+                if let Some(next) = skip_literal(bytes, j) {
+                    j = next;
+                    continue;
+                }
+                match bytes[j] {
+                    b'(' => paren += 1,
+                    b')' => paren = paren.saturating_sub(1),
+                    b'[' => bracket += 1,
+                    b']' => bracket = bracket.saturating_sub(1),
+                    b';' if paren == 0 && bracket == 0 => {
+                        j += 1;
+                        break;
+                    }
+                    b'{' if paren == 0 && bracket == 0 => {
+                        let mut depth = 1usize;
+                        j += 1;
+                        while j < n && depth > 0 {
+                            if let Some(next) = skip_literal(bytes, j) {
+                                j = next;
+                                continue;
+                            }
+                            match bytes[j] {
+                                b'{' => depth += 1,
+                                b'}' => depth -= 1,
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            // Preserve newlines so line numbers stay roughly aligned if needed.
+            for &b in &bytes[i..j] {
+                if b == b'\n' {
+                    out.push('\n');
+                }
+            }
+            i = j;
+            continue;
+        }
+        let ch = code[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn cfg_mentions_macos_and_windows(payload: &str) -> (bool, bool) {
+    let compact: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
+    let macos = compact.contains("target_os=\"macos\"");
+    let windows = compact.contains("target_os=\"windows\"") || has_word(payload, "windows");
+    (macos, windows)
+}
+
+/// Checks a single shared file for interleaved macOS and Windows `#[cfg(...)]` / `cfg!(...)`
+/// branches inside non-test function bodies (top-level `#[cfg(...)] mod ...;` declarations are allowed).
+pub fn check_platform_file_split(rel_file: &str, source: &str) -> Vec<String> {
+    let stripped = strip_comments_keep_strings(source);
+    let prod = strip_cfg_test_items(&stripped);
+    let bytes = prod.as_bytes();
+    let n = bytes.len();
+
+    let mut brace_depth = 0usize;
+    let mut paren_depth = 0usize;
+    let mut pending_fn = false;
+    let mut fn_body_depth: Option<usize> = None;
+    let mut has_macos_in_fn = false;
+    let mut has_windows_in_fn = false;
+    let mut i = 0usize;
+
+    while i < n {
+        if let Some(next) = skip_literal(bytes, i) {
+            i = next;
+            continue;
+        }
+        if fn_body_depth.is_some() {
+            if let Some((payload, after)) = parse_cfg_attr(&prod, i) {
+                let (m, w) = cfg_mentions_macos_and_windows(payload);
+                has_macos_in_fn |= m;
+                has_windows_in_fn |= w;
+                i = after;
+                continue;
+            }
+            if prod[i..].starts_with("cfg!") && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+                let mut j = i + 4;
+                while j < n && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if let Some((payload, after)) = parse_balanced_parens(&prod, j) {
+                    let (m, w) = cfg_mentions_macos_and_windows(payload);
+                    has_macos_in_fn |= m;
+                    has_windows_in_fn |= w;
+                    i = after;
+                    continue;
+                }
+            }
+        } else if !pending_fn
+            && prod[i..].starts_with("fn")
+            && (i == 0 || !is_ident_byte(bytes[i - 1]))
+            && bytes.get(i + 2).is_none_or(|&b| !is_ident_byte(b))
+        {
+            // Ignore `fn(...)` function-pointer types inside type annotations/parentheses.
+            if paren_depth == 0 {
+                pending_fn = true;
+            }
+            i += 2;
+            continue;
+        }
+        match bytes[i] {
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'{' => {
+                if pending_fn && paren_depth == 0 && fn_body_depth.is_none() {
+                    fn_body_depth = Some(brace_depth);
+                    pending_fn = false;
+                }
+                brace_depth += 1;
+            }
+            b'}' => {
+                brace_depth = brace_depth.saturating_sub(1);
+                if fn_body_depth == Some(brace_depth) {
+                    fn_body_depth = None;
+                }
+            }
+            b';' if pending_fn && paren_depth == 0 => {
+                pending_fn = false;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    if has_macos_in_fn && has_windows_in_fn {
+        vec![format!(
+            "{rel_file} interleaves macOS and Windows #[cfg] branches inside function bodies (move platform branches into dedicated *_macos.rs / *_windows.rs modules; PR-38)"
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Runs the PR-38 strict platform file split check across [`PLATFORM_SPLIT_FILES`].
+pub fn platform_file_split_problems(ve_root: &Path, prefix: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for rel in PLATFORM_SPLIT_FILES {
+        let path = ve_root.join(rel);
+        match std::fs::read_to_string(&path) {
+            Ok(source) => {
+                let display = format!("{prefix}{rel}");
+                problems.extend(check_platform_file_split(&display, &source));
+            }
+            Err(err) => problems.push(format!("{prefix}{rel} cannot be read ({err})")),
+        }
+    }
+    problems
+}
+
+/// Rejects desktop filesystem font-folder scans outside `crates/editor-engine/src/desktop_font_provider.rs`.
+pub fn check_font_provider_boundary(rel_file: &str, source: &str) -> Vec<String> {
+    let editor_rel = rel_file.strip_prefix("video-editor/").unwrap_or(rel_file);
+    if !editor_rel.starts_with("crates/editor-engine/src/")
+        || editor_rel == "crates/editor-engine/src/desktop_font_provider.rs"
+    {
+        return Vec::new();
+    }
+    let stripped = strip_comments_keep_strings(source);
+    let prod = strip_cfg_test_items(&stripped);
+    let mut problems = Vec::new();
+    for token in FONT_PROVIDER_FORBIDDEN_TOKENS {
+        if prod.contains(token) {
+            problems.push(format!(
+                "{rel_file} references desktop font path `{token}` outside crates/editor-engine/src/desktop_font_provider.rs (use FontProvider; PR-38)"
+            ));
+        }
+    }
+    problems
+}
+
+/// Runs the PR-38 `DesktopFontProvider` boundary check across `crates/editor-engine/src/**`.
+pub fn font_provider_boundary_problems(ve_root: &Path, prefix: &str) -> Vec<String> {
+    let mut files = rust_files(&ve_root.join("crates/editor-engine/src"));
+    files.sort();
+    let mut problems = Vec::new();
+    for file in files {
+        let Ok(rel_path) = file.strip_prefix(ve_root) else {
+            continue;
+        };
+        let rel = rel_path.to_string_lossy().replace('\\', "/");
+        let Ok(source) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let display = format!("{prefix}{rel}");
+        problems.extend(check_font_provider_boundary(&display, &source));
+    }
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1646,5 +2020,109 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("rule 14"));
+    }
+
+    #[test]
+    fn platform_file_split_allows_top_level_mods_and_rejects_interleaved_fn_cfgs() {
+        let clean = r#"
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+pub fn run() {
+    platform::run();
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_os = "macos")]
+    fn mac_only() {}
+    #[cfg(windows)]
+    fn win_only() {}
+}
+"#;
+        assert!(check_platform_file_split("crates/editor-media/src/decode.rs", clean).is_empty());
+
+        let interleaved_same_fn = r#"
+pub fn run() {
+    #[cfg(target_os = "macos")]
+    let x = 1;
+    #[cfg(windows)]
+    let x = 2;
+    let _ = x;
+}
+"#;
+        let p = check_platform_file_split("crates/editor-media/src/decode.rs", interleaved_same_fn);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("interleaves macOS and Windows"));
+
+        let interleaved_two_fns = r#"
+pub fn flush() {
+    #[cfg(target_os = "macos")]
+    do_mac();
+}
+pub fn trim() {
+    #[cfg(target_os = "windows")]
+    do_win();
+}
+"#;
+        let p =
+            check_platform_file_split("crates/editor-gpu/src/interop/mod.rs", interleaved_two_fns);
+        assert_eq!(p.len(), 1, "{p:?}");
+
+        let test_helper_mid_file = r#"
+#[cfg(test)]
+fn helper_only_for_tests() {
+    #[cfg(target_os = "macos")]
+    let _ = 1;
+    #[cfg(windows)]
+    let _ = 2;
+}
+pub fn prod_after_test_helper() {
+    #[cfg(target_os = "macos")]
+    do_mac();
+    #[cfg(windows)]
+    do_win();
+}
+"#;
+        let p =
+            check_platform_file_split("crates/editor-media/src/encode.rs", test_helper_mid_file);
+        assert_eq!(p.len(), 1, "{p:?}");
+    }
+
+    #[test]
+    fn font_provider_boundary_isolates_desktop_scans_to_desktop_font_provider() {
+        let dirty = r#"
+pub fn bad() {
+    let _a = "/System/Library/Fonts";
+    let _b = "node_modules/@fontsource";
+    let _c = "C:\\Windows\\Fonts";
+}
+"#;
+        assert!(
+            check_font_provider_boundary(
+                "crates/editor-engine/src/desktop_font_provider.rs",
+                dirty
+            )
+            .is_empty()
+        );
+        let p = check_font_provider_boundary("crates/editor-engine/src/fonts.rs", dirty);
+        assert!(p.len() >= 3, "{p:?}");
+
+        let test_only = r#"
+pub fn clean() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mentions_paths() {
+        let _ = "/System/Library/Fonts";
+        let _ = "node_modules/@fontsource";
+    }
+}
+"#;
+        assert!(
+            check_font_provider_boundary("crates/editor-engine/src/fonts.rs", test_only).is_empty()
+        );
     }
 }

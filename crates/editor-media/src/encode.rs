@@ -5,6 +5,22 @@ use std::ffi::{CStr, CString, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
+#[cfg(target_os = "macos")]
+#[path = "encode_macos.rs"]
+mod platform;
+#[cfg(not(any(target_os = "macos", windows)))]
+#[path = "encode_other.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "encode_windows.rs"]
+mod platform;
+
+type HwEncoderSpec = (
+    &'static str,
+    Option<ff::AVPixelFormat::Type>,
+    ff::AVPixelFormat::Type,
+);
+
 fn err(op: &'static str, code: i32) -> Error {
     let mut buf = [0 as libc::c_char; 256];
     // SAFETY: av_strerror writes at most buf.len() bytes, NUL-terminated.
@@ -184,16 +200,6 @@ pub struct EncodeSettings {
     pub audio: Option<AudioEncodeSettings>,
 }
 
-#[cfg(target_os = "macos")]
-unsafe extern "C" {
-    // libavutil/hwcontext_videotoolbox.h: tags a CVPixelBuffer with the frame's primaries, transfer and matrix.
-    fn av_vt_pixbuf_set_attachments(
-        log_ctx: *mut c_void,
-        pixbuf: *mut c_void,
-        src: *const ff::AVFrame,
-    ) -> std::ffi::c_int;
-}
-
 pub struct EncoderSurface {
     frame: *mut ff::AVFrame,
     sw_format: editor_types::PixelFormat,
@@ -204,12 +210,6 @@ unsafe impl Send for EncoderSurface {}
 unsafe impl Sync for EncoderSurface {}
 
 impl EncoderSurface {
-    #[cfg(target_os = "macos")]
-    pub fn cv_pixel_buffer(&self) -> *mut c_void {
-        // SAFETY: a VIDEOTOOLBOX frame from av_hwframe_get_buffer keeps its buffer in data[3].
-        unsafe { (*self.frame).data[3] as *mut c_void }
-    }
-
     pub fn read_planes(&self, width: u32, height: u32) -> Result<[Vec<u8>; 2], Error> {
         let info = editor_types::FrameInfo {
             pts: 0,
@@ -234,12 +234,8 @@ impl EncoderSurface {
 // layout a decoded D3D11 frame's `raw` has).
 unsafe impl editor_types::NativeSurface for EncoderSurface {
     fn raw(&self) -> *mut c_void {
-        #[cfg(windows)]
-        return unsafe { (*self.frame).data.as_ptr() as *mut c_void };
-        #[cfg(not(windows))]
-        unsafe {
-            (*self.frame).data[3] as *mut c_void
-        }
+        // SAFETY: `self.frame` is a live hardware surface owned by `self`.
+        unsafe { platform::encoder_surface_raw(self.frame) }
     }
 }
 
@@ -574,24 +570,7 @@ impl VideoEncoder {
             ));
         }
         crate::decode::checked_build()?;
-        // For AV1 on Windows with NVENC, try hardware av1_nvenc first and fall back cleanly to libsvtav1 software.
-        #[cfg(windows)]
-        if matches!(settings.backend, EncodeBackend::Nvenc(_)) && settings.codec == EncodeCodec::Av1
-        {
-            match Self::create_inner(path, settings, hdr10, alpha_mode) {
-                Ok(enc) => return Ok(enc),
-                Err(_) => {
-                    let mut sw_settings = settings.clone();
-                    sw_settings.backend = EncodeBackend::Software;
-                    return Self::create_inner(path, &sw_settings, hdr10, alpha_mode);
-                }
-            }
-        }
-        // For ProRes 4444 on macOS with VideoToolbox, try hardware prores_videotoolbox first and fall back to prores_ks.
-        #[cfg(target_os = "macos")]
-        if matches!(settings.backend, EncodeBackend::VideoToolbox)
-            && settings.codec == EncodeCodec::ProRes4444
-        {
+        if platform::should_retry_with_software(settings) {
             match Self::create_inner(path, settings, hdr10, alpha_mode) {
                 Ok(enc) => return Ok(enc),
                 Err(_) => {
@@ -658,83 +637,38 @@ impl VideoEncoder {
             if r < 0 || enc.output.is_null() {
                 return Err(err("avformat_alloc_output_context2", r));
             }
-            let (encoder_name, hw_format, ff_sw_pix) = match (&settings.backend, settings.codec) {
-                (EncodeBackend::VideoToolbox, EncodeCodec::HevcMain10) => (
-                    "hevc_videotoolbox",
-                    Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
-                    ff::AVPixelFormat::AV_PIX_FMT_P010LE,
-                ),
-                (EncodeBackend::VideoToolbox, EncodeCodec::H264Nv12) => (
-                    "h264_videotoolbox",
-                    Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
-                    ff::AVPixelFormat::AV_PIX_FMT_NV12,
-                ),
-                (
-                    EncodeBackend::VideoToolbox,
-                    EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq,
-                ) => (
-                    "prores_videotoolbox",
-                    Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
-                    ff::AVPixelFormat::AV_PIX_FMT_P210LE,
-                ),
-                (EncodeBackend::VideoToolbox, EncodeCodec::ProRes4444) => (
-                    "prores_videotoolbox",
-                    None,
-                    ff::AVPixelFormat::AV_PIX_FMT_BGRA,
-                ),
-                #[cfg(windows)]
-                (EncodeBackend::Nvenc(_), EncodeCodec::HevcMain10) => (
-                    "hevc_nvenc",
-                    Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
-                    ff::AVPixelFormat::AV_PIX_FMT_P010LE,
-                ),
-                #[cfg(windows)]
-                (EncodeBackend::Nvenc(_), EncodeCodec::H264Nv12) => (
-                    "h264_nvenc",
-                    Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
-                    ff::AVPixelFormat::AV_PIX_FMT_NV12,
-                ),
-                #[cfg(windows)]
-                (EncodeBackend::Nvenc(_), EncodeCodec::Av1) => (
-                    "av1_nvenc",
-                    Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
-                    ff::AVPixelFormat::AV_PIX_FMT_NV12,
-                ),
-                #[cfg(windows)]
-                (EncodeBackend::Nvenc(_), EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq) => {
-                    return Err(plain(
-                        "create",
-                        "Apple ProRes hardware encode is only available on macOS",
-                    ));
-                }
-                (_, EncodeCodec::ProRes4444) => (
-                    "prores_ks",
-                    None,
-                    ff::AVPixelFormat::AV_PIX_FMT_YUVA444P10LE,
-                ),
-                (_, EncodeCodec::WebmVp9Alpha) => {
-                    ("libvpx-vp9", None, ff::AVPixelFormat::AV_PIX_FMT_YUVA420P)
-                }
-                (_, EncodeCodec::DnxHrHq) => ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P),
-                (_, EncodeCodec::DnxHrHqx) => {
-                    ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P10LE)
-                }
-                (_, EncodeCodec::DnxHr444) => {
-                    ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV444P10LE)
-                }
-                (_, EncodeCodec::Av1) => ("libsvtav1", None, ff::AVPixelFormat::AV_PIX_FMT_YUV420P),
-                (
-                    EncodeBackend::Software,
+            let (encoder_name, hw_format, ff_sw_pix) = match platform::select_hw_encoder(
+                &settings.backend,
+                settings.codec,
+            )? {
+                Some(hw) => hw,
+                None => match settings.codec {
+                    EncodeCodec::ProRes4444 => (
+                        "prores_ks",
+                        None,
+                        ff::AVPixelFormat::AV_PIX_FMT_YUVA444P10LE,
+                    ),
+                    EncodeCodec::WebmVp9Alpha => {
+                        ("libvpx-vp9", None, ff::AVPixelFormat::AV_PIX_FMT_YUVA420P)
+                    }
+                    EncodeCodec::DnxHrHq => ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P),
+                    EncodeCodec::DnxHrHqx => {
+                        ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P10LE)
+                    }
+                    EncodeCodec::DnxHr444 => {
+                        ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV444P10LE)
+                    }
+                    EncodeCodec::Av1 => ("libsvtav1", None, ff::AVPixelFormat::AV_PIX_FMT_YUV420P),
                     EncodeCodec::HevcMain10
                     | EncodeCodec::H264Nv12
                     | EncodeCodec::ProRes422
-                    | EncodeCodec::ProRes422Hq,
-                ) => {
-                    return Err(plain(
-                        "create",
-                        "software backend is only used for ProRes 4444, WebM VP9 alpha, DNxHR, and AV1",
-                    ));
-                }
+                    | EncodeCodec::ProRes422Hq => {
+                        return Err(plain(
+                            "create",
+                            "software backend is only used for ProRes 4444, WebM VP9 alpha, DNxHR, and AV1",
+                        ));
+                    }
+                },
             };
             enc.encoder_name = encoder_name.to_string();
             enc.sw_pix_fmt = ff_sw_pix;
@@ -756,31 +690,7 @@ impl VideoEncoder {
             (*c).width = settings.width as i32;
             (*c).height = settings.height as i32;
             if let Some(hw_pix) = hw_format {
-                let mut device: *mut ff::AVBufferRef = ptr::null_mut();
-                match &settings.backend {
-                    EncodeBackend::VideoToolbox => {
-                        let r = ff::av_hwdevice_ctx_create(
-                            &mut device,
-                            ff::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
-                            ptr::null(),
-                            ptr::null_mut(),
-                            0,
-                        );
-                        if r < 0 {
-                            return Err(err("av_hwdevice_ctx_create(videotoolbox)", r));
-                        }
-                    }
-                    #[cfg(windows)]
-                    EncodeBackend::Nvenc(shared) => {
-                        device = crate::decode::d3d11_device_context(shared.clone())?
-                    }
-                    EncodeBackend::Software => {
-                        return Err(plain(
-                            "create",
-                            "hardware pixel format requires a hardware backend",
-                        ));
-                    }
-                }
+                let mut device = platform::create_hw_device_ctx(&settings.backend)?;
                 enc.frames_ctx = ff::av_hwframe_ctx_alloc(device);
                 ff::av_buffer_unref(&mut device);
                 if enc.frames_ctx.is_null() {
@@ -1091,19 +1001,7 @@ impl VideoEncoder {
             if let Some(meta) = self.hdr10 {
                 attach_hdr10_frame_side_data(f, meta)?;
             }
-            // VideoToolbox fails every HLG frame (-12902) whose pixel buffer does not carry its colour, PQ or
-            // not; SDR buffers stay untagged, as they always were.
-            #[cfg(target_os = "macos")]
-            if matches!(
-                (*f).color_trc,
-                ff::AVColorTransferCharacteristic::AVCOL_TRC_SMPTE2084
-                    | ff::AVColorTransferCharacteristic::AVCOL_TRC_ARIB_STD_B67
-            ) {
-                let r = av_vt_pixbuf_set_attachments(self.codec.cast(), (*f).data[3].cast(), f);
-                if r < 0 {
-                    return Err(err("av_vt_pixbuf_set_attachments", r));
-                }
-            }
+            platform::prepare_hw_frame(self.codec, f)?;
             let r = ff::avcodec_send_frame(self.codec, f);
             if r < 0 {
                 return Err(err("avcodec_send_frame", r));

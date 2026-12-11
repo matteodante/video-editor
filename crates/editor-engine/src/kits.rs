@@ -162,15 +162,30 @@ impl Effects {
 }
 
 pub struct Texts {
-    fonts: &'static BundledFontBook,
+    fonts: BundledFontBook,
     painter: RefCell<TextPainter>,
 }
 
 impl Texts {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        Self::with_font_book(device, format, BundledFontBook::shared().clone())
+    }
+
+    pub fn with_font_book(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        fonts: BundledFontBook,
+    ) -> Self {
         Self {
-            fonts: BundledFontBook::shared(),
+            fonts,
             painter: RefCell::new(TextPainter::new(device, format)),
+        }
+    }
+
+    pub fn set_font_book(&mut self, fonts: BundledFontBook) {
+        if !self.fonts.ptr_eq(&fonts) {
+            self.fonts = fonts;
+            self.clear_cache();
         }
     }
 
@@ -181,7 +196,7 @@ impl Texts {
     pub fn kit<'a>(&'a self, queue: &'a wgpu::Queue) -> TextKit<'a> {
         TextKit {
             queue,
-            fonts: self.fonts,
+            fonts: &self.fonts,
             painter: &self.painter,
             place: PLACE_TEXT as &PlaceText<'a>,
             retouch: NO_RETOUCH,

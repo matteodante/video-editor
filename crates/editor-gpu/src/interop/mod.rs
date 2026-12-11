@@ -6,6 +6,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub mod corevideo;
 #[cfg(windows)]
 pub mod d3d11;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(target_os = "macos", windows)))]
+mod other;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(not(any(target_os = "macos", windows)))]
+use other as platform;
+#[cfg(windows)]
+use windows as platform;
 
 #[cfg(windows)]
 pub use d3d11::OwnedD3d11Device;
@@ -13,19 +26,13 @@ pub use d3d11::OwnedD3d11Device;
 static LIVE_LEASES: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Importer {
-    #[cfg(target_os = "macos")]
-    inner: corevideo::CoreVideoImporter,
-    #[cfg(windows)]
-    inner: d3d11::D3d11Bridge,
+    inner: platform::PlatformImporter,
     upload_pool: crate::pool::TexturePool,
 }
 
 impl Importer {
     pub fn new(gpu: &crate::device::Gpu) -> Result<Self, ImportError> {
-        #[cfg(target_os = "macos")]
-        let inner = corevideo::CoreVideoImporter::new(&gpu.device)?;
-        #[cfg(windows)]
-        let inner = d3d11::D3d11Bridge::new(&gpu.adapter, &gpu.device, &gpu.queue)?;
+        let inner = platform::PlatformImporter::new(gpu)?;
         Ok(Self {
             inner,
             upload_pool: crate::pool::TexturePool::with_budget_bytes(128 * 1024 * 1024),
@@ -38,13 +45,7 @@ impl Importer {
         surface: S,
         info: FrameInfo,
     ) -> Result<FrameLease, ImportError> {
-        #[cfg(target_os = "macos")]
-        return self.inner.import_surface(device, surface, info);
-        #[cfg(windows)]
-        {
-            let _ = device;
-            self.inner.import_surface(surface, info)
-        }
+        self.inner.import_surface(device, surface, info)
     }
 
     pub fn upload(
@@ -112,23 +113,11 @@ impl Importer {
     }
 
     pub fn flush(&self) {
-        #[cfg(target_os = "macos")]
         self.inner.flush();
     }
 
     pub fn trim_decoder_memory(&self) {
-        #[cfg(windows)]
         self.inner.trim_decoder_memory();
-    }
-
-    #[cfg(windows)]
-    pub fn d3d11(&self) -> &d3d11::D3d11Bridge {
-        &self.inner
-    }
-
-    #[cfg(windows)]
-    pub fn decoder_device(&self) -> Option<OwnedD3d11Device> {
-        Some(self.inner.decoder_device())
     }
 }
 
@@ -141,35 +130,7 @@ pub fn poll_and_trim_after_close(device: Option<wgpu::Device>) {
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
         drop(device);
     }
-    #[cfg(windows)]
-    {
-        d3d11::trim_if_idle();
-        decommit_free_heap_pages();
-    }
-}
-
-#[cfg(windows)]
-fn decommit_free_heap_pages() {
-    use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
-    use windows::Win32::System::SystemServices::{
-        HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
-    };
-    let info = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
-        Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
-        Flags: 0,
-    };
-    // SAFETY: no heap handle asks for every heap of the process; `info` is the structure this class takes.
-    let result = unsafe {
-        HeapSetInformation(
-            None,
-            HeapOptimizeResources,
-            Some((&raw const info).cast()),
-            std::mem::size_of::<HEAP_OPTIMIZE_RESOURCES_INFORMATION>(),
-        )
-    };
-    if let Err(error) = result {
-        eprintln!("[rust-diag] heap_decommit_failed {error}");
-    }
+    platform::post_close_cleanup();
 }
 
 pub struct Planes {

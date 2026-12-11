@@ -10,6 +10,7 @@ pub mod audio_ring;
 pub mod camera_solver;
 pub mod color_kit;
 pub mod color_match;
+pub mod desktop_font_provider;
 pub mod disk_cache;
 pub mod export;
 pub mod fonts;

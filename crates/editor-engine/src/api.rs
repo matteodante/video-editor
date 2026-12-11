@@ -20,6 +20,7 @@ use crate::disk_cache::DiskCacheConfig;
 use crate::export::{
     ExportHooks, ExportOptions, ExportProgress, ExportSummary, export_project_with_hooks,
 };
+use crate::fonts::{BundledFontBook, FontProvider};
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lottie::LottieKit;
 use crate::playback::{Delivered, Playback, ProjectSetup};
@@ -80,6 +81,7 @@ pub struct EngineApi {
     color_spaces: Arc<ColorSpaceRegistry>,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     stabilization_inspector: Option<Arc<dyn StabilizationInspector>>,
+    font_book: Option<BundledFontBook>,
     memory_budget: MemoryBudget,
     disk_cache: Option<DiskCacheConfig>,
     active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
@@ -127,6 +129,7 @@ impl EngineApi {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
             stabilization_inspector: None,
+            font_book: None,
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
@@ -159,6 +162,7 @@ impl EngineApi {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
             stabilization_inspector: None,
+            font_book: None,
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
@@ -238,6 +242,7 @@ impl EngineApi {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
             stabilization_inspector: None,
+            font_book: None,
             memory_budget: MemoryBudget::default(),
             disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
@@ -260,6 +265,29 @@ impl EngineApi {
     ) -> Self {
         self.stabilization_inspector = inspector;
         self
+    }
+
+    /// Injects a custom [`FontProvider`] (e.g. in-memory or sandboxed) so this engine instance has
+    /// no desktop filesystem coupling.
+    pub fn with_font_provider(mut self, provider: Arc<dyn FontProvider>) -> Self {
+        self.font_book = Some(BundledFontBook::from_provider(provider));
+        self
+    }
+
+    /// Injects a pre-built [`BundledFontBook`] directly.
+    pub fn with_font_book(mut self, font_book: BundledFontBook) -> Self {
+        self.font_book = Some(font_book);
+        self
+    }
+
+    fn resolved_font_book(&self) -> &BundledFontBook {
+        self.font_book
+            .as_ref()
+            .unwrap_or_else(|| BundledFontBook::shared())
+    }
+
+    pub fn font_book(&self) -> BundledFontBook {
+        self.resolved_font_book().clone()
     }
 
     pub fn with_memory_budget(mut self, budget: MemoryBudget) -> Self {
@@ -298,7 +326,7 @@ impl EngineApi {
         property: &editor_types::property::PropertyId,
         frame: f64,
     ) -> Option<editor_core::graph::ExpressionReport> {
-        let measurer = crate::scene::FontMeasurer(crate::fonts::BundledFontBook::shared());
+        let measurer = crate::scene::FontMeasurer(self.resolved_font_book());
         let project = self.session.project();
         let scene = match comp {
             None => editor_core::compose::Scene::root(project).measured(Some(&measurer)),
@@ -563,7 +591,7 @@ impl EngineApi {
                 .entry(id.clone())
                 .or_insert_with(|| PathBuf::from(raw));
         }
-        let playback = Playback::spawn_project_with_budget(
+        let playback = Playback::spawn_project_with_budget_and_fonts(
             gpu,
             ProjectSetup {
                 project: self.session.project().clone(),
@@ -574,7 +602,9 @@ impl EngineApi {
                 disk_cache: self.disk_cache.clone(),
             },
             presenter,
+            self.color_spaces.clone(),
             self.memory_budget,
+            self.font_book.clone(),
             on_frame,
         )
         .map_err(|e| format!("{e:?}"))?;
@@ -645,6 +675,7 @@ impl EngineApi {
             stage_provider: self.stage_provider.clone(),
             memory_budget: Some(self.memory_budget),
             preview_ram_cache,
+            font_book: self.font_book.clone(),
         };
         export_project_with_hooks(
             gpu,
@@ -764,7 +795,7 @@ impl EngineApi {
             crate::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
         };
         let effect_kit = effects.kit_with_plan(&effect_plan);
-        let texts = Texts::new(&gpu.device, format);
+        let texts = Texts::with_font_book(&gpu.device, format, self.font_book());
         let text_kit = texts.kit(&gpu.queue);
         let lotties = LottieKit::new(lottie_files);
         let lottie_frames =
@@ -1225,5 +1256,20 @@ mod tests {
             .expect_err("stale save must fail");
         assert!(conflict.contains("revisionConflict"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn engine_api_accepts_injected_font_provider_without_desktop_scan() {
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "revision": 1,
+  "metadata": { "width": 640, "height": 360, "fps": 30 },
+  "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }
+}"##;
+        let api = EngineApi::open(initial, HashMap::new())
+            .expect("open")
+            .with_font_provider(Arc::new(crate::fonts::NoopFontProvider));
+        assert_eq!(api.font_book().family_count(), 0);
+        assert!(api.font_book().available_families().is_empty());
     }
 }
