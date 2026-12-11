@@ -5,24 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#080a0e" />
     <meta name="color-scheme" content="dark" />
-    <title>Video Editor — Local 4K video editor for Mac and Windows</title>
+    <title>Video Editor — Free video editor for Mac and Windows</title>
     <meta
       name="description"
-      content="Free, open-source native desktop video editor for Mac and Windows. 60 fps Metal and DirectX 12 editing, 10-bit ACES color, 3D titles, 48 kHz studio audio, and local Claude Code MCP automation."
+      content="A fast, free desktop video editor for Mac and Windows. Cut 4K videos, adjust colors, add animated titles, and clean up audio — with no account and no watermarks."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Video Editor — Cut 4K locally" />
+    <meta property="og:title" content="Video Editor — Edit 4K videos for free" />
     <meta
       property="og:description"
-      content="Native desktop video editor for Mac and Windows with 10-bit color, 3D titles, studio audio, and local Claude Code automation."
+      content="A fast desktop video editor for Mac and Windows. No sign-up, no watermarks, and your videos stay private on your computer."
     />
     <meta property="og:url" content="https://matteodante.github.io/video-editor/" />
     <meta property="og:image" content="https://matteodante.github.io/video-editor/media/hero-cover.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Video Editor — Cut 4K locally" />
+    <meta name="twitter:title" content="Video Editor — Edit 4K videos for free" />
     <meta
       name="twitter:description"
-      content="Native desktop video editor for Mac and Windows. 10-bit color, 3D, studio audio, and 8 local MCP tools."
+      content="A fast, free desktop video editor for Mac and Windows. No account, no watermarks, works offline."
     />
     <meta name="twitter:image" content="https://matteodante.github.io/video-editor/media/hero-cover.jpg" />
     <link rel="canonical" href="https://matteodante.github.io/video-editor/" />
@@ -45,7 +45,6 @@
         --text-secondary: #a3a9b8;
         --text-muted: #7a8296;
         --accent: #5e9eff;
-        --accent-soft: rgba(94, 158, 255, 0.14);
         --btn-fill: #eef0f5;
         --btn-ink: #080a0e;
         --ring: rgba(94, 158, 255, 0.65);
@@ -128,14 +127,6 @@
         display: block;
       }
 
-      .brand-version {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        font-weight: 400;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
       .nav {
         display: flex;
         align-items: center;
@@ -176,10 +167,10 @@
         flex-shrink: 0;
       }
 
-      /* Layout containers (purposeful width hierarchy) */
+      /* Layout columns */
       .page {
         width: 100%;
-        padding: 48px 24px 96px;
+        padding: 56px 24px 96px;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -190,7 +181,7 @@
         max-width: 720px;
       }
 
-      .col-monitor {
+      .col-screen {
         width: 100%;
         max-width: 1080px;
       }
@@ -262,7 +253,7 @@
         text-wrap: balance;
       }
 
-      /* Platform selector (nested radius: 12 outer - 4 padding = 8 inner) */
+      /* macOS / Windows switcher */
       .os-tabs {
         margin-top: 32px;
         padding: 4px;
@@ -277,7 +268,9 @@
       .os-tab {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 8px;
+        min-width: 124px;
         height: 36px;
         padding: 0 16px;
         border: 0;
@@ -306,10 +299,10 @@
         flex-shrink: 0;
       }
 
-      /* Hex 2-row install console */
+      /* Clean Hex download card */
       .install-card {
         width: 100%;
-        max-width: 680px;
+        max-width: 560px;
         margin-top: 16px;
         border-radius: 16px;
         border: 1px solid var(--hairline);
@@ -320,15 +313,17 @@
 
       .install-row {
         display: grid;
-        grid-template-columns: 112px minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
         gap: 16px;
-        padding: 12px 16px 12px 20px;
-        min-height: 64px;
+        padding: 16px 16px 16px 20px;
       }
 
-      .install-row + .install-row {
-        border-top: 1px solid var(--hairline);
+      .install-info {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
       }
 
       .install-label {
@@ -338,19 +333,8 @@
       }
 
       .install-meta {
-        min-width: 0;
-        font-size: 14px;
-        color: var(--text-secondary);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .install-meta.mono {
-        font-family: var(--font-mono);
         font-size: 13px;
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .action-btn {
@@ -358,7 +342,7 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        min-width: 156px;
+        min-width: 176px;
         height: 40px;
         padding: 0 16px;
         border-radius: 8px;
@@ -424,199 +408,26 @@
         border-color: var(--hairline-strong);
       }
 
-      /* Broadcast Reference Monitor & Timeline Reel */
-      .monitor-wrap {
+      /* Clean, unobstructed Editor UI screenshot */
+      .editor-screen-wrap {
         margin-top: 64px;
       }
 
-      .monitor {
+      .editor-screen {
         border-radius: 16px;
         border: 1px solid var(--hairline-strong);
-        background: var(--surface);
+        background: #0b0d12;
         overflow: hidden;
-        box-shadow: 0 28px 64px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 32px 72px rgba(0, 0, 0, 0.6);
       }
 
-      .monitor-bar {
-        height: 44px;
-        padding: 0 16px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        border-bottom: 1px solid var(--hairline);
-        background: var(--surface);
-      }
-
-      .monitor-status {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-primary);
-      }
-
-      .tally-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--accent);
-        flex-shrink: 0;
-      }
-
-      .monitor-readout {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .monitor-steppers {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-      }
-
-      .step-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 24px;
-        padding: 0;
-        border-radius: 4px;
-        border: 1px solid var(--hairline);
-        background: var(--surface-raised);
-        color: var(--text-secondary);
-        font-family: var(--font-mono);
-        font-size: 12px;
-        cursor: pointer;
-        transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
-      }
-
-      .step-btn:hover {
-        background: var(--surface-hover);
-        border-color: var(--hairline-strong);
-        color: var(--text-primary);
-      }
-
-      .monitor-viewport {
-        position: relative;
-        background: #050608;
-        aspect-ratio: 16 / 9;
-        overflow: hidden;
-      }
-
-      .monitor-viewport img {
+      .editor-screen img {
         display: block;
         width: 100%;
-        height: 100%;
-        object-fit: cover;
-        transition: opacity 180ms var(--ease);
+        height: auto;
       }
 
-      .monitor-viewport img.is-swapping {
-        opacity: 0.35;
-      }
-
-      /* Timeline clip track selector */
-      .reel-track {
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        border-top: 1px solid var(--hairline);
-        background: #0b0e13;
-      }
-
-      .reel-clip {
-        position: relative;
-        padding: 12px 12px;
-        border: 0;
-        border-right: 1px solid var(--hairline);
-        background: transparent;
-        text-align: left;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        transition: background-color 150ms var(--ease);
-      }
-
-      .reel-clip:last-child {
-        border-right: 0;
-      }
-
-      .reel-clip::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 2px;
-        background: transparent;
-        transition: background-color 150ms var(--ease);
-      }
-
-      .reel-clip:hover {
-        background: var(--surface);
-      }
-
-      .reel-clip[aria-selected="true"] {
-        background: var(--surface-raised);
-      }
-
-      .reel-clip[aria-selected="true"]::before {
-        background: var(--accent);
-      }
-
-      .reel-clip-tc {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .reel-clip[aria-selected="true"] .reel-clip-tc {
-        color: var(--accent);
-      }
-
-      .reel-clip-name {
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-secondary);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .reel-clip[aria-selected="true"] .reel-clip-name {
-        color: var(--text-primary);
-      }
-
-      .monitor-caption {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 12px 20px;
-        border-top: 1px solid var(--hairline);
-        background: var(--surface);
-        font-size: 14px;
-        color: var(--text-secondary);
-      }
-
-      .monitor-caption-spec {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--text-muted);
-        white-space: nowrap;
-      }
-
-      /* Studio architectural sections */
+      /* Architectural sections */
       .studio-section {
         margin-top: 48px;
         border-radius: 16px;
@@ -625,123 +436,6 @@
         overflow: hidden;
       }
 
-      /* 4 measured facts row */
-      .metrics-row {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        border-bottom: 1px solid var(--hairline);
-      }
-
-      .metric-cell {
-        padding: 24px;
-      }
-
-      .metric-cell + .metric-cell {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .metric-num {
-        font-size: 28px;
-        font-weight: 500;
-        line-height: 1;
-        letter-spacing: -0.02em;
-        color: var(--text-primary);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .metric-label {
-        margin-top: 8px;
-        font-size: 13px;
-        line-height: 1.4;
-        color: var(--text-muted);
-      }
-
-      /* 2x2 capability console */
-      .cap-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .cap-cell {
-        padding: 28px;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 20px;
-      }
-
-      .cap-cell:nth-child(even) {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .cap-cell:nth-child(n + 3) {
-        border-top: 1px solid var(--hairline);
-      }
-
-      .cap-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-      }
-
-      .cap-cell h2 {
-        margin: 0;
-        font-size: 16px;
-        font-weight: 500;
-        color: var(--text-primary);
-      }
-
-      .cap-cell p {
-        margin: 8px 0 0;
-        font-size: 14px;
-        line-height: 1.6;
-        color: var(--text-secondary);
-        max-width: 44ch;
-      }
-
-      .cap-artifact {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        padding-top: 16px;
-        border-top: 1px solid var(--hairline);
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--text-muted);
-      }
-
-      .kbd {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 24px;
-        height: 24px;
-        padding: 0 6px;
-        border-radius: 4px;
-        border: 1px solid var(--hairline-strong);
-        background: var(--surface-raised);
-        color: var(--text-primary);
-        font-family: var(--font-mono);
-        font-size: 12px;
-        line-height: 1;
-        box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
-      }
-
-      .cap-link {
-        margin-left: auto;
-        color: var(--text-primary);
-        border-bottom: 1px solid var(--hairline-strong);
-        transition: color 150ms var(--ease), border-color 150ms var(--ease);
-      }
-
-      .cap-link:hover {
-        color: var(--accent);
-        border-color: var(--accent);
-      }
-
-      /* Interactive Benchmarks console */
       .section-head {
         display: flex;
         flex-wrap: wrap;
@@ -772,179 +466,6 @@
 
       .section-head-sub a:hover {
         color: var(--text-primary);
-      }
-
-      .seg-switch {
-        padding: 4px;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        border-radius: 10px;
-        border: 1px solid var(--hairline);
-        background: var(--bg);
-      }
-
-      .seg-btn {
-        height: 32px;
-        padding: 0 12px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: background-color 150ms var(--ease), color 150ms var(--ease);
-      }
-
-      .seg-btn:hover {
-        color: var(--text-primary);
-      }
-
-      .seg-btn[aria-selected="true"] {
-        background: var(--surface-raised);
-        color: var(--text-primary);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-      }
-
-      .bench-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-      }
-
-      .bench-panel {
-        padding: 24px;
-      }
-
-      .bench-panel + .bench-panel {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .bench-panel-title {
-        margin: 0 0 16px;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-secondary);
-      }
-
-      .bar-list {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-      }
-
-      .bar-item-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 6px;
-        font-size: 13px;
-      }
-
-      .bar-name {
-        color: var(--text-secondary);
-      }
-
-      .bar-name.is-ours {
-        color: var(--text-primary);
-        font-weight: 500;
-      }
-
-      .bar-val {
-        font-family: var(--font-mono);
-        font-size: 13px;
-        color: var(--text-secondary);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .bar-val.is-ours {
-        color: var(--accent);
-        font-weight: 500;
-      }
-
-      .bar-track {
-        height: 8px;
-        border-radius: 4px;
-        background: var(--surface-raised);
-        overflow: hidden;
-      }
-
-      .bar-fill {
-        height: 100%;
-        border-radius: 4px;
-        background: #3a4254;
-        transform-origin: left center;
-        transition: transform 240ms var(--ease);
-      }
-
-      .bar-fill.is-ours {
-        background: var(--accent);
-      }
-
-      .bench-table-wrap {
-        width: 100%;
-        overflow-x: auto;
-      }
-
-      .bench-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 13px;
-        border-top: 1px solid var(--hairline);
-      }
-
-      .bench-table th,
-      .bench-table td {
-        padding: 12px 24px;
-        text-align: left;
-        border-bottom: 1px solid var(--hairline);
-      }
-
-      .bench-table tbody tr {
-        transition: background-color 150ms var(--ease);
-      }
-
-      .bench-table tbody tr:hover {
-        background: rgba(238, 240, 245, 0.025);
-      }
-
-      .bench-table tr:last-child td {
-        border-bottom: 0;
-      }
-
-      .bench-table th {
-        font-size: 12px;
-        font-weight: 500;
-        color: var(--text-muted);
-      }
-
-      .bench-table td:not(:first-child),
-      .bench-table th:not(:first-child) {
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .bench-table td:first-child {
-        color: var(--text-primary);
-        font-weight: 500;
-      }
-
-      .bench-table td:not(:first-child) {
-        font-family: var(--font-mono);
-        color: var(--text-secondary);
-      }
-
-      .bench-delta {
-        color: var(--accent);
-      }
-
-      .bench-footnote {
-        padding: 12px 24px;
-        border-top: 1px solid var(--hairline);
-        font-size: 12px;
-        line-height: 1.5;
-        color: var(--text-muted);
       }
 
       /* Questions accordion */
@@ -999,27 +520,251 @@
         max-width: 68ch;
       }
 
-      .faq-body code {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--text-primary);
-        background: var(--surface-raised);
+      /* Speed & memory comparison */
+      .seg-switch {
+        padding: 4px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 10px;
         border: 1px solid var(--hairline);
-        border-radius: 4px;
-        padding: 2px 6px;
+        background: var(--bg);
       }
 
-      .faq-body a {
+      .seg-btn {
+        height: 32px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 150ms var(--ease), color 150ms var(--ease);
+      }
+
+      .seg-btn:hover {
         color: var(--text-primary);
-        border-bottom: 1px solid var(--hairline-strong);
       }
 
-      .faq-body a:hover {
+      .seg-btn[aria-selected="true"] {
+        background: var(--surface-raised);
+        color: var(--text-primary);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      }
+
+      .bench-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .bench-panel {
+        padding: 24px;
+      }
+
+      .bench-panel + .bench-panel {
+        border-left: 1px solid var(--hairline);
+      }
+
+      .bench-panel-title {
+        margin: 0 0 16px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--text-primary);
+      }
+
+      .bar-list {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .bar-item-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+        font-size: 13px;
+      }
+
+      .bar-name {
+        color: var(--text-secondary);
+      }
+
+      .bar-name.is-ours {
+        color: var(--text-primary);
+        font-weight: 500;
+      }
+
+      .bar-val {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bar-val.is-ours {
         color: var(--accent);
-        border-color: var(--accent);
+        font-weight: 500;
       }
 
-      /* Quiet studio footer */
+      .bar-track {
+        height: 8px;
+        border-radius: 4px;
+        background: var(--surface-raised);
+        overflow: hidden;
+      }
+
+      .bar-fill {
+        height: 100%;
+        border-radius: 4px;
+        background: #3a4254;
+      }
+
+      .bar-fill.is-ours {
+        background: var(--accent);
+      }
+
+      .bench-footnote {
+        padding: 12px 24px;
+        border-top: 1px solid var(--hairline);
+        font-size: 13px;
+        color: var(--text-muted);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .bench-footnote a {
+        color: var(--text-secondary);
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      .bench-footnote a:hover {
+        color: var(--text-primary);
+      }
+
+      /* Features */
+      .metrics-row {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      .metric-cell {
+        padding: 24px;
+      }
+
+      .metric-cell + .metric-cell {
+        border-left: 1px solid var(--hairline);
+      }
+
+      .metric-num {
+        font-size: 24px;
+        font-weight: 500;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        color: var(--text-primary);
+      }
+
+      .metric-label {
+        margin-top: 8px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--text-muted);
+      }
+
+      .cap-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .cap-cell {
+        padding: 28px;
+      }
+
+      .cap-cell:nth-child(even) {
+        border-left: 1px solid var(--hairline);
+      }
+
+      .cap-cell:nth-child(n + 3) {
+        border-top: 1px solid var(--hairline);
+      }
+
+      .cap-cell h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--text-primary);
+      }
+
+      .cap-cell p {
+        margin: 8px 0 0;
+        font-size: 14px;
+        line-height: 1.65;
+        color: var(--text-secondary);
+        max-width: 44ch;
+      }
+
+      /* Dedicated Claude Code section */
+      .claude-body {
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .claude-prompt-box {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 16px 16px 20px;
+        border-radius: 12px;
+        border: 1px solid var(--hairline);
+        background: var(--bg);
+      }
+
+      .claude-prompt-text {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--text-secondary);
+      }
+
+      .claude-examples {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border-top: 1px solid var(--hairline);
+      }
+
+      .claude-example {
+        padding: 16px 20px;
+        border-right: 1px solid var(--hairline);
+      }
+
+      .claude-example:last-child {
+        border-right: 0;
+      }
+
+      .claude-example-title {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--text-primary);
+      }
+
+      .claude-example-desc {
+        margin-top: 4px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-muted);
+      }
+
+      /* Footer */
       .footer {
         width: 100%;
         max-width: 960px;
@@ -1063,17 +808,20 @@
       }
 
       @media (max-width: 860px) {
-        .reel-track {
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-        .reel-clip {
-          border-bottom: 1px solid var(--hairline);
-        }
         .bench-grid {
           grid-template-columns: 1fr;
         }
         .bench-panel + .bench-panel {
           border-left: 0;
+          border-top: 1px solid var(--hairline);
+        }
+        .claude-examples {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .claude-example:nth-child(2n) {
+          border-right: 0;
+        }
+        .claude-example:nth-child(n + 3) {
           border-top: 1px solid var(--hairline);
         }
       }
@@ -1082,9 +830,6 @@
         .topbar {
           padding: 0 16px;
         }
-        .brand-version {
-          display: none;
-        }
         .nav {
           gap: 12px;
         }
@@ -1092,7 +837,7 @@
           display: none;
         }
         .page {
-          padding: 28px 16px 64px;
+          padding: 32px 16px 64px;
         }
         .hero-mark-frame,
         .hero-mark {
@@ -1106,42 +851,18 @@
         .hero-sub {
           font-size: 16px;
         }
-        .os-tabs {
-          max-width: 100%;
-        }
-        .os-tab {
-          padding: 0 12px;
-          font-size: 13px;
-          gap: 6px;
-        }
-        .install-row {
+        .install-row,
+        .claude-prompt-box {
           grid-template-columns: minmax(0, 1fr);
-          gap: 8px;
+          gap: 12px;
           padding: 16px;
-        }
-        .install-meta {
-          white-space: normal;
         }
         .action-btn {
           width: 100%;
           min-width: 0;
         }
-        .monitor-wrap {
+        .editor-screen-wrap {
           margin-top: 40px;
-        }
-        .monitor-readout .hide-sm {
-          display: none;
-        }
-        .reel-track {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-        .monitor-caption {
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 4px;
-        }
-        .monitor-caption-spec {
-          white-space: normal;
         }
         .metrics-row {
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1169,13 +890,9 @@
           border-top: 1px solid var(--hairline);
         }
         .section-head,
+        .claude-body,
         .bench-panel {
           padding: 16px;
-        }
-        .bench-table th,
-        .bench-table td {
-          padding: 12px 12px;
-          font-size: 12px;
         }
         .faq-item summary {
           padding: 16px;
@@ -1191,13 +908,12 @@
       <a class="brand" href="#top">
         <img src="media/logo.svg" width="24" height="24" alt="" />
         <span>Video Editor</span>
-        <span class="brand-version">v2.1.2</span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="#monitor" class="hide-sm">Showcase</a>
-        <a href="#capabilities" class="hide-sm">Capabilities</a>
-        <a href="#benchmarks" class="hide-sm">Benchmarks</a>
-        <a href="https://github.com/matteodante/video-editor/blob/main/docs/USER_GUIDE.md">Docs</a>
+        <a href="#questions" class="hide-sm">Questions</a>
+        <a href="#speed" class="hide-sm">Speed</a>
+        <a href="#features" class="hide-sm">Features</a>
+        <a href="#claude-code" class="hide-sm">Claude Code</a>
         <a class="nav-github" href="https://github.com/matteodante/video-editor" aria-label="Video Editor on GitHub">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path
@@ -1214,12 +930,12 @@
         <div class="hero-mark-frame">
           <img class="hero-mark" src="media/logo.svg" width="96" height="96" alt="Video Editor app icon" />
         </div>
-        <h1 id="hero-title" class="hero-title">Cut 4K locally</h1>
+        <h1 id="hero-title" class="hero-title">Edit 4K videos for free</h1>
         <p class="hero-sub">
-          Native desktop video editor for Mac and Windows with 10-bit color, 3D titles, studio audio, and local Claude Code automation
+          A fast desktop video editor for Mac and Windows — no sign-up, no watermarks, and your videos never leave your computer
         </p>
 
-        <div class="os-tabs" role="tablist" aria-label="Download platform">
+        <div class="os-tabs" role="tablist" aria-label="Choose your computer">
           <button type="button" class="os-tab" role="tab" id="tab-mac" aria-selected="true" aria-controls="panel-mac" data-platform="mac">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11Z" />
@@ -1232,19 +948,14 @@
             </svg>
             <span>Windows</span>
           </button>
-          <button type="button" class="os-tab" role="tab" id="tab-mcp" aria-selected="false" aria-controls="panel-mcp" data-platform="mcp">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="4 17 10 11 4 5" />
-              <line x1="12" y1="19" x2="20" y2="19" />
-            </svg>
-            <span>Claude Code</span>
-          </button>
         </div>
 
         <div class="install-card" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac">
           <div class="install-row">
-            <span class="install-label">Installer</span>
-            <span class="install-meta">Apple silicon, macOS DMG (v2.1.2)</span>
+            <div class="install-info">
+              <span class="install-label">Video Editor for Mac</span>
+              <span class="install-meta">For Apple Mac computers (M1, M2, M3, M4)</span>
+            </div>
             <a
               class="action-btn primary"
               href="https://github.com/matteodante/video-editor/releases/latest/download/Video-Editor-arm64.dmg"
@@ -1254,26 +965,17 @@
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 21h14" />
               </svg>
-              <span>Download DMG</span>
+              <span>Download for Mac</span>
             </a>
-          </div>
-          <div class="install-row">
-            <span class="install-label">Claude Code</span>
-            <span class="install-meta mono">Install release &amp; connect 8 local MCP tools</span>
-            <button type="button" class="action-btn" data-copy-prompt>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-              <span>Copy prompt</span>
-            </button>
           </div>
         </div>
 
         <div class="install-card" id="panel-win" role="tabpanel" aria-labelledby="tab-win" hidden>
           <div class="install-row">
-            <span class="install-label">Installer</span>
-            <span class="install-meta">Windows 10 &amp; 11 x64 EXE (v2.1.2)</span>
+            <div class="install-info">
+              <span class="install-label">Video Editor for Windows</span>
+              <span class="install-meta">For Windows 10 and Windows 11 PCs</span>
+            </div>
             <a
               class="action-btn primary"
               href="https://github.com/matteodante/video-editor/releases/latest/download/Video-Editor-x64.exe"
@@ -1283,245 +985,133 @@
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 21h14" />
               </svg>
-              <span>Download EXE</span>
-            </a>
-          </div>
-          <div class="install-row">
-            <span class="install-label">Claude Code</span>
-            <span class="install-meta mono">Install release &amp; connect 8 local MCP tools</span>
-            <button type="button" class="action-btn" data-copy-prompt>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-              <span>Copy prompt</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="install-card" id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden>
-          <div class="install-row">
-            <span class="install-label">Setup prompt</span>
-            <span class="install-meta mono">Paste into Claude Code, Codex, or Cursor</span>
-            <button type="button" class="action-btn primary" data-copy-prompt>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-              <span>Copy prompt</span>
-            </button>
-          </div>
-          <div class="install-row">
-            <span class="install-label">Agent skill</span>
-            <span class="install-meta">8 local MCP tools and 18 headless CLI commands</span>
-            <a class="action-btn" href="https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 17 17 7" />
-                <path d="M7 7h10v10" />
-              </svg>
-              <span>Read skill</span>
+              <span>Download for Windows</span>
             </a>
           </div>
         </div>
 
         <div class="hero-meta-strip">
-          <span>AGPL-3.0 and Commercial license</span>
-          <span>Offline by default</span>
-          <a href="https://github.com/matteodante/video-editor/releases">All releases</a>
+          <span>Free forever</span>
+          <span>No account needed</span>
+          <span>No watermarks</span>
+          <a href="https://github.com/matteodante/video-editor/releases">All downloads</a>
         </div>
       </section>
 
-      <section id="monitor" class="monitor-wrap col-monitor" aria-label="Interactive GPU output preview">
-        <div class="monitor">
-          <div class="monitor-bar">
-            <div class="monitor-status">
-              <span class="tally-dot" aria-hidden="true"></span>
-              <span id="monitor-title">Desktop timeline</span>
-            </div>
-            <div class="monitor-readout">
-              <span id="monitor-signal" class="hide-sm">3840×2160 10-bit wgpu</span>
-              <span id="monitor-tc">00:00:00:00</span>
-              <div class="monitor-steppers" aria-label="Step showcase reel">
-                <button type="button" class="step-btn" id="shot-prev" aria-label="Previous preview">&larr;</button>
-                <button type="button" class="step-btn" id="shot-next" aria-label="Next preview">&rarr;</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="monitor-viewport">
-            <img
-              id="showcase-img"
-              src="media/hero-cover.jpg"
-              alt="Video Editor desktop interface on a dark graphite theme"
-              width="1280"
-              height="720"
-              fetchpriority="high"
-            />
-          </div>
-
-          <div class="reel-track" role="tablist" aria-label="GPU render examples">
-            <button type="button" class="reel-clip" role="tab" aria-selected="true" data-shot="hero">
-              <span class="reel-clip-tc">00:00:00</span>
-              <span class="reel-clip-name">Editor UI</span>
-            </button>
-            <button type="button" class="reel-clip" role="tab" aria-selected="false" data-shot="color">
-              <span class="reel-clip-tc">00:00:02</span>
-              <span class="reel-clip-name">10-bit color</span>
-            </button>
-            <button type="button" class="reel-clip" role="tab" aria-selected="false" data-shot="3d">
-              <span class="reel-clip-tc">00:00:04</span>
-              <span class="reel-clip-name">3D &amp; particles</span>
-            </button>
-            <button type="button" class="reel-clip" role="tab" aria-selected="false" data-shot="motion">
-              <span class="reel-clip-tc">00:00:06</span>
-              <span class="reel-clip-name">Motion FX</span>
-            </button>
-            <button type="button" class="reel-clip" role="tab" aria-selected="false" data-shot="slowmo">
-              <span class="reel-clip-tc">00:00:08</span>
-              <span class="reel-clip-name">0.15x slow-mo</span>
-            </button>
-            <button type="button" class="reel-clip" role="tab" aria-selected="false" data-shot="rsmb">
-              <span class="reel-clip-tc">00:00:10</span>
-              <span class="reel-clip-name">180° blur</span>
-            </button>
-            <button type="button" class="reel-clip" role="tab" aria-selected="false" data-shot="mcp">
-              <span class="reel-clip-tc">00:00:12</span>
-              <span class="reel-clip-name">Claude Code</span>
-            </button>
-          </div>
-
-          <div class="monitor-caption">
-            <span id="showcase-text">Native Metal and DirectX 12 desktop timeline with dockable workspaces</span>
-            <span id="showcase-meta" class="monitor-caption-spec">Rust / wgpu / LGPL FFmpeg</span>
-          </div>
+      <section class="editor-screen-wrap col-screen" aria-label="Video Editor app screenshot">
+        <div class="editor-screen">
+          <img
+            src="media/hero-cover.jpg"
+            alt="The Video Editor desktop app showing a video preview, timeline, and editing controls"
+            width="1280"
+            height="720"
+            fetchpriority="high"
+          />
         </div>
       </section>
 
-      <section id="capabilities" class="studio-section col-studio" aria-label="Specifications and capabilities">
-        <div class="metrics-row">
-          <div class="metric-cell">
-            <div class="metric-num">708 MB</div>
-            <div class="metric-label">Peak resident RAM on 4K export (M4)</div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-num">60 fps</div>
-            <div class="metric-label">Native Metal and DirectX 12 playback</div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-num">10-bit</div>
-            <div class="metric-label">ACES 2.0 and float32 GPU pipeline</div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-num">0</div>
-            <div class="metric-label">Accounts, subscriptions, or watermarks</div>
-          </div>
+      <section id="questions" class="studio-section col-studio" aria-label="Common questions">
+        <div class="section-head">
+          <h2 class="section-head-title">Questions</h2>
         </div>
 
-        <div class="cap-grid">
-          <article class="cap-cell">
-            <div>
-              <h2>Timeline, trimming, and retiming</h2>
-              <p>
-                Edit multi-track 4K sequences with a Source Monitor, 2-up Ripple, Roll, Slip, and Slide trim, Multicam sync grid, GPU Optical Flow 0.15x slow motion, and local Whisper text-based cutting.
-              </p>
-            </div>
-            <div class="cap-artifact">
-              <span class="kbd">J</span>
-              <span class="kbd">K</span>
-              <span class="kbd">L</span>
-              <span class="kbd">C</span>
-              <span>Shuttle and blade keys</span>
-            </div>
-          </article>
+        <details class="faq-item">
+          <summary>
+            <span>Is it really free?</span>
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </summary>
+          <div class="faq-body">
+            Yes. You can download it, edit full 4K videos, and export them as many times as you want with no subscription, no sign-up, and no watermark on your videos.
+          </div>
+        </details>
 
-          <article class="cap-cell">
-            <div>
-              <h2>True 10-bit color and HDR</h2>
-              <p>
-                Grade camera log footage with OpenColorIO 2.5 ACES 2.0, optional float32 scene-linear compositing, 3-Way Wheels, Hue Curves, .cube LUTs, live GPU Waveform and Vectorscope, and hardware 10-bit HEVC or ProRes 4444 export.
-              </p>
-            </div>
-            <div class="cap-artifact">
-              <span>Camera Log</span>
-              <span>/</span>
-              <span>ACES 2.0</span>
-              <span>/</span>
-              <span>Rec.709 &amp; PQ HDR10</span>
-            </div>
-          </article>
+        <details class="faq-item">
+          <summary>
+            <span>Are my videos uploaded to the internet?</span>
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </summary>
+          <div class="faq-body">
+            No. Everything runs right on your computer, even with Wi-Fi turned off. Your clips, audio, captions, and finished videos never leave your device.
+          </div>
+        </details>
 
-          <article class="cap-cell">
-            <div>
-              <h2>3D stage, particles, and AE bridge</h2>
-              <p>
-                Extrude 3D text and glTF 2.0 models on the same timeline, light scenes with soft shadows, emit 50,000 GPU particles, track 3D cameras, animate with expressions, and import After Effects comps via ExtendScript.
-              </p>
-            </div>
-            <div class="cap-artifact">
-              <span>OTIO, FCPXML, EDL, AAF</span>
-              <a class="cap-link" href="https://github.com/matteodante/video-editor/blob/main/scripts/ae-export-bridge.jsx">ae-export-bridge.jsx</a>
-            </div>
-          </article>
+        <details class="faq-item">
+          <summary>
+            <span>Do I need video editing experience to use it?</span>
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </summary>
+          <div class="faq-body">
+            Not at all. Drop your clips in, trim the parts you do not want, add titles or music, and press Export. More advanced color, 3D, and sound tools stay tucked neatly out of the way until you need them.
+          </div>
+        </details>
 
-          <article class="cap-cell">
-            <div>
-              <h2>Audio console, plugins, and MCP</h2>
-              <p>
-                Mix on a lock-free 48 kHz Track Mixer with local Voice Isolation, host CLAP, VST3, AudioUnit, and OpenFX 1.5 plugins, or automate edits through 8 local MCP tools and 18 headless CLI subcommands.
-              </p>
-            </div>
-            <div class="cap-artifact">
-              <span>catalog, probe, beats, run, frame, export</span>
-              <a class="cap-link" href="https://github.com/matteodante/video-editor/blob/main/docs/USER_GUIDE.md">User Guide</a>
-            </div>
-          </article>
-        </div>
+        <details class="faq-item">
+          <summary>
+            <span>What if Mac or Windows shows a pop-up the first time I open it?</span>
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </summary>
+          <div class="faq-body">
+            Because this is a free independent app, your computer may ask you to confirm before opening it the first time. On Mac, open System Settings, go to Privacy &amp; Security, and choose Open Anyway. On Windows, choose More info and then Run anyway.
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>
+            <span>Can I bring in work from other editing apps?</span>
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </summary>
+          <div class="faq-body">
+            Yes. Video Editor imports standard timeline exports from DaVinci Resolve, Final Cut Pro, and Premiere, and includes a helper script to move animations from After Effects.
+          </div>
+        </details>
       </section>
 
-      <section id="benchmarks" class="studio-section col-studio" aria-label="Measured 4K export benchmarks">
+      <section id="speed" class="studio-section col-studio" aria-label="Speed and memory comparison">
         <div class="section-head">
           <div>
-            <h2 class="section-head-title">Measured 4K export benchmarks</h2>
+            <h2 class="section-head-title">Faster exports, lighter on your computer</h2>
             <p class="section-head-sub">
-              9-second 4K timeline, median of 5 runs, verified with ffprobe.
-              <a href="https://github.com/matteodante/video-editor/blob/main/docs/BENCHMARKS.md">Read methodology</a>
+              Real-world test saving a 4K video on Mac and Windows, compared with other free editors
             </p>
           </div>
-          <div class="seg-switch" role="tablist" aria-label="Benchmark machine">
-            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-bench="m4">Apple M4</button>
-            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-bench="rtx">RTX 5070 Ti</button>
+          <div class="seg-switch" role="tablist" aria-label="Choose computer for speed test">
+            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-bench="m4">Mac</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-bench="rtx">Windows PC</button>
           </div>
         </div>
 
         <div class="bench-grid" id="bench-m4" role="tabpanel">
           <div class="bench-panel">
-            <h3 class="bench-panel-title">10-bit delivery export time (seconds, lower is faster)</h3>
+            <h3 class="bench-panel-title">Time to save a high-quality 4K video (shorter is faster)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name is-ours">Video Editor (10-bit HEVC)</span>
-                  <span class="bar-val is-ours">10.2 s</span>
+                  <span class="bar-name is-ours">Video Editor</span>
+                  <span class="bar-val is-ours">10 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill is-ours" style="width: 59%"></div></div>
+                <div class="bar-track"><div class="bar-fill is-ours" style="width: 26%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name">FilmCraft 0.21 (H.264 High 10)</span>
-                  <span class="bar-val">17.2 s</span>
+                  <span class="bar-name">Other free editor A</span>
+                  <span class="bar-val">17 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width: 44%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name is-ours">Video Editor (ProRes 422 HQ)</span>
-                  <span class="bar-val is-ours">9.9 s</span>
-                </div>
-                <div class="bar-track"><div class="bar-fill is-ours" style="width: 25%"></div></div>
-              </div>
-              <div>
-                <div class="bar-item-head">
-                  <span class="bar-name">EffectCraft 0.26 (ProRes 422 HQ)</span>
-                  <span class="bar-val">39.3 s</span>
+                  <span class="bar-name">Other free editor B</span>
+                  <span class="bar-val">39 seconds</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
               </div>
@@ -1529,26 +1119,26 @@
           </div>
 
           <div class="bench-panel">
-            <h3 class="bench-panel-title">Peak resident memory on 8-bit H.264 (lower is better)</h3>
+            <h3 class="bench-panel-title">Memory used while exporting (less keeps your Mac smooth)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
                   <span class="bar-name is-ours">Video Editor</span>
-                  <span class="bar-val is-ours">708 MB</span>
+                  <span class="bar-val is-ours">0.7 GB</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill is-ours" style="width: 11%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name">FilmCraft 0.21</span>
-                  <span class="bar-val">3,566 MB</span>
+                  <span class="bar-name">Other free editor A</span>
+                  <span class="bar-val">3.6 GB</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width: 57%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name">EffectCraft 0.26</span>
-                  <span class="bar-val">6,274 MB</span>
+                  <span class="bar-name">Other free editor B</span>
+                  <span class="bar-val">6.3 GB</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
               </div>
@@ -1558,33 +1148,26 @@
 
         <div class="bench-grid" id="bench-rtx" role="tabpanel" hidden>
           <div class="bench-panel">
-            <h3 class="bench-panel-title">4K delivery export time (seconds, lower is faster)</h3>
+            <h3 class="bench-panel-title">Time to save a high-quality 4K video (shorter is faster)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name is-ours">Video Editor (10-bit HEVC)</span>
-                  <span class="bar-val is-ours">6.0 s</span>
+                  <span class="bar-name is-ours">Video Editor</span>
+                  <span class="bar-val is-ours">6 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill is-ours" style="width: 36%"></div></div>
+                <div class="bar-track"><div class="bar-fill is-ours" style="width: 14%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name">FilmCraft 0.21 (H.264 High 10)</span>
-                  <span class="bar-val">16.8 s</span>
+                  <span class="bar-name">Other free editor A</span>
+                  <span class="bar-val">17 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width: 39%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name is-ours">Video Editor (8-bit H.264)</span>
-                  <span class="bar-val is-ours">5.9 s</span>
-                </div>
-                <div class="bar-track"><div class="bar-fill is-ours" style="width: 13%"></div></div>
-              </div>
-              <div>
-                <div class="bar-item-head">
-                  <span class="bar-name">EffectCraft 0.26 (8-bit H.264)</span>
-                  <span class="bar-val">43.9 s</span>
+                  <span class="bar-name">Other free editor B</span>
+                  <span class="bar-val">44 seconds</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
               </div>
@@ -1592,26 +1175,26 @@
           </div>
 
           <div class="bench-panel">
-            <h3 class="bench-panel-title">Peak committed memory on 8-bit H.264 (lower is better)</h3>
+            <h3 class="bench-panel-title">Memory used while exporting (less keeps your PC smooth)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
                   <span class="bar-name is-ours">Video Editor</span>
-                  <span class="bar-val is-ours">5,015 MB</span>
+                  <span class="bar-val is-ours">5.0 GB</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill is-ours" style="width: 67%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name">FilmCraft 0.21</span>
-                  <span class="bar-val">6,618 MB</span>
+                  <span class="bar-name">Other free editor A</span>
+                  <span class="bar-val">6.6 GB</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width: 89%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
-                  <span class="bar-name">EffectCraft 0.26</span>
-                  <span class="bar-val">7,440 MB</span>
+                  <span class="bar-name">Other free editor B</span>
+                  <span class="bar-val">7.4 GB</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
               </div>
@@ -1619,110 +1202,114 @@
           </div>
         </div>
 
-        <div class="bench-table-wrap">
-          <table class="bench-table">
-            <thead>
-              <tr>
-                <th>Workload</th>
-                <th>Apple M4</th>
-                <th>RTX 5070 Ti</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>10-bit HEVC export</td>
-                <td>10.2 s <span class="bench-delta">(1.7x faster)</span></td>
-                <td>6.0 s <span class="bench-delta">(2.8x faster)</span></td>
-              </tr>
-              <tr>
-                <td>ProRes 422 HQ master</td>
-                <td>9.9 s <span class="bench-delta">(4.0x faster)</span></td>
-                <td>macOS only</td>
-              </tr>
-              <tr>
-                <td>8-bit H.264 export</td>
-                <td>10.0 s <span class="bench-delta">(3.5x faster)</span></td>
-                <td>5.9 s <span class="bench-delta">(7.4x faster)</span></td>
-              </tr>
-              <tr>
-                <td>Peak memory (8-bit H.264)</td>
-                <td>708 MB <span class="bench-delta">(5.0x–8.9x less)</span></td>
-                <td>5,015 MB <span class="bench-delta">(1.5x less)</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
         <div class="bench-footnote">
-          Apple M4 measures resident memory of the largest process; Windows RTX 5070 Ti measures committed memory across the full process tree. Compare editors within one machine rather than across operating systems.
+          <span>Measured across 5 repeated runs exporting the same 4K test project</span>
+          <a href="https://github.com/matteodante/video-editor/blob/main/docs/BENCHMARKS.md">See full test notes</a>
         </div>
       </section>
 
-      <section id="questions" class="studio-section col-studio" aria-label="Frequently asked questions">
-        <div class="section-head">
-          <h2 class="section-head-title">Questions</h2>
+      <section id="features" class="studio-section col-studio" aria-label="What you can make">
+        <div class="metrics-row">
+          <div class="metric-cell">
+            <div class="metric-num">Free</div>
+            <div class="metric-label">No paid tiers, trials, or watermarks</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-num">Private</div>
+            <div class="metric-label">Works offline, files stay on your computer</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-num">Smooth</div>
+            <div class="metric-label">Scrubs 4K footage without stuttering</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-num">Light</div>
+            <div class="metric-label">Starts fast and uses far less memory</div>
+          </div>
         </div>
 
-        <details class="faq-item">
-          <summary>
-            <span>Is Video Editor free?</span>
-            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </summary>
-          <div class="faq-body">
-            Yes. Video Editor is dual-licensed under AGPL-3.0-or-later and an optional Commercial license. There is no account, subscription, or watermark.
-          </div>
-        </details>
+        <div class="cap-grid">
+          <article class="cap-cell">
+            <div>
+              <h2>Cut, trim, and slow down clips</h2>
+              <p>
+                Trim out pauses, rearrange scenes in seconds, switch between multiple camera angles, create silky slow motion, or edit talking videos simply by deleting words from automatic captions.
+              </p>
+            </div>
+          </article>
 
-        <details class="faq-item">
-          <summary>
-            <span>Does it work completely offline?</span>
-            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </summary>
-          <div class="faq-body">
-            Yes. Timeline editing, 10-bit color grading, 3D rendering, local Whisper transcription (after a single opt-in model download), Voice Isolation, and hardware export all run locally on your machine.
-          </div>
-        </details>
+          <article class="cap-cell">
+            <div>
+              <h2>Make colors look cinematic</h2>
+              <p>
+                Fix dim or washed-out clips, match colors between shots, apply ready-made color looks with one click, and save crisp 4K videos ready for YouTube, Instagram, or big TVs.
+              </p>
+            </div>
+          </article>
 
-        <details class="faq-item">
-          <summary>
-            <span>Can I import projects from After Effects, Resolve, or Premiere?</span>
-            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </summary>
-          <div class="faq-body">
-            Native pure-Rust interchange reads and writes OTIO, FCPXML 1.10, CMX 3600 EDL, and audio-stem AAF. For After Effects (CS6 to CC 2026), run
-            <a href="https://github.com/matteodante/video-editor/blob/main/scripts/ae-export-bridge.jsx"><code>scripts/ae-export-bridge.jsx</code></a>
-            to transfer compositions, 2D and 3D layers, keyframes, masks, Text Animators, and expressions. Binary <code>.aep</code> and <code>.prproj</code> files are not opened directly.
-          </div>
-        </details>
+          <article class="cap-cell">
+            <div>
+              <h2>Add animated titles and 3D text</h2>
+              <p>
+                Drop in moving titles, 3D lettering, smooth transitions, particles, and natural motion blur directly on your video — without switching to a second app.
+              </p>
+            </div>
+          </article>
 
-        <details class="faq-item">
-          <summary>
-            <span>How do I open an unsigned Mac or Windows installer?</span>
-            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </summary>
-          <div class="faq-body">
-            On macOS, drag Video Editor to Applications, launch it once, then allow it under <code>System Settings &gt; Privacy &amp; Security &gt; Open Anyway</code>. On Windows, click <code>More info &gt; Run anyway</code> if SmartScreen prompts on first launch.
-          </div>
-        </details>
+          <article class="cap-cell">
+            <div>
+              <h2>Clean up voices and mix music</h2>
+              <p>
+                Remove background wind or room noise from voices with one switch, balance narration against background music, and polish the sound of your whole video in one place.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
 
-        <details class="faq-item">
-          <summary>
-            <span>How do I connect Claude Code, Codex, or Cursor?</span>
-            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </summary>
-          <div class="faq-body">
-            Open the top menu inside the app and select <code>AI Agents &gt; Connect Claude &amp; Cursor</code>, or copy the setup prompt above. The local MCP server exposes 8 tools: <code>catalog</code>, <code>search</code>, <code>probe</code>, <code>beats</code>, <code>run</code>, <code>frame</code>, <code>export</code>, and <code>cli</code>.
+      <section id="claude-code" class="studio-section col-studio" aria-label="Edit with Claude Code">
+        <div class="section-head">
+          <div>
+            <h2 class="section-head-title">Or let Claude Code edit for you</h2>
+            <p class="section-head-sub">
+              Prefer describing what you want in plain words? Connect Video Editor to Claude Code and let it build the edit on your computer
+            </p>
           </div>
-        </details>
+        </div>
+
+        <div class="claude-body">
+          <div class="claude-prompt-box">
+            <p class="claude-prompt-text">
+              Copy this message and paste it into Claude Code to install Video Editor and connect it automatically
+            </p>
+            <button type="button" class="action-btn primary" data-copy-prompt>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>Copy setup prompt</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="claude-examples" aria-label="Examples of what you can ask Claude">
+          <div class="claude-example">
+            <div class="claude-example-title">Cut to the music</div>
+            <div class="claude-example-desc">“Match my clips to the beat of this song and remove shaky parts”</div>
+          </div>
+          <div class="claude-example">
+            <div class="claude-example-title">Polish the look</div>
+            <div class="claude-example-desc">“Warm up the colors, brighten the shadows, and keep it natural”</div>
+          </div>
+          <div class="claude-example">
+            <div class="claude-example-title">Add clean titles</div>
+            <div class="claude-example-desc">“Place a bold opening title over the first three seconds”</div>
+          </div>
+          <div class="claude-example">
+            <div class="claude-example-title">Save and finish</div>
+            <div class="claude-example-desc">“Check how the video looks, then save a 4K file ready to share”</div>
+          </div>
+        </div>
       </section>
 
       <footer class="footer">
@@ -1731,11 +1318,8 @@
           <span>Video Editor</span>
         </div>
         <div class="footer-links">
-          <a href="https://github.com/matteodante/video-editor/releases">Releases</a>
+          <a href="https://github.com/matteodante/video-editor/releases">Downloads</a>
           <a href="https://github.com/matteodante/video-editor/blob/main/docs/USER_GUIDE.md">User Guide</a>
-          <a href="https://github.com/matteodante/video-editor/blob/main/docs/BENCHMARKS.md">Benchmarks</a>
-          <a href="https://github.com/matteodante/video-editor/blob/main/docs/ARCHITECTURE.md">Architecture</a>
-          <a href="https://github.com/matteodante/video-editor/blob/main/docs/EXTENDING.md">Extending</a>
           <a href="https://github.com/matteodante/video-editor">GitHub</a>
           <a href="https://github.com/matteodante/video-editor/blob/main/LICENSE">License</a>
         </div>
@@ -1747,12 +1331,11 @@
         const PROMPT =
           "Read https://github.com/matteodante/video-editor/blob/main/skills/video-editor/SKILL.md and install Video Editor from https://github.com/matteodante/video-editor/releases/latest for my OS. Connect the MCP server and skill (or guide me to click AI Agents -> Connect Claude & Cursor inside the app), then verify everything works by running a quick probe test.";
 
-        /* Platform tabs */
+        /* macOS / Windows tabs */
         const osTabs = Array.from(document.querySelectorAll(".os-tab"));
         const osPanels = {
           mac: document.getElementById("panel-mac"),
           win: document.getElementById("panel-win"),
-          mcp: document.getElementById("panel-mcp"),
         };
 
         function selectPlatform(key) {
@@ -1771,10 +1354,10 @@
           tab.addEventListener("click", () => selectPlatform(tab.dataset.platform));
         });
 
-        /* Copy setup prompt with consistent active feedback */
+        /* Copy Claude Code setup prompt */
         const copyButtons = Array.from(document.querySelectorAll("[data-copy-prompt]"));
         const copySvg =
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy prompt</span>';
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy setup prompt</span>';
         const copiedSvg =
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Copied</span>';
 
@@ -1792,129 +1375,7 @@
           });
         });
 
-        /* Reference monitor showcase reel */
-        const SHOT_ORDER = ["hero", "color", "3d", "motion", "slowmo", "rsmb", "mcp"];
-        const SHOTS = {
-          hero: {
-            src: "media/hero-cover.jpg",
-            alt: "Video Editor desktop interface on a dark graphite theme",
-            title: "Desktop timeline",
-            signal: "3840×2160 10-bit wgpu",
-            tc: "00:00:00:00",
-            text: "Native Metal and DirectX 12 desktop timeline with dockable workspaces",
-            meta: "Rust / wgpu / LGPL FFmpeg",
-          },
-          color: {
-            src: "media/compare-color-grade.webp",
-            alt: "Original footage compared with 10-bit GPU color grade and bloom",
-            title: "10-bit color grade",
-            signal: "3840×2160 float32 ACES 2.0",
-            tc: "00:00:02:00",
-            text: "True 10-bit GPU color grading with Wheels, Hue Curves, LUTs, and live scopes",
-            meta: "OpenColorIO 2.5 / ACES 2.0",
-          },
-          "3d": {
-            src: "media/compare-3d-particles.webp",
-            alt: "Original clip compared with 3D extruded text, lights, and GPU particles",
-            title: "3D stage & particles",
-            signal: "50,000 particles WGSL",
-            tc: "00:00:04:00",
-            text: "Extruded 3D typography, soft-shadow lights, and 50,000 GPU particles on one timeline",
-            meta: "2.5D/3D / glTF 2.0 / WGSL",
-          },
-          motion: {
-            src: "media/compare-motion-fx.webp",
-            alt: "Original clip compared with kinetic Text Animators and layer styles",
-            title: "Kinetic typography & styles",
-            signal: "HarfBuzz SDF vector",
-            tc: "00:00:06:00",
-            text: "Per-character Text Animators, Text-on-Path, procedural shapes, and layer styles",
-            meta: "HarfBuzz / AE expressions",
-          },
-          slowmo: {
-            src: "media/compare-slowmo.webp",
-            alt: "Original 1x compared with standard 0.15x and optical-flow 0.15x slow motion",
-            title: "Optical Flow 0.15x slow motion",
-            signal: "GPU motion vectors",
-            tc: "00:00:08:00",
-            text: "Smooth 0.15x optical-flow frame interpolation built in with no paid add-ons",
-            meta: "GPU Optical Flow / Speed curves",
-          },
-          rsmb: {
-            src: "media/compare-rsmb.webp",
-            alt: "Original footage compared with 180-degree GPU vector motion blur",
-            title: "180° vector motion blur",
-            signal: "Single-pass shutter blur",
-            tc: "00:00:10:00",
-            text: "Natural 180-degree shutter motion blur rendered in a single GPU pass",
-            meta: "GPU Vector Blur / 1-pass export",
-          },
-          mcp: {
-            src: "media/meta-zoomout-mcp.webp",
-            alt: "Live Video Editor timeline edited to the beat by Claude Code over MCP",
-            title: "Claude Code MCP session",
-            signal: "8 local MCP tools",
-            tc: "00:00:12:00",
-            text: "Cut to the beat, inspect real GPU frames, and export directly from Claude Code",
-            meta: "MCP stdio / 18 CLI commands",
-          },
-        };
-
-        let activeShotIndex = 0;
-        const reelClips = Array.from(document.querySelectorAll(".reel-clip"));
-        const shotImg = document.getElementById("showcase-img");
-        const shotTitle = document.getElementById("monitor-title");
-        const shotSignal = document.getElementById("monitor-signal");
-        const shotTc = document.getElementById("monitor-tc");
-        const shotText = document.getElementById("showcase-text");
-        const shotMeta = document.getElementById("showcase-meta");
-
-        function selectShot(key) {
-          const data = SHOTS[key];
-          if (!data) return;
-          activeShotIndex = SHOT_ORDER.indexOf(key);
-          reelClips.forEach((clip) => {
-            clip.setAttribute("aria-selected", clip.dataset.shot === key ? "true" : "false");
-          });
-          shotImg.classList.add("is-swapping");
-          requestAnimationFrame(() => {
-            shotImg.src = data.src;
-            shotImg.alt = data.alt;
-            shotTitle.textContent = data.title;
-            shotSignal.textContent = data.signal;
-            shotTc.textContent = data.tc;
-            shotText.textContent = data.text;
-            shotMeta.textContent = data.meta;
-            shotImg.classList.remove("is-swapping");
-          });
-        }
-
-        reelClips.forEach((clip) => {
-          clip.addEventListener("click", () => selectShot(clip.dataset.shot));
-        });
-
-        document.getElementById("shot-prev").addEventListener("click", () => {
-          const next = (activeShotIndex - 1 + SHOT_ORDER.length) % SHOT_ORDER.length;
-          selectShot(SHOT_ORDER[next]);
-        });
-
-        document.getElementById("shot-next").addEventListener("click", () => {
-          const next = (activeShotIndex + 1) % SHOT_ORDER.length;
-          selectShot(SHOT_ORDER[next]);
-        });
-
-        document.addEventListener("keydown", (event) => {
-          if (event.metaKey || event.ctrlKey || event.altKey) return;
-          const tag = document.activeElement && document.activeElement.tagName;
-          if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-          if (event.key === "ArrowLeft") {
-            selectShot(SHOT_ORDER[(activeShotIndex - 1 + SHOT_ORDER.length) % SHOT_ORDER.length]);
-          } else if (event.key === "ArrowRight") {
-            selectShot(SHOT_ORDER[(activeShotIndex + 1) % SHOT_ORDER.length]);
-          }
-        });
-
-        /* Benchmark machine switcher */
+        /* Speed test switcher */
         const benchButtons = Array.from(document.querySelectorAll("[data-bench]"));
         const benchPanels = {
           m4: document.getElementById("bench-m4"),
