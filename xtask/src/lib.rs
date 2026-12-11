@@ -474,6 +474,8 @@ pub fn check_unsafe_isolation(
         || editor_rel.starts_with("crates/editor-gpu/src/interop/")
         || editor_rel.starts_with("crates/editor-gpu/src/viewport/")
         || editor_rel == "crates/editor-color/src/ffi.rs"
+        || editor_rel.starts_with("crates/editor-audio-host/src/ffi/")
+        || editor_rel.starts_with("crates/editor-audio-host/src/platform/")
         || name == "xtask";
     let unsafe_code = code.replace("unsafe trait", "trait");
     (!unsafe_ok && has_word(&unsafe_code, "unsafe"))
@@ -485,6 +487,8 @@ pub fn check_platform_tokens(rel_file: &str, name: &str, code: &str, is_gate: bo
     let platform_ok = is_gate
         || editor_rel.starts_with("crates/editor-gpu/src/interop/")
         || editor_rel.starts_with("crates/editor-gpu/src/viewport/")
+        || editor_rel.starts_with("crates/editor-audio-host/src/ffi/")
+        || editor_rel.starts_with("crates/editor-audio-host/src/platform/")
         || name == "xtask";
     if platform_ok {
         return Vec::new();

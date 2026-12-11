@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "オーディオプラグイン",
+      "button": "FX",
+      "openRack": "{{name}} のオーディオプラグイン",
+      "addPlugin": "プラグインを追加",
+      "noPluginsInstalled": "プラグインが未スキャンです。プラグインスキャナーを開いて CLAP・VST3・AudioUnit エフェクトを検出してください。",
+      "emptyStrip": "このストリップに挿入されたプラグインはありません。",
+      "openGui": "プラグインエディターを開く",
+      "closeGui": "プラグインエディターを閉じる",
+      "bypass": "{{name}} をバイパス",
+      "remove": "{{name}} を削除",
+      "moveUp": "プラグインを上に移動",
+      "moveDown": "プラグインを下に移動",
+      "parameters": "パラメーター",
+      "noParameters": "オートメーション可能なパラメーターはありません。",
+      "reloadSlot": "プラグインを再読み込み",
+      "crashedBadge": "クラッシュ（バイパス中）",
+      "bypassedBadge": "バイパス中",
+      "openScanner": "プラグインスキャナー…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} smp ({{ms}} ms)",
+      "stripLatency": "ストリップ遅延: {{samples}} サンプル",
+      "busCompensation": "自動プラグイン遅延補正によりバス間で位相を同期しています",
+      "zeroLatency": "遅延なし"
+    },
+    "crashBanner": {
+      "title": "オーディオプラグインがクラッシュしたため安全にバイパスしました",
+      "detail": "{{strip}} 上の {{plugin}} が応答を停止しました（{{reason}}）。再生および他のトラックは中断されずに継続します。",
+      "crashCount": "{{count}} 回のクラッシュ",
+      "reload": "プラグインを再読み込み",
+      "dismiss": "閉じる"
+    },
+    "scanner": {
+      "title": "オーディオプラグインスキャナー",
+      "description": "分離されたワーカープロセスで標準およびカスタムフォルダーの CLAP・VST3・AudioUnit プラグインをスキャンします。",
+      "formatsLabel": "有効な形式",
+      "directoriesLabel": "検索フォルダー",
+      "addDirectoryPlaceholder": "カスタムプラグインフォルダーのパスを追加…",
+      "addDirectory": "フォルダーを追加",
+      "removeDirectory": "フォルダー {{path}} を削除",
+      "isolationHint": "プロセス分離により、サードパーティプラグインがクラッシュしてもエディターは継続して動作します。",
+      "scanNow": "プラグインをスキャン",
+      "scanning": "スキャン中…",
+      "searchPlaceholder": "検出されたプラグインを絞り込む…",
+      "summary": "{{ms}} ms で {{count}} 個のプラグインを検出",
+      "failedSummary": "検証エラーにより {{count}} 個のバンドルをスキップ",
+      "emptyResults": "現在のフィルターに一致するプラグインはありません。",
+      "latencyTag": "{{samples}} smp",
+      "close": "閉じる"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "内蔵"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Plugins de audio",
+      "button": "FX",
+      "openRack": "Plugins de audio para {{name}}",
+      "addPlugin": "Añadir plugin",
+      "noPluginsInstalled": "Aún no se han escaneado plugins. Abre el escáner de plugins para detectar efectos CLAP, VST3 o AudioUnit.",
+      "emptyStrip": "No hay plugins insertados en este canal.",
+      "openGui": "Abrir editor del plugin",
+      "closeGui": "Cerrar editor del plugin",
+      "bypass": "Omitir {{name}}",
+      "remove": "Quitar {{name}}",
+      "moveUp": "Subir plugin",
+      "moveDown": "Bajar plugin",
+      "parameters": "Parámetros",
+      "noParameters": "No hay parámetros automatizables expuestos.",
+      "reloadSlot": "Recargar plugin",
+      "crashedBadge": "Fallo (omitido)",
+      "bypassedBadge": "Omitido",
+      "openScanner": "Escáner de plugins…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} mstr ({{ms}} ms)",
+      "stripLatency": "Latencia del canal: {{samples}} muestras",
+      "busCompensation": "Alineado entre buses mediante compensación automática de retardo de plugins",
+      "zeroLatency": "Latencia cero"
+    },
+    "crashBanner": {
+      "title": "Un plugin de audio falló y se omitió de forma segura",
+      "detail": "{{plugin}} en {{strip}} dejó de responder ({{reason}}). La reproducción y las demás pistas continúan sin interrupción.",
+      "crashCount": "{{count}} fallos",
+      "reload": "Recargar plugin",
+      "dismiss": "Descartar"
+    },
+    "scanner": {
+      "title": "Escáner de plugins de audio",
+      "description": "Analiza carpetas estándar y personalizadas en busca de plugins CLAP, VST3 y AudioUnit dentro de un proceso aislado.",
+      "formatsLabel": "Formatos habilitados",
+      "directoriesLabel": "Carpetas de búsqueda",
+      "addDirectoryPlaceholder": "Añadir ruta personalizada de plugins…",
+      "addDirectory": "Añadir carpeta",
+      "removeDirectory": "Quitar carpeta {{path}}",
+      "isolationHint": "El aislamiento fuera de proceso mantiene el editor en funcionamiento si un plugin externo falla.",
+      "scanNow": "Escanear plugins",
+      "scanning": "Escaneando…",
+      "searchPlaceholder": "Filtrar plugins encontrados…",
+      "summary": "{{count}} plugins encontrados en {{ms}} ms",
+      "failedSummary": "{{count}} paquetes omitidos por errores de análisis",
+      "emptyResults": "Ningún plugin coincide con el filtro actual.",
+      "latencyTag": "{{samples}} mstr",
+      "close": "Cerrar"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Integrado"
+    }
+  }
+}

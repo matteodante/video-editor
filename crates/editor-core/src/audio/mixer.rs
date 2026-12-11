@@ -19,7 +19,8 @@
 
 use crate::audio_dsp::ChannelStripDsp;
 use crate::keyframes::{UnifiedKeyframe, interpolate};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 /// The fader's travel in dB, for strips and their automation lanes.
 pub const FADER_MIN_DB: f64 = -60.0;
@@ -95,8 +96,45 @@ impl AutomationLane {
     }
 }
 
+/// Supported external/out-of-process audio plugin insert formats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AudioPluginFormat {
+    Clap,
+    Vst3,
+    AudioUnit,
+    BuiltinTest,
+}
+
+/// One out-of-process third-party (or built-in test) audio plugin insert slot on a track or submix
+/// bus strip. Parameters map plugin parameter IDs to normalized/plain scalar values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioPluginSlot {
+    pub id: String,
+    pub plugin_id: String,
+    pub name: String,
+    pub format: AudioPluginFormat,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub bypassed: bool,
+    #[serde(default)]
+    pub reported_latency_samples: u32,
+    #[serde(default)]
+    pub parameters: BTreeMap<u32, f64>,
+}
+
+impl AudioPluginSlot {
+    /// Drops non-finite parameter entries and bounds reported latency to a sane maximum.
+    pub fn sanitize(&mut self) {
+        self.parameters.retain(|_, v| v.is_finite());
+        self.reported_latency_samples = self.reported_latency_samples.min(96_000);
+    }
+}
+
 /// Where a strip's sound goes: its pan, its output (a bus id, `None` for the master), its sends, its
-/// automation lanes, and its channel-strip DSP rack.
+/// automation lanes, its channel-strip DSP rack, and its out-of-process audio plugin inserts.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Routing {
     pub pan: f64,
@@ -104,6 +142,7 @@ pub struct Routing {
     pub sends: Vec<AudioSend>,
     pub automation: Automation,
     pub dsp: ChannelStripDsp,
+    pub plugins: Vec<AudioPluginSlot>,
 }
 
 impl Routing {
@@ -113,6 +152,7 @@ impl Routing {
             && self.sends.is_empty()
             && self.automation.is_empty()
             && self.dsp.is_default()
+            && self.plugins.is_empty()
     }
 }
 
@@ -157,6 +197,8 @@ pub struct MixStrip {
     pub dsp: ChannelStripDsp,
     /// Optional strip index supplying the external sidechain key for this strip's compressor.
     pub sidechain_source: Option<usize>,
+    /// Ordered out-of-process audio plugin inserts (CLAP, AU, VST3, or built-in test).
+    pub plugins: Vec<AudioPluginSlot>,
 }
 
 /// A root track as the router sees it.
@@ -290,6 +332,7 @@ pub fn route(
             pan_lane: track.routing.automation.pan.clone(),
             dsp: track.routing.dsp.clone(),
             sidechain_source,
+            plugins: track.routing.plugins.clone(),
         });
     }
     for (pos, &b) in order.iter().enumerate() {
@@ -309,6 +352,7 @@ pub fn route(
             pan_lane: bus.routing.automation.pan.clone(),
             dsp: bus.routing.dsp.clone(),
             sidechain_source,
+            plugins: bus.routing.plugins.clone(),
         });
     }
     strips

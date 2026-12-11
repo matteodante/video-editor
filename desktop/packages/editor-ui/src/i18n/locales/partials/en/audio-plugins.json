@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Audio Plugins",
+      "button": "FX",
+      "openRack": "Audio plugins for {{name}}",
+      "addPlugin": "Add plugin",
+      "noPluginsInstalled": "No plugins scanned yet. Open Plugin Scanner to discover CLAP, VST3, or AudioUnit effects.",
+      "emptyStrip": "No plugins inserted on this strip.",
+      "openGui": "Open plugin editor",
+      "closeGui": "Close plugin editor",
+      "bypass": "Bypass {{name}}",
+      "remove": "Remove {{name}}",
+      "moveUp": "Move plugin up",
+      "moveDown": "Move plugin down",
+      "parameters": "Parameters",
+      "noParameters": "No automatable parameters exposed.",
+      "reloadSlot": "Reload plugin",
+      "crashedBadge": "Crashed (bypassed)",
+      "bypassedBadge": "Bypassed",
+      "openScanner": "Plugin Scanner…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} smp ({{ms}} ms)",
+      "stripLatency": "Strip latency: {{samples}} samples",
+      "busCompensation": "Aligned across buses via automatic Plugin Delay Compensation",
+      "zeroLatency": "Zero latency"
+    },
+    "crashBanner": {
+      "title": "Audio plugin crashed and was safely bypassed",
+      "detail": "{{plugin}} on {{strip}} stopped responding ({{reason}}). Playback and other tracks continue uninterrupted.",
+      "crashCount": "{{count}} crashes",
+      "reload": "Reload plugin",
+      "dismiss": "Dismiss"
+    },
+    "scanner": {
+      "title": "Audio Plugin Scanner",
+      "description": "Scan standard and custom directories for CLAP, VST3, and AudioUnit plugins inside an isolated worker process.",
+      "formatsLabel": "Enabled formats",
+      "directoriesLabel": "Search directories",
+      "addDirectoryPlaceholder": "Add custom plugin folder path…",
+      "addDirectory": "Add folder",
+      "removeDirectory": "Remove folder {{path}}",
+      "isolationHint": "Out-of-process crash isolation keeps the editor running if a third-party plugin crashes.",
+      "scanNow": "Scan plugins",
+      "scanning": "Scanning…",
+      "searchPlaceholder": "Filter discovered plugins…",
+      "summary": "{{count}} plugins found in {{ms}} ms",
+      "failedSummary": "{{count}} bundles skipped due to probe errors",
+      "emptyResults": "No plugins match the current filter.",
+      "latencyTag": "{{samples}} smp",
+      "close": "Close"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Built-in"
+    }
+  }
+}

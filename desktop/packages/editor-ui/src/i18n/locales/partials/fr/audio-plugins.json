@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Plugins audio",
+      "button": "FX",
+      "openRack": "Plugins audio pour {{name}}",
+      "addPlugin": "Ajouter un plugin",
+      "noPluginsInstalled": "Aucun plugin analysé. Ouvrez le scanner de plugins pour détecter les effets CLAP, VST3 ou AudioUnit.",
+      "emptyStrip": "Aucun plugin inséré sur cette tranche.",
+      "openGui": "Ouvrir l'éditeur du plugin",
+      "closeGui": "Fermer l'éditeur du plugin",
+      "bypass": "Contourner {{name}}",
+      "remove": "Supprimer {{name}}",
+      "moveUp": "Monter le plugin",
+      "moveDown": "Descendre le plugin",
+      "parameters": "Paramètres",
+      "noParameters": "Aucun paramètre automatisable exposé.",
+      "reloadSlot": "Recharger le plugin",
+      "crashedBadge": "Planté (contourné)",
+      "bypassedBadge": "Contourné",
+      "openScanner": "Scanner de plugins…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} éch ({{ms}} ms)",
+      "stripLatency": "Latence de tranche : {{samples}} échantillons",
+      "busCompensation": "Aligné sur les bus via la compensation automatique de latence des plugins",
+      "zeroLatency": "Latence nulle"
+    },
+    "crashBanner": {
+      "title": "Un plugin audio a planté et a été contourné en toute sécurité",
+      "detail": "{{plugin}} sur {{strip}} ne répond plus ({{reason}}). La lecture et les autres pistes continuent sans interruption.",
+      "crashCount": "{{count}} plantages",
+      "reload": "Recharger le plugin",
+      "dismiss": "Ignorer"
+    },
+    "scanner": {
+      "title": "Scanner de plugins audio",
+      "description": "Analyse les dossiers standard et personnalisés pour les plugins CLAP, VST3 et AudioUnit dans un processus isolé.",
+      "formatsLabel": "Formats activés",
+      "directoriesLabel": "Dossiers de recherche",
+      "addDirectoryPlaceholder": "Ajouter un chemin de dossier de plugins…",
+      "addDirectory": "Ajouter un dossier",
+      "removeDirectory": "Supprimer le dossier {{path}}",
+      "isolationHint": "L'isolation hors processus préserve l'éditeur en cas de plantage d'un plugin tiers.",
+      "scanNow": "Analyser les plugins",
+      "scanning": "Analyse en cours…",
+      "searchPlaceholder": "Filtrer les plugins détectés…",
+      "summary": "{{count}} plugins trouvés en {{ms}} ms",
+      "failedSummary": "{{count}} paquets ignorés suite à des erreurs d'analyse",
+      "emptyResults": "Aucun plugin ne correspond au filtre actuel.",
+      "latencyTag": "{{samples}} éch",
+      "close": "Fermer"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Intégré"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "Audio-Plugins",
+      "button": "FX",
+      "openRack": "Audio-Plugins für {{name}}",
+      "addPlugin": "Plugin hinzufügen",
+      "noPluginsInstalled": "Noch keine Plugins gescannt. Öffne den Plugin-Scanner, um CLAP-, VST3- oder AudioUnit-Effekte zu finden.",
+      "emptyStrip": "Keine Plugins in diesem Kanalzug eingefügt.",
+      "openGui": "Plugin-Editor öffnen",
+      "closeGui": "Plugin-Editor schließen",
+      "bypass": "{{name}} umgehen",
+      "remove": "{{name}} entfernen",
+      "moveUp": "Plugin nach oben verschieben",
+      "moveDown": "Plugin nach unten verschieben",
+      "parameters": "Parameter",
+      "noParameters": "Keine automatisierbaren Parameter verfügbar.",
+      "reloadSlot": "Plugin neu laden",
+      "crashedBadge": "Abgestürzt (umgangen)",
+      "bypassedBadge": "Umgangen",
+      "openScanner": "Plugin-Scanner…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} Smp ({{ms}} ms)",
+      "stripLatency": "Kanallatenz: {{samples}} Samples",
+      "busCompensation": "Über Busse hinweg durch automatische Plugin-Verzögerungskompensation ausgerichtet",
+      "zeroLatency": "Keine Latenz"
+    },
+    "crashBanner": {
+      "title": "Audio-Plugin abgestürzt und sicher umgangen",
+      "detail": "{{plugin}} auf {{strip}} reagiert nicht mehr ({{reason}}). Wiedergabe und andere Spuren laufen ohne Unterbrechung weiter.",
+      "crashCount": "{{count}} Abstürze",
+      "reload": "Plugin neu laden",
+      "dismiss": "Schließen"
+    },
+    "scanner": {
+      "title": "Audio-Plugin-Scanner",
+      "description": "Durchsuche Standard- und benutzerdefinierte Ordner in einem isolierten Arbeitsprozess nach CLAP-, VST3- und AudioUnit-Plugins.",
+      "formatsLabel": "Aktivierte Formate",
+      "directoriesLabel": "Suchverzeichnisse",
+      "addDirectoryPlaceholder": "Benutzerdefinierten Plugin-Ordnerpfad hinzufügen…",
+      "addDirectory": "Ordner hinzufügen",
+      "removeDirectory": "Ordner {{path}} entfernen",
+      "isolationHint": "Die Prozessisolation sorgt dafür, dass der Editor weiterläuft, falls ein Drittanbieter-Plugin abstürzt.",
+      "scanNow": "Plugins scannen",
+      "scanning": "Wird gescannt…",
+      "searchPlaceholder": "Gefundene Plugins filtern…",
+      "summary": "{{count}} Plugins in {{ms}} ms gefunden",
+      "failedSummary": "{{count}} Pakete wegen Prüffehlern übersprungen",
+      "emptyResults": "Keine Plugins entsprechen dem aktuellen Filter.",
+      "latencyTag": "{{samples}} Smp",
+      "close": "Schließen"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "Integriert"
+    }
+  }
+}

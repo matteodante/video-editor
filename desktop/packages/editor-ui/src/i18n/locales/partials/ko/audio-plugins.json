@@ -1,0 +1,61 @@
+{
+  "audioPlugins": {
+    "rack": {
+      "title": "오디오 플러그인",
+      "button": "FX",
+      "openRack": "{{name}} 오디오 플러그인",
+      "addPlugin": "플러그인 추가",
+      "noPluginsInstalled": "스캔된 플러그인이 없습니다. 플러그인 스캐너를 열어 CLAP, VST3 또는 AudioUnit 이펙트를 검색하세요.",
+      "emptyStrip": "이 스트립에 삽입된 플러그인이 없습니다.",
+      "openGui": "플러그인 편집기 열기",
+      "closeGui": "플러그인 편집기 닫기",
+      "bypass": "{{name}} 바이패스",
+      "remove": "{{name}} 제거",
+      "moveUp": "플러그인 위로 이동",
+      "moveDown": "플러그인 아래로 이동",
+      "parameters": "파라미터",
+      "noParameters": "자동화 가능한 파라미터가 없습니다.",
+      "reloadSlot": "플러그인 다시 불러오기",
+      "crashedBadge": "충돌 (바이패스됨)",
+      "bypassedBadge": "바이패스됨",
+      "openScanner": "플러그인 스캐너…"
+    },
+    "pdc": {
+      "badge": "PDC {{samples}} smp ({{ms}} ms)",
+      "stripLatency": "스트립 지연: {{samples}} 샘플",
+      "busCompensation": "자동 플러그인 지연 보정으로 모든 버스 간 위상을 정렬합니다",
+      "zeroLatency": "지연 없음"
+    },
+    "crashBanner": {
+      "title": "오디오 플러그인이 충돌하여 안전하게 바이패스되었습니다",
+      "detail": "{{strip}}의 {{plugin}}이(가) 응답을 중지했습니다({{reason}}). 재생과 다른 트랙은 중단 없이 계속됩니다.",
+      "crashCount": "충돌 {{count}}회",
+      "reload": "플러그인 다시 불러오기",
+      "dismiss": "닫기"
+    },
+    "scanner": {
+      "title": "오디오 플러그인 스캐너",
+      "description": "격리된 워커 프로세스에서 표준 및 사용자 지정 폴더의 CLAP, VST3, AudioUnit 플러그인을 스캔합니다.",
+      "formatsLabel": "활성화된 형식",
+      "directoriesLabel": "검색 디렉터리",
+      "addDirectoryPlaceholder": "사용자 지정 플러그인 폴더 경로 추가…",
+      "addDirectory": "폴더 추가",
+      "removeDirectory": "{{path}} 폴더 제거",
+      "isolationHint": "외부 프로세스 격리 덕분에 타사 플러그인이 충돌해도 편집기가 계속 실행됩니다.",
+      "scanNow": "플러그인 스캔",
+      "scanning": "스캔 중…",
+      "searchPlaceholder": "검색된 플러그인 필터링…",
+      "summary": "{{ms}} ms 동안 플러그인 {{count}}개 발견",
+      "failedSummary": "검사 오류로 번들 {{count}}개 건너뜀",
+      "emptyResults": "현재 필터와 일치하는 플러그인이 없습니다.",
+      "latencyTag": "{{samples}} smp",
+      "close": "닫기"
+    },
+    "formats": {
+      "clap": "CLAP",
+      "vst3": "VST3",
+      "audioUnit": "AudioUnit",
+      "builtinTest": "내장"
+    }
+  }
+}
