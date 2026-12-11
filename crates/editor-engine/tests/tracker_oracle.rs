@@ -1,3 +1,10 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_arguments,
+    reason = "integration test oracle"
+)]
 //! Differential oracle unit tests & 1080p throughput benchmark for 2D Point,
 //! 4-Corner Planar Homography, and Closed Mask Polygon tracking.
 
