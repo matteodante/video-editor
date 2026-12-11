@@ -2018,6 +2018,7 @@ fn fresh_visual(
         source_size,
         transform: None,
         transform_3d: Transform3D::default(),
+        collapse_transformations: false,
         crop: None,
         blend_mode: 0,
         effects: Vec::new(),

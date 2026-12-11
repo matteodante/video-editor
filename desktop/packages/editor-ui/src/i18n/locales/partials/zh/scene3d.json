@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "3D 摄像机视图",
+      "activeCamera": "活动摄像机",
+      "top": "顶部",
+      "bottom": "底部",
+      "front": "正面",
+      "back": "背面",
+      "left": "左侧",
+      "right": "右侧",
+      "customView1": "自定义视图 1",
+      "customView2": "自定义视图 2",
+      "customView3": "自定义视图 3"
+    },
+    "layout": {
+      "single": "单视图",
+      "twoUpActiveTop": "双视图 活动 + 顶部"
+    },
+    "gizmos": {
+      "overlayLabel": "3D 变换控件",
+      "translate": "移动",
+      "rotate": "旋转",
+      "scale": "缩放"
+    },
+    "cameraNav": {
+      "orbit": "环绕",
+      "pan": "平移",
+      "dolly": "推拉",
+      "reset": "重置"
+    },
+    "inspector": {
+      "layerTitle": "3D 图层",
+      "cameraTitle": "3D 摄像机",
+      "enable3d": "3D 图层",
+      "collapseTransformations": "折叠变换",
+      "position": "位置",
+      "anchor": "锚点",
+      "scale": "缩放",
+      "rotation": "旋转",
+      "orientation": "方向"
+    },
+    "camera": {
+      "oneNode": "单节点摄像机",
+      "twoNode": "双节点摄像机",
+      "pointOfInterest": "目标点",
+      "focalLength": "焦距 (mm)"
+    },
+    "dof": {
+      "enable": "景深",
+      "focusDistance": "对焦距离",
+      "aperture": "光圈",
+      "blurLevel": "模糊程度",
+      "fStop": "光圈值"
+    }
+  }
+}

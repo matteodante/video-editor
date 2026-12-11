@@ -591,6 +591,30 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         crate::render_graph::execute_scene(self, encoder, frame, size, omit_guide_layers)
     }
 
+    /// Renders the scene from a specific 3D multi-camera view (`ActiveCamera`, `Top`, `Front`,
+    /// `Left`, `Right`, `CustomView1`..`CustomView3`) with optional wireframe/frustum overlays.
+    pub fn layers_for_camera_view(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: i64,
+        size: (u32, u32),
+        omit_guide_layers: bool,
+        options: crate::render_graph::Scene3dViewOptions,
+    ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+        if crate::render_graph::scene3d::has_3d_layers(self, frame, size, omit_guide_layers) {
+            crate::render_graph::execute_scene_3d(
+                self,
+                encoder,
+                frame,
+                size,
+                omit_guide_layers,
+                options,
+            )
+        } else {
+            crate::render_graph::execute_scene(self, encoder, frame, size, omit_guide_layers)
+        }
+    }
+
     /// A leaf layer's picture (`size` texels holding `signal`) in a colour-managed project's working space; the
     /// picture itself in a project without colour management, or where `signal` is `None` (already there).
     fn picture_in_working_space(

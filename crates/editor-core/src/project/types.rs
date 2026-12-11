@@ -17,6 +17,10 @@ pub use editor_types::layer::{
     AutoOrientMode, LayerStyle, MaskBooleanMode, MetadataValue, PathVertex as MaskVertex,
     TrackMatte, TrackMatteMode, Transform3D,
 };
+pub use editor_types::scene3d::{
+    Camera3D, CameraDepthOfField, CameraNodeMode, CameraViewPreset, CustomCameraOrbit,
+    Scene3dCameraState,
+};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +56,8 @@ pub struct Timeline {
     pub(crate) last_end: i64,
     /// Submix buses; only the root timeline routes through buses.
     pub(crate) audio_buses: Vec<AudioBus>,
+    /// Virtual 3D cameras active over frame spans in this timeline.
+    pub(crate) cameras: Vec<Camera3D>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +298,8 @@ pub struct Layer {
     pub source_size: Option<(f64, f64)>,
     pub transform: Option<TransformProperties>,
     pub transform_3d: Transform3D,
+    /// When true on a nested composition layer, 3D child layers flatten into the parent's 3D space.
+    pub collapse_transformations: bool,
     pub crop: Option<CropSettings>,
     pub blend_mode: u32,
     pub effects: Vec<Effect>,

@@ -1,7 +1,7 @@
 use super::super::{
     ProjectError, refuse,
     types::{
-        AutoOrientMode, Composition, Content, Layer, MaskBooleanMode, Project, Timeline,
+        AutoOrientMode, Camera3D, Composition, Content, Layer, MaskBooleanMode, Project, Timeline,
         Transform3D, WorkingFormat,
     },
 };
@@ -85,6 +85,9 @@ fn layer_to_value(l: &Layer) -> Value {
                 "is3d": l.transform_3d.is_3d,
             }),
         );
+    }
+    if l.collapse_transformations {
+        m.insert("collapseTransformations".into(), Value::Bool(true));
     }
     if let Some(c) = &l.crop {
         m.insert("crop".into(), crop_to_value(c));
@@ -555,6 +558,12 @@ fn timeline_to_value(
             Value::Array(tl.audio_buses.iter().map(audio_bus_to_value).collect()),
         );
     }
+    if !tl.cameras.is_empty() {
+        out.insert(
+            "cameras".into(),
+            Value::Array(tl.cameras.iter().map(camera_3d_to_value).collect()),
+        );
+    }
     out.insert("tracks".into(), Value::Array(tracks));
     out.insert("items".into(), Value::Array(items));
     out.insert("transitions".into(), Value::Array(transitions));
@@ -563,6 +572,46 @@ fn timeline_to_value(
         out.insert("compositions".into(), c.clone());
     }
     Value::Object(out)
+}
+
+fn camera_3d_to_value(c: &Camera3D) -> Value {
+    let mut m = Map::new();
+    m.insert("id".into(), Value::String(c.id.clone()));
+    m.insert("name".into(), Value::String(c.name.clone()));
+    if !c.track_id.is_empty() {
+        m.insert("trackId".into(), Value::String(c.track_id.clone()));
+    }
+    m.insert("from".into(), json!(c.from));
+    m.insert("durationInFrames".into(), json!(c.duration_in_frames));
+    m.insert("mode".into(), Value::String(c.mode.as_str().into()));
+    m.insert("position".into(), json!(c.position));
+    m.insert("pointOfInterest".into(), json!(c.point_of_interest));
+    m.insert("orientation".into(), json!(c.orientation));
+    m.insert("rotation".into(), json!(c.rotation));
+    m.insert("focalLengthMm".into(), json!(c.focal_length_mm));
+    m.insert("filmSizeMm".into(), json!(c.film_size_mm));
+    if let Some(zoom) = c.zoom_px {
+        m.insert("zoomPx".into(), json!(zoom));
+    }
+    m.insert("nearPlane".into(), json!(c.near_plane));
+    m.insert("farPlane".into(), json!(c.far_plane));
+    m.insert(
+        "dof".into(),
+        json!({
+            "enabled": c.dof.enabled,
+            "focusDistance": c.dof.focus_distance,
+            "aperture": c.dof.aperture,
+            "blurLevel": c.dof.blur_level,
+            "fStop": c.dof.f_stop,
+        }),
+    );
+    if let Some(parent) = &c.parent_id {
+        m.insert("parentId".into(), Value::String(parent.clone()));
+    }
+    if !c.enabled {
+        m.insert("enabled".into(), Value::Bool(false));
+    }
+    Value::Object(m)
 }
 
 pub(super) fn composition_to_value(id: &str, c: &Composition) -> Value {

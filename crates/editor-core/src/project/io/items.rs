@@ -45,6 +45,7 @@ const ITEM_KEYS: &[&str] = &[
     "sourceHeight",
     "transform",
     "transform3d",
+    "collapseTransformations",
     "crop",
     "blendMode",
     "effects",
@@ -1027,6 +1028,7 @@ pub(super) fn item(
     };
     let time_remap = number(map, "timeRemap", &what)?;
     let transform_3d = parse_transform_3d(map, &what, warnings)?;
+    let collapse_transformations = flag(map, "collapseTransformations", &what)?.unwrap_or(false);
     let layer_styles = parse_layer_styles(map, &what, warnings)?;
     let live = live_preview(map, &what, kind == "shape", true, warnings)?;
     let content = match kind {
@@ -1107,6 +1109,7 @@ pub(super) fn item(
         source_size,
         transform,
         transform_3d,
+        collapse_transformations,
         crop,
         blend_mode,
         effects: effects(map, &what, warnings)?,

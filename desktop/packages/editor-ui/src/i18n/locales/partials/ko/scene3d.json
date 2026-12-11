@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "3D 카메라 뷰",
+      "activeCamera": "활성 카메라",
+      "top": "위",
+      "bottom": "아래",
+      "front": "앞",
+      "back": "뒤",
+      "left": "왼쪽",
+      "right": "오른쪽",
+      "customView1": "사용자 지정 뷰 1",
+      "customView2": "사용자 지정 뷰 2",
+      "customView3": "사용자 지정 뷰 3"
+    },
+    "layout": {
+      "single": "1뷰",
+      "twoUpActiveTop": "2분할 활성 + 위"
+    },
+    "gizmos": {
+      "overlayLabel": "3D 변형 기즈모",
+      "translate": "이동",
+      "rotate": "회전",
+      "scale": "크기"
+    },
+    "cameraNav": {
+      "orbit": "궤도",
+      "pan": "이동",
+      "dolly": "돌리",
+      "reset": "초기화"
+    },
+    "inspector": {
+      "layerTitle": "3D 레이어",
+      "cameraTitle": "3D 카메라",
+      "enable3d": "3D 레이어",
+      "collapseTransformations": "변형 축소",
+      "position": "위치",
+      "anchor": "기준점",
+      "scale": "비율",
+      "rotation": "회전",
+      "orientation": "방향"
+    },
+    "camera": {
+      "oneNode": "1노드 카메라",
+      "twoNode": "2노드 카메라",
+      "pointOfInterest": "목표 지점",
+      "focalLength": "초점 거리 (mm)"
+    },
+    "dof": {
+      "enable": "피사계 심도",
+      "focusDistance": "초점 거리",
+      "aperture": "조리개",
+      "blurLevel": "흐림 수준",
+      "fStop": "F값"
+    }
+  }
+}

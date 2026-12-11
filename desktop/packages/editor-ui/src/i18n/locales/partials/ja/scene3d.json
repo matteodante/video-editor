@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "3Dカメラビュー",
+      "activeCamera": "アクティブカメラ",
+      "top": "上",
+      "bottom": "下",
+      "front": "正面",
+      "back": "背面",
+      "left": "左",
+      "right": "右",
+      "customView1": "カスタムビュー 1",
+      "customView2": "カスタムビュー 2",
+      "customView3": "カスタムビュー 3"
+    },
+    "layout": {
+      "single": "1ビュー",
+      "twoUpActiveTop": "2画面 アクティブ + 上"
+    },
+    "gizmos": {
+      "overlayLabel": "3Dトランスフォームギズモ",
+      "translate": "移動",
+      "rotate": "回転",
+      "scale": "スケール"
+    },
+    "cameraNav": {
+      "orbit": "オービット",
+      "pan": "パン",
+      "dolly": "ドリー",
+      "reset": "リセット"
+    },
+    "inspector": {
+      "layerTitle": "3Dレイヤー",
+      "cameraTitle": "3Dカメラ",
+      "enable3d": "3Dレイヤー",
+      "collapseTransformations": "トランスフォームを折りたたむ",
+      "position": "位置",
+      "anchor": "アンカーポイント",
+      "scale": "スケール",
+      "rotation": "回転",
+      "orientation": "方向"
+    },
+    "camera": {
+      "oneNode": "1ノードカメラ",
+      "twoNode": "2ノードカメラ",
+      "pointOfInterest": "目標点",
+      "focalLength": "焦点距離 (mm)"
+    },
+    "dof": {
+      "enable": "被写界深度",
+      "focusDistance": "フォーカス距離",
+      "aperture": "絞り",
+      "blurLevel": "ブラーレベル",
+      "fStop": "F値"
+    }
+  }
+}

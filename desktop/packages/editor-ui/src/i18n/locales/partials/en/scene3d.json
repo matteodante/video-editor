@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "3D Camera View",
+      "activeCamera": "Active Camera",
+      "top": "Top",
+      "bottom": "Bottom",
+      "front": "Front",
+      "back": "Back",
+      "left": "Left",
+      "right": "Right",
+      "customView1": "Custom View 1",
+      "customView2": "Custom View 2",
+      "customView3": "Custom View 3"
+    },
+    "layout": {
+      "single": "1 View",
+      "twoUpActiveTop": "2-Up Active + Top"
+    },
+    "gizmos": {
+      "overlayLabel": "3D Transform Gizmo",
+      "translate": "Move",
+      "rotate": "Rotate",
+      "scale": "Scale"
+    },
+    "cameraNav": {
+      "orbit": "Orbit",
+      "pan": "Pan",
+      "dolly": "Dolly",
+      "reset": "Reset"
+    },
+    "inspector": {
+      "layerTitle": "3D Layer",
+      "cameraTitle": "3D Camera",
+      "enable3d": "3D Layer",
+      "collapseTransformations": "Collapse Transformations",
+      "position": "Position",
+      "anchor": "Anchor Point",
+      "scale": "Scale",
+      "rotation": "Rotation",
+      "orientation": "Orientation"
+    },
+    "camera": {
+      "oneNode": "One-Node Camera",
+      "twoNode": "Two-Node Camera",
+      "pointOfInterest": "Point of Interest",
+      "focalLength": "Focal Length (mm)"
+    },
+    "dof": {
+      "enable": "Depth of Field",
+      "focusDistance": "Focus Distance",
+      "aperture": "Aperture",
+      "blurLevel": "Blur Level",
+      "fStop": "F-Stop"
+    }
+  }
+}

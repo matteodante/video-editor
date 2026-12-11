@@ -1,0 +1,57 @@
+{
+  "scene3d": {
+    "views": {
+      "label": "3D-Kameraansicht",
+      "activeCamera": "Aktive Kamera",
+      "top": "Oben",
+      "bottom": "Unten",
+      "front": "Vorne",
+      "back": "Hinten",
+      "left": "Links",
+      "right": "Rechts",
+      "customView1": "Benutzerdef. Ansicht 1",
+      "customView2": "Benutzerdef. Ansicht 2",
+      "customView3": "Benutzerdef. Ansicht 3"
+    },
+    "layout": {
+      "single": "1 Ansicht",
+      "twoUpActiveTop": "2 Ansichten Aktiv + Oben"
+    },
+    "gizmos": {
+      "overlayLabel": "3D-Transformations-Gizmo",
+      "translate": "Verschieben",
+      "rotate": "Drehen",
+      "scale": "Skalieren"
+    },
+    "cameraNav": {
+      "orbit": "Umkreisen",
+      "pan": "Schwenken",
+      "dolly": "Zoomen",
+      "reset": "Zurücksetzen"
+    },
+    "inspector": {
+      "layerTitle": "3D-Ebene",
+      "cameraTitle": "3D-Kamera",
+      "enable3d": "3D-Ebene",
+      "collapseTransformations": "Transformationen falten",
+      "position": "Position",
+      "anchor": "Ankerpunkt",
+      "scale": "Skalierung",
+      "rotation": "Rotation",
+      "orientation": "Ausrichtung"
+    },
+    "camera": {
+      "oneNode": "Ein-Knoten-Kamera",
+      "twoNode": "Zwei-Knoten-Kamera",
+      "pointOfInterest": "Zielpunkt",
+      "focalLength": "Brennweite (mm)"
+    },
+    "dof": {
+      "enable": "Schärfentiefe",
+      "focusDistance": "Fokusdistanz",
+      "aperture": "Blende",
+      "blurLevel": "Unschärfegrad",
+      "fStop": "Blendenzahl"
+    }
+  }
+}

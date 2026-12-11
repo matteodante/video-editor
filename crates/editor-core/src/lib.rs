@@ -22,6 +22,7 @@ pub mod preview;
 pub mod project;
 pub mod property_registry;
 pub mod render_plan;
+pub mod scene3d;
 pub mod session;
 pub mod shape;
 pub mod subtitle;

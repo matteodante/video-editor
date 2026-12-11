@@ -260,11 +260,18 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
         audio,
         last_end: _,
         audio_buses,
+        cameras,
     } = next;
     let strip_new = old.is_none();
     match old {
-        Some(prev) => audio_buses.clone_from(&prev.audio_buses),
-        None => audio_buses.clear(),
+        Some(prev) => {
+            audio_buses.clone_from(&prev.audio_buses);
+            cameras.clone_from(&prev.cameras);
+        }
+        None => {
+            audio_buses.clear();
+            cameras.clear();
+        }
     }
 
     let old_tracks: HashMap<&str, &Track> = old
@@ -404,6 +411,7 @@ fn keep_engine_owned_layer(
         source_size: _,
         transform: _,
         transform_3d: _,
+        collapse_transformations: _,
         crop: _,
         blend_mode: _,
         effects: _,
@@ -705,6 +713,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
                 | "masterBusDb"
                 | "busAudioEq"
                 | "audioBuses"
+                | "cameras"
                 | "id"
                 | "fps"
                 | "durationInFrames"

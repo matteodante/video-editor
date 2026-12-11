@@ -44,6 +44,14 @@ pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             )));
         }
     }
+    for (i, cam) in timeline.cameras.iter().enumerate() {
+        if timeline.cameras[..i].iter().any(|c| c.id == cam.id) {
+            return Err(refuse(format!(
+                "{what} has two 3D cameras named `{}`",
+                cam.id
+            )));
+        }
+    }
     let untracked =
         |id: &str| adjustments.iter().any(|a| a.id == id) || audio.iter().any(|a| a.id == id);
     let parents = layers
@@ -192,6 +200,48 @@ impl Timeline {
 
     pub fn layers(&self) -> &[Layer] {
         &self.layers
+    }
+
+    pub fn cameras(&self) -> &[super::types::Camera3D] {
+        &self.cameras
+    }
+
+    pub fn camera(&self, id: &str) -> Option<&super::types::Camera3D> {
+        self.cameras.iter().find(|c| c.id == id)
+    }
+
+    /// Topmost enabled 3D camera active at `frame` (lowest track `order`, then declaration order).
+    pub fn active_camera(&self, frame: i64) -> Option<&super::types::Camera3D> {
+        let track_order = |track_id: &str| {
+            self.tracks
+                .iter()
+                .find(|t| t.id == track_id)
+                .map_or(f64::INFINITY, |t| t.order)
+        };
+        let track_visible = |track_id: &str| {
+            self.tracks
+                .iter()
+                .find(|t| t.id == track_id)
+                .is_none_or(|t| t.visible)
+        };
+        let mut best: Option<(f64, usize, &super::types::Camera3D)> = None;
+        for (idx, cam) in self.cameras.iter().enumerate() {
+            if !cam.covers(frame) || !track_visible(&cam.track_id) {
+                continue;
+            }
+            let ord = track_order(&cam.track_id);
+            let better = match best {
+                None => true,
+                Some((best_ord, best_idx, _)) => {
+                    ord.total_cmp(&best_ord).is_lt()
+                        || (ord.total_cmp(&best_ord).is_eq() && idx < best_idx)
+                }
+            };
+            if better {
+                best = Some((ord, idx, cam));
+            }
+        }
+        best.map(|(_, _, c)| c)
     }
 
     pub fn adjustments(&self) -> &[AdjustmentLayer] {

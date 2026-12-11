@@ -21,6 +21,7 @@ pub mod effects;
 mod io;
 pub mod keyframes;
 pub mod nle_trim;
+pub mod scene3d;
 pub mod templates;
 pub mod timeline;
 pub mod track;
@@ -29,6 +30,7 @@ pub mod transcript;
 pub use nle_trim::{
     EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
 };
+pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
 pub use track::{PointTrackBindTarget, PointTrackSource};
 pub use transcript::SourceRangeCutTarget;
 
@@ -431,6 +433,36 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "tracking",
         description: "Bake a planar-tracked closed mask polygon into animated maskPath keyframes",
         mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setLayer3d",
+        domain: "scene3d",
+        description: "Toggle 3D layer mode and optional 3D Collapse Transformations on a layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setTransform3d",
+        domain: "scene3d",
+        description: "Patch 3D position, anchor, scale, rotation, orientation, or Collapse Transformations on a layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addCamera",
+        domain: "scene3d",
+        description: "Add a 1-node or 2-node virtual 3D camera with physical lens and Depth of Field settings",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "updateCamera",
+        domain: "scene3d",
+        description: "Update position, point of interest, orientation, focal length, or Depth of Field on a 3D camera",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addNull3d",
+        domain: "scene3d",
+        description: "Add a 3D Null layer for hierarchical 3D parenting rigs",
+        mutates_timeline: true,
     },
 ];
 
@@ -1014,6 +1046,63 @@ pub enum Command {
         #[serde(default)]
         timeline_frames: bool,
     },
+    SetLayer3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        is_3d: bool,
+        #[serde(default)]
+        collapse_transformations: Option<bool>,
+    },
+    SetTransform3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        patch: Box<scene3d::Transform3dPatch>,
+    },
+    AddCamera {
+        #[serde(default)]
+        composition_id: Option<String>,
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        track_id: Option<String>,
+        #[serde(default)]
+        from: i64,
+        duration_in_frames: i64,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        position: Option<[f64; 3]>,
+        #[serde(default)]
+        point_of_interest: Option<[f64; 3]>,
+        #[serde(default)]
+        focal_length_mm: Option<f64>,
+        #[serde(default)]
+        dof: Option<Box<scene3d::CameraDofPatch>>,
+    },
+    UpdateCamera {
+        #[serde(default)]
+        composition_id: Option<String>,
+        camera_id: String,
+        patch: Box<scene3d::Camera3dPatch>,
+    },
+    AddNull3d {
+        #[serde(default)]
+        composition_id: Option<String>,
+        id: String,
+        track_id: String,
+        #[serde(default)]
+        from: i64,
+        duration_in_frames: i64,
+        #[serde(default)]
+        position: Option<[f64; 3]>,
+        #[serde(default)]
+        rotation: Option<[f64; 3]>,
+        #[serde(default)]
+        scale: Option<[f64; 3]>,
+    },
 }
 
 impl Command {
@@ -1084,6 +1173,11 @@ impl Command {
             Self::ApplyPointTrack { .. } => "applyPointTrack",
             Self::ApplyPlanarTrack { .. } => "applyPlanarTrack",
             Self::ApplyMaskTrack { .. } => "applyMaskTrack",
+            Self::SetLayer3d { .. } => "setLayer3d",
+            Self::SetTransform3d { .. } => "setTransform3d",
+            Self::AddCamera { .. } => "addCamera",
+            Self::UpdateCamera { .. } => "updateCamera",
+            Self::AddNull3d { .. } => "addNull3d",
         }
     }
 
@@ -1155,7 +1249,12 @@ impl Command {
             | Self::SlideTrim { composition_id, .. }
             | Self::ApplyPointTrack { composition_id, .. }
             | Self::ApplyPlanarTrack { composition_id, .. }
-            | Self::ApplyMaskTrack { composition_id, .. } => composition_id.as_deref(),
+            | Self::ApplyMaskTrack { composition_id, .. }
+            | Self::SetLayer3d { composition_id, .. }
+            | Self::SetTransform3d { composition_id, .. }
+            | Self::AddCamera { composition_id, .. }
+            | Self::UpdateCamera { composition_id, .. }
+            | Self::AddNull3d { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1422,6 +1521,7 @@ pub(crate) enum InverseOp {
         undo: Box<nle_trim::NleUndo>,
     },
     RestoreTrackBinding(Box<track::TrackBindingSnapshot>),
+    RestoreScene3d(Box<scene3d::Scene3dUndo>),
 }
 
 #[derive(Clone, Debug)]
@@ -1554,6 +1654,11 @@ pub(crate) fn execute(
         Command::ApplyPointTrack { .. }
         | Command::ApplyPlanarTrack { .. }
         | Command::ApplyMaskTrack { .. } => track::exec(project, cmd, &mut delta)?,
+        Command::SetLayer3d { .. }
+        | Command::SetTransform3d { .. }
+        | Command::AddCamera { .. }
+        | Command::UpdateCamera { .. }
+        | Command::AddNull3d { .. } => scene3d::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1627,6 +1732,12 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("measuredLufs", "measured_lufs"),
         ("truePeakLimitDbtp", "true_peak_limit_dbtp"),
         ("measuredTruePeakDbtp", "measured_true_peak_dbtp"),
+        ("is3d", "is_3d"),
+        ("collapseTransformations", "collapse_transformations"),
+        ("cameraId", "camera_id"),
+        ("trackId", "track_id"),
+        ("pointOfInterest", "point_of_interest"),
+        ("focalLengthMm", "focal_length_mm"),
     ];
     FIELD_ALIASES
 }
@@ -1687,5 +1798,6 @@ pub(crate) fn apply_inverse(
         }
         InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreTrackBinding(_) => track::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreScene3d(_) => scene3d::apply_inverse(project, inv, delta_command),
     }
 }
