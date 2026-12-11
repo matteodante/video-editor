@@ -541,6 +541,10 @@ mod os {
             Ok(())
         }
     }
+
+    impl Drop for WorkerJobObject {
+        fn drop(&mut self) {}
+    }
 }
 
 /// Safe wrapper over a mapped shared-memory block of type `T`.

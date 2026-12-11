@@ -118,16 +118,18 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
 fn same_canonical_path(a: &Path, b: &Path) -> bool {
     let ca = canonicalize_best_effort(a);
     let cb = canonicalize_best_effort(b);
-    if ca == cb {
-        return true;
-    }
     #[cfg(windows)]
     {
-        if let (Some(sa), Some(sb)) = (ca.to_str(), cb.to_str()) {
-            return sa.eq_ignore_ascii_case(sb);
-        }
+        ca == cb
+            || ca
+                .to_str()
+                .zip(cb.to_str())
+                .is_some_and(|(sa, sb)| sa.eq_ignore_ascii_case(sb))
     }
-    false
+    #[cfg(not(windows))]
+    {
+        ca == cb
+    }
 }
 
 fn make_temp_trim_path(dest: &Path) -> PathBuf {

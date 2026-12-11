@@ -707,6 +707,10 @@ mod os {
             Ok(())
         }
     }
+
+    impl Drop for WorkerJobObject {
+        fn drop(&mut self) {}
+    }
 }
 
 /// Safe RAII wrapper over the mapped shared-memory frame region and cross-process wakeup events.
