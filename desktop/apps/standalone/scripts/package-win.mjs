@@ -66,6 +66,25 @@ if (!ONNXRUNTIME_FILES.every((name) => existsSync(path.join(onnxRuntimeDir, name
   )
 }
 
+const ocioCandidates = [
+  ...(process.env.EDITOR_OCIO_DIR ? [path.resolve(process.env.EDITOR_OCIO_DIR)] : []),
+  path.join(repoRoot, 'vendor/ocio/windows-x64'),
+  path.resolve(repoRoot, '..', 'vendor/ocio/windows-x64'),
+]
+const ocioDir = ocioCandidates.find(
+  (dir) =>
+    existsSync(path.join(dir, 'NOTICE.txt')) &&
+    existsSync(path.join(dir, 'LICENSES')) &&
+    statSync(path.join(dir, 'LICENSES')).isDirectory() &&
+    readdirSync(path.join(dir, 'LICENSES')).length > 0 &&
+    existsSync(path.join(dir, 'LICENSES/OpenColorIO.txt')),
+)
+if (!ocioDir) {
+  throw new Error(
+    `Missing OpenColorIO licence notices (NOTICE.txt and LICENSES/) (checked: ${ocioCandidates.join(', ')}); run sh video-editor/scripts/build-ocio-static-win.sh`,
+  )
+}
+
 console.log('1/6 Building release editor-addon and editor-cli...')
 run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
   cwd: repoRoot,
@@ -262,6 +281,11 @@ mkdirSync(onnxRuntimeBundleDir, { recursive: true })
 for (const name of ONNXRUNTIME_FILES) {
   copyFileSync(path.join(onnxRuntimeDir, name), path.join(onnxRuntimeBundleDir, name))
 }
+
+const ocioBundleDir = path.join(resourcesDir, 'ocio')
+mkdirSync(ocioBundleDir, { recursive: true })
+copyFileSync(path.join(ocioDir, 'NOTICE.txt'), path.join(ocioBundleDir, 'NOTICE.txt'))
+cpSync(path.join(ocioDir, 'LICENSES'), path.join(ocioBundleDir, 'LICENSES'), { recursive: true })
 
 console.log('5/6 Verifying packaged editor.exe probe against vendored FFmpeg...')
 const fixture = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')

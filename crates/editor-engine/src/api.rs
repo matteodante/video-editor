@@ -349,10 +349,26 @@ impl EngineApi {
                 .and_then(|()| crate::color_kit::check_settings(settings))
                 .map_err(|reason| SessionError::Invalid { reason })?;
         }
+        let is_patch = matches!(&cmd, Command::ApplyJsonPatch { .. });
+        let prev_cm = is_patch
+            .then(|| self.session.project().color_management.clone())
+            .flatten();
         let scope = cmd.composition_id().map(str::to_owned);
         let cmd_for_journal = cmd.clone();
-        let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
+        let snapshot = (self.journal_path.is_some() || is_patch).then(|| self.session.clone());
         let delta = self.session.apply(cmd, base_revision)?;
+        if is_patch
+            && let Some(settings) = &self.session.project().color_management
+            && prev_cm.as_ref() != Some(settings)
+            && let Err(reason) = settings
+                .check()
+                .and_then(|()| crate::color_kit::check_settings(settings))
+        {
+            if let Some(prev) = snapshot {
+                self.session = prev;
+            }
+            return Err(SessionError::Invalid { reason });
+        }
         if let Some(path) = &self.journal_path {
             let next_seq = self.journal_seq.saturating_add(1);
             let write_res =
@@ -716,6 +732,7 @@ impl EngineApi {
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used)
             .with_working_format(working);
         let color = crate::color_kit::kit_for(&gpu.device, project, &videos)?;
+        crate::color_kit::insert_color_config_path(project, &mut resolved_media);
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, s: f64| {
@@ -737,7 +754,10 @@ impl EngineApi {
         let compositor = Compositor::new(&gpu.device, format, working);
         let pool = compositor.pool().clone();
         let effects = Effects::with_pool(&gpu.device, format, working, pool.clone())?;
-        let effect_kit = effects.kit();
+        let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
+            crate::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
+        };
+        let effect_kit = effects.kit_with_plan(&effect_plan);
         let texts = Texts::new(&gpu.device, format);
         let text_kit = texts.kit(&gpu.queue);
         let lotties = LottieKit::new(lottie_files);

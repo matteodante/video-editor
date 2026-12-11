@@ -1442,9 +1442,40 @@ fn apply_commands_to_file(
         } else {
             let cmd: Command = serde_json::from_value(normalize_command_json(item_val))
                 .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
+            if let Command::SetProjectMetadata {
+                color_management: Some(Some(settings)),
+                ..
+            } = &cmd
+            {
+                settings
+                    .check()
+                    .and_then(|()| editor_engine::color_kit::check_settings(settings))
+                    .map_err(|reason| {
+                        structured_session_error(editor_core::commands::SessionError::Invalid {
+                            reason,
+                        })
+                    })?;
+            }
+            let is_patch = matches!(&cmd, Command::ApplyJsonPatch { .. });
+            let prev_cm = is_patch
+                .then(|| session.project().color_management.clone())
+                .flatten();
             let delta = session
                 .apply(cmd, step_base)
                 .map_err(structured_session_error)?;
+            if is_patch
+                && let Some(settings) = &session.project().color_management
+                && prev_cm.as_ref() != Some(settings)
+            {
+                settings
+                    .check()
+                    .and_then(|()| editor_engine::color_kit::check_settings(settings))
+                    .map_err(|reason| {
+                        structured_session_error(editor_core::commands::SessionError::Invalid {
+                            reason,
+                        })
+                    })?;
+            }
             deltas.push(delta);
         }
     }
@@ -1881,5 +1912,99 @@ mod tests {
         assert_eq!(saved["timeline"]["tracks"][1]["kind"], "audio");
         assert_eq!(saved["timeline"]["items"][0]["label"], "Clip Hero");
         assert_eq!(saved["metadata"]["width"], 1920);
+    }
+
+    #[test]
+    fn apply_checks_color_management_config_and_scene_linear_working_space() {
+        let tmp = TempDir::new("color-mgmt-apply");
+        let project_path = tmp.0.join("project.json");
+        let original = sample_v21_project();
+        std::fs::write(&project_path, &original).expect("write");
+
+        // Reject missing custom .ocio file.
+        let missing_cmd = serde_json::json!({
+            "op": "setProjectMetadata",
+            "colorManagement": {
+                "config": "/nonexistent/does-not-exist.ocio",
+                "workingSpace": "ACEScg",
+                "display": "sRGB - Display",
+                "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+                "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"
+            }
+        })
+        .to_string();
+        assert!(
+            apply_commands_to_file(&project_path, &missing_cmd, Some(1), ApplyTarget::InPlace)
+                .is_err(),
+            "missing .ocio file must be rejected by editor apply"
+        );
+
+        // Reject non-scene-linear log working space (ACEScct).
+        let log_ws_cmd = serde_json::json!({
+            "op": "setProjectMetadata",
+            "colorManagement": {
+                "config": editor_core::project::ColorManagement::STUDIO_CONFIG,
+                "workingSpace": "ACEScct",
+                "display": "sRGB - Display",
+                "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+                "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"
+            }
+        })
+        .to_string();
+        let err =
+            match apply_commands_to_file(&project_path, &log_ws_cmd, Some(1), ApplyTarget::InPlace)
+            {
+                Ok(_) => panic!("ACEScct working space must be rejected by editor apply"),
+                Err(e) => e,
+            };
+        let err_text = match err {
+            CliError::Structured(s) | CliError::Message(s) => s,
+        };
+        assert!(
+            err_text.contains("scene-linear"),
+            "ACEScct rejection must mention scene-linear: {err_text}"
+        );
+
+        // Reject unsafe UNC path.
+        let unc_cmd = serde_json::json!({
+            "op": "setProjectMetadata",
+            "colorManagement": {
+                "config": r"\\server\share\evil.ocio",
+                "workingSpace": "ACEScg",
+                "display": "sRGB - Display",
+                "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+                "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"
+            }
+        })
+        .to_string();
+        assert!(
+            apply_commands_to_file(&project_path, &unc_cmd, Some(1), ApplyTarget::InPlace).is_err(),
+            "UNC path must be rejected by editor apply"
+        );
+
+        // File must remain untouched after all rejected commands.
+        assert_eq!(std::fs::read_to_string(&project_path).unwrap(), original);
+
+        // Valid ACEScg configuration succeeds.
+        let valid_cmd = serde_json::json!({
+            "op": "setProjectMetadata",
+            "colorManagement": {
+                "config": editor_core::project::ColorManagement::STUDIO_CONFIG,
+                "workingSpace": "ACEScg",
+                "display": "sRGB - Display",
+                "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+                "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"
+            }
+        })
+        .to_string();
+        let res = apply_commands_to_file(&project_path, &valid_cmd, Some(1), ApplyTarget::InPlace)
+            .expect("valid ACEScg config must succeed");
+        assert_eq!(res.revision, 2);
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&project_path).unwrap()).unwrap();
+        assert_eq!(
+            saved["metadata"]["colorManagement"]["workingSpace"],
+            "ACEScg"
+        );
     }
 }

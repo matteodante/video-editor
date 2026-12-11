@@ -1,5 +1,5 @@
 use crate::disk_cache::{DiskCache, DiskCacheConfig, format_tag};
-use editor_core::render_plan::{ContentHash, MediaFingerprint};
+use editor_core::render_plan::{COLOR_CONFIG_FINGERPRINT_KEY, ContentHash, MediaFingerprint};
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::pool::{TexturePool, texture_bytes};
 use editor_types::compose::MaskSet;
@@ -11,6 +11,12 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 const MEDIA_FINGERPRINT_TTL: Duration = Duration::from_secs(2);
 
 pub(crate) fn read_media_fingerprint(path: &Path) -> Option<MediaFingerprint> {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ocio"))
+    {
+        return crate::color_kit::color_config_file_fingerprint(path);
+    }
     let meta = std::fs::metadata(path).ok()?;
     let (modified_unix_secs, modified_nanos) = meta
         .modified()
@@ -175,6 +181,12 @@ impl TwoTierNodeCache {
         let mut guard = self.media_fingerprints.lock().ok();
         let mut out = HashMap::with_capacity(files.len());
         for (id, path) in files {
+            if id == COLOR_CONFIG_FINGERPRINT_KEY {
+                if let Some(fp) = crate::color_kit::color_config_file_fingerprint(path) {
+                    out.insert(id.clone(), fp);
+                }
+                continue;
+            }
             if let Some(ref map) = guard
                 && let Some((captured_at, fp)) = map.get(path)
                 && now.duration_since(*captured_at) < MEDIA_FINGERPRINT_TTL

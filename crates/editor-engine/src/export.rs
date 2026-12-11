@@ -474,7 +474,8 @@ pub fn export_project_with_hooks(
         let canvas_format = editor_gpu::working::texture_format(working);
         let compositor = Compositor::with_pool(&gpu.device, canvas_format, working, export_pool);
 
-        let all_media_paths = files.clone();
+        let mut all_media_paths = files.clone();
+        crate::color_kit::insert_color_config_path(project, &mut all_media_paths);
         let audio_files = files.clone();
         let mut video_files = HashMap::new();
         let mut pictures = HashMap::new();
@@ -556,7 +557,10 @@ pub fn export_project_with_hooks(
             pool.clone(),
             hooks.color_spaces.clone(),
         )?;
-        let effect_kit = effects.kit();
+        let effect_plan = |fx: &[editor_core::effects::Effect], w: f64, h: f64, t: f64| {
+            crate::kits::plan_effects_for_color(color.as_ref(), fx, w, h, t)
+        };
+        let effect_kit = effects.kit_with_plan(&effect_plan);
         let texts = crate::kits::Texts::new(&gpu.device, canvas_format);
         let text_kit = texts.kit(&gpu.queue);
         let transitions =

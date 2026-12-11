@@ -403,6 +403,16 @@ fn gradient_preset_stops(preset: &str) -> Option<&'static [&'static str]> {
 }
 
 pub fn build_gradient_map_lut(params: &BTreeMap<String, Param>) -> (String, Vec<u16>) {
+    build_gradient_map_lut_with_color(params, None, None)
+}
+
+/// Builds the 256-entry gradient map LUT, optionally converting each stop's display RGB into a
+/// colour-managed project's working space and tagging the cache key with `color_key`.
+pub fn build_gradient_map_lut_with_color(
+    params: &BTreeMap<String, Param>,
+    color_key: Option<&str>,
+    convert_rgb: Option<&dyn Fn([f32; 3]) -> [f32; 3]>,
+) -> (String, Vec<u16>) {
     let preset = match params.get("preset") {
         Some(Param::Text(s)) => s.as_str(),
         _ => "inferno",
@@ -411,11 +421,15 @@ pub fn build_gradient_map_lut(params: &BTreeMap<String, Param>) -> (String, Vec<
         Some(Param::Text(s)) => s.as_str(),
         _ => "",
     };
-    let key = if preset == "custom" {
+    let mut key = if preset == "custom" {
         format!("grad:custom:{custom}")
     } else {
         format!("grad:preset:{preset}")
     };
+    if let Some(ck) = color_key {
+        key.push_str("@cm:");
+        key.push_str(ck);
+    }
     let mut stops: Vec<[f32; 3]> = if preset == "custom" {
         custom
             .split(',')
@@ -437,6 +451,11 @@ pub fn build_gradient_map_lut(params: &BTreeMap<String, Param>) -> (String, Vec<
         stops.push([1.0, 1.0, 1.0]);
     } else if stops.len() == 1 {
         stops.push(stops[0]);
+    }
+    if let Some(convert) = convert_rgb {
+        for stop in &mut stops {
+            *stop = convert(*stop);
+        }
     }
     let width = 256u32;
     let segments = (stops.len() - 1) as f32;

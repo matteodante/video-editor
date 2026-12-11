@@ -1162,6 +1162,8 @@ impl LinearToSrgb8 {
 pub enum LutShaper {
     /// Input in [0, 1], evenly spaced.
     Identity,
+    /// Input in `[min, max]`, evenly spaced (preserves SDR headroom/footroom in float32).
+    Linear { min: f32, max: f32 },
     /// Scene-linear input from 0 to about `2^max`, laid out by `log2(x + 2^min)`.
     Log2 { min: f32, max: f32 },
 }
@@ -1230,7 +1232,7 @@ impl Lut3dTexture {
 
 const LUT_SHADER: &str = r#"
 struct Params {
-    // x: shaper (0 identity, 1 log2), y: log2 min, z: log2 max, w: lattice size
+    // x: shaper (0 identity/linear, 1 log2), y: min, z: max, w: lattice size
     shaper: vec4<f32>,
 }
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -1244,7 +1246,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 }
 
 fn shape(x: f32) -> f32 {
-    if p.shaper.x < 0.5 { return clamp(x, 0.0, 1.0); }
+    if p.shaper.x < 0.5 { return clamp((x - p.shaper.y) / (p.shaper.z - p.shaper.y), 0.0, 1.0); }
     let lo = p.shaper.y;
     return clamp((log2(max(x, 0.0) + exp2(lo)) - lo) / (p.shaper.z - lo), 0.0, 1.0);
 }
@@ -1387,6 +1389,7 @@ impl Lut3dPass {
     ) {
         let (kind, lo, hi) = match lut.shaper {
             LutShaper::Identity => (0.0, 0.0, 1.0),
+            LutShaper::Linear { min, max } => (0.0, min, max),
             LutShaper::Log2 { min, max } => (1.0, min, max),
         };
         let params = [kind, lo, hi, lut.size as f32];
@@ -1890,6 +1893,13 @@ mod tests {
         for (shaper, values) in [
             (LutShaper::Identity, [0.0f32, 0.25, 0.5, 0.75, 1.0, 0.1]),
             (
+                LutShaper::Linear {
+                    min: -0.1,
+                    max: 1.1,
+                },
+                [-0.08f32, 0.0, 0.5, 1.0, 1.08, 0.2],
+            ),
+            (
                 LutShaper::Log2 {
                     min: -8.0,
                     max: 4.0,
@@ -1910,6 +1920,7 @@ mod tests {
             }
             let shape = |x: f32| match shaper {
                 LutShaper::Identity => x.clamp(0.0, 1.0),
+                LutShaper::Linear { min, max } => ((x - min) / (max - min)).clamp(0.0, 1.0),
                 LutShaper::Log2 { min, max } => {
                     (((x.max(0.0) + min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
                 }

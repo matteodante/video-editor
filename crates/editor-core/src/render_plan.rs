@@ -79,6 +79,17 @@ impl fmt::Display for ContentHash {
     }
 }
 
+/// Reserved key inside `media_fingerprints` holding the content/metadata fingerprint of a custom
+/// `.ocio` config file so edits to the `.ocio` file invalidate every colour-managed render node.
+pub const COLOR_CONFIG_FINGERPRINT_KEY: &str = "__color_config__";
+
+/// Computes the deterministic FIPS 180-4 SHA-256 hex digest of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.bytes(bytes);
+    h.finish().to_hex()
+}
+
 /// Host file fingerprint passed cleanly across the pure `editor-core` boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaFingerprint {
@@ -432,7 +443,9 @@ impl<'a> GraphBuilder<'a> {
     fn salt(&self, h: &mut Sha256) {
         h.u32_le(self.format_tag);
         if let Some(color) = &self.project.color_management {
-            h.tag(b"color_management");
+            // v2: invalidates disk-cache entries written before picked/effect colour parameters
+            // entered the working space and includes custom `.ocio` file content fingerprints.
+            h.tag(b"color_management_v2");
             for part in [
                 &color.config,
                 &color.working_space,
@@ -441,6 +454,13 @@ impl<'a> GraphBuilder<'a> {
                 &color.hdr_view,
             ] {
                 h.str(part);
+            }
+            if let Some(fp) = self.media_fingerprints.get(COLOR_CONFIG_FINGERPRINT_KEY) {
+                h.tag(b"color_config_fingerprint");
+                h.str(&fp.path);
+                h.u64_le(fp.byte_len);
+                h.u64_le(fp.modified_unix_secs);
+                h.u32_le(fp.modified_nanos);
             }
         }
     }
@@ -3363,5 +3383,61 @@ mod tests {
                 "{source}: moving `logo` in `other` changes the reader's key"
             );
         }
+    }
+
+    #[test]
+    fn color_config_fingerprint_salts_managed_graph_and_leaves_unmanaged_unchanged() {
+        use crate::project::{ColorManagement, SCHEMA_VERSION};
+        use serde_json::json;
+
+        let doc = json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "id": "p",
+            "name": "p",
+            "metadata": {"width": 64, "height": 36, "fps": 30, "backgroundColor": "#000000"},
+            "timeline": {
+                "tracks": [{"id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []}],
+                "items": [{"id": "s1", "type": "shape", "trackId": "t1", "from": 0, "durationInFrames": 10, "shapeType": "rectangle", "fillColor": "#ffffff"}],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        });
+        let plain = Project::parse(&doc.to_string()).expect("plain");
+        let mut managed = plain.clone();
+        managed.color_management = Some(ColorManagement {
+            config: "/configs/custom.ocio".into(),
+            ..ColorManagement::aces()
+        });
+
+        let fp_a = HashMap::from([(
+            COLOR_CONFIG_FINGERPRINT_KEY.to_owned(),
+            MediaFingerprint {
+                path: "/configs/custom.ocio#sha256:aaaa".into(),
+                byte_len: 100,
+                modified_unix_secs: 10,
+                modified_nanos: 0,
+            },
+        )]);
+        let fp_b = HashMap::from([(
+            COLOR_CONFIG_FINGERPRINT_KEY.to_owned(),
+            MediaFingerprint {
+                path: "/configs/custom.ocio#sha256:bbbb".into(),
+                byte_len: 100,
+                modified_unix_secs: 10,
+                modified_nanos: 0,
+            },
+        )]);
+
+        let hashes = |p: &Project, fp: &HashMap<String, MediaFingerprint>| -> Vec<ContentHash> {
+            compile_render_graph(p, 0, (64, 36), 1, false, fp)
+                .expect("graph")
+                .nodes
+                .iter()
+                .map(|n| n.hash)
+                .collect()
+        };
+        assert_eq!(hashes(&plain, &HashMap::new()), hashes(&plain, &fp_a));
+        assert_ne!(hashes(&managed, &fp_a), hashes(&managed, &fp_b));
     }
 }

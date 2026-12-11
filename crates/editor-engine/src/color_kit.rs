@@ -8,12 +8,15 @@
 //! as sRGB with code 1.0 at scene 1.0, PQ and HLG video as their BT.2020 display light with 100 cd/m² at scene 1.0.
 
 use editor_color::{Config, ConfigSource, Processor, Shaper};
-use editor_core::project::ColorManagement;
+use editor_core::project::{ColorManagement, Project};
+use editor_core::render_plan::{COLOR_CONFIG_FINGERPRINT_KEY, MediaFingerprint, sha256_hex};
 use editor_gpu::color::{Lut3dPass, Lut3dTexture, LutShaper};
 use editor_gpu::compositing::Picture;
 use editor_gpu::pool::TexturePool;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::UNIX_EPOCH;
 
 /// Lattice points along each axis of a baked transform.
 pub const LUT_SIZE: u32 = 65;
@@ -49,9 +52,10 @@ pub enum OutputTarget {
     Hlg,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Lut {
     Input(Signal),
+    InputSpace(String),
     Output(OutputTarget),
 }
 
@@ -67,10 +71,19 @@ fn check(settings: &ColorManagement) -> Result<Checked, String> {
     let config = Config::load(&ConfigSource::parse(&settings.config)?)?;
     let spaces = config.color_spaces()?;
     let has_space = |name: &str| spaces.iter().any(|s| s.name == name);
-    if !has_space(&settings.working_space) {
+    let working = spaces
+        .iter()
+        .find(|s| s.name == settings.working_space)
+        .ok_or_else(|| {
+            format!(
+                "the colour config has no working space `{}`",
+                settings.working_space
+            )
+        })?;
+    if !working.scene_linear || working.display_referred || working.is_data {
         return Err(format!(
-            "the colour config has no working space `{}`",
-            settings.working_space
+            "the working space `{}` is not scene-linear (encoding `{}`); pick a scene-linear working space",
+            settings.working_space, working.encoding
         ));
     }
     let displays = config.displays()?;
@@ -115,6 +128,50 @@ pub fn check_settings(settings: &ColorManagement) -> Result<(), String> {
     check(settings).map(|_| ())
 }
 
+/// Structured diagnostic emitted when a project's colour management config cannot be loaded and
+/// playback falls back to unmanaged rendering instead of blocking project open.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ColorConfigWarning {
+    pub config: String,
+    pub working_space: String,
+    pub reason: String,
+}
+
+/// Outcome of resolving a project's colour kit with fallback to unmanaged rendering.
+pub struct ResolvedColorKit {
+    pub kit: Option<ColorKit>,
+    pub warning: Option<ColorConfigWarning>,
+}
+
+/// Builds a content-addressed fingerprint for a local `.ocio` config file (metadata + SHA-256 of
+/// file bytes), so edits to a custom `.ocio` file invalidate render-graph and disk caches.
+pub fn color_config_file_fingerprint(path: &Path) -> Option<MediaFingerprint> {
+    let meta = std::fs::metadata(path).ok()?;
+    let bytes = std::fs::read(path).ok()?;
+    let digest = sha256_hex(&bytes);
+    let (modified_unix_secs, modified_nanos) = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
+    Some(MediaFingerprint {
+        path: format!("{}#sha256:{digest}", path.to_string_lossy()),
+        byte_len: meta.len(),
+        modified_unix_secs,
+        modified_nanos,
+    })
+}
+
+/// Inserts a project's custom local `.ocio` file path into `media_paths` under
+/// [`COLOR_CONFIG_FINGERPRINT_KEY`] so the render graph hashes its file content.
+pub fn insert_color_config_path(project: &Project, media_paths: &mut HashMap<String, PathBuf>) {
+    if let Some(settings) = &project.color_management
+        && let Ok(ConfigSource::File(path)) = ConfigSource::parse(&settings.config)
+    {
+        media_paths.insert(COLOR_CONFIG_FINGERPRINT_KEY.to_owned(), path);
+    }
+}
+
 /// A colour-managed project's baked transforms and the pass that applies them.
 pub struct ColorKit {
     settings: ColorManagement,
@@ -124,6 +181,7 @@ pub struct ColorKit {
     hlg: bool,
     sdr_to_working: Processor,
     hdr_white_nits: f32,
+    cache_salt: String,
     pass: Lut3dPass,
     luts: Mutex<HashMap<Lut, Arc<Lut3dTexture>>>,
 }
@@ -176,6 +234,18 @@ impl ColorKit {
         } else {
             editor_gpu::hdr::REFERENCE_WHITE_NITS as f32
         };
+        let file_digest = match ConfigSource::parse(&settings.config) {
+            Ok(ConfigSource::File(path)) => std::fs::read(&path).ok().map(|b| sha256_hex(&b)),
+            _ => None,
+        };
+        let salt_input = format!(
+            "{}|{}|{}|{}",
+            config.cache_id(),
+            file_digest.as_deref().unwrap_or(""),
+            settings.working_space,
+            sdr_space
+        );
+        let cache_salt = sha256_hex(salt_input.as_bytes());
         Ok(Self {
             settings: settings.clone(),
             config,
@@ -184,6 +254,7 @@ impl ColorKit {
             hlg,
             sdr_to_working,
             hdr_white_nits,
+            cache_salt,
             pass: Lut3dPass::new(device),
             luts: Mutex::new(HashMap::new()),
         })
@@ -191,6 +262,17 @@ impl ColorKit {
 
     pub fn settings(&self) -> &ColorManagement {
         &self.settings
+    }
+
+    /// Content-addressed salt identifying this config's content (including local `.ocio` bytes),
+    /// working space, and SDR input space; used to salt effect LUT caches (e.g. gradient map).
+    pub fn cache_salt(&self) -> &str {
+        &self.cache_salt
+    }
+
+    /// Whether the loaded config defines a colour space named `name`.
+    pub fn has_space(&self, name: &str) -> bool {
+        self.config.color_space(name).is_ok()
     }
 
     /// Whether `signal` enters through its own colour space; where it does not (a config without a PQ or HLG
@@ -231,19 +313,32 @@ impl ColorKit {
         Ok(px[0])
     }
 
-    /// The transform `which` bakes, and the lattice layout of its input: display codes evenly, scene-linear values
-    /// in stops.
-    fn processor(&self, which: Lut) -> Result<(Processor, Shaper), String> {
+    /// The transform `which` bakes, and the lattice layout of its input: SDR display codes with
+    /// extended headroom (`[-0.1, 1.1]`) so float32 super-whites survive unclipped, PQ/HLG/log
+    /// codes in `[0, 1]`, and scene-linear values in stops.
+    fn processor(&self, which: &Lut) -> Result<(Processor, Shaper), String> {
         let s = &self.settings;
         match which {
             Lut::Input(signal) => {
-                let space = match signal {
-                    Signal::Sdr => self.sdr_space,
-                    Signal::Pq => PQ_DISPLAY,
-                    Signal::Hlg => HLG_DISPLAY,
+                let (space, shaper) = match signal {
+                    Signal::Sdr => (self.sdr_space, Shaper::SDR_EXTENDED),
+                    Signal::Pq => (PQ_DISPLAY, Shaper::Identity),
+                    Signal::Hlg => (HLG_DISPLAY, Shaper::Identity),
                 };
                 let processor = self.config.processor(space, &s.working_space)?;
-                Ok((processor, Shaper::Identity))
+                Ok((processor, shaper))
+            }
+            Lut::InputSpace(space_name) => {
+                let sp = self.config.color_space(space_name)?;
+                let shaper = if sp.scene_linear {
+                    Shaper::SCENE_LINEAR
+                } else if sp.encoding == "sdr-video" || space_name == self.sdr_space {
+                    Shaper::SDR_EXTENDED
+                } else {
+                    Shaper::Identity
+                };
+                let processor = self.config.processor(space_name, &s.working_space)?;
+                Ok((processor, shaper))
             }
             Lut::Output(target) => {
                 let (display, view) = match target {
@@ -271,10 +366,11 @@ impl ColorKit {
         if let Some(lut) = luts.get(&which) {
             return Ok(Arc::clone(lut));
         }
-        let (processor, shaper) = self.processor(which)?;
+        let (processor, shaper) = self.processor(&which)?;
         let baked = processor.bake(LUT_SIZE, shaper)?;
         let shaper = match baked.shaper {
             Shaper::Identity => LutShaper::Identity,
+            Shaper::Linear { min, max } => LutShaper::Linear { min, max },
             Shaper::Log2 { min, max } => LutShaper::Log2 { min, max },
         };
         let texture = Arc::new(
@@ -310,6 +406,29 @@ impl ColorKit {
         Ok(Picture::from_pooled(target))
     }
 
+    /// Converts `picture` directly from a named OpenColorIO colour space (e.g. a camera log space
+    /// declared via `InputColorSpace::ocio_space`) into the project's scene-linear working space,
+    /// preserving full scene highlight range without passing through SDR display codes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn to_working_from_space(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        pool: &TexturePool,
+        picture: &Picture,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        space_name: &str,
+    ) -> Result<Picture, String> {
+        let lut = self.lut(device, queue, Lut::InputSpace(space_name.to_owned()))?;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let target = pool.take(device, "working-space layer", size, format, usage);
+        self.pass
+            .encode(device, encoder, picture.level(0), target.texture(), &lut);
+        Ok(Picture::from_pooled(target))
+    }
+
     /// Renders `src` (a working-space frame) for `target` onto `dst`, a texture of the same size.
     pub fn to_target(
         &self,
@@ -335,7 +454,7 @@ impl ColorKit {
 /// The kit for `project` (`None` without colour management), with `videos` set to decode the HDR signals it takes.
 pub fn kit_for(
     device: &wgpu::Device,
-    project: &editor_core::project::Project,
+    project: &Project,
     videos: &crate::video::Videos<'_>,
 ) -> Result<Option<ColorKit>, String> {
     let Some(settings) = &project.color_management else {
@@ -346,7 +465,48 @@ pub fn kit_for(
     Ok(Some(kit))
 }
 
-/// What a colour config offers a project's settings: its scene-referred colour spaces (working-space choices), its
+/// Like [`kit_for`], but if the project's colour config fails to load (for example a missing custom
+/// `.ocio` file on another machine), falls back cleanly to unmanaged rendering and returns a
+/// structured [`ColorConfigWarning`] instead of blocking project open.
+pub fn kit_for_or_fallback(
+    device: &wgpu::Device,
+    project: &Project,
+    videos: &crate::video::Videos<'_>,
+) -> ResolvedColorKit {
+    let Some(settings) = &project.color_management else {
+        videos.set_hdr_signals(false, false);
+        return ResolvedColorKit {
+            kit: None,
+            warning: None,
+        };
+    };
+    match ColorKit::new(device, settings) {
+        Ok(kit) => {
+            videos.set_hdr_signals(kit.accepts(Signal::Pq), kit.accepts(Signal::Hlg));
+            ResolvedColorKit {
+                kit: Some(kit),
+                warning: None,
+            }
+        }
+        Err(reason) => {
+            eprintln!(
+                "[color] falling back to unmanaged rendering for `{}`: {reason}",
+                settings.config
+            );
+            videos.set_hdr_signals(false, false);
+            ResolvedColorKit {
+                kit: None,
+                warning: Some(ColorConfigWarning {
+                    config: settings.config.clone(),
+                    working_space: settings.working_space.clone(),
+                    reason,
+                }),
+            }
+        }
+    }
+}
+
+/// What a colour config offers a project's settings: its scene-linear colour spaces (working-space choices), its
 /// displays with their views, and whether it can take and render PQ and HLG.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConfigDescription {
@@ -375,7 +535,7 @@ pub fn describe_config(source: &str) -> Result<ConfigDescription, String> {
     Ok(ConfigDescription {
         working_spaces: spaces
             .iter()
-            .filter(|s| !s.display_referred && !s.is_data)
+            .filter(|s| s.scene_linear && !s.display_referred && !s.is_data)
             .map(|s| s.name.clone())
             .collect(),
         pq: has_space(PQ_DISPLAY) && has_display(PQ_DISPLAY),

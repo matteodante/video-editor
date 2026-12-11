@@ -30,6 +30,25 @@ pub trait InputColorSpace: Send + Sync {
     fn target(&self) -> InputTarget {
         InputTarget::DisplayReferred
     }
+
+    /// The OpenColorIO colour space name representing this input space directly when a project is
+    /// colour managed (for example `"D-Log D-Gamut"` or `"Rec.2100-PQ - Display"`), if any.
+    fn ocio_space(&self) -> Option<&'static str> {
+        None
+    }
+}
+
+/// Returns `true` when a declared HDR input space (`rec2020-pq` / `rec2020-hlg`) would duplicate
+/// the transfer already tagged on the decoded video stream, avoiding double tone-mapping.
+pub fn should_skip_declared_hdr(
+    space_id: &str,
+    stream_transfer: Option<editor_types::Transfer>,
+) -> bool {
+    matches!(
+        (space_id, stream_transfer),
+        ("rec2020-pq", Some(editor_types::Transfer::Pq))
+            | ("rec2020-hlg", Some(editor_types::Transfer::Hlg))
+    )
 }
 
 struct Rec709Space;
@@ -111,6 +130,10 @@ fn transformInput(c: vec3f) -> vec3f {
             bt709_oetf(lin)
         })
     }
+
+    fn ocio_space(&self) -> Option<&'static str> {
+        Some("sRGB - Display")
+    }
 }
 
 /// The WGSL of a BT.2020 PQ or HLG signal shown on an SDR display: the BT.2390 tone map of `hdr.rs`, the same the
@@ -148,6 +171,10 @@ impl InputColorSpace for Rec2020HlgSpace {
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
         crate::hdr::hdr_to_sdr(rgb, true, crate::color::bt2020_to_bt709())
     }
+
+    fn ocio_space(&self) -> Option<&'static str> {
+        Some("Rec.2100-HLG - Display")
+    }
 }
 
 impl InputColorSpace for Rec2020PqSpace {
@@ -165,6 +192,10 @@ impl InputColorSpace for Rec2020PqSpace {
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
         crate::hdr::hdr_to_sdr(rgb, false, crate::color::bt2020_to_bt709())
+    }
+
+    fn ocio_space(&self) -> Option<&'static str> {
+        Some("Rec.2100-PQ - Display")
     }
 }
 
@@ -281,6 +312,9 @@ impl InputColorPass {
         size: (u32, u32),
         space: &dyn InputColorSpace,
     ) -> Result<Picture, String> {
+        if should_skip_declared_hdr(space.id(), source.stream_transfer()) {
+            return Ok(source.clone());
+        }
         let id = space.id();
         let pipeline = {
             let mut guard = self
@@ -568,5 +602,246 @@ mod tests {
                 );
             }
         }
+    }
+
+    struct SceneLinearUnclampedSpace;
+    impl InputColorSpace for SceneLinearUnclampedSpace {
+        fn id(&self) -> &'static str {
+            "test-scene-linear"
+        }
+        fn display_name(&self) -> &'static str {
+            "Test Scene Linear"
+        }
+        fn wgsl_transform_fn(&self) -> &'static str {
+            "fn transformInput(c: vec3f) -> vec3f { return c * 2.5; }"
+        }
+        fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
+            rgb.map(|v| v * 2.5)
+        }
+        fn target(&self) -> InputTarget {
+            InputTarget::SceneLinear
+        }
+        fn ocio_space(&self) -> Option<&'static str> {
+            Some("D-Log D-Gamut")
+        }
+    }
+
+    #[test]
+    fn input_color_space_contract_declares_ocio_spaces_and_scene_linear_preserves_super_whites() {
+        let reg = ColorSpaceRegistry::with_defaults();
+        assert_eq!(
+            reg.get("rec2020-pq").unwrap().ocio_space(),
+            Some("Rec.2100-PQ - Display")
+        );
+        assert_eq!(
+            reg.get("rec2020-hlg").unwrap().ocio_space(),
+            Some("Rec.2100-HLG - Display")
+        );
+        assert_eq!(
+            reg.get("srgb").unwrap().ocio_space(),
+            Some("sRGB - Display")
+        );
+        assert_eq!(reg.get("rec709").unwrap().ocio_space(), None);
+
+        let linear = SceneLinearUnclampedSpace;
+        assert_eq!(linear.target(), InputTarget::SceneLinear);
+        assert_eq!(linear.ocio_space(), Some("D-Log D-Gamut"));
+
+        let gpu = Gpu::new(true).expect("GPU");
+        let working = crate::working::resolve(&gpu.device, WorkingFormat::Float32).0;
+        let fmt = crate::working::texture_format(working);
+        let pool = TexturePool::default();
+        let pass = InputColorPass::new(&gpu.device, working);
+        let src_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sl src"),
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: fmt,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let bpp = if working == WorkingFormat::Float32 {
+            16
+        } else {
+            8
+        };
+        let mut raw = vec![0u8; 256 * 2];
+        for y in 0..2 {
+            for x in 0..2 {
+                let off = y * 256 + x * bpp;
+                let px = [0.8f32, 0.5, 1.0, 1.0];
+                if working == WorkingFormat::Float32 {
+                    for (c, v) in px.iter().enumerate() {
+                        raw[off + c * 4..off + c * 4 + 4].copy_from_slice(&v.to_le_bytes());
+                    }
+                } else {
+                    for (c, v) in px.iter().enumerate() {
+                        raw[off + c * 2..off + c * 2 + 2]
+                            .copy_from_slice(&f32_to_f16_word(*v).to_le_bytes());
+                    }
+                }
+            }
+        }
+        gpu.queue.write_texture(
+            src_tex.as_image_copy(),
+            &raw,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256),
+                rows_per_image: Some(2),
+            },
+            src_tex.size(),
+        );
+        let src_pic = Picture::from_view(src_tex.create_view(&Default::default()));
+        let comp = crate::compositing::Compositor::new(&gpu.device, fmt, working);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_pic = pass
+            .apply(&gpu.device, &mut enc, &pool, &src_pic, (2, 2), &linear)
+            .unwrap();
+        let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sl out"),
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: fmt,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let placement = crate::compositing::LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, 2.0, 2.0],
+            viewport: [0.0, 0.0, 2.0, 2.0],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 0,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        comp.encode_picture(&gpu.device, &mut enc, &out_tex, &[(placement, &out_pic)]);
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sl read"),
+            size: 256 * 2,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        enc.copy_texture_to_buffer(
+            out_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(2),
+                },
+            },
+            out_tex.size(),
+        );
+        gpu.queue.submit([enc.finish()]);
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let mapped = slice.get_mapped_range().unwrap();
+        let r = if working == WorkingFormat::Float32 {
+            f32::from_le_bytes(mapped[0..4].try_into().unwrap())
+        } else {
+            f16_to_f32(mapped[0], mapped[1])
+        };
+        assert!(
+            (r - 2.0).abs() < 0.01,
+            "scene-linear super-white 0.8 * 2.5 = 2.0 must survive unclipped, got {r}"
+        );
+    }
+
+    #[test]
+    fn skips_declared_hdr_transform_on_already_tagged_hdr_streams() {
+        use editor_types::Transfer;
+
+        assert!(should_skip_declared_hdr("rec2020-pq", Some(Transfer::Pq)));
+        assert!(should_skip_declared_hdr("rec2020-hlg", Some(Transfer::Hlg)));
+        assert!(!should_skip_declared_hdr("rec2020-pq", Some(Transfer::Hlg)));
+        assert!(!should_skip_declared_hdr(
+            "rec2020-pq",
+            Some(Transfer::Bt709)
+        ));
+        assert!(!should_skip_declared_hdr("rec2020-pq", None));
+        assert!(!should_skip_declared_hdr("srgb", Some(Transfer::Pq)));
+
+        // End-to-end GPU check: a PQ-tagged picture passed through `rec2020-pq` is returned
+        // untouched (no double tone-map), while an untagged picture is tone-mapped.
+        let reg = ColorSpaceRegistry::with_defaults();
+        let pq_space = reg.get("rec2020-pq").unwrap();
+        let hlg_space = reg.get("rec2020-hlg").unwrap();
+        let gpu = Gpu::new(true).expect("GPU");
+        let pool = TexturePool::default();
+        let pass = InputColorPass::new(&gpu.device, WorkingFormat::Float16);
+        let src_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hdr tag src"),
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let tagged_pq = Picture::from_view(src_tex.create_view(&Default::default()))
+            .with_stream_transfer(Transfer::Pq);
+        let tagged_hlg = Picture::from_view(src_tex.create_view(&Default::default()))
+            .with_stream_transfer(Transfer::Hlg);
+        let untagged = Picture::from_view(src_tex.create_view(&Default::default()));
+
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let skipped_pq = pass
+            .apply(
+                &gpu.device,
+                &mut enc,
+                &pool,
+                &tagged_pq,
+                (2, 2),
+                pq_space.as_ref(),
+            )
+            .unwrap();
+        // Skipped pass returns the original picture without allocating a new pooled texture.
+        assert!(skipped_pq.texture().is_none());
+        let skipped_hlg = pass
+            .apply(
+                &gpu.device,
+                &mut enc,
+                &pool,
+                &tagged_hlg,
+                (2, 2),
+                hlg_space.as_ref(),
+            )
+            .unwrap();
+        assert!(skipped_hlg.texture().is_none());
+        let applied_untagged = pass
+            .apply(
+                &gpu.device,
+                &mut enc,
+                &pool,
+                &untagged,
+                (2, 2),
+                pq_space.as_ref(),
+            )
+            .unwrap();
+        assert!(applied_untagged.texture().is_some());
     }
 }

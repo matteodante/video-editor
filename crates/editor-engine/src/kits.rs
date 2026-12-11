@@ -1,7 +1,10 @@
+use crate::color_kit::ColorKit;
 use crate::fonts::BundledFontBook;
-use crate::scene::{AnimateText, EffectKit, PlaceText, TextKit, TransitionKit, place_text};
+use crate::scene::{
+    AnimateText, EffectKit, PlaceText, PlanEffects, TextKit, TransitionKit, place_text,
+};
 use editor_core::compose::text_style_at;
-use editor_core::effects::{Effect, Pass, passes};
+use editor_core::effects::{Effect, EffectColorConvert, Pass, passes, passes_with_color};
 use editor_core::project::{Layer, Timeline, TransitionDraw};
 use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::effect_chain::EffectChain;
@@ -22,6 +25,29 @@ static EFFECTS_FOR: &EffectsFor =
 
 static PLAN: &Plan =
     &|effects: &[Effect], width: f64, height: f64, time: f64| passes(effects, width, height, time);
+
+/// Plans GPU effect passes, converting display-referred colour parameters (hex colours, chroma key,
+/// dither palettes, gradient map stops, and Expression Color Controls) into the working space when
+/// `color` is active.
+pub fn plan_effects_for_color(
+    color: Option<&ColorKit>,
+    effects: &[Effect],
+    width: f64,
+    height: f64,
+    time: f64,
+) -> Option<Vec<Pass>> {
+    match color {
+        Some(kit) => {
+            let convert = |rgb: [f32; 3]| kit.picked(rgb).unwrap_or(rgb);
+            let conv = EffectColorConvert {
+                cache_key: kit.cache_salt(),
+                convert_rgb: &convert,
+            };
+            passes_with_color(effects, width, height, time, Some(&conv))
+        }
+        None => passes(effects, width, height, time),
+    }
+}
 
 type PlaceTextFn = dyn Fn(
         &editor_core::compose::Scene,
@@ -120,10 +146,14 @@ impl Effects {
     }
 
     pub fn kit(&self) -> EffectKit<'_> {
+        self.kit_with_plan(PLAN)
+    }
+
+    pub fn kit_with_plan<'a>(&'a self, plan: &'a PlanEffects<'a>) -> EffectKit<'a> {
         EffectKit {
             chain: &self.chain,
             effects_for: EFFECTS_FOR,
-            plan: PLAN,
+            plan,
             masks_before: true,
             styles: Some(&self.styler),
             reading: &self.reading,

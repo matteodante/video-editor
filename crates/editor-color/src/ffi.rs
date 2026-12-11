@@ -51,6 +51,8 @@ unsafe extern "C" {
         name: *const c_char,
         reference: *mut c_int,
         is_data: *mut c_int,
+        scene_linear: *mut c_int,
+        encoding: *mut *mut c_char,
         err: *mut *mut c_char,
     ) -> c_int;
     fn ec_processor_spaces(
@@ -201,10 +203,11 @@ impl ConfigHandle {
         })
     }
 
-    /// `(display_referred, is_data)` of a colour space.
-    pub(crate) fn space_info(&self, name: &str) -> Result<(bool, bool), String> {
+    /// `(display_referred, is_data, scene_linear, encoding)` of a colour space.
+    pub(crate) fn space_info(&self, name: &str) -> Result<(bool, bool, bool, String), String> {
         let name = c_string(name)?;
-        let (mut reference, mut is_data) = (0, 0);
+        let (mut reference, mut is_data, mut scene_linear) = (0, 0, 0);
+        let mut encoding = std::ptr::null_mut();
         let mut err = std::ptr::null_mut();
         // SAFETY: live config, valid C string and out-pointers.
         let status = unsafe {
@@ -213,10 +216,13 @@ impl ConfigHandle {
                 name.as_ptr(),
                 &mut reference,
                 &mut is_data,
+                &mut scene_linear,
+                &mut encoding,
                 &mut err,
             )
         };
-        check(status, err).map(|()| (reference == 1, is_data == 1))
+        let enc = take_string(encoding);
+        check(status, err).map(|()| (reference == 1, is_data == 1, scene_linear == 1, enc))
     }
 
     pub(crate) fn processor(&self, src: &str, dst: &str) -> Result<ProcessorHandle, String> {

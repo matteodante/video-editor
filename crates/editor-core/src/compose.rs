@@ -1159,8 +1159,15 @@ pub fn static_property(layer: &Layer, p: &PropertyId) -> Option<PropertyValue> {
             .effects
             .iter()
             .find(|e| &e.id == effect_id)
-            .and_then(|e| e.params.get(param_key))
-            .and_then(graph::effect_param_value),
+            .and_then(|e| {
+                e.params
+                    .get(param_key)
+                    .and_then(|val| graph::effect_param_value_for(&e.kind, param_key, val))
+                    .or_else(|| {
+                        crate::effects::color_param_default(&e.kind, param_key)
+                            .map(PropertyValue::ColorRgba)
+                    })
+            }),
         _ => None,
     }
 }

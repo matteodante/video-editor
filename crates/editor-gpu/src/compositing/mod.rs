@@ -550,6 +550,9 @@ pub struct Picture {
     levels: Vec<wgpu::TextureView>,
     _backing: Option<Arc<PooledTexture>>,
     styles: Option<Arc<StyledLayer>>,
+    /// The video stream's tagged transfer characteristic when known (used to skip redundant
+    /// declared HDR tone-mapping passes on already-tagged PQ/HLG streams).
+    stream_transfer: Option<editor_types::Transfer>,
 }
 
 impl Picture {
@@ -593,6 +596,7 @@ impl Picture {
             levels,
             _backing: None,
             styles: None,
+            stream_transfer: None,
         }
     }
 
@@ -601,6 +605,7 @@ impl Picture {
             levels: vec![view],
             _backing: None,
             styles: None,
+            stream_transfer: None,
         }
     }
 
@@ -610,7 +615,17 @@ impl Picture {
             levels: vec![view],
             _backing: Some(Arc::new(pooled)),
             styles: None,
+            stream_transfer: None,
         }
+    }
+
+    pub fn with_stream_transfer(mut self, transfer: editor_types::Transfer) -> Self {
+        self.stream_transfer = Some(transfer);
+        self
+    }
+
+    pub fn stream_transfer(&self) -> Option<editor_types::Transfer> {
+        self.stream_transfer
     }
 
     pub fn level(&self, level: u32) -> &wgpu::TextureView {
