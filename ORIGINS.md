@@ -387,11 +387,13 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-ignore-store.test.ts` | `v2` | Vitest specs scoping transcript delete-marked counts and commits to panel-shown clips |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `scripts/` | `v2` | |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
 | `scripts/check-transcript-cuts.mjs` | `v2` | end-to-end text-based cut check through the `editor` CLI: transcribe, delete sentences and pauses, write SRT, export, transcribe the export |
 | `scripts/transcript-cut-judge.mjs` | `v2` | judges a text-based cut from its export's transcript and SRT (deleted sentences gone, kept ones heard, duration, caption offsets), shared by the CLI and desktop live checks |
+| `scripts/transcript-cut-judge.test.mjs` | `v2` | Node tests for the tightened transcript-cut judge thresholds |
 | `scripts/media-viewer-addon.test.mjs` | `v2` | N-API test of `openMediaViewer` and reverse play on the fixture |
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
 | `fuzz/fuzz_targets/expression_parser.rs` | `v2` | `cargo-fuzz` target compiling and evaluating After Effects expressions |
