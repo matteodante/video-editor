@@ -269,11 +269,14 @@ impl<'s, 'h> Eval<'s, 'h> {
         Ok(())
     }
 
-    /// After a host read that may have run other expressions: one that hit the recursion cap
-    /// leaves this evaluation out of stack too, as uncatchable as running out of budget.
+    /// After a host read that may have run other expressions: one that hit the recursion cap or
+    /// exhausted the shared budget leaves this evaluation stopped too, as uncatchable as running
+    /// out directly.
     pub fn after_read(&mut self, span: Span) -> R<'s, ()> {
         if self.host.out_of_stack() {
             Err(fatal(STACK_MESSAGE, span))
+        } else if self.host.out_of_budget() {
+            Err(fatal(BUDGET_MESSAGE, span))
         } else {
             Ok(())
         }

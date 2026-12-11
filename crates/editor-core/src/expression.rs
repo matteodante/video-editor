@@ -224,6 +224,11 @@ pub trait Host {
     fn out_of_stack(&mut self) -> bool {
         false
     }
+    /// After a read that may have run other expressions or walked deep chains: whether the
+    /// shared operation budget ran out.
+    fn out_of_budget(&mut self) -> bool {
+        false
+    }
 }
 
 /// The property being evaluated: its layer (in the composition being evaluated), the frame and
