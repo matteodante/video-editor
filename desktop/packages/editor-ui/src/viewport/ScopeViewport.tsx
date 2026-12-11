@@ -145,28 +145,26 @@ export function ScopeViewport({
       return
     }
 
-    let drawn: VideoFrame | null = null
     const unsubscribe = scopes.subscribe((frame: ScopeEngineFrame) => {
       const vf = frame.open()
-      const activeRegion = regionRef.current
-      if (!matchesRegion(activeRegion, frame.mode)) {
+      try {
+        const activeRegion = regionRef.current
+        if (!matchesRegion(activeRegion, frame.mode)) {
+          return
+        }
+        const srcW = vf.displayWidth || vf.codedWidth || 1024
+        const srcH = vf.displayHeight || vf.codedHeight || 512
+        const [sx, sy, sw, sh] = resolveCropRect(activeRegion, frame.mode, srcW, srcH)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(vf, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+        hasDrawnRef.current = true
+        onFrameRef.current?.(frame.mode)
+      } finally {
         vf.close()
-        return
       }
-      const srcW = vf.displayWidth || vf.codedWidth || 1024
-      const srcH = vf.displayHeight || vf.codedHeight || 512
-      const [sx, sy, sw, sh] = resolveCropRect(activeRegion, frame.mode, srcW, srcH)
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(vf, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
-      drawn?.close()
-      drawn = vf
-      hasDrawnRef.current = true
-      onFrameRef.current?.(frame.mode)
     })
     return () => {
       unsubscribe()
-      drawn?.close()
-      drawn = null
     }
   }, [host])
 

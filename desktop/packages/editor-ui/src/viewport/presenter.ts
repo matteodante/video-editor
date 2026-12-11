@@ -165,16 +165,42 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
 
   scope.onmessage = (event) => {
     const message = event.data
-    if (message.type === 'init') {
-      void init(message).catch((error: unknown) => post({ type: 'error', message: String(error instanceof Error ? error.stack : error) }))
-    } else if (take) take(message)
-    else early.push(message)
+    if (message.type === 'close') {
+      if (take) {
+        take(message)
+      } else if (!closed) {
+        closed = true
+        for (const queued of early.splice(0)) {
+          if (queued.type === 'frame') queued.picture.close()
+          else if (queued.type === 'capture') post({ type: 'captured', id: queued.id, image: null })
+        }
+        post({ type: 'closed' })
+      }
+    } else if (message.type === 'init') {
+      if (closed) return
+      void init(message).catch((error: unknown) => {
+        if (closed) return
+        post({ type: 'error', message: String(error instanceof Error ? error.stack : error) })
+      })
+    } else if (take) {
+      take(message)
+    } else if (closed) {
+      if (message.type === 'frame') message.picture.close()
+      else if (message.type === 'capture') post({ type: 'captured', id: message.id, image: null })
+    } else {
+      early.push(message)
+    }
   }
 
   async function init({ canvas, info, hdr = false }: Extract<ToPresenter, { type: 'init' }>) {
     const adapter = await scope.navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+    if (closed) return
     if (!adapter) throw new Error('no WebGPU adapter in the viewport worker')
     const device = await adapter.requestDevice()
+    if (closed) {
+      device.destroy()
+      return
+    }
     device.addEventListener('uncapturederror', (event) => post({ type: 'error', message: String((event as GPUUncapturedErrorEvent).error.message) }))
     void device.lost.then((lost) => {
       if (closed) return
@@ -286,50 +312,74 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       const { width: w, height: h } = texture
       const texel = hdr ? 8 : 4
       const bytesPerRow = Math.ceil((w * texel) / 256) * 256
-      const buffer = device.createBuffer({ size: bytesPerRow * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-      const encoder = device.createCommandEncoder()
-      encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [w, h])
-      device.queue.submit([encoder.finish()])
-      await buffer.mapAsync(GPUMapMode.READ)
-      const mapped = buffer.getMappedRange()
-      const data = new Uint8ClampedArray(w * h * 4)
-      let extended: Float32Array | undefined
-      if (hdr) {
-        const source = new Uint16Array(mapped)
-        const rowHalves = bytesPerRow / 2
-        if (wantExtended) extended = new Float32Array(w * h * 3)
-        for (let y = 0; y < h; y++) {
-          for (let x = 0; x < w; x++) {
-            const i = y * rowHalves + x * 4
-            const o = y * w + x
-            for (let c = 0; c < 3; c++) {
-              const value = half(source[i + c] ?? 0)
-              data[o * 4 + c] = Math.round(Math.min(1, Math.max(0, value)) * 255)
-              if (extended) extended[o * 3 + c] = value
+      let buffer: GPUBuffer | null = null
+      let isMapped = false
+      try {
+        buffer = device.createBuffer({ size: bytesPerRow * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+        const encoder = device.createCommandEncoder()
+        encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [w, h])
+        device.queue.submit([encoder.finish()])
+        await buffer.mapAsync(GPUMapMode.READ)
+        isMapped = true
+        if (closed) {
+          post({ type: 'captured', id, image: null })
+          return
+        }
+        const mapped = buffer.getMappedRange()
+        const data = new Uint8ClampedArray(w * h * 4)
+        let extended: Float32Array | undefined
+        if (hdr) {
+          const source = new Uint16Array(mapped)
+          const rowHalves = bytesPerRow / 2
+          if (wantExtended) extended = new Float32Array(w * h * 3)
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = y * rowHalves + x * 4
+              const o = y * w + x
+              for (let c = 0; c < 3; c++) {
+                const value = half(source[i + c] ?? 0)
+                data[o * 4 + c] = Math.round(Math.min(1, Math.max(0, value)) * 255)
+                if (extended) extended[o * 3 + c] = value
+              }
+              data[o * 4 + 3] = 255
             }
-            data[o * 4 + 3] = 255
+          }
+        } else {
+          const source = new Uint8Array(mapped)
+          const bgra = format === 'bgra8unorm'
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = y * bytesPerRow + x * 4
+              const o = (y * w + x) * 4
+              data[o] = source[i + (bgra ? 2 : 0)] ?? 0
+              data[o + 1] = source[i + 1] ?? 0
+              data[o + 2] = source[i + (bgra ? 0 : 2)] ?? 0
+              data[o + 3] = 255
+            }
           }
         }
-      } else {
-        const source = new Uint8Array(mapped)
-        const bgra = format === 'bgra8unorm'
-        for (let y = 0; y < h; y++) {
-          for (let x = 0; x < w; x++) {
-            const i = y * bytesPerRow + x * 4
-            const o = (y * w + x) * 4
-            data[o] = source[i + (bgra ? 2 : 0)] ?? 0
-            data[o + 1] = source[i + 1] ?? 0
-            data[o + 2] = source[i + (bgra ? 0 : 2)] ?? 0
-            data[o + 3] = 255
-          }
+        buffer.unmap()
+        isMapped = false
+        buffer.destroy()
+        buffer = null
+        post(
+          { type: 'captured', id, image: { width: w, height: h, data, ...(extended ? { extended } : {}) } },
+          extended ? [data.buffer, extended.buffer] : [data.buffer],
+        )
+      } catch {
+        post({ type: 'captured', id, image: null })
+      } finally {
+        if (isMapped && buffer) {
+          try {
+            buffer.unmap()
+          } catch {}
+        }
+        if (buffer) {
+          try {
+            buffer.destroy()
+          } catch {}
         }
       }
-      buffer.unmap()
-      buffer.destroy()
-      post(
-        { type: 'captured', id, image: { width: w, height: h, data, ...(extended ? { extended } : {}) } },
-        extended ? [data.buffer, extended.buffer] : [data.buffer],
-      )
     }
     const empty = (skipped: boolean) => {
       for (const passed of queue.splice(0)) {
@@ -671,7 +721,15 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         setTimeout(once, CLOSE_WAIT_MS)
       }
     }
+    if (closed) {
+      try {
+        context.unconfigure()
+      } catch {}
+      device.destroy()
+      return
+    }
     for (const message of early.splice(0)) take(message)
+    if (closed) return
     animation = scope.requestAnimationFrame(tick)
     post({ type: 'ready' })
   }

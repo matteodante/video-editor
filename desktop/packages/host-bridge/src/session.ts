@@ -252,6 +252,8 @@ export type CommandPropertyValue =
   | boolean
   | string
 
+export type EffectParamValue = number | boolean | string
+
 export type EditorCommand =
   | {
       readonly op: 'addTrack'
@@ -393,7 +395,7 @@ export type EditorCommand =
       readonly item_id: string
       readonly effect_id: string
       readonly kind: string
-      readonly params: Record<string, number>
+      readonly params: Record<string, EffectParamValue>
     }
   | {
       readonly op: 'removeEffect'
@@ -407,7 +409,7 @@ export type EditorCommand =
       readonly item_id: string
       readonly effect_id: string
       readonly param: string
-      readonly value: number | boolean | string
+      readonly value: EffectParamValue
     }
   | {
       readonly op: 'setEffectEnabled'

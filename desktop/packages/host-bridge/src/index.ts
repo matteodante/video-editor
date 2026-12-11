@@ -31,6 +31,7 @@ export type {
   EditNewTrack,
   EditorCommand,
   EditorCommandOp,
+  EffectParamValue,
   EqBandTypeName,
   EvaluatedItemAtFrame,
   EvaluatedTransformSnapshot,
@@ -805,6 +806,11 @@ export interface NativeSaveFileFilter {
   readonly extensions: readonly string[]
 }
 
+export interface WriteBinaryFileResult {
+  readonly ok: true
+  readonly bytesWritten: number
+}
+
 export interface NativeFilesBridge {
   pickMediaFiles(options?: { readonly multiple?: boolean }): Promise<readonly NativeFileInfo[]>
   pickDirectory(): Promise<string | null>
@@ -814,6 +820,8 @@ export interface NativeFilesBridge {
     readonly defaultPath?: string
     readonly filters?: readonly NativeSaveFileFilter[]
   }): Promise<string | null>
+  /** Writes raw bytes atomically (temp file + rename) to a validated absolute destination path. */
+  writeBinaryFile(destPath: string, data: Uint8Array): Promise<WriteBinaryFileResult>
   statPaths(paths: readonly string[]): Promise<Record<string, NativeFileInfo | null>>
   scanFolderForMedia(
     dirPath: string,
@@ -987,6 +995,51 @@ export interface DocumentPush {
   clearPreviewPatch?(compositionId?: string): void
 }
 
+export type CameraViewPresetName =
+  | 'activeCamera'
+  | 'active'
+  | 'top'
+  | 'bottom'
+  | 'front'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'customView1'
+  | 'custom1'
+  | 'customView2'
+  | 'custom2'
+  | 'customView3'
+  | 'custom3'
+
+export interface CameraViewOrbit {
+  readonly yawDeg: number
+  readonly pitchDeg: number
+  readonly distance: number
+  readonly target?: readonly [number, number, number]
+  readonly panX?: number
+  readonly panY?: number
+}
+
+export interface CameraViewOptions {
+  /** Canonical 3D camera view preset matching Rust `CameraViewPreset::from_str_id`. */
+  readonly viewPreset?: CameraViewPresetName
+  /** Alias for `viewPreset`. */
+  readonly preset?: CameraViewPresetName
+  /** Interactive orbit/pan/dolly override for custom 3D views (`CustomView1`..`CustomView3`). */
+  readonly customOrbit?: CameraViewOrbit | null
+  /** Alias for `customOrbit`. */
+  readonly orbit?: CameraViewOrbit | null
+  /** Renders the ActiveCamera frustum, light cones, and world origin axes in non-active views. */
+  readonly showCameraWireframe?: boolean
+  /** Alias for `showCameraWireframe`. */
+  readonly wireframe?: boolean
+}
+
+export interface MulticamViewSpec {
+  readonly layout: '2x2' | '3x3' | null
+  readonly enabled?: boolean
+}
+
 export interface Playback {
   play(from: number, options?: PlayOptions): void
   /**
@@ -996,6 +1049,10 @@ export interface Playback {
   playReverse?(from: number, speed: number): void
   stop(): void
   seek(frame: number): void
+  /** Updates the 3D multi-camera viewport preset, orbit, and wireframe overlay (`null` resets to active camera). */
+  setCameraView?(options: CameraViewOptions | null): Promise<void>
+  /** Enables or disables live GPU multicam grid compositing (`2x2` / `3x3`; `null` disables). */
+  setMulticamView?(spec: MulticamViewSpec | null): Promise<void>
 }
 
 export interface PlayOptions {

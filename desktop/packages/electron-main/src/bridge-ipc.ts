@@ -1,10 +1,14 @@
 import type { HandlerDetails, IpcMain, WindowOpenHandlerResponse } from 'electron'
+import { randomUUID } from 'node:crypto'
+import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import type {
   AudioPluginProbeOptions,
   AudioPluginScanOptions,
+  CameraViewOptions,
   ComputeGroundPlaneRequest,
   InterchangeOptionsInfo,
+  MulticamViewSpec,
   NativeRenderQueueJobSpec,
   OfxScanOptions,
   PdcStripInput,
@@ -15,6 +19,7 @@ import type {
   TrackPlanarRequest,
   TrackPointRequest,
   WasmValidateOptions,
+  WriteBinaryFileResult,
 } from '@editor/host-bridge'
 import {
   AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
@@ -22,6 +27,7 @@ import {
   AUDIO_PLUGINS_PROBE_CHANNEL,
   AUDIO_PLUGINS_SCAN_CHANNEL,
   COLOR_COMPUTE_SHOT_MATCH_CHANNEL,
+  FILES_WRITE_BINARY_CHANNEL,
   INTERCHANGE_EXPORT_CHANNEL,
   INTERCHANGE_EXPORT_FILE_CHANNEL,
   INTERCHANGE_IMPORT_CHANNEL,
@@ -29,6 +35,8 @@ import {
   MULTICAM_GRID_HIT_TEST_CHANNEL,
   MULTICAM_SYNC_AUDIO_CHANNEL,
   MULTICAM_SYNC_TIMECODE_CHANNEL,
+  PLAYBACK_SET_CAMERA_VIEW_CHANNEL,
+  PLAYBACK_SET_MULTICAM_VIEW_CHANNEL,
   PLUGINS_GET_OFX_PARAMS_CHANNEL,
   PLUGINS_IMPORT_AE_BRIDGE_JSON_CHANNEL,
   PLUGINS_LIST_OFX_CHANNEL,
@@ -59,6 +67,7 @@ import {
   TRACKER_SOLVE_CAMERA_CHANNEL,
 } from './channels'
 import type { EngineHost } from './engine-host'
+import { retryOnBusy } from './workspace-fs'
 
 function toUint8Array(raw: unknown, label: string): Uint8Array {
   if (raw instanceof Uint8Array) return raw
@@ -68,6 +77,58 @@ function toUint8Array(raw: unknown, label: string): Uint8Array {
   }
   if (Array.isArray(raw)) return new Uint8Array(raw as number[])
   throw new Error(`${label} must be a Uint8Array`)
+}
+
+const PARENT_TRAVERSAL_RE = /(^|[\\/])\.\.([\\/]|$)/
+
+/**
+ * Validates that `destPath` is a non-empty, null-byte-free, traversal-free absolute file path
+ * (not a root or trailing-separator directory path) before writing binary export output.
+ */
+export function validateAbsoluteOutputFilePath(destPath: unknown): string {
+  if (typeof destPath !== 'string') {
+    throw new Error('Destination path must be a non-empty absolute file path')
+  }
+  if (destPath.includes('\0')) {
+    throw new Error('Destination path must not contain null bytes')
+  }
+  const trimmed = destPath.trim()
+  if (trimmed.length === 0) {
+    throw new Error('Destination path must not be empty')
+  }
+  if (PARENT_TRAVERSAL_RE.test(trimmed)) {
+    throw new Error(`Destination path must not contain parent traversal segments: ${trimmed}`)
+  }
+  if (trimmed.endsWith('/') || trimmed.endsWith('\\')) {
+    throw new Error(`Destination path must point to a file, not a directory: ${trimmed}`)
+  }
+  if (!path.isAbsolute(trimmed)) {
+    throw new Error(`Destination path must be absolute: ${trimmed}`)
+  }
+  const normalized = path.normalize(trimmed)
+  const parsed = path.parse(normalized)
+  if (parsed.base.length === 0 || normalized === parsed.root) {
+    throw new Error(`Destination path must point to a file, not a directory: ${trimmed}`)
+  }
+  return normalized
+}
+
+export async function writeBinaryFileAtomic(
+  destPath: unknown,
+  rawData: unknown,
+): Promise<WriteBinaryFileResult> {
+  const resolved = validateAbsoluteOutputFilePath(destPath)
+  const bytes = toUint8Array(rawData, 'data')
+  await fs.mkdir(path.dirname(resolved), { recursive: true })
+  const tmpPath = `${resolved}.${process.pid}.${randomUUID()}.tmp`
+  try {
+    await fs.writeFile(tmpPath, bytes)
+    await retryOnBusy(() => fs.rename(tmpPath, resolved))
+    return { ok: true, bytesWritten: bytes.byteLength }
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {})
+    throw err
+  }
 }
 
 export function registerExtendedBridgeIpc(options: {
@@ -81,6 +142,21 @@ export function registerExtendedBridgeIpc(options: {
     if (!h) throw new Error('EngineHost is not initialized')
     return h
   }
+
+  // Direct atomic binary file write (e.g. desktop Smart Copy export)
+  ipcMain.handle(FILES_WRITE_BINARY_CHANNEL, (_e, destPath: string, data: unknown) =>
+    writeBinaryFileAtomic(destPath, data),
+  )
+
+  // Live 3D camera view preset/orbit & GPU multicam grid controls
+  ipcMain.handle(
+    PLAYBACK_SET_CAMERA_VIEW_CHANNEL,
+    (_e, cameraOptions: CameraViewOptions | null) =>
+      requireHost().setCameraView(cameraOptions ?? null),
+  )
+  ipcMain.handle(PLAYBACK_SET_MULTICAM_VIEW_CHANNEL, (_e, spec: MulticamViewSpec | null) =>
+    requireHost().setMulticamView(spec ?? null),
+  )
 
   // Native persistent Render Queue
   ipcMain.handle(RENDER_QUEUE_SNAPSHOT_CHANNEL, () => requireHost().renderQueueSnapshot())

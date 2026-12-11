@@ -12,6 +12,7 @@ import {
   type AudioPluginWindowState,
   type AudioTelemetry,
   type CameraSolveResult,
+  type CameraViewOptions,
   type CloudAuthRequestOptions,
   type CloudAuthResponse,
   type CloudAuthStatus,
@@ -47,6 +48,7 @@ import {
   type ModelDownloadProgress,
   type MulticamGridLayoutName,
   type MulticamSyncResult,
+  type MulticamViewSpec,
   type NativeFileInfo,
   type NativeRenderQueueJob,
   type NativeRenderQueueJobSpec,
@@ -101,6 +103,7 @@ import {
   type WorkspaceDirEntry,
   type WorkspaceEntryStat,
   type WorkspaceState,
+  type WriteBinaryFileResult,
 } from '@editor/host-bridge'
 import { PLUGIN_WINDOW_CHANNELS } from './plugin-windows'
 import {
@@ -201,6 +204,7 @@ import {
   FILES_PICK_SAVE_CHANNEL,
   FILES_SCAN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
+  FILES_WRITE_BINARY_CHANNEL,
   FRAMES_INFO_CHANNEL,
   LIVE_LOG_CHANNEL,
   MEDIA_FILMSTRIP_CHANNEL,
@@ -216,6 +220,8 @@ import {
   MEDIA_WAVEFORM_CHANNEL,
   PLAY_CHANNEL,
   PLAY_REVERSE_CHANNEL,
+  PLAYBACK_SET_CAMERA_VIEW_CHANNEL,
+  PLAYBACK_SET_MULTICAM_VIEW_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
@@ -533,6 +539,10 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       playReverse: (from, speed) => send(PLAY_REVERSE_CHANNEL, from, { speed }),
       stop: () => send(STOP_CHANNEL, 0),
       seek: (frame) => send(SEEK_CHANNEL, frame),
+      setCameraView: (cameraOptions: CameraViewOptions | null) =>
+        ipcRenderer.invoke(PLAYBACK_SET_CAMERA_VIEW_CHANNEL, cameraOptions) as Promise<void>,
+      setMulticamView: (spec: MulticamViewSpec | null) =>
+        ipcRenderer.invoke(PLAYBACK_SET_MULTICAM_VIEW_CHANNEL, spec) as Promise<void>,
     },
     document: {
       snapshot: (text, revision, media) => ipcRenderer.send(DOCUMENT_SNAPSHOT_CHANNEL, { text, revision, media } satisfies DocumentCommand),
@@ -769,6 +779,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         readonly defaultPath?: string
         readonly filters?: readonly NativeSaveFileFilter[]
       }) => ipcRenderer.invoke(FILES_PICK_SAVE_CHANNEL, opts) as Promise<string | null>,
+      writeBinaryFile: (destPath: string, data: Uint8Array) =>
+        ipcRenderer.invoke(FILES_WRITE_BINARY_CHANNEL, destPath, data) as Promise<WriteBinaryFileResult>,
       statPaths: (paths: readonly string[]) =>
         ipcRenderer.invoke(FILES_STAT_PATHS_CHANNEL, paths) as Promise<
           Record<string, NativeFileInfo | null>

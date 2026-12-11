@@ -1,3 +1,4 @@
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -140,6 +141,8 @@ interface NativePlayback {
   setMonitorAudio(volume: number, muted: boolean): void
   setMixerLive(stripId: string, volumeDb?: number, pan?: number): void
   releaseMixerLive(stripId: string): void
+  setCameraView?(optionsJson?: string | null): void
+  setMulticamView?(specJson?: string | null): void
   startAudio(request: number, fromFrame?: number): void
   ramPreview(from: number, end: number | undefined, request?: number): number
   cacheStatus(): NativeRamCacheStatus
@@ -376,10 +379,84 @@ let cachePollTimer: ReturnType<typeof setInterval> | null = null
 let renderQueue: NativeRenderQueue | null = null
 let renderQueueStorePath: string | null = null
 let audioPluginWindowHost: NativeAudioPluginWindowHost | null = null
-const pendingRenderQueueSidecars = new Map<
-  string,
-  { path: string; content: string; overwrite: boolean }
->()
+const RENDER_QUEUE_SIDECARS_FILENAME = 'render-queue-sidecars.json'
+let sidecarPersistSeq = 0
+
+interface PendingSidecarEntry {
+  path: string
+  content: string
+  overwrite: boolean
+}
+
+const pendingRenderQueueSidecars = new Map<string, PendingSidecarEntry>()
+
+function sidecarManifestPathFor(storePath: string): string {
+  return path.join(path.dirname(path.resolve(storePath)), RENDER_QUEUE_SIDECARS_FILENAME)
+}
+
+function loadRenderQueueSidecars(storePath: string): void {
+  pendingRenderQueueSidecars.clear()
+  const manifestPath = sidecarManifestPathFor(storePath)
+  let raw: string
+  try {
+    raw = readFileSync(manifestPath, 'utf8')
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code
+    if (code !== 'ENOENT') {
+      process.stderr.write(
+        `[engine-worker] failed to read sidecar manifest ${manifestPath}: ${err instanceof Error ? err.message : String(err)}\n`,
+      )
+    }
+    return
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    const source =
+      parsed && typeof parsed === 'object' && 'entries' in parsed && (parsed as { entries?: unknown }).entries && typeof (parsed as { entries?: unknown }).entries === 'object'
+        ? ((parsed as { entries: Record<string, unknown> }).entries)
+        : parsed && typeof parsed === 'object'
+          ? (parsed as Record<string, unknown>)
+          : null
+    if (!source) return
+    for (const [jobId, value] of Object.entries(source)) {
+      if (!jobId || !value || typeof value !== 'object') continue
+      const entry = value as Record<string, unknown>
+      if (typeof entry.path === 'string' && entry.path.trim().length > 0 && typeof entry.content === 'string' && entry.content.length > 0) {
+        pendingRenderQueueSidecars.set(jobId, {
+          path: entry.path,
+          content: entry.content,
+          overwrite: entry.overwrite !== false,
+        })
+      }
+    }
+  } catch (err) {
+    process.stderr.write(
+      `[engine-worker] failed to parse sidecar manifest ${manifestPath}: ${err instanceof Error ? err.message : String(err)}\n`,
+    )
+  }
+}
+
+function persistRenderQueueSidecars(): void {
+  if (!renderQueueStorePath) return
+  const manifestPath = sidecarManifestPathFor(renderQueueStorePath)
+  const tmpPath = `${manifestPath}.${process.pid}.${Date.now()}.${++sidecarPersistSeq}.tmp`
+  try {
+    mkdirSync(path.dirname(manifestPath), { recursive: true })
+    const payload = JSON.stringify({
+      version: 1,
+      entries: Object.fromEntries(pendingRenderQueueSidecars),
+    })
+    writeFileSync(tmpPath, payload, 'utf8')
+    renameSync(tmpPath, manifestPath)
+  } catch (err) {
+    try {
+      unlinkSync(tmpPath)
+    } catch {}
+    process.stderr.write(
+      `[engine-worker] failed to persist sidecar manifest ${manifestPath}: ${err instanceof Error ? err.message : String(err)}\n`,
+    )
+  }
+}
 
 function toBuffer(raw: unknown, label: string): Buffer {
   if (Buffer.isBuffer(raw)) return raw
@@ -420,14 +497,18 @@ async function writeSidecarFile(targetPath: string, content: string, overwrite: 
 function flushCompletedSidecars(snapshot: Record<string, unknown>): void {
   if (pendingRenderQueueSidecars.size === 0) return
   const jobs = Array.isArray(snapshot.jobs) ? (snapshot.jobs as Array<Record<string, unknown>>) : []
+  const liveJobIds = new Set<string>()
+  let dirty = false
   for (const job of jobs) {
     const id = typeof job.id === 'string' ? job.id : ''
     if (!id) continue
+    liveJobIds.add(id)
     const pending = pendingRenderQueueSidecars.get(id)
     if (!pending) continue
     const status = String(job.status ?? '')
     if (status === 'completed') {
       pendingRenderQueueSidecars.delete(id)
+      dirty = true
       void writeSidecarFile(pending.path, pending.content, pending.overwrite).catch((err: unknown) => {
         process.stderr.write(
           `[engine-worker] failed to write sidecar SRT for job ${id}: ${err instanceof Error ? err.message : String(err)}\n`,
@@ -435,7 +516,17 @@ function flushCompletedSidecars(snapshot: Record<string, unknown>): void {
       })
     } else if (status === 'cancelled') {
       pendingRenderQueueSidecars.delete(id)
+      dirty = true
     }
+  }
+  for (const id of [...pendingRenderQueueSidecars.keys()]) {
+    if (!liveJobIds.has(id)) {
+      pendingRenderQueueSidecars.delete(id)
+      dirty = true
+    }
+  }
+  if (dirty) {
+    persistRenderQueueSidecars()
   }
 }
 
@@ -462,7 +553,9 @@ function ensureRenderQueue(storePathRaw?: unknown): NativeRenderQueue {
         process.env.EDITOR_RENDER_QUEUE_STORE ??
         path.join(os.tmpdir(), 'video-editor-render-queue.json')
   renderQueueStorePath = candidate
+  loadRenderQueueSidecars(candidate)
   const queue = new addon.EngineRenderQueue(candidate)
+  flushCompletedSidecars(queue.snapshot())
   queue.subscribe(() => {
     emitRenderQueueSnapshot()
   })
@@ -760,6 +853,18 @@ port.on('message', async (event: Electron.MessageEvent) => {
           typeof msg.fromFrame === 'number' ? msg.fromFrame : undefined,
         )
         break
+      case 'setCameraView': {
+        const optionsJson = typeof msg.optionsJson === 'string' ? msg.optionsJson : null
+        playback?.setCameraView?.(optionsJson)
+        reply({ type: 'setCameraViewResult' })
+        break
+      }
+      case 'setMulticamView': {
+        const specJson = typeof msg.specJson === 'string' ? msg.specJson : null
+        playback?.setMulticamView?.(specJson)
+        reply({ type: 'setMulticamViewResult' })
+        break
+      }
       case 'ramPreview': {
         if (!playback) throw new Error('ramPreview: the engine is not open')
         const reqNum = playback.ramPreview(
@@ -1548,6 +1653,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             content: rawSidecarContent,
             overwrite: nativeSpec.overwrite !== false,
           })
+          persistRenderQueueSidecars()
         }
         emitRenderQueueSnapshot()
         reply({ type: 'renderQueueEnqueueResult', job })
@@ -1556,7 +1662,9 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'renderQueueRemove': {
         const queue = ensureRenderQueue(msg.storePath)
         const jobId = String(msg.jobId ?? '')
-        pendingRenderQueueSidecars.delete(jobId)
+        if (pendingRenderQueueSidecars.delete(jobId)) {
+          persistRenderQueueSidecars()
+        }
         const removed = queue.remove(jobId)
         emitRenderQueueSnapshot()
         reply({ type: 'renderQueueRemoveResult', removed })
@@ -1586,7 +1694,9 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'renderQueueCancel': {
         const queue = ensureRenderQueue(msg.storePath)
         const jobId = String(msg.jobId ?? '')
-        pendingRenderQueueSidecars.delete(jobId)
+        if (pendingRenderQueueSidecars.delete(jobId)) {
+          persistRenderQueueSidecars()
+        }
         const cancelled = queue.cancel(jobId)
         emitRenderQueueSnapshot()
         reply({ type: 'renderQueueCancelResult', cancelled })
@@ -1608,7 +1718,10 @@ port.on('message', async (event: Electron.MessageEvent) => {
       }
       case 'renderQueueClearAll': {
         const queue = ensureRenderQueue(msg.storePath)
-        pendingRenderQueueSidecars.clear()
+        if (pendingRenderQueueSidecars.size > 0) {
+          pendingRenderQueueSidecars.clear()
+          persistRenderQueueSidecars()
+        }
         const cleared = queue.clearAll()
         emitRenderQueueSnapshot()
         reply({ type: 'renderQueueClearAllResult', cleared })

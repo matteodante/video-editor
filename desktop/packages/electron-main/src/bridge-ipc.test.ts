@@ -1,20 +1,31 @@
-import { readFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { existsSync, readFileSync } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   EDITOR_COMMAND_OPS,
   type AudioStripTelemetry,
+  type CameraViewOptions,
   type EditorCommand,
   type ExportJobRequest,
+  type MulticamViewSpec,
 } from '@editor/host-bridge'
-import { createWindowOpenHandler, registerExtendedBridgeIpc } from './bridge-ipc'
+import {
+  createWindowOpenHandler,
+  registerExtendedBridgeIpc,
+  validateAbsoluteOutputFilePath,
+  writeBinaryFileAtomic,
+} from './bridge-ipc'
 import {
   AUDIO_PLUGINS_COMPUTE_PDC_CHANNEL,
   AUDIO_PLUGINS_DEFAULT_SEARCH_PATHS_CHANNEL,
   AUDIO_PLUGINS_PROBE_CHANNEL,
   AUDIO_PLUGINS_SCAN_CHANNEL,
   COLOR_COMPUTE_SHOT_MATCH_CHANNEL,
+  FILES_WRITE_BINARY_CHANNEL,
   INTERCHANGE_EXPORT_CHANNEL,
   INTERCHANGE_EXPORT_FILE_CHANNEL,
   INTERCHANGE_IMPORT_CHANNEL,
@@ -22,6 +33,8 @@ import {
   MULTICAM_GRID_HIT_TEST_CHANNEL,
   MULTICAM_SYNC_AUDIO_CHANNEL,
   MULTICAM_SYNC_TIMECODE_CHANNEL,
+  PLAYBACK_SET_CAMERA_VIEW_CHANNEL,
+  PLAYBACK_SET_MULTICAM_VIEW_CHANNEL,
   PLUGINS_GET_OFX_PARAMS_CHANNEL,
   PLUGINS_IMPORT_AE_BRIDGE_JSON_CHANNEL,
   PLUGINS_LIST_OFX_CHANNEL,
@@ -72,8 +85,21 @@ describe('HostBridge EditorCommand parity (ARCH-06 / ARCH-05 / UX-13 / ARCH-09)'
 
   it('type-checks newly added EditorCommand variants, ExportJobRequest.alphaMode, and AudioStripTelemetry.gainReductionDb', () => {
     const typedCommands: readonly EditorCommand[] = [
+      {
+        op: 'addEffect',
+        item_id: 'clip-1',
+        effect_id: 'fx-ofx-1',
+        kind: 'ofx:com.example.glow',
+        params: {
+          intensity: 0.75,
+          preserveAlpha: true,
+          bundlePath: '/Library/OFX/Plugins/Glow.ofx.bundle',
+        },
+      },
       { op: 'setEffectEnabled', item_id: 'clip-1', effect_id: 'fx-1', enabled: false },
       { op: 'updateEffectParam', item_id: 'clip-1', effect_id: 'fx-1', param: 'gain', value: 1.5 },
+      { op: 'updateEffectParam', item_id: 'clip-1', effect_id: 'fx-1', param: 'enabled', value: true },
+      { op: 'updateEffectParam', item_id: 'clip-1', effect_id: 'fx-1', param: 'spec', value: '{"pins":[]}' },
       { op: 'setStripDsp', strip_id: 'track-a1', dsp: { bypass: false } },
       { op: 'updateStripDsp', strip_id: 'track-a1', patch: { bypass: true } },
       { op: 'bypassStripDsp', strip_id: 'track-a1', bypass: true, processor: 'compressor' },
@@ -146,7 +172,7 @@ describe('HostBridge EditorCommand parity (ARCH-06 / ARCH-05 / UX-13 / ARCH-09)'
       { op: 'switchMulticamAngle', item_id: 'mc-item-1', timeline_frame: 30, angle_index: 1 },
       { op: 'flattenMulticam', item_id: 'mc-item-1' },
     ]
-    expect(typedCommands.length).toBe(33)
+    expect(typedCommands.length).toBe(36)
 
     const exportReq: ExportJobRequest = {
       projectJson: '{}',
@@ -176,6 +202,8 @@ describe('registerExtendedBridgeIpc (ARCH-02 / UX-03 / ARCH-08)', () => {
   it('routes every new N-API IPC channel to EngineHost with normalized paths and modelsRoot', async () => {
     const handlers = new Map<string, (...args: unknown[]) => unknown>()
     const hostMock = {
+      setCameraView: vi.fn(async () => undefined),
+      setMulticamView: vi.fn(async () => undefined),
       renderQueueSnapshot: vi.fn(async () => ({ version: 1, paused: false, jobs: [] })),
       renderQueueEnqueue: vi.fn(async (spec) => ({ id: 'job-1', ...spec })),
       renderQueueRemove: vi.fn(async () => true),
@@ -229,6 +257,9 @@ describe('registerExtendedBridgeIpc (ARCH-02 / UX-03 / ARCH-08)', () => {
     })
 
     const expectedChannels = [
+      FILES_WRITE_BINARY_CHANNEL,
+      PLAYBACK_SET_CAMERA_VIEW_CHANNEL,
+      PLAYBACK_SET_MULTICAM_VIEW_CHANNEL,
       RENDER_QUEUE_SNAPSHOT_CHANNEL,
       RENDER_QUEUE_ENQUEUE_CHANNEL,
       RENDER_QUEUE_REMOVE_CHANNEL,
@@ -312,6 +343,22 @@ describe('registerExtendedBridgeIpc (ARCH-02 / UX-03 / ARCH-08)', () => {
       instanceId: 'inst-1',
       reloaded: true,
     })
+
+    const camOpts: CameraViewOptions = {
+      viewPreset: 'customView1',
+      customOrbit: { yawDeg: -35, pitchDeg: 25, distance: 1600, target: [0, 0, 0] },
+      showCameraWireframe: true,
+    }
+    await handlers.get(PLAYBACK_SET_CAMERA_VIEW_CHANNEL)?.({}, camOpts)
+    expect(hostMock.setCameraView).toHaveBeenCalledWith(camOpts)
+    await handlers.get(PLAYBACK_SET_CAMERA_VIEW_CHANNEL)?.({}, null)
+    expect(hostMock.setCameraView).toHaveBeenLastCalledWith(null)
+
+    const multicamSpec: MulticamViewSpec = { layout: '2x2', enabled: true }
+    await handlers.get(PLAYBACK_SET_MULTICAM_VIEW_CHANNEL)?.({}, multicamSpec)
+    expect(hostMock.setMulticamView).toHaveBeenCalledWith(multicamSpec)
+    await handlers.get(PLAYBACK_SET_MULTICAM_VIEW_CHANNEL)?.({}, null)
+    expect(hostMock.setMulticamView).toHaveBeenLastCalledWith(null)
   })
 })
 
@@ -364,5 +411,352 @@ describe('createWindowOpenHandler (UX-04)', () => {
       expect(handler({ url: bad })).toEqual({ action: 'deny' })
     }
     expect(opened).toHaveLength(1)
+  })
+})
+
+const tempDirs: string[] = []
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+describe('writeBinaryFileAtomic & validateAbsoluteOutputFilePath (ARCH2-01)', () => {
+  it('rejects relative, empty, null-byte, traversal, and directory paths', () => {
+    for (const bad of [
+      '',
+      '   ',
+      'relative/export.mp4',
+      './export.mp4',
+      '../escape.mp4',
+      '/tmp/bad\0name.mp4',
+      '/tmp/dir/../escape.mp4',
+      '/tmp/trailing-dir/',
+      '/',
+    ]) {
+      expect(() => validateAbsoluteOutputFilePath(bad)).toThrow()
+    }
+    if (process.platform === 'win32') {
+      expect(() => validateAbsoluteOutputFilePath('C:\\')).toThrow()
+      expect(() => validateAbsoluteOutputFilePath('C:\\dir\\')).toThrow()
+      expect(() => validateAbsoluteOutputFilePath('C:\\dir\\..\\escape.mp4')).toThrow()
+    }
+  })
+
+  it('writes binary bytes atomically, overwrites existing output, and leaves no temp files', async () => {
+    const dir = await makeTempDir('write-binary-atomic-')
+    const dest = path.join(dir, 'nested', 'smart-copy.mp4')
+    const first = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70])
+    const res1 = await writeBinaryFileAtomic(dest, first)
+    expect(res1).toEqual({ ok: true, bytesWritten: first.byteLength })
+    expect(Array.from(await fs.readFile(dest))).toEqual(Array.from(first))
+
+    const second = new Uint8Array([1, 2, 3, 4, 5])
+    const res2 = await writeBinaryFileAtomic(dest, second)
+    expect(res2).toEqual({ ok: true, bytesWritten: second.byteLength })
+    expect(Array.from(await fs.readFile(dest))).toEqual(Array.from(second))
+
+    const files = await fs.readdir(path.dirname(dest))
+    expect(files).toEqual(['smart-copy.mp4'])
+  })
+
+  it('exposes files.writeBinaryFile and playback.setCameraView / setMulticamView through preload', async () => {
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === FILES_WRITE_BINARY_CHANNEL) return { ok: true, bytesWritten: 4 }
+      return undefined
+    })
+    vi.doMock('electron', () => ({
+      contextBridge: { exposeInMainWorld: vi.fn() },
+      ipcRenderer: { on: vi.fn(), send: vi.fn(), invoke },
+      sharedTexture: { setSharedTextureReceiver: vi.fn() },
+      webUtils: { getPathForFile: vi.fn(() => '') },
+    }))
+    try {
+      vi.resetModules()
+      const { exposeHostBridge } = await import('./preload')
+      const bridge = exposeHostBridge()
+
+      const payload = new Uint8Array([10, 20, 30, 40])
+      const writeRes = await bridge.files!.writeBinaryFile('/tmp/out.mp4', payload)
+      expect(writeRes).toEqual({ ok: true, bytesWritten: 4 })
+      expect(invoke).toHaveBeenCalledWith(FILES_WRITE_BINARY_CHANNEL, '/tmp/out.mp4', payload)
+
+      const camOpts: CameraViewOptions = { viewPreset: 'top', showCameraWireframe: true }
+      await bridge.playback.setCameraView!(camOpts)
+      expect(invoke).toHaveBeenCalledWith(PLAYBACK_SET_CAMERA_VIEW_CHANNEL, camOpts)
+
+      const multicam: MulticamViewSpec = { layout: '3x3', enabled: true }
+      await bridge.playback.setMulticamView!(multicam)
+      expect(invoke).toHaveBeenCalledWith(PLAYBACK_SET_MULTICAM_VIEW_CHANNEL, multicam)
+    } finally {
+      vi.doUnmock('electron')
+    }
+  })
+})
+
+describe('engine-worker camera/multicam forwarding (GPU2-03) and persistent sidecar manifest (P2-DATA-11)', () => {
+  it('forwards setCameraView / setMulticamView defensively and persists render-queue sidecar SRT across worker restarts', async () => {
+    const dir = await makeTempDir('worker-sidecars-')
+    const storePath = path.join(dir, 'render-queue.json')
+    const manifestPath = path.join(dir, 'render-queue-sidecars.json')
+    const outVideoPath = path.join(dir, 'renders', 'scene.mp4')
+    const outSrtPath = path.join(dir, 'renders', 'scene.srt')
+    const srtBody = '1\n00:00:00,000 --> 00:00:01,500\nHello world\n'
+
+    // Shared backing jobs state to simulate persisted render-queue.json across worker restarts.
+    const persistedJobs: Array<{ id: string; status: string; outPath: string }> = []
+    let queueSubscriber: (() => void) | null = null
+    const cameraCalls: Array<string | null | undefined> = []
+    const multicamCalls: Array<string | null | undefined> = []
+
+    const createMockAddon = (withCameraMethods: boolean) => ({
+      openProject: vi.fn(() => ({
+        info: {
+          frames: 30,
+          width: 640,
+          height: 360,
+          rateNum: 30,
+          rateDen: 1,
+          ring: 4,
+          pixelFormat: 'bgra',
+          adapter: 'mock',
+          surfaceIds: [1, 2, 3, 4],
+          scopeSurfaceIds: [],
+        },
+        held: 0,
+        gpuErrors: 0,
+        releaseErrors: 0,
+        failure: null,
+        reseeks: 0,
+        totalReseeks: 0,
+        gpuAllocatedMb: 0,
+        connect: vi.fn(),
+        connectScopes: vi.fn(),
+        documentSnapshot: vi.fn(),
+        cacheStatus: () => ({
+          cachedRanges: [],
+          cachedFrames: 0,
+          budgetBytes: 0,
+          usedBytes: 0,
+          active: false,
+          state: 'idle',
+          currentFrame: null,
+          rangeStart: 0,
+          rangeEnd: 0,
+          totalFrames: 30,
+          version: 0,
+        }),
+        ...(withCameraMethods
+          ? {
+              setCameraView: vi.fn((json?: string | null) => cameraCalls.push(json)),
+              setMulticamView: vi.fn((json?: string | null) => multicamCalls.push(json)),
+            }
+          : {}),
+        close: vi.fn(),
+      })),
+      EngineRenderQueue: class {
+        snapshot() {
+          return { version: 1, paused: true, jobs: persistedJobs.map((j) => ({ ...j })) }
+        }
+        enqueue(req: { outPath: string }) {
+          const job = { id: `job-${persistedJobs.length + 1}`, status: 'queued', outPath: req.outPath }
+          persistedJobs.push(job)
+          return job
+        }
+        remove(jobId: string) {
+          const idx = persistedJobs.findIndex((j) => j.id === jobId)
+          if (idx >= 0) persistedJobs.splice(idx, 1)
+          return idx >= 0
+        }
+        cancel(jobId: string) {
+          const job = persistedJobs.find((j) => j.id === jobId)
+          if (job) job.status = 'cancelled'
+          return Boolean(job)
+        }
+        clearCompleted() {
+          const before = persistedJobs.length
+          for (let i = persistedJobs.length - 1; i >= 0; i -= 1) {
+            if (persistedJobs[i]!.status === 'completed' || persistedJobs[i]!.status === 'cancelled') {
+              persistedJobs.splice(i, 1)
+            }
+          }
+          return before - persistedJobs.length
+        }
+        clearAll() {
+          const count = persistedJobs.length
+          persistedJobs.length = 0
+          return count
+        }
+        subscribe(cb: () => void) {
+          queueSubscriber = cb
+        }
+        close() {}
+      },
+      engineCounts: () => ({ threads: 0, decoders: 0, leases: 0 }),
+    })
+
+    const runWorkerSession = async (
+      mockAddon: ReturnType<typeof createMockAddon>,
+      fn: (port: EventEmitter & { postMessage: ReturnType<typeof vi.fn> }) => Promise<void>,
+    ) => {
+      const port = new EventEmitter() as EventEmitter & { postMessage: ReturnType<typeof vi.fn> }
+      port.postMessage = vi.fn()
+      const origParentPort = (process as unknown as { parentPort?: unknown }).parentPort
+      const origAddon = process.env.EDITOR_ENGINE_ADDON
+      vi.doMock('node:module', () => ({ createRequire: () => () => mockAddon }))
+      try {
+        ;(process as unknown as { parentPort: unknown }).parentPort = port
+        process.env.EDITOR_ENGINE_ADDON = '/mock/addon.node'
+        vi.resetModules()
+        await import('./engine-worker')
+        await fn(port)
+      } finally {
+        ;(process as unknown as { parentPort?: unknown }).parentPort = origParentPort
+        if (origAddon === undefined) delete process.env.EDITOR_ENGINE_ADDON
+        else process.env.EDITOR_ENGINE_ADDON = origAddon
+        vi.doUnmock('node:module')
+      }
+    }
+
+    // Session 1: verify camera/multicam forwarding + enqueue queued sidecar job + shutdown worker.
+    await runWorkerSession(createMockAddon(true), async (port) => {
+      port.emit('message', {
+        data: {
+          type: 'open',
+          id: 1,
+          project: '{}',
+          revision: 1,
+          media: {},
+          ring: 4,
+          playerWidth: 640,
+          playerHeight: 360,
+          devicePixelRatio: 1,
+        },
+      })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'opened', id: 1 })))
+
+      const camJson = JSON.stringify({ viewPreset: 'front', showCameraWireframe: true })
+      port.emit('message', { data: { type: 'setCameraView', id: 2, optionsJson: camJson } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith({ type: 'setCameraViewResult', id: 2 }))
+
+      const mcJson = JSON.stringify({ layout: '2x2' })
+      port.emit('message', { data: { type: 'setMulticamView', id: 3, specJson: mcJson } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith({ type: 'setMulticamViewResult', id: 3 }))
+
+      expect(cameraCalls).toEqual([camJson])
+      expect(multicamCalls).toEqual([mcJson])
+
+      // Enqueue two sidecar jobs: job-1 will survive restart and complete; job-2 will be removed.
+      port.emit('message', {
+        data: {
+          type: 'renderQueueEnqueue',
+          id: 4,
+          storePath,
+          spec: {
+            name: 'Scene 1',
+            projectJson: '{}',
+            mediaFiles: {},
+            outPath: outVideoPath,
+            codec: 'h264',
+            audioCodec: 'aac',
+            sidecarSrtPath: outSrtPath,
+            sidecarSrtContent: srtBody,
+          },
+        },
+      })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderQueueEnqueueResult', id: 4 })),
+      )
+      port.emit('message', {
+        data: {
+          type: 'renderQueueEnqueue',
+          id: 5,
+          storePath,
+          spec: {
+            name: 'Scene 2',
+            projectJson: '{}',
+            mediaFiles: {},
+            outPath: path.join(dir, 'renders', 'scene2.mp4'),
+            codec: 'h264',
+            audioCodec: 'aac',
+            sidecarSrtContent: srtBody,
+          },
+        },
+      })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderQueueEnqueueResult', id: 5 })),
+      )
+
+      // Removing job-2 prunes only job-2 from the persisted manifest.
+      port.emit('message', { data: { type: 'renderQueueRemove', id: 6, storePath, jobId: 'job-2' } })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderQueueRemoveResult', id: 6 })),
+      )
+
+      expect(existsSync(manifestPath)).toBe(true)
+      const persistedBeforeRestart = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        version: number
+        entries: Record<string, { path: string; content: string; overwrite: boolean }>
+      }
+      expect(Object.keys(persistedBeforeRestart.entries)).toEqual(['job-1'])
+      expect(persistedBeforeRestart.entries['job-1']?.path).toBe(outSrtPath)
+
+      // Simulate worker shutdown (must NOT delete persisted manifest on disk).
+      port.emit('message', { data: { type: 'close', id: 7, viewers: true } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'closed', id: 7 })))
+      expect(JSON.parse(readFileSync(manifestPath, 'utf8')).entries['job-1']).toBeDefined()
+    })
+
+    // Session 2: fresh worker (also testing defensive optional call when native methods absent).
+    await runWorkerSession(createMockAddon(false), async (port) => {
+      port.emit('message', {
+        data: {
+          type: 'open',
+          id: 10,
+          project: '{}',
+          revision: 1,
+          media: {},
+          ring: 4,
+          playerWidth: 640,
+          playerHeight: 360,
+          devicePixelRatio: 1,
+        },
+      })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'opened', id: 10 })))
+
+      // Defensive call on addon without setCameraView / setMulticamView resolves cleanly.
+      port.emit('message', { data: { type: 'setCameraView', id: 11, optionsJson: null } })
+      port.emit('message', { data: { type: 'setMulticamView', id: 12, specJson: null } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith({ type: 'setCameraViewResult', id: 11 }))
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith({ type: 'setMulticamViewResult', id: 12 }))
+
+      // Open render queue -> loads persisted manifest -> mark job-1 completed -> writes .srt & prunes manifest!
+      port.emit('message', { data: { type: 'renderQueueSnapshot', id: 13, storePath } })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderQueueSnapshotResult', id: 13 })),
+      )
+      persistedJobs[0]!.status = 'completed'
+      queueSubscriber?.()
+
+      await vi.waitFor(async () => {
+        expect(existsSync(outSrtPath)).toBe(true)
+        expect(await fs.readFile(outSrtPath, 'utf8')).toBe(srtBody)
+      })
+      const persistedAfterComplete = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        entries: Record<string, unknown>
+      }
+      expect(persistedAfterComplete.entries).toEqual({})
+
+      port.emit('message', { data: { type: 'close', id: 14, viewers: true } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'closed', id: 14 })))
+    })
   })
 })

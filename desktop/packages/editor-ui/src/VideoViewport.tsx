@@ -54,6 +54,13 @@ export interface VideoViewportProps {
 
 const PRESENTER = `(${presenterMain.toString()})(self)`
 
+function readDevicePixelRatio(): number {
+  if (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0) {
+    return window.devicePixelRatio
+  }
+  return 1
+}
+
 export function VideoViewport({
   host,
   width,
@@ -98,10 +105,14 @@ export function VideoViewport({
   const sizeRef = useRef({ width, height })
   sizeRef.current = { width, height }
   const lastSentSizeRef = useRef<{ width: number; height: number } | null>(null)
+  const [dpr, setDpr] = useState(readDevicePixelRatio)
   const [presenterGeneration, setPresenterGeneration] = useState(0)
   const callbacks = useRef({ onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized, onRealtimeFallbehind })
   callbacks.current = { onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized, onRealtimeFallbehind }
-  const backing = (w: number, h: number) => ({ width: Math.max(1, Math.round(w * devicePixelRatio)), height: Math.max(1, Math.round(h * devicePixelRatio)) })
+  const backing = (w: number, h: number, ratio = dpr) => ({
+    width: Math.max(1, Math.round(w * ratio)),
+    height: Math.max(1, Math.round(h * ratio)),
+  })
   const send = useCallback((message: ToPresenter) => presenter.current?.postMessage(message), [])
   const syncPlaying = useCallback(
     (value: boolean) => {
@@ -155,7 +166,50 @@ export function VideoViewport({
   }, [totalFrames, send])
 
   useEffect(() => {
-    const next = backing(width, height)
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    let disposed = false
+    let mql: MediaQueryList | null = null
+    let onChange: (() => void) | null = null
+
+    const cleanup = () => {
+      if (mql && onChange) {
+        if (typeof mql.removeEventListener === 'function') {
+          mql.removeEventListener('change', onChange)
+        } else {
+          mql.removeListener(onChange)
+        }
+      }
+      mql = null
+      onChange = null
+    }
+
+    const watchCurrentDpr = () => {
+      cleanup()
+      if (disposed) return
+      const current = readDevicePixelRatio()
+      setDpr((prev) => (prev === current ? prev : current))
+      const nextMql = window.matchMedia(`(resolution: ${current}dppx)`)
+      const handler = () => {
+        watchCurrentDpr()
+      }
+      mql = nextMql
+      onChange = handler
+      if (typeof nextMql.addEventListener === 'function') {
+        nextMql.addEventListener('change', handler, { once: true })
+      } else {
+        nextMql.addListener(handler)
+      }
+    }
+
+    watchCurrentDpr()
+    return () => {
+      disposed = true
+      cleanup()
+    }
+  }, [])
+
+  useEffect(() => {
+    const next = backing(width, height, dpr)
     if (
       lastSentSizeRef.current &&
       lastSentSizeRef.current.width === next.width &&
@@ -166,14 +220,14 @@ export function VideoViewport({
     lastSentSizeRef.current = next
     send({ type: 'size', ...next })
     callbacks.current.onResized?.()
-  }, [width, height, send])
+  }, [width, height, dpr, send])
 
   useEffect(() => {
     const holder = holderRef.current
     if (!holder) return
     const canvas = document.createElement('canvas')
     canvas.style.cssText = 'width: 100%; height: 100%; display: block; background: #000'
-    const size = backing(sizeRef.current.width, sizeRef.current.height)
+    const size = backing(sizeRef.current.width, sizeRef.current.height, readDevicePixelRatio())
     canvas.width = size.width
     canvas.height = size.height
     lastSentSizeRef.current = size

@@ -12,6 +12,7 @@ import {
   type AudioPluginScanReport,
   type AudioTelemetry,
   type CameraSolveResult,
+  type CameraViewOptions,
   type ColorConfigDescription,
   type ComputeGroundPlaneRequest,
   type EditorCommand,
@@ -28,6 +29,7 @@ import {
   type MediaViewerSpec,
   type MediaViewerTelemetry,
   type MulticamSyncResult,
+  type MulticamViewSpec,
   type NativeRenderQueueJob,
   type NativeRenderQueueJobSpec,
   type NativeRenderQueueSnapshot,
@@ -427,6 +429,8 @@ export class EngineHost {
   private pendingOpen: PendingOpenEntry | null = null
   private lastScopeConfig: { enabled: boolean; mode: string; intensity?: number } | null = null
   private lastMonitor: { volume: number; muted: boolean } | null = null
+  private lastCameraView: CameraViewOptions | null = null
+  private lastMulticamView: MulticamViewSpec | null = null
   private lastSeekFrame = 0
   private lastRequest = 0
   private shuttingDown = false
@@ -1516,6 +1520,12 @@ export class EngineHost {
       if (this.lastMonitor) {
         this.post({ type: 'setMonitorAudio', ...this.lastMonitor })
       }
+      if (this.lastCameraView) {
+        this.post({ type: 'setCameraView', optionsJson: JSON.stringify(this.lastCameraView) })
+      }
+      if (this.lastMulticamView) {
+        this.post({ type: 'setMulticamView', specJson: JSON.stringify(this.lastMulticamView) })
+      }
 
       const usedSession = res.usedSession === true || this.activeSession !== null
       if (!usedSession) {
@@ -2010,6 +2020,42 @@ export class EngineHost {
     )
   }
 
+  async setCameraView(options: CameraViewOptions | null): Promise<void> {
+    this.lastCameraView = options
+    if (
+      this.shuttingDown ||
+      this.openInFlight ||
+      this.activeOpenGeneration <= 0 ||
+      !this.child ||
+      !this.workerReady
+    ) {
+      return
+    }
+    await this.sendWorkerRequest(
+      this.child,
+      { type: 'setCameraView', optionsJson: options ? JSON.stringify(options) : null },
+      5000,
+    )
+  }
+
+  async setMulticamView(spec: MulticamViewSpec | null): Promise<void> {
+    this.lastMulticamView = spec
+    if (
+      this.shuttingDown ||
+      this.openInFlight ||
+      this.activeOpenGeneration <= 0 ||
+      !this.child ||
+      !this.workerReady
+    ) {
+      return
+    }
+    await this.sendWorkerRequest(
+      this.child,
+      { type: 'setMulticamView', specJson: spec ? JSON.stringify(spec) : null },
+      5000,
+    )
+  }
+
   private emptyCacheStatus(): RamCacheStatus {
     return {
       cachedRanges: [],
@@ -2051,11 +2097,15 @@ export class EngineHost {
     this.lastOpen = null
     this.lastSnapshot = null
     this.patchesSinceSnapshot = []
+    this.lastCameraView = null
+    this.lastMulticamView = null
     while (this.recovering || this.openLoopPromise) await (this.recovering ?? this.openLoopPromise)
     if (this.openCalls !== calls || this.shuttingDown) return
     this.lastOpen = null
     this.lastSnapshot = null
     this.patchesSinceSnapshot = []
+    this.lastCameraView = null
+    this.lastMulticamView = null
     if (this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) return
     const child = this.child
     this.activeOpenGeneration = 0
