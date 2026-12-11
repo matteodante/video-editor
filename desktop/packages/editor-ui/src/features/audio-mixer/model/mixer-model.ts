@@ -1,6 +1,7 @@
 import type { AudioStripTelemetry, AudioTelemetry } from '@editor/host-bridge'
 import type { AudioBus, AudioRouting } from '@/types/audio'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { hasActiveDsp, resolveStripDsp, type ChannelStripDsp } from './dsp-model'
 
 /** Fader and send travel, the same as `editor-core` `audio/mixer.rs`. */
 export const FADER_MIN_DB = -60
@@ -34,6 +35,7 @@ export interface MixerStripView {
   sends: MixerSendView[]
   hasVolumeLane: boolean
   hasPanLane: boolean
+  dsp: ChannelStripDsp
 }
 
 export function clamp(value: number, lo: number, hi: number): number {
@@ -50,7 +52,8 @@ function hasMixState(routing: AudioRouting): boolean {
     routing.outputBusId !== undefined ||
     (routing.sends?.length ?? 0) > 0 ||
     hasLane(routing, 'volume') ||
-    hasLane(routing, 'pan')
+    hasLane(routing, 'pan') ||
+    hasActiveDsp(resolveStripDsp(routing))
   )
 }
 
@@ -192,6 +195,7 @@ export function buildMixerStrips(params: {
     sends: sendViews(track),
     hasVolumeLane: hasLane(track, 'volume'),
     hasPanLane: hasLane(track, 'pan'),
+    dsp: resolveStripDsp(track),
   }))
   const buses: MixerStripView[] = orderBusesBySignal(params.buses).map((bus) => ({
     id: bus.id,
@@ -205,6 +209,7 @@ export function buildMixerStrips(params: {
     sends: sendViews(bus),
     hasVolumeLane: hasLane(bus, 'volume'),
     hasPanLane: hasLane(bus, 'pan'),
+    dsp: resolveStripDsp(bus),
   }))
   if (!params.signalOrder?.length) return [...tracks, ...buses]
   return [...sortBySignal(tracks, params.signalOrder), ...sortBySignal(buses, params.signalOrder)]

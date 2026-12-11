@@ -93,6 +93,82 @@
       },
       "apply": "Asignar canales",
       "cancel": "Cancelar"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "Rack DSP de {{name}}",
+      "rackTitle": "{{name}} — Rack DSP",
+      "activeSummary": "{{count}} activos",
+      "bypassAll": "Omitir todo el DSP",
+      "resetRack": "Restablecer rack DSP",
+      "moveUp": "Subir procesador",
+      "moveDown": "Bajar procesador",
+      "toggleModule": "Activar o desactivar {{module}}",
+      "voiceIsoShort": "Voz",
+      "modules": {
+        "voiceIsolation": "Aislamiento de voz",
+        "noiseGate": "Puerta de ruido",
+        "deEsser": "De-Esser",
+        "parametricEq": "EQ paramétrico",
+        "compressor": "Compresor",
+        "loudnessNormalizer": "Normalización de sonoridad",
+        "limiter": "Limitador brickwall"
+      },
+      "voiceIsolation": {
+        "amount": "Aislamiento",
+        "hint": "Reducción de ruido de diálogos y aislamiento de voz local en tiempo real.",
+        "stripKnob": "Aislamiento de voz de {{name}}"
+      },
+      "parametricEq": {
+        "outputGain": "Salida",
+        "bandLabel": "Banda {{index}}",
+        "freq": "Frec.",
+        "gain": "Gan.",
+        "q": "Q",
+        "types": {
+          "high-pass": "Paso alto",
+          "low-shelf": "Realce graves",
+          "peaking": "Campana",
+          "high-shelf": "Realce agudos",
+          "low-pass": "Paso bajo",
+          "notch": "Muesca"
+        }
+      },
+      "compressor": {
+        "gainReduction": "Reducción de ganancia",
+        "threshold": "Umbral",
+        "ratio": "Relación",
+        "attack": "Ataque",
+        "release": "Relajación",
+        "knee": "Curva",
+        "makeup": "Compensación",
+        "sidechain": "Sidechain",
+        "sidechainNone": "Interno"
+      },
+      "limiter": {
+        "ceiling": "Techo",
+        "release": "Relajación",
+        "lookahead": "Anticipación"
+      },
+      "noiseGate": {
+        "threshold": "Umbral",
+        "range": "Rango",
+        "attack": "Ataque",
+        "hold": "Retención",
+        "release": "Relajación",
+        "hysteresis": "Histéresis"
+      },
+      "deEsser": {
+        "frequency": "Frecuencia",
+        "threshold": "Umbral",
+        "maxReduction": "Reducción máx.",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "Objetivo",
+        "truePeakGuard": "Techo TP",
+        "apply": "Normalizar sonoridad"
+      }
     }
   }
 }

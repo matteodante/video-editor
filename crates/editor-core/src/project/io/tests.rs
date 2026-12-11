@@ -788,3 +788,189 @@ fn newly_added_or_renamed_composition_in_patch_strips_engine_owned_state() {
         }
     }
 }
+
+#[test]
+fn channel_strip_dsp_round_trips_and_is_preserved_as_engine_owned_with_undo_redo() {
+    use crate::audio_dsp::{
+        ChannelStripDsp, ChannelStripDspPatch, CompressorConfig, DspProcessorKind,
+        VoiceIsolationConfig,
+    };
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let initial = r#"{
+        "schemaVersion": "2.1",
+        "id": "dsp-proj",
+        "name": "DSP",
+        "metadata": { "width": 320, "height": 180, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "a1", "order": 0, "volume": 0 },
+                { "id": "a2", "order": 1, "volume": 0 }
+            ],
+            "items": [],
+            "audioBuses": [
+                { "id": "dx", "name": "Dialogue", "volume": 0 }
+            ]
+        }
+    }"#;
+
+    let mut session = Session::from_json(initial, 1).unwrap();
+    let baseline_json = session.to_json().unwrap();
+
+    // 1. Update DSP on track a1 (voice isolation + compressor sidechained to a2).
+    session
+        .apply(
+            Command::UpdateStripDsp {
+                strip_id: "a1".into(),
+                patch: Box::new(ChannelStripDspPatch {
+                    voice_isolation: Some(VoiceIsolationConfig {
+                        enabled: true,
+                        amount: 0.75,
+                    }),
+                    compressor: Some(CompressorConfig {
+                        enabled: true,
+                        threshold_db: -20.0,
+                        ratio: 4.0,
+                        sidechain_strip_id: Some("a2".into()),
+                        ..CompressorConfig::default()
+                    }),
+                    ..ChannelStripDspPatch::default()
+                }),
+            },
+            None,
+        )
+        .unwrap();
+
+    // 2. Reorder & normalize loudness on submix bus dx.
+    let custom_order = vec![
+        DspProcessorKind::ParametricEq,
+        DspProcessorKind::Compressor,
+        DspProcessorKind::VoiceIsolation,
+    ];
+    session
+        .apply(
+            Command::ReorderStripDsp {
+                strip_id: "dx".into(),
+                order: custom_order.clone(),
+            },
+            None,
+        )
+        .unwrap();
+    session
+        .apply(
+            Command::NormalizeStripLoudness {
+                strip_id: "dx".into(),
+                target_lufs: -14.0,
+                measured_lufs: -21.5,
+                true_peak_limit_dbtp: Some(-1.0),
+                measured_true_peak_dbtp: Some(-3.0),
+            },
+            None,
+        )
+        .unwrap();
+    session
+        .apply(
+            Command::BypassStripDsp {
+                strip_id: "dx".into(),
+                bypass: true,
+                processor: Some(DspProcessorKind::Limiter),
+            },
+            None,
+        )
+        .unwrap();
+
+    // 3. Round-trip through 2.1 project JSON.
+    let saved = session.to_json().unwrap();
+    let reparsed = Project::parse(&saved).unwrap();
+    assert!(reparsed.warnings.is_empty(), "{:?}", reparsed.warnings);
+    assert_eq!(
+        reparsed.timeline.tracks[0]
+            .routing
+            .dsp
+            .voice_isolation
+            .amount,
+        0.75
+    );
+    assert_eq!(
+        reparsed.timeline.tracks[0]
+            .routing
+            .dsp
+            .compressor
+            .sidechain_strip_id
+            .as_deref(),
+        Some("a2")
+    );
+    assert_eq!(
+        reparsed.timeline.audio_buses[0].routing.dsp.order[..3],
+        custom_order[..]
+    );
+    assert_eq!(
+        reparsed.timeline.audio_buses[0]
+            .routing
+            .dsp
+            .loudness_normalizer
+            .target_lufs,
+        -14.0
+    );
+    assert_eq!(
+        reparsed.timeline.audio_buses[0]
+            .routing
+            .dsp
+            .loudness_normalizer
+            .measured_lufs,
+        Some(-21.5)
+    );
+
+    // 4. AudioPlan resolves compressor sidechain strip index accurately.
+    let plan = reparsed.audio().unwrap();
+    assert_eq!(plan.strips[0].sidechain_source, Some(1));
+
+    // 5. Compat JSON patch from a stale UI document preserves engine-owned DSP state.
+    let stale_patch = serde_json::json!({
+        "ops": [
+            {"op": "upsert", "in": "tracks", "value": {"id": "a1", "order": 0, "volume": -3}}
+        ]
+    })
+    .to_string();
+    let (patched, patched_json) =
+        apply_compat_json_patch(&reparsed, Some(initial), &stale_patch).unwrap();
+    let patched_reparsed = Project::parse(&patched_json).unwrap();
+    for p in [&patched, &patched_reparsed] {
+        assert_eq!(
+            p.timeline.tracks[0].routing.dsp,
+            reparsed.timeline.tracks[0].routing.dsp
+        );
+        assert_eq!(
+            p.timeline.audio_buses[0].routing.dsp,
+            reparsed.timeline.audio_buses[0].routing.dsp
+        );
+    }
+
+    // 6. Reject self-sidechaining.
+    let self_sc = session.apply(
+        Command::SetStripDsp {
+            strip_id: "a1".into(),
+            dsp: Box::new(ChannelStripDsp {
+                compressor: CompressorConfig {
+                    enabled: true,
+                    sidechain_strip_id: Some("a1".into()),
+                    ..CompressorConfig::default()
+                },
+                ..ChannelStripDsp::default()
+            }),
+        },
+        None,
+    );
+    assert!(self_sc.is_err());
+
+    // 7. Exact inverse undo/redo back to baseline and forward again.
+    for _ in 0..4 {
+        session.undo(None).unwrap();
+    }
+    assert_eq!(session.to_json().unwrap(), baseline_json);
+    for _ in 0..4 {
+        session.redo(None).unwrap();
+    }
+    assert_eq!(session.to_json().unwrap(), saved);
+}

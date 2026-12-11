@@ -93,6 +93,82 @@
       },
       "apply": "映射声道",
       "cancel": "取消"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "{{name}} 的 DSP 机架",
+      "rackTitle": "{{name}} — DSP 机架",
+      "activeSummary": "{{count}} 个已启用",
+      "bypassAll": "旁通全部 DSP",
+      "resetRack": "重置 DSP 机架",
+      "moveUp": "上移处理器",
+      "moveDown": "下移处理器",
+      "toggleModule": "切换 {{module}}",
+      "voiceIsoShort": "人声",
+      "modules": {
+        "voiceIsolation": "人声分离",
+        "noiseGate": "噪声门",
+        "deEsser": "去齿音",
+        "parametricEq": "参数均衡器",
+        "compressor": "压缩器",
+        "loudnessNormalizer": "响度标准化",
+        "limiter": "砖墙限制器"
+      },
+      "voiceIsolation": {
+        "amount": "分离强度",
+        "hint": "无需上传云端的本地实时对白降噪与人声分离。",
+        "stripKnob": "{{name}} 的人声分离"
+      },
+      "parametricEq": {
+        "outputGain": "输出",
+        "bandLabel": "频段 {{index}}",
+        "freq": "频率",
+        "gain": "增益",
+        "q": "Q",
+        "types": {
+          "high-pass": "高通",
+          "low-shelf": "低频搁架",
+          "peaking": "峰值",
+          "high-shelf": "高频搁架",
+          "low-pass": "低通",
+          "notch": "陷波"
+        }
+      },
+      "compressor": {
+        "gainReduction": "增益衰减",
+        "threshold": "阈值",
+        "ratio": "压缩比",
+        "attack": "启动",
+        "release": "释放",
+        "knee": "拐点",
+        "makeup": "补偿",
+        "sidechain": "侧链",
+        "sidechainNone": "内部"
+      },
+      "limiter": {
+        "ceiling": "上限",
+        "release": "释放",
+        "lookahead": "预读"
+      },
+      "noiseGate": {
+        "threshold": "阈值",
+        "range": "衰减范围",
+        "attack": "启动",
+        "hold": "保持",
+        "release": "释放",
+        "hysteresis": "滞回"
+      },
+      "deEsser": {
+        "frequency": "中心频率",
+        "threshold": "阈值",
+        "maxReduction": "最大衰减",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "目标响度",
+        "truePeakGuard": "真峰值上限",
+        "apply": "标准化响度"
+      }
     }
   }
 }

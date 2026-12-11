@@ -93,6 +93,82 @@
       },
       "apply": "Map channels",
       "cancel": "Cancel"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "DSP rack for {{name}}",
+      "rackTitle": "{{name}} — DSP Rack",
+      "activeSummary": "{{count}} active",
+      "bypassAll": "Bypass all DSP",
+      "resetRack": "Reset DSP rack",
+      "moveUp": "Move processor up",
+      "moveDown": "Move processor down",
+      "toggleModule": "Toggle {{module}}",
+      "voiceIsoShort": "Voice",
+      "modules": {
+        "voiceIsolation": "Voice Isolation",
+        "noiseGate": "Noise Gate",
+        "deEsser": "De-Esser",
+        "parametricEq": "Parametric EQ",
+        "compressor": "Compressor",
+        "loudnessNormalizer": "Loudness Normalize",
+        "limiter": "Brickwall Limiter"
+      },
+      "voiceIsolation": {
+        "amount": "Isolation",
+        "hint": "Local real-time dialogue denoise and voice isolation (zero cloud upload).",
+        "stripKnob": "Voice isolation for {{name}}"
+      },
+      "parametricEq": {
+        "outputGain": "Output",
+        "bandLabel": "Band {{index}}",
+        "freq": "Freq",
+        "gain": "Gain",
+        "q": "Q",
+        "types": {
+          "high-pass": "High-Pass",
+          "low-shelf": "Low Shelf",
+          "peaking": "Bell",
+          "high-shelf": "High Shelf",
+          "low-pass": "Low-Pass",
+          "notch": "Notch"
+        }
+      },
+      "compressor": {
+        "gainReduction": "Gain Reduction",
+        "threshold": "Threshold",
+        "ratio": "Ratio",
+        "attack": "Attack",
+        "release": "Release",
+        "knee": "Knee",
+        "makeup": "Makeup",
+        "sidechain": "Sidechain",
+        "sidechainNone": "Internal"
+      },
+      "limiter": {
+        "ceiling": "Ceiling",
+        "release": "Release",
+        "lookahead": "Lookahead"
+      },
+      "noiseGate": {
+        "threshold": "Threshold",
+        "range": "Range",
+        "attack": "Attack",
+        "hold": "Hold",
+        "release": "Release",
+        "hysteresis": "Hysteresis"
+      },
+      "deEsser": {
+        "frequency": "Center Freq",
+        "threshold": "Threshold",
+        "maxReduction": "Max Reduction",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "Target",
+        "truePeakGuard": "TP Ceiling",
+        "apply": "Normalize loudness"
+      }
     }
   }
 }

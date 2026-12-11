@@ -20,7 +20,7 @@ const ENGINE_METADATA_KEYS: &[&str] = &["workingFormat", "colorManagement"];
 /// Fields the engine owns on tracks and items (mixer routing, channel maps, template control overrides); a prior
 /// document's copy never overrides the engine's (an absent key means "default", so merging an old value back would
 /// undo a reset).
-const ENGINE_TRACK_KEYS: &[&str] = &["pan", "outputBusId", "sends", "automation"];
+const ENGINE_TRACK_KEYS: &[&str] = &["pan", "outputBusId", "sends", "automation", "dsp"];
 const ENGINE_ITEM_KEYS: &[&str] = &["audioChannelMap", "compositionControlOverrides"];
 
 pub fn apply_compat_json_patch(

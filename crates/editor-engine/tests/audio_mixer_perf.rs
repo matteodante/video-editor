@@ -303,3 +303,220 @@ fn sixteen_tracks_and_four_buses_mix_within_budget_and_play_without_underruns() 
     );
     assert_eq!(end.underruns, 0, "ring underruns while playing");
 }
+
+#[test]
+fn sixteen_tracks_with_eight_active_dsp_strips_and_voice_isolation_mix_within_budget() {
+    use editor_core::audio_dsp::{
+        ChannelStripDsp, CompressorConfig, DeEsserConfig, EqBandType, LimiterConfig,
+        LoudnessNormalizerConfig, NoiseGateConfig, ParametricEqBandConfig, ParametricEqConfig,
+        VoiceIsolationConfig,
+    };
+    use editor_engine::audio_mixer::AudioMixer;
+
+    const PR19_P99_LIMIT_MS: f64 = 5.0;
+    const MEASURED_BLOCKS: usize = 600;
+
+    let m = media();
+    let active_dsp = ChannelStripDsp {
+        bypass: false,
+        voice_isolation: VoiceIsolationConfig {
+            enabled: true,
+            amount: 0.85,
+        },
+        parametric_eq: ParametricEqConfig {
+            enabled: true,
+            output_gain_db: 0.5,
+            bands: vec![
+                ParametricEqBandConfig {
+                    enabled: true,
+                    kind: EqBandType::HighPass,
+                    freq_hz: 85.0,
+                    gain_db: 0.0,
+                    q: 0.707,
+                },
+                ParametricEqBandConfig {
+                    enabled: true,
+                    kind: EqBandType::LowShelf,
+                    freq_hz: 150.0,
+                    gain_db: -2.0,
+                    q: 0.707,
+                },
+                ParametricEqBandConfig {
+                    enabled: true,
+                    kind: EqBandType::Peaking,
+                    freq_hz: 1_800.0,
+                    gain_db: 2.5,
+                    q: 1.4,
+                },
+                ParametricEqBandConfig {
+                    enabled: true,
+                    kind: EqBandType::HighShelf,
+                    freq_hz: 9_000.0,
+                    gain_db: 1.5,
+                    q: 0.707,
+                },
+            ],
+        },
+        compressor: CompressorConfig {
+            enabled: true,
+            threshold_db: -22.0,
+            ratio: 3.5,
+            attack_ms: 8.0,
+            release_ms: 110.0,
+            knee_db: 4.0,
+            makeup_gain_db: 2.0,
+            sidechain_strip_id: None,
+        },
+        limiter: LimiterConfig {
+            enabled: true,
+            ceiling_dbtp: -1.0,
+            release_ms: 50.0,
+            lookahead_ms: 5.0,
+        },
+        noise_gate: NoiseGateConfig {
+            enabled: true,
+            threshold_db: -48.0,
+            range_db: -36.0,
+            attack_ms: 2.0,
+            hold_ms: 40.0,
+            release_ms: 120.0,
+            hysteresis_db: 4.0,
+        },
+        de_esser: DeEsserConfig {
+            enabled: true,
+            frequency_hz: 6_500.0,
+            q: 2.0,
+            threshold_db: -26.0,
+            max_reduction_db: 8.0,
+            attack_ms: 1.0,
+            release_ms: 60.0,
+        },
+        loudness_normalizer: LoudnessNormalizerConfig {
+            enabled: true,
+            target_lufs: -14.0,
+            true_peak_limit_dbtp: -1.0,
+            measured_lufs: Some(-20.0),
+            measured_true_peak_dbtp: Some(-4.0),
+        },
+        ..ChannelStripDsp::default()
+    };
+    let dsp_json = serde_json::to_string(&active_dsp).unwrap();
+
+    // 16 tracks + 4 submix buses; tracks 0..8 run the full 7-processor DSP rack + local voice isolation.
+    let mut tracks = Vec::new();
+    let mut items = Vec::new();
+    for t in 0..16_usize {
+        let output = match t {
+            0..=7 => r#""outputBusId": "dx""#,
+            8..=11 => r#""outputBusId": "amb""#,
+            _ => r#""outputBusId": "stems""#,
+        };
+        let dsp_field = if t < 8 {
+            format!(r#", "dsp": {dsp_json}"#)
+        } else {
+            String::new()
+        };
+        tracks.push(format!(
+            r#"{{"id": "t{t}", "order": {t}, "volume": -6, {output}{dsp_field}}}"#
+        ));
+        let (media_id, map) = match t {
+            0..=7 => ("eight", format!(r#", "audioChannelMap": [{t}]"#)),
+            8..=11 => ("four", format!(r#", "audioChannelMap": [{}]"#, t - 8)),
+            12..=13 => ("music", String::new()),
+            _ => ("bed", String::new()),
+        };
+        let clip_frames = (SECONDS * FPS) as i64;
+        items.push(format!(
+            r#"{{"id": "c{t}", "trackId": "t{t}", "from": 0, "durationInFrames": {clip_frames},
+                "type": "audio", "mediaId": "{media_id}"{map}}}"#
+        ));
+    }
+    let buses = r#"[{"id": "dx", "outputBusId": "stems"}, {"id": "amb", "outputBusId": "stems"},
+                    {"id": "stems", "volume": -3}, {"id": "fx", "volume": -9}]"#;
+    let p = Project::parse(&format!(
+        r#"{{"schemaVersion": "2.1", "id": "perf-pr19", "name": "perf-pr19",
+            "metadata": {{ "width": 320, "height": 180, "fps": {FPS} }},
+            "timeline": {{ "tracks": [{}], "items": [{}], "audioBuses": {buses} }} }}"#,
+        tracks.join(","),
+        items.join(",")
+    ))
+    .unwrap();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+
+    let plan = Arc::new(p.audio().unwrap());
+    assert_eq!(plan.strips.len(), 20);
+
+    // 1. Direct synchronous benchmark of 600 x 512-sample blocks (6.4 s of 48 kHz audio)
+    //    with open-ahead decoders pre-warmed.
+    let mut mixer = AudioMixer::new(Arc::clone(&plan), m.files.clone());
+    mixer.enable_open_ahead();
+    mixer.seek(0);
+    assert!(mixer.wait_ready_at(0, BLOCK_FRAMES, Duration::from_secs(5)));
+
+    let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+    // Warm up 16 blocks so caches and STFT rings are steady-state.
+    for b in 0..16_u64 {
+        mixer.mix_block(b * BLOCK_FRAMES as u64, &mut block, 1.0, false);
+    }
+
+    let mut times_ms = Vec::with_capacity(MEASURED_BLOCKS);
+    for b in 16..(16 + MEASURED_BLOCKS as u64) {
+        let t0 = Instant::now();
+        mixer.mix_block(b * BLOCK_FRAMES as u64, &mut block, 1.0, false);
+        times_ms.push(t0.elapsed().as_secs_f64() * 1_000.0);
+    }
+    times_ms.sort_by(f64::total_cmp);
+    let pct = |q: f64| -> f64 {
+        let idx = ((q * times_ms.len() as f64).ceil() as usize)
+            .saturating_sub(1)
+            .min(times_ms.len() - 1);
+        times_ms[idx]
+    };
+    let p50 = pct(0.50);
+    let p95 = pct(0.95);
+    let p99 = pct(0.99);
+    let max_ms = *times_ms.last().unwrap();
+
+    // 2. Worker playback verification (3 s) for zero underruns and zero inline opens.
+    let out = AudioOutput::spawn_headless(Arc::clone(&plan), m.files.clone());
+    out.set_monitor(1.0, true);
+    std::thread::sleep(Duration::from_millis(250));
+    out.play_from_frame(0);
+    std::thread::sleep(Duration::from_secs(3));
+    let telem = out.telemetry();
+    let timing = out.clock().mix_timing();
+    out.pause();
+    drop(out);
+
+    println!(
+        r#"{{
+  "test": "PR-19 16 tracks + 8 active DSP strips + voice isolation (48 kHz, BLOCK_FRAMES=512)",
+  "blocks": {MEASURED_BLOCKS},
+  "directMixMs": {{ "p50": {p50:.3}, "p95": {p95:.3}, "p99": {p99:.3}, "max": {max_ms:.3}, "limit": {PR19_P99_LIMIT_MS} }},
+  "workerMixMs": {{ "blocks": {}, "p50": {:.3}, "p95": {:.3}, "p99": {:.3}, "max": {:.3}, "inlineOpens": {}, "underruns": {} }}
+}}"#,
+        timing.blocks,
+        timing.p50_ms,
+        timing.p95_ms,
+        timing.p99_ms,
+        timing.max_ms,
+        timing.inline_opens,
+        telem.underruns,
+    );
+
+    assert_eq!(mixer.inline_opens(), 0, "no inline decoder opens");
+    assert_eq!(
+        timing.inline_opens, 0,
+        "worker must not open decoders inline"
+    );
+    assert_eq!(telem.underruns, 0, "zero audio underruns");
+    assert!(
+        p99 <= PR19_P99_LIMIT_MS,
+        "PR-19 p99 block mix time {p99:.3} ms exceeded {PR19_P99_LIMIT_MS} ms"
+    );
+    assert!(
+        timing.p99_ms <= PR19_P99_LIMIT_MS,
+        "PR-19 worker p99 block mix time {:.3} ms exceeded {PR19_P99_LIMIT_MS} ms",
+        timing.p99_ms
+    );
+}

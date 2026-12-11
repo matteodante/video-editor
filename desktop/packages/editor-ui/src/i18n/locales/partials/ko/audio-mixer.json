@@ -93,6 +93,82 @@
       },
       "apply": "채널 매핑",
       "cancel": "취소"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "{{name}} DSP 랙",
+      "rackTitle": "{{name}} — DSP 랙",
+      "activeSummary": "{{count}}개 활성",
+      "bypassAll": "모든 DSP 바이패스",
+      "resetRack": "DSP 랙 초기화",
+      "moveUp": "프로세서 위로 이동",
+      "moveDown": "프로세서 아래로 이동",
+      "toggleModule": "{{module}} 전환",
+      "voiceIsoShort": "음성",
+      "modules": {
+        "voiceIsolation": "음성 분리",
+        "noiseGate": "노이즈 게이트",
+        "deEsser": "디에서",
+        "parametricEq": "파라메트릭 EQ",
+        "compressor": "컴프레서",
+        "loudnessNormalizer": "라우드니스 정규화",
+        "limiter": "브릭월 리미터"
+      },
+      "voiceIsolation": {
+        "amount": "분리 강도",
+        "hint": "클라우드 업로드 없는 로컬 실시간 대사 노이즈 제거 및 음성 분리.",
+        "stripKnob": "{{name}} 음성 분리"
+      },
+      "parametricEq": {
+        "outputGain": "출력",
+        "bandLabel": "밴드 {{index}}",
+        "freq": "주파수",
+        "gain": "게인",
+        "q": "Q",
+        "types": {
+          "high-pass": "하이패스",
+          "low-shelf": "로우 셸프",
+          "peaking": "벨",
+          "high-shelf": "하이 셸프",
+          "low-pass": "로우패스",
+          "notch": "노치"
+        }
+      },
+      "compressor": {
+        "gainReduction": "게인 리덕션",
+        "threshold": "임계값",
+        "ratio": "비율",
+        "attack": "어택",
+        "release": "릴리즈",
+        "knee": "니",
+        "makeup": "메이크업",
+        "sidechain": "사이드체인",
+        "sidechainNone": "내부"
+      },
+      "limiter": {
+        "ceiling": "상한",
+        "release": "릴리즈",
+        "lookahead": "선행 예측"
+      },
+      "noiseGate": {
+        "threshold": "임계값",
+        "range": "범위",
+        "attack": "어택",
+        "hold": "홀드",
+        "release": "릴리즈",
+        "hysteresis": "히스테리시스"
+      },
+      "deEsser": {
+        "frequency": "중심 주파수",
+        "threshold": "임계값",
+        "maxReduction": "최대 감쇄",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "목표치",
+        "truePeakGuard": "TP 상한",
+        "apply": "라우드니스 정규화"
+      }
     }
   }
 }

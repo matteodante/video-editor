@@ -93,6 +93,82 @@
       },
       "apply": "Répartir les canaux",
       "cancel": "Annuler"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "Rack DSP de {{name}}",
+      "rackTitle": "{{name}} — Rack DSP",
+      "activeSummary": "{{count}} actifs",
+      "bypassAll": "Contourner tout le DSP",
+      "resetRack": "Réinitialiser le rack DSP",
+      "moveUp": "Monter le processeur",
+      "moveDown": "Descendre le processeur",
+      "toggleModule": "Activer/désactiver {{module}}",
+      "voiceIsoShort": "Voix",
+      "modules": {
+        "voiceIsolation": "Isolation vocale",
+        "noiseGate": "Noise Gate",
+        "deEsser": "Dé-esseur",
+        "parametricEq": "Égaliseur paramétrique",
+        "compressor": "Compresseur",
+        "loudnessNormalizer": "Normalisation de sonie",
+        "limiter": "Limiteur brickwall"
+      },
+      "voiceIsolation": {
+        "amount": "Isolation",
+        "hint": "Débruitage de dialogue et isolation vocale locale en temps réel sans cloud.",
+        "stripKnob": "Isolation vocale de {{name}}"
+      },
+      "parametricEq": {
+        "outputGain": "Sortie",
+        "bandLabel": "Bande {{index}}",
+        "freq": "Fréq.",
+        "gain": "Gain",
+        "q": "Q",
+        "types": {
+          "high-pass": "Passe-haut",
+          "low-shelf": "Plateau graves",
+          "peaking": "Cloche",
+          "high-shelf": "Plateau aigus",
+          "low-pass": "Passe-bas",
+          "notch": "Coupe-bande"
+        }
+      },
+      "compressor": {
+        "gainReduction": "Réduction de gain",
+        "threshold": "Seuil",
+        "ratio": "Ratio",
+        "attack": "Attaque",
+        "release": "Relâchement",
+        "knee": "Coude",
+        "makeup": "Compensation",
+        "sidechain": "Sidechain",
+        "sidechainNone": "Interne"
+      },
+      "limiter": {
+        "ceiling": "Plafond",
+        "release": "Relâchement",
+        "lookahead": "Anticipation"
+      },
+      "noiseGate": {
+        "threshold": "Seuil",
+        "range": "Plage",
+        "attack": "Attaque",
+        "hold": "Maintien",
+        "release": "Relâchement",
+        "hysteresis": "Hystérésis"
+      },
+      "deEsser": {
+        "frequency": "Fréquence",
+        "threshold": "Seuil",
+        "maxReduction": "Réduction max.",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "Cible",
+        "truePeakGuard": "Plafond TP",
+        "apply": "Normaliser la sonie"
+      }
     }
   }
 }

@@ -67,6 +67,7 @@ const TRACK_KEYS: &[&str] = &[
     "outputBusId",
     "sends",
     "automation",
+    "dsp",
 ];
 
 const COMPOSITION_KEYS: &[&str] = &[

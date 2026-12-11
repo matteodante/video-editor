@@ -6,7 +6,7 @@ use super::helpers::{
 use super::items::linked_group;
 use super::keyframes::{keyframe_to_value, kf_list, parse_keyframe};
 use crate::audio::mixer::{AudioBus, AudioSend, Automation, Routing};
-use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings, EqBandType};
+use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings, ChannelStripDsp, EqBandType};
 use crate::keyframes::UnifiedKeyframe;
 use editor_types::property::PropertyKind;
 use serde_json::{Map, Value, json};
@@ -20,6 +20,7 @@ const AUDIO_BUS_KEYS: &[&str] = &[
     "outputBusId",
     "sends",
     "automation",
+    "dsp",
 ];
 
 const AUDIO_ITEM_KEYS: &[&str] = &[
@@ -110,11 +111,21 @@ pub(super) fn routing(
             lane.sort_by(|a, b| a.frame.total_cmp(&b.frame));
         }
     }
+    let dsp = match map.get("dsp").filter(|v| !v.is_null()) {
+        None => ChannelStripDsp::default(),
+        Some(v) => {
+            let mut parsed: ChannelStripDsp = serde_json::from_value(v.clone())
+                .map_err(|e| refuse(format!("{what} has invalid `dsp`: {e}")))?;
+            parsed.sanitize();
+            parsed
+        }
+    };
     Ok(Routing {
         pan,
         output,
         sends,
         automation,
+        dsp,
     })
 }
 
@@ -191,6 +202,11 @@ pub(super) fn routing_into(m: &mut Map<String, Value>, r: &Routing) {
             "automation".into(),
             json!({ "volume": lane(&r.automation.volume), "pan": lane(&r.automation.pan) }),
         );
+    }
+    if !r.dsp.is_default()
+        && let Ok(val) = serde_json::to_value(&r.dsp)
+    {
+        m.insert("dsp".into(), val);
     }
 }
 

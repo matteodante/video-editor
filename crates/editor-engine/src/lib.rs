@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 pub mod api;
+pub mod audio_dsp;
 pub mod audio_mixer;
 pub mod audio_out;
 pub mod audio_ring;

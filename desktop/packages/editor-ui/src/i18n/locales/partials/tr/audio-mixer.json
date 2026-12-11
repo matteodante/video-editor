@@ -93,6 +93,82 @@
       },
       "apply": "Kanalları eşle",
       "cancel": "İptal"
+    },
+    "dsp": {
+      "rackButton": "DSP",
+      "openRack": "{{name}} için DSP rafı",
+      "rackTitle": "{{name}} — DSP Rafı",
+      "activeSummary": "{{count}} etkin",
+      "bypassAll": "Tüm DSP'yi atla",
+      "resetRack": "DSP rafını sıfırla",
+      "moveUp": "İşlemciyi yukarı taşı",
+      "moveDown": "İşlemciyi aşağı taşı",
+      "toggleModule": "{{module}} aç/kapat",
+      "voiceIsoShort": "Ses",
+      "modules": {
+        "voiceIsolation": "Ses Yalıtımı",
+        "noiseGate": "Gürültü Kapısı",
+        "deEsser": "De-Esser",
+        "parametricEq": "Parametrik EQ",
+        "compressor": "Kompresör",
+        "loudnessNormalizer": "Ses Yüksekliği Normalleştirme",
+        "limiter": "Brickwall Limiter"
+      },
+      "voiceIsolation": {
+        "amount": "Yalıtım",
+        "hint": "Bulut yüklemesi olmadan yerel gerçek zamanlı diyalog gürültü azaltma ve ses yalıtımı.",
+        "stripKnob": "{{name}} için ses yalıtımı"
+      },
+      "parametricEq": {
+        "outputGain": "Çıkış",
+        "bandLabel": "Bant {{index}}",
+        "freq": "Frek.",
+        "gain": "Kazanç",
+        "q": "Q",
+        "types": {
+          "high-pass": "Yüksek Geçiren",
+          "low-shelf": "Alçak Raf",
+          "peaking": "Çan",
+          "high-shelf": "Yüksek Raf",
+          "low-pass": "Alçak Geçiren",
+          "notch": "Çentik"
+        }
+      },
+      "compressor": {
+        "gainReduction": "Kazanç Azaltma",
+        "threshold": "Eşik",
+        "ratio": "Oran",
+        "attack": "Atak",
+        "release": "Bırakma",
+        "knee": "Diz",
+        "makeup": "Telafi",
+        "sidechain": "Sidechain",
+        "sidechainNone": "Dahili"
+      },
+      "limiter": {
+        "ceiling": "Tavan",
+        "release": "Bırakma",
+        "lookahead": "Öngörü"
+      },
+      "noiseGate": {
+        "threshold": "Eşik",
+        "range": "Aralık",
+        "attack": "Atak",
+        "hold": "Tutma",
+        "release": "Bırakma",
+        "hysteresis": "Histerezis"
+      },
+      "deEsser": {
+        "frequency": "Merkez Frek.",
+        "threshold": "Eşik",
+        "maxReduction": "Maks. Azaltma",
+        "q": "Q"
+      },
+      "loudnessNormalizer": {
+        "target": "Hedef",
+        "truePeakGuard": "TP Tavanı",
+        "apply": "Ses yüksekliğini normalleştir"
+      }
     }
   }
 }
