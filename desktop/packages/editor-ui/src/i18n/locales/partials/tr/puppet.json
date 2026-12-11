@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Kukla ve Çarpıtma",
+    "modeLabel": "Çarpıtma aracı modu",
+    "pinToolLabel": "Kukla iğnesi türü",
+    "pinListTitle": "İğneler ({{count}})",
+    "emptyPinsHint": "Bir kukla iğnesi yerleştirmek için tuvale tıklayın.",
+    "tabs": {
+      "puppet": "Kukla",
+      "meshWarp": "Ağ Çarpıtma",
+      "bezierWarp": "Bézier Çarpıtma",
+      "liquify": "Sıvılaştır"
+    },
+    "pinKinds": {
+      "position": "Konum",
+      "bend": "Bükme",
+      "starch": "Sertlik",
+      "overlap": "Örtüşme"
+    },
+    "mesh": {
+      "density": "Yoğunluk",
+      "expansion": "Genişletme",
+      "showOverlay": "Ağı göster"
+    },
+    "pinProps": {
+      "rotation": "Döndürme",
+      "scale": "Ölçek",
+      "amount": "Miktar",
+      "extent": "Yayılım",
+      "inFront": "Önde"
+    },
+    "meshWarp": {
+      "rows": "Satır",
+      "cols": "Sütun"
+    },
+    "bezierWarp": {
+      "hint": "Tuval üzerindeki 12 köşe ve teğet tutamacını sürükleyin.",
+      "handles": {
+        "topLeft": "Sol Üst",
+        "topRight": "Sağ Üst",
+        "bottomRight": "Sağ Alt",
+        "bottomLeft": "Sol Alt"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Sıvılaştırma fırçası",
+      "brushSize": "Fırça Boyutu",
+      "pressure": "Basınç",
+      "feather": "Yumuşatma",
+      "distortion": "Bozulma",
+      "strokeCount": "{{count}} darbe",
+      "reconstructAll": "Tümünü Yeniden Oluştur",
+      "brushes": {
+        "push": "İt",
+        "bloat": "Şişir",
+        "pucker": "Büz",
+        "twirlCw": "Saat Yönünde Burgu",
+        "twirlCcw": "Ters Yönde Burgu",
+        "reconstruct": "Yeniden Oluştur"
+      }
+    },
+    "actions": {
+      "done": "Tamam",
+      "reset": "Sıfırla",
+      "deletePin": "Kaldır"
+    }
+  }
+}

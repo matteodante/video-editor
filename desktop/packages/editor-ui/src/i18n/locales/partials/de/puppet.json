@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Marionette & Verkrümmen",
+    "modeLabel": "Verkrümmungsmodus",
+    "pinToolLabel": "Marionetten-Pin-Typ",
+    "pinListTitle": "Pins ({{count}})",
+    "emptyPinsHint": "Auf die Leinwand klicken, um einen Pin zu setzen.",
+    "tabs": {
+      "puppet": "Marionette",
+      "meshWarp": "Gitter-Verkrümmung",
+      "bezierWarp": "Bézier-Verkrümmung",
+      "liquify": "Verflüssigen"
+    },
+    "pinKinds": {
+      "position": "Position",
+      "bend": "Biegen",
+      "starch": "Stärke",
+      "overlap": "Überlappung"
+    },
+    "mesh": {
+      "density": "Dichte",
+      "expansion": "Erweiterung",
+      "showOverlay": "Netz anzeigen"
+    },
+    "pinProps": {
+      "rotation": "Drehung",
+      "scale": "Skalierung",
+      "amount": "Stärke",
+      "extent": "Ausdehnung",
+      "inFront": "Vordergrund"
+    },
+    "meshWarp": {
+      "rows": "Zeilen",
+      "cols": "Spalten"
+    },
+    "bezierWarp": {
+      "hint": "Ziehe die 12 Eck- und Tangenten-Griffe auf der Leinwand.",
+      "handles": {
+        "topLeft": "Oben links",
+        "topRight": "Oben rechts",
+        "bottomRight": "Unten rechts",
+        "bottomLeft": "Unten links"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Verflüssigen-Pinsel",
+      "brushSize": "Pinselgröße",
+      "pressure": "Druck",
+      "feather": "Weiche Kante",
+      "distortion": "Verzerrung",
+      "strokeCount": "{{count}} Striche",
+      "reconstructAll": "Alles rekonstruieren",
+      "brushes": {
+        "push": "Schieben",
+        "bloat": "Aufblasen",
+        "pucker": "Zusammenziehen",
+        "twirlCw": "Strudel rechts",
+        "twirlCcw": "Strudel links",
+        "reconstruct": "Rekonstruieren"
+      }
+    },
+    "actions": {
+      "done": "Fertig",
+      "reset": "Zurücksetzen",
+      "deletePin": "Entfernen"
+    }
+  }
+}

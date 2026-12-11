@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use editor_gpu::effect_chain::EFFECT_SHADERS;
+use editor_gpu::effects::liquify::{LIQUIFY_UNIFORM_BYTES, LIQUIFY_WGSL};
+use editor_gpu::effects::mesh_warp::{MESH_WARP_UNIFORM_BYTES, MESH_WARP_WGSL};
+use editor_gpu::effects::puppet::{PUPPET_MESH_WGSL, PUPPET_UNIFORM_BYTES};
 use editor_gpu::styles::SHADERS as STYLE_SHADERS;
 use editor_gpu::transitions::SHADERS as TRANSITION_SHADERS;
 use editor_gpu::working::{FLOAT32_MARKER, WorkingFormat, shader_source};
@@ -155,6 +158,34 @@ fn style_uniform_buffers_are_exactly_their_wgsl_structs() {
             "shader `{}` packs {} uniform bytes",
             shader.id,
             shader.uniform_size
+        );
+    }
+}
+
+#[test]
+fn warp_shader_uniform_buffers_match_naga_layout_and_float32_variants() {
+    let warp_shaders = [
+        ("puppet_mesh", PUPPET_MESH_WGSL, PUPPET_UNIFORM_BYTES),
+        ("mesh_warp", MESH_WARP_WGSL, MESH_WARP_UNIFORM_BYTES),
+        ("liquify", LIQUIFY_WGSL, LIQUIFY_UNIFORM_BYTES),
+    ];
+    for (id, source, uniform_size) in warp_shaders {
+        validate_uniform_layouts(id, source, uniform_size);
+        let f32_src = shader_source(WorkingFormat::Float32, source);
+        validate_uniform_layouts(&format!("{id}_float32"), &f32_src, uniform_size);
+        let module = naga::front::wgsl::parse_str(source).unwrap();
+        let mut layouter = naga::proc::Layouter::default();
+        layouter.update(module.to_ctx()).unwrap();
+        let sizes: Vec<u64> = module
+            .global_variables
+            .iter()
+            .filter(|(_, var)| var.space == naga::AddressSpace::Uniform)
+            .map(|(_, var)| u64::from(layouter[var.ty].size))
+            .collect();
+        assert_eq!(
+            sizes,
+            [uniform_size],
+            "warp shader `{id}` packs {uniform_size} uniform bytes"
         );
     }
 }

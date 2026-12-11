@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Marioneta y Deformación",
+    "modeLabel": "Modo de herramienta de deformación",
+    "pinToolLabel": "Tipo de pin de marioneta",
+    "pinListTitle": "Pines ({{count}})",
+    "emptyPinsHint": "Haz clic en el lienzo para colocar un pin.",
+    "tabs": {
+      "puppet": "Marioneta",
+      "meshWarp": "Deformación de Malla",
+      "bezierWarp": "Deformación Bézier",
+      "liquify": "Licuar"
+    },
+    "pinKinds": {
+      "position": "Posición",
+      "bend": "Curvatura",
+      "starch": "Rigidez",
+      "overlap": "Superposición"
+    },
+    "mesh": {
+      "density": "Densidad",
+      "expansion": "Expansión",
+      "showOverlay": "Mostrar malla"
+    },
+    "pinProps": {
+      "rotation": "Rotación",
+      "scale": "Escala",
+      "amount": "Cantidad",
+      "extent": "Extensión",
+      "inFront": "Al frente"
+    },
+    "meshWarp": {
+      "rows": "Filas",
+      "cols": "Columnas"
+    },
+    "bezierWarp": {
+      "hint": "Arrastra las 12 esquinas y manejadores tangentes en el lienzo.",
+      "handles": {
+        "topLeft": "Superior izquierda",
+        "topRight": "Superior derecha",
+        "bottomRight": "Inferior derecha",
+        "bottomLeft": "Inferior izquierda"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Pincel de licuar",
+      "brushSize": "Tamaño de pincel",
+      "pressure": "Presión",
+      "feather": "Calado",
+      "distortion": "Distorsión",
+      "strokeCount": "{{count}} trazos",
+      "reconstructAll": "Reconstruir todo",
+      "brushes": {
+        "push": "Empujar",
+        "bloat": "Inflar",
+        "pucker": "Fruncir",
+        "twirlCw": "Molinete horario",
+        "twirlCcw": "Molinete antihorario",
+        "reconstruct": "Reconstruir"
+      }
+    },
+    "actions": {
+      "done": "Listo",
+      "reset": "Restablecer",
+      "deletePin": "Eliminar"
+    }
+  }
+}

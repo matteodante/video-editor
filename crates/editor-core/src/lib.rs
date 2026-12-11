@@ -24,6 +24,7 @@ pub mod pin;
 pub mod preview;
 pub mod project;
 pub mod property_registry;
+pub mod puppet;
 pub mod render_plan;
 pub mod scene3d;
 pub mod session;

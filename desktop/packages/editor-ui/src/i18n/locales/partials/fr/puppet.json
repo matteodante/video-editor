@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "Marionnette & Déformation",
+    "modeLabel": "Mode d'outil de déformation",
+    "pinToolLabel": "Type de coin marionnette",
+    "pinListTitle": "Coins ({{count}})",
+    "emptyPinsHint": "Cliquez sur le canevas pour placer un coin.",
+    "tabs": {
+      "puppet": "Marionnette",
+      "meshWarp": "Déformation Maillage",
+      "bezierWarp": "Déformation Bézier",
+      "liquify": "Fluidité"
+    },
+    "pinKinds": {
+      "position": "Position",
+      "bend": "Courbure",
+      "starch": "Rigidité",
+      "overlap": "Chevauchement"
+    },
+    "mesh": {
+      "density": "Densité",
+      "expansion": "Expansion",
+      "showOverlay": "Afficher le maillage"
+    },
+    "pinProps": {
+      "rotation": "Rotation",
+      "scale": "Échelle",
+      "amount": "Intensité",
+      "extent": "Étendue",
+      "inFront": "Au premier plan"
+    },
+    "meshWarp": {
+      "rows": "Lignes",
+      "cols": "Colonnes"
+    },
+    "bezierWarp": {
+      "hint": "Faites glisser les 12 coins et poignées tangentes sur le canevas.",
+      "handles": {
+        "topLeft": "Haut gauche",
+        "topRight": "Haut droite",
+        "bottomRight": "Bas droite",
+        "bottomLeft": "Bas gauche"
+      }
+    },
+    "liquify": {
+      "brushLabel": "Pinceau Fluidité",
+      "brushSize": "Taille du pinceau",
+      "pressure": "Pression",
+      "feather": "Contour progressif",
+      "distortion": "Distorsion",
+      "strokeCount": "{{count}} traits",
+      "reconstructAll": "Tout reconstruire",
+      "brushes": {
+        "push": "Pousser",
+        "bloat": "Dilatation",
+        "pucker": "Contraction",
+        "twirlCw": "Tourbillon horaire",
+        "twirlCcw": "Tourbillon antihoraire",
+        "reconstruct": "Reconstruire"
+      }
+    },
+    "actions": {
+      "done": "Terminé",
+      "reset": "Réinitialiser",
+      "deletePin": "Supprimer"
+    }
+  }
+}

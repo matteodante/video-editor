@@ -1,0 +1,68 @@
+{
+  "puppet": {
+    "title": "퍼펫 및 왜곡",
+    "modeLabel": "왜곡 도구 모드",
+    "pinToolLabel": "퍼펫 핀 유형",
+    "pinListTitle": "핀 ({{count}})",
+    "emptyPinsHint": "캔버스를 클릭하여 퍼펫 핀을 배치하세요.",
+    "tabs": {
+      "puppet": "퍼펫",
+      "meshWarp": "메시 왜곡",
+      "bezierWarp": "베지어 왜곡",
+      "liquify": "유동화"
+    },
+    "pinKinds": {
+      "position": "위치",
+      "bend": "구부리기",
+      "starch": "고정",
+      "overlap": "겹침"
+    },
+    "mesh": {
+      "density": "밀도",
+      "expansion": "확장",
+      "showOverlay": "메시 표시"
+    },
+    "pinProps": {
+      "rotation": "회전",
+      "scale": "크기",
+      "amount": "강도",
+      "extent": "범위",
+      "inFront": "앞쪽 깊이"
+    },
+    "meshWarp": {
+      "rows": "행",
+      "cols": "열"
+    },
+    "bezierWarp": {
+      "hint": "캔버스에서 12개의 모서리와 접선 핸들을 드래그하세요.",
+      "handles": {
+        "topLeft": "왼쪽 위",
+        "topRight": "오른쪽 위",
+        "bottomRight": "오른쪽 아래",
+        "bottomLeft": "왼쪽 아래"
+      }
+    },
+    "liquify": {
+      "brushLabel": "유동화 브러시",
+      "brushSize": "브러시 크기",
+      "pressure": "압력",
+      "feather": "페더",
+      "distortion": "왜곡률",
+      "strokeCount": "스트로크 {{count}}개",
+      "reconstructAll": "전체 복원",
+      "brushes": {
+        "push": "밀기",
+        "bloat": "팽창",
+        "pucker": "오목",
+        "twirlCw": "시계 방향 소용돌이",
+        "twirlCcw": "반시계 방향 소용돌이",
+        "reconstruct": "복원"
+      }
+    },
+    "actions": {
+      "done": "완료",
+      "reset": "초기화",
+      "deletePin": "제거"
+    }
+  }
+}
