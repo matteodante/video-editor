@@ -15,7 +15,8 @@ use super::{
     DEFAULT_FPS, DEFAULT_HEIGHT, DEFAULT_WIDTH, ImportedProject, InterchangeError,
     InterchangeFormat, InterchangeOptions, InterchangeResult, InterchangeWarning, ProjectBuilder,
     TimelineMarker, basename_of, clamp_speed_with_warning, map_transition_presentation,
-    partition_project_tracks, sanitize_fps, warn_unrepresented_project_features,
+    partition_project_tracks, rational_to_frames, sanitize_fps,
+    warn_unrepresented_project_features,
 };
 
 const MAX_EDL_LINES: usize = 500_000;
@@ -232,7 +233,9 @@ pub fn export_edl(
 
             let (media_id, src_in, speed, has_curve) = match &layer.content {
                 Content::Video { media_id, clip, .. } => {
-                    let s_in = clip.span_source_start.round().max(0.0) as i64;
+                    let src_fps = sanitize_fps(clip.source_fps.unwrap_or(fps));
+                    let s_in =
+                        rational_to_frames(clip.span_source_start.max(0.0), src_fps, fps).max(0);
                     let sp = clip.timing.speed.unwrap_or(1.0);
                     (
                         media_id.as_str(),
@@ -326,7 +329,8 @@ pub fn export_edl(
             let rec_in = item.from.max(0);
             let dur = item.duration_in_frames.max(1);
             let rec_out = rec_in.saturating_add(dur);
-            let src_in = item.source_start_exact.round().max(0.0) as i64;
+            let src_fps = sanitize_fps(item.source_fps.unwrap_or(fps));
+            let src_in = rational_to_frames(item.source_start_exact.max(0.0), src_fps, fps).max(0);
             let speed = if item.speed.is_finite() && item.speed > 0.0 {
                 item.speed
             } else {
@@ -747,15 +751,9 @@ pub fn import_edl(
 
         if ev.has_video {
             let track_id = builder.ensure_track("track-v1", 0.0);
-            let clip_id = ev
-                .clip_name
-                .clone()
-                .unwrap_or_else(|| format!("edl-v-{:03}", ev.event_num));
-            let unique_id = if builder.layers.iter().any(|l| l.id == clip_id) {
-                builder.next_clip_id("edl-v")
-            } else {
-                clip_id
-            };
+            let fallback_name = format!("edl-v-{:03}", ev.event_num);
+            let preferred = ev.clip_name.as_deref().unwrap_or(fallback_name.as_str());
+            let unique_id = builder.unique_clip_id(Some(preferred), "edl-v");
             let embedded_muted = ev.audio_channels.is_empty();
             builder.push_video_clip(
                 unique_id.clone(),
@@ -810,15 +808,9 @@ pub fn import_edl(
             for &ch in &ev.audio_channels {
                 let track_id = format!("track-a{ch}");
                 builder.ensure_track(&track_id, 100.0 + ch as f64);
-                let base_id = ev
-                    .clip_name
-                    .clone()
-                    .unwrap_or_else(|| format!("edl-a{ch}-{:03}", ev.event_num));
-                let unique_id = if builder.audio.iter().any(|a| a.id == base_id) {
-                    builder.next_clip_id(&format!("edl-a{ch}"))
-                } else {
-                    base_id
-                };
+                let fallback_name = format!("edl-a{ch}-{:03}", ev.event_num);
+                let preferred = ev.clip_name.as_deref().unwrap_or(fallback_name.as_str());
+                let unique_id = builder.unique_clip_id(Some(preferred), &format!("edl-a{ch}"));
                 builder.push_audio_clip(
                     unique_id,
                     track_id,

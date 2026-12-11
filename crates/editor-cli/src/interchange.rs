@@ -9,12 +9,17 @@ use editor_core::interchange::{
 };
 
 fn resolve_format(path: &Path, explicit: Option<&str>) -> Result<InterchangeFormat, String> {
-    let ext = explicit
-        .map(str::to_owned)
-        .or_else(|| path.extension().map(|e| e.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    InterchangeFormat::from_extension(&ext).ok_or_else(|| {
-        format!("unknown interchange format `{ext}` (otio, fcpxml, edl, aaf, aebridge)")
+    if let Some(ext) = explicit {
+        return InterchangeFormat::from_extension(ext).ok_or_else(|| {
+            format!("unknown interchange format `{ext}` (otio, fcpxml, edl, aaf, aebridge)")
+        });
+    }
+    InterchangeFormat::from_path(path).ok_or_else(|| {
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        format!("unknown interchange format `{label}` (otio, fcpxml, edl, aaf, aebridge)")
     })
 }
 
@@ -253,6 +258,13 @@ mod tests {
         assert_eq!(summary["warnings"].as_array().map(Vec::len), Some(1));
         let back = std::fs::read_to_string(&out_path).expect("read imported project");
         editor_core::project::Project::parse(&back).expect("valid 2.1 project");
+
+        // DATA-35: `.aebridge.json` compound extension resolves automatically without `--format`.
+        let compound_path = dir.join("comp.aebridge.json");
+        assert_eq!(
+            resolve_format(&compound_path, None),
+            Ok(InterchangeFormat::AeBridge)
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

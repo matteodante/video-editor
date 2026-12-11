@@ -125,6 +125,13 @@ fn validate_destination_dir(dest: &Path, sources: &[PathBuf]) -> Result<(), Stri
                 src.display()
             ));
         }
+        if normalized_src.starts_with(&normalized_dest) {
+            return Err(format!(
+                "collect destination `{}` must not contain source asset `{}`",
+                dest.display(),
+                src.display()
+            ));
+        }
         if normalized_dest.starts_with(&normalized_src) {
             return Err(format!(
                 "collect destination `{}` must not lie inside source asset `{}`",
@@ -136,9 +143,31 @@ fn validate_destination_dir(dest: &Path, sources: &[PathBuf]) -> Result<(), Stri
     Ok(())
 }
 
+fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let Some(s) = path.to_str() else {
+        return path;
+    };
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        // Never strip `\\?\UNC\...` into a local path; keep verbatim UNC prefix so
+        // network paths are rejected by `validate_local_ocio_path` and OCIO checks.
+        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case(r"UNC\") {
+            return path;
+        }
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
 fn canonicalize_best_effort(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
-        return canon;
+        return strip_windows_verbatim_prefix(canon);
     }
     let mut cur = path.to_path_buf();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -151,11 +180,13 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
             break;
         }
     }
-    let mut base = fs::canonicalize(&cur).unwrap_or(cur);
+    let mut base = fs::canonicalize(&cur)
+        .map(strip_windows_verbatim_prefix)
+        .unwrap_or(cur);
     for part in tail.into_iter().rev() {
         base.push(part);
     }
-    base
+    strip_windows_verbatim_prefix(base)
 }
 
 fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
@@ -432,23 +463,38 @@ pub fn collect_project_files(
             let req_start_sec = req_start_frame as f64 / fps;
             let req_end_sec = req_end_frame as f64 / fps;
 
+            if canonicalize_best_effort(source_path) == canonicalize_best_effort(&dest_path) {
+                return Err(format!(
+                    "refusing to trim `{}` onto itself",
+                    source_path.display()
+                ));
+            }
             match trim_remux_media(source_path, &dest_path, req_start_sec, req_end_sec) {
                 Ok(res) => {
                     let actual_offset = (res.actual_start_seconds * fps).round().max(0.0) as i64;
                     let new_dur = (res.duration_seconds * fps).round().max(1.0);
-                    trimmed = true;
-                    trimmed_count = trimmed_count.saturating_add(1);
-                    trim_offset_frames = actual_offset;
-                    trim_start_frame = Some(actual_offset);
-                    trim_end_frame = Some(actual_offset.saturating_add(new_dur as i64));
-                    trim_offsets.insert(
-                        media_id.clone(),
-                        TrimmedMediaOffset {
-                            offset_frames: actual_offset,
-                            new_duration_frames: Some(new_dur),
-                        },
-                    );
-                    hash_file(&dest_path)?
+                    let covers_used = actual_offset <= u.min_source_frame
+                        && actual_offset.saturating_add(new_dur as i64) >= u.max_source_frame;
+                    if covers_used {
+                        trimmed = true;
+                        trimmed_count = trimmed_count.saturating_add(1);
+                        trim_offset_frames = actual_offset;
+                        trim_start_frame = Some(actual_offset);
+                        trim_end_frame = Some(actual_offset.saturating_add(new_dur as i64));
+                        trim_offsets.insert(
+                            media_id.clone(),
+                            TrimmedMediaOffset {
+                                offset_frames: actual_offset,
+                                new_duration_frames: Some(new_dur),
+                            },
+                        );
+                        hash_file(&dest_path)?
+                    } else {
+                        // Keyframe seek landed past required range or output did not cover full used range:
+                        // remove incomplete trim and fall back cleanly to full copy.
+                        let _ = fs::remove_file(&dest_path);
+                        copy_and_hash(source_path, &dest_path)?
+                    }
                 }
                 Err(_) => {
                     // Clean fallback to full copy for still images or non-remuxable containers.
@@ -508,14 +554,19 @@ pub fn collect_project_files(
                 shadow_map.insert(extra.path.clone(), rel_path.clone());
             }
             ExtraAssetKind::Ocio => {
-                // `ColorManagement::check` requires either `ocio://` or an absolute path so
-                // opening the collected project validates cleanly; the portable relative path
-                // is also recorded in `collect-manifest.json`.
-                ocio_dest_abs = Some(
-                    canonicalize_best_effort(&dest_path)
-                        .to_string_lossy()
-                        .into_owned(),
-                );
+                // `ColorManagement::check` requires either `ocio://` or a local canonical path
+                // without `\\?\` or UNC prefixes so opening the collected project validates
+                // cleanly across macOS and Windows; the portable relative path is also recorded
+                // in `collect-manifest.json`.
+                let ocio_str = canonicalize_best_effort(&dest_path)
+                    .to_string_lossy()
+                    .into_owned();
+                if ocio_str.starts_with(r"\\") || ocio_str.starts_with("//") {
+                    return Err(format!(
+                        "collected OCIO config path `{ocio_str}` is a network or verbatim UNC path and cannot be opened locally"
+                    ));
+                }
+                ocio_dest_abs = Some(ocio_str);
             }
         }
         entries.push(CollectManifestEntry {
@@ -1085,6 +1136,233 @@ mod tests {
         )
         .expect_err("must reject empty destination");
         assert!(err_empty.contains("empty"));
+
+        let _ = fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn rejects_in_place_trimmed_collect_without_deleting_source_media() {
+        // DATA-05: re-collecting an already-collected project directory into itself must fail
+        // before touching any file, preserving the original video byte-for-byte.
+        let work = temp_dir("in-place-data05");
+        let media_dir = work.join("media");
+        fs::create_dir_all(&media_dir).expect("media dir");
+        let video_src = fixture_mp4("testsrc2-256x144-30fps.mp4");
+        let in_place_video = media_dir.join("scene.mp4");
+        fs::copy(&video_src, &in_place_video).expect("copy fixture");
+        let (orig_bytes, orig_sha) = hash_file(&in_place_video).expect("hash orig");
+
+        let project_json = format!(
+            r##"{{
+  "schemaVersion": "2.1",
+  "id": "in-place-test",
+  "name": "In Place",
+  "metadata": {{ "width": 256, "height": 144, "fps": 30 }},
+  "media": {{ "v": {} }},
+  "timeline": {{
+    "tracks": [{{ "id": "t0", "kind": "video", "order": 0, "visible": true, "items": [] }}],
+    "items": [{{
+      "id": "c1", "type": "video", "trackId": "t0", "mediaId": "v",
+      "from": 0, "durationInFrames": 20, "sourceStart": 10, "sourceEnd": 30, "sourceFps": 30
+    }}],
+    "transitions": [], "keyframes": [], "compositions": []
+  }}
+}}"##,
+            serde_json::to_string(&in_place_video.to_string_lossy().into_owned()).expect("json"),
+        );
+
+        let err = collect_project_files(
+            &project_json,
+            &HashMap::new(),
+            &CollectOptions {
+                destination_dir: work.clone(),
+                mode: CollectMode::Trimmed,
+                handle_frames: 6,
+                extra_sidecars: Vec::new(),
+            },
+        )
+        .expect_err("in-place collect must be rejected");
+        assert!(
+            err.contains("must not contain source asset"),
+            "unexpected error: {err}"
+        );
+        assert!(in_place_video.is_file(), "source video must not be deleted");
+        let (after_bytes, after_sha) = hash_file(&in_place_video).expect("hash after");
+        assert_eq!((after_bytes, after_sha), (orig_bytes, orig_sha));
+
+        let _ = fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_and_refuses_unc() {
+        // DATA-06: local `\\?\C:\...` paths strip cleanly while `\\?\UNC\...` stays verbatim so
+        // network paths are rejected.
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\C:\Projects\color\config.ocio")),
+            PathBuf::from(r"C:\Projects\color\config.ocio")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\UNC\server\share\config.ocio")),
+            PathBuf::from(r"\\?\UNC\server\share\config.ocio")
+        );
+    }
+
+    #[test]
+    fn collect_local_ocio_config_reopens_cleanly() {
+        // DATA-06: collected project with a local `.ocio` config must pass `Project::parse` on
+        // Windows (no `\\?\` verbatim prefix written to `colorManagement.config`).
+        let work = temp_dir("ocio-data06");
+        let src_dir = work.join("src");
+        fs::create_dir_all(&src_dir).expect("src dir");
+        let ocio_src = src_dir.join("studio.ocio");
+        fs::write(&ocio_src, "ocio_profile_version: 2\n").expect("write ocio");
+        let ocio_canon = canonicalize_best_effort(&ocio_src)
+            .to_string_lossy()
+            .into_owned();
+        let img_src = src_dir.join("frame.png");
+        fs::write(&img_src, b"\x89PNG\r\n\x1a\n").expect("write png");
+
+        let project_json = format!(
+            r##"{{
+  "schemaVersion": "2.1",
+  "id": "ocio-collect",
+  "name": "OCIO Collect",
+  "metadata": {{
+    "width": 256,
+    "height": 144,
+    "fps": 30,
+    "colorManagement": {{
+      "config": {},
+      "workingSpace": "ACEScg",
+      "display": "sRGB",
+      "view": "ACES 1.0 - SDR Video",
+      "hdrView": "ACES 2.0 - HDR 1000 nits"
+    }}
+  }},
+  "media": {{ "img": {} }},
+  "timeline": {{
+    "tracks": [{{ "id": "t0", "kind": "video", "order": 0, "visible": true, "items": [] }}],
+    "items": [{{ "id": "i1", "type": "image", "trackId": "t0", "mediaId": "img", "from": 0, "durationInFrames": 10 }}],
+    "transitions": [], "keyframes": [], "compositions": []
+  }}
+}}"##,
+            serde_json::to_string(&ocio_canon).expect("json ocio"),
+            serde_json::to_string(&img_src.to_string_lossy().into_owned()).expect("json img"),
+        );
+
+        let dest = work.join("collected");
+        let summary = collect_project_files(
+            &project_json,
+            &HashMap::new(),
+            &CollectOptions {
+                destination_dir: dest.clone(),
+                mode: CollectMode::Full,
+                handle_frames: 0,
+                extra_sidecars: Vec::new(),
+            },
+        )
+        .expect("collect with local ocio");
+
+        let collected_json = fs::read_to_string(&summary.project_path).expect("read collected");
+        let parsed =
+            Project::parse(&collected_json).expect("collected project with local ocio must parse");
+        let cm = parsed.color_management.expect("color_management preserved");
+        assert!(
+            !cm.config.starts_with(r"\\?\"),
+            "verbatim prefix leaked into project.json: {}",
+            cm.config
+        );
+        assert!(Path::new(&cm.config).is_file());
+
+        let _ = fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn collect_preserves_gltf_skips_comp_audio_and_guards_trimmed_coverage_and_shadow() {
+        // DATA-27, DATA-28, DATA-38 end-to-end verification in collect_project_files.
+        let work = temp_dir("gltf-comp-shadow");
+        let src_dir = work.join("src");
+        fs::create_dir_all(&src_dir).expect("src dir");
+
+        let glb_src = src_dir.join("model.glb");
+        fs::write(&glb_src, b"glTF\x02\x00\x00\x00dummy-glb-payload").expect("write glb");
+
+        let video_src = fixture_mp4("testsrc2-256x144-30fps.mp4");
+        let shadow_vid = src_dir.join("shadow_clip.mp4");
+        let oob_vid = src_dir.join("oob_clip.mp4");
+        fs::copy(&video_src, &shadow_vid).expect("copy shadow vid");
+        fs::copy(&video_src, &oob_vid).expect("copy oob vid");
+
+        // 1. glTF + nested composition audio + shadow-removed clip + clip requesting range past EOF
+        let project_json = format!(
+            r##"{{
+  "schemaVersion": "2.1",
+  "id": "data27-28-38",
+  "name": "Combined Collect",
+  "metadata": {{ "width": 256, "height": 144, "fps": 30 }},
+  "media": {{
+    "m-glb": {},
+    "m-shadow": {},
+    "m-oob": {}
+  }},
+  "timeline": {{
+    "tracks": [
+      {{ "id": "t-v", "kind": "video", "order": 0, "visible": true, "items": [] }},
+      {{ "id": "t-a", "kind": "audio", "order": 1, "visible": true, "items": [] }}
+    ],
+    "items": [
+      {{ "id": "g1", "type": "gltf", "trackId": "t-v", "mediaId": "m-glb", "from": 0, "durationInFrames": 30 }},
+      {{
+        "id": "v-shadow", "type": "video", "trackId": "t-v", "mediaId": "m-shadow",
+        "from": 0, "durationInFrames": 20, "sourceStart": 10, "sourceEnd": 30, "sourceFps": 30,
+        "shadowRemoval": {{ "ranges": [{{ "jobId": "j1", "startFrame": 10, "endFrame": 30 }}] }}
+      }},
+      {{
+        "id": "v-oob", "type": "video", "trackId": "t-v", "mediaId": "m-oob",
+        "from": 20, "durationInFrames": 30, "sourceStart": 5000, "sourceEnd": 5030, "sourceFps": 30
+      }},
+      {{
+        "id": "ca1", "type": "audio", "trackId": "t-a", "compositionId": "sub-1",
+        "mediaId": "", "from": 0, "durationInFrames": 20
+      }}
+    ],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": [
+      {{ "id": "sub-1", "name": "Sub", "width": 256, "height": 144, "fps": 30, "durationInFrames": 30, "tracks": [], "items": [] }}
+    ]
+  }}
+}}"##,
+            serde_json::to_string(&glb_src.to_string_lossy().into_owned()).expect("glb json"),
+            serde_json::to_string(&shadow_vid.to_string_lossy().into_owned()).expect("shadow json"),
+            serde_json::to_string(&oob_vid.to_string_lossy().into_owned()).expect("oob json"),
+        );
+
+        let dest = work.join("collected");
+        let summary = collect_project_files(
+            &project_json,
+            &HashMap::new(),
+            &CollectOptions {
+                destination_dir: dest.clone(),
+                mode: CollectMode::Trimmed,
+                handle_frames: 6,
+                extra_sidecars: Vec::new(),
+            },
+        )
+        .expect("collect should succeed");
+
+        // None of the three assets should have been trimmed (glTF non-trimmable, shadow non-trimmable,
+        // out-of-range trim falls back to full copy).
+        assert_eq!(summary.trimmed_count, 0);
+        assert!(dest.join("media/model.glb").is_file());
+        let parsed = Project::parse(&fs::read_to_string(&summary.project_path).expect("read"))
+            .expect("parse collected");
+        assert_eq!(
+            parsed.media.get("m-glb").map(String::as_str),
+            Some("media/model.glb")
+        );
+        assert!(parsed.media.contains_key("m-shadow"));
+        assert!(parsed.media.contains_key("m-oob"));
 
         let _ = fs::remove_dir_all(&work);
     }

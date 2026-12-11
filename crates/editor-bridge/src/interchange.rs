@@ -17,17 +17,24 @@ fn reason(e: impl std::fmt::Display) -> Error {
 fn format_of(format: &str) -> Result<InterchangeFormat> {
     InterchangeFormat::from_extension(format).ok_or_else(|| {
         reason(format!(
-            "unknown interchange format `{format}` (otio, fcpxml, edl, aaf)"
+            "unknown interchange format `{format}` (otio, fcpxml, edl, aaf, aebridge)"
         ))
     })
 }
 
 fn format_from_path_or_opt(path: &Path, explicit: Option<&str>) -> Result<InterchangeFormat> {
-    let ext = explicit
-        .map(str::to_owned)
-        .or_else(|| path.extension().map(|e| e.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    format_of(&ext)
+    if let Some(ext) = explicit {
+        return format_of(ext);
+    }
+    InterchangeFormat::from_path(path).ok_or_else(|| {
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        reason(format!(
+            "unknown interchange format `{label}` (otio, fcpxml, edl, aaf, aebridge)"
+        ))
+    })
 }
 
 #[napi(object)]
@@ -185,4 +192,21 @@ pub fn interchange_import_file(
             .map(InterchangeWarningJs::from)
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_resolves_aebridge_json_compound_extension() {
+        assert_eq!(
+            format_from_path_or_opt(Path::new("scene.aebridge.json"), None).expect("aebridge"),
+            InterchangeFormat::AeBridge
+        );
+        assert_eq!(
+            format_from_path_or_opt(Path::new("cut.otio"), None).expect("otio"),
+            InterchangeFormat::Otio
+        );
+    }
 }

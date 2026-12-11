@@ -3,7 +3,7 @@
 //! Includes a pure-Rust, iterative, bounds-checked XML parser (no recursion stack overflow, no
 //! external DTD/entity expansion) and rational time arithmetic for frame-exact round-tripping.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use num_integer::Integer;
@@ -38,7 +38,7 @@ impl RationalSec {
     const ZERO: Self = Self { num: 0, den: 1 };
 
     fn new(num: i128, den: i128) -> Self {
-        if den == 0 {
+        if den == 0 || num == i128::MIN || den == i128::MIN {
             return Self::ZERO;
         }
         let (n, d) = if den < 0 { (-num, -den) } else { (num, den) };
@@ -133,18 +133,29 @@ impl RationalSec {
         if let Some((n_str, d_str)) = body.split_once('/') {
             let num: i128 = n_str.trim().parse().ok()?;
             let den: i128 = d_str.trim().parse().ok()?;
-            if den <= 0 {
+            if den <= 0 || num == i128::MIN || den == i128::MIN {
                 return None;
             }
             Some(Self::new(num, den))
         } else if let Ok(whole) = body.parse::<i128>() {
+            if whole == i128::MIN {
+                return None;
+            }
             Some(Self::new(whole, 1))
         } else {
             let dec: f64 = body.parse().ok()?;
             if !dec.is_finite() {
                 return None;
             }
-            Some(Self::new((dec * 1_000_000.0).round() as i128, 1_000_000))
+            let scaled = (dec * 1_000_000.0).round();
+            if !scaled.is_finite() || scaled <= (i128::MIN as f64) || scaled >= (i128::MAX as f64) {
+                return None;
+            }
+            let num = scaled as i128;
+            if num == i128::MIN {
+                return None;
+            }
+            Some(Self::new(num, 1_000_000))
         }
     }
 }
@@ -599,7 +610,6 @@ pub fn export_fcpxml(
 
     let fps = sanitize_fps(project.fps);
     let proj_rate = to_rate(fps);
-    let frame_dur = RationalSec::from_frames(1, proj_rate);
     let seq_name = options
         .name
         .clone()
@@ -645,6 +655,7 @@ pub fn export_fcpxml(
 
     // Build primary storyline (video track 0) as spine anchors.
     let mut anchors: Vec<SpineAnchor> = Vec::new();
+    let mut exported_transition_ids: HashSet<&str> = HashSet::new();
     if let Some(primary) = video_tracks.first() {
         let mut layers: Vec<_> = project
             .timeline
@@ -680,7 +691,18 @@ pub fn export_fcpxml(
                     markers_xml: Vec::new(),
                     preceding_transition: None,
                 });
+            } else if start < cursor {
+                warnings.push(InterchangeWarning::warning(
+                    "overlapping_clips",
+                    Some(primary.id.clone()),
+                    Some(layer.id.clone()),
+                    format!(
+                        "clip `{}` starts at frame {start} before previous clip end {cursor}; clamped in FCPXML spine",
+                        layer.id
+                    ),
+                ));
             }
+            let eff_start = start.max(cursor);
 
             let mut preceding_tr = None;
             if let Some(prev_id) = prev_clip_id
@@ -692,11 +714,12 @@ pub fn export_fcpxml(
             {
                 let (lp, rp) = portions(tr.duration_in_frames, tr.alignment);
                 let tr_dur = (lp + rp).round().max(1.0) as i64;
-                let tr_offset = start.saturating_sub(lp.round() as i64).max(0);
+                let tr_offset = eff_start.saturating_sub(lp.round() as i64).max(0);
                 let fx_ref = effect_ref_map
                     .get(&tr.presentation)
                     .cloned()
                     .unwrap_or_else(|| "r_fx_1".to_owned());
+                exported_transition_ids.insert(tr.id.as_str());
                 preceding_tr = Some((fx_ref, tr.presentation.clone(), tr_offset, tr_dur));
             }
 
@@ -759,8 +782,8 @@ pub fn export_fcpxml(
                 };
 
             anchors.push(SpineAnchor {
-                tl_start: start,
-                tl_end: start.saturating_add(dur),
+                tl_start: eff_start,
+                tl_end: eff_start.saturating_add(dur),
                 src_start,
                 is_gap: false,
                 clip_id: Some(layer.id.clone()),
@@ -775,12 +798,27 @@ pub fn export_fcpxml(
                 markers_xml: Vec::new(),
                 preceding_transition: preceding_tr,
             });
-            cursor = start.saturating_add(dur);
+            cursor = eff_start.saturating_add(dur);
             prev_clip_id = Some(layer.id.as_str());
         }
     }
 
-    let total_frames = project.length_in_frames().max(1);
+    for tr in &project.timeline.transitions {
+        if !exported_transition_ids.contains(tr.id.as_str()) {
+            warnings.push(InterchangeWarning::warning(
+                "unsupported_transition",
+                Some(tr.track_id.clone()),
+                Some(tr.left_clip_id.clone()),
+                format!(
+                    "FCPXML export only supports transitions on the primary storyline; transition `{}` on track `{}` was omitted",
+                    tr.id, tr.track_id
+                ),
+            ));
+        }
+    }
+
+    let spine_end = anchors.last().map(|a| a.tl_end).unwrap_or(0);
+    let total_frames = project.length_in_frames().max(spine_end).max(1);
     if anchors.is_empty() {
         anchors.push(SpineAnchor {
             tl_start: 0,
@@ -851,7 +889,7 @@ pub fn export_fcpxml(
                 .src_start
                 .add(RationalSec::from_frames(start - anchor.tl_start, proj_rate));
 
-            let (media_ref, src_rate, src_start, speed, volume_db, fade_in, fade_out) =
+            let (media_ref, src_rate, src_start, speed, volume_db, fade_in, fade_out, muted) =
                 match &layer.content {
                     Content::Video {
                         media_id,
@@ -872,6 +910,7 @@ pub fn export_fcpxml(
                             embedded_audio.volume,
                             embedded_audio.fade_in.0,
                             embedded_audio.fade_out.0,
+                            embedded_audio.muted,
                         )
                     }
                     Content::Image { media_id } => (
@@ -882,10 +921,12 @@ pub fn export_fcpxml(
                         0.0,
                         0.0,
                         0.0,
+                        false,
                     ),
                     _ => continue,
                 };
 
+            let effective_vol = if muted { -60.0 } else { volume_db };
             let mut snippet = String::new();
             write_asset_clip_xml(
                 &mut snippet,
@@ -900,7 +941,7 @@ pub fn export_fcpxml(
                 src_rate,
                 proj_rate,
                 speed,
-                volume_db,
+                effective_vol,
                 fade_in,
                 fade_out,
                 &[],
@@ -998,21 +1039,67 @@ pub fn export_fcpxml(
         anchors[anchor_idx].markers_xml.push(line);
     }
 
+    // Build per-rate <format> resources so cross-FPS media preserves its native source rate.
+    let norm_proj = proj_rate.normalized();
+    let mut format_defs: Vec<(String, Rate)> = vec![("r1".to_owned(), norm_proj)];
+    let mut format_id_by_rate: HashMap<(i64, i64), String> = HashMap::new();
+    format_id_by_rate.insert((norm_proj.num, norm_proj.den), "r1".to_owned());
+
+    let mut asset_rate_map: HashMap<&str, Rate> = HashMap::new();
+    let mut asset_fmt_map: HashMap<&str, String> = HashMap::new();
+    for media_id in &media_ids {
+        let asset_rate = project
+            .timeline
+            .layers
+            .iter()
+            .find_map(|l| match &l.content {
+                Content::Video {
+                    media_id: m, clip, ..
+                } if m == media_id => clip.source_fps.map(|sf| to_rate(sanitize_fps(sf))),
+                _ => None,
+            })
+            .or_else(|| {
+                project.timeline.audio.iter().find_map(|a| {
+                    (a.media_id == *media_id)
+                        .then(|| a.source_fps.map(|sf| to_rate(sanitize_fps(sf))))
+                        .flatten()
+                })
+            })
+            .unwrap_or(proj_rate)
+            .normalized();
+        let key = (asset_rate.num, asset_rate.den);
+        let fmt_id = if let Some(existing) = format_id_by_rate.get(&key) {
+            existing.clone()
+        } else {
+            let new_id = format!("r_fmt_{}", format_defs.len() + 1);
+            format_defs.push((new_id.clone(), asset_rate));
+            format_id_by_rate.insert(key, new_id.clone());
+            new_id
+        };
+        asset_rate_map.insert(media_id.as_str(), asset_rate);
+        asset_fmt_map.insert(media_id.as_str(), fmt_id);
+    }
+
     // Assemble FCPXML 1.10 document
     let mut xml = String::with_capacity(4096 + anchors.len() * 256);
     xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.push_str("<!DOCTYPE fcpxml>\n");
     xml.push_str("<fcpxml version=\"1.10\">\n");
     xml.push_str("  <resources>\n");
-    let _ = writeln!(
-        xml,
-        "    <format id=\"r1\" name=\"FFVideoFormat{}p{}\" frameDuration=\"{}\" width=\"{}\" height=\"{}\"/>",
-        project.height,
-        fps.round() as i64,
-        frame_dur.format_fcpxml(),
-        project.width,
-        project.height
-    );
+    for (fmt_id, fmt_rate) in &format_defs {
+        let fd = RationalSec::from_frames(1, *fmt_rate);
+        let fmt_fps = rate_to_f64(*fmt_rate);
+        let _ = writeln!(
+            xml,
+            "    <format id=\"{}\" name=\"FFVideoFormat{}p{}\" frameDuration=\"{}\" width=\"{}\" height=\"{}\"/>",
+            xml_escape(fmt_id),
+            project.height,
+            fmt_fps.round() as i64,
+            fd.format_fcpxml(),
+            project.width,
+            project.height
+        );
+    }
 
     for media_id in &media_ids {
         let Some(ref_id) = media_ref_map.get(media_id) else {
@@ -1040,7 +1127,15 @@ pub fn export_fcpxml(
             || project.timeline.layers.iter().any(|l| {
                 matches!(&l.content, Content::Video { media_id: m, embedded_audio, .. } if m == media_id && !embedded_audio.muted)
             });
-        let dur_frames = project
+        let asset_rate = asset_rate_map
+            .get(media_id.as_str())
+            .copied()
+            .unwrap_or(proj_rate);
+        let asset_fmt = asset_fmt_map
+            .get(media_id.as_str())
+            .map(String::as_str)
+            .unwrap_or("r1");
+        let dur_str = match project
             .timeline
             .layers
             .iter()
@@ -1049,17 +1144,20 @@ pub fn export_fcpxml(
                     media_id: m, clip, ..
                 } if m == media_id => clip.source_duration.map(|d| d.round().max(1.0) as i64),
                 _ => None,
-            })
-            .unwrap_or(total_frames);
+            }) {
+            Some(src_dur_frames) => format_frames_fcpxml(src_dur_frames, asset_rate),
+            None => format_frames_fcpxml(total_frames, proj_rate),
+        };
         let _ = writeln!(
             xml,
-            "    <asset id=\"{}\" name=\"{}\" uid=\"{}\" start=\"0s\" duration=\"{}\" hasVideo=\"{}\" hasAudio=\"{}\" format=\"r1\" audioSources=\"{}\" audioChannels=\"2\" audioRate=\"48000\">",
+            "    <asset id=\"{}\" name=\"{}\" uid=\"{}\" start=\"0s\" duration=\"{}\" hasVideo=\"{}\" hasAudio=\"{}\" format=\"{}\" audioSources=\"{}\" audioChannels=\"2\" audioRate=\"48000\">",
             xml_escape(ref_id),
             xml_escape(&name),
             xml_escape(media_id),
-            format_frames_fcpxml(dur_frames, proj_rate),
+            dur_str,
             if has_video { 1 } else { 0 },
             if has_audio { 1 } else { 0 },
+            xml_escape(asset_fmt),
             if has_audio { 1 } else { 0 },
         );
         if !raw_path.is_empty() {
@@ -1501,8 +1599,15 @@ pub fn import_fcpxml(
                     let rate = res
                         .attr("frameDuration")
                         .and_then(RationalSec::parse_fcpxml)
-                        .filter(|fd| fd.num > 0 && fd.den > 0)
-                        .map(|fd| Rate::new(fd.den as i64, fd.num as i64).normalized())
+                        .and_then(|fd| {
+                            let num = i64::try_from(fd.den).ok()?;
+                            let den = i64::try_from(fd.num).ok()?;
+                            if (1..i64::MAX).contains(&num) && (1..i64::MAX).contains(&den) {
+                                Some(Rate::new(num, den).normalized())
+                            } else {
+                                None
+                            }
+                        })
                         .unwrap_or_else(|| to_rate(DEFAULT_FPS));
                     formats.insert(
                         id.to_owned(),
@@ -1596,7 +1701,11 @@ pub fn import_fcpxml(
     let primary_track_id = builder.ensure_track("track-v1", 0.0);
 
     let mut marker_seq = 1usize;
-    let mut spine_cursor = RationalSec::ZERO;
+    let tc_start = sequence
+        .attr("tcStart")
+        .and_then(RationalSec::parse_fcpxml)
+        .unwrap_or(RationalSec::ZERO);
+    let mut spine_cursor = tc_start;
     let mut last_primary_clip_id: Option<String> = None;
 
     struct PendingTr {
@@ -1678,11 +1787,8 @@ pub fn import_fcpxml(
                 id
             };
 
-            let clip_id = child
-                .attr("name")
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| builder.next_clip_id(if is_audio { "audio" } else { "video" }));
+            let clip_id = builder
+                .unique_clip_id(child.attr("name"), if is_audio { "audio" } else { "video" });
 
             let child_offset = child
                 .attr("offset")
@@ -1791,8 +1897,9 @@ pub fn import_fcpxml(
                     .attr("start")
                     .and_then(RationalSec::parse_fcpxml)
                     .unwrap_or(RationalSec::ZERO);
-                import_markers(node, offset, src_start, &mut builder);
-                import_connected(node, offset, src_start, &mut builder, &mut warnings);
+                let rel_offset = offset.sub(tc_start);
+                import_markers(node, rel_offset, src_start, &mut builder);
+                import_connected(node, rel_offset, src_start, &mut builder, &mut warnings);
                 spine_cursor = offset.add(dur);
                 last_primary_clip_id = None;
                 pending_tr = None;
@@ -1806,8 +1913,8 @@ pub fn import_fcpxml(
                 let tr_offset = node
                     .attr("offset")
                     .and_then(RationalSec::parse_fcpxml)
-                    .map(|o| o.to_frames(proj_rate));
-                let cut_frame = spine_cursor.to_frames(proj_rate);
+                    .map(|o| o.sub(tc_start).to_frames(proj_rate));
+                let cut_frame = spine_cursor.sub(tc_start).to_frames(proj_rate);
                 let alignment = tr_offset.map(|off| {
                     let left_p = (cut_frame - off).max(0) as f64;
                     (left_p / dur_frames).clamp(0.0, 1.0)
@@ -1853,14 +1960,11 @@ pub fn import_fcpxml(
                     .attr("start")
                     .and_then(RationalSec::parse_fcpxml)
                     .unwrap_or(RationalSec::ZERO);
-                let from_frame = offset.to_frames(proj_rate).max(0);
+                let rel_offset = offset.sub(tc_start);
+                let from_frame = rel_offset.to_frames(proj_rate).max(0);
                 let dur_frames = dur.to_frames(proj_rate).max(1);
 
-                let clip_id = node
-                    .attr("name")
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| builder.next_clip_id("video"));
+                let clip_id = builder.unique_clip_id(node.attr("name"), "video");
 
                 let speed = parse_time_map_speed(node, &primary_track_id, &clip_id, &mut warnings);
                 let (vol_db, fade_in, fade_out) =
@@ -1934,8 +2038,8 @@ pub fn import_fcpxml(
                     );
                 }
 
-                import_markers(node, offset, src_start, &mut builder);
-                import_connected(node, offset, src_start, &mut builder, &mut warnings);
+                import_markers(node, rel_offset, src_start, &mut builder);
+                import_connected(node, rel_offset, src_start, &mut builder, &mut warnings);
 
                 spine_cursor = offset.add(dur);
                 last_primary_clip_id = Some(clip_id);

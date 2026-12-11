@@ -21,8 +21,8 @@ use super::{
     DEFAULT_FPS, DEFAULT_HEIGHT, DEFAULT_SAMPLE_RATE, DEFAULT_WIDTH, ImportedProject,
     InterchangeError, InterchangeFormat, InterchangeOptions, InterchangeResult, InterchangeWarning,
     ProjectBuilder, TimelineMarker, basename_of, clamp_speed_with_warning, file_url_to_path,
-    gain_to_db, partition_project_tracks, path_to_file_url, rate_to_f64, sanitize_fps,
-    warn_unrepresented_project_features,
+    gain_to_db, partition_project_tracks, path_to_file_url, rate_to_f64, rational_to_frames,
+    sanitize_fps, warn_unrepresented_project_features,
 };
 
 // ---------------------------------------------------------------------------
@@ -44,6 +44,8 @@ const V3_SECTOR_SIZE: usize = 512;
 const MAX_DIR_ENTRIES: usize = 65_536;
 const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;
 const MAX_TRAVERSAL_DEPTH: usize = 32;
+const MAX_AAF_VISITED_OBJECTS: usize = 65_536;
+const MAX_AAF_CLIPS: usize = 32_768;
 
 // AAF Structured Storage v1.1 root CLSID (512-byte sectors): 42464141-000d-4d4f-060e-2b34010101ff
 const CLSID_AAF_ROOT: [u8; 16] = [
@@ -850,7 +852,7 @@ impl<'a> CfbReader<'a> {
                 continue;
             };
             if node.obj_type == 1 || node.obj_type == 2 {
-                out.insert(node.name.clone(), id);
+                out.insert(node.name.to_ascii_lowercase(), id);
             }
             if node.left != NOSTREAM {
                 stack.push(node.left);
@@ -879,7 +881,7 @@ impl<'a> CfbReader<'a> {
             return Ok(Vec::new());
         }
         if size < self.mini_cutoff {
-            let mut out = Vec::with_capacity(size);
+            let mut out = Vec::with_capacity(size.min(self.mini_stream.len()));
             let mut cur = entry.start_sector;
             let mut seen = HashSet::new();
             while cur <= MAXREGSECT && out.len() < size {
@@ -904,9 +906,12 @@ impl<'a> CfbReader<'a> {
                     .copied()
                     .unwrap_or(ENDOFCHAIN);
             }
+            if out.len() != size {
+                return Err(err("truncated CFB mini-stream chain"));
+            }
             Ok(out)
         } else {
-            let mut out = Vec::with_capacity(size);
+            let mut out = Vec::with_capacity(size.min(self.data.len()));
             let mut cur = entry.start_sector;
             let mut seen = HashSet::new();
             while cur <= MAXREGSECT && out.len() < size {
@@ -918,6 +923,9 @@ impl<'a> CfbReader<'a> {
                 let need = (size - out.len()).min(self.sector_size);
                 out.extend_from_slice(&slice[..need]);
                 cur = self.fat.get(cur as usize).copied().unwrap_or(ENDOFCHAIN);
+            }
+            if out.len() != size {
+                return Err(err("truncated CFB regular stream chain"));
             }
             Ok(out)
         }
@@ -1028,6 +1036,10 @@ impl ParsedProps {
         Ok(Self { little_endian, map })
     }
 
+    fn get_form(&self, pid: u16) -> Option<u16> {
+        self.map.get(&pid).map(|(form, _)| *form)
+    }
+
     fn get_bytes(&self, pid: u16) -> Option<&[u8]> {
         self.map.get(&pid).map(|(_, v)| v.as_slice())
     }
@@ -1107,6 +1119,15 @@ fn encode_gain_rational(gain: f64) -> Vec<u8> {
     encode_rational(num, 10_000)
 }
 
+fn read_u32_endian(bytes: &[u8], off: usize, little_endian: bool) -> Option<u32> {
+    let slice = bytes.get(off..off + 4)?;
+    Some(if little_endian {
+        u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]])
+    } else {
+        u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]])
+    })
+}
+
 fn encode_vector_index(count: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + (count as usize) * 4);
     out.extend_from_slice(&count.to_le_bytes());
@@ -1118,12 +1139,34 @@ fn encode_vector_index(count: u32) -> Vec<u8> {
     out
 }
 
-fn decode_vector_index(bytes: &[u8]) -> Result<Vec<u32>, InterchangeError> {
+fn encode_set_index(key_pid: u16, key_size: u8, keys: &[[u8; 32]]) -> Vec<u8> {
+    let count = keys.len() as u32;
+    let ks = usize::from(key_size);
+    let entry_size = 8 + ks;
+    let mut out = Vec::with_capacity(17 + keys.len() * entry_size);
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes()); // first_free_key
+    out.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // last_free_key
+    out.extend_from_slice(&u32::from(key_pid).to_le_bytes()); // identification pid
+    out.push(key_size);
+    for (idx, key_bytes) in keys.iter().enumerate() {
+        out.extend_from_slice(&(idx as u32).to_le_bytes()); // local_key
+        out.extend_from_slice(&1u32.to_le_bytes()); // ref_count
+        let take = ks.min(key_bytes.len());
+        out.extend_from_slice(&key_bytes[..take]);
+        if take < ks {
+            out.resize(out.len() + (ks - take), 0);
+        }
+    }
+    out
+}
+
+fn decode_vector_index(bytes: &[u8], little_endian: bool) -> Result<Vec<u32>, InterchangeError> {
     let err = |msg: &str| InterchangeError::new(InterchangeFormat::Aaf, msg);
     if bytes.len() < 12 {
         return Err(err("truncated AAF strong reference vector index"));
     }
-    let count = read_u32_le(bytes, 0).unwrap_or(0) as usize;
+    let count = read_u32_endian(bytes, 0, little_endian).unwrap_or(0) as usize;
     let needed = 12usize
         .checked_add(
             count
@@ -1136,9 +1179,47 @@ fn decode_vector_index(bytes: &[u8]) -> Result<Vec<u32>, InterchangeError> {
             "AAF strong reference vector index truncated or out of bounds",
         ));
     }
-    let mut keys = Vec::with_capacity(count);
+    let mut keys = Vec::with_capacity(count.min(4096));
+    let mut seen = HashSet::with_capacity(count.min(4096));
     for i in 0..count {
-        keys.push(read_u32_le(bytes, 12 + i * 4).unwrap_or(0));
+        let key = read_u32_endian(bytes, 12 + i * 4, little_endian).unwrap_or(0);
+        if seen.insert(key) {
+            keys.push(key);
+        }
+    }
+    Ok(keys)
+}
+
+fn decode_set_index(bytes: &[u8], little_endian: bool) -> Result<Vec<u32>, InterchangeError> {
+    let err = |msg: &str| InterchangeError::new(InterchangeFormat::Aaf, msg);
+    if bytes.len() < 17 {
+        return Err(err("truncated AAF strong reference set index"));
+    }
+    let count = read_u32_endian(bytes, 0, little_endian).unwrap_or(0) as usize;
+    if count > MAX_DIR_ENTRIES {
+        return Err(err("AAF strong reference set index count out of bounds"));
+    }
+    let key_size = usize::from(bytes[16]);
+    let entry_size = 8usize
+        .checked_add(key_size)
+        .ok_or_else(|| err("set index entry size overflow"))?;
+    let needed = 17usize
+        .checked_add(
+            count
+                .checked_mul(entry_size)
+                .ok_or_else(|| err("set index overflow"))?,
+        )
+        .ok_or_else(|| err("set index size overflow"))?;
+    if needed > bytes.len() {
+        return Err(err("AAF strong reference set index truncated"));
+    }
+    let mut keys = Vec::with_capacity(count.min(4096));
+    let mut seen = HashSet::with_capacity(count.min(4096));
+    for i in 0..count {
+        let local_key = read_u32_endian(bytes, 17 + i * entry_size, little_endian).unwrap_or(0);
+        if seen.insert(local_key) {
+            keys.push(local_key);
+        }
     }
     Ok(keys)
 }
@@ -1161,20 +1242,36 @@ fn add_strong_ref_vector(
     pid: u16,
     base_name: &str,
     items: Vec<CfbNode>,
-    is_set: bool,
 ) {
-    let form = if is_set {
-        SF_STRONG_REF_SET
-    } else {
-        SF_STRONG_REF_VECTOR
-    };
-    props.push((pid, form, encode_utf16le_nul(base_name)));
+    props.push((pid, SF_STRONG_REF_VECTOR, encode_utf16le_nul(base_name)));
     let index_name = format!("{base_name} index");
     parent.add_child(CfbNode::stream(
         index_name,
         encode_vector_index(items.len() as u32),
     ));
     for (i, mut child) in items.into_iter().enumerate() {
+        child.name = format!("{base_name}{{{i:x}}}");
+        parent.add_child(child);
+    }
+}
+
+fn add_strong_ref_set(
+    parent: &mut CfbNode,
+    props: &mut Vec<(u16, u16, Vec<u8>)>,
+    pid: u16,
+    base_name: &str,
+    key_pid: u16,
+    key_size: u8,
+    items: Vec<([u8; 32], CfbNode)>,
+) {
+    props.push((pid, SF_STRONG_REF_SET, encode_utf16le_nul(base_name)));
+    let keys: Vec<[u8; 32]> = items.iter().map(|(k, _)| *k).collect();
+    let index_name = format!("{base_name} index");
+    parent.add_child(CfbNode::stream(
+        index_name,
+        encode_set_index(key_pid, key_size, &keys),
+    ));
+    for (i, (_, mut child)) in items.into_iter().enumerate() {
         child.name = format!("{base_name}{{{i:x}}}");
         parent.add_child(child);
     }
@@ -1257,7 +1354,6 @@ fn build_audio_component(clip: &AafStemClip, master_umid: [u8; 32], fps: f64) ->
             PID_OP_INPUT_SEGMENTS,
             "InputSegments-b02",
             vec![inner],
-            false,
         );
         let mut param = CfbNode::storage("", CLSID_CONSTANT_VALUE);
         let p_props = vec![
@@ -1274,7 +1370,6 @@ fn build_audio_component(clip: &AafStemClip, master_umid: [u8; 32], fps: f64) ->
             PID_OP_PARAMETERS,
             "Parameters-b03",
             vec![param],
-            false,
         );
         op.add_child(CfbNode::stream(
             "properties",
@@ -1302,7 +1397,6 @@ fn build_audio_component(clip: &AafStemClip, master_umid: [u8; 32], fps: f64) ->
         PID_OP_INPUT_SEGMENTS,
         "InputSegments-b02",
         vec![inner],
-        false,
     );
 
     let gain = db_to_gain(clip.volume_db);
@@ -1336,7 +1430,6 @@ fn build_audio_component(clip: &AafStemClip, master_umid: [u8; 32], fps: f64) ->
             PID_VARYING_POINTS,
             "PointList-4e02",
             points,
-            false,
         );
         vv.add_child(CfbNode::stream(
             "properties",
@@ -1362,7 +1455,6 @@ fn build_audio_component(clip: &AafStemClip, master_umid: [u8; 32], fps: f64) ->
         PID_OP_PARAMETERS,
         "Parameters-b03",
         params,
-        false,
     );
     op.add_child(CfbNode::stream(
         "properties",
@@ -1415,20 +1507,24 @@ pub fn export_aaf(
         items.sort_by_key(|a| a.from);
         let clips = items
             .into_iter()
-            .map(|a| AafStemClip {
-                id: a.id.clone(),
-                media_id: a.media_id.clone(),
-                from: a.from.max(0),
-                duration: a.duration_in_frames.max(1),
-                source_start: a.source_start_exact.round().max(0.0) as i64,
-                speed: if a.speed.is_finite() && a.speed > 0.0 {
-                    a.speed
-                } else {
-                    1.0
-                },
-                volume_db: a.volume,
-                fade_in_sec: a.fade_in.0,
-                fade_out_sec: a.fade_out.0,
+            .map(|a| {
+                let src_fps = sanitize_fps(a.source_fps.unwrap_or(fps));
+                AafStemClip {
+                    id: a.id.clone(),
+                    media_id: a.media_id.clone(),
+                    from: a.from.max(0),
+                    duration: a.duration_in_frames.max(1),
+                    source_start: rational_to_frames(a.source_start_exact.max(0.0), src_fps, fps)
+                        .max(0),
+                    speed: if a.speed.is_finite() && a.speed > 0.0 {
+                        a.speed
+                    } else {
+                        1.0
+                    },
+                    volume_db: a.volume,
+                    fade_in_sec: a.fade_in.0,
+                    fade_out_sec: a.fade_out.0,
+                }
             })
             .collect();
         stems.push(AafStemTrack {
@@ -1458,12 +1554,19 @@ pub fn export_aaf(
                     && !embedded_audio.muted
                     && embedded_audio.has_src
                 {
+                    let src_fps =
+                        sanitize_fps(embedded_audio.source_fps.or(clip.source_fps).unwrap_or(fps));
                     embedded_clips.push(AafStemClip {
                         id: format!("{}-audio", layer.id),
                         media_id: media_id.clone(),
                         from: layer.from.max(0),
                         duration: layer.duration_in_frames.max(1),
-                        source_start: clip.span_source_start.round().max(0.0) as i64,
+                        source_start: rational_to_frames(
+                            clip.span_source_start.max(0.0),
+                            src_fps,
+                            fps,
+                        )
+                        .max(0),
                         speed: embedded_audio.speed,
                         volume_db: embedded_audio.volume,
                         fade_in_sec: embedded_audio.fade_in.0,
@@ -1507,12 +1610,13 @@ pub fn export_aaf(
         }
     }
 
-    let mut mobs: Vec<CfbNode> = Vec::with_capacity(1 + media_order.len() * 2);
+    let mut mobs: Vec<([u8; 32], CfbNode)> = Vec::with_capacity(1 + media_order.len() * 2);
 
     // 1. CompositionMob
+    let comp_umid = make_umid(1, 1);
     let mut comp_mob = CfbNode::storage("", CLSID_COMPOSITION_MOB);
     let mut comp_props = vec![
-        (PID_MOB_ID, SF_DATA, make_umid(1, 1).to_vec()),
+        (PID_MOB_ID, SF_DATA, comp_umid.to_vec()),
         (PID_MOB_NAME, SF_DATA, encode_utf16le_nul(&seq_name)),
     ];
 
@@ -1536,6 +1640,16 @@ pub fn export_aaf(
                     encode_properties_stream(&f_props),
                 ));
                 seq_components.push(filler);
+            } else if clip.from < cursor {
+                warnings.push(InterchangeWarning::warning(
+                    "overlapping_clips",
+                    Some(stem.id.clone()),
+                    Some(clip.id.clone()),
+                    format!(
+                        "audio clip `{}` starts at frame {} before previous clip end {cursor}; clamped in AAF sequence",
+                        clip.id, clip.from
+                    ),
+                ));
             }
 
             if let Some(prev_id) = prev_clip_id
@@ -1580,7 +1694,7 @@ pub fn export_aaf(
                 .copied()
                 .unwrap_or_else(|| make_umid(2, 0));
             seq_components.push(build_audio_component(clip, master_umid, fps));
-            cursor = clip.from.saturating_add(clip.duration);
+            cursor = cursor.max(clip.from).saturating_add(clip.duration);
             prev_clip_id = Some(clip.id.as_str());
         }
 
@@ -1595,7 +1709,6 @@ pub fn export_aaf(
             PID_SEQ_COMPONENTS,
             "Components-1001",
             seq_components,
-            false,
         );
         seq_node.add_child(CfbNode::stream(
             "properties",
@@ -1670,7 +1783,6 @@ pub fn export_aaf(
             PID_SEQ_COMPONENTS,
             "Components-1001",
             marker_nodes,
-            false,
         );
         seq_node.add_child(CfbNode::stream(
             "properties",
@@ -1706,13 +1818,12 @@ pub fn export_aaf(
         PID_MOB_SLOTS,
         "Slots-4403",
         comp_slots,
-        false,
     );
     comp_mob.add_child(CfbNode::stream(
         "properties",
         encode_properties_stream(&comp_props),
     ));
-    mobs.push(comp_mob);
+    mobs.push((comp_umid, comp_mob));
 
     // 2. MasterMobs + SourceMobs (with WAVEPCMDescriptor + NetworkLocator)
     let fallback_len = project.length_in_frames().max(1);
@@ -1771,13 +1882,12 @@ pub fn export_aaf(
             PID_MOB_SLOTS,
             "Slots-4403",
             vec![m_slot],
-            false,
         );
         master_mob.add_child(CfbNode::stream(
             "properties",
             encode_properties_stream(&m_props),
         ));
-        mobs.push(master_mob);
+        mobs.push((master_umid, master_mob));
 
         // SourceMob with WAVEPCMDescriptor + NetworkLocator
         let mut source_mob = CfbNode::storage("", CLSID_SOURCE_MOB);
@@ -1817,7 +1927,6 @@ pub fn export_aaf(
                 PID_ESSENCE_LOCATOR,
                 "Locator-2f01",
                 vec![locator],
-                false,
             );
         }
         desc.add_child(CfbNode::stream(
@@ -1839,19 +1948,20 @@ pub fn export_aaf(
             "properties",
             encode_properties_stream(&s_props),
         ));
-        mobs.push(source_mob);
+        mobs.push((source_umid, source_mob));
     }
 
     // 3. ContentStorage -> Header -> Root Storage
     let mut content = CfbNode::storage("Content-3b03", CLSID_CONTENT_STORAGE);
     let mut content_props = Vec::new();
-    add_strong_ref_vector(
+    add_strong_ref_set(
         &mut content,
         &mut content_props,
         PID_CONTENT_MOBS,
         "Mobs-1901",
+        PID_MOB_ID,
+        32,
         mobs,
-        true,
     );
     content.add_child(CfbNode::stream(
         "properties",
@@ -1889,12 +1999,54 @@ pub fn export_aaf(
 // AAF Audio-Stem Import
 // ---------------------------------------------------------------------------
 
+struct AafVisitBudget {
+    objects_left: usize,
+    clips_left: usize,
+}
+
+impl AafVisitBudget {
+    fn new() -> Self {
+        Self {
+            objects_left: MAX_AAF_VISITED_OBJECTS,
+            clips_left: MAX_AAF_CLIPS,
+        }
+    }
+
+    fn visit_object(&mut self) -> Result<(), InterchangeError> {
+        if self.objects_left == 0 {
+            return Err(InterchangeError::new(
+                InterchangeFormat::Aaf,
+                format!("AAF object traversal exceeded limit ({MAX_AAF_VISITED_OBJECTS})"),
+            ));
+        }
+        self.objects_left -= 1;
+        Ok(())
+    }
+
+    fn visit_clip(&mut self) -> Result<(), InterchangeError> {
+        if self.clips_left == 0 {
+            return Err(InterchangeError::new(
+                InterchangeFormat::Aaf,
+                format!("AAF clip count exceeded limit ({MAX_AAF_CLIPS})"),
+            ));
+        }
+        self.clips_left -= 1;
+        Ok(())
+    }
+}
+
+fn cfb_child(children: &HashMap<String, u32>, name: &str) -> Option<u32> {
+    children.get(&name.to_ascii_lowercase()).copied()
+}
+
 fn read_object_props(
     cfb: &CfbReader<'_>,
     storage_id: u32,
+    budget: &mut AafVisitBudget,
 ) -> Result<(HashMap<String, u32>, ParsedProps), InterchangeError> {
+    budget.visit_object()?;
     let children = cfb.children_of(storage_id);
-    let prop_id = children.get("properties").copied().ok_or_else(|| {
+    let prop_id = cfb_child(&children, "properties").ok_or_else(|| {
         InterchangeError::new(
             InterchangeFormat::Aaf,
             "AAF object storage is missing `properties` stream",
@@ -1914,28 +2066,44 @@ fn read_strong_ref_children(
     let Some(base) = props.get_str(pid) else {
         return Ok(Vec::new());
     };
-    let index_name = format!("{base} index");
+    let form = props.get_form(pid);
+    let base_lower = base.to_ascii_lowercase();
+    let index_name = format!("{base_lower} index");
     if let Some(&idx_stream_id) = children.get(&index_name) {
         let idx_bytes = cfb.read_stream(idx_stream_id)?;
-        let keys = decode_vector_index(&idx_bytes)?;
-        let mut out = Vec::with_capacity(keys.len());
+        let keys = if form == Some(SF_STRONG_REF_SET) {
+            decode_set_index(&idx_bytes, props.little_endian)?
+        } else {
+            decode_vector_index(&idx_bytes, props.little_endian)?
+        };
+        let mut out = Vec::with_capacity(keys.len().min(4096));
+        let mut seen_ids = HashSet::with_capacity(keys.len().min(4096));
         for k in keys {
-            let child_name = format!("{base}{{{k:x}}}");
-            if let Some(&cid) = children.get(&child_name) {
+            let child_name = format!("{base_lower}{{{k:x}}}");
+            if let Some(&cid) = children.get(&child_name)
+                && seen_ids.insert(cid)
+            {
                 out.push(cid);
             }
         }
         Ok(out)
     } else {
         // Fallback: collect matching `{...}` prefix children sorted by key
-        let prefix = format!("{base}{{");
+        let prefix = format!("{base_lower}{{");
         let mut found: Vec<(String, u32)> = children
             .iter()
             .filter(|(k, _)| k.starts_with(&prefix))
             .map(|(k, &id)| (k.clone(), id))
             .collect();
         found.sort_by(|a, b| a.0.cmp(&b.0));
-        Ok(found.into_iter().map(|(_, id)| id).collect())
+        let mut seen_ids = HashSet::with_capacity(found.len());
+        let mut out = Vec::with_capacity(found.len());
+        for (_, id) in found {
+            if seen_ids.insert(id) {
+                out.push(id);
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -1966,6 +2134,7 @@ fn unwrap_aaf_component(
     fps: f64,
     track_id: &str,
     depth: usize,
+    budget: &mut AafVisitBudget,
     warnings: &mut Vec<InterchangeWarning>,
 ) -> Result<Option<UnwrappedClip>, InterchangeError> {
     if depth >= MAX_TRAVERSAL_DEPTH {
@@ -1981,7 +2150,7 @@ fn unwrap_aaf_component(
         return Ok(None);
     };
     let clsid = entry.clsid;
-    let (children, props) = read_object_props(cfb, node_id)?;
+    let (children, props) = read_object_props(cfb, node_id, budget)?;
 
     if clsid == CLSID_SOURCE_CLIP {
         let length = props.get_i64(PID_LENGTH).unwrap_or(0).max(1);
@@ -2006,7 +2175,7 @@ fn unwrap_aaf_component(
             return Ok(None);
         };
         let Some(mut clip) =
-            unwrap_aaf_component(cfb, first_input, fps, track_id, depth + 1, warnings)?
+            unwrap_aaf_component(cfb, first_input, fps, track_id, depth + 1, budget, warnings)?
         else {
             return Ok(None);
         };
@@ -2018,7 +2187,7 @@ fn unwrap_aaf_component(
                 let Some(p_entry) = cfb.entries.get(param_id as usize) else {
                     continue;
                 };
-                let (p_children, p_props) = read_object_props(cfb, param_id)?;
+                let (p_children, p_props) = read_object_props(cfb, param_id, budget)?;
                 if p_entry.clsid == CLSID_CONSTANT_VALUE {
                     if let Some((num, den)) = p_props.get_rational(PID_CONST_VALUE) {
                         let gain = f64::from(num) / f64::from(den);
@@ -2029,7 +2198,7 @@ fn unwrap_aaf_component(
                         read_strong_ref_children(cfb, &p_children, &p_props, PID_VARYING_POINTS)?;
                     let mut pts: Vec<(f64, f64)> = Vec::with_capacity(cp_ids.len());
                     for cp_id in cp_ids {
-                        let (_, cp_props) = read_object_props(cfb, cp_id)?;
+                        let (_, cp_props) = read_object_props(cfb, cp_id, budget)?;
                         if let (Some((tn, td)), Some((vn, vd))) = (
                             cp_props.get_rational(PID_CP_TIME),
                             cp_props.get_rational(PID_CP_VALUE),
@@ -2060,7 +2229,7 @@ fn unwrap_aaf_component(
             }
         } else if op_auid == AUID_OP_AUDIO_SPEED {
             for param_id in params {
-                let (_, p_props) = read_object_props(cfb, param_id)?;
+                let (_, p_props) = read_object_props(cfb, param_id, budget)?;
                 if let Some((num, den)) = p_props.get_rational(PID_CONST_VALUE) {
                     let raw = f64::from(num) / f64::from(den);
                     clip.speed = clamp_speed_with_warning(raw, Some(track_id), None, warnings);
@@ -2090,16 +2259,15 @@ pub fn import_aaf(
     options: &InterchangeOptions,
 ) -> Result<InterchangeResult<ImportedProject>, InterchangeError> {
     let cfb = CfbReader::open(bytes)?;
+    let mut budget = AafVisitBudget::new();
     let root_children = cfb.children_of(0);
-    let header_id = root_children
-        .get("Header-2")
+    let header_id = cfb_child(&root_children, "Header-2")
         .or_else(|| {
             root_children
                 .iter()
-                .find(|(k, _)| k.starts_with("Header"))
-                .map(|(_, id)| id)
+                .find(|(k, _)| k.starts_with("header"))
+                .map(|(_, &id)| id)
         })
-        .copied()
         .ok_or_else(|| {
             InterchangeError::new(
                 InterchangeFormat::Aaf,
@@ -2107,18 +2275,18 @@ pub fn import_aaf(
             )
         })?;
 
-    let (hdr_children, hdr_props) = read_object_props(&cfb, header_id)?;
+    let (hdr_children, hdr_props) = read_object_props(&cfb, header_id, &mut budget)?;
     let content_name = hdr_props
         .get_str(PID_HDR_CONTENT)
         .unwrap_or_else(|| "Content-3b03".to_owned());
-    let content_id = hdr_children.get(&content_name).copied().ok_or_else(|| {
+    let content_id = cfb_child(&hdr_children, &content_name).ok_or_else(|| {
         InterchangeError::new(
             InterchangeFormat::Aaf,
             format!("AAF Header is missing ContentStorage `{content_name}`"),
         )
     })?;
 
-    let (content_children, content_props) = read_object_props(&cfb, content_id)?;
+    let (content_children, content_props) = read_object_props(&cfb, content_id, &mut budget)?;
     let mob_ids =
         read_strong_ref_children(&cfb, &content_children, &content_props, PID_CONTENT_MOBS)?;
 
@@ -2132,7 +2300,7 @@ pub fn import_aaf(
             continue;
         };
         let clsid = entry.clsid;
-        let (mob_children, mob_props) = read_object_props(&cfb, mob_storage_id)?;
+        let (mob_children, mob_props) = read_object_props(&cfb, mob_storage_id, &mut budget)?;
         let mob_umid = mob_props.get_mob_id(PID_MOB_ID).unwrap_or([0u8; 32]);
         let mob_name = mob_props.get_str(PID_MOB_NAME).unwrap_or_default();
 
@@ -2144,14 +2312,14 @@ pub fn import_aaf(
             let mut src_umid = None;
             let mut media_id_hint = None;
             for sid in slot_ids {
-                let (s_children, s_props) = read_object_props(&cfb, sid)?;
+                let (s_children, s_props) = read_object_props(&cfb, sid, &mut budget)?;
                 if media_id_hint.is_none() {
                     media_id_hint = s_props.get_str(PID_SLOT_NAME).filter(|s| !s.is_empty());
                 }
                 if let Some(seg_name) = s_props.get_str(PID_SLOT_SEGMENT)
-                    && let Some(&seg_id) = s_children.get(&seg_name)
+                    && let Some(seg_id) = cfb_child(&s_children, &seg_name)
                 {
-                    let (_, seg_props) = read_object_props(&cfb, seg_id)?;
+                    let (_, seg_props) = read_object_props(&cfb, seg_id, &mut budget)?;
                     if let Some(uid) = seg_props.get_mob_id(PID_SRC_ID) {
                         src_umid = Some(uid);
                         break;
@@ -2169,13 +2337,13 @@ pub fn import_aaf(
         } else if clsid == CLSID_SOURCE_MOB {
             let mut url = None;
             if let Some(desc_name) = mob_props.get_str(PID_SRC_MOB_DESC)
-                && let Some(&desc_id) = mob_children.get(&desc_name)
+                && let Some(desc_id) = cfb_child(&mob_children, &desc_name)
             {
-                let (d_children, d_props) = read_object_props(&cfb, desc_id)?;
+                let (d_children, d_props) = read_object_props(&cfb, desc_id, &mut budget)?;
                 let loc_ids =
                     read_strong_ref_children(&cfb, &d_children, &d_props, PID_ESSENCE_LOCATOR)?;
                 for lid in loc_ids {
-                    let (_, l_props) = read_object_props(&cfb, lid)?;
+                    let (_, l_props) = read_object_props(&cfb, lid, &mut budget)?;
                     if let Some(u) = l_props.get_str(PID_NET_LOCATOR_URL)
                         && !u.trim().is_empty()
                     {
@@ -2200,7 +2368,7 @@ pub fn import_aaf(
             "AAF ContentStorage contains no CompositionMob",
         )
     })?;
-    let (comp_children, comp_props) = read_object_props(&cfb, comp_id)?;
+    let (comp_children, comp_props) = read_object_props(&cfb, comp_id, &mut budget)?;
     let comp_name = comp_props
         .get_str(PID_MOB_NAME)
         .filter(|s| !s.trim().is_empty())
@@ -2211,7 +2379,7 @@ pub fn import_aaf(
     // Determine timeline edit rate from the first TimelineMobSlot
     let mut detected_fps = sanitize_fps(options.default_fps.unwrap_or(DEFAULT_FPS));
     for &sid in &slot_ids {
-        let (_, s_props) = read_object_props(&cfb, sid)?;
+        let (_, s_props) = read_object_props(&cfb, sid, &mut budget)?;
         if let Some((num, den)) = s_props.get_rational(PID_SLOT_EDIT_RATE)
             && num > 0
             && den > 0
@@ -2235,20 +2403,20 @@ pub fn import_aaf(
             continue;
         };
         let slot_clsid = slot_entry.clsid;
-        let (s_children, s_props) = read_object_props(&cfb, sid)?;
+        let (s_children, s_props) = read_object_props(&cfb, sid, &mut budget)?;
         let Some(seg_name) = s_props.get_str(PID_SLOT_SEGMENT) else {
             continue;
         };
-        let Some(&seg_id) = s_children.get(&seg_name) else {
+        let Some(seg_id) = cfb_child(&s_children, &seg_name) else {
             continue;
         };
-        let (seg_children, seg_props) = read_object_props(&cfb, seg_id)?;
+        let (seg_children, seg_props) = read_object_props(&cfb, seg_id, &mut budget)?;
         let comp_nodes =
             read_strong_ref_children(&cfb, &seg_children, &seg_props, PID_SEQ_COMPONENTS)?;
 
         if slot_clsid == CLSID_EVENT_MOB_SLOT {
             for cid in comp_nodes {
-                let (_, c_props) = read_object_props(&cfb, cid)?;
+                let (_, c_props) = read_object_props(&cfb, cid, &mut budget)?;
                 let pos = c_props.get_i64(PID_EVENT_POSITION).unwrap_or(0).max(0);
                 let comment = c_props.get_str(PID_EVENT_COMMENT).unwrap_or_default();
                 builder.markers.push(TimelineMarker {
@@ -2290,7 +2458,7 @@ pub fn import_aaf(
                 continue;
             };
             if c_entry.clsid == CLSID_FILLER {
-                let (_, f_props) = read_object_props(&cfb, cid)?;
+                let (_, f_props) = read_object_props(&cfb, cid, &mut budget)?;
                 let len = f_props.get_i64(PID_LENGTH).unwrap_or(0).max(0);
                 let proj_len = (len as f64 * scale_to_proj).round() as i64;
                 cursor = cursor.saturating_add(proj_len);
@@ -2299,7 +2467,7 @@ pub fn import_aaf(
                 continue;
             }
             if c_entry.clsid == CLSID_TRANSITION {
-                let (_, t_props) = read_object_props(&cfb, cid)?;
+                let (_, t_props) = read_object_props(&cfb, cid, &mut budget)?;
                 let len = t_props.get_i64(PID_LENGTH).unwrap_or(1).max(1);
                 let cut_pt = t_props.get_i64(PID_TR_CUT_POINT).unwrap_or(len / 2).max(0);
                 let proj_len = (len as f64 * scale_to_proj).round().max(1.0);
@@ -2310,9 +2478,16 @@ pub fn import_aaf(
                 continue;
             }
 
-            if let Some(decoded) =
-                unwrap_aaf_component(&cfb, cid, slot_fps, &track_id, 0, &mut warnings)?
-            {
+            if let Some(decoded) = unwrap_aaf_component(
+                &cfb,
+                cid,
+                slot_fps,
+                &track_id,
+                0,
+                &mut budget,
+                &mut warnings,
+            )? {
+                budget.visit_clip()?;
                 let clip_id = builder.next_clip_id("aaf-audio");
                 let (media_path, media_hint) = match master_mobs.get(&decoded.source_mob_id) {
                     Some(mm) => {
@@ -2387,4 +2562,293 @@ pub fn import_aaf(
     }
 
     Ok(InterchangeResult::new(builder.finish(), warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data07_vector_and_set_index_deduplicate_and_cap_quadratic_bomb() {
+        // 1. Vector index repeating key `0` 65,536 times deduplicates to a single key.
+        let count = 65_536u32;
+        let mut bomb_vec = Vec::with_capacity(12 + (count as usize) * 4);
+        bomb_vec.extend_from_slice(&count.to_le_bytes());
+        bomb_vec.extend_from_slice(&count.to_le_bytes());
+        bomb_vec.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        for _ in 0..count {
+            bomb_vec.extend_from_slice(&0u32.to_le_bytes());
+        }
+        let keys = decode_vector_index(&bomb_vec, true).expect("dedup vector index");
+        assert_eq!(keys, vec![0]);
+
+        // 2. Set index repeating local_key `0` 1,000 times deduplicates to a single key.
+        let set_count = 1_000u32;
+        let mut bomb_set = Vec::with_capacity(17 + (set_count as usize) * 40);
+        bomb_set.extend_from_slice(&set_count.to_le_bytes());
+        bomb_set.extend_from_slice(&set_count.to_le_bytes());
+        bomb_set.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        bomb_set.extend_from_slice(&u32::from(PID_MOB_ID).to_le_bytes());
+        bomb_set.push(32u8);
+        let umid = make_umid(1, 1);
+        for _ in 0..set_count {
+            bomb_set.extend_from_slice(&0u32.to_le_bytes());
+            bomb_set.extend_from_slice(&1u32.to_le_bytes());
+            bomb_set.extend_from_slice(&umid);
+        }
+        let set_keys = decode_set_index(&bomb_set, true).expect("dedup set index");
+        assert_eq!(set_keys, vec![0]);
+
+        // 3. Adversarial CFB with 10,000x repeated slot & component keys imports quickly without hang.
+        let mut sc = build_source_clip_node(30, make_umid(2, 1), 1, 0);
+        sc.name = "Components-1001{0}".to_owned();
+        let mut repeat_idx = Vec::with_capacity(12 + 10_000 * 4);
+        repeat_idx.extend_from_slice(&10_000u32.to_le_bytes());
+        repeat_idx.extend_from_slice(&10_000u32.to_le_bytes());
+        repeat_idx.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        for _ in 0..10_000 {
+            repeat_idx.extend_from_slice(&0u32.to_le_bytes());
+        }
+        let mut seq = CfbNode::storage("Segment-4803", CLSID_SEQUENCE);
+        let seq_props = vec![
+            (PID_DATA_DEF, SF_DATA, AUID_DATA_SOUND.to_vec()),
+            (PID_LENGTH, SF_DATA, 30i64.to_le_bytes().to_vec()),
+            (
+                PID_SEQ_COMPONENTS,
+                SF_STRONG_REF_VECTOR,
+                encode_utf16le_nul("Components-1001"),
+            ),
+        ];
+        seq.add_child(CfbNode::stream("Components-1001 index", repeat_idx.clone()));
+        seq.add_child(sc);
+        seq.add_child(CfbNode::stream(
+            "properties",
+            encode_properties_stream(&seq_props),
+        ));
+
+        let mut slot = CfbNode::storage("Slots-4403{0}", CLSID_TIMELINE_MOB_SLOT);
+        let slot_props = vec![
+            (PID_SLOT_ID, SF_DATA, 1u32.to_le_bytes().to_vec()),
+            (PID_SLOT_NAME, SF_DATA, encode_utf16le_nul("track-a1")),
+            (
+                PID_SLOT_SEGMENT,
+                SF_STRONG_REF,
+                encode_utf16le_nul("Segment-4803"),
+            ),
+            (PID_SLOT_EDIT_RATE, SF_DATA, encode_rational(30, 1)),
+        ];
+        slot.add_child(seq);
+        slot.add_child(CfbNode::stream(
+            "properties",
+            encode_properties_stream(&slot_props),
+        ));
+
+        let mut comp_mob = CfbNode::storage("", CLSID_COMPOSITION_MOB);
+        let comp_props = vec![
+            (PID_MOB_ID, SF_DATA, umid.to_vec()),
+            (PID_MOB_NAME, SF_DATA, encode_utf16le_nul("BombTest")),
+            (
+                PID_MOB_SLOTS,
+                SF_STRONG_REF_VECTOR,
+                encode_utf16le_nul("Slots-4403"),
+            ),
+        ];
+        comp_mob.add_child(CfbNode::stream("Slots-4403 index", repeat_idx));
+        comp_mob.add_child(slot);
+        comp_mob.add_child(CfbNode::stream(
+            "properties",
+            encode_properties_stream(&comp_props),
+        ));
+
+        let mut content = CfbNode::storage("Content-3b03", CLSID_CONTENT_STORAGE);
+        let mut content_props = Vec::new();
+        add_strong_ref_set(
+            &mut content,
+            &mut content_props,
+            PID_CONTENT_MOBS,
+            "Mobs-1901",
+            PID_MOB_ID,
+            32,
+            vec![(umid, comp_mob)],
+        );
+        content.add_child(CfbNode::stream(
+            "properties",
+            encode_properties_stream(&content_props),
+        ));
+
+        let mut header = CfbNode::storage("Header-2", CLSID_HEADER);
+        let hdr_props = vec![
+            (
+                PID_HDR_BYTE_ORDER,
+                SF_DATA,
+                0x4949u16.to_le_bytes().to_vec(),
+            ),
+            (
+                PID_HDR_CONTENT,
+                SF_STRONG_REF,
+                encode_utf16le_nul("Content-3b03"),
+            ),
+        ];
+        header.add_child(content);
+        header.add_child(CfbNode::stream(
+            "properties",
+            encode_properties_stream(&hdr_props),
+        ));
+        let mut root = CfbNode::storage("Root Entry", CLSID_AAF_ROOT);
+        root.add_child(header);
+        let bytes = write_cfb(&root).expect("write bomb cfb");
+
+        let started = std::time::Instant::now();
+        let imported = import_aaf(&bytes, &InterchangeOptions::default()).expect("import bounded");
+        assert!(
+            started.elapsed().as_millis() < 1000,
+            "bomb AAF took too long: {:?}",
+            started.elapsed()
+        );
+        // Deduplicated to 1 slot x 1 clip!
+        assert_eq!(imported.value.project.timeline.audio.len(), 1);
+    }
+
+    #[test]
+    fn data29_mobs_strong_ref_set_layout_case_insensitive_cfb_and_truncated_stream_rejection() {
+        // 1. Exported AAF writes PID_CONTENT_MOBS as SF_STRONG_REF_SET with 17B header + 40B entries.
+        let json = r##"{
+            "schemaVersion": "2.1",
+            "id": "aaf-set",
+            "name": "AAF Set",
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "media": { "a1": "/Volumes/SSD/stem.wav" },
+            "timeline": {
+                "tracks": [{ "id": "ta1", "kind": "audio", "order": 1, "visible": true, "items": [] }],
+                "items": [{
+                    "id": "c1", "type": "audio", "trackId": "ta1", "mediaId": "a1",
+                    "from": 0, "durationInFrames": 30, "sourceStart": 0, "sourceFps": 30, "speed": 1
+                }],
+                "transitions": [], "keyframes": []
+            }
+        }"##;
+        let project = Project::parse(json).expect("parse");
+        let exported = export_aaf(&project, &InterchangeOptions::default()).expect("export aaf");
+        let cfb = CfbReader::open(&exported.value).expect("open cfb");
+        let mut budget = AafVisitBudget::new();
+        let root_children = cfb.children_of(0);
+        let hdr_id = cfb_child(&root_children, "HEADER-2").expect("case-insensitive header lookup");
+        let (hdr_children, _) = read_object_props(&cfb, hdr_id, &mut budget).expect("hdr props");
+        let content_id =
+            cfb_child(&hdr_children, "CONTENT-3B03").expect("case-insensitive content lookup");
+        let (content_children, content_props) =
+            read_object_props(&cfb, content_id, &mut budget).expect("content props");
+        assert_eq!(
+            content_props.get_form(PID_CONTENT_MOBS),
+            Some(SF_STRONG_REF_SET),
+            "PID_CONTENT_MOBS must use SF_STRONG_REF_SET (0x003A)"
+        );
+        let idx_id =
+            cfb_child(&content_children, "MOBS-1901 INDEX").expect("case-insensitive index lookup");
+        let idx_bytes = cfb.read_stream(idx_id).expect("read mobs set index");
+        // 3 mobs: CompositionMob + MasterMob + SourceMob -> 17B header + 3 * 40B = 137B.
+        assert_eq!(idx_bytes.len(), 17 + 3 * 40);
+        assert_eq!(read_u32_le(&idx_bytes, 0), Some(3));
+        assert_eq!(read_u32_le(&idx_bytes, 12), Some(u32::from(PID_MOB_ID)));
+        assert_eq!(idx_bytes[16], 32);
+
+        // 2. Mixed-case DAW CFB names (`HEADER-2`, `CONTENT-3B03`, `PROPERTIES`, `MOBS-1901 INDEX`)
+        // import cleanly.
+        let comp_umid = make_umid(1, 7);
+        let mut seq = CfbNode::storage("SEGMENT-4803", CLSID_SEQUENCE);
+        let seq_props = vec![
+            (PID_DATA_DEF, SF_DATA, AUID_DATA_SOUND.to_vec()),
+            (PID_LENGTH, SF_DATA, 30i64.to_le_bytes().to_vec()),
+        ];
+        seq.add_child(CfbNode::stream(
+            "PROPERTIES",
+            encode_properties_stream(&seq_props),
+        ));
+        let mut slot = CfbNode::storage("Slots-4403{0}", CLSID_TIMELINE_MOB_SLOT);
+        let slot_props = vec![
+            (PID_SLOT_ID, SF_DATA, 1u32.to_le_bytes().to_vec()),
+            (PID_SLOT_NAME, SF_DATA, encode_utf16le_nul("StemA")),
+            (
+                PID_SLOT_SEGMENT,
+                SF_STRONG_REF,
+                encode_utf16le_nul("Segment-4803"),
+            ),
+            (PID_SLOT_EDIT_RATE, SF_DATA, encode_rational(30, 1)),
+        ];
+        slot.add_child(seq);
+        slot.add_child(CfbNode::stream(
+            "PROPERTIES",
+            encode_properties_stream(&slot_props),
+        ));
+        let mut comp_mob = CfbNode::storage("", CLSID_COMPOSITION_MOB);
+        let mut comp_props = vec![
+            (PID_MOB_ID, SF_DATA, comp_umid.to_vec()),
+            (PID_MOB_NAME, SF_DATA, encode_utf16le_nul("CaseMix")),
+        ];
+        add_strong_ref_vector(
+            &mut comp_mob,
+            &mut comp_props,
+            PID_MOB_SLOTS,
+            "SLOTS-4403",
+            vec![slot],
+        );
+        comp_mob.add_child(CfbNode::stream(
+            "PROPERTIES",
+            encode_properties_stream(&comp_props),
+        ));
+        let mut content = CfbNode::storage("CONTENT-3B03", CLSID_CONTENT_STORAGE);
+        let mut c_props = Vec::new();
+        add_strong_ref_set(
+            &mut content,
+            &mut c_props,
+            PID_CONTENT_MOBS,
+            "MOBS-1901",
+            PID_MOB_ID,
+            32,
+            vec![(comp_umid, comp_mob)],
+        );
+        content.add_child(CfbNode::stream(
+            "PROPERTIES",
+            encode_properties_stream(&c_props),
+        ));
+        let mut header = CfbNode::storage("HEADER-2", CLSID_HEADER);
+        let h_props = vec![
+            (
+                PID_HDR_BYTE_ORDER,
+                SF_DATA,
+                0x4949u16.to_le_bytes().to_vec(),
+            ),
+            (
+                PID_HDR_CONTENT,
+                SF_STRONG_REF,
+                encode_utf16le_nul("Content-3b03"),
+            ),
+        ];
+        header.add_child(content);
+        header.add_child(CfbNode::stream(
+            "PROPERTIES",
+            encode_properties_stream(&h_props),
+        ));
+        let mut root = CfbNode::storage("Root Entry", CLSID_AAF_ROOT);
+        root.add_child(header);
+        let mixed_bytes = write_cfb(&root).expect("write mixed case cfb");
+        let imported =
+            import_aaf(&mixed_bytes, &InterchangeOptions::default()).expect("import mixed case");
+        assert_eq!(imported.value.name, "CaseMix");
+
+        // 3. Stream with declared size larger than its FAT chain is rejected (not silently truncated)
+        // and does not pre-allocate beyond file size.
+        let mut trunc_cfb = CfbReader::open(&exported.value).expect("reopen cfb");
+        let stream_entry_id = trunc_cfb
+            .entries
+            .iter()
+            .position(|e| e.obj_type == 2 && e.stream_size > 0)
+            .expect("has stream");
+        // Inflate declared stream_size to 30 MiB (far larger than FAT chain & file size).
+        trunc_cfb.entries[stream_entry_id].stream_size = 30 * 1024 * 1024;
+        let err = trunc_cfb
+            .read_stream(stream_entry_id as u32)
+            .expect_err("truncated FAT chain must return Err");
+        assert!(err.message.contains("truncated"), "unexpected err: {err}");
+    }
 }

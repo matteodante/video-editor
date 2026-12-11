@@ -4,6 +4,16 @@ import { PROJECT_COLLECT_CHANNEL } from './channels'
 
 const COLLECT_TIMEOUT_MS = 10 * 60 * 1000
 const WORKER_READY_TIMEOUT_MS = 15_000
+const MAX_WORKER_LOG_CHARS = 16 * 1024
+
+function appendBoundedLog(buf: string, chunk: unknown): string {
+  const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk ?? '')
+  if (!text) return buf
+  const combined = buf + text
+  return combined.length > MAX_WORKER_LOG_CHARS
+    ? combined.slice(combined.length - MAX_WORKER_LOG_CHARS)
+    : combined
+}
 
 export type ProjectCollectRunner = (request: ProjectCollectRequest) => Promise<ProjectCollectSummary>
 
@@ -51,6 +61,15 @@ export function runCollectInUtilityProcess(
     const child = utilityProcessApi.fork(workerScript, [], {
       env: { ...process.env, EDITOR_ENGINE_ADDON: addonPath },
       stdio: 'pipe',
+    })
+
+    let stdoutTail = ''
+    let stderrTail = ''
+    child.stdout?.on('data', (chunk: unknown) => {
+      stdoutTail = appendBoundedLog(stdoutTail, chunk)
+    })
+    child.stderr?.on('data', (chunk: unknown) => {
+      stderrTail = appendBoundedLog(stderrTail, chunk)
     })
 
     let settled = false
@@ -112,7 +131,9 @@ export function runCollectInUtilityProcess(
 
     child.on('exit', (code) => {
       if (!settled) {
-        finish(new Error(`Collect worker exited unexpectedly (code ${code})`))
+        const detail = stderrTail.trim() || stdoutTail.trim()
+        const suffix = detail ? `: ${detail.slice(-512)}` : ''
+        finish(new Error(`Collect worker exited unexpectedly (code ${code})${suffix}`))
       }
     })
   })

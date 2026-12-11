@@ -1119,3 +1119,730 @@ fn interchange_500_clip_perf() {
         "AAF 500-clip export took {aaf_ms:.2}ms (>= 500ms)"
     );
 }
+
+fn sample_project() -> Project {
+    let mut project = sample_multitrack_project().0;
+    project
+        .media
+        .insert("m1".to_owned(), "/Volumes/SSD/clip_m1.mp4".to_owned());
+    project
+        .media
+        .insert("m2".to_owned(), "/Volumes/SSD/clip_m2.mp4".to_owned());
+    project
+        .media
+        .insert("a1".to_owned(), "/Volumes/SSD/stem_a1.wav".to_owned());
+    project
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_video_layer(
+    id: &str,
+    track: &str,
+    media_id: &str,
+    from: i64,
+    dur: i64,
+    src_start: f64,
+    src_fps: f64,
+    speed: f64,
+    volume_db: f64,
+) -> Layer {
+    Layer {
+        id: id.to_owned(),
+        track_id: track.to_owned(),
+        from,
+        duration_in_frames: dur,
+        content: Content::Video {
+            media_id: media_id.to_owned(),
+            clip: VideoClip {
+                timing: ClipTiming {
+                    curve_kind: true,
+                    source_start: Some(src_start),
+                    source_end: None,
+                    source_rate: Some(to_rate(src_fps)),
+                    speed: Some(speed),
+                    speed_curve: None,
+                    remainder: None,
+                    reversed: false,
+                    duration_in_frames: Some(dur as f64),
+                },
+                from,
+                span_from: from,
+                span_source_start: src_start,
+                duration_in_frames: dur as f64,
+                source_fps: Some(src_fps),
+                source_duration: Some(600.0),
+            },
+            speaks: false,
+            embedded_audio: Box::new(EmbeddedAudio {
+                muted: true,
+                has_src: false,
+                volume: volume_db,
+                fade_in: (0.0, 0.0, 0.52),
+                fade_out: (0.0, 0.0, 0.52),
+                speed,
+                is_reversed: false,
+                pitch_semitones: 0.0,
+                source_start_exact: src_start,
+                source_fps: Some(src_fps),
+                eq: None,
+                ducking: None,
+                channel_map: None,
+            }),
+            input_color: None,
+            look: None,
+            stabilization: None,
+            motion_blur: None,
+            shadow_pieces: Vec::new(),
+            shadow_ranges: Vec::new(),
+        },
+        source_size: Some((1920.0, 1080.0)),
+        transform: None,
+        transform_3d: Default::default(),
+        crop: None,
+        blend_mode: 0,
+        effects: Vec::new(),
+        layer_styles: Vec::new(),
+        is_guide: false,
+        collapse_transformations: false,
+        auto_orient: Default::default(),
+        time_remap: None,
+        parent: None,
+        motion_layers: Vec::new(),
+        motion_modifiers: Vec::new(),
+        pin: None,
+        live: None,
+        live_effects: None,
+        fade_in_seconds: 0.0,
+        fade_out_seconds: 0.0,
+        metadata: None,
+        track_matte: None,
+        control_overrides: BTreeMap::new(),
+        linked_group_id: None,
+        origin_id: None,
+    }
+}
+
+#[test]
+fn data08_fcpxml_extreme_rational_times_never_panic() {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="1/9223372036854775808s" width="1920" height="1080"/>
+    <format id="r2" frameDuration="9223372036854775808/1s" width="1920" height="1080"/>
+    <asset id="r3" name="clip.mp4" uid="m1" start="0s" duration="10s" hasVideo="1" hasAudio="0" format="r2">
+      <media-rep kind="original-media" src="file:///Volumes/SSD/clip.mp4"/>
+    </asset>
+  </resources>
+  <library>
+    <event name="E">
+      <project name="Extreme">
+        <sequence format="r1" duration="10s" tcStart="-170141183460469231731687303715884105728s">
+          <spine>
+            <gap name="BadGap" offset="-170141183460469231731687303715884105728s" duration="1s" start="-170141183460469231731687303715884105728/1s"/>
+            <asset-clip name="c1" ref="r3" offset="1s" duration="2s" start="0s"/>
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>"#;
+    let res = fcpxml::import_fcpxml(xml, &InterchangeOptions::default())
+        .expect("extreme FCPXML rational values must not panic");
+    assert!((res.value.project.fps - 30.0).abs() < 1e-6);
+    assert_eq!(res.value.project.timeline.layers.len(), 1);
+}
+
+#[test]
+fn data30_otio_import_handles_48khz_audio_start_time_rate_and_cross_rate_markers() {
+    let otio_json = r#"{
+        "OTIO_SCHEMA": "Timeline.1",
+        "name": "Audio 48kHz",
+        "global_start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 30 },
+        "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "name": "tracks",
+            "children": [
+                {
+                    "OTIO_SCHEMA": "Track.1",
+                    "name": "A1",
+                    "kind": "Audio",
+                    "children": [
+                        {
+                            "OTIO_SCHEMA": "Clip.2",
+                            "name": "Voice48k",
+                            "source_range": {
+                                "OTIO_SCHEMA": "TimeRange.1",
+                                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 48000, "rate": 48000 },
+                                "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 96000, "rate": 48000 }
+                            },
+                            "media_reference": {
+                                "OTIO_SCHEMA": "ExternalReference.1",
+                                "target_url": "file:///Volumes/SSD/voice.wav",
+                                "available_range": {
+                                    "OTIO_SCHEMA": "TimeRange.1",
+                                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 48000 },
+                                    "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 480000, "rate": 48000 }
+                                }
+                            },
+                            "markers": [
+                                {
+                                    "OTIO_SCHEMA": "Marker.2",
+                                    "name": "Mark48k",
+                                    "marked_range": {
+                                        "OTIO_SCHEMA": "TimeRange.1",
+                                        "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 72000, "rate": 48000 },
+                                        "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 4800, "rate": 48000 }
+                                    }
+                                },
+                                {
+                                    "OTIO_SCHEMA": "Marker.2",
+                                    "name": "Mark30fps",
+                                    "marked_range": {
+                                        "OTIO_SCHEMA": "TimeRange.1",
+                                        "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 45, "rate": 30 },
+                                        "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 3, "rate": 30 }
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "OTIO_SCHEMA": "Clip.2",
+                            "name": "MixedRateStart",
+                            "source_range": {
+                                "OTIO_SCHEMA": "TimeRange.1",
+                                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 48000, "rate": 48000 },
+                                "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 48, "rate": 24 }
+                            },
+                            "media_reference": {
+                                "OTIO_SCHEMA": "ExternalReference.1",
+                                "target_url": "file:///Volumes/SSD/stem2.wav"
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    }"#;
+    let res = otio::import_otio(otio_json, &InterchangeOptions::default()).expect("import otio");
+    let audio = &res.value.project.timeline.audio;
+    assert_eq!(audio.len(), 2);
+
+    // 96,000 samples @ 48 kHz = 2.0s = 60 frames @ 30fps (NOT 96,000 frames).
+    assert_eq!(audio[0].duration_in_frames, 60);
+    assert!((audio[0].source_start_exact - 30.0).abs() < 1e-3);
+
+    // Second clip: start_time 48,000 @ 48 kHz (1.0s) converted to 24fps = 24.0; duration 48 @ 24fps = 60 @ 30fps.
+    assert_eq!(audio[1].from, 60);
+    assert_eq!(audio[1].duration_in_frames, 60);
+    assert!((audio[1].source_start_exact - 24.0).abs() < 1e-3);
+    assert_eq!(audio[1].source_fps, Some(24.0));
+
+    // Both markers are at 1.5s source -> 0.5s into clip = frame 15 @ 30fps, duration 3 frames (0.1s).
+    assert_eq!(res.value.markers.len(), 2);
+    for m in &res.value.markers {
+        assert_eq!(m.frame, 15, "marker `{}` landed at wrong frame", m.label);
+        assert_eq!(m.duration, 3, "marker `{}` had wrong duration", m.label);
+    }
+}
+
+#[test]
+fn data31_fcpxml_import_honors_sequence_tc_start() {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="1/30s" width="1920" height="1080"/>
+    <asset id="r2" name="clip.mp4" uid="m1" start="0s" duration="300/30s" hasVideo="1" hasAudio="1" format="r1">
+      <media-rep kind="original-media" src="file:///Volumes/SSD/clip.mp4"/>
+    </asset>
+    <asset id="r3" name="bed.wav" uid="a1" start="0s" duration="300/30s" hasVideo="0" hasAudio="1" format="r1">
+      <media-rep kind="original-media" src="file:///Volumes/SSD/bed.wav"/>
+    </asset>
+  </resources>
+  <library>
+    <event name="E">
+      <project name="OneHourStart">
+        <sequence format="r1" duration="120/30s" tcStart="3600s" tcFormat="NDF">
+          <spine>
+            <asset-clip name="First" ref="r2" offset="3600s" duration="60/30s" start="10/30s">
+              <marker start="25/30s" duration="1/30s" value="Beat"/>
+              <asset-clip name="Bed" ref="r3" lane="-1" offset="20/30s" duration="30/30s" start="0s"/>
+            </asset-clip>
+            <asset-clip name="Second" ref="r2" duration="60/30s" start="70/30s"/>
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>"#;
+    let res = fcpxml::import_fcpxml(xml, &InterchangeOptions::default()).expect("import tcStart");
+    let layers = &res.value.project.timeline.layers;
+    assert_eq!(layers.len(), 2);
+    assert_eq!(layers[0].from, 0, "tcStart must be subtracted from clip 1");
+    assert_eq!(layers[1].from, 60, "implicit spine_cursor clip 2 at 60");
+    assert_eq!(res.value.project.timeline.audio.len(), 1);
+    assert_eq!(res.value.project.timeline.audio[0].from, 10);
+    assert_eq!(res.value.markers.len(), 1);
+    assert_eq!(res.value.markers[0].frame, 15);
+}
+
+#[test]
+fn data32_overlapping_clips_advance_export_cursor_monotonically_across_formats() {
+    let mut project = sample_project();
+    // Replace timeline with overlapping clips A(0..100), B(50..70), C(100..150) on both V1 and A1.
+    let v_a = make_video_layer("va", "track-v1", "m1", 0, 100, 0.0, 30.0, 1.0, 0.0);
+    let v_b = make_video_layer("vb", "track-v1", "m1", 50, 20, 0.0, 30.0, 1.0, 0.0);
+    let v_c = make_video_layer("vc", "track-v1", "m1", 100, 50, 0.0, 30.0, 1.0, 0.0);
+    project.timeline.layers = vec![v_a, v_b, v_c];
+    project.timeline.transitions.clear();
+
+    let mk_audio = |id: &str, from: i64, dur: i64| AudioItem {
+        id: id.to_owned(),
+        track_id: "track-a1".to_owned(),
+        media_id: "a1".to_owned(),
+        composition_id: None,
+        from,
+        duration_in_frames: dur,
+        source_start: 0,
+        source_start_exact: 0.0,
+        source_fps: Some(30.0),
+        volume: 0.0,
+        fade_in: (0.0, 0.0, 0.52),
+        fade_out: (0.0, 0.0, 0.52),
+        speed: 1.0,
+        is_reversed: false,
+        pitch_semitones: 0.0,
+        eq: None,
+        ducking: None,
+        metadata: None,
+        channel_map: None,
+        linked_group_id: None,
+        origin_id: None,
+    };
+    project.timeline.audio = vec![
+        mk_audio("aa", 0, 100),
+        mk_audio("ab", 50, 20),
+        mk_audio("ac", 100, 50),
+    ];
+    project.timeline.tracks = vec![
+        Track {
+            id: "track-v1".to_owned(),
+            order: 0.0,
+            visible: true,
+            solo: false,
+            muted: false,
+            volume: 0.0,
+            locked: false,
+            sync_locked: true,
+            routing: Routing::default(),
+        },
+        Track {
+            id: "track-a1".to_owned(),
+            order: 1.0,
+            visible: true,
+            solo: false,
+            muted: false,
+            volume: 0.0,
+            locked: false,
+            sync_locked: true,
+            routing: Routing::default(),
+        },
+    ];
+    project.timeline.last_end = 150;
+
+    let opts = InterchangeOptions::default();
+
+    // OTIO
+    let otio_out = otio::export_otio(&project, &opts).expect("otio export");
+    assert!(
+        otio_out
+            .warnings
+            .iter()
+            .filter(|w| w.code == "overlapping_clips")
+            .count()
+            >= 2,
+        "OTIO must warn on both video and audio overlaps"
+    );
+    let otio_in = otio::import_otio(&otio_out.value, &opts).expect("otio reimport");
+    let v_starts: Vec<i64> = otio_in
+        .value
+        .project
+        .timeline
+        .layers
+        .iter()
+        .map(|l| l.from)
+        .collect();
+    let a_starts: Vec<i64> = otio_in
+        .value
+        .project
+        .timeline
+        .audio
+        .iter()
+        .map(|a| a.from)
+        .collect();
+    assert_eq!(v_starts, vec![0, 100, 120]);
+    assert_eq!(a_starts, vec![0, 100, 120]);
+
+    // FCPXML
+    let fcpxml_out = fcpxml::export_fcpxml(&project, &opts).expect("fcpxml export");
+    assert!(
+        fcpxml_out
+            .warnings
+            .iter()
+            .any(|w| w.code == "overlapping_clips"),
+        "FCPXML must warn on overlapping spine clips"
+    );
+    let fcpxml_in = fcpxml::import_fcpxml(&fcpxml_out.value, &opts).expect("fcpxml reimport");
+    let f_starts: Vec<i64> = fcpxml_in
+        .value
+        .project
+        .timeline
+        .layers
+        .iter()
+        .map(|l| l.from)
+        .collect();
+    assert_eq!(f_starts, vec![0, 100, 120]);
+
+    // AAF
+    let aaf_out = aaf::export_aaf(&project, &opts).expect("aaf export");
+    assert!(
+        aaf_out
+            .warnings
+            .iter()
+            .any(|w| w.code == "overlapping_clips"),
+        "AAF must warn on overlapping audio clips"
+    );
+    let aaf_in = aaf::import_aaf(&aaf_out.value, &opts).expect("aaf reimport");
+    let aaf_starts: Vec<i64> = aaf_in
+        .value
+        .project
+        .timeline
+        .audio
+        .iter()
+        .map(|a| a.from)
+        .collect();
+    assert_eq!(aaf_starts, vec![0, 100, 120]);
+}
+
+#[test]
+fn data33_duplicate_clip_names_deduplicate_across_layers_and_audio() {
+    let otio_json = r#"{
+        "OTIO_SCHEMA": "Timeline.1",
+        "name": "DupNames",
+        "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "children": [
+                {
+                    "OTIO_SCHEMA": "Track.1",
+                    "name": "V1",
+                    "kind": "Video",
+                    "children": [
+                        {
+                            "OTIO_SCHEMA": "Clip.2",
+                            "name": "ShotA",
+                            "source_range": {
+                                "OTIO_SCHEMA": "TimeRange.1",
+                                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 30 },
+                                "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 30, "rate": 30 }
+                            },
+                            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "file:///Volumes/SSD/a.mp4" }
+                        },
+                        {
+                            "OTIO_SCHEMA": "Transition.1",
+                            "name": "Dissolve",
+                            "transition_type": "SMPTE_Dissolve",
+                            "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "value": 5, "rate": 30 },
+                            "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "value": 5, "rate": 30 }
+                        },
+                        {
+                            "OTIO_SCHEMA": "Clip.2",
+                            "name": "ShotA",
+                            "source_range": {
+                                "OTIO_SCHEMA": "TimeRange.1",
+                                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 30, "rate": 30 },
+                                "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 30, "rate": 30 }
+                            },
+                            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "file:///Volumes/SSD/a.mp4" }
+                        }
+                    ]
+                },
+                {
+                    "OTIO_SCHEMA": "Track.1",
+                    "name": "A1",
+                    "kind": "Audio",
+                    "children": [
+                        {
+                            "OTIO_SCHEMA": "Clip.2",
+                            "name": "ShotA",
+                            "source_range": {
+                                "OTIO_SCHEMA": "TimeRange.1",
+                                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 30 },
+                                "duration": { "OTIO_SCHEMA": "RationalTime.1", "value": 60, "rate": 30 }
+                            },
+                            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "file:///Volumes/SSD/a.wav" }
+                        }
+                    ]
+                }
+            ]
+        }
+    }"#;
+    let otio_res = otio::import_otio(otio_json, &InterchangeOptions::default()).expect("otio dup");
+    let mut ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for l in &otio_res.value.project.timeline.layers {
+        assert!(ids.insert(l.id.as_str()), "duplicate layer id: {}", l.id);
+    }
+    for a in &otio_res.value.project.timeline.audio {
+        assert!(
+            ids.insert(a.id.as_str()),
+            "audio id collides with existing id: {}",
+            a.id
+        );
+    }
+    assert_eq!(otio_res.value.project.timeline.transitions.len(), 1);
+    let tr = &otio_res.value.project.timeline.transitions[0];
+    assert_ne!(tr.left_clip_id, tr.right_clip_id);
+
+    let fcpxml_doc = r#"<?xml version="1.0" encoding="UTF-8"?>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="1/30s" width="1920" height="1080"/>
+    <asset id="r2" name="a.mp4" uid="m1" start="0s" duration="300/30s" hasVideo="1" hasAudio="1" format="r1">
+      <media-rep kind="original-media" src="file:///Volumes/SSD/a.mp4"/>
+    </asset>
+  </resources>
+  <library><event name="E"><project name="DupFcp"><sequence format="r1" duration="60/30s" tcStart="0s">
+    <spine>
+      <asset-clip name="ShotA" ref="r2" offset="0s" duration="30/30s" start="0s">
+        <asset-clip name="ShotA" ref="r2" lane="-1" offset="0s" duration="30/30s" start="0s"/>
+      </asset-clip>
+      <transition name="Cross Dissolve" offset="25/30s" duration="10/30s"/>
+      <asset-clip name="ShotA" ref="r2" offset="30/30s" duration="30/30s" start="30/30s"/>
+    </spine>
+  </sequence></project></event></library>
+</fcpxml>"#;
+    let fcp_res =
+        fcpxml::import_fcpxml(fcpxml_doc, &InterchangeOptions::default()).expect("fcpxml dup");
+    let mut fcp_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for l in &fcp_res.value.project.timeline.layers {
+        assert!(fcp_ids.insert(l.id.as_str()), "duplicate layer id {}", l.id);
+    }
+    for a in &fcp_res.value.project.timeline.audio {
+        assert!(fcp_ids.insert(a.id.as_str()), "duplicate audio id {}", a.id);
+    }
+    assert_eq!(fcp_res.value.project.timeline.transitions.len(), 1);
+    let ftr = &fcp_res.value.project.timeline.transitions[0];
+    assert_ne!(ftr.left_clip_id, ftr.right_clip_id);
+}
+
+#[test]
+fn data34_cross_fps_clips_preserve_source_timing_in_fcpxml_edl_and_aaf() {
+    let mut project = sample_project();
+    project.fps = 30.0;
+    // 60fps video clip at source_start = 120 frames (2.0s), source_duration = 600 frames (10.0s), dur = 30 (1.0s).
+    let mut v60 = make_video_layer("v60", "track-v1", "m1", 0, 30, 120.0, 60.0, 1.0, 0.0);
+    if let Content::Video { clip, .. } = &mut v60.content {
+        clip.source_duration = Some(600.0);
+    }
+    project.timeline.layers = vec![v60];
+    project.timeline.transitions.clear();
+    project.timeline.audio = vec![AudioItem {
+        id: "a60".to_owned(),
+        track_id: "track-a1".to_owned(),
+        media_id: "a1".to_owned(),
+        composition_id: None,
+        from: 0,
+        duration_in_frames: 30,
+        source_start: 120,
+        source_start_exact: 120.0,
+        source_fps: Some(60.0),
+        volume: 0.0,
+        fade_in: (0.0, 0.0, 0.52),
+        fade_out: (0.0, 0.0, 0.52),
+        speed: 1.0,
+        is_reversed: false,
+        pitch_semitones: 0.0,
+        eq: None,
+        ducking: None,
+        metadata: None,
+        channel_map: None,
+        linked_group_id: None,
+        origin_id: None,
+    }];
+    project.timeline.tracks = vec![
+        Track {
+            id: "track-v1".to_owned(),
+            order: 0.0,
+            visible: true,
+            solo: false,
+            muted: false,
+            volume: 0.0,
+            locked: false,
+            sync_locked: true,
+            routing: Routing::default(),
+        },
+        Track {
+            id: "track-a1".to_owned(),
+            order: 1.0,
+            visible: true,
+            solo: false,
+            muted: false,
+            volume: 0.0,
+            locked: false,
+            sync_locked: true,
+            routing: Routing::default(),
+        },
+    ];
+    project.timeline.last_end = 30;
+    let opts = InterchangeOptions::default();
+
+    // 1. FCPXML emits a separate 60fps <format> resource and round-trips source_fps/source_start/source_duration.
+    let fcp_out = fcpxml::export_fcpxml(&project, &opts).expect("fcpxml export 60in30");
+    assert!(
+        fcp_out.value.contains("frameDuration=\"1/60s\""),
+        "expected per-rate 60fps <format> resource in FCPXML:\n{}",
+        fcp_out.value
+    );
+    let fcp_in = fcpxml::import_fcpxml(&fcp_out.value, &opts).expect("fcpxml import 60in30");
+    let Content::Video { clip, .. } = &fcp_in.value.project.timeline.layers[0].content else {
+        panic!("expected video");
+    };
+    assert_eq!(clip.source_fps, Some(60.0));
+    assert!((clip.span_source_start - 120.0).abs() < 1e-3);
+    assert_eq!(clip.source_duration, Some(600.0));
+
+    // 2. EDL converts 60fps source_start (120 frames = 2.0s) into 30fps SMPTE 00:00:02:00..00:00:03:00.
+    let edl_out = edl::export_edl(&project, &opts).expect("edl export 60in30");
+    assert!(
+        edl_out.value.contains("00:00:02:00 00:00:03:00"),
+        "expected 2.0s..3.0s source TC in EDL:\n{}",
+        edl_out.value
+    );
+    let edl_in = edl::import_edl(&edl_out.value, &opts).expect("edl import 60in30");
+    let Content::Video { clip: edl_clip, .. } = &edl_in.value.project.timeline.layers[0].content
+    else {
+        panic!("expected video");
+    };
+    let edl_sec = edl_clip.span_source_start / edl_clip.source_fps.unwrap_or(30.0);
+    assert!((edl_sec - 2.0).abs() < 1e-3);
+    let edl_a = &edl_in.value.project.timeline.audio[0];
+    assert!((edl_a.source_start_exact / edl_a.source_fps.unwrap_or(30.0) - 2.0).abs() < 1e-3);
+
+    // 3. AAF converts 60fps source_start (120 frames = 2.0s) into 30fps edit-rate (60 frames = 2.0s).
+    let aaf_out = aaf::export_aaf(&project, &opts).expect("aaf export 60in30");
+    let aaf_in = aaf::import_aaf(&aaf_out.value, &opts).expect("aaf import 60in30");
+    let aaf_a = &aaf_in.value.project.timeline.audio[0];
+    let aaf_sec = aaf_a.source_start_exact / aaf_a.source_fps.unwrap_or(30.0);
+    assert!(
+        (aaf_sec - 2.0).abs() < 1e-3,
+        "expected AAF audio source start at 2.0s, got {aaf_sec}s"
+    );
+}
+
+#[test]
+fn data36_rfc8089_file_url_conversion_preserves_unc_localhost_and_relative_paths() {
+    // Windows UNC paths
+    assert_eq!(
+        file_url_to_path("file://server/share/my%20clip.mp4"),
+        "//server/share/my clip.mp4"
+    );
+    assert_eq!(
+        path_to_file_url(r"\\server\share\my clip.mp4"),
+        "file://server/share/my%20clip.mp4"
+    );
+    assert_eq!(
+        path_to_file_url("//server/share/my clip.mp4"),
+        "file://server/share/my%20clip.mp4"
+    );
+    assert_eq!(
+        file_url_to_path(&path_to_file_url(r"\\fileserver\media\shot 01.mov")),
+        "//fileserver/media/shot 01.mov"
+    );
+
+    // Case-insensitive localhost authority
+    assert_eq!(
+        file_url_to_path("file://LOCALHOST/Volumes/SSD/clip.mp4"),
+        "/Volumes/SSD/clip.mp4"
+    );
+    assert_eq!(
+        file_url_to_path("file://LocalHost/C:/media/clip%201.mp4"),
+        "C:/media/clip 1.mp4"
+    );
+
+    // Relative collected paths must NOT get promoted to file:/// (absolute root)
+    assert_eq!(path_to_file_url("media/clip.mp4"), "media/clip.mp4");
+    assert_eq!(
+        file_url_to_path(&path_to_file_url("media/clip.mp4")),
+        "media/clip.mp4"
+    );
+
+    // Windows drive and POSIX absolute paths still round-trip cleanly
+    assert_eq!(
+        path_to_file_url(r"C:\media\clip 1.mp4"),
+        "file:///C:/media/clip%201.mp4"
+    );
+    assert_eq!(
+        file_url_to_path("file:///C:/media/clip%201.mp4"),
+        "C:/media/clip 1.mp4"
+    );
+    assert_eq!(
+        path_to_file_url("/Volumes/SSD/clip 1.mp4"),
+        "file:///Volumes/SSD/clip%201.mp4"
+    );
+}
+
+#[test]
+fn data39_fcpxml_export_preserves_secondary_video_mute_and_warns_non_primary_transitions() {
+    let mut project = sample_project();
+    let v1 = make_video_layer("v1", "track-v1", "m1", 0, 90, 0.0, 30.0, 1.0, 0.0);
+    let mut v2_a = make_video_layer("v2a", "track-v2", "m2", 0, 45, 0.0, 30.0, 1.0, 0.0);
+    let mut v2_b = make_video_layer("v2b", "track-v2", "m2", 45, 45, 0.0, 30.0, 1.0, 0.0);
+    // Explicitly mute secondary video clip with 0 dB volume (not -60 dB)
+    if let Content::Video { embedded_audio, .. } = &mut v2_a.content {
+        embedded_audio.muted = true;
+        embedded_audio.volume = 0.0;
+    }
+    if let Content::Video { embedded_audio, .. } = &mut v2_b.content {
+        embedded_audio.muted = false;
+        embedded_audio.volume = -3.0;
+    }
+    project.timeline.layers = vec![v1, v2_a, v2_b];
+    project.timeline.audio.clear();
+    project.timeline.transitions = vec![Transition {
+        id: "tr-v2".to_owned(),
+        presentation: "dissolve".to_owned(),
+        timing: Timing::Linear,
+        left_clip_id: "v2a".to_owned(),
+        right_clip_id: "v2b".to_owned(),
+        track_id: "track-v2".to_owned(),
+        duration_in_frames: 15.0,
+        direction: 0,
+        alignment: Some(0.5),
+        properties: BTreeMap::new(),
+    }];
+
+    let out = fcpxml::export_fcpxml(&project, &InterchangeOptions::default()).expect("export");
+    assert!(
+        out.warnings.iter().any(
+            |w| w.code == "unsupported_transition" && w.track_id.as_deref() == Some("track-v2")
+        ),
+        "expected warning for unexported secondary-track transition, got: {:?}",
+        out.warnings
+    );
+
+    let reimported =
+        fcpxml::import_fcpxml(&out.value, &InterchangeOptions::default()).expect("reimport");
+    let v2a_in = reimported
+        .value
+        .project
+        .timeline
+        .layers
+        .iter()
+        .find(|l| l.id == "v2a")
+        .expect("v2a reimported");
+    let Content::Video { embedded_audio, .. } = &v2a_in.content else {
+        panic!("expected video");
+    };
+    assert!(
+        embedded_audio.muted,
+        "secondary video clip mute must survive FCPXML round-trip"
+    );
+}

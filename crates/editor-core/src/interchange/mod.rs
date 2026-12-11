@@ -18,8 +18,9 @@ pub use ae_bridge::{
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::path::Path;
 
 use crate::audio::mixer::Routing;
 use crate::project::types::{AudioItem, Content, EmbeddedAudio, Layer, Project, Timeline, Track};
@@ -57,6 +58,18 @@ impl InterchangeFormat {
             "aebridge" | "aejson" | "ae-bridge" => Some(Self::AeBridge),
             _ => None,
         }
+    }
+
+    /// Resolves a format from a file path, supporting compound suffixes like `.aebridge.json`.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let file_name = path.file_name().and_then(|n| n.to_str()).map(str::trim)?;
+        let lower = file_name.to_ascii_lowercase();
+        if lower.ends_with(".aebridge.json") || lower.ends_with(".ae-bridge.json") {
+            return Some(Self::AeBridge);
+        }
+        path.extension()
+            .and_then(|e| e.to_str())
+            .and_then(Self::from_extension)
     }
 
     pub fn extension(self) -> &'static str {
@@ -471,23 +484,38 @@ pub(crate) fn rate_to_f64(rate: Rate) -> f64 {
 }
 
 /// Converts a rational frame count `(value, rate)` into frames at `target_fps`, rounded to the
-/// nearest integer frame.
+/// nearest integer frame. Supports arbitrary finite positive rates (including audio sample rates
+/// like 44.1 kHz / 48 kHz / 96 kHz).
 pub(crate) fn rational_to_frames(value: f64, source_rate: f64, target_fps: f64) -> i64 {
     if !value.is_finite() || !source_rate.is_finite() || source_rate <= 0.0 {
         return 0;
     }
-    let src = to_rate(source_rate);
     let dst = to_rate(sanitize_fps(target_fps));
-    if src == dst {
-        return value.round() as i64;
-    }
-    // frames_dst = value * (src.den / src.num) * (dst.num / dst.den)
-    let num = value * (src.den as f64) * (dst.num as f64);
-    let den = (src.num as f64) * (dst.den as f64);
-    if den == 0.0 || !num.is_finite() {
-        0
+    if source_rate <= 240.0 {
+        let src = to_rate(source_rate);
+        if src == dst {
+            return value.round().clamp(i64::MIN as f64, i64::MAX as f64) as i64;
+        }
+        // frames_dst = value * (src.den / src.num) * (dst.num / dst.den)
+        let num = value * (src.den as f64) * (dst.num as f64);
+        let den = (src.num as f64) * (dst.den as f64);
+        if den == 0.0 || !num.is_finite() {
+            return 0;
+        }
+        let res = num / den;
+        if !res.is_finite() {
+            0
+        } else {
+            res.round().clamp(i64::MIN as f64, i64::MAX as f64) as i64
+        }
     } else {
-        (num / den).round() as i64
+        let sec = value / source_rate;
+        let res = sec * (dst.num as f64) / (dst.den as f64);
+        if !res.is_finite() {
+            0
+        } else {
+            res.round().clamp(i64::MIN as f64, i64::MAX as f64) as i64
+        }
     }
 }
 
@@ -523,41 +551,82 @@ pub(crate) fn clamp_speed_with_warning(
     raw
 }
 
-/// Converts a local path or URL into a `file://` URL suitable for OTIO/FCPXML/AAF locators.
+fn is_windows_drive_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'/')
+}
+
+fn has_uri_scheme(s: &str) -> bool {
+    (s.len() >= 7 && s[..7].eq_ignore_ascii_case("file://"))
+        || (s.len() >= 7 && s[..7].eq_ignore_ascii_case("http://"))
+        || (s.len() >= 8 && s[..8].eq_ignore_ascii_case("https://"))
+}
+
+/// Converts a local path or URL into an RFC 8089 `file://` URL suitable for OTIO/FCPXML/AAF
+/// locators. Relative paths (such as collected `media/clip.mp4`) are preserved as-is so they are
+/// not falsely promoted into root-relative `/media/clip.mp4` URLs.
 pub(crate) fn path_to_file_url(path: &str) -> String {
     let trimmed = path.trim();
-    if trimmed.starts_with("file://")
-        || trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-    {
+    if trimmed.is_empty() || has_uri_scheme(trimmed) {
         return trimmed.to_owned();
     }
     let normalized = trimmed.replace('\\', "/");
-    let encoded = percent_encode_path(&normalized);
-    if encoded.starts_with('/') {
+    if let Some(unc_rest) = normalized.strip_prefix("//") {
+        // UNC path (`\\server\share\clip.mp4` or `//server/share/clip.mp4`) -> `file://server/share/clip.mp4`
+        let encoded = percent_encode_path(unc_rest);
         format!("file://{encoded}")
-    } else {
+    } else if normalized.starts_with('/') {
+        let encoded = percent_encode_path(&normalized);
+        format!("file://{encoded}")
+    } else if is_windows_drive_path(&normalized) {
+        let encoded = percent_encode_path(&normalized);
         format!("file:///{encoded}")
+    } else {
+        // Relative path: do not fabricate `file:///` root prefix.
+        normalized
     }
 }
 
-/// Converts a `file://` URL back into a clean filesystem path string.
-pub(crate) fn file_url_to_path(url: &str) -> String {
-    let trimmed = url.trim();
-    let rest = if let Some(after) = trimmed.strip_prefix("file://localhost/") {
-        format!("/{after}")
-    } else if let Some(after) = trimmed.strip_prefix("file://") {
-        after.to_owned()
-    } else {
-        return trimmed.to_owned();
-    };
-    let decoded = percent_decode(&rest);
-    // On Windows-style `file:///C:/foo`, strip the leading `/` before `C:/`.
+fn strip_leading_slash_for_win_drive(decoded: String) -> String {
     let bytes = decoded.as_bytes();
     if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
         decoded[1..].to_owned()
     } else {
         decoded
+    }
+}
+
+/// Converts an RFC 8089 `file://` URL back into a clean filesystem path string, preserving
+/// Windows UNC hosts (`file://server/share/...` -> `//server/share/...`) and handling
+/// case-insensitive `localhost` authority.
+pub(crate) fn file_url_to_path(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.len() < 7 || !trimmed[..7].eq_ignore_ascii_case("file://") {
+        return trimmed.to_owned();
+    }
+    let after_scheme = &trimmed[7..];
+    if after_scheme.starts_with('/') {
+        // Empty authority: `file:///Volumes/SSD/clip.mp4` or `file:///C:/clip.mp4`
+        let decoded = percent_decode(after_scheme);
+        return strip_leading_slash_for_win_drive(decoded);
+    }
+    if let Some(slash) = after_scheme.find('/') {
+        let authority = &after_scheme[..slash];
+        let path_part = &after_scheme[slash..];
+        if authority.eq_ignore_ascii_case("localhost") {
+            let decoded = percent_decode(path_part);
+            return strip_leading_slash_for_win_drive(decoded);
+        }
+        let host = percent_decode(authority);
+        let decoded_path = percent_decode(path_part);
+        format!("//{host}{decoded_path}")
+    } else if after_scheme.eq_ignore_ascii_case("localhost") {
+        "/".to_owned()
+    } else {
+        format!("//{}", percent_decode(after_scheme))
     }
 }
 
@@ -777,6 +846,7 @@ pub(crate) struct ProjectBuilder {
     pub media: HashMap<String, String>,
     pub markers: Vec<TimelineMarker>,
     media_by_path: BTreeMap<String, String>,
+    used_clip_ids: HashSet<String>,
     next_media_seq: usize,
     next_clip_seq: usize,
     next_transition_seq: usize,
@@ -796,6 +866,7 @@ impl ProjectBuilder {
             media: HashMap::new(),
             markers: Vec::new(),
             media_by_path: BTreeMap::new(),
+            used_clip_ids: HashSet::new(),
             next_media_seq: 1,
             next_clip_seq: 1,
             next_transition_seq: 1,
@@ -844,9 +915,32 @@ impl ProjectBuilder {
     }
 
     pub fn next_clip_id(&mut self, prefix: &str) -> String {
-        let id = format!("{prefix}-{}", self.next_clip_seq);
-        self.next_clip_seq += 1;
-        id
+        loop {
+            let id = format!("{prefix}-{}", self.next_clip_seq);
+            self.next_clip_seq += 1;
+            if self.used_clip_ids.insert(id.clone()) {
+                return id;
+            }
+        }
+    }
+
+    /// Deduplicates a preferred clip name across both video `layers` and `audio` items,
+    /// returning a unique ID suitable for `Layer::id` or `AudioItem::id`.
+    pub fn unique_clip_id(&mut self, preferred: Option<&str>, fallback_prefix: &str) -> String {
+        if let Some(raw) = preferred.map(str::trim).filter(|s| !s.is_empty()) {
+            if self.used_clip_ids.insert(raw.to_owned()) {
+                return raw.to_owned();
+            }
+            let mut suffix = 2usize;
+            loop {
+                let candidate = format!("{raw}-{suffix}");
+                if self.used_clip_ids.insert(candidate.clone()) {
+                    return candidate;
+                }
+                suffix += 1;
+            }
+        }
+        self.next_clip_id(fallback_prefix)
     }
 
     pub fn next_transition_id(&mut self) -> String {
@@ -917,6 +1011,7 @@ impl ProjectBuilder {
             ducking: None,
             channel_map: None,
         };
+        self.used_clip_ids.insert(id.clone());
         self.layers.push(Layer {
             id,
             track_id,
@@ -987,6 +1082,7 @@ impl ProjectBuilder {
         } else {
             1.0
         };
+        self.used_clip_ids.insert(id.clone());
         self.audio.push(AudioItem {
             id,
             track_id,

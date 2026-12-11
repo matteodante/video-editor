@@ -479,7 +479,7 @@ pub fn export_otio(
                 InterchangeError::new(InterchangeFormat::Otio, format!("serialize clip: {e}"))
             })?);
 
-            cursor = start.saturating_add(dur);
+            cursor = cursor.max(start).saturating_add(dur);
             prev_clip_id = Some(layer.id.as_str());
         }
 
@@ -529,6 +529,16 @@ pub fn export_otio(
                 children.push(serde_json::to_value(gap).map_err(|e| {
                     InterchangeError::new(InterchangeFormat::Otio, format!("serialize gap: {e}"))
                 })?);
+            } else if start < cursor {
+                warnings.push(InterchangeWarning::warning(
+                    "overlapping_clips",
+                    Some(track.id.clone()),
+                    Some(item.id.clone()),
+                    format!(
+                        "audio clip `{}` starts at frame {start} before previous clip end {cursor}; clamped in OTIO track",
+                        item.id
+                    ),
+                ));
             }
 
             if let Some(prev_id) = prev_clip_id
@@ -622,7 +632,7 @@ pub fn export_otio(
                 )
             })?);
 
-            cursor = start.saturating_add(dur);
+            cursor = cursor.max(start).saturating_add(dur);
             prev_clip_id = Some(item.id.as_str());
         }
 
@@ -1125,46 +1135,108 @@ pub fn import_otio(
                 let clip: OtioClip = serde_json::from_value(child.clone()).map_err(|e| {
                     InterchangeError::new(InterchangeFormat::Otio, format!("invalid Clip: {e}"))
                 })?;
-                let clip_id = clip
+                let preferred_clip_id = clip
                     .metadata
                     .get("clipId")
                     .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
+                    .filter(|s| !s.trim().is_empty())
                     .or_else(|| {
                         let n = clip.name.trim();
-                        (!n.is_empty()).then(|| n.to_owned())
-                    })
-                    .unwrap_or_else(|| {
-                        builder.next_clip_id(if is_audio { "audio" } else { "video" })
+                        (!n.is_empty()).then_some(n)
                     });
+                let clip_id = builder
+                    .unique_clip_id(preferred_clip_id, if is_audio { "audio" } else { "video" });
 
                 let speed = parse_otio_effects(&clip.effects, &track_id, &clip_id, &mut warnings);
                 let (media_path, preferred_media_id, avail_fps, avail_dur) =
                     resolve_media_ref(&clip, &track_id, &clip_id, &mut warnings);
 
-                let (src_start, src_fps, tl_dur) = match &clip.source_range {
+                let (src_start, src_fps, tl_dur, clip_start_sec, scaled_avail_dur) = match &clip
+                    .source_range
+                {
                     Some(sr) => {
-                        let sr_fps = sanitize_fps(sr.duration.rate);
-                        let start_frames = sr.start_time.value.max(0.0);
+                        let dur_rate = if sr.duration.rate.is_finite() && sr.duration.rate > 0.0 {
+                            sr.duration.rate
+                        } else {
+                            fps
+                        };
+                        let start_rate =
+                            if sr.start_time.rate.is_finite() && sr.start_time.rate > 0.0 {
+                                sr.start_time.rate
+                            } else {
+                                dur_rate
+                            };
+                        let stored_src_fps = if (1.0..=240.0).contains(&dur_rate) {
+                            dur_rate
+                        } else if let Some(af) =
+                            avail_fps.filter(|v| v.is_finite() && (1.0..=240.0).contains(v))
+                        {
+                            af
+                        } else {
+                            fps
+                        };
+                        let start_sec = if sr.start_time.value.is_finite() {
+                            (sr.start_time.value / start_rate).max(0.0)
+                        } else {
+                            0.0
+                        };
+                        let start_frames = if (start_rate - stored_src_fps).abs() <= 1e-9
+                            && sr.start_time.value.is_finite()
+                        {
+                            sr.start_time.value.max(0.0)
+                        } else {
+                            (start_sec * stored_src_fps).max(0.0)
+                        };
                         let tl_frames =
-                            rational_to_frames(sr.duration.value / speed, sr_fps, fps).max(1);
-                        (start_frames, sr_fps, tl_frames)
+                            rational_to_frames(sr.duration.value / speed, dur_rate, fps).max(1);
+                        let scaled_avail =
+                            avail_dur.filter(|d| d.is_finite() && *d > 0.0).map(|d| {
+                                let ar = avail_fps
+                                    .filter(|r| r.is_finite() && *r > 0.0)
+                                    .unwrap_or(stored_src_fps);
+                                if (ar - stored_src_fps).abs() <= 1e-9 {
+                                    d
+                                } else {
+                                    (d / ar) * stored_src_fps
+                                }
+                            });
+                        (
+                            start_frames,
+                            stored_src_fps,
+                            tl_frames,
+                            start_sec,
+                            scaled_avail,
+                        )
                     }
                     None => {
-                        let fallback_fps = sanitize_fps(avail_fps.unwrap_or(fps));
+                        let raw_avail_rate = avail_fps
+                            .filter(|r| r.is_finite() && *r > 0.0)
+                            .unwrap_or(fps);
+                        let stored_src_fps = if (1.0..=240.0).contains(&raw_avail_rate) {
+                            raw_avail_rate
+                        } else {
+                            fps
+                        };
                         let fallback_dur = avail_dur
-                            .map(|d| rational_to_frames(d / speed, fallback_fps, fps).max(1))
+                            .map(|d| rational_to_frames(d / speed, raw_avail_rate, fps).max(1))
                             .unwrap_or_else(|| fps.round().max(1.0) as i64);
+                        let scaled_avail =
+                            avail_dur.filter(|d| d.is_finite() && *d > 0.0).map(|d| {
+                                if (raw_avail_rate - stored_src_fps).abs() <= 1e-9 {
+                                    d
+                                } else {
+                                    (d / raw_avail_rate) * stored_src_fps
+                                }
+                            });
                         warnings.push(InterchangeWarning::warning(
-                            "missing_source_range",
-                            Some(track_id.clone()),
-                            Some(clip_id.clone()),
-                            format!(
-                                "clip `{clip_id}` omitted source_range; defaulted duration to {fallback_dur} frames"
-                            ),
-                        ));
-                        (0.0, fallback_fps, fallback_dur)
+                                "missing_source_range",
+                                Some(track_id.clone()),
+                                Some(clip_id.clone()),
+                                format!(
+                                    "clip `{clip_id}` omitted source_range; defaulted duration to {fallback_dur} frames"
+                                ),
+                            ));
+                        (0.0, stored_src_fps, fallback_dur, 0.0, scaled_avail)
                     }
                 };
 
@@ -1195,21 +1267,33 @@ pub fn import_otio(
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
 
-                // Clip-attached markers converted to timeline frames
+                // Clip-attached markers converted to timeline frames across potentially distinct rates
                 for m in &clip.markers {
-                    let local_src = m.marked_range.start_time.value - src_start;
-                    let local_tl = rational_to_frames(
-                        local_src / speed,
-                        sanitize_fps(m.marked_range.start_time.rate),
-                        fps,
-                    );
+                    let m_start_rate = if m.marked_range.start_time.rate.is_finite()
+                        && m.marked_range.start_time.rate > 0.0
+                    {
+                        m.marked_range.start_time.rate
+                    } else {
+                        fps
+                    };
+                    let m_start_sec = if m.marked_range.start_time.value.is_finite() {
+                        m.marked_range.start_time.value / m_start_rate
+                    } else {
+                        clip_start_sec
+                    };
+                    let delta_sec = (m_start_sec - clip_start_sec) / speed;
+                    let local_tl = rational_to_frames(delta_sec, 1.0, fps);
                     let frame = cursor.saturating_add(local_tl).max(0);
-                    let duration = rational_to_frames(
-                        m.marked_range.duration.value,
-                        sanitize_fps(m.marked_range.duration.rate),
-                        fps,
-                    )
-                    .max(0);
+                    let m_dur_rate = if m.marked_range.duration.rate.is_finite()
+                        && m.marked_range.duration.rate > 0.0
+                    {
+                        m.marked_range.duration.rate
+                    } else {
+                        fps
+                    };
+                    let duration =
+                        rational_to_frames(m.marked_range.duration.value / speed, m_dur_rate, fps)
+                            .max(0);
                     builder.markers.push(TimelineMarker {
                         id: format!("marker-{marker_seq}"),
                         frame,
@@ -1244,7 +1328,7 @@ pub fn import_otio(
                         tl_dur,
                         src_start,
                         Some(src_fps),
-                        avail_dur,
+                        scaled_avail_dur,
                         speed,
                         volume_db,
                         fade_in_sec,

@@ -85,11 +85,27 @@ fn scan_timeline_media(
     for layer in &timeline.layers {
         match &layer.content {
             Content::Image { media_id } | Content::Lottie { media_id, .. } => {
-                merge_usage(out, media_id, false, 0, 0, comp_fps);
+                if !media_id.is_empty() {
+                    merge_usage(out, media_id, false, 0, 0, comp_fps);
+                }
             }
-            Content::Video { media_id, clip, .. } => {
+            Content::GltfModel(model) => {
+                if !model.media_id.is_empty() {
+                    merge_usage(out, &model.media_id, false, 0, 0, comp_fps);
+                }
+            }
+            Content::Video {
+                media_id,
+                clip,
+                shadow_pieces,
+                shadow_ranges,
+                ..
+            } => {
                 let src_fps = clip.source_fps.unwrap_or(comp_fps).max(1.0);
-                if layer.time_remap.is_some() {
+                if layer.time_remap.is_some()
+                    || !shadow_pieces.is_empty()
+                    || !shadow_ranges.is_empty()
+                {
                     merge_usage(out, media_id, false, 0, 0, src_fps);
                     continue;
                 }
@@ -137,6 +153,9 @@ fn scan_timeline_media(
     }
 
     for audio in &timeline.audio {
+        if audio.composition_id.is_some() || audio.media_id.is_empty() {
+            continue;
+        }
         let src_fps = audio.source_fps.unwrap_or(comp_fps).max(1.0);
         let speed = audio.speed.abs().max(1e-4);
         let start = audio.source_start.max(0);
@@ -260,6 +279,9 @@ fn rewrite_timeline(
     }
 
     for audio in &mut timeline.audio {
+        if audio.composition_id.is_some() || audio.media_id.is_empty() {
+            continue;
+        }
         if let Some(trim) = trim_offsets.get(&audio.media_id)
             && trim.offset_frames > 0
         {
@@ -345,5 +367,93 @@ impl Project {
         if let (Some(cm), Some(rewritten_ocio)) = (self.color_management.as_mut(), ocio_path) {
             cm.config = rewritten_ocio.to_owned();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::project::types::Project;
+
+    #[test]
+    fn collect_media_usages_includes_gltf_model_and_skips_composition_audio() {
+        let json = r##"{
+            "schemaVersion": "2.1",
+            "id": "collect-unit",
+            "name": "Collect Unit",
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "media": {
+                "m-glb": "/Volumes/SSD/drone.glb",
+                "m-vid": "/Volumes/SSD/clip.mp4"
+            },
+            "timeline": {
+                "tracks": [
+                    { "id": "t-v", "kind": "video", "order": 0, "visible": true, "items": [] },
+                    { "id": "t-a", "kind": "audio", "order": 1, "visible": true, "items": [] }
+                ],
+                "items": [
+                    {
+                        "id": "g1",
+                        "type": "gltf",
+                        "trackId": "t-v",
+                        "mediaId": "m-glb",
+                        "from": 0,
+                        "durationInFrames": 60
+                    },
+                    {
+                        "id": "v1",
+                        "type": "video",
+                        "trackId": "t-v",
+                        "mediaId": "m-vid",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "sourceStart": 10,
+                        "sourceEnd": 40,
+                        "sourceFps": 30,
+                        "shadowRemoval": {
+                            "ranges": [{ "jobId": "j1", "startFrame": 10, "endFrame": 40 }]
+                        }
+                    },
+                    {
+                        "id": "ca1",
+                        "type": "audio",
+                        "trackId": "t-a",
+                        "compositionId": "sub-1",
+                        "mediaId": "",
+                        "from": 0,
+                        "durationInFrames": 30
+                    }
+                ],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [
+                    {
+                        "id": "sub-1",
+                        "name": "Sub",
+                        "width": 1920,
+                        "height": 1080,
+                        "fps": 30,
+                        "durationInFrames": 30,
+                        "tracks": [],
+                        "items": []
+                    }
+                ]
+            }
+        }"##;
+        let project = Project::parse(json).expect("parse collect unit project");
+        let usages = project.collect_media_usages();
+
+        // DATA-27: glTF 3D model asset is discovered and marked non-trimmable.
+        let glb = usages.get("m-glb").expect("m-glb must be collected");
+        assert!(!glb.trimmable, "glTF asset must not be marked trimmable");
+
+        // DATA-28: nested composition audio with empty mediaId is skipped.
+        assert!(!usages.contains_key(""));
+
+        // DATA-38: shadow-removed video clip is marked non-trimmable so shadow ranges stay aligned.
+        let vid = usages.get("m-vid").expect("m-vid must be collected");
+        assert!(
+            !vid.trimmable,
+            "video clip with shadow ranges must not be trimmed"
+        );
     }
 }

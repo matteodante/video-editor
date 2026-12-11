@@ -23,10 +23,10 @@ use crate::keyframes::{
 };
 use crate::project::WorkingFormat;
 use crate::project::types::{
-    AdjustmentLayer, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode, Composition,
-    Content, EmbeddedAudio, Layer, Light3D, Light3DKind, LightFalloff, MaskBooleanMode, MaskLayer,
-    MaskShapeKind, MaskVertex, MetadataValue, Project, Timeline, Track, TrackMatte, TrackMatteMode,
-    Transform3D,
+    AdjustmentLayer, AudioItem, AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode,
+    Composition, Content, EmbeddedAudio, Layer, Light3D, Light3DKind, LightFalloff,
+    MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MetadataValue, Project, Timeline, Track,
+    TrackMatte, TrackMatteMode, Transform3D,
 };
 use crate::shape::ShapeStyle;
 use crate::text::{HAlign, TextStyle, VAlign};
@@ -240,6 +240,8 @@ struct AeSource {
     width: Option<f64>,
     #[serde(default)]
     height: Option<f64>,
+    #[serde(default)]
+    has_video: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -787,6 +789,7 @@ fn convert_composition(
 
     let mut tracks: Vec<Track> = Vec::new();
     let mut layers: Vec<Layer> = Vec::new();
+    let mut audio: Vec<AudioItem> = Vec::new();
     let mut masks: Vec<MaskLayer> = Vec::new();
     let mut adjustments: Vec<AdjustmentLayer> = Vec::new();
     let mut cameras: Vec<Camera3D> = Vec::new();
@@ -834,7 +837,17 @@ fn convert_composition(
             routing: Routing::default(),
         });
 
-        let from = sec_to_frame(ae_layer.in_point, fps).max(0);
+        let effective_in = if ae_layer.in_point.is_finite() {
+            ae_layer.in_point.max(0.0)
+        } else {
+            0.0
+        };
+        let layer_start_time = if ae_layer.start_time.is_finite() {
+            ae_layer.start_time
+        } else {
+            0.0
+        };
+        let from = sec_to_frame(effective_in, fps).max(0);
         let out_frame = if ae_layer.out_point.is_finite() && ae_layer.out_point > ae_layer.in_point
         {
             sec_to_frame(ae_layer.out_point, fps)
@@ -986,6 +999,70 @@ fn convert_composition(
             continue;
         }
 
+        // Route audio-only footage layers directly into `timeline.audio`.
+        let is_footage_kind = !matches!(
+            kind_lower.as_str(),
+            "camera" | "light" | "adjustment" | "null" | "text" | "shape" | "solid" | "precomp"
+        );
+        let is_audio_only = kind_lower == "audio"
+            || (is_footage_kind
+                && !ae_layer.source.is_still
+                && !is_still_extension(&ae_layer.source.footage_path)
+                && (is_audio_extension(&ae_layer.source.footage_path)
+                    || ae_layer.source.has_video == Some(false)
+                    || (ae_layer.source.width == Some(0.0)
+                        && ae_layer.source.height == Some(0.0)
+                        && !ae_layer.source.footage_path.trim().is_empty())));
+        if is_audio_only {
+            if let Some(tr) = tracks.last_mut() {
+                tr.muted = !ae_layer.enabled;
+            }
+            let media_id = register_media_path(
+                &ae_layer.source.footage_path,
+                media,
+                media_by_path,
+                next_media_seq,
+            );
+            let speed = stretch_to_speed(ae_layer.stretch);
+            let src_start = ((effective_in - layer_start_time).max(0.0) * speed * fps).round();
+            let mut meta = BTreeMap::new();
+            if !ae_layer.name.is_empty() {
+                meta.insert("name".into(), MetadataValue::String(ae_layer.name.clone()));
+            }
+            audio.push(AudioItem {
+                id: layer_id.clone(),
+                track_id,
+                media_id,
+                composition_id: None,
+                from,
+                duration_in_frames,
+                source_start: src_start.max(0.0).floor() as i64,
+                source_start_exact: src_start.max(0.0),
+                source_fps: Some(fps),
+                volume: 0.0,
+                fade_in: (0.0, 0.0, 0.52),
+                fade_out: (0.0, 0.0, 0.52),
+                speed,
+                is_reversed: ae_layer.stretch < 0.0,
+                pitch_semitones: 0.0,
+                eq: None,
+                ducking: None,
+                metadata: if meta.is_empty() {
+                    None
+                } else {
+                    Some(MetadataValue::Object(meta))
+                },
+                channel_map: None,
+                linked_group_id: None,
+                origin_id: None,
+            });
+            report.layers_imported += 1;
+            if !is_item_kf_empty(&item_kf) {
+                keyframes.insert(layer_id, item_kf);
+            }
+            continue;
+        }
+
         // Convert layer transform (2D + 3D), keyframes, and expressions.
         let src_w = ae_layer
             .source
@@ -1108,8 +1185,19 @@ fn convert_composition(
                     .copied()
                     .unwrap_or((width, height, fps));
                 let speed = stretch_to_speed(ae_layer.stretch);
+                if ae_layer.stretch < 0.0 {
+                    report.warnings.push(InterchangeWarning::warning(
+                        "unsupported_ae_reverse_stretch",
+                        Some(track_id.clone()),
+                        Some(layer_id.clone()),
+                        format!(
+                            "After Effects precomp layer `{}` has negative stretch ({}%); reversed playback is not supported and was imported forward",
+                            ae_layer.name, ae_layer.stretch
+                        ),
+                    ));
+                }
                 let src_start =
-                    sec_to_frame((ae_layer.in_point - ae_layer.start_time).max(0.0), pfps);
+                    sec_to_frame((effective_in - layer_start_time).max(0.0) * speed, pfps);
                 Content::Composition {
                     id: target_id,
                     width: f64::from(pw),
@@ -1131,8 +1219,19 @@ fn convert_composition(
                     Content::Image { media_id }
                 } else {
                     let speed = stretch_to_speed(ae_layer.stretch);
+                    if ae_layer.stretch < 0.0 {
+                        report.warnings.push(InterchangeWarning::warning(
+                            "unsupported_ae_reverse_stretch",
+                            Some(track_id.clone()),
+                            Some(layer_id.clone()),
+                            format!(
+                                "After Effects video layer `{}` has negative stretch ({}%); reversed video playback is not supported and was imported forward",
+                                ae_layer.name, ae_layer.stretch
+                            ),
+                        ));
+                    }
                     let src_start =
-                        ((ae_layer.in_point - ae_layer.start_time).max(0.0) * fps).round();
+                        ((effective_in - layer_start_time).max(0.0) * speed * fps).round();
                     let clip = VideoClip {
                         timing: ClipTiming {
                             curve_kind: true,
@@ -1142,7 +1241,7 @@ fn convert_composition(
                             speed: Some(speed),
                             speed_curve: None,
                             remainder: None,
-                            reversed: ae_layer.stretch < 0.0,
+                            reversed: false,
                             duration_in_frames: Some(duration_in_frames as f64),
                         },
                         from,
@@ -1159,7 +1258,7 @@ fn convert_composition(
                         fade_in: (0.0, 0.0, 0.52),
                         fade_out: (0.0, 0.0, 0.52),
                         speed,
-                        is_reversed: ae_layer.stretch < 0.0,
+                        is_reversed: false,
                         pitch_semitones: 0.0,
                         source_start_exact: src_start,
                         source_fps: Some(fps),
@@ -1343,6 +1442,9 @@ fn convert_composition(
     for l in &layers {
         last_end = last_end.max(l.from.saturating_add(l.duration_in_frames));
     }
+    for a in &audio {
+        last_end = last_end.max(a.from.saturating_add(a.duration_in_frames));
+    }
     for c in &cameras {
         last_end = last_end.max(c.from.saturating_add(c.duration_in_frames));
     }
@@ -1373,7 +1475,7 @@ fn convert_composition(
         transitions: Vec::new(),
         windows: Vec::new(),
         adjustments,
-        audio: Vec::new(),
+        audio,
         last_end,
         audio_buses: Vec::new(),
         cameras,
@@ -1470,11 +1572,14 @@ fn convert_transform(
         aspect_ratio_locked: None,
     };
 
+    // `Transform3D.anchor` is center-relative (`[0, 0, 0]` = layer center), whereas AE anchorPoint
+    // is layer top-left (`[src_w * 0.5, src_h * 0.5, 0]` = layer center).
+    let anchor_3d = [anchor[0] - src_w * 0.5, anchor[1] - src_h * 0.5, anchor[2]];
     let transform_3d = if ae_layer.three_d_layer {
         Transform3D {
             position: [centered_x, centered_y, pos[2]],
             scale,
-            anchor,
+            anchor: anchor_3d,
             rotation: [rot_x, rot_y, rot_z],
             orientation: orient,
             is_3d: true,
@@ -2590,6 +2695,16 @@ fn is_still_extension(path: &str) -> bool {
     .any(|ext| lower.ends_with(ext))
 }
 
+fn is_audio_extension(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [
+        ".wav", ".mp3", ".aac", ".m4a", ".flac", ".ogg", ".opus", ".aif", ".aiff", ".wma", ".mka",
+        ".caf",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
 fn stretch_to_speed(stretch: f64) -> f64 {
     if !stretch.is_finite() || stretch.abs() < 1e-3 {
         return 1.0;
@@ -3125,5 +3240,163 @@ mod tests {
                 let _ = import_ae_bridge_json(&FULL_AE_BRIDGE_FIXTURE[..cut], &opts);
             }
         }
+    }
+
+    #[test]
+    fn data35_ae_bridge_reverse_3d_anchor_negative_inpoint_audio_and_from_path() {
+        use crate::interchange::imported_project_to_json;
+        use std::path::Path;
+
+        // 1. Compound extension `.aebridge.json` resolves cleanly via InterchangeFormat::from_path.
+        assert_eq!(
+            InterchangeFormat::from_path(Path::new("/tmp/my_comp.aebridge.json")),
+            Some(InterchangeFormat::AeBridge)
+        );
+        assert_eq!(
+            InterchangeFormat::from_path(Path::new("C:\\exports\\Scene.AEBRIDGE.JSON")),
+            Some(InterchangeFormat::AeBridge)
+        );
+        assert_eq!(InterchangeFormat::from_path(Path::new("plain.json")), None);
+
+        let doc = r#"{
+            "aeBridgeVersion": "1.0",
+            "afterEffectsVersion": "25.0",
+            "projectName": "DATA35.aep",
+            "activeCompId": "c1",
+            "compositions": [{
+                "id": "c1",
+                "name": "Main",
+                "width": 1920,
+                "height": 1080,
+                "fps": 30,
+                "duration": 5.0,
+                "layers": [
+                    {
+                        "id": "vid-rev",
+                        "index": 1,
+                        "name": "Reversed Clip",
+                        "kind": "av",
+                        "enabled": true,
+                        "threeDLayer": true,
+                        "inPoint": -1.0,
+                        "outPoint": 2.0,
+                        "startTime": -2.0,
+                        "stretch": -50.0,
+                        "source": {
+                            "footagePath": "/Volumes/SSD/action.mp4",
+                            "isStill": false,
+                            "width": 800,
+                            "height": 600
+                        },
+                        "transform": {
+                            "anchorPoint": { "value": [400, 300, 12] },
+                            "position": { "value": [960, 540, 0] },
+                            "scale": { "value": [100, 100, 100] }
+                        }
+                    },
+                    {
+                        "id": "vid-3d-offset",
+                        "index": 2,
+                        "name": "OffCenter3D",
+                        "kind": "av",
+                        "enabled": true,
+                        "threeDLayer": true,
+                        "inPoint": 0.0,
+                        "outPoint": 2.0,
+                        "startTime": 0.0,
+                        "stretch": 100.0,
+                        "source": {
+                            "footagePath": "/Volumes/SSD/still.png",
+                            "isStill": true,
+                            "width": 400,
+                            "height": 200
+                        },
+                        "transform": {
+                            "anchorPoint": { "value": [100, 50, -5] }
+                        }
+                    },
+                    {
+                        "id": "aud-1",
+                        "index": 3,
+                        "name": "Music Bed",
+                        "kind": "av",
+                        "enabled": true,
+                        "inPoint": 1.0,
+                        "outPoint": 4.0,
+                        "startTime": 0.0,
+                        "stretch": 50.0,
+                        "source": {
+                            "footagePath": "/Volumes/SSD/music.wav",
+                            "isStill": false,
+                            "width": 0,
+                            "height": 0
+                        }
+                    }
+                ]
+            }]
+        }"#;
+
+        let out = import_ae_bridge_json(doc, &InterchangeOptions::default())
+            .expect("import data35 fixture");
+
+        // Warning emitted for reversed video stretch & Project::parse succeeds on canonical JSON!
+        assert!(
+            out.report
+                .warnings
+                .iter()
+                .any(|w| w.code == "unsupported_ae_reverse_stretch"),
+            "expected reverse stretch warning, got: {:?}",
+            out.report.warnings
+        );
+        let json_21 = imported_project_to_json(&out.imported, InterchangeFormat::AeBridge)
+            .expect("serialize 2.1");
+        let parsed = Project::parse(&json_21).expect("Project::parse must accept imported project");
+
+        // Video layer: reversed cleared, negative inPoint + 2x stretch source_start = (0 - (-2)) * 2 * 30 = 120.
+        let v_rev = parsed
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "vid-rev")
+            .expect("vid-rev layer");
+        assert_eq!(v_rev.from, 0);
+        assert_eq!(v_rev.duration_in_frames, 60);
+        assert_eq!(v_rev.transform_3d.anchor, [0.0, 0.0, 12.0]);
+        let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &v_rev.content
+        else {
+            panic!("expected video content");
+        };
+        assert!(!clip.timing.reversed);
+        assert!(!embedded_audio.is_reversed);
+        assert!((clip.span_source_start - 120.0).abs() < 1e-3);
+
+        // 3D anchor off-center: [100 - 200, 50 - 100, -5] = [-100, -50, -5]
+        let v_off = parsed
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "vid-3d-offset")
+            .expect("vid-3d-offset layer");
+        assert_eq!(v_off.transform_3d.anchor, [-100.0, -50.0, -5.0]);
+
+        // Audio-only footage routed to timeline.audio (NOT timeline.layers)
+        assert!(
+            !parsed.timeline.layers.iter().any(|l| l.id == "aud-1"),
+            "audio-only footage must not be placed in video layers"
+        );
+        let aud = parsed
+            .timeline
+            .audio
+            .iter()
+            .find(|a| a.id == "aud-1")
+            .expect("aud-1 routed to timeline.audio");
+        assert_eq!(aud.from, 30);
+        assert_eq!(aud.duration_in_frames, 90);
+        // (1.0 - 0.0) * 2.0 * 30 = 60.0
+        assert!((aud.source_start_exact - 60.0).abs() < 1e-3);
     }
 }

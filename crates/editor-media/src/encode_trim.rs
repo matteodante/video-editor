@@ -1,8 +1,9 @@
 use crate::decode::{DecodeError, av_error, checked_build, plain_error};
 use editor_ffmpeg_sys as ff;
-use std::ffi::{CStr, CString};
-use std::path::Path;
+use std::ffi::{CStr, CString, OsString};
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const AVERROR_EOF: i32 =
     -(('E' as i32) | (('O' as i32) << 8) | (('F' as i32) << 16) | ((' ' as i32) << 24));
@@ -87,7 +88,83 @@ fn is_non_trimmable_extension(path: &Path) -> bool {
             | "srt"
             | "vtt"
             | "ass"
+            | "glb"
+            | "gltf"
     )
+}
+
+fn canonicalize_best_effort(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+    let mut cur = path.to_path_buf();
+    let mut tail: Vec<OsString> = Vec::new();
+    while !cur.exists() {
+        let Some(name) = cur.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        if !cur.pop() {
+            break;
+        }
+    }
+    let mut base = std::fs::canonicalize(&cur).unwrap_or(cur);
+    for part in tail.into_iter().rev() {
+        base.push(part);
+    }
+    base
+}
+
+fn same_canonical_path(a: &Path, b: &Path) -> bool {
+    let ca = canonicalize_best_effort(a);
+    let cb = canonicalize_best_effort(b);
+    if ca == cb {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        if let (Some(sa), Some(sb)) = (ca.to_str(), cb.to_str()) {
+            return sa.eq_ignore_ascii_case(sb);
+        }
+    }
+    false
+}
+
+fn make_temp_trim_path(dest: &Path) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id();
+    let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+    let stem = dest
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("trim");
+    let ext = dest
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| !e.is_empty());
+    for attempt in 0u32..1024 {
+        let suffix = if attempt == 0 {
+            format!("{pid}-{nanos}")
+        } else {
+            format!("{pid}-{nanos}-{attempt}")
+        };
+        let file_name = match ext {
+            Some(e) => format!(".{stem}.trim-tmp-{suffix}.{e}"),
+            None => format!(".{stem}.trim-tmp-{suffix}"),
+        };
+        let candidate = parent.join(file_name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    match ext {
+        Some(e) => parent.join(format!(".{stem}.trim-tmp-{pid}-{nanos}-final.{e}")),
+        None => parent.join(format!(".{stem}.trim-tmp-{pid}-{nanos}-final")),
+    }
 }
 
 fn ts_to_seconds(ts: i64, tb: ff::AVRational) -> Option<f64> {
@@ -132,14 +209,46 @@ pub fn trim_remux_media(
     let start_sec = start_seconds.max(0.0);
     let end_sec = end_seconds.max(start_sec);
 
+    if same_canonical_path(source, dest) {
+        return Err(plain_error(
+            "trim_remux_media",
+            "refusing to trim media file onto itself",
+        ));
+    }
+
+    let tmp_dest = make_temp_trim_path(dest);
     let in_cpath = c_path("trim_remux_media", source)?;
-    let out_cpath = c_path("trim_remux_media", dest)?;
+    let out_cpath = c_path("trim_remux_media", &tmp_dest)?;
 
     let result = trim_remux_inner(&in_cpath, &out_cpath, start_sec, end_sec);
-    if result.is_err() {
-        let _ = std::fs::remove_file(dest);
+    match result {
+        Ok(res) => {
+            if let Err(first_err) = std::fs::rename(&tmp_dest, dest) {
+                // On Windows, `rename` fails if `dest` already exists; safe to replace because
+                // we verified `source` and `dest` are distinct canonical paths above.
+                let replaced = dest.exists()
+                    && !same_canonical_path(source, dest)
+                    && std::fs::remove_file(dest).is_ok()
+                    && std::fs::rename(&tmp_dest, dest).is_ok();
+                if !replaced {
+                    let _ = std::fs::remove_file(&tmp_dest);
+                    return Err(plain_error(
+                        "trim_remux_media",
+                        format!(
+                            "failed to rename trimmed output `{}` -> `{}`: {first_err}",
+                            tmp_dest.display(),
+                            dest.display()
+                        ),
+                    ));
+                }
+            }
+            Ok(res)
+        }
+        Err(err) => {
+            let _ = std::fs::remove_file(&tmp_dest);
+            Err(err)
+        }
     }
-    result
 }
 
 fn trim_remux_inner(
@@ -340,11 +449,16 @@ fn trim_remux_inner(
                 continue;
             };
 
+            let dts_sec = ts_to_seconds((*pkt).dts, in_tb).unwrap_or(pkt_sec);
             if in_idx == primary_idx {
-                if pkt_sec > end_sec + 1e-3 {
+                if dts_sec > end_sec + 0.5 {
                     primary_done = true;
                     ff::av_packet_unref(pkt);
                     break;
+                }
+                if pkt_sec > end_sec + 1e-3 && dts_sec > end_sec + 1e-3 {
+                    ff::av_packet_unref(pkt);
+                    continue;
                 }
             } else if pkt_sec < anchor - 0.05 || pkt_sec > end_sec + 0.05 {
                 ff::av_packet_unref(pkt);
@@ -412,5 +526,77 @@ fn trim_remux_inner(
             duration_seconds: max_end_sec.max(1e-3),
             packets_written,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "editor-media-trim-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        dir
+    }
+
+    #[test]
+    fn non_trimmable_extensions_include_gltf_and_glb() {
+        assert!(is_non_trimmable_extension(Path::new("model.glb")));
+        assert!(is_non_trimmable_extension(Path::new("scene.GLTF")));
+        assert!(!is_non_trimmable_extension(Path::new("clip.mp4")));
+    }
+
+    #[test]
+    fn trim_remux_media_refuses_same_path_without_truncating_or_deleting_source() {
+        let work = temp_dir("same-path");
+        let src = work.join("clip.mp4");
+        let payload = b"non-empty-source-media-payload-must-survive";
+        std::fs::write(&src, payload).expect("write source");
+
+        let err = trim_remux_media(&src, &src, 0.0, 1.0).expect_err("same path must be rejected");
+        assert!(
+            err.to_string().contains("onto itself"),
+            "unexpected error: {err}"
+        );
+        assert!(src.is_file(), "source file must still exist");
+        assert_eq!(
+            std::fs::read(&src).expect("read source"),
+            payload,
+            "source bytes must not be truncated"
+        );
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn trim_remux_failure_cleans_up_temp_file_and_preserves_existing_dest() {
+        let work = temp_dir("temp-cleanup");
+        let bad_src = work.join("corrupt.mp4");
+        let dest = work.join("out.mp4");
+        std::fs::write(&bad_src, b"not a valid mp4").expect("write bad src");
+        std::fs::write(&dest, b"existing-dest").expect("write existing dest");
+
+        let _ = trim_remux_media(&bad_src, &dest, 0.0, 1.0).expect_err("corrupt input must fail");
+        assert_eq!(
+            std::fs::read(&dest).expect("existing dest preserved"),
+            b"existing-dest"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&work)
+            .expect("readdir")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".trim-tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp trim files must be cleaned up on error"
+        );
+        let _ = std::fs::remove_dir_all(&work);
     }
 }
