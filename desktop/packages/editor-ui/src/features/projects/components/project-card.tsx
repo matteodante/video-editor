@@ -199,10 +199,10 @@ export function ProjectCard({
       role="button"
       tabIndex={0}
       aria-label={t('projects.card.openProject')}
-      className={`group relative panel-bg border rounded-lg overflow-hidden transition-[transform,border-color,box-shadow] duration-150 active:scale-[0.99] cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+      className={`group relative panel-bg border rounded-lg overflow-hidden transition-[transform,border-color] duration-150 active:scale-[0.99] cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
         isSelected
-          ? 'border-primary ring-2 ring-primary/40 shadow-lg shadow-primary/10'
-          : 'border-border hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5'
+          ? 'border-primary ring-2 ring-primary/40'
+          : 'border-border hover:border-primary/50'
       }`}
     >
       {/* Selection check badge */}
@@ -237,7 +237,7 @@ export function ProjectCard({
         </div>
 
         {/* Resolution badge */}
-        <div className="absolute top-2 right-2 px-2 py-1 bg-black/80 backdrop-blur-sm rounded text-xs font-mono text-white pointer-events-none">
+        <div className="absolute top-2 right-2 px-2 py-1 bg-black/80 backdrop-blur-sm rounded text-xs font-mono tabular-nums text-white pointer-events-none">
           {resolution}
         </div>
       </div>
@@ -369,11 +369,11 @@ export function ProjectCard({
         {/* Metadata */}
         <div className="flex items-center gap-3 mt-3 text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5">
-            <span className="font-mono">{aspectRatioLabel}</span>
+            <span className="font-mono tabular-nums">{aspectRatioLabel}</span>
           </div>
           <div className="w-1 h-1 rounded-full bg-muted-foreground/40" />
           <div className="flex items-center gap-1.5">
-            <span className="font-mono">{formatProjectFps(fps)}fps</span>
+            <span className="font-mono tabular-nums">{formatProjectFps(fps)}fps</span>
           </div>
           <div className="w-1 h-1 rounded-full bg-muted-foreground/40" />
           <div className="flex items-center gap-1.5">

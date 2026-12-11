@@ -137,7 +137,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
         <PopoverContent align="center" sideOffset={8} className="w-[320px] p-3">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 {t('workspaces.dockLayoutTitle')}
               </span>
               <Button
@@ -154,7 +154,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
 
             {/* Panel visibility toggles */}
             <div className="space-y-1.5">
-              <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground">
                 {t('workspaces.panelsTitle')}
               </div>
               <div className="flex flex-wrap gap-1">
@@ -183,7 +183,7 @@ export const WorkspaceManagerBar = memo(function WorkspaceManagerBar() {
 
             {/* Custom workspaces list + save form */}
             <div className="space-y-2">
-              <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground">
                 {t('workspaces.customWorkspacesTitle')}
               </div>
 

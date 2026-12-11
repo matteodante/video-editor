@@ -11,12 +11,12 @@ import {
   FileInput,
   FolderArchive,
   Grid2x2,
+  History,
   Keyboard,
   ListVideo,
   Plug,
   Save,
   Settings,
-  Sparkles,
   Video,
   Wrench,
 } from 'lucide-react'
@@ -64,7 +64,7 @@ const SAVE_ANIMATION_MIN_MS = 1800
 const SaveDirtyIndicator = memo(function SaveDirtyIndicator() {
   const isDirty = useTimelineSettingsStore((state) => state.isDirty)
   return isDirty ? (
-    <span className="absolute -right-1 -top-1 h-2 w-2 animate-pulse rounded-full bg-orange-500" />
+    <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary" />
   ) : null
 })
 
@@ -331,7 +331,7 @@ export const Toolbar = memo(function Toolbar({
           data-tooltip-side="right"
           aria-label={t('toolbar.backToProjectsAria')}
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-3.5 w-3.5" />
         </Button>
 
         <UnsavedChangesDialog
@@ -351,10 +351,10 @@ export const Toolbar = memo(function Toolbar({
           <h1 className="truncate text-xs font-medium leading-tight">
             {project?.name || t('common.untitledProject')}
           </h1>
-          <span className="truncate font-mono text-[10px] leading-tight text-muted-foreground min-[1360px]:hidden">
+          <span className="truncate font-mono tabular-nums text-[10px] leading-tight text-muted-foreground min-[1360px]:hidden">
             {compactSpecs}
           </span>
-          <span className="hidden truncate font-mono text-[10px] leading-tight text-muted-foreground min-[1360px]:inline">
+          <span className="hidden truncate font-mono tabular-nums text-[10px] leading-tight text-muted-foreground min-[1360px]:inline">
             {detailedSpecs}
           </span>
         </div>
@@ -405,7 +405,7 @@ export const Toolbar = memo(function Toolbar({
           data-tooltip-side="bottom"
           aria-label={t('toolbar.whatsNewAria')}
         >
-          <Sparkles className="h-3.5 w-3.5" />
+          <History className="h-3.5 w-3.5" />
           {hasUnseenWhatsNew && (
             <span
               className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
@@ -539,7 +539,7 @@ export const Toolbar = memo(function Toolbar({
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
-              className="h-7 gap-1.5 px-2.5 text-xs glow-primary-sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
               data-testid="toolbar-export-menu"
               data-tooltip={exportTooltip}
               data-tooltip-side="bottom"

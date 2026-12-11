@@ -137,7 +137,7 @@
       "clearSearch": "Clear search",
       "compatibleOnly": "Compatible",
       "compatibleOnlyHint": "Show compatible animations only",
-      "noMatches": "No matching animations.",
+      "noMatches": "No matching animations",
       "empty": "No saved animations yet",
       "savedToast": "Saved “{{name}}”",
       "appliedToast": "Applied “{{name}}”",
@@ -200,7 +200,7 @@
     "editAnimation": {
       "quickTitle": "Quick animate",
       "quickHint": "Add a ready-made clip animation. It stays editable in the timing lane.",
-      "appliedHint": "Everything currently moving on this clip.",
+      "appliedHint": "Everything currently moving on this clip",
       "textHint": "Animate characters, words, lines, or the whole text clip.",
       "motionClipTitle": "Motion Clip",
       "motionClipCreateHint": "Promote this clip to a layered composition for advanced animation.",
@@ -265,7 +265,7 @@
     },
     "shortcutsDialog": {
       "title": "Keyboard Shortcuts",
-      "description": "Edit keyboard shortcut bindings."
+      "description": "Edit keyboard shortcut bindings"
     },
     "interactionLock": {
       "maskEditing": "Finish or exit mask editing to continue"

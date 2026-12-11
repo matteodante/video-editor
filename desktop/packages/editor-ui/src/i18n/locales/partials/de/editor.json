@@ -137,7 +137,7 @@
       "clearSearch": "Suche löschen",
       "compatibleOnly": "Kompatibel",
       "compatibleOnlyHint": "Nur kompatible Animationen anzeigen",
-      "noMatches": "Keine passenden Animationen.",
+      "noMatches": "Keine passenden Animationen",
       "empty": "Noch keine gespeicherten Animationen",
       "savedToast": "„{{name}}“ gespeichert",
       "appliedToast": "„{{name}}“ angewendet",
@@ -200,7 +200,7 @@
     "editAnimation": {
       "quickTitle": "Schnell animieren",
       "quickHint": "Füge eine fertige Clip-Animation hinzu. Sie bleibt in der Zeitleiste bearbeitbar.",
-      "appliedHint": "Alles, was sich derzeit in diesem Clip bewegt.",
+      "appliedHint": "Alles, was sich derzeit in diesem Clip bewegt",
       "textHint": "Animiere Zeichen, Wörter, Zeilen oder den gesamten Textclip.",
       "motionClipTitle": "Motion-Clip",
       "motionClipCreateHint": "Wandle diesen Clip für erweiterte Animationen in eine Ebenenkomposition um.",
@@ -265,7 +265,7 @@
     },
     "shortcutsDialog": {
       "title": "Tastenkürzel",
-      "description": "Tastenkürzel-Belegungen bearbeiten."
+      "description": "Tastenkürzel-Belegungen bearbeiten"
     },
     "interactionLock": {
       "maskEditing": "Maskenbearbeitung abschließen oder beenden, um fortzufahren"

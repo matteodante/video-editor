@@ -233,7 +233,7 @@ export function NumberInput({
         className={cn(
           'flex-1 h-full bg-transparent text-xs font-mono tabular-nums text-foreground outline-none',
           'px-1 min-w-0 cursor-text',
-          isMixed && 'italic text-muted-foreground',
+          isMixed && 'text-muted-foreground',
         )}
       />
 

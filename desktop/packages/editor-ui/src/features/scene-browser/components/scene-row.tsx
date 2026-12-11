@@ -206,7 +206,7 @@ function SceneRowBase({ scene, mediaName, match }: SceneRowBaseProps) {
                 </span>
               </>
             ) : (
-              <span className="text-[10px] italic text-muted-foreground/60">
+              <span className="text-[10px] text-muted-foreground/60">
                 No palette indexed
               </span>
             )}

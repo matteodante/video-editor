@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
-import { Sparkles, Bug, Zap, ArrowRight } from 'lucide-react'
+import { History, Plus, Bug, Zap, ArrowRight } from 'lucide-react'
 import { i18n } from '@/i18n'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -16,7 +16,7 @@ const GROUP_CONFIG: Record<
   ChangelogGroup,
   { labelKey: string; icon: ComponentType<{ className?: string }> }
 > = {
-  added: { labelKey: 'editor.whatsNew.groupAdded', icon: Sparkles },
+  added: { labelKey: 'editor.whatsNew.groupAdded', icon: Plus },
   fixed: { labelKey: 'editor.whatsNew.groupFixed', icon: Bug },
   improved: { labelKey: 'editor.whatsNew.groupImproved', icon: Zap },
 }
@@ -83,7 +83,7 @@ export function WhatsNewDialog({ open, onOpenChange }: WhatsNewDialogProps) {
       <DialogContent className="max-w-3xl h-[72vh] p-0 flex flex-col overflow-hidden gap-0">
         <DialogHeader className="px-6 pt-5 pb-3">
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
+            <History className="h-4 w-4 text-primary" />
             {t('editor.whatsNew.title')}
           </DialogTitle>
         </DialogHeader>
@@ -108,7 +108,7 @@ export function WhatsNewDialog({ open, onOpenChange }: WhatsNewDialogProps) {
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium truncate">{formatEntryLabel(entry)}</span>
                           {isCurrent && (
-                            <span className="text-[10px] uppercase tracking-wide text-primary bg-primary/10 px-1.5 py-0.5 rounded shrink-0">
+                            <span className="text-[11px] font-medium text-primary shrink-0">
                               {t('editor.whatsNew.newBadge')}
                             </span>
                           )}
@@ -156,7 +156,7 @@ function ChangelogEntryView({ entry }: { entry: ChangelogEntry }) {
         const { labelKey, icon: Icon } = GROUP_CONFIG[groupKey]
         return (
           <section key={groupKey} className="space-y-2.5">
-            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <Icon className="h-3.5 w-3.5" />
               {i18n.t(labelKey)}
             </h3>

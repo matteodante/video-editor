@@ -246,7 +246,7 @@ export function TranscribeDialog({
                 >
                   <div
                     className={cn(
-                      'h-full rounded-full bg-blue-500 transition-all duration-300',
+                      'h-full rounded-full bg-primary transition-[transform,opacity] duration-300',
                       progressIndeterminate && 'w-1/3 animate-pulse',
                     )}
                     style={

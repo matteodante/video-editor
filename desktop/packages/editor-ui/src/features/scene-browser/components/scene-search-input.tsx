@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown, Palette, Search, Sparkles, Type, X } from 'lucide-react'
+import { Check, ChevronDown, Palette, ScanSearch, Search, Type, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
@@ -66,7 +66,7 @@ export function SceneSearchModeButtons({ compact = false }: { compact?: boolean 
                   : t('sceneBrowser.search.keywordLabel')
               }
             >
-              {semanticActive ? <Sparkles className="h-3 w-3" /> : <Type className="h-3 w-3" />}
+              {semanticActive ? <ScanSearch className="h-3 w-3" /> : <Type className="h-3 w-3" />}
               {!compact &&
                 (semanticActive
                   ? t('sceneBrowser.search.semantic')
@@ -92,7 +92,7 @@ export function SceneSearchModeButtons({ compact = false }: { compact?: boolean 
                 setSetting('captionSearchMode', 'semantic' satisfies CaptionSearchMode)
               }
             >
-              <Sparkles className="mr-2 h-3 w-3" />
+              <ScanSearch className="mr-2 h-3 w-3" />
               <div className="flex flex-col">
                 <span>{t('sceneBrowser.search.semantic')}</span>
                 <span className="text-[10px] text-muted-foreground">

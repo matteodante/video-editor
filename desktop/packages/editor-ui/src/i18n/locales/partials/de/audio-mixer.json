@@ -83,7 +83,7 @@
       "audioNote": "Ziel 1 behält diesen Clip; jedes weitere Ziel wird ein neuer, synchroner Audioclip.",
       "videoNote": "Der eigene Ton des Videoclips verstummt; jedes Ziel wird ein neuer, synchroner Audioclip.",
       "issues": {
-        "noTargets": "Füge mindestens ein Ziel hinzu.",
+        "noTargets": "Füge mindestens ein Ziel hinzu",
         "channelCount": "Ziel {{row}} braucht einen Kanal (mono) oder zwei (stereo).",
         "channelRange": "Ziel {{row}} verwendet Kanal {{channel}}, die Quelle hat aber {{total}}.",
         "emptyName": "Ziel {{row}} braucht einen Spurnamen.",

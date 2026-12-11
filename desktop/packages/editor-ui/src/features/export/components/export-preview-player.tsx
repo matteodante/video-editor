@@ -158,7 +158,7 @@ export function ExportPreviewPlayer({ src, isVideo }: ExportPreviewPlayerProps) 
         {/* Play/Pause */}
         <Button
           size="icon"
-          className="h-8 w-8 glow-primary-sm flex-shrink-0"
+          className="h-8 w-8 flex-shrink-0"
           onClick={togglePlay}
           aria-label={isPlaying ? t('preview.player.pause') : t('preview.player.play')}
         >

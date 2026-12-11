@@ -51,7 +51,7 @@ export function DopesheetRulerHeader({
           <div
             role="group"
             aria-label={t('timeline.keyframeEditor.propertyVisibility')}
-            className="flex h-[18px] shrink-0 items-center rounded border border-border/70 bg-background/70 p-px"
+            className="flex h-5 shrink-0 items-center rounded border border-border/70 bg-background/70 p-px"
           >
             {(['keyframed', 'all'] as const).map((filter) => {
               const selected = propertyFilter === filter

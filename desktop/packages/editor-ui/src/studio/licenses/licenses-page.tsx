@@ -34,7 +34,7 @@ export function LicensesPage() {
 
       <main className="px-6 py-12 sm:py-16">
         <div className="mx-auto max-w-3xl space-y-10">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{t('licenses.title')}</h1>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t('licenses.title')}</h1>
 
           <section>
             <h2 className="text-xl font-semibold">{t('licenses.projectTitle')}</h2>

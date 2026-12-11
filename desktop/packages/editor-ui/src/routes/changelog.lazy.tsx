@@ -1,5 +1,5 @@
 import { createLazyFileRoute, Link } from '@tanstack/react-router'
-import { ArrowLeft, ArrowRight, CalendarDays, Plus, Sparkles, Wrench } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Plus, Wrench, Zap } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { FreeCutLogo } from '@/components/brand/freecut-logo'
@@ -14,7 +14,7 @@ export const Route = createLazyFileRoute('/changelog')({
 const groupIcons = {
   added: Plus,
   fixed: Wrench,
-  improved: Sparkles,
+  improved: Zap,
 }
 
 const groupLabelKeys: Record<ChangelogGroup, string> = {
@@ -77,7 +77,7 @@ function ChangelogReleaseTitle({
     <div className="flex flex-wrap items-center gap-2.5">
       <h2 className="text-xl font-semibold tracking-tight">{label}</h2>
       {isLatest && (
-        <span className="rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-primary">
+        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
           {t('changelog.latest')}
         </span>
       )}
@@ -98,7 +98,7 @@ function ChangelogGroupSection({
   const GroupIcon = groupIcons[group]
   return (
     <section className="bg-card px-5 py-6 sm:px-7">
-      <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider">
+      <h3 className="mb-4 flex items-center gap-2 text-sm font-medium">
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary">
           <GroupIcon className="h-3.5 w-3.5" />
         </span>
@@ -130,7 +130,7 @@ function ChangelogRelease({ release, index }: { release: ChangelogEntry; index: 
       />
       <details
         open={isLatest}
-        className="group overflow-hidden rounded-xl border border-border bg-card/80 shadow-sm backdrop-blur-sm open:border-primary/30 open:shadow-lg open:shadow-primary/5"
+        className="group overflow-hidden rounded-xl border border-border bg-card open:border-primary/30"
       >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-5 marker:hidden sm:px-7 [&::-webkit-details-marker]:hidden">
           <div>
@@ -160,8 +160,6 @@ function ChangelogPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground select-text">
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-96 bg-[radial-gradient(circle_at_50%_0%,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_68%)]" />
-
       <header className="relative border-b border-border/70 px-6 py-5">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
           <Link to="/projects" aria-label={t('changelog.homeAria')}>
@@ -179,11 +177,11 @@ function ChangelogPage() {
       <main className="relative px-6 py-14 sm:py-20">
         <div className="mx-auto max-w-5xl">
           <div className="mb-14 max-w-3xl">
-            <div className="mb-5 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-primary">
+            <div className="mb-5 flex items-center gap-2 font-mono text-xs text-primary">
               <CalendarDays className="h-4 w-4" />
               {t('changelog.releaseNotes')}
             </div>
-            <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
+            <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">
               {t('changelog.title')}
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">

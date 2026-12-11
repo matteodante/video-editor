@@ -161,7 +161,7 @@ export const OfxPluginManagerDialog = memo(function OfxPluginManagerDialog({
           disabled={scanning}
           data-ofx-scan-button="true"
           onClick={onScanNow}
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-sky-600 px-3 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-primary px-3 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           <RefreshCw className={cn('h-3.5 w-3.5', scanning && 'animate-spin')} />
           {scanning ? t('plugins.manager.scanning') : t('plugins.manager.scanNow')}

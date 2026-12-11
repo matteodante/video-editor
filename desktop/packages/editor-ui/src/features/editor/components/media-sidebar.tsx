@@ -20,7 +20,7 @@ import {
   Captions,
   Sticker,
   LayoutTemplate,
-  WandSparkles,
+  Cpu,
   Search,
   X,
   Gauge,
@@ -841,7 +841,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
     { id: 'lottie' as const, icon: Sticker, label: t('lottieBrowser.tabLabel') },
     { id: 'templates' as const, icon: LayoutTemplate, label: t('templates.tabLabel') },
     { id: 'transcript' as const, icon: Captions, label: t('transcript.tabLabel') },
-    { id: 'ai' as const, icon: WandSparkles, label: t('editor.mediaSidebar.ai') },
+    { id: 'ai' as const, icon: Cpu, label: t('editor.mediaSidebar.ai') },
   ]
 
   const shouldSuppressGeneratedItemClick = useCallback(() => {

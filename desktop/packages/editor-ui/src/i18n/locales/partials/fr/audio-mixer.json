@@ -83,7 +83,7 @@
       "audioNote": "La cible 1 conserve ce clip ; chaque autre cible devient un nouveau clip audio synchronisé.",
       "videoNote": "Le son propre du clip vidéo est coupé ; chaque cible devient un nouveau clip audio synchronisé.",
       "issues": {
-        "noTargets": "Ajoutez au moins une cible.",
+        "noTargets": "Ajoutez au moins une cible",
         "channelCount": "La cible {{row}} a besoin d’un canal (mono) ou de deux (stéréo).",
         "channelRange": "La cible {{row}} utilise le canal {{channel}}, mais la source en a {{total}}.",
         "emptyName": "La cible {{row}} a besoin d’un nom de piste.",

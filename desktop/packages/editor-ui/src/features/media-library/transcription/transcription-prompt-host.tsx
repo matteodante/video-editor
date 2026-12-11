@@ -62,7 +62,7 @@ function ModelDownloadDialog({ prompt }: { prompt: ModelDownloadPrompt }) {
               className="h-1 overflow-hidden rounded-full bg-secondary"
             >
               <div
-                className="h-full rounded-full bg-blue-500 transition-all duration-300"
+                className="h-full rounded-full bg-primary transition-[transform,opacity] duration-300"
                 style={{ width: `${percent}%` }}
               />
             </div>

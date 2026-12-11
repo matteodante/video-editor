@@ -345,7 +345,7 @@ function ProjectsIndex() {
               <Button variant="outline" size="lg" className="gap-2 px-4" asChild>
                 <Link to="/docs">
                   <BookOpen className="w-4 h-4" />
-                  Docs
+                  {t('projects.docs')}
                 </Link>
               </Button>
 
@@ -478,7 +478,7 @@ function ProjectsIndex() {
           ) : isImporting && importProgress ? (
             <div className="space-y-4">
               <Progress value={importProgress.percent} className="h-2" />
-              <p className="text-sm text-muted-foreground text-center">
+              <p className="text-sm tabular-nums text-muted-foreground text-center">
                 {Math.round(importProgress.percent)}%
               </p>
             </div>

@@ -100,15 +100,10 @@ export function RouteErrorScreen({ error, reset }: ErrorComponentProps) {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-6 py-12">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
-      />
-
       <div className="w-full max-w-md">
         <FreeCutLogo variant="full" size="md" className="mb-6 justify-center" />
 
-        <main className="rounded-2xl border border-border/80 bg-card/70 px-6 py-8 text-center shadow-2xl shadow-black/20 backdrop-blur-sm sm:px-8">
+        <main className="rounded-xl border border-border bg-card px-6 py-8 text-center sm:px-8">
           <div
             className={
               projectNotFound

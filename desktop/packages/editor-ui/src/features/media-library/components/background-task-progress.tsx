@@ -70,7 +70,7 @@ export function BackgroundTaskProgress({
           >
             <div
               className={cn(
-                'h-full rounded-full transition-all duration-300',
+                'h-full rounded-full transition-[transform,opacity] duration-300',
                 fillClassName,
                 indeterminate && 'w-1/3 animate-pulse',
               )}

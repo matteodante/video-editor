@@ -174,7 +174,7 @@ export function EasingCurveEditor({
     <div className="flex items-stretch gap-3">
       {/* Square canvas, capped so the sliders keep a usable width; centered
           vertically against the taller controls column. */}
-      <div className="aspect-square w-[190px] shrink-0 self-center">
+      <div className="aspect-square w-48 shrink-0 self-center">
         <CurveCanvas
           config={previewConfig}
           editableBezier={isSpring ? undefined : bezier}

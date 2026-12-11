@@ -361,7 +361,7 @@ export const MixerStrip = memo(function MixerStrip({
             lockedHint={lockedHint('pan')}
             readoutRef={panReadoutRef}
           />
-          <div ref={panReadoutRef} className="h-3 text-center font-mono text-[9px] text-muted-foreground" />
+          <div ref={panReadoutRef} className="h-3 text-center font-mono tabular-nums text-[9px] text-muted-foreground" />
         </div>
 
         <div className="flex justify-center gap-1">
@@ -419,7 +419,7 @@ export const MixerStrip = memo(function MixerStrip({
           />
         </div>
 
-        <div ref={faderReadoutRef} className="h-3.5 text-center font-mono text-[10px] text-foreground/80" />
+        <div ref={faderReadoutRef} className="h-3.5 text-center font-mono tabular-nums text-[10px] text-foreground/80" />
         <LoudnessReadout fields={loudnessFields} className="flex flex-col text-[9px]" />
       </div>
     </div>

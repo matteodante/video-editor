@@ -83,7 +83,7 @@
       "audioNote": "El destino 1 conserva este clip; cada otro destino se convierte en un clip de audio nuevo sincronizado.",
       "videoNote": "El audio propio del clip de vídeo se silencia; cada destino se convierte en un clip de audio nuevo sincronizado.",
       "issues": {
-        "noTargets": "Añade al menos un destino.",
+        "noTargets": "Añade al menos un destino",
         "channelCount": "El destino {{row}} necesita un canal (mono) o dos (estéreo).",
         "channelRange": "El destino {{row}} usa el canal {{channel}}, pero la fuente tiene {{total}}.",
         "emptyName": "El destino {{row}} necesita un nombre de pista.",

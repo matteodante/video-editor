@@ -137,7 +137,7 @@
       "clearSearch": "Aramayı temizle",
       "compatibleOnly": "Uyumlu",
       "compatibleOnlyHint": "Yalnızca uyumlu animasyonları göster",
-      "noMatches": "Eşleşen animasyon yok.",
+      "noMatches": "Eşleşen animasyon yok",
       "empty": "Henüz kaydedilmiş animasyon yok",
       "savedToast": "“{{name}}” kaydedildi",
       "appliedToast": "“{{name}}” uygulandı",
@@ -200,7 +200,7 @@
     "editAnimation": {
       "quickTitle": "Hızlı animasyon",
       "quickHint": "Klibe hazır bir animasyon ekleyin. Zamanlama şeridinde düzenlenebilir kalır.",
-      "appliedHint": "Şu anda bu klipte hareket eden her şey.",
+      "appliedHint": "Şu anda bu klipte hareket eden her şey",
       "textHint": "Karakterleri, sözcükleri, satırları veya tüm metin klibini canlandırın.",
       "motionClipTitle": "Motion Klibi",
       "motionClipCreateHint": "Gelişmiş animasyon için bu klibi katmanlı bir kompozisyona dönüştürün.",
@@ -265,7 +265,7 @@
     },
     "shortcutsDialog": {
       "title": "Klavye Kısayolları",
-      "description": "Klavye kısayol atamalarını düzenleyin."
+      "description": "Klavye kısayol atamalarını düzenleyin"
     },
     "interactionLock": {
       "maskEditing": "Devam etmek için maske düzenlemeyi bitirin veya çıkın"

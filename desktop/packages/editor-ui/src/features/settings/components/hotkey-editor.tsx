@@ -242,13 +242,13 @@ function HotkeyBindingPill({
           </kbd>
         ))}
         {isCustom ? (
-          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.18em] text-primary">
+          <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-mono text-primary">
             {t('projects.settings.hotkeys.custom')}
           </span>
         ) : null}
       </span>
     ) : (
-      <span className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         {t('projects.settings.hotkeys.unassigned')}
       </span>
     )
@@ -275,7 +275,7 @@ const KEY_BASE_CLASSES =
   'flex h-[3.25rem] items-center justify-center rounded-lg border text-[11px] font-medium tracking-[0.06em] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.22)] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none select-none'
 
 const KEY_ACTIVE_CLASSES =
-  'border-primary/55 bg-primary/18 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_20px_rgba(255,140,58,0.14)]'
+  'border-primary/55 bg-primary/18 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
 
 const KEY_IDLE_CLASSES =
   'border-white/6 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.02))] text-foreground/78'
@@ -420,9 +420,9 @@ function KeyboardPreview({
   const renderRowPair = (pair: KeyboardRowPair, index: number) => (
     <div key={index} className="flex gap-3">
       {/* Main alphanumeric section */}
-      <div className="flex min-w-0 flex-[15] gap-[5px]">{renderRow(pair.main)}</div>
+      <div className="flex min-w-0 flex-[15] gap-1.5">{renderRow(pair.main)}</div>
       {/* Navigation / arrow cluster */}
-      <div className="flex min-w-0 flex-[3] gap-[5px]">
+      <div className="flex min-w-0 flex-[3] gap-1.5">
         {pair.nav.length > 0 ? renderRow(pair.nav) : null}
       </div>
     </div>
@@ -433,7 +433,7 @@ function KeyboardPreview({
       <div
         role="group"
         aria-label={ariaLabel}
-        className="mx-auto min-w-[760px] max-w-[1060px] space-y-[5px] xl:min-w-[900px]"
+        className="mx-auto min-w-[760px] max-w-[1060px] space-y-1.5 xl:min-w-[900px]"
       >
         {KEYBOARD_ROWS.map((pair, i) => renderRowPair(pair, i))}
       </div>
@@ -960,7 +960,7 @@ export function HotkeyEditor() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,rgba(255,140,58,0.14),transparent_32%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0))]">
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
       <input
         ref={fileInputRef}
         type="file"
@@ -980,7 +980,7 @@ export function HotkeyEditor() {
             {t('projects.settings.hotkeys.subtitle')}
           </span>
         </div>
-        <span className="shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.18em] text-primary">
+        <span className="shrink-0 rounded border border-border bg-secondary px-2 py-0.5 text-[11px] font-mono tabular-nums text-muted-foreground">
           {t('projects.settings.hotkeys.customCount', { count: customCount })}
         </span>
         <DialogPrimitive.Close className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1.5 text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground">
@@ -1016,7 +1016,7 @@ export function HotkeyEditor() {
                       setFilterMode(filterMode === mode ? 'all' : mode)
                     }}
                     className={cn(
-                      'rounded-md border px-2 py-1 text-[10px] font-medium uppercase tracking-[0.1em] transition-colors duration-150 ease-out motion-reduce:transition-none',
+                      'rounded-md border px-2 py-1 text-[11px] font-medium tabular-nums transition-colors duration-150 ease-out motion-reduce:transition-none',
                       filterMode === mode
                         ? 'border-primary/45 bg-primary/15 text-primary'
                         : 'border-white/8 bg-white/4 text-muted-foreground hover:text-foreground/80',
@@ -1029,7 +1029,7 @@ export function HotkeyEditor() {
             ) : null}
             {showResultList ? (
               <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                <div className="px-1 text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                <div className="px-1 text-[11px] font-medium text-muted-foreground">
                   {t('projects.settings.hotkeys.searchResultCount', {
                     count: activeResults.length,
                   })}
@@ -1055,7 +1055,7 @@ export function HotkeyEditor() {
                             <div className="text-[11px] font-medium leading-4 text-foreground">
                               {t(item.labelKey)}
                             </div>
-                            <div className="mt-0.5 truncate text-[10px] uppercase tracking-[0.14em]">
+                            <div className="mt-0.5 truncate text-[11px]">
                               {t(section.titleKey)} ·{' '}
                               {item.keys
                                 .map((key) =>
@@ -1087,7 +1087,7 @@ export function HotkeyEditor() {
                     setActiveLayer(null)
                   }}
                   className={cn(
-                    'rounded-lg px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.16em] transition-colors duration-150 ease-out motion-reduce:transition-none',
+                    'rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
                     activeLayer === null
                       ? 'bg-primary/15 text-primary'
                       : 'text-muted-foreground hover:bg-white/5 hover:text-foreground/80',
@@ -1107,7 +1107,7 @@ export function HotkeyEditor() {
                       setSelectedKey(section.items[0]!.keys[0]!)
                     }}
                     className={cn(
-                      'rounded-lg px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.16em] transition-colors duration-150 ease-out motion-reduce:transition-none',
+                      'rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
                       activeLayer === section
                         ? 'bg-primary/15 text-primary'
                         : 'text-muted-foreground hover:bg-white/5 hover:text-foreground/80',
@@ -1146,7 +1146,7 @@ export function HotkeyEditor() {
             <div className="border-b border-white/6 pb-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                  <div className="text-xs font-medium text-muted-foreground">
                     {t('projects.settings.hotkeys.selectedCommand')}
                   </div>
                   <div className="mt-1 text-base font-semibold tracking-tight text-foreground">
@@ -1154,14 +1154,14 @@ export function HotkeyEditor() {
                   </div>
                 </div>
                 {isSelectedCustom ? (
-                  <span className="mt-1 shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.18em] text-primary">
+                  <span className="mt-1 shrink-0 rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-mono text-primary">
                     {t('projects.settings.hotkeys.custom')}
                   </span>
                 ) : null}
               </div>
               {selectedSection?.scopeKey ? (
                 <div className="mt-2 flex items-center gap-1.5 rounded-md border border-white/8 bg-white/4 px-2 py-1 text-[10px] leading-4 text-muted-foreground">
-                  <span className="shrink-0 rounded-sm bg-primary/15 px-1.5 py-0.5 font-medium uppercase tracking-[0.12em] text-primary">
+                  <span className="shrink-0 rounded-sm bg-primary/15 px-1.5 py-0.5 font-medium text-primary">
                     {t('projects.settings.hotkeys.scopedBadge')}
                   </span>
                   <span>{t(selectedSection.scopeKey)}</span>
@@ -1171,7 +1171,7 @@ export function HotkeyEditor() {
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                <div className="text-[11px] font-medium text-muted-foreground">
                   {t('projects.settings.hotkeys.current')}
                 </div>
                 <div className="mt-1 font-medium text-foreground">
@@ -1182,7 +1182,7 @@ export function HotkeyEditor() {
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                <div className="text-[11px] font-medium text-muted-foreground">
                   {t('projects.settings.hotkeys.default')}
                 </div>
                 <div className="mt-1 text-muted-foreground">
@@ -1209,7 +1209,7 @@ export function HotkeyEditor() {
                     )}
                   >
                     <div className="mb-1.5 flex items-center justify-between">
-                      <span className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                      <span className="text-[11px] font-medium text-muted-foreground">
                         {t(getSlotLabelKey(selectedItem, key))}
                       </span>
                       {isAlternateSlot && !isSlotUnassigned ? (
@@ -1342,7 +1342,7 @@ export function HotkeyEditor() {
               {isCapturingSelectedKey ? (
                 <CollapseBlock reduce={reduceMotion}>
                   <div className="rounded-lg border border-primary/20 bg-primary/8 p-3">
-                    <div className="text-[10px] uppercase tracking-[0.18em] text-primary">
+                    <div className="text-xs font-medium text-primary">
                       {t('projects.settings.hotkeys.listening')}
                     </div>
                     <p className="mt-1 text-xs leading-4 text-foreground/88">
@@ -1471,7 +1471,7 @@ export function HotkeyEditor() {
             {(activeLayer ? [activeLayer] : HOTKEY_EDITOR_SECTIONS).map((section) => (
               <div key={section.titleKey} className="break-inside-avoid">
                 {!activeLayer ? (
-                  <div className="mb-0.5 mt-1.5 first:mt-0 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                  <div className="mb-0.5 mt-1.5 first:mt-0 text-xs font-medium text-muted-foreground">
                     {t(section.titleKey)}
                   </div>
                 ) : null}

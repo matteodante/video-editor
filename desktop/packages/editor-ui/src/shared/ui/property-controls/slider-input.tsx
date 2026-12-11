@@ -648,7 +648,7 @@ export const SliderInput = memo(function SliderInput({
             autoComplete="off"
             data-bwignore="true"
             inputMode="text"
-            className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-16 h-[18px] text-[11px] font-mono tabular-nums text-foreground text-right bg-background border border-sky-400 rounded-sm px-1 outline-none"
+            className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-16 h-5 text-[11px] font-mono tabular-nums text-foreground text-right bg-background border border-sky-400 rounded-sm px-1 outline-none"
             value={inputValue}
             onChange={handleInputChange}
             onKeyDown={handleInputKeyDown}
@@ -663,7 +663,7 @@ export const SliderInput = memo(function SliderInput({
               'absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-[11px] font-mono tabular-nums leading-none',
               'cursor-ew-resize transition-colors duration-100',
               isMixed && localValue === null
-                ? 'italic text-muted-foreground/75'
+                ? 'text-muted-foreground/75'
                 : 'text-sky-400 hover:text-sky-300 hover:underline decoration-sky-400/60 underline-offset-2',
             )}
           >

@@ -55,7 +55,7 @@ export function PropertySection({
           className={cn('w-3 h-3 text-muted-foreground transition-transform', open && 'rotate-90')}
         />
         {Icon && <Icon className="w-3 h-3 text-muted-foreground" />}
-        <span className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {title}
         </span>
       </CollapsibleTrigger>

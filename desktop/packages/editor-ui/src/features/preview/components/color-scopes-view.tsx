@@ -364,7 +364,7 @@ export const ColorScopesView = memo(function ColorScopesView({
             <ScopeCanvasFrame
               containerRef={waveformContainerRef}
               kind="waveform"
-              className="w-[220px] h-[110px]"
+              className="w-56 h-28"
             >
               <ScopeViewport
                 host={host}

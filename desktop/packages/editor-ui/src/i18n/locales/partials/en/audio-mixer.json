@@ -83,7 +83,7 @@
       "audioNote": "Target 1 keeps this clip; every other target becomes a new audio clip in sync with it.",
       "videoNote": "The video clip's own audio falls silent; every target becomes a new audio clip in sync with it.",
       "issues": {
-        "noTargets": "Add at least one target.",
+        "noTargets": "Add at least one target",
         "channelCount": "Target {{row}} needs one channel (mono) or two (stereo).",
         "channelRange": "Target {{row}} uses channel {{channel}}, but the source has {{total}}.",
         "emptyName": "Target {{row}} needs a track name.",

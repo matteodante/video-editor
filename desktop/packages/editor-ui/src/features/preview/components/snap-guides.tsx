@@ -34,7 +34,6 @@ export function SnapGuides({ snapLines, coordParams }: SnapGuidesProps) {
                 width: 1,
                 height: '100%',
                 backgroundColor: '#f472b6',
-                boxShadow: '0 0 4px #f472b6',
               }}
             >
               {/* Label */}
@@ -67,7 +66,6 @@ export function SnapGuides({ snapLines, coordParams }: SnapGuidesProps) {
               width: '100%',
               height: 1,
               backgroundColor: '#f472b6',
-              boxShadow: '0 0 4px #f472b6',
             }}
           >
             {/* Label */}

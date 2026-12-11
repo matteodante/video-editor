@@ -66,7 +66,7 @@ const MiniAudioPlayer = memo(function MiniAudioPlayer({ src }: { src: string }) 
       <audio ref={audioRef} src={src} preload="metadata" />
       <button
         type="button"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm glow-primary-sm transition-colors hover:bg-primary/90"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
         onClick={togglePlay}
         aria-label={isPlaying ? i18n.t('preview.player.pause') : i18n.t('preview.player.play')}
       >

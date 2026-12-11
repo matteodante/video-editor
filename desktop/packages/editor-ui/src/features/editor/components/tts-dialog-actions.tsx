@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { CheckCircle2, Loader2, WandSparkles, X } from 'lucide-react'
+import { AudioLines, CheckCircle2, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 interface TtsGenerateButtonContentProps {
@@ -14,7 +14,7 @@ function TtsGenerateButtonContent({ isGenerating, hasResult, t }: TtsGenerateBut
       {isGenerating ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
       ) : (
-        <WandSparkles className="h-3.5 w-3.5" />
+        <AudioLines className="h-3.5 w-3.5" />
       )}
       {isGenerating
         ? t('editor.tts.generating')

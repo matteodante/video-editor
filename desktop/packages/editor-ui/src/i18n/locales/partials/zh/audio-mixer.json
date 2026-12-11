@@ -83,7 +83,7 @@
       "audioNote": "目标 1 保留此片段；其他每个目标都会成为一个同步的新音频片段。",
       "videoNote": "视频片段自身的音频会被静音；每个目标都会成为一个同步的新音频片段。",
       "issues": {
-        "noTargets": "请至少添加一个目标。",
+        "noTargets": "请至少添加一个目标",
         "channelCount": "目标 {{row}} 需要一个声道（单声道）或两个声道（立体声）。",
         "channelRange": "目标 {{row}} 使用了声道 {{channel}}，但源只有 {{total}} 个声道。",
         "emptyName": "目标 {{row}} 需要轨道名称。",

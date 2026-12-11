@@ -83,7 +83,7 @@
       "audioNote": "La destinazione 1 mantiene questa clip; ogni altra destinazione diventa una nuova clip audio sincronizzata.",
       "videoNote": "L'audio della clip video viene silenziato; ogni destinazione diventa una nuova clip audio sincronizzata.",
       "issues": {
-        "noTargets": "Aggiungi almeno una destinazione.",
+        "noTargets": "Aggiungi almeno una destinazione",
         "channelCount": "La destinazione {{row}} richiede un canale (mono) o due (stereo).",
         "channelRange": "La destinazione {{row}} usa il canale {{channel}}, ma la sorgente ne ha {{total}}.",
         "emptyName": "La destinazione {{row}} richiede un nome di traccia.",

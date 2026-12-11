@@ -73,7 +73,7 @@ export function CameraViewSwitcher({
   return (
     <div
       data-testid="camera-view-switcher"
-      className="flex flex-nowrap items-center gap-1 rounded-full border border-border/60 bg-background/80 px-1.5 py-0.5 text-xs shadow-md backdrop-blur-md"
+      className="flex flex-nowrap items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-xs shadow-md backdrop-blur-md"
     >
       <div className="flex shrink-0 items-center gap-0.5">
         {GIZMO_MODES.map(({ id, labelKey, Icon }) => {

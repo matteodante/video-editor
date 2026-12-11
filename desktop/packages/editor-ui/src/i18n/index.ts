@@ -86,7 +86,8 @@ const i18nInitPromise = i18n
 
 function syncDocumentLanguage(lng: string): void {
   if (typeof document === 'undefined') return
-  document.documentElement.lang = resolveSupportedLanguage(lng)
+  const resolved = resolveSupportedLanguage(lng)
+  document.documentElement.lang = resolved === 'zh' ? 'zh-Hans' : resolved
 }
 
 syncDocumentLanguage(i18n.resolvedLanguage ?? i18n.language ?? DEFAULT_LANGUAGE)

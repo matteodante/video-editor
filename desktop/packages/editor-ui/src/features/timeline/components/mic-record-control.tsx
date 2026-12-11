@@ -51,9 +51,9 @@ const MicLevelMeter = memo(function MicLevelMeter() {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
       <div
-        className="h-full rounded-full transition-[width] duration-75"
+        className="h-full w-full origin-left rounded-full transition-transform duration-75"
         style={{
-          width: `${width}%`,
+          transform: `scaleX(${width / 100})`,
           backgroundColor: width > 85 ? 'var(--color-destructive)' : 'var(--color-primary)',
         }}
       />

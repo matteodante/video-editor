@@ -21,7 +21,7 @@ import {
   RefreshCw,
   Zap,
   FileText,
-  Sparkles,
+  ScanSearch,
   Wind,
   Maximize2,
   X,
@@ -664,7 +664,7 @@ function AiActions({ t, onAnalyzeWithAI }: AiActionsProps) {
     <>
       <ContextMenuLabel>{t('media.card.menuAi')}</ContextMenuLabel>
       <ContextMenuItem onClick={onAnalyzeWithAI}>
-        <Sparkles className="w-3 h-3 mr-2" />
+        <ScanSearch className="w-3 h-3 mr-2" />
         {t('media.card.analyzeWithAI')}
       </ContextMenuItem>
     </>
@@ -1708,7 +1708,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                       className="absolute inset-x-0 bottom-0 z-10 h-1 overflow-hidden bg-black/25 pointer-events-none"
                     >
                       <div
-                        className="h-full bg-blue-500 transition-all duration-300"
+                        className="h-full bg-primary transition-[transform,opacity] duration-300"
                         style={{ width: `${transcriptProgressPercent}%` }}
                       />
                     </div>
@@ -1725,7 +1725,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                     className="absolute inset-x-0 bottom-0 z-10 h-1 overflow-hidden bg-black/25 pointer-events-none"
                   >
                     <div
-                      className="h-full bg-green-500 transition-all duration-300"
+                      className="h-full bg-green-500 transition-[transform,opacity] duration-300"
                       style={{ width: `${Math.round((proxyProgress ?? 0) * 100)}%` }}
                     />
                   </div>
@@ -1788,7 +1788,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
         ${
           selected
             ? 'border-primary ring-2 ring-primary/20'
-            : 'border-border hover:border-primary/50 hover:shadow-lg hover:shadow-primary/10'
+            : 'border-border hover:border-primary/50'
         }
         ${isPreparingMedia ? 'cursor-default' : ''}
       `}
@@ -1823,7 +1823,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                   ref={thumbnailRef}
                   src={thumbnailUrl}
                   alt={media.fileName}
-                  className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
+                  className="w-full h-full object-contain"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-secondary to-panel-bg">
@@ -1861,7 +1861,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                   )}
                   {!isBroken && isTagging && (
                     <div
-                      className="p-0.5 rounded bg-purple-500/90 text-white pointer-events-none"
+                      className="p-0.5 rounded bg-secondary/90 border border-border text-foreground pointer-events-none"
                       title={t('media.card.analyzingWithAI')}
                     >
                       <Loader2 className="w-2.5 h-2.5 animate-spin" />
@@ -1874,10 +1874,10 @@ const MediaCardInternal = memo(function MediaCardInternal({
                   )}
                   {!isBroken && hasCaptions && (
                     <div
-                      className="p-0.5 rounded bg-purple-500/90 text-white pointer-events-none"
+                      className="p-0.5 rounded bg-secondary/90 border border-border text-foreground pointer-events-none"
                       title={t('media.card.aiCaptionsCount', { count: media.aiCaptions!.length })}
                     >
-                      <Sparkles className="w-2.5 h-2.5" />
+                      <ScanSearch className="w-2.5 h-2.5" />
                     </div>
                   )}
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1925,7 +1925,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                     className="absolute inset-x-0 bottom-0 z-10 h-1 overflow-hidden bg-black/25 pointer-events-none"
                   >
                     <div
-                      className="h-full bg-blue-500 transition-all duration-300"
+                      className="h-full bg-primary transition-[transform,opacity] duration-300"
                       style={{ width: `${transcriptProgressPercent}%` }}
                     />
                   </div>
@@ -1942,7 +1942,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
                   className="absolute inset-x-0 bottom-0 z-10 h-1 overflow-hidden bg-black/25 pointer-events-none"
                 >
                   <div
-                    className="h-full bg-green-500 transition-all duration-300"
+                    className="h-full bg-green-500 transition-[transform,opacity] duration-300"
                     style={{ width: `${Math.round((proxyProgress ?? 0) * 100)}%` }}
                   />
                 </div>

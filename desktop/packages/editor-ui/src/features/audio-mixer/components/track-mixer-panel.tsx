@@ -669,7 +669,7 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
           aria-label={t('audioMixer.master')}
           data-mixer-master="true"
         >
-          <div className="font-mono uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {t('audioMixer.master')}
           </div>
           <div className="flex min-h-[56px] flex-1 justify-center">
@@ -698,7 +698,7 @@ export const TrackMixerPanel = memo(function TrackMixerPanel({ docked }: TrackMi
           data-testid="track-mixer-docked"
         >
           <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary/30 px-2 select-none">
-            <span className="text-xs font-mono uppercase tracking-[0.12em] text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               {t('audioMixer.title')}
             </span>
             <div className="flex items-center gap-0.5">

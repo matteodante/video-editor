@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Eye, MessageSquareText, Palette, Sparkles, Type } from 'lucide-react'
+import { Eye, MessageSquareText, Palette, ScanSearch, Star, Type } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
 import type { SceneMatchSignals } from '../utils/rank'
 
@@ -149,7 +149,7 @@ export const SceneMatchBadges = memo(function SceneMatchBadges({
         <Chip
           key="semantic-weak"
           tone="text"
-          icon={<Sparkles className="h-2.5 w-2.5" />}
+          icon={<ScanSearch className="h-2.5 w-2.5" />}
           label={t('sceneBrowser.match.belowThreshold')}
           hint={t('sceneBrowser.match.cosineHint', { score: score.toFixed(3) })}
         />,
@@ -164,7 +164,7 @@ export const SceneMatchBadges = memo(function SceneMatchBadges({
       {isTopRank && (
         <Chip
           tone="top"
-          icon={<Sparkles className="h-2.5 w-2.5" />}
+          icon={<Star className="h-2.5 w-2.5" />}
           label={t('sceneBrowser.match.top')}
           hint={t('sceneBrowser.match.topHint')}
         />
@@ -185,13 +185,13 @@ function Chip({ tone, icon, label, hint }: ChipProps) {
   const cls = (() => {
     switch (tone) {
       case 'keyword':
-        return 'bg-amber-400/15 text-amber-300 border-amber-400/30'
+        return 'bg-secondary text-muted-foreground border-border'
       case 'text':
-        return 'bg-sky-400/15 text-sky-300 border-sky-400/30'
+        return 'bg-secondary text-foreground/85 border-border'
       case 'visual':
-        return 'bg-purple-400/15 text-purple-300 border-purple-400/30'
+        return 'bg-secondary text-foreground/85 border-border'
       case 'palette':
-        return 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30'
+        return 'bg-secondary text-muted-foreground border-border'
       case 'top':
         return 'bg-primary/15 text-primary border-primary/40'
     }
@@ -220,9 +220,9 @@ export const SceneMatchStrength = memo(function SceneMatchStrength({
 }) {
   if (signals.ranker === 'keyword') {
     return (
-      <div className="h-0.5 w-full overflow-hidden rounded-full bg-amber-400/10">
+      <div className="h-0.5 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className="h-full bg-amber-400/70"
+          className="h-full bg-primary/70"
           style={{ width: `${Math.max(20, Math.min(100, score * 100))}%` }}
         />
       </div>
@@ -239,11 +239,11 @@ export const SceneMatchStrength = memo(function SceneMatchStrength({
 
   return (
     <div className="flex h-0.5 w-full gap-0.5">
-      <div className="flex-1 overflow-hidden rounded-full bg-sky-400/10">
-        <div className="h-full bg-sky-400/70" style={{ width: `${textPct * 100}%` }} />
+      <div className="flex-1 overflow-hidden rounded-full bg-muted">
+        <div className="h-full bg-primary/70" style={{ width: `${textPct * 100}%` }} />
       </div>
-      <div className="flex-1 overflow-hidden rounded-full bg-purple-400/10">
-        <div className="h-full bg-purple-400/70" style={{ width: `${imagePct * 100}%` }} />
+      <div className="flex-1 overflow-hidden rounded-full bg-muted">
+        <div className="h-full bg-foreground/50" style={{ width: `${imagePct * 100}%` }} />
       </div>
     </div>
   )

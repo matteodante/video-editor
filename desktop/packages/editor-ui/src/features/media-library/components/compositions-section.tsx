@@ -268,8 +268,8 @@ export function CompositionsSection() {
               open && 'rotate-90',
             )}
           />
-          <Layers className="w-3 h-3 text-violet-400" />
-          <span className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+          <Layers className="w-3 h-3 text-muted-foreground" />
+          <span className="text-xs font-medium text-muted-foreground">
             {t('media.compositions.sectionTitle')}
           </span>
           <span className="text-[10px] tabular-nums text-muted-foreground">
@@ -631,14 +631,14 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
                 : cn(
                     'cursor-grab',
                     selected
-                      ? 'border-violet-500 ring-2 ring-violet-500/20 shadow-lg shadow-violet-500/10'
-                      : 'border-border hover:border-violet-500/50 hover:shadow-lg hover:shadow-violet-500/10',
+                      ? 'border-primary ring-1 ring-primary/25'
+                      : 'border-border hover:border-primary/50',
                   ),
             )}
           >
             <div
               ref={thumbnailContainerRef}
-              className="flex-1 bg-secondary relative overflow-hidden min-h-0 flex items-center justify-center bg-gradient-to-br from-violet-600/20 to-violet-900/30"
+              className="flex-1 bg-secondary relative overflow-hidden min-h-0 flex items-center justify-center"
               onPointerEnter={handleThumbnailPointerEnter}
               onPointerMove={handleThumbnailPointerMove}
               onPointerLeave={handleThumbnailPointerLeave}
@@ -647,17 +647,17 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
                 <img
                   src={thumbnailUrl}
                   alt={composition.name}
-                  className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
+                  className="w-full h-full object-contain"
                 />
               ) : (
-                <Layers className="w-8 h-8 text-violet-400/70" />
+                <Layers className="w-8 h-8 text-muted-foreground/70" />
               )}
 
               <div className="absolute inset-x-0 bottom-0 px-1.5 py-1 bg-gradient-to-t from-black/60 to-transparent flex items-center justify-between gap-1 pointer-events-none">
-                <div className="p-0.5 rounded bg-violet-600/90 text-white">
+                <div className="p-0.5 rounded bg-secondary/90 border border-border text-foreground">
                   <Layers className="w-2.5 h-2.5" />
                 </div>
-                <div className="px-1 py-0.5 bg-black/70 border border-white/20 rounded text-[8px] font-mono text-white">
+                <div className="px-1 py-0.5 bg-black/70 border border-white/20 rounded text-[8px] font-mono tabular-nums text-white">
                   {durationLabel}
                 </div>
               </div>
@@ -682,7 +682,7 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
                       className="w-full bg-transparent border border-primary rounded px-1 py-0.5 text-[10px] text-foreground outline-none"
                     />
                   ) : (
-                    <h3 className="text-[10px] font-medium text-foreground truncate group-hover:text-violet-400 transition-colors">
+                    <h3 className="text-[10px] font-medium text-foreground truncate group-hover:text-primary transition-colors">
                       {composition.name}
                     </h3>
                   )}
@@ -731,14 +731,14 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
               : cn(
                   'cursor-grab',
                   selected
-                    ? 'border-violet-500 ring-1 ring-violet-500/20'
-                    : 'border-border hover:border-violet-500/50',
+                    ? 'border-primary ring-1 ring-primary/25'
+                    : 'border-border hover:border-primary/50',
                 ),
           )}
         >
           <div
             ref={thumbnailContainerRef}
-            className="w-16 h-12 bg-secondary rounded overflow-hidden flex-shrink-0 flex items-center justify-center bg-gradient-to-br from-violet-600/20 to-violet-900/30 relative"
+            className="w-16 h-12 bg-secondary rounded overflow-hidden flex-shrink-0 flex items-center justify-center relative"
             onPointerEnter={handleThumbnailPointerEnter}
             onPointerMove={handleThumbnailPointerMove}
             onPointerLeave={handleThumbnailPointerLeave}
@@ -750,7 +750,7 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
                 className="w-full h-full object-contain"
               />
             ) : (
-              <Layers className="w-5 h-5 text-violet-400" />
+              <Layers className="w-5 h-5 text-muted-foreground" />
             )}
             {skimProgress !== null && (
               <div
@@ -774,7 +774,7 @@ const CompositionCardInternal = memo(function CompositionCardInternal({
               <h3 className="text-xs font-medium text-foreground truncate">{composition.name}</h3>
             )}
             <div className="flex items-center gap-2 mt-0.5">
-              <div className="p-0.5 rounded bg-violet-600/90 text-white flex-shrink-0">
+              <div className="p-0.5 rounded bg-secondary/90 border border-border text-foreground flex-shrink-0">
                 <Layers className="w-2.5 h-2.5" />
               </div>
               <span className="text-[10px] text-muted-foreground">

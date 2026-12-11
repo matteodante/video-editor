@@ -108,7 +108,7 @@ const ParamRow = memo(function ParamRow({
             value={effective.value}
             aria-label={param.label}
             onChange={(e) => onChange({ kind: 'double', value: Number(e.currentTarget.value) })}
-            className="h-6 w-16 rounded border border-input bg-background px-1.5 font-mono text-[11px]"
+            className="h-6 w-16 rounded border border-input bg-background px-1.5 font-mono tabular-nums text-[11px]"
           />
         </div>
       )}
@@ -123,7 +123,7 @@ const ParamRow = memo(function ParamRow({
           value={effective.value}
           aria-label={param.label}
           onChange={(e) => onChange({ kind: 'int', value: Math.round(Number(e.currentTarget.value)) })}
-          className="h-6 w-24 rounded border border-input bg-background px-1.5 font-mono text-[11px]"
+          className="h-6 w-24 rounded border border-input bg-background px-1.5 font-mono tabular-nums text-[11px]"
         />
       )}
 
@@ -176,7 +176,7 @@ const ParamRow = memo(function ParamRow({
                   ],
                 })
               }
-              className="h-6 w-14 rounded border border-input bg-background px-1 font-mono text-[11px]"
+              className="h-6 w-14 rounded border border-input bg-background px-1 font-mono tabular-nums text-[11px]"
             />
           </label>
         </div>
@@ -195,7 +195,7 @@ const ParamRow = memo(function ParamRow({
             }}
             className="h-6 w-8 cursor-pointer rounded border border-input bg-transparent p-0.5"
           />
-          <span className="font-mono text-[10px] text-muted-foreground">
+          <span className="font-mono tabular-nums text-[10px] text-muted-foreground">
             {rgbToHex(effective.value[0], effective.value[1], effective.value[2])}
           </span>
         </div>
@@ -216,7 +216,7 @@ const ParamRow = memo(function ParamRow({
                   value: [Number(e.currentTarget.value), effective.value[1]],
                 })
               }
-              className="h-6 w-16 rounded border border-input bg-background px-1 font-mono text-[11px]"
+              className="h-6 w-16 rounded border border-input bg-background px-1 font-mono tabular-nums text-[11px]"
             />
           </label>
           <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -232,7 +232,7 @@ const ParamRow = memo(function ParamRow({
                   value: [effective.value[0], Number(e.currentTarget.value)],
                 })
               }
-              className="h-6 w-16 rounded border border-input bg-background px-1 font-mono text-[11px]"
+              className="h-6 w-16 rounded border border-input bg-background px-1 font-mono tabular-nums text-[11px]"
             />
           </label>
         </div>

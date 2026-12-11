@@ -137,7 +137,7 @@
       "clearSearch": "Cancella ricerca",
       "compatibleOnly": "Compatibili",
       "compatibleOnlyHint": "Mostra solo le animazioni compatibili",
-      "noMatches": "Nessuna animazione corrispondente.",
+      "noMatches": "Nessuna animazione corrispondente",
       "empty": "Ancora nessuna animazione salvata",
       "savedToast": "Salvata “{{name}}”",
       "appliedToast": "Applicata “{{name}}”",
@@ -200,7 +200,7 @@
     "editAnimation": {
       "quickTitle": "Animazione rapida",
       "quickHint": "Aggiungi un'animazione di clip già pronta. Resta modificabile nella corsia dei tempi.",
-      "appliedHint": "Tutto ciò che si muove adesso su questa clip.",
+      "appliedHint": "Tutto ciò che si muove adesso su questa clip",
       "textHint": "Anima i caratteri, le parole, le righe o l'intera clip di testo.",
       "motionClipTitle": "Clip Motion",
       "motionClipCreateHint": "Trasforma questa clip in una composizione a livelli per animazioni avanzate.",
@@ -265,7 +265,7 @@
     },
     "shortcutsDialog": {
       "title": "Scorciatoie da tastiera",
-      "description": "Modifica le associazioni delle scorciatoie da tastiera."
+      "description": "Modifica le associazioni delle scorciatoie da tastiera"
     },
     "interactionLock": {
       "maskEditing": "Termina o esci dalla modifica della maschera per continuare"

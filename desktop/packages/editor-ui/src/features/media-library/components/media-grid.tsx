@@ -231,7 +231,6 @@ const MediaGridBase = memo(function MediaGridBase({
           <div className="flex flex-col items-center gap-4">
             <div className="relative">
               <Loader2 className="w-12 h-12 animate-spin text-primary" />
-              <div className="absolute inset-0 w-12 h-12 rounded-full border-2 border-primary/20 animate-pulse" />
             </div>
             <div className="text-center">
               <p className="text-sm font-mono text-foreground tracking-wider mb-1">
@@ -253,7 +252,7 @@ const MediaGridBase = memo(function MediaGridBase({
             <div className="w-20 h-20 mx-auto mb-6 rounded-full border-2 border-dashed border-border flex items-center justify-center bg-secondary transition-colors">
               <Upload className="w-10 h-10 text-muted-foreground" />
             </div>
-            <p className="text-base font-bold text-foreground mb-2 tracking-wide">
+            <p className="text-base font-semibold text-foreground mb-2">
               {t('media.grid.emptyTitle')}
             </p>
             <p className="text-sm text-muted-foreground font-light mb-4">

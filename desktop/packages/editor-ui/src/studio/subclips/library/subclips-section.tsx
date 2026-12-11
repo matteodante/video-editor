@@ -128,8 +128,8 @@ export function SubclipsSection() {
               open && 'rotate-90',
             )}
           />
-          <Scissors className="w-3 h-3 text-sky-400" />
-          <span className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+          <Scissors className="w-3 h-3 text-muted-foreground" />
+          <span className="text-xs font-medium text-muted-foreground">
             {t('media.subclips.sectionTitle', { defaultValue: 'Subclips' })}
           </span>
           <span className="text-[10px] tabular-nums text-muted-foreground">{subclips.length}</span>
@@ -395,7 +395,7 @@ function SubclipCard({ subclip, media, layout, onDelete }: SubclipCardProps) {
                     <Scissors className="w-2.5 h-2.5" />
                   </div>
                 )}
-                <div className="px-1 py-0.5 bg-black/70 border border-white/20 rounded text-[8px] font-mono text-white">
+                <div className="px-1 py-0.5 bg-black/70 border border-white/20 rounded text-[8px] font-mono tabular-nums text-white">
                   {durationLabel}
                 </div>
               </div>
@@ -411,7 +411,7 @@ function SubclipCard({ subclip, media, layout, onDelete }: SubclipCardProps) {
               {nameElement}
               <div className="flex items-center gap-2 mt-0.5">
                 {badge}
-                <span className="text-[10px] text-muted-foreground font-mono">{durationLabel}</span>
+                <span className="text-[10px] text-muted-foreground font-mono tabular-nums">{durationLabel}</span>
                 {media && (
                   <span className="text-[10px] text-muted-foreground truncate">
                     {media.fileName}

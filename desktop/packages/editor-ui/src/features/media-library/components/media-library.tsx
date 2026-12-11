@@ -34,7 +34,6 @@ import {
   Copy,
   Check,
   Upload,
-  Sparkles,
   FileText,
   ScanSearch,
   FileJson,
@@ -696,7 +695,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                     bg-secondary border-border text-muted-foreground"
                   aria-live="polite"
                 >
-                  <ScanSearch className="w-3.5 h-3.5 animate-pulse" />
+                  <ScanSearch className="w-3.5 h-3.5" />
                   <span className={headerCompactLevel >= 3 ? 'hidden' : 'hidden @[380px]:inline'}>
                     {t('media.library.checkingWorkspaceHealthShort')}
                   </span>
@@ -1158,16 +1157,16 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
 
       {/* Composition navigation banner — shown when inside a sub-composition */}
       {activeCompositionId !== null && activeCompLabel && (
-        <div className="px-3 py-1.5 border-b border-violet-500/30 bg-violet-500/10 flex items-center gap-2 flex-shrink-0">
+        <div className="px-3 py-1.5 border-b border-border bg-secondary/40 flex items-center gap-2 flex-shrink-0">
           <button
             onClick={exitComposition}
-            className="flex items-center gap-1.5 text-xs text-violet-300 hover:text-violet-100 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{t('media.library.back')}</span>
           </button>
-          <span className="text-xs text-violet-400/60">/</span>
-          <span className="text-xs text-violet-300 font-medium truncate">{activeCompLabel}</span>
+          <span className="text-xs text-muted-foreground/60">/</span>
+          <span className="text-xs text-foreground font-medium truncate">{activeCompLabel}</span>
         </div>
       )}
 
@@ -1228,16 +1227,12 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
 
         {/* Drag overlay — absolute sibling, always covers the visible viewport */}
         {isDragging && (
-          <div className="absolute inset-0 bg-background/95 bg-gradient-to-br from-primary/15 via-transparent to-primary/10 border-2 border-dashed border-primary z-50 flex items-center justify-center pointer-events-none">
-            <div className="absolute top-2 left-2 w-6 h-6 border-l-2 border-t-2 border-primary" />
-            <div className="absolute top-2 right-2 w-6 h-6 border-r-2 border-t-2 border-primary" />
-            <div className="absolute bottom-2 left-2 w-6 h-6 border-l-2 border-b-2 border-primary" />
-            <div className="absolute bottom-2 right-2 w-6 h-6 border-r-2 border-b-2 border-primary" />
+          <div className="absolute inset-0 bg-background/90 border-2 border-dashed border-primary/70 z-50 flex items-center justify-center pointer-events-none">
             <div className="flex flex-col items-center gap-4">
-              <div className="w-16 h-16 rounded-full flex items-center justify-center bg-primary/20 border-2 border-primary">
-                <Upload className="w-7 h-7 text-primary animate-bounce" />
+              <div className="w-16 h-16 rounded-full flex items-center justify-center bg-secondary border border-border">
+                <Upload className="w-7 h-7 text-primary" />
               </div>
-              <p className="text-base font-bold tracking-wide text-primary">
+              <p className="text-base font-medium text-foreground">
                 {t('media.library.dropFilesHere')}
               </p>
               <div className="flex flex-wrap justify-center gap-2 mt-2">
@@ -1251,9 +1246,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                 ))}
               </div>
             </div>
-            <div className="absolute inset-0 overflow-hidden">
-              <div className="absolute inset-x-0 h-px bg-gradient-to-r from-transparent via-primary to-transparent animate-scan" />
-            </div>
           </div>
         )}
       </div>
@@ -1261,7 +1253,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
       {/* Background AI analysis status */}
       {analysisProgress && (
         <BackgroundTaskProgress
-          icon={<Loader2 className="w-3.5 h-3.5 text-purple-400 animate-spin flex-shrink-0" />}
+          icon={<Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin flex-shrink-0" />}
           label={
             analysisProgress.total > 1
               ? t('media.library.analyzingMultiple', {
@@ -1292,15 +1284,15 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
               )}
             </>
           }
-          trailing={<Sparkles className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />}
-          fillClassName="bg-purple-500"
+          trailing={<ScanSearch className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />}
+          fillClassName="bg-primary"
         />
       )}
 
       {/* Unified media readiness progress bar */}
       {preparingCount > 0 && (
         <BackgroundTaskProgress
-          icon={<Film className="w-3.5 h-3.5 text-cyan-500 flex-shrink-0" />}
+          icon={<Film className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />}
           label={t('media.library.preparingMediaWithCount', { count: preparingCount })}
           progressAriaLabel={t('media.library.mediaPreparationProgress')}
           progressPercent={preparingAvgProgress * 100}
@@ -1332,14 +1324,14 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                 : t('media.library.preparationQueued')}
             </span>
           }
-          fillClassName="bg-cyan-500"
+          fillClassName="bg-primary"
         />
       )}
 
       {/* Transcript generation progress bar */}
       {transcribingCount > 0 && (
         <BackgroundTaskProgress
-          icon={<FileText className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />}
+          icon={<FileText className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />}
           label={
             singleTranscriptionStageLabel ??
             t('media.library.generatingTranscripts', { count: transcribingCount })
@@ -1380,14 +1372,14 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
               </button>
             </>
           }
-          fillClassName="bg-blue-500"
+          fillClassName="bg-primary"
         />
       )}
 
       {/* Proxy generation progress bar */}
       {generatingCount > 0 && (
         <BackgroundTaskProgress
-          icon={<Loader2 className="w-3.5 h-3.5 text-green-500 animate-spin flex-shrink-0" />}
+          icon={<Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin flex-shrink-0" />}
           label={t('media.library.generatingProxies', { count: generatingCount })}
           progressAriaLabel={t('media.library.proxyGenerationProgress')}
           progressPercent={generatingAvgProgress * 100}
@@ -1405,13 +1397,13 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
               </button>
             </>
           }
-          fillClassName="bg-green-500"
+          fillClassName="bg-primary"
         />
       )}
 
       {interpolatingCount > 0 && (
         <BackgroundTaskProgress
-          icon={<Loader2 className="w-3.5 h-3.5 text-sky-500 animate-spin flex-shrink-0" />}
+          icon={<Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin flex-shrink-0" />}
           label={
             isDownloadingInterpolationModel
               ? t('media.library.downloadingInterpolationModel')
@@ -1436,13 +1428,13 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
               </button>
             </>
           }
-          fillClassName="bg-sky-500"
+          fillClassName="bg-primary"
         />
       )}
 
       {upscalingCount > 0 && (
         <BackgroundTaskProgress
-          icon={<Loader2 className="w-3.5 h-3.5 text-violet-500 animate-spin flex-shrink-0" />}
+          icon={<Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin flex-shrink-0" />}
           label={t('media.library.upscalingVideo', { count: upscalingCount })}
           progressAriaLabel={t('media.library.upscaleProgress')}
           progressPercent={upscalingAvgProgress * 100}
@@ -1463,7 +1455,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
               </button>
             </>
           }
-          fillClassName="bg-violet-500"
+          fillClassName="bg-primary"
         />
       )}
 

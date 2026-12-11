@@ -974,7 +974,6 @@ const MixerBody = memo(function MixerBody({
   const MIN_EMPTY_WIDTH = 80
   const naturalWidth = tracks.length > 0 ? tracks.length * stripPx + 2 : MIN_EMPTY_WIDTH
   const [tracksWidth, setTracksWidth] = useState<number | null>(null)
-  const [animating, setAnimating] = useState(false)
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
   const didDragRef = useRef(false)
   const tracksWidthRef = useRef<number | null>(tracksWidth)
@@ -987,7 +986,6 @@ const MixerBody = memo(function MixerBody({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       e.preventDefault()
-      setAnimating(false)
       const current = tracksWidthRef.current ?? naturalWidth
       dragRef.current = { startX: e.clientX, startWidth: current }
       didDragRef.current = false
@@ -1017,7 +1015,6 @@ const MixerBody = memo(function MixerBody({
 
   const handleClick = useCallback(() => {
     if (didDragRef.current) return
-    setAnimating(true)
     setTracksWidth(isTucked ? null : TRACKS_PEEK_WIDTH)
   }, [isTucked])
 
@@ -1051,9 +1048,8 @@ const MixerBody = memo(function MixerBody({
 
       {/* Channel strips — tuckable from the right (rightmost tracks hide first) */}
       <div
-        className={`min-h-0 overflow-hidden shrink-0 ${animating ? 'transition-[width] duration-200 ease-out' : ''}`}
+        className="min-h-0 overflow-hidden shrink-0"
         style={{ width: effectiveWidth }}
-        onTransitionEnd={() => setAnimating(false)}
       >
         <div className="flex h-full">
           {tracks.map((track) => (
@@ -1075,7 +1071,7 @@ const MixerBody = memo(function MixerBody({
           {tracks.length > 0 && <div className="w-[2px] shrink-0 bg-border/40" />}
 
           {tracks.length === 0 && (
-            <div className="flex-1 flex items-center justify-center text-[10px] text-muted-foreground/30 italic">
+            <div className="flex-1 flex items-center justify-center text-[10px] text-muted-foreground/40">
               No audio tracks
             </div>
           )}

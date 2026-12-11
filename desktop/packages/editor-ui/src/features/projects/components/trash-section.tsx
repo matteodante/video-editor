@@ -137,7 +137,7 @@ export function TrashSection() {
             <ChevronRight className={`w-4 h-4 transition-transform ${open ? 'rotate-90' : ''}`} />
             <Trash2 className="w-4 h-4" />
             <span className="font-medium">{t('projects.trash.title')}</span>
-            <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-muted text-foreground/70">
+            <span className="text-xs font-mono tabular-nums text-muted-foreground">
               {entries.length}
             </span>
             {!open && (

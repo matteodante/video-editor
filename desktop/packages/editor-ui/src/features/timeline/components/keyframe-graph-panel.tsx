@@ -813,7 +813,7 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
             ? 'border-b border-border'
             : 'border-t border-border',
         isOpen ? 'opacity-100' : 'opacity-90',
-        !isSidePlacement && !isResizing && 'transition-all duration-200',
+        !isSidePlacement && !isResizing && 'transition-opacity duration-200',
       )}
       style={isSidePlacement ? undefined : { height: panelHeight }}
     >

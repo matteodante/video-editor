@@ -116,7 +116,7 @@ export const CameraTrackerPanel = memo(function CameraTrackerPanel({
               {t(stageKey)}
             </span>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-muted-foreground">{pct}%</span>
+              <span className="font-mono tabular-nums text-muted-foreground">{pct}%</span>
               {onCancelSolve && (
                 <button
                   type="button"
@@ -131,7 +131,7 @@ export const CameraTrackerPanel = memo(function CameraTrackerPanel({
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full bg-cyan-500 transition-all"
+              className="h-full bg-primary transition-[transform,opacity]"
               style={{ width: `${Math.max(2, Math.min(100, pct))}%` }}
             />
           </div>

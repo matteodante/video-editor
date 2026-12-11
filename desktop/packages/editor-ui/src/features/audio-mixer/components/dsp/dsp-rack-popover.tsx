@@ -143,7 +143,7 @@ export const DspRackControl = memo(function DspRackControl({
         <PopoverContent
           side="right"
           align="start"
-          className="w-[330px] p-2 text-xs"
+          className="w-80 p-2 text-xs"
           data-strip-dsp-popover={stripId}
         >
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">

@@ -13,17 +13,17 @@ import {
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import {
+  Activity,
   Box,
   Compass,
   Film,
   Grid2x2,
+  Move,
   Search,
-  Sparkles,
   SlidersHorizontal,
   Subtitles,
   Volume2,
   Type,
-  WandSparkles,
   Shapes,
   type LucideIcon,
 } from 'lucide-react'
@@ -997,7 +997,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
       case 'transform':
         return {
           label: t('editor.layoutSection.transform', { defaultValue: 'Transform' }),
-          icon: SlidersHorizontal,
+          icon: Move,
         }
       case 'content':
         if (hasTextItems) {
@@ -1019,7 +1019,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
       case 'effects':
         return {
           label: t('editor.clipPanel.tabEffects', { defaultValue: 'Effects' }),
-          icon: Sparkles,
+          icon: SlidersHorizontal,
         }
       case 'vfx3d':
         return {
@@ -1032,7 +1032,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
             workspace === 'motion'
               ? t('editor.clipPanel.tabAnimate', { defaultValue: 'Animate' })
               : t('editor.clipPanel.tabAnimation', { defaultValue: 'Animation' }),
-          icon: WandSparkles,
+          icon: Activity,
         }
       case 'audio':
         return {
@@ -1078,7 +1078,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 {value === 'effects' && activeEffectsCount > 0 && (
                   <span
                     data-testid="clip-effects-count-badge"
-                    className="ml-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-sky-500/20 px-1 text-[9px] font-mono tabular-nums text-sky-400"
+                    className="ml-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center px-0.5 text-[9px] font-mono tabular-nums text-muted-foreground"
                   >
                     {activeEffectsCount}
                   </span>
@@ -1087,7 +1087,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                   <span
                     data-testid={`clip-tab-dot-${value}`}
                     aria-hidden="true"
-                    className="absolute right-1 top-1 h-1 w-1 rounded-full bg-sky-400"
+                    className="absolute right-1 top-1 h-1 w-1 rounded-full bg-primary"
                   />
                 )}
               </TabsTrigger>
@@ -1109,7 +1109,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                     data-testid="open-multicam-monitor-btn"
                     onClick={handleOpenMulticamMonitor}
                   >
-                    <Grid2x2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                    <Grid2x2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     <span className="truncate">{t('multicam.monitor.title')}</span>
                   </Button>
                 </div>
@@ -1180,14 +1180,14 @@ const ClipPanelCore = memo(function ClipPanelCore({
           {showEffectsTab && (
             <>
               <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/60">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {t('editor.clipPanel.effectControls', { defaultValue: 'Effect Controls' })}
                 </span>
                 <button
                   type="button"
                   data-testid="browse-effects-presets-button"
                   onClick={handleBrowseEffects}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-400 hover:text-sky-300 hover:bg-sky-500/10 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
                 >
                   <Search className="h-3 w-3" />
                   {t('editor.clipPanel.browseEffectsAndPresets', {
@@ -1205,7 +1205,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
                   className="space-y-1.5 pb-2 border-b border-border/60"
                   data-testid="effects-tab-motion-blur"
                 >
-                  <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <div className="text-xs font-medium text-muted-foreground">
                     {t('editor.clipPanel.timeAndMotionBlur', {
                       defaultValue: 'Time & Motion Blur',
                     })}

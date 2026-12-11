@@ -638,7 +638,7 @@ export const EffectsSection = memo(function EffectsSection({
                       <EffectThumbnail
                         effectId={def.id}
                         active={hoveredPickerKey === def.id}
-                        className="w-8 h-[18px] rounded-sm flex-shrink-0"
+                        className="w-8 h-5 rounded-sm flex-shrink-0"
                       />
                       {getEffectDefinitionName(t, def)}
                     </button>
@@ -669,7 +669,7 @@ export const EffectsSection = memo(function EffectsSection({
                       <EffectThumbnail
                         effects={preset.effects}
                         active={hoveredPickerKey === `preset:${preset.id}`}
-                        className="w-8 h-[18px] rounded-sm flex-shrink-0"
+                        className="w-8 h-5 rounded-sm flex-shrink-0"
                       />
                       {preset.name}
                     </button>
@@ -695,7 +695,7 @@ export const EffectsSection = memo(function EffectsSection({
                           closePicker()
                         }}
                       >
-                        <span className="w-8 h-[18px] rounded-sm bg-muted flex-shrink-0" />
+                        <span className="w-8 h-5 rounded-sm bg-muted flex-shrink-0" />
                         <span className="truncate">{preset.name}</span>
                       </button>
                       <button

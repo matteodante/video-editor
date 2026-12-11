@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
+  AudioLines,
   CheckCircle2,
   ChevronDown,
   Download,
@@ -20,7 +21,6 @@ import {
   Pause,
   Play,
   Trash2,
-  WandSparkles,
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -340,7 +340,7 @@ const MiniAudioPlayer = memo(function MiniAudioPlayer({ src }: { src: string }) 
       <audio ref={audioRef} src={src} preload="metadata" />
       <button
         type="button"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm glow-primary-sm transition-colors hover:bg-primary/90"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
         onClick={togglePlay}
         aria-label={isPlaying ? i18n.t('preview.player.pause') : i18n.t('preview.player.play')}
       >
@@ -1046,7 +1046,7 @@ export const AiPanel = memo(function AiPanel() {
                 {isGenerating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <WandSparkles className="h-3.5 w-3.5" />
+                  <AudioLines className="h-3.5 w-3.5" />
                 )}
                 {isGenerating ? t('editor.tts.generating') : t('editor.tts.generate')}
               </Button>
@@ -1067,7 +1067,7 @@ export const AiPanel = memo(function AiPanel() {
                 {ttsProgressPct != null && (
                   <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
                     <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-300 ease-linear"
+                      className="h-full rounded-full bg-primary"
                       style={{ width: `${Math.round(ttsProgressPct * 100)}%` }}
                     />
                   </div>
@@ -1269,7 +1269,7 @@ export const AiPanel = memo(function AiPanel() {
                 {isMusicGenerating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <WandSparkles className="h-3.5 w-3.5" />
+                  <AudioLines className="h-3.5 w-3.5" />
                 )}
                 {isMusicGenerating ? t('editor.tts.generating') : t('editor.tts.generate')}
               </Button>
@@ -1285,7 +1285,7 @@ export const AiPanel = memo(function AiPanel() {
                 {musicProgressPct != null && (
                   <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
                     <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-300 ease-linear"
+                      className="h-full rounded-full bg-primary"
                       style={{ width: `${Math.round(musicProgressPct * 100)}%` }}
                     />
                   </div>

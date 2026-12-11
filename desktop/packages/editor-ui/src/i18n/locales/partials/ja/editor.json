@@ -137,7 +137,7 @@
       "clearSearch": "検索をクリア",
       "compatibleOnly": "互換のみ",
       "compatibleOnlyHint": "互換性のあるアニメーションのみ表示",
-      "noMatches": "一致するアニメーションはありません。",
+      "noMatches": "一致するアニメーションはありません",
       "empty": "保存されたアニメーションはまだありません",
       "savedToast": "「{{name}}」を保存しました",
       "appliedToast": "「{{name}}」を適用しました",
@@ -200,7 +200,7 @@
     "editAnimation": {
       "quickTitle": "クイックアニメーション",
       "quickHint": "クリップにプリセットアニメーションを追加します。タイミングレーンで編集できます。",
-      "appliedHint": "このクリップで現在動いているすべての要素です。",
+      "appliedHint": "このクリップで現在動いているすべての要素です",
       "textHint": "文字、単語、行、またはテキストクリップ全体をアニメーション化します。",
       "motionClipTitle": "Motionクリップ",
       "motionClipCreateHint": "高度なアニメーション用のレイヤーコンポジションに変換します。",
@@ -265,7 +265,7 @@
     },
     "shortcutsDialog": {
       "title": "キーボードショートカット",
-      "description": "キーボードショートカットの割り当てを編集します。"
+      "description": "キーボードショートカットの割り当てを編集します"
     },
     "interactionLock": {
       "maskEditing": "続行するにはマスク編集を完了または終了してください"

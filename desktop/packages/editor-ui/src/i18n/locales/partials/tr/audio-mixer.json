@@ -83,7 +83,7 @@
       "audioNote": "1. hedef bu klibi korur; diğer her hedef senkronize yeni bir ses klibi olur.",
       "videoNote": "Video klibinin kendi sesi susturulur; her hedef senkronize yeni bir ses klibi olur.",
       "issues": {
-        "noTargets": "En az bir hedef ekleyin.",
+        "noTargets": "En az bir hedef ekleyin",
         "channelCount": "{{row}}. hedef bir kanal (mono) veya iki kanal (stereo) gerektirir.",
         "channelRange": "{{row}}. hedef {{channel}}. kanalı kullanıyor, ancak kaynakta {{total}} kanal var.",
         "emptyName": "{{row}}. hedef bir parça adı gerektirir.",

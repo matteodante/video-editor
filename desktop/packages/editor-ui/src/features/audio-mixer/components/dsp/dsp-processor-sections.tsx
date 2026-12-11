@@ -136,7 +136,7 @@ export const ParametricEqControls = memo(function ParametricEqControls({
                 value={band.kind}
                 onValueChange={(val) => updateBand(index, { kind: val as ParametricEqBandKind })}
               >
-                <SelectTrigger className="h-5 w-[94px] rounded-sm px-1.5 text-[9px]">
+                <SelectTrigger className="h-5 w-24 rounded-sm px-1.5 text-[9px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -276,7 +276,7 @@ export const CompressorControls = memo(function CompressorControls({
             onChange(next)
           }}
         >
-          <SelectTrigger className="h-5 w-[130px] rounded-sm px-1.5 text-[10px]">
+          <SelectTrigger className="h-5 w-32 rounded-sm px-1.5 text-[10px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
