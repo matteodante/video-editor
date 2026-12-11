@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#080a0e" />
     <meta name="color-scheme" content="dark" />
-    <title>Video Editor — Free video editor for Mac and Windows</title>
+    <title>Video Editor — Free 4K video editor for Mac and Windows</title>
     <meta
       name="description"
-      content="A fast, free desktop video editor for Mac and Windows. Cut 4K videos, adjust colors, add animated titles, and clean up audio — with no account and no watermarks."
+      content="Free 4K video editor for Mac and Windows. Cut clips, fix colors, add titles, and clean up sound right on your computer, with no account or watermarks."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Video Editor — Edit 4K videos for free" />
     <meta
       property="og:description"
-      content="A fast desktop video editor for Mac and Windows. No sign-up, no watermarks, and your videos stay private on your computer."
+      content="Cut 4K videos, fix colors, add titles, and clean up sound on Mac and Windows. Works offline with no account or watermarks."
     />
     <meta property="og:url" content="https://matteodante.github.io/video-editor/" />
     <meta property="og:image" content="https://matteodante.github.io/video-editor/media/hero-cover.jpg" />
@@ -22,7 +22,7 @@
     <meta name="twitter:title" content="Video Editor — Edit 4K videos for free" />
     <meta
       name="twitter:description"
-      content="A fast, free desktop video editor for Mac and Windows. No account, no watermarks, works offline."
+      content="Free 4K video editor for Mac and Windows. Works offline with no sign-up and no watermarks."
     />
     <meta name="twitter:image" content="https://matteodante.github.io/video-editor/media/hero-cover.jpg" />
     <link rel="canonical" href="https://matteodante.github.io/video-editor/" />
@@ -739,7 +739,7 @@
         font-variant-numeric: tabular-nums;
       }
 
-      /* Features */
+      /* Features table with category tabs */
       .metrics-row {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -769,36 +769,86 @@
         color: var(--text-muted);
       }
 
-      .cap-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+      .feat-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 10px;
+        border: 1px solid var(--hairline);
+        background: var(--bg);
       }
 
-      .cap-cell {
-        padding: 28px;
-      }
-
-      .cap-cell:nth-child(even) {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .cap-cell:nth-child(n + 3) {
-        border-top: 1px solid var(--hairline);
-      }
-
-      .cap-cell h2 {
-        margin: 0;
-        font-size: 16px;
+      .feat-tab {
+        height: 32px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 13px;
         font-weight: 500;
+        cursor: pointer;
+        transition: background-color 150ms var(--ease), color 150ms var(--ease);
+      }
+
+      .feat-tab:hover {
         color: var(--text-primary);
       }
 
-      .cap-cell p {
-        margin: 8px 0 0;
+      .feat-tab[aria-selected="true"] {
+        background: var(--surface-raised);
+        color: var(--text-primary);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      }
+
+      .feat-table {
+        width: 100%;
+        border-collapse: collapse;
         font-size: 14px;
-        line-height: 1.65;
+      }
+
+      .feat-table th,
+      .feat-table td {
+        padding: 16px 24px;
+        text-align: left;
+        border-bottom: 1px solid var(--hairline);
+        vertical-align: top;
+        line-height: 1.55;
+      }
+
+      .feat-table tbody tr {
+        transition: background-color 150ms var(--ease);
+      }
+
+      .feat-table tbody tr:hover {
+        background: rgba(238, 240, 245, 0.025);
+      }
+
+      .feat-table tr:last-child td {
+        border-bottom: 0;
+      }
+
+      .feat-table th {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
+      .feat-table td:first-child {
+        width: 24%;
+        color: var(--text-primary);
+        font-weight: 500;
+      }
+
+      .feat-table td:nth-child(2) {
+        width: 42%;
         color: var(--text-secondary);
-        max-width: 44ch;
+      }
+
+      .feat-table td:nth-child(3) {
+        width: 34%;
+        color: var(--text-muted);
       }
 
       /* Footer */
@@ -953,17 +1003,48 @@
         .metric-cell:nth-child(4) {
           border-top: 1px solid var(--hairline);
         }
-        .cap-grid {
-          grid-template-columns: 1fr;
+        .feat-tabs {
+          width: 100%;
+          overflow-x: auto;
+          flex-wrap: nowrap;
+          -webkit-overflow-scrolling: touch;
         }
-        .cap-cell {
-          padding: 20px 16px;
+        .feat-tab {
+          flex-shrink: 0;
+          height: 36px;
         }
-        .cap-cell:nth-child(even) {
-          border-left: 0;
+        .feat-table thead {
+          display: none;
         }
-        .cap-cell:nth-child(n + 2) {
-          border-top: 1px solid var(--hairline);
+        .feat-table,
+        .feat-table tbody,
+        .feat-table tr,
+        .feat-table td {
+          display: block;
+          width: 100%;
+        }
+        .feat-table tr {
+          padding: 16px;
+          border-bottom: 1px solid var(--hairline);
+        }
+        .feat-table tr:last-child {
+          border-bottom: 0;
+        }
+        .feat-table td {
+          width: 100% !important;
+          padding: 0;
+          border: 0;
+        }
+        .feat-table td:first-child {
+          font-size: 15px;
+          margin-bottom: 4px;
+        }
+        .feat-table td:nth-child(2) {
+          font-size: 14px;
+          margin-bottom: 6px;
+        }
+        .feat-table td:nth-child(3) {
+          font-size: 13px;
         }
         .bench-panel {
           padding: 16px;
@@ -1028,7 +1109,7 @@
         </div>
         <h1 id="hero-title" class="hero-title">Edit 4K videos for free</h1>
         <p class="hero-sub">
-          A fast desktop video editor for Mac and Windows — no sign-up, no watermarks, and your videos never leave your computer
+          Cut clips, fix colors, add titles, and clean up sound privately on your Mac or Windows PC
         </p>
 
         <div class="os-tabs" role="tablist" aria-label="Choose your computer">
@@ -1050,7 +1131,7 @@
           <div class="install-row">
             <div class="install-info">
               <span class="install-label">Video Editor for Mac</span>
-              <span class="install-meta">For Apple Mac computers (M1, M2, M3, M4)</span>
+              <span class="install-meta">For Macs with an Apple chip (M1 or newer)</span>
             </div>
             <a
               class="action-btn primary"
@@ -1066,15 +1147,15 @@
           </div>
           <div class="install-row">
             <div class="install-info">
-              <span class="install-label">Or let Claude &amp; AI agents do it</span>
-              <span class="install-meta">Paste this prompt to install and edit automatically</span>
+              <span class="install-label">Or let Claude set it up and edit for you</span>
+              <span class="install-meta">Paste into Claude Code or Cursor to install and connect the app</span>
             </div>
             <button type="button" class="action-btn" data-copy-prompt>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="13" height="13" rx="2" />
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
               </svg>
-              <span>Copy prompt</span>
+              <span>Copy instructions</span>
             </button>
           </div>
         </div>
@@ -1099,23 +1180,23 @@
           </div>
           <div class="install-row">
             <div class="install-info">
-              <span class="install-label">Or let Claude &amp; AI agents do it</span>
-              <span class="install-meta">Paste this prompt to install and edit automatically</span>
+              <span class="install-label">Or let Claude set it up and edit for you</span>
+              <span class="install-meta">Paste into Claude Code or Cursor to install and connect the app</span>
             </div>
             <button type="button" class="action-btn" data-copy-prompt>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="13" height="13" rx="2" />
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
               </svg>
-              <span>Copy prompt</span>
+              <span>Copy instructions</span>
             </button>
           </div>
         </div>
 
         <div class="hero-meta-strip">
-          <span>Free forever</span>
-          <span>No account needed</span>
-          <span>No watermarks</span>
+          <span>Free to use</span>
+          <span>Works offline</span>
+          <span>No account or watermarks</span>
           <a href="https://github.com/matteodante/video-editor/releases">All downloads</a>
         </div>
       </section>
@@ -1124,7 +1205,7 @@
         <div class="editor-screen">
           <img
             src="media/editor-ui.jpg"
-            alt="The Video Editor desktop app showing a video preview, timeline, and editing controls"
+            alt="The Video Editor app showing a video preview, clip tracks, and editing controls"
             width="1679"
             height="1089"
             fetchpriority="high"
@@ -1145,7 +1226,7 @@
             </svg>
           </summary>
           <div class="faq-body">
-            Yes. You can download it, edit full 4K videos, and export them as many times as you want with no subscription, no sign-up, and no watermark on your videos.
+            Yes. You can download it, edit full 4K videos, and save as many finished files as you want without paying a subscription or getting watermarks on your videos. You don't even need to create an account.
           </div>
         </details>
 
@@ -1157,7 +1238,7 @@
             </svg>
           </summary>
           <div class="faq-body">
-            No. Everything runs right on your computer, even with Wi-Fi turned off. Your clips, audio, captions, and finished videos never leave your device.
+            No. Everything runs right on your computer, even with Wi-Fi turned off. Your clips, sound, captions, and finished videos never leave your device.
           </div>
         </details>
 
@@ -1169,19 +1250,19 @@
             </svg>
           </summary>
           <div class="faq-body">
-            Not at all. Drop your clips in, trim the parts you do not want, add titles or music, and press Export. More advanced color, 3D, and sound tools stay tucked neatly out of the way until you need them.
+            Not at all. Drop your clips in, cut out the parts you don't want, add titles or music, and press Export. Advanced color, 3D, and sound tools stay out of the way until you need them.
           </div>
         </details>
 
         <details class="faq-item">
           <summary>
-            <span>What if Mac or Windows shows a pop-up the first time I open it?</span>
+            <span>What if Mac or Windows shows a security warning the first time I open it?</span>
             <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </summary>
           <div class="faq-body">
-            Because this is a free independent app, your computer may ask you to confirm before opening it the first time. On Mac, open System Settings, go to Privacy &amp; Security, and choose Open Anyway. On Windows, choose More info and then Run anyway.
+            Because this is a free independent app, your computer may ask you to confirm before opening it the first time. On Mac, close the warning, open System Settings, go to Privacy &amp; Security, and click Open Anyway. On Windows, click More info, then Run anyway.
           </div>
         </details>
 
@@ -1193,7 +1274,7 @@
             </svg>
           </summary>
           <div class="faq-body">
-            Yes. Video Editor imports standard timeline exports from DaVinci Resolve, Final Cut Pro, and Premiere, and includes a helper script to move animations from After Effects.
+            Yes. Video Editor opens exported projects from DaVinci Resolve, Final Cut Pro, and Premiere, and includes a transfer tool you can run in After Effects to bring over animations.
           </div>
         </details>
       </section>
@@ -1201,9 +1282,9 @@
       <section id="speed" class="studio-section col-studio" aria-label="Speed and memory comparison">
         <div class="section-head">
           <div>
-            <h2 class="section-head-title">Faster exports, lighter on your computer</h2>
+            <h2 class="section-head-title">Saves videos faster, lighter on your computer</h2>
             <p class="section-head-sub">
-              Real-world test saving a 4K video on Mac and Windows, compared with other free editors
+              Saving the same 9-second 4K test video on Mac and Windows, compared with two other free editors
             </p>
           </div>
           <div class="seg-switch" role="tablist" aria-label="Choose computer for speed test">
@@ -1214,21 +1295,21 @@
 
         <div class="bench-grid" id="bench-m4" role="tabpanel">
           <div class="bench-panel">
-            <h3 class="bench-panel-title">Time to save a high-quality 4K video (shorter is faster)</h3>
+            <h3 class="bench-panel-title">Time to save a 9-second 4K video (shorter is faster)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
                   <span class="bar-name is-ours">Video Editor</span>
                   <span class="bar-val is-ours">10 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill is-ours" style="width: 26%"></div></div>
+                <div class="bar-track"><div class="bar-fill is-ours" style="width: 25%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
                   <span class="bar-name">Other free editor A</span>
-                  <span class="bar-val">17 seconds</span>
+                  <span class="bar-val">12 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill" style="width: 44%"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width: 32%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
@@ -1241,7 +1322,7 @@
           </div>
 
           <div class="bench-panel">
-            <h3 class="bench-panel-title">Memory used while exporting (less keeps your Mac smooth)</h3>
+            <h3 class="bench-panel-title">Memory used while saving (less keeps your Mac smooth)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
@@ -1270,7 +1351,7 @@
 
         <div class="bench-grid" id="bench-rtx" role="tabpanel" hidden>
           <div class="bench-panel">
-            <h3 class="bench-panel-title">Time to save a high-quality 4K video (shorter is faster)</h3>
+            <h3 class="bench-panel-title">Time to save a 9-second 4K video (shorter is faster)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
@@ -1282,9 +1363,9 @@
               <div>
                 <div class="bar-item-head">
                   <span class="bar-name">Other free editor A</span>
-                  <span class="bar-val">17 seconds</span>
+                  <span class="bar-val">8 seconds</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill" style="width: 39%"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width: 19%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
@@ -1297,7 +1378,7 @@
           </div>
 
           <div class="bench-panel">
-            <h3 class="bench-panel-title">Memory used while exporting (less keeps your PC smooth)</h3>
+            <h3 class="bench-panel-title">Memory used while saving (less keeps your PC smooth)</h3>
             <div class="bar-list">
               <div>
                 <div class="bar-item-head">
@@ -1309,9 +1390,9 @@
               <div>
                 <div class="bar-item-head">
                   <span class="bar-name">Other free editor A</span>
-                  <span class="bar-val">6.6 GB</span>
+                  <span class="bar-val">7.4 GB</span>
                 </div>
-                <div class="bar-track"><div class="bar-fill" style="width: 89%"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width: 100%"></div></div>
               </div>
               <div>
                 <div class="bar-item-head">
@@ -1325,7 +1406,7 @@
         </div>
 
         <div class="bench-footnote">
-          <span>Measured across 5 repeated runs exporting the same 4K test project</span>
+          <span>Median of 5 runs saving the same 9-second 4K test video. Mac and Windows count memory differently, so compare editors on the same computer</span>
           <a href="https://github.com/matteodante/video-editor/blob/main/docs/BENCHMARKS.md">See full test notes</a>
         </div>
       </section>
@@ -1335,7 +1416,7 @@
           <div>
             <h2 class="section-head-title">How it compares</h2>
             <p class="section-head-sub">
-              The tools people usually pay extra for, included for free on your computer
+              Tools other apps charge extra for, included free
             </p>
           </div>
         </div>
@@ -1348,13 +1429,13 @@
                 <th class="is-ours">Video Editor</th>
                 <th>DaVinci Resolve Free</th>
                 <th>CapCut Free</th>
-                <th>Premiere + AE</th>
-                <th>Browser editors</th>
+                <th>Premiere &amp; After Effects</th>
+                <th>Other free &amp; web editors</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>High-quality 4K export</td>
+                <td>Full-quality 4K videos</td>
                 <td class="is-ours">Free</td>
                 <td>Limited on Windows</td>
                 <td>Paid plan</td>
@@ -1379,24 +1460,24 @@
               </tr>
               <tr>
                 <td>3D titles &amp; effects</td>
-                <td class="is-ours">Same timeline</td>
-                <td>Separate workspace</td>
+                <td class="is-ours">Built right in</td>
+                <td>Separate mode</td>
                 <td>Basic templates</td>
                 <td>Separate app</td>
                 <td>Rarely included</td>
               </tr>
               <tr>
-                <td>Auto captions &amp; text cuts</td>
+                <td>Auto captions &amp; edit by text</td>
                 <td class="is-ours">Free &amp; offline</td>
                 <td>Paid ($295)</td>
-                <td>Cloud limits</td>
-                <td>Cloud plan</td>
+                <td>Online limits</td>
+                <td>Paid subscription</td>
                 <td>Rarely included</td>
               </tr>
               <tr>
-                <td>Edit with Claude &amp; AI agents</td>
+                <td>Let Claude edit for you</td>
                 <td class="is-ours">Built in</td>
-                <td>Paid scripting only</td>
+                <td>Paid coding setup only</td>
                 <td>None</td>
                 <td>None</td>
                 <td>Limited or none</td>
@@ -1410,11 +1491,11 @@
                 <td>3.6–6.3 GB</td>
               </tr>
               <tr>
-                <td>Account, cloud, watermarks</td>
+                <td>Sign-up, uploads, watermarks</td>
                 <td class="is-ours">None</td>
                 <td>None</td>
-                <td>Account &amp; watermarks</td>
-                <td>Mandatory account</td>
+                <td>Sign-up &amp; watermarks</td>
+                <td>Sign-up required</td>
                 <td>Varies</td>
               </tr>
             </tbody>
@@ -1422,66 +1503,239 @@
         </div>
 
         <div class="bench-footnote">
-          <span>When to use something else: DaVinci Resolve Studio for cinema color suites, Premiere or After Effects when a client asks for Adobe project files, or a browser tool for quick trims.</span>
+          <span>When to use something else: DaVinci Resolve Studio for film-studio color work, Premiere or After Effects when a client asks for Adobe files, or a web tool for quick one-off trims</span>
         </div>
       </section>
 
-      <section id="features" class="studio-section col-studio" aria-label="What you can make">
+      <section id="features" class="studio-section col-studio" aria-label="Features">
         <div class="metrics-row">
           <div class="metric-cell">
             <div class="metric-num">Free</div>
-            <div class="metric-label">No paid tiers, trials, or watermarks</div>
+            <div class="metric-label">Every tool included, with no watermarks</div>
           </div>
           <div class="metric-cell">
             <div class="metric-num">Private</div>
-            <div class="metric-label">Works offline, files stay on your computer</div>
+            <div class="metric-label">Works offline so your videos stay on your computer</div>
           </div>
           <div class="metric-cell">
             <div class="metric-num">Smooth</div>
-            <div class="metric-label">Scrubs 4K footage without stuttering</div>
+            <div class="metric-label">Plays and skips through 4K videos without lag</div>
           </div>
           <div class="metric-cell">
             <div class="metric-num">Light</div>
-            <div class="metric-label">Starts fast and uses far less memory</div>
+            <div class="metric-label">Uses 5x–9x less memory on Mac than other free editors</div>
           </div>
         </div>
 
-        <div class="cap-grid">
-          <article class="cap-cell">
-            <div>
-              <h2>Cut, trim, and slow down clips</h2>
-              <p>
-                Trim out pauses, rearrange scenes in seconds, switch between multiple camera angles, create silky slow motion, or edit talking videos simply by deleting words from automatic captions.
-              </p>
-            </div>
-          </article>
+        <div class="section-head">
+          <div>
+            <h2 class="section-head-title">Everything included</h2>
+            <p class="section-head-sub">
+              Every major tool, what it does, and when it helps
+            </p>
+          </div>
+          <div class="feat-tabs" role="tablist" aria-label="Feature categories">
+            <button type="button" class="feat-tab" role="tab" aria-selected="true" data-feat="editing">Editing</button>
+            <button type="button" class="feat-tab" role="tab" aria-selected="false" data-feat="color">Color</button>
+            <button type="button" class="feat-tab" role="tab" aria-selected="false" data-feat="titles">Titles &amp; 3D</button>
+            <button type="button" class="feat-tab" role="tab" aria-selected="false" data-feat="sound">Sound</button>
+            <button type="button" class="feat-tab" role="tab" aria-selected="false" data-feat="sharing">Saving &amp; sharing</button>
+          </div>
+        </div>
 
-          <article class="cap-cell">
-            <div>
-              <h2>Make colors look cinematic</h2>
-              <p>
-                Fix dim or washed-out clips, match colors between shots, apply ready-made color looks with one click, and save crisp 4K videos ready for YouTube, Instagram, or big TVs.
-              </p>
-            </div>
-          </article>
+        <div id="feat-editing" role="tabpanel">
+          <table class="feat-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>What it does</th>
+                <th>When it helps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Smooth 4K editing</td>
+                <td>Plays several layered videos at full speed without slowing down your computer</td>
+                <td>Cutting large 4K videos without waiting or lag</td>
+              </tr>
+              <tr>
+                <td>Quick trim and preview</td>
+                <td>Marks the exact start and end of each clip and trims down to the exact moment</td>
+                <td>Removing awkward pauses and tightening pacing</td>
+              </tr>
+              <tr>
+                <td>Multi-camera switching</td>
+                <td>Lines up multiple camera angles automatically so you can click between them</td>
+                <td>Interviews, concerts, and events filmed on several cameras</td>
+              </tr>
+              <tr>
+                <td>Edit by deleting text</td>
+                <td>Turns speech into written captions on your computer so deleting a sentence cuts the video</td>
+                <td>Editing talking videos and adding subtitles fast</td>
+              </tr>
+              <tr>
+                <td>Smooth slow motion</td>
+                <td>Fills in extra smooth moments so you can slow fast videos way down without choppiness</td>
+                <td>Turning action or travel clips into slow motion</td>
+              </tr>
+              <tr>
+                <td>Natural motion blur</td>
+                <td>Adds soft camera-style motion blur to fast movement automatically</td>
+                <td>Making drone, sports, or sped-up videos look natural</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-          <article class="cap-cell">
-            <div>
-              <h2>Add animated titles and 3D text</h2>
-              <p>
-                Drop in moving titles, 3D lettering, smooth transitions, particles, and natural motion blur directly on your video — without switching to a second app.
-              </p>
-            </div>
-          </article>
+        <div id="feat-color" role="tabpanel" hidden>
+          <table class="feat-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>What it does</th>
+                <th>When it helps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Richer color and light</td>
+                <td>Keeps full color detail from modern phones and cameras, ready for bright TVs and phones</td>
+                <td>Keeping skies, skin tones, and shadows clean</td>
+              </tr>
+              <tr>
+                <td>Color wheels and one-click looks</td>
+                <td>Adjusts brightness, contrast, and mood by hand or applies ready-made color looks</td>
+                <td>Giving a whole video one consistent style</td>
+              </tr>
+              <tr>
+                <td>Match colors between clips</td>
+                <td>Copies the color and brightness of one shot onto another automatically</td>
+                <td>Making clips from two different cameras match</td>
+              </tr>
+              <tr>
+                <td>Selective color adjustments</td>
+                <td>Brightens a face or darkens a background and follows it as it moves</td>
+                <td>Drawing attention to your subject in uneven light</td>
+              </tr>
+              <tr>
+                <td>Green screen and cutouts</td>
+                <td>Removes solid green or blue backgrounds cleanly, or lets you isolate one part of the picture</td>
+                <td>Replacing backgrounds or highlighting one area</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-          <article class="cap-cell">
-            <div>
-              <h2>Clean up voices and mix music</h2>
-              <p>
-                Remove background wind or room noise from voices with one switch, balance narration against background music, and polish the sound of your whole video in one place.
-              </p>
-            </div>
-          </article>
+        <div id="feat-titles" role="tabpanel" hidden>
+          <table class="feat-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>What it does</th>
+                <th>When it helps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Animated titles and 3D text</td>
+                <td>Animates words letter by letter, bends text along curves, or gives titles 3D depth</td>
+                <td>Creating intros, speaker name banners, and bold title cards</td>
+              </tr>
+              <tr>
+                <td>3D objects, cameras, and lights</td>
+                <td>Places 3D objects in your video with soft shadows, background blur, and moving cameras</td>
+                <td>Product labels and layered title scenes without a second app</td>
+              </tr>
+              <tr>
+                <td>Snow, sparks, and floating effects</td>
+                <td>Creates thousands of moving sparks, snowflakes, or dust specks that drift naturally with your scene</td>
+                <td>Adding subtle atmosphere or seasonal touches</td>
+              </tr>
+              <tr>
+                <td>Pin text to moving objects</td>
+                <td>Tracks movement in your video so labels or graphics stay locked to a person or screen</td>
+                <td>Adding moving labels, blurring license plates, or replacing phone and laptop screens</td>
+              </tr>
+              <tr>
+                <td>67 effects and 45 transitions</td>
+                <td>Includes glow, film grain, frosted glass, retro VHS looks, shadows, and scene transitions</td>
+                <td>Polishing your video without buying extra effect packs</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="feat-sound" role="tabpanel" hidden>
+          <table class="feat-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>What it does</th>
+                <th>When it helps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Voice cleanup</td>
+                <td>Separates human voices from wind, traffic, or room hum right on your computer</td>
+                <td>Rescuing outdoor clips or noisy microphone recordings</td>
+              </tr>
+              <tr>
+                <td>Sound mixer</td>
+                <td>Balances speech, music, and sound effects with clear volume meters</td>
+                <td>Keeping voices easy to hear over background music</td>
+              </tr>
+              <tr>
+                <td>Tone and volume controls</td>
+                <td>Shapes sound tone, evens out loud and quiet parts, and adds smooth fade-ins</td>
+                <td>Making podcasts and YouTube videos sound even and clear</td>
+              </tr>
+              <tr>
+                <td>Extra sound and video add-ons</td>
+                <td>Runs third-party sound and visual effect add-ons without crashing your edit</td>
+                <td>Using favorite studio tools you already own</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="feat-sharing" role="tabpanel" hidden>
+          <table class="feat-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>What it does</th>
+                <th>When it helps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Ready for YouTube, social, and TV</td>
+                <td>Saves crisp 4K or HD videos fast, including transparent backgrounds when needed</td>
+                <td>Sharing online or keeping a full-quality backup</td>
+              </tr>
+              <tr>
+                <td>Save several videos in a row</td>
+                <td>Lines up several videos to save one after another while you step away</td>
+                <td>Saving multiple versions or a whole set of videos overnight</td>
+              </tr>
+              <tr>
+                <td>Move projects from other apps</td>
+                <td>Opens exported projects from DaVinci Resolve, Premiere, and Final Cut Pro, plus animations from After Effects</td>
+                <td>Switching editors without starting an edit from scratch</td>
+              </tr>
+              <tr>
+                <td>10 languages built in</td>
+                <td>Switches the entire app between English, Italian, Spanish, French, German, Portuguese, Turkish, Japanese, Korean, and Chinese</td>
+                <td>Editing comfortably in your own language</td>
+              </tr>
+              <tr>
+                <td>Works with Claude</td>
+                <td>Lets Claude Code or Cursor check your video, cut clips to the beat, and save the finished file on your computer</td>
+                <td>Speeding up repetitive edits by describing what you want</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -1492,7 +1746,7 @@
         </div>
         <div class="footer-links">
           <a href="https://github.com/matteodante/video-editor/releases">Downloads</a>
-          <a href="https://github.com/matteodante/video-editor/blob/main/docs/USER_GUIDE.md">User Guide</a>
+          <a href="https://github.com/matteodante/video-editor/blob/main/docs/USER_GUIDE.md">User guide</a>
           <a href="https://github.com/matteodante/video-editor">GitHub</a>
           <a href="https://github.com/matteodante/video-editor/blob/main/LICENSE">License</a>
         </div>
@@ -1530,7 +1784,7 @@
         /* Copy Claude Code setup prompt */
         const copyButtons = Array.from(document.querySelectorAll("[data-copy-prompt]"));
         const copySvg =
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy prompt</span>';
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy instructions</span>';
         const copiedSvg =
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Copied</span>';
 
@@ -1543,8 +1797,28 @@
                 btn.innerHTML = copySvg;
               }, 1600);
             } catch {
-              window.prompt("Copy this prompt into Claude Code:", PROMPT);
+              window.prompt("Copy these instructions into Claude Code:", PROMPT);
             }
+          });
+        });
+
+        /* Feature category tabs */
+        const featTabs = Array.from(document.querySelectorAll("[data-feat]"));
+        const featPanels = {
+          editing: document.getElementById("feat-editing"),
+          color: document.getElementById("feat-color"),
+          titles: document.getElementById("feat-titles"),
+          sound: document.getElementById("feat-sound"),
+          sharing: document.getElementById("feat-sharing"),
+        };
+
+        featTabs.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const key = btn.dataset.feat;
+            featTabs.forEach((b) => b.setAttribute("aria-selected", b === btn ? "true" : "false"));
+            Object.entries(featPanels).forEach(([id, el]) => {
+              if (el) el.hidden = id !== key;
+            });
           });
         });
 
