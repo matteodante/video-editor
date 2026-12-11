@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CompositionInputProps } from '@/types/export'
+import type { TimelineItem } from '@/types/timeline'
 import {
+  detectTranscriptSubtitles,
   prepareSubtitleExport,
   SUBTITLE_EXPORT_MODES,
   withoutSubtitleItems,
   writeSubtitleSidecar,
 } from './export-subtitles'
 
-/** 30 fps: generated captions at 1 s, an imported file at 4 s, and a title that is not a caption. */
+/** 30 fps: generated captions at 1 s, caption text at 2.5 s, an imported file at 4 s, and a plain title. */
 function composition(): CompositionInputProps {
   return {
     fps: 30,
@@ -24,6 +26,15 @@ function composition(): CompositionInputProps {
             durationInFrames: 60,
             source: { type: 'transcript', clipId: 'clip' },
             cues: [{ id: 'g1', startSeconds: 0, endSeconds: 1, text: 'Generated' }],
+          },
+          {
+            id: 'caption-text',
+            type: 'text',
+            textRole: 'caption',
+            trackId: 'captions',
+            from: 75,
+            durationInFrames: 30,
+            text: 'Text caption',
           },
           {
             id: 'imported',
@@ -52,7 +63,7 @@ describe('export subtitles', () => {
     expect(SUBTITLE_EXPORT_MODES).toEqual(['off', 'burn', 'sidecar'])
   })
 
-  it('off burns nothing and writes nothing', () => {
+  it('off burns nothing and writes nothing, omitting subtitle and textRole=caption items while keeping plain titles', () => {
     const c = composition()
     expect(prepareSubtitleExport('off', c)).toEqual({ omitFromVideo: true, sidecarCues: null })
     expect(itemIds(c)).toEqual(['title'])
@@ -62,27 +73,36 @@ describe('export subtitles', () => {
     for (const mode of ['burn', undefined] as const) {
       const c = composition()
       expect(prepareSubtitleExport(mode, c)).toEqual({ omitFromVideo: false, sidecarCues: null })
-      expect(itemIds(c)).toEqual(['generated', 'imported', 'title'])
+      expect(itemIds(c)).toEqual(['generated', 'caption-text', 'imported', 'title'])
     }
   })
 
-  it('sidecar writes generated and imported captions in export seconds and burns none', () => {
+  it('sidecar writes generated, caption-text, and imported captions in export seconds and burns none (#56)', () => {
     const c = composition()
     expect(prepareSubtitleExport('sidecar', c)).toEqual({
       omitFromVideo: true,
       sidecarCues: [
         { start: 1, end: 2, text: 'Generated' },
+        { start: 2.5, end: 3.5, text: 'Text caption' },
         { start: 4.5, end: 5.5, text: 'Imported' },
       ],
     })
     expect(itemIds(c)).toEqual(['title'])
   })
 
-  it('leaves every subtitle item out of a native payload, whatever made it', () => {
+  it('leaves subtitle and textRole=caption items out of a native payload, keeping plain text titles (#56)', () => {
     const transcript = { id: 's1', type: 'subtitle', source: { type: 'transcript', clipId: 'c1' } }
     const imported = { id: 's2', type: 'subtitle', source: { type: 'subtitle-import', fileName: 'a.srt' } }
-    const text = { id: 't1', type: 'text' }
-    expect(withoutSubtitleItems([transcript, imported, text])).toEqual([text])
+    const captionText = { id: 'c1', type: 'text', textRole: 'caption', text: 'Caption' }
+    const text = { id: 't1', type: 'text', text: 'Title' }
+    expect(withoutSubtitleItems([transcript, imported, captionText, text])).toEqual([text])
+  })
+
+  it('detects textRole=caption items alongside subtitle items (#56)', () => {
+    const plainTitle = { id: 't1', type: 'text', text: 'Title' } as unknown as TimelineItem
+    const captionText = { id: 'c1', type: 'text', textRole: 'caption', text: 'Cap' } as unknown as TimelineItem
+    expect(detectTranscriptSubtitles([plainTitle])).toBe(false)
+    expect(detectTranscriptSubtitles([plainTitle, captionText])).toBe(true)
   })
 
   it('writes the sidecar through the engine beside the video', async () => {

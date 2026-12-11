@@ -73,6 +73,100 @@ impl fmt::Display for SubtitleParseError {
 
 impl std::error::Error for SubtitleParseError {}
 
+/// Decodes raw caption file bytes from UTF-8 (with or without BOM), UTF-16 LE/BE (with BOM or ASCII-null
+/// heuristic), or Windows-1252 fallback.
+pub fn decode_subtitle_bytes(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return match std::str::from_utf8(rest) {
+            Ok(s) => s.to_owned(),
+            Err(_) => decode_windows_1252(rest),
+        };
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return decode_utf16(rest, false);
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return decode_utf16(rest, true);
+    }
+    if let Some(big_endian) = detect_bomless_utf16(bytes) {
+        return decode_utf16(bytes, big_endian);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_owned(),
+        Err(_) => decode_windows_1252(bytes),
+    }
+}
+
+/// Parses raw subtitle file bytes, decoding UTF-8 (with or without BOM), UTF-16 LE/BE, or Windows-1252.
+pub fn parse_subtitles_bytes(
+    format: SubtitleFormat,
+    bytes: &[u8],
+) -> Result<Vec<SubtitleCue>, SubtitleParseError> {
+    let text = decode_subtitle_bytes(bytes);
+    parse_subtitles(format, &text)
+}
+
+fn detect_bomless_utf16(bytes: &[u8]) -> Option<bool> {
+    if bytes.len() < 4 || !bytes.len().is_multiple_of(2) {
+        return None;
+    }
+    let sample = &bytes[..bytes.len().min(128)];
+    let pairs = sample.len() / 2;
+    let mut even_zeros = 0usize;
+    let mut odd_zeros = 0usize;
+    for chunk in sample.as_chunks::<2>().0 {
+        if chunk[0] == 0 {
+            even_zeros += 1;
+        }
+        if chunk[1] == 0 {
+            odd_zeros += 1;
+        }
+    }
+    if odd_zeros * 4 >= pairs && even_zeros == 0 {
+        Some(false) // UTF-16 LE
+    } else if even_zeros * 4 >= pairs && odd_zeros == 0 {
+        Some(true) // UTF-16 BE
+    } else {
+        None
+    }
+}
+
+fn decode_utf16(bytes: &[u8], big_endian: bool) -> String {
+    let units = bytes.as_chunks::<2>().0.iter().map(|pair| {
+        if big_endian {
+            u16::from_be_bytes([pair[0], pair[1]])
+        } else {
+            u16::from_le_bytes([pair[0], pair[1]])
+        }
+    });
+    let mut out = String::with_capacity(bytes.len() / 2);
+    for decoded in char::decode_utf16(units) {
+        out.push(decoded.unwrap_or(char::REPLACEMENT_CHARACTER));
+    }
+    out.strip_prefix('\u{feff}').unwrap_or(&out).to_owned()
+}
+
+/// WHATWG Windows-1252 table for bytes `0x80..=0x9F`.
+const WINDOWS_1252_80_9F: [char; 32] = [
+    '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}', '\u{017D}', '\u{008F}',
+    '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+];
+
+fn decode_windows_1252(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
+        let ch = if (0x80..=0x9F).contains(&b) {
+            WINDOWS_1252_80_9F[(b - 0x80) as usize]
+        } else {
+            char::from(b)
+        };
+        out.push(ch);
+    }
+    out
+}
+
 /// The cues of a caption file, sorted by start; a cue's lines are joined by `\n`.
 pub fn parse_subtitles(
     format: SubtitleFormat,
@@ -255,11 +349,49 @@ fn parse_vtt_block(block: &[(usize, &str)]) -> Result<Option<SubtitleCue>, Subti
     };
     let (line_no, timing) = block[timing_at];
     let (start, end) = parse_timing(line_no, timing)?;
-    let lines: Vec<&str> = block[timing_at + 1..]
+    let lines: Vec<String> = block[timing_at + 1..]
         .iter()
-        .map(|(_, line)| line.trim_end())
+        .map(|(_, line)| vtt_unescape(line.trim_end()))
         .collect();
-    Ok(Some(cue(start, end, &lines)))
+    Ok(Some(SubtitleCue {
+        start_seconds: start,
+        end_seconds: end,
+        text: lines.join("\n"),
+    }))
+}
+
+fn vtt_unescape(raw: &str) -> String {
+    if !raw.contains('&') {
+        return raw.to_owned();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos..];
+        let matched = [
+            ("&amp;", "&"),
+            ("&lt;", "<"),
+            ("&gt;", ">"),
+            ("&nbsp;", "\u{00a0}"),
+            ("&lrm;", "\u{200e}"),
+            ("&rlm;", "\u{200f}"),
+        ]
+        .iter()
+        .find_map(|&(ent, rep)| after.strip_prefix(ent).map(|tail| (rep, tail)));
+        match matched {
+            Some((rep, tail)) => {
+                out.push_str(rep);
+                rest = tail;
+            }
+            None => {
+                out.push('&');
+                rest = &after[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Where a `Dialogue:` line keeps the fields a cue needs, from the `[Events]` `Format:` line.
@@ -430,6 +562,28 @@ fn write_srt(cues: &[&SubtitleCue]) -> String {
     out
 }
 
+fn vtt_escape_line(line: &str) -> String {
+    let sanitized = line.replace("-->", "->");
+    let mut out = String::with_capacity(sanitized.len());
+    for ch in sanitized.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn vtt_block_text(text: &str) -> String {
+    text.lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .map(vtt_escape_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn write_vtt(cues: &[&SubtitleCue]) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for cue in cues {
@@ -438,7 +592,7 @@ fn write_vtt(cues: &[&SubtitleCue]) -> String {
             "{} --> {}\n{}\n\n",
             clock_ms(start, '.'),
             clock_ms(end, '.'),
-            block_text(&cue.text)
+            vtt_block_text(&cue.text)
         ));
     }
     out
@@ -771,6 +925,61 @@ mod tests {
                     found: 3
                 }
             )
+        );
+    }
+
+    #[test]
+    fn vtt_writer_escapes_ampersand_and_less_than_and_round_trips() {
+        let cues = vec![
+            cue(0.0, 1.5, "Rock & Roll < 100%"),
+            cue(2.0, 3.0, "Already &lt;escaped&amp;"),
+        ];
+        let written = write_subtitles(SubtitleFormat::Vtt, &cues);
+        assert!(written.contains("Rock &amp; Roll &lt; 100%\n"));
+        assert!(written.contains("Already &amp;lt;escaped&amp;amp;\n"));
+        assert_eq!(parse_subtitles(SubtitleFormat::Vtt, &written), Ok(cues));
+    }
+
+    #[test]
+    fn caption_import_decodes_utf8_bom_utf16_le_be_and_windows_1252() {
+        let srt_utf8 = "1\n00:00:01,000 --> 00:00:02,000\nCafé €5…\n";
+        let expected = vec![cue(1.0, 2.0, "Café €5…")];
+
+        // UTF-8 with BOM
+        let mut with_bom = vec![0xEF, 0xBB, 0xBF];
+        with_bom.extend_from_slice(srt_utf8.as_bytes());
+        assert_eq!(
+            parse_subtitles_bytes(SubtitleFormat::Srt, &with_bom),
+            Ok(expected.clone())
+        );
+
+        // UTF-16 LE with BOM
+        let mut utf16_le = vec![0xFF, 0xFE];
+        for unit in srt_utf8.encode_utf16() {
+            utf16_le.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(
+            parse_subtitles_bytes(SubtitleFormat::Srt, &utf16_le),
+            Ok(expected.clone())
+        );
+
+        // UTF-16 BE with BOM
+        let mut utf16_be = vec![0xFE, 0xFF];
+        for unit in srt_utf8.encode_utf16() {
+            utf16_be.extend_from_slice(&unit.to_be_bytes());
+        }
+        assert_eq!(
+            parse_subtitles_bytes(SubtitleFormat::Srt, &utf16_be),
+            Ok(expected.clone())
+        );
+
+        // Windows-1252: é = 0xE9, € = 0x80, … = 0x85, “ = 0x93, ” = 0x94
+        let mut cp1252 = b"1\r\n00:00:01,000 --> 00:00:02,000\r\nCaf".to_vec();
+        cp1252.extend_from_slice(&[0xE9, b' ', 0x80, b'5', 0x85, b' ', 0x93, b'o', b'k', 0x94]);
+        cp1252.extend_from_slice(b"\r\n");
+        assert_eq!(
+            parse_subtitles_bytes(SubtitleFormat::Srt, &cp1252),
+            Ok(vec![cue(1.0, 2.0, "Café €5… “ok”")])
         );
     }
 }

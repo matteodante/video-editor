@@ -28,6 +28,7 @@ pub mod transcript;
 pub use nle_trim::{
     EditArgs, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
 };
+pub use transcript::SourceRangeCutTarget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -306,7 +307,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "deleteSourceRanges",
         domain: "timeline",
-        description: "Cut source-time ranges (transcript words, sentences or pauses) from a clip and its synced sound, rippling each track and the tracks named in rippleTrackIds",
+        description: "Cut source-time ranges (transcript words, sentences or pauses) from one or more clips and their synced sound, rippling unlocked tracks and rippleTrackIds while leaving lockedTrackIds untouched",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -777,12 +778,20 @@ pub enum Command {
     DeleteSourceRanges {
         #[serde(default)]
         composition_id: Option<String>,
+        #[serde(default)]
         item_id: String,
+        #[serde(default)]
         ranges: Vec<crate::transcript::SourceRange>,
+        /// Optional list of per-clip cut targets, executed atomically in a single undo step.
+        #[serde(default)]
+        cuts: Vec<transcript::SourceRangeCutTarget>,
         /// Other tracks that keep sync with the cut (the editor's sync-locked tracks): each removed span is
         /// cut out of them too and what follows moves left with it.
         #[serde(default)]
         ripple_track_ids: Vec<String>,
+        /// Tracks that must never be cut or rippled (even if synced or listed in `ripple_track_ids`).
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
     },
     SetExpressionControl {
         #[serde(default)]

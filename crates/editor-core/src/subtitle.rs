@@ -3,7 +3,8 @@ use crate::text::{Font, HAlign, Span, TextShadow, TextStyle, VAlign};
 mod interchange;
 
 pub use interchange::{
-    SubtitleFormat, SubtitleParseError, SubtitleParseErrorKind, parse_subtitles, write_subtitles,
+    SubtitleFormat, SubtitleParseError, SubtitleParseErrorKind, decode_subtitle_bytes,
+    parse_subtitles, parse_subtitles_bytes, write_subtitles,
 };
 
 #[derive(Clone, Debug, PartialEq)]

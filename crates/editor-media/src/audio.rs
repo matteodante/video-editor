@@ -757,15 +757,32 @@ pub fn extract_waveform_peaks(
 }
 
 pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, DecodeError> {
+    let (_, samples) = decode_mono_16k_with(path, |_| Ok(()), |_, _, _| Ok(true), |e| e)?;
+    Ok(samples.unwrap_or_default())
+}
+
+/// Decodes `path` to mono 16 kHz `f32`, invoking `on_duration(duration_seconds)` immediately after opening
+/// the container (before allocating the output buffer or reading packets) to create state `S`, and
+/// `on_progress(&mut state, fraction, decoded_samples)` after each decoded chunk. Returning `Ok(false)` from
+/// `on_progress` stops decode immediately and returns `Ok((state, None))`.
+pub fn decode_mono_16k_with<S, E>(
+    path: &Path,
+    on_duration: impl FnOnce(f64) -> Result<S, E>,
+    mut on_progress: impl FnMut(&mut S, f32, usize) -> Result<bool, E>,
+    mut map_decode: impl FnMut(DecodeError) -> E,
+) -> Result<(S, Option<Vec<f32>>), E> {
     const STRIDE: usize = MIX_SAMPLE_RATE as usize / 16_000;
-    let mut decoder = AudioDecoder::open(path)?;
+    let mut decoder = AudioDecoder::open(path).map_err(&mut map_decode)?;
+    let mut state = on_duration(decoder.duration_seconds)?;
     let expected = (decoder.duration_seconds * 16_000.0).ceil().max(0.0) as usize;
     let mut mono = Vec::with_capacity(expected.saturating_add(64));
     let mut buf = vec![0.0_f32; STRIDE * 1024 * 2];
     let mut carry_sum = 0.0_f32;
     let mut carry_count = 0usize;
     loop {
-        let got = decoder.read_stereo_into(&mut buf)?;
+        let got = decoder
+            .read_stereo_into(&mut buf)
+            .map_err(&mut map_decode)?;
         if got == 0 {
             break;
         }
@@ -779,8 +796,16 @@ pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, DecodeError> {
                 carry_count = 0;
             }
         }
+        let fraction = if expected > 0 {
+            (mono.len() as f32 / expected as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if !on_progress(&mut state, fraction, mono.len())? {
+            return Ok((state, None));
+        }
     }
-    Ok(mono)
+    Ok((state, Some(mono)))
 }
 
 #[cfg(test)]

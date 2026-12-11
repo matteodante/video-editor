@@ -1,11 +1,9 @@
 import type { EditorCommand } from '@editor/host-bridge'
 import { i18n } from '@/i18n'
 import type { TimelineItem } from '@/types/timeline'
-import type { ItemKeyframes } from '@/types/keyframe'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { reportSessionTransitionBreakages } from '../shared'
-import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useSessionStore } from '../../session-store'
 import { useCompositionNavigationStore } from '../../composition-navigation-store'
@@ -24,10 +22,10 @@ export type SourceRangeCutLabel =
   | 'REMOVE_TRANSCRIPT_PAUSES'
 
 /**
- * A case the engine's `deleteSourceRanges` would get wrong, so the cut is refused before anything changes:
- * it drops keyframes on the pieces after a cut (on the clips it cuts and on what it splits on the sync-locked
- * tracks), follows a link only from an audio clip, and maps only forward constant-speed clips. Transitions are
- * repaired by the engine, which reports the ones it removes.
+ * A case the engine's `deleteSourceRanges` cannot map, so the cut is refused before anything changes:
+ * a linked clip of other media sitting on an unlocked track that does not keep sync, or a reversed /
+ * speed-ramped / composition clip that cannot map source seconds linearly. Keyframes and transitions
+ * are handled directly by the engine.
  */
 export type SourceRangeCutRefusal =
   | { kind: 'keyframes'; names: string[] }
@@ -46,10 +44,12 @@ export interface SourceRangeCut {
 }
 
 export interface SourceRangeCutPlan {
-  /** One `deleteSourceRanges` per clip, audio clips first so a link to other audio is followed. */
+  /** Per-clip targets passed atomically to a single `deleteSourceRanges` engine command. */
   cuts: SourceRangeCut[]
-  /** The sync-locked tracks every dispatch names, so each removed span closes on them too. */
+  /** The unlocked sync-locked tracks the command names, so each removed span closes on them too. */
   rippleTrackIds: string[]
+  /** The locked tracks the command names, so they are never cut or rippled. */
+  lockedTrackIds: string[]
   refusals: SourceRangeCutRefusal[]
   /** Requested ranges some clip plays. */
   rangeCount: number
@@ -58,14 +58,14 @@ export interface SourceRangeCutPlan {
 }
 
 export interface SourceRangeCutResult {
-  /** Clips the session cut, one undo step each. */
+  /** Target clips cut by the atomic command (0 on refusal or error). */
   cutClipCount: number
-  /** Requested ranges those cuts removed. */
+  /** Requested ranges the command removed. */
   removedRangeCount: number
-  /** The pieces the cuts left after each removed range, still on the timeline. */
+  /** The pieces the cut left after each removed range, still on the timeline. */
   newItemIds: string[]
   refusals: SourceRangeCutRefusal[]
-  /** Why the run stopped; the clips cut before it stay cut. */
+  /** Engine error if the atomic command failed; nothing changed when set. */
   error: string | null
 }
 
@@ -98,41 +98,6 @@ function recordFrames(window: SourceWindow, range: SourceRange): [number, number
   return k1 > k0 ? [window.from + k0, window.from + k1] : null
 }
 
-function syncOffset(window: SourceWindow): number {
-  return window.from / window.fps - window.sourceStart / window.speed
-}
-
-/** What one dispatch on `anchor` cuts (`synced_items`): its audio link group and the clips playing its media in sync. */
-function engineCutGroup(
-  items: readonly TimelineItem[],
-  anchor: TimelineItem,
-  window: SourceWindow,
-): TimelineItem[] {
-  const link = anchor.type === 'audio' ? anchor.linkedGroupId : undefined
-  return items.filter((other) => {
-    if (other.id === anchor.id) return true
-    if (link && other.type === 'audio' && other.linkedGroupId === link) return true
-    const w = sourceWindow(other, window.fps)
-    return (
-      w !== null &&
-      other.mediaId === anchor.mediaId &&
-      w.from < window.from + window.duration &&
-      w.from + w.duration > window.from &&
-      Math.abs(w.speed - window.speed) < 1e-9 &&
-      Math.abs(syncOffset(w) - syncOffset(window)) < 0.5 / window.fps
-    )
-  })
-}
-
-function isAnimated(entry: ItemKeyframes | undefined): boolean {
-  if (!entry) return false
-  return (
-    entry.properties.some((property) => property.keyframes.length > 0) ||
-    (entry.vectorProperties ?? []).some((property) => property.keyframes.length > 0) ||
-    (entry.expressions?.length ?? 0) > 0
-  )
-}
-
 function uniqueNames(values: Iterable<string>): string[] {
   return Array.from(new Set(values))
 }
@@ -150,14 +115,19 @@ export function planSourceRangeCut(
   const fps = useTimelineSettingsStore.getState().fps
   const linkedSelection = isLinkedSelectionEnabled()
 
+  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const lockedTrackSet = new Set(lockedTrackIds)
+  const rippleTrackIds = tracks
+    .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
+    .map((track) => track.id)
+
   const targets = Array.from(new Set(itemIds))
     .flatMap((id) => itemById[id] ?? [])
-    .filter((item) => item.type === 'video' || item.type === 'audio')
+    .filter((item) => (item.type === 'video' || item.type === 'audio') && !lockedTrackSet.has(item.trackId))
     .toSorted((a, b) => Number(a.type !== 'audio') - Number(b.type !== 'audio'))
 
   const cuts: SourceRangeCut[] = []
   const framesByItemId = new Map<string, Array<[number, number]>>()
-  const covered = new Map<string, TimelineItem>()
   const unmapped: string[] = []
 
   for (const item of targets) {
@@ -180,53 +150,44 @@ export function planSourceRangeCut(
     if (hits.length === 0) continue
     cuts.push({ itemId: item.id, mediaId: item.mediaId, ranges: hits })
     framesByItemId.set(item.id, frames)
-    for (const member of engineCutGroup(items, item, window)) covered.set(member.id, member)
   }
 
-  const members = Array.from(covered.values())
+  const closingTrackIds = new Set([
+    ...rippleTrackIds,
+    ...cuts.flatMap((cut) => {
+      const item = itemById[cut.itemId]
+      return item ? [item.trackId] : []
+    }),
+  ])
 
-  // The sync-locked tracks, and the tracks of the clips cut, lose the same frames: what lies across a cut edge
-  // there is split (or, for an adjustment layer, shortened), so it must not carry keyframes either.
-  const rippleTrackIds = tracks.filter((track) => isTrackSyncLockEnabled(track)).map((track) => track.id)
-  const closingTrackIds = new Set([...rippleTrackIds, ...members.map((member) => member.trackId)])
-  const cutFrames = Array.from(framesByItemId.values()).flat()
-  const crossesEdge = (item: TimelineItem) =>
-    cutFrames.some(([f0, f1]) => {
-      const end = item.from + item.durationInFrames
-      return (item.from < f0 && end > f0) || (item.from < f1 && end > f1)
-    })
-  const rippleSplits = items.filter(
-    (item) => !covered.has(item.id) && closingTrackIds.has(item.trackId) && crossesEdge(item),
-  )
-
-  // With linked selection on, a linked clip over the cut frames has to go with the cut: one dispatch takes what
-  // `engineCutGroup` names, and a track that loses the frames takes the rest (a clip's generated captions, a
-  // separately recorded sound); a linked clip on a track that keeps them would be left out of sync.
+  // With linked selection on, a linked partner of different media on an unlocked track that is not
+  // closing with the cut would be left out of sync, so refuse before modifying the timeline.
   const linkedLeftBehind = linkedSelection
-    ? cuts.flatMap((cut) =>
-        getLinkedItemIds(items, cut.itemId)
+    ? cuts.flatMap((cut) => {
+        const cutItem = itemById[cut.itemId]
+        return getLinkedItemIds(items, cut.itemId)
           .flatMap((id) => itemById[id] ?? [])
           .filter(
             (partner) =>
-              !covered.has(partner.id) &&
               !framesByItemId.has(partner.id) &&
+              !lockedTrackSet.has(partner.trackId) &&
               !closingTrackIds.has(partner.trackId) &&
+              !(
+                (partner.type === 'video' || partner.type === 'audio') &&
+                partner.mediaId === cut.mediaId
+              ) &&
+              !(cutItem?.type === 'audio' && partner.type === 'audio' && partner.linkedGroupId === cutItem.linkedGroupId) &&
               framesByItemId
                 .get(cut.itemId)!
                 .some(([f0, f1]) => partner.from < f1 && partner.from + partner.durationInFrames > f0),
           )
-          .map((partner) => partner.label),
-      )
+          .map((partner) => partner.label)
+      })
     : []
-
-  const touched = [...members, ...rippleSplits]
 
   const refusals: SourceRangeCutRefusal[] = []
   if (unmapped.length > 0) refusals.push({ kind: 'unmappedClips', names: uniqueNames(unmapped) })
   if (linkedLeftBehind.length > 0) refusals.push({ kind: 'linkedClips', names: uniqueNames(linkedLeftBehind) })
-  const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
-  const animated = touched.filter((item) => isAnimated(keyframesByItemId[item.id]))
-  if (animated.length > 0) refusals.push({ kind: 'keyframes', names: uniqueNames(animated.map((m) => m.label)) })
 
   const hitKeys = new Set<string>()
   const insideByMedia = new Map<string, SourceRange[]>()
@@ -244,32 +205,103 @@ export function planSourceRangeCut(
     0,
   )
 
-  return { cuts, rippleTrackIds, refusals, rangeCount: hitKeys.size, seconds }
+  return { cuts, rippleTrackIds, lockedTrackIds, refusals, rangeCount: hitKeys.size, seconds }
 }
 
 const UI_DISPLAY_KEYS = ['label', 'src', 'audioSrc', 'thumbnailUrl'] as const
 
+function findCutParent(id: string, before: ReadonlyMap<string, TimelineItem>): TimelineItem | undefined {
+  let candidate = id
+  while (/(?:~cut\d+)$/.test(candidate)) {
+    candidate = candidate.replace(/~cut\d+$/, '')
+    const found = before.get(candidate)
+    if (found) return found
+  }
+  return undefined
+}
+
 /**
  * The engine names a piece it splits off `<parent id>~cut<n>` but keeps an item's display keys only under its id,
- * so a new piece arrives without label, sources, origin or (on video) link. Copy them from the parent, as a split
- * in the editor does, into the items and the session's display metadata: display keys add no undo step.
+ * so a new piece arrives without label, sources, origin or (on video) link. Copy them from the parent into the
+ * items and the session's display metadata, assigning each cut slice its own distinct link group (matching any
+ * engine-split audio sibling in the same slice) so deleting one piece never deletes other pieces of the clip.
  */
 function carryDisplayKeys(before: ReadonlyMap<string, TimelineItem>): void {
   const { items, setItems } = useItemsStore.getState()
   const repairs = new Map<string, Record<string, unknown>>()
+  const mergeRepair = (id: string, patch: Record<string, unknown>) => {
+    repairs.set(id, { ...(repairs.get(id) ?? {}), ...patch })
+  }
+
+  const origGroupByItemId = new Map<string, string>()
+  const groupsWithNewPieces = new Set<string>()
+  const usedGroups = new Set<string>()
   for (const item of items) {
-    if (before.has(item.id)) continue
-    const parent = before.get(item.id.replace(/~cut\d+$/, ''))
+    if (item.linkedGroupId) usedGroups.add(item.linkedGroupId)
+  }
+
+  for (const item of items) {
+    const prior = before.get(item.id)
+    if (prior) {
+      if (prior.linkedGroupId) origGroupByItemId.set(item.id, prior.linkedGroupId)
+      continue
+    }
+    const parent = findCutParent(item.id, before)
     if (!parent) continue
     const repair: Record<string, unknown> = { originId: parent.originId ?? parent.id }
     for (const key of UI_DISPLAY_KEYS) {
       const value = (parent as Record<string, unknown>)[key]
       if (value) repair[key] = value
     }
-    if (parent.linkedGroupId && !item.linkedGroupId) repair.linkedGroupId = parent.linkedGroupId
-    repairs.set(item.id, repair)
-    if (!parent.originId) repairs.set(parent.id, { originId: parent.id })
+    mergeRepair(item.id, repair)
+    if (!parent.originId) mergeRepair(parent.id, { originId: parent.id })
+    if (parent.linkedGroupId) {
+      origGroupByItemId.set(item.id, parent.linkedGroupId)
+      groupsWithNewPieces.add(parent.linkedGroupId)
+    }
   }
+
+  // Assign one distinct linkedGroupId per timeline slice (`from`) for every original link group that split.
+  for (const origGroup of groupsWithNewPieces) {
+    const members = items.filter((item) => origGroupByItemId.get(item.id) === origGroup)
+    const starts = Array.from(new Set(members.map((item) => item.from))).toSorted((a, b) => a - b)
+    if (starts.length <= 1) {
+      for (const member of members) {
+        if (!member.linkedGroupId) mergeRepair(member.id, { linkedGroupId: origGroup })
+      }
+      continue
+    }
+    let counter = 1
+    const allocateGroup = () => {
+      for (;;) {
+        const candidate = `${origGroup}~cut${counter}`
+        counter += 1
+        if (!usedGroups.has(candidate)) {
+          usedGroups.add(candidate)
+          return candidate
+        }
+      }
+    }
+    const assignedGroups = new Set<string>()
+    for (let sliceIndex = 0; sliceIndex < starts.length; sliceIndex++) {
+      const start = starts[sliceIndex]!
+      const sliceItems = members.filter((item) => item.from === start)
+      // Prefer the engine-assigned linkedGroupId on an audio item in this slice so video & audio stay paired.
+      const engineAudioGroup = sliceItems.find(
+        (item) => item.type === 'audio' && item.linkedGroupId && !assignedGroups.has(item.linkedGroupId),
+      )?.linkedGroupId
+      const sliceGroup =
+        engineAudioGroup ?? (sliceIndex === 0 && !assignedGroups.has(origGroup) ? origGroup : allocateGroup())
+      assignedGroups.add(sliceGroup)
+      usedGroups.add(sliceGroup)
+      for (const member of sliceItems) {
+        if (member.linkedGroupId !== sliceGroup) {
+          mergeRepair(member.id, { linkedGroupId: sliceGroup })
+        }
+      }
+    }
+  }
+
   if (repairs.size === 0) return
   setItems(items.map((item) => (repairs.has(item.id) ? ({ ...item, ...repairs.get(item.id) } as TimelineItem) : item)))
   useSessionStore.setState((state) => {
@@ -285,9 +317,8 @@ function hasSessionBridge(): boolean {
 }
 
 /**
- * Removes `rangesByMediaId` (source seconds) from `itemIds` through the session's `deleteSourceRanges`: one
- * dispatch per clip that still plays a range when its turn comes (a dispatch also cuts the clips linked or synced
- * to it), awaited in order. A refusal changes nothing; an engine error stops the run.
+ * Removes `rangesByMediaId` (source seconds) from `itemIds` through a single atomic `deleteSourceRanges`
+ * session command (one undo step, no partial failures). A refusal or engine error changes nothing.
  */
 export async function cutSourceRanges(
   itemIds: readonly string[],
@@ -306,40 +337,47 @@ export async function cutSourceRanges(
   if (!hasSessionBridge()) return { ...result, error: i18n.t('textCut.engineMissing') }
 
   const compositionId = useCompositionNavigationStore.getState().activeCompositionId
-  const removed = new Set<string>()
-  const added = new Set<string>()
+  const lockedField = plan.lockedTrackIds.length > 0 ? { locked_track_ids: plan.lockedTrackIds } : {}
+  const command: EditorCommand =
+    plan.cuts.length === 1
+      ? {
+          op: 'deleteSourceRanges',
+          ...(compositionId ? { composition_id: compositionId } : {}),
+          item_id: plan.cuts[0]!.itemId,
+          ranges: plan.cuts[0]!.ranges.map(({ start, end }) => ({ start, end })),
+          ripple_track_ids: plan.rippleTrackIds,
+          ...lockedField,
+        }
+      : {
+          op: 'deleteSourceRanges',
+          ...(compositionId ? { composition_id: compositionId } : {}),
+          cuts: plan.cuts.map((cut) => ({
+            item_id: cut.itemId,
+            ranges: cut.ranges.map(({ start, end }) => ({ start, end })),
+          })),
+          ripple_track_ids: plan.rippleTrackIds,
+          ...lockedField,
+        }
+
+  const before = new Map(useItemsStore.getState().items.map((item) => [item.id, item]))
+  const transitionsBefore = useTransitionsStore.getState().transitions
   try {
-    for (const cut of plan.cuts) {
-      const live = useItemsStore.getState().itemById[cut.itemId]
-      const window = live ? sourceWindow(live, useTimelineSettingsStore.getState().fps) : null
-      const ranges = window ? cut.ranges.filter((range) => recordFrames(window, range) !== null) : []
-      if (ranges.length === 0) continue
-      const command: EditorCommand = {
-        op: 'deleteSourceRanges',
-        ...(compositionId ? { composition_id: compositionId } : {}),
-        item_id: cut.itemId,
-        ranges: ranges.map(({ start, end }) => ({ start, end })),
-        ripple_track_ids: plan.rippleTrackIds,
-      }
-      const before = new Map(useItemsStore.getState().items.map((item) => [item.id, item]))
-      const transitionsBefore = useTransitionsStore.getState().transitions
-      const delta = await useSessionStore
-        .getState()
-        .dispatchCommand(command, { type: label, payload: { id: cut.itemId } })
-      if (!delta) throw new Error(i18n.t('textCut.engineMissing'))
-      reportSessionTransitionBreakages(delta, transitionsBefore)
-      result.cutClipCount += 1
-      for (const range of ranges) removed.add(`${cut.mediaId}:${range.index}`)
-      carryDisplayKeys(before)
-      for (const item of useItemsStore.getState().items) if (!before.has(item.id)) added.add(item.id)
-    }
+    const delta = await useSessionStore
+      .getState()
+      .dispatchCommand(command, { type: label, payload: { id: plan.cuts[0]!.itemId } })
+    if (!delta) throw new Error(i18n.t('textCut.engineMissing'))
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+    carryDisplayKeys(before)
+    result.cutClipCount = plan.cuts.length
+    result.removedRangeCount = plan.rangeCount
+    const { items, itemById } = useItemsStore.getState()
+    result.newItemIds = items
+      .filter((item) => !before.has(item.id) && !!itemById[item.id])
+      .map((item) => item.id)
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error)
   }
   if (result.cutClipCount > 0) useTimelineSettingsStore.getState().markDirty()
-  result.removedRangeCount = removed.size
-  const { itemById } = useItemsStore.getState()
-  result.newItemIds = Array.from(added).filter((id) => itemById[id])
   return result
 }
 

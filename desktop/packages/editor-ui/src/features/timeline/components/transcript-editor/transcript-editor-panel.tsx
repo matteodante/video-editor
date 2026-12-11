@@ -33,7 +33,7 @@ import {
 } from '@/features/timeline/deps/transcribe-dialog'
 import { cn } from '@/shared/ui/cn'
 import { createLogger } from '@/shared/logging/logger'
-import { needsTranscriptWordSeparator } from '@/shared/utils/transcript-text'
+import { joinTranscriptWords, needsTranscriptWordSeparator } from '@/shared/utils/transcript-text'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useClipboardStore } from '@/shared/state/clipboard'
@@ -49,6 +49,7 @@ import {
   type SourceRangeCutResult,
 } from '../../stores/actions/item-edit-actions'
 import {
+  clipRangesToItems,
   countIgnoredSpans,
   totalIgnoredSeconds,
   useTranscriptIgnoreStore,
@@ -132,7 +133,7 @@ interface TranscriptSegment {
   isClipStart: boolean
 }
 
-const SENTENCE_END = /[.?!]["')\]]?$/
+const SENTENCE_END = /[.?!…。！？]["')\]»”’」』）】》〉]*$/
 
 function buildSegments(
   tokens: readonly TranscriptToken[],
@@ -404,8 +405,12 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     return keys
   }, [tokens, ignoreRanges])
 
-  const ignoredSpanCount = useMemo(() => countIgnoredSpans(ignoreRanges), [ignoreRanges])
-  const ignoredSeconds = useMemo(() => totalIgnoredSeconds(ignoreRanges), [ignoreRanges])
+  const scopedIgnoreRanges = useMemo(
+    () => clipRangesToItems(ignoreRanges, transcriptableItems, timelineFps),
+    [ignoreRanges, transcriptableItems, timelineFps],
+  )
+  const ignoredSpanCount = useMemo(() => countIgnoredSpans(scopedIgnoreRanges), [scopedIgnoreRanges])
+  const ignoredSeconds = useMemo(() => totalIgnoredSeconds(scopedIgnoreRanges), [scopedIgnoreRanges])
 
   const hasQuery = query.trim().length > 0
   const searchResult = useMemo(
@@ -622,7 +627,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
       if (selectedSlice.length === 0 || isCutting) return
       const clones = buildTranscriptClipboardItems(selectedSlice, itemById, timelineFps)
       if (clones.length === 0) return
-      const text = selectedSlice.map((token) => token.text).join(' ')
+      const text = joinTranscriptWords(selectedSlice.map((token) => token.text))
       const count = selectedSlice.length
       const copy = (copyType: 'cut' | 'copy') => {
         const currentFrame = usePlaybackStore.getState().currentFrame
@@ -670,12 +675,12 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     selectedSlice.length > 0 && selectedSlice.every((token) => ignoredKeys.has(token.key))
 
   const handleApply = useCallback(async () => {
-    const marked = useTranscriptIgnoreStore.getState().ranges
-    if (Object.keys(marked).length === 0 || isCutting) return
+    if (Object.keys(scopedIgnoreRanges).length === 0 || isCutting) return
+    const targetItemIds = transcriptableItems.map((item) => item.id)
     setIsCutting(true)
     let result: SourceRangeCutResult | null = null
     try {
-      result = await useTranscriptIgnoreStore.getState().commit()
+      result = await useTranscriptIgnoreStore.getState().commit(targetItemIds)
     } catch (error) {
       logger.warn('Transcript apply failed', error)
       toast.error(t('transcript.toastRemoveFailed'))
@@ -689,18 +694,22 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     }
     const cutDone = finishCut(
       result,
-      new Set(Object.keys(marked)),
+      new Set(Object.keys(scopedIgnoreRanges)),
       t('transcript.toastRemoved', { count: result.removedRangeCount }),
     )
     if (cutDone || result.refusals.length === 0) {
       setAnchorIndex(-1)
       setFocusIndex(-1)
     }
-  }, [isCutting, t, finishCut])
+  }, [scopedIgnoreRanges, transcriptableItems, isCutting, t, finishCut])
 
   const handleRestoreAll = useCallback(() => {
-    useTranscriptIgnoreStore.getState().clear()
-  }, [])
+    if (scope === 'project') {
+      useTranscriptIgnoreStore.getState().clear()
+    } else if (Object.keys(scopedIgnoreRanges).length > 0) {
+      useTranscriptIgnoreStore.getState().restore(scopedIgnoreRanges)
+    }
+  }, [scope, scopedIgnoreRanges])
 
   const pauseSeconds = Number(pauseInput)
   const pauseValid = pauseInput.trim() !== '' && Number.isFinite(pauseSeconds) && pauseSeconds > 0

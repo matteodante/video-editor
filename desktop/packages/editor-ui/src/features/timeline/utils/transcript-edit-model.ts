@@ -101,7 +101,7 @@ export function buildTranscriptTokens(
 
 /** The engine's sentence rule (`ends_sentence`): a closing quote or bracket may follow the mark. */
 function endsSentence(text: string): boolean {
-  return /[.?!…]["')\]»”’]*$/.test(text.trim())
+  return /[.?!…。！？]["')\]»”’」』）】》〉]*$/.test(text.trim())
 }
 
 export function findActiveTokenIndex(
