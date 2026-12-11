@@ -1143,7 +1143,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
           style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineTracksHeaderHeight }}
         >
           <span
-            className="min-w-0 truncate text-xs text-muted-foreground font-mono uppercase tracking-[0.12em]"
+            className="min-w-0 truncate text-xs font-medium text-muted-foreground"
             title={t('editor.audioMeters.meters')}
           >
             {t('editor.audioMeters.meters')}
@@ -1153,7 +1153,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
 
         <div className="flex-1 px-2 py-3 min-h-0">
           <div className="h-full rounded-md border border-border/50 bg-black/30 px-2 py-3 shadow-[inset_0_1px_4px_rgba(0,0,0,0.4)]">
-            <div className="mb-3 text-center text-[10px] uppercase tracking-[0.22em] text-muted-foreground font-mono">
+            <div className="mb-3 text-center text-[11px] font-medium text-muted-foreground">
               Master
             </div>
 

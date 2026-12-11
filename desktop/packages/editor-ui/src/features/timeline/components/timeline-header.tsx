@@ -492,7 +492,7 @@ export const TimelineHeader = memo(function TimelineHeader({
       {/* Left: Title */}
       <div className="flex min-w-0 shrink-0 items-center gap-1.5">
         <h2
-          className="text-xs font-semibold tracking-wide uppercase text-muted-foreground flex items-center gap-1.5"
+          className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"
           title={t('timeline.header.title')}
         >
           <Film className="w-3 h-3 shrink-0" />

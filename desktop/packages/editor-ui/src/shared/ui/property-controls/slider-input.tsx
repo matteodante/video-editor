@@ -604,9 +604,9 @@ export const SliderInput = memo(function SliderInput({
           'relative flex items-center h-6 rounded-sm overflow-hidden select-none touch-none outline-none',
           'bg-secondary/70 border border-input/80',
           'transition-colors duration-100',
-          'focus-visible:border-sky-400/70 focus-visible:ring-1 focus-visible:ring-sky-400/30',
-          isActive && 'border-sky-400/45 bg-secondary',
-          isDragging && 'border-sky-400',
+          'focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/30',
+          isActive && 'border-primary/45 bg-secondary',
+          isDragging && 'border-primary',
           disabled && 'opacity-50 pointer-events-none',
           !disabled && 'cursor-ew-resize',
         )}
@@ -625,10 +625,10 @@ export const SliderInput = memo(function SliderInput({
           className={cn(
             'absolute inset-y-0 left-0 pointer-events-none transition-colors duration-100',
             isDragging
-              ? 'bg-sky-500/25 border-r border-sky-400/70'
+              ? 'bg-primary/24 border-r border-primary/70'
               : isActive
-                ? 'bg-sky-500/18 border-r border-sky-400/45'
-                : 'bg-sky-500/12',
+                ? 'bg-primary/18 border-r border-primary/45'
+                : 'bg-primary/12',
           )}
           style={{ width: `${currentFillPct}%` }}
         />
@@ -648,7 +648,7 @@ export const SliderInput = memo(function SliderInput({
             autoComplete="off"
             data-bwignore="true"
             inputMode="text"
-            className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-16 h-5 text-[11px] font-mono tabular-nums text-foreground text-right bg-background border border-sky-400 rounded-sm px-1 outline-none"
+            className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-16 h-5 text-[11px] font-mono tabular-nums text-foreground text-right bg-background border border-primary rounded-sm px-1 outline-none"
             value={inputValue}
             onChange={handleInputChange}
             onKeyDown={handleInputKeyDown}
@@ -664,7 +664,7 @@ export const SliderInput = memo(function SliderInput({
               'cursor-ew-resize transition-colors duration-100',
               isMixed && localValue === null
                 ? 'text-muted-foreground/75'
-                : 'text-sky-400 hover:text-sky-300 hover:underline decoration-sky-400/60 underline-offset-2',
+                : 'text-foreground hover:text-primary hover:underline decoration-primary/60 underline-offset-2',
             )}
           >
             {displayValue}

@@ -195,7 +195,7 @@ const MediaTypeGroupBase = memo(function MediaTypeGroupBase({
           )}
         />
         <Icon className="w-3 h-3 text-muted-foreground" />
-        <span className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {label}
         </span>
         <span className="text-[10px] tabular-nums text-muted-foreground">{items.length}</span>

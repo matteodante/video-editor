@@ -903,7 +903,7 @@ export const LayoutSection = memo(function LayoutSection({
               className={cn(
                 'h-7 flex-1 gap-1 px-2 text-xs',
                 demixValue(flipHorizontal, false) &&
-                  'border-sky-500/50 bg-sky-500/15 text-sky-300 hover:bg-sky-500/20',
+                  'border-primary/50 bg-primary/15 text-primary hover:bg-primary/20',
               )}
               onClick={() => handleFlipHorizontalChange(!demixValue(flipHorizontal, false))}
               aria-pressed={flipHorizontal === 'mixed' ? 'mixed' : demixValue(flipHorizontal, false)}
@@ -928,7 +928,7 @@ export const LayoutSection = memo(function LayoutSection({
               className={cn(
                 'h-7 flex-1 gap-1 px-2 text-xs',
                 demixValue(flipVertical, false) &&
-                  'border-sky-500/50 bg-sky-500/15 text-sky-300 hover:bg-sky-500/20',
+                  'border-primary/50 bg-primary/15 text-primary hover:bg-primary/20',
               )}
               onClick={() => handleFlipVerticalChange(!demixValue(flipVertical, false))}
               aria-pressed={flipVertical === 'mixed' ? 'mixed' : demixValue(flipVertical, false)}

@@ -477,7 +477,7 @@ const ChannelStrip = memo(function ChannelStrip({
       <div className={`flex flex-1 flex-col items-center ${expanded ? 'px-1' : 'px-0.5'}`}>
         {/* Track name */}
         <div
-          className={`w-full text-center uppercase tracking-wider text-muted-foreground/80 truncate px-0.5 py-1 leading-tight ${expanded ? 'text-[11px]' : 'text-[10px]'}`}
+          className={`w-full text-center font-medium text-muted-foreground/80 truncate px-0.5 py-1 leading-tight ${expanded ? 'text-[11px]' : 'text-[10px]'}`}
           title={track.name}
         >
           {track.name}
@@ -486,10 +486,10 @@ const ChannelStrip = memo(function ChannelStrip({
         <div className="flex w-full justify-center py-0.5 shrink-0">
           <button
             type="button"
-            className={`min-w-[28px] rounded-[3px] px-2 py-0.5 text-[9px] font-semibold tracking-[0.14em] transition-colors ${
+            className={`min-w-[28px] rounded-[3px] px-2 py-0.5 text-[9px] font-semibold transition-colors ${
               eqActive
-                ? 'border border-sky-400/50 bg-sky-500/15 text-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.22)]'
-                : 'border border-transparent bg-muted/30 text-muted-foreground/45 hover:bg-sky-500/10 hover:text-sky-300'
+                ? 'border border-primary/50 bg-primary/15 text-primary'
+                : 'border border-transparent bg-muted/30 text-muted-foreground/60 hover:bg-secondary hover:text-foreground'
             } ${!onEqToggle ? 'pointer-events-none opacity-50' : ''}`}
             onClick={handleEqClick}
             aria-label={`EQ ${track.name}`}
@@ -765,16 +765,16 @@ const BusMeter = memo(function BusMeter({
       {/* Inset panel */}
       <div className="flex flex-col items-center h-full w-full rounded-[3px] bg-black/30 shadow-[inset_0_1px_3px_rgba(0,0,0,0.4)] border border-border/20 px-1">
         {/* Label */}
-        <div className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground/70 py-1 leading-tight font-mono whitespace-nowrap">
+        <div className="text-[10px] font-medium text-muted-foreground/80 py-1 leading-tight font-mono whitespace-nowrap">
           Bus 1
         </div>
         <div className="flex justify-center py-0.5 shrink-0">
           <button
             type="button"
-            className={`min-w-[28px] rounded-[3px] px-2 py-0.5 text-[9px] font-semibold tracking-[0.14em] transition-colors ${
+            className={`min-w-[28px] rounded-[3px] px-2 py-0.5 text-[9px] font-semibold transition-colors ${
               eqActive
-                ? 'border border-sky-400/50 bg-sky-500/15 text-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.22)]'
-                : 'border border-transparent bg-muted/30 text-muted-foreground/45 hover:bg-sky-500/10 hover:text-sky-300'
+                ? 'border border-primary/50 bg-primary/15 text-primary'
+                : 'border border-transparent bg-muted/30 text-muted-foreground/60 hover:bg-secondary hover:text-foreground'
             } ${!onEqToggle ? 'pointer-events-none opacity-50' : ''}`}
             onClick={onEqToggle}
             aria-label="EQ Bus 1"

@@ -665,7 +665,7 @@
       "matchSize": "Match Size"
     },
     "editor": {
-      "appLabel": "Video Editor Video Editor",
+      "appLabel": "Video Editor",
       "upgrading": "Upgrading project…",
       "backupCreated": "Backup created before upgrade",
       "backupFailed": "Failed to create backup before upgrade",

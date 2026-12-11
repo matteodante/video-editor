@@ -28,7 +28,7 @@ export function ProjectTemplatePicker({
             type="button"
             aria-pressed={isSelected}
             onClick={() => onSelectTemplate(template)}
-            className={`group relative flex flex-col gap-3 p-4 panel-bg border rounded-lg transition-[transform,border-color,box-shadow] duration-150 active:scale-[0.98] hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5 ${
+            className={`group relative flex flex-col gap-3 p-4 panel-bg border rounded-lg transition-[transform,border-color] duration-150 active:scale-[0.98] hover:border-primary/50 ${
               isSelected ? 'border-primary ring-2 ring-primary/30' : 'border-border'
             }`}
           >
@@ -52,13 +52,13 @@ export function ProjectTemplatePicker({
 
             {/* Template Info */}
             <div className="flex-1 text-left">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+              <p className="text-xs font-medium text-muted-foreground">
                 {template.platform}
               </p>
               <h3 className="font-medium text-sm text-foreground group-hover:text-primary transition-colors mt-1">
                 {template.name}
               </h3>
-              <p className="text-xs text-muted-foreground mt-2">
+              <p className="text-xs text-muted-foreground tabular-nums mt-2">
                 {resolution}
                 <span className="mx-1">•</span>
                 {aspectRatio}
@@ -72,7 +72,7 @@ export function ProjectTemplatePicker({
           type="button"
           aria-pressed={isCustomSelected}
           onClick={onSelectCustom}
-          className={`group relative flex flex-col gap-3 p-4 panel-bg border rounded-lg transition-[transform,border-color,box-shadow] duration-150 active:scale-[0.98] hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5 ${
+          className={`group relative flex flex-col gap-3 p-4 panel-bg border rounded-lg transition-[transform,border-color] duration-150 active:scale-[0.98] hover:border-primary/50 ${
             isCustomSelected ? 'border-primary ring-2 ring-primary/30' : 'border-border'
           }`}
         >
@@ -92,7 +92,7 @@ export function ProjectTemplatePicker({
             />
           </div>
           <div className="flex-1 text-left">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+            <p className="text-xs font-medium text-muted-foreground">
               {t('projects.templatePicker.custom')}
             </p>
             <h3

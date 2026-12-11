@@ -160,7 +160,7 @@ describe('SliderInput AE styling & accessibility', () => {
     expect(html).toContain('aria-valuemax="100"')
     expect(html).toContain('aria-valuenow="42"')
     expect(html).toContain('h-6')
-    expect(html).toContain('text-sky-400')
+    expect(html).toContain('text-foreground')
     expect(html).toContain('cursor-ew-resize')
     expect(html).toContain('42%')
 

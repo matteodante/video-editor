@@ -1397,13 +1397,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         className={cn(
                           'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group text-left',
                           hasSelectedVideoClip
-                            ? 'border-border bg-secondary/30 hover:bg-secondary/50 hover:border-sky-400/60'
+                            ? 'border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50'
                             : 'border-border/60 bg-secondary/15 opacity-75 hover:opacity-95',
                         )}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-7 h-7 rounded border border-border bg-sky-500/10 flex items-center justify-center flex-shrink-0">
-                            <Gauge className="w-3.5 h-3.5 text-sky-400" />
+                          <div className="w-7 h-7 rounded border border-border bg-secondary flex items-center justify-center flex-shrink-0">
+                            <Gauge className="w-3.5 h-3.5 text-muted-foreground" />
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-medium text-foreground truncate">
@@ -1423,7 +1423,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                           </div>
                         </div>
                         {isTwixtorActive && (
-                          <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-400">
+                          <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[9px] font-medium text-primary">
                             {t('editor.mediaSidebar.active', { defaultValue: 'Active' })}
                           </span>
                         )}
@@ -1440,13 +1440,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         className={cn(
                           'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group text-left',
                           hasSelectedVideoClip
-                            ? 'border-border bg-secondary/30 hover:bg-secondary/50 hover:border-sky-400/60'
+                            ? 'border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50'
                             : 'border-border/60 bg-secondary/15 opacity-75 hover:opacity-95',
                         )}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-7 h-7 rounded border border-border bg-sky-500/10 flex items-center justify-center flex-shrink-0">
-                            <Wind className="w-3.5 h-3.5 text-sky-400" />
+                          <div className="w-7 h-7 rounded border border-border bg-secondary flex items-center justify-center flex-shrink-0">
+                            <Wind className="w-3.5 h-3.5 text-muted-foreground" />
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-medium text-foreground truncate">
@@ -1466,7 +1466,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                           </div>
                         </div>
                         {isRsmbActive && (
-                          <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-400">
+                          <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[9px] font-medium text-primary">
                             {t('editor.mediaSidebar.active', { defaultValue: 'Active' })}
                           </span>
                         )}
@@ -1586,7 +1586,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         setEffectsSearchQuery('')
                         effectsSearchInputRef.current?.focus()
                       }}
-                      className="text-xs text-sky-400 hover:text-sky-300 hover:underline"
+                      className="text-xs text-primary hover:underline"
                     >
                       {t('editor.mediaSidebar.clearSearch', { defaultValue: 'Clear search' })}
                     </button>
