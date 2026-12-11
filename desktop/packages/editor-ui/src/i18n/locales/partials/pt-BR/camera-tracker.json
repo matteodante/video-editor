@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "Rastreador de Câmera 3D",
+    "actions": {
+      "trackCamera": "Rastrear Câmera",
+      "cancel": "Cancelar",
+      "reset": "Redefinir",
+      "close": "Concluir"
+    },
+    "focal": {
+      "label": "Lente",
+      "auto": "Estimativa automática",
+      "fixed": "Distância focal fixa"
+    },
+    "display": {
+      "pointSize": "Tamanho do ponto",
+      "colorBy": "Cor",
+      "depth": "Profundidade",
+      "error": "Erro"
+    },
+    "stages": {
+      "extractingFeatures": "Extraindo pontos de rastreamento 2D...",
+      "initializing": "Estimando estrutura 3D inicial...",
+      "resectioning": "Resolvendo poses da câmera por quadro...",
+      "bundleAdjustment": "Refinando ajuste de feixes 3D...",
+      "finalizing": "Finalizando solução da câmera..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} pontos 3D · {{frames}} quadros · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "Definir plano de solo e origem",
+      "createNullAndCamera": "Criar Nulo 3D e Câmera",
+      "createTextAndCamera": "Criar Texto 3D e Câmera",
+      "createShadowCatcher": "Criar Receptor de Sombras"
+    }
+  }
+}

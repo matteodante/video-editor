@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "3D Kamera İzleyici",
+    "actions": {
+      "trackCamera": "Kamerayı İzle",
+      "cancel": "İptal",
+      "reset": "Sıfırla",
+      "close": "Bitti"
+    },
+    "focal": {
+      "label": "Lens",
+      "auto": "Otomatik Tahmin",
+      "fixed": "Sabit Odak Uzaklığı"
+    },
+    "display": {
+      "pointSize": "Nokta Boyutu",
+      "colorBy": "Renk",
+      "depth": "Derinlik",
+      "error": "Hata"
+    },
+    "stages": {
+      "extractingFeatures": "2D izleme özellikleri çıkarılıyor...",
+      "initializing": "İlk 3D yapı tahmin ediliyor...",
+      "resectioning": "Kare başına kamera pozları çözülüyor...",
+      "bundleAdjustment": "3D demet dengeleme iyileştiriliyor...",
+      "finalizing": "Kamera çözümü tamamlanıyor..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} 3D nokta · {{frames}} kare · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "Zemin Düzlemi ve Orijini Ayarla",
+      "createNullAndCamera": "3D Boş Nesne ve Kamera Oluştur",
+      "createTextAndCamera": "3D Metin ve Kamera Oluştur",
+      "createShadowCatcher": "Gölge Yakalayıcı Oluştur"
+    }
+  }
+}

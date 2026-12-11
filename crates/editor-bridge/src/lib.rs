@@ -5,6 +5,7 @@
 
 pub mod audio_plugins;
 pub mod bridge_ops;
+pub mod camera_track;
 pub mod captions;
 pub mod interchange;
 pub mod multicam;

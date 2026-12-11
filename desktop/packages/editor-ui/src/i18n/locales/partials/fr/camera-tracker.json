@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "Suivi de caméra 3D",
+    "actions": {
+      "trackCamera": "Suivre la caméra",
+      "cancel": "Annuler",
+      "reset": "Réinitialiser",
+      "close": "Terminé"
+    },
+    "focal": {
+      "label": "Objectif",
+      "auto": "Estimation auto",
+      "fixed": "Focale fixe"
+    },
+    "display": {
+      "pointSize": "Taille des points",
+      "colorBy": "Couleur",
+      "depth": "Profondeur",
+      "error": "Erreur"
+    },
+    "stages": {
+      "extractingFeatures": "Extraction des points de suivi 2D...",
+      "initializing": "Estimation de la structure 3D initiale...",
+      "resectioning": "Calcul des poses caméra par image...",
+      "bundleAdjustment": "Affinage par ajustement de faisceaux 3D...",
+      "finalizing": "Finalisation de la solution caméra..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} points 3D · {{frames}} images · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "Définir le plan au sol et l'origine",
+      "createNullAndCamera": "Créer un nul 3D et une caméra",
+      "createTextAndCamera": "Créer un texte 3D et une caméra",
+      "createShadowCatcher": "Créer un capteur d'ombres"
+    }
+  }
+}

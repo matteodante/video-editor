@@ -1,0 +1,39 @@
+{
+  "cameraTracker": {
+    "title": "3D Camera Tracker",
+    "actions": {
+      "trackCamera": "Track Camera",
+      "cancel": "Cancel",
+      "reset": "Reset",
+      "close": "Done"
+    },
+    "focal": {
+      "label": "Lens",
+      "auto": "Auto Estimate",
+      "fixed": "Fixed Focal Length"
+    },
+    "display": {
+      "pointSize": "Point Size",
+      "colorBy": "Color",
+      "depth": "Depth",
+      "error": "Error"
+    },
+    "stages": {
+      "extractingFeatures": "Extracting 2D track features...",
+      "initializing": "Estimating initial 3D structure...",
+      "resectioning": "Solving per-frame camera poses...",
+      "bundleAdjustment": "Refining 3D bundle adjustment...",
+      "finalizing": "Finalizing camera solve..."
+    },
+    "status": {
+      "rmsBadge": "RMS {{rms}} px",
+      "summary": "{{points}} 3D points · {{frames}} frames · {{focalMm}} mm"
+    },
+    "contextMenu": {
+      "setGroundPlane": "Set Ground Plane & Origin",
+      "createNullAndCamera": "Create 3D Null & Camera",
+      "createTextAndCamera": "Create 3D Text & Camera",
+      "createShadowCatcher": "Create Shadow Catcher"
+    }
+  }
+}
