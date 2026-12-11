@@ -124,7 +124,9 @@ fn parametric_eq_hits_band_center_targets_and_zips_smoothly() {
     let mut cont = sine_interleaved(1_000.0, 1_024, 0.25, 0.0);
     eq.process_block(&mut cont);
     let max_diff = cont
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|f| f[0])
         .collect::<Vec<_>>()
         .windows(2)
@@ -425,10 +427,10 @@ fn voice_isolation_improves_snr_by_at_least_6db_while_preserving_speech() {
         // Skip first 0.55 s warmup and trailing edge.
         let start = (SR * 0.55) as usize;
         let end = frames.saturating_sub(latency + 512);
-        for i in start..end {
+        for (i, &is_speech) in speech_mask.iter().enumerate().take(end).skip(start) {
             let o = i + latency;
             let p = 0.5 * (sig[o * 2] * sig[o * 2] + sig[o * 2 + 1] * sig[o * 2 + 1]);
-            if speech_mask[i] {
+            if is_speech {
                 speech_sq += p;
                 speech_n += 1;
             } else {
