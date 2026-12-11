@@ -457,6 +457,28 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/text-animator.json` | `v2` | text animator and text-on-path strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/text-animator.json` | `v2` | text animator and text-on-path strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/text-animator.json` | `v2` | text animator and text-on-path strings |
+| `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/` | `v2` | native 2.5D/3D viewport gizmos (translate/rotate/scale/orbit/pan/dolly), camera view switcher, 3D inspector, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/scene3d.json` | `v2` | 3D layers, virtual cameras, DoF, and multi-view strings |
+| `desktop/packages/editor-ui/src/features/export/components/interchange/` | `v2` | OTIO, FCPXML 1.10, CMX 3600 EDL, and Audio-Stem AAF interchange dialog, warnings summary, and Vitest specs |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/interchange.json` | `v2` | OTIO, FCPXML, EDL, and AAF interchange strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/roto.json` | `v2` | chroma/luma keyer matte view and AI roto strings |

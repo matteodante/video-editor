@@ -923,6 +923,7 @@ impl ProjectBuilder {
             effects: Vec::new(),
             layer_styles: Vec::new(),
             is_guide: false,
+            collapse_transformations: false,
             auto_orient: Default::default(),
             time_remap: None,
             parent: None,
@@ -1049,6 +1050,7 @@ impl ProjectBuilder {
             audio: self.audio,
             last_end,
             audio_buses: Vec::new(),
+            cameras: Vec::new(),
         };
         let project = Project {
             width: self.width,

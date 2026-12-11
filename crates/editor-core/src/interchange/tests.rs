@@ -128,6 +128,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             effects,
             layer_styles: Vec::new(),
             is_guide: false,
+            collapse_transformations: false,
             auto_orient: Default::default(),
             time_remap: None,
             parent: None,
@@ -281,6 +282,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
         audio,
         last_end: 270,
         audio_buses: Vec::new(),
+        cameras: Vec::new(),
     };
     let project = Project {
         width: 1920,
@@ -916,6 +918,7 @@ fn interchange_500_clip_perf() {
             effects: Vec::new(),
             layer_styles: Vec::new(),
             is_guide: false,
+            collapse_transformations: false,
             auto_orient: Default::default(),
             time_remap: None,
             parent: None,
@@ -998,6 +1001,7 @@ fn interchange_500_clip_perf() {
             audio,
             last_end,
             audio_buses: Vec::new(),
+            cameras: Vec::new(),
         },
         compositions: HashMap::new(),
         media,
