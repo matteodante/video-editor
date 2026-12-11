@@ -5,6 +5,7 @@
 
 pub mod bridge_ops;
 pub mod captions;
+pub mod render_queue;
 pub mod tracker;
 pub mod transcribe;
 
@@ -2685,6 +2686,8 @@ pub struct ExportJobRequestJs {
     pub overwrite: Option<bool>,
     /// `pq` or `hlg` for a 10-bit HDR HEVC export through a colour-managed project's HDR view.
     pub hdr: Option<String>,
+    /// `none`, `straight`, or `premultiplied` for alpha-capable codecs (`prores_4444`, `webm_vp9_alpha`, EXR/PNG).
+    pub alpha_mode: Option<String>,
 }
 
 #[derive(Clone)]
@@ -2792,7 +2795,7 @@ pub fn export_capabilities() -> ExportCapabilitiesJs {
 #[napi]
 pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
     use editor_engine::export::{
-        ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, export_project_with_hooks,
+        ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, export_project_with_alpha_hooks,
     };
 
     let project = Project::parse_for_render(&req.project_json).map_err(|e| reason(e.0))?;
@@ -2804,6 +2807,11 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
             req.audio_codec
         ))
     })?;
+    let alpha_mode = match req.alpha_mode.as_deref() {
+        Some(raw) => editor_types::AlphaMode::parse(raw)
+            .ok_or_else(|| reason(format!("unsupported export alpha mode: {raw}")))?,
+        None => codec.default_alpha_mode(),
+    };
     let from = req.from_frame.unwrap_or(0).max(0);
     let to = req
         .to_frame
@@ -2823,7 +2831,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
     {
         std::fs::create_dir_all(parent).map_err(reason)?;
     }
-    if req.overwrite.unwrap_or(false) && out_path.exists() {
+    if req.overwrite.unwrap_or(false) && !codec.is_image_sequence() && out_path.is_file() {
         std::fs::remove_file(&out_path).map_err(reason)?;
     }
     let mut merged_media = project.media.clone();
@@ -2896,13 +2904,14 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         .spawn(move || {
             let run = || -> std::result::Result<editor_engine::export::ExportSummary, String> {
                 let dev = EngineDevice::new()?;
-                export_project_with_hooks(
+                export_project_with_alpha_hooks(
                     &dev.gpu,
                     &project,
                     media_files,
                     from..to,
                     &out_path,
                     &options,
+                    alpha_mode,
                     &hooks,
                     &cancel,
                     |p| {

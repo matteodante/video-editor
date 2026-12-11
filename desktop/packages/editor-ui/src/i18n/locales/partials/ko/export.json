@@ -130,7 +130,25 @@
       "presetMasterProres": "마스터 ProRes",
       "presetMasterHevc10": "마스터 HEVC 10비트",
       "presetNumbers": "{{width}}x{{height}} · {{fps}} fps · {{codec}} · {{bitrate}} Mbps · {{bitDepth}}비트",
-      "webLimits": "이 웹 버전은 8비트 H.265만 내보낼 수 있습니다. ProRes와 10비트는 지원되지 않습니다."
+      "webLimits": "이 웹 버전은 8비트 H.265만 내보낼 수 있습니다. ProRes와 10비트는 지원되지 않습니다.",
+      "alphaMode": "알파 채널",
+      "alphaModeHint": "부동소수점 RGBA 컴포지터에서 어두운 테두리 없이 투명도를 그대로 유지합니다.",
+      "alphaModeNone": "없음 (불투명)",
+      "alphaModeStraight": "스트레이트 (비곱셈)",
+      "alphaModePremultiplied": "프리멀티플라이드",
+      "alphaBadge": {
+        "straight": "알파 (스트레이트)",
+        "premultiplied": "알파 (프리멀티플라이드)"
+      },
+      "presetProres4444Alpha": "ProRes 4444 (알파)",
+      "presetWebmVp9Alpha": "WebM VP9 (알파)",
+      "presetOpenExr16f": "OpenEXR 16비트 Half 시퀀스",
+      "presetOpenExr32f": "OpenEXR 32비트 Float 시퀀스",
+      "presetPngSequence16": "PNG 16비트 RGBA 시퀀스",
+      "presetDnxHrHq": "DNxHR HQ",
+      "presetDnxHrHqx": "DNxHR HQX 10비트",
+      "presetDnxHr444": "DNxHR 444 10비트",
+      "presetAv1": "AV1 배포"
     },
     "videoContainer": {
       "mp4": "광범위한 지원, 공유에 적합",

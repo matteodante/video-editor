@@ -349,6 +349,7 @@ fn main() -> ExitCode {
                     let audio_bit_rate = number("--audio-bitrate", None)?.map(|v| v.round() as i64);
                     let codec = flag("--codec");
                     let audio_codec = flag("--audio-codec");
+                    let alpha = flag("--alpha");
                     let hdr = flag("--hdr");
                     let media = media_flags(&args)?;
                     export(
@@ -365,13 +366,17 @@ fn main() -> ExitCode {
                         audio_bit_rate,
                         codec.as_deref(),
                         audio_codec.as_deref(),
+                        alpha.as_deref(),
                         hdr.as_deref(),
                     )
                 })()
                 .map_err(CliError::from)
             }
-            None => Err(CliError::from("export needs --out <file.mp4|.mov>")),
+            None => Err(CliError::from(
+                "export needs --out <file.mp4|.mov|.webm|sequence-dir>",
+            )),
         },
+        Some("render-queue") => run_render_queue(&args[1..]).map_err(CliError::from),
         _ => Err(CliError::from(USAGE)),
     };
     match result {
@@ -387,7 +392,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file|dir> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq|prores_4444|webm_vp9_alpha|exr_16f|exr_32f|png_8|png_16|dnxhr_hq|dnxhr_hqx|dnxhr_444|av1] [--audio-codec aac|pcm_s16le|pcm_s24le|opus|none] [--alpha none|straight|premultiplied] [--hdr pq|hlg] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]\n       editor render-queue <list|enqueue|run|cancel|retry|remove|clear-completed> --store <render-queue.json> [...]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -426,10 +431,11 @@ fn export(
     audio_bit_rate: Option<i64>,
     codec: Option<&str>,
     audio_codec: Option<&str>,
+    alpha: Option<&str>,
     hdr: Option<&str>,
 ) -> Result<(), String> {
     use editor_engine::export::{
-        ExportAudioCodec, ExportCodec, ExportHdr, ExportOptions, export_project_with_options,
+        ExportAudioCodec, ExportCodec, ExportHdr, ExportOptions, export_project_with_alpha_options,
     };
     let text = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
@@ -451,6 +457,12 @@ fn export(
         Some(c) => ExportCodec::from_str_id(c).ok_or_else(|| format!("unknown --codec {c:?}"))?,
         None => ExportCodec::HevcMain10,
     };
+    let parsed_alpha = match alpha {
+        Some(a) => editor_types::AlphaMode::parse(a).ok_or_else(|| {
+            format!("unknown --alpha {a:?} (expected none, straight, premultiplied)")
+        })?,
+        None => parsed_codec.default_alpha_mode(),
+    };
     let has_audio = project
         .audio()
         .map(|a| !a.clips.is_empty())
@@ -460,7 +472,7 @@ fn export(
             .ok_or_else(|| format!("unknown --audio-codec {a:?}"))?,
         None => {
             if has_audio {
-                ExportAudioCodec::Aac
+                parsed_codec.default_audio_codec()
             } else {
                 ExportAudioCodec::None
             }
@@ -480,13 +492,14 @@ fn export(
     let gpu = Gpu::new(false)?;
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let started = std::time::Instant::now();
-    let done = export_project_with_options(
+    let done = export_project_with_alpha_options(
         &gpu,
         &project,
         resolved_media,
         from..to,
         out,
         &options,
+        parsed_alpha,
         &cancel,
         |_| {},
     )?;
@@ -502,13 +515,14 @@ fn export(
         })
         .unwrap_or_default();
     println!(
-        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second, {} working format{loudness})",
+        "editor: {} frames of {} exported to {} ({}x{}, {}, alpha={}, audio={}, {} audio samples, {} bytes, {:.1} frames a second, {} working format{loudness})",
         done.frames,
         project_file.display(),
         out.display(),
         done.size.0,
         done.size.1,
         done.codec.as_str(),
+        parsed_alpha.as_str(),
         done.audio_codec.as_str(),
         done.audio_samples,
         done.bytes,
@@ -516,6 +530,194 @@ fn export(
         done.working_format.as_str()
     );
     Ok(())
+}
+
+fn run_render_queue(args: &[String]) -> Result<(), String> {
+    use editor_engine::export::{ExportAudioCodec, ExportCodec, ExportHdr};
+    use editor_engine::render_queue::{DefaultExportExecutor, RenderQueue, RenderQueueJobSpec};
+
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let store = flag("--store").ok_or("render-queue needs --store <render-queue.json>")?;
+    let store_path = PathBuf::from(&store);
+    let sub = args.first().map(String::as_str).unwrap_or("");
+    match sub {
+        "list" => {
+            let q = RenderQueue::open_with_executor(
+                &store_path,
+                std::sync::Arc::new(DefaultExportExecutor::default()),
+                false,
+            )?;
+            let json = serde_json::to_string_pretty(&q.snapshot())
+                .map_err(|e| format!("serialize render queue: {e}"))?;
+            println!("{json}");
+            Ok(())
+        }
+        "enqueue" => {
+            let project_arg = args
+                .get(1)
+                .filter(|a| !a.starts_with("--"))
+                .ok_or("render-queue enqueue needs <project.json>")?;
+            let out = flag("--out").ok_or("render-queue enqueue needs --out <file|dir>")?;
+            let project_file = Path::new(project_arg);
+            let text = std::fs::read_to_string(project_file)
+                .map_err(|e| format!("{}: {e}", project_file.display()))?;
+            let project = Project::parse_for_render(&text).map_err(|e| e.0)?;
+            let explicit_media = media_flags(args)?;
+            let resolved_media = resolve_project_media(project_file, &project, &explicit_media);
+            let codec = match flag("--codec") {
+                Some(c) => {
+                    ExportCodec::from_str_id(&c).ok_or_else(|| format!("unknown --codec {c:?}"))?
+                }
+                None => ExportCodec::HevcMain10,
+            };
+            let alpha = match flag("--alpha") {
+                Some(a) => editor_types::AlphaMode::parse(&a)
+                    .ok_or_else(|| format!("unknown --alpha {a:?}"))?,
+                None => codec.default_alpha_mode(),
+            };
+            let has_audio = project
+                .audio()
+                .map(|a| !a.clips.is_empty())
+                .unwrap_or(false);
+            let audio_codec = match flag("--audio-codec") {
+                Some(a) => ExportAudioCodec::from_str_id(&a)
+                    .ok_or_else(|| format!("unknown --audio-codec {a:?}"))?,
+                None => {
+                    if has_audio {
+                        codec.default_audio_codec()
+                    } else {
+                        ExportAudioCodec::None
+                    }
+                }
+            };
+            let hdr = flag("--hdr")
+                .map(|h| ExportHdr::from_str_id(&h).ok_or_else(|| format!("unknown --hdr {h:?}")))
+                .transpose()?
+                .map(|h| h.as_str().to_string());
+            let parse_i64 = |name: &str| -> Result<Option<i64>, String> {
+                flag(name)
+                    .map(|v| {
+                        v.parse::<i64>()
+                            .map_err(|_| format!("{name} wants integer, got {v:?}"))
+                    })
+                    .transpose()
+            };
+            let parse_u32 = |name: &str| -> Result<Option<u32>, String> {
+                flag(name)
+                    .map(|v| {
+                        v.parse::<u32>()
+                            .map_err(|_| format!("{name} wants integer, got {v:?}"))
+                    })
+                    .transpose()
+            };
+            let name = flag("--name").unwrap_or_else(|| {
+                Path::new(&out)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Export")
+                    .to_string()
+            });
+            let spec = RenderQueueJobSpec {
+                name,
+                project_id: None,
+                project_json: text,
+                media_files: resolved_media,
+                out_path: PathBuf::from(&out),
+                codec: codec.as_str().to_string(),
+                audio_codec: audio_codec.as_str().to_string(),
+                alpha_mode: alpha.as_str().to_string(),
+                hdr,
+                width: parse_u32("--width")?,
+                height: parse_u32("--height")?,
+                bits_per_pixel: 0.25,
+                bit_rate: parse_i64("--bitrate")?,
+                audio_bit_rate: parse_i64("--audio-bitrate")?.unwrap_or(192_000),
+                from_frame: parse_i64("--from")?,
+                to_frame: parse_i64("--to")?,
+                overwrite: true,
+            };
+            let q = RenderQueue::open_with_executor(
+                &store_path,
+                std::sync::Arc::new(DefaultExportExecutor::default()),
+                false,
+            )?;
+            let job = q.enqueue(spec)?;
+            let json = serde_json::to_string_pretty(&job)
+                .map_err(|e| format!("serialize queued job: {e}"))?;
+            println!("{json}");
+            Ok(())
+        }
+        "run" => {
+            let q = RenderQueue::open(&store_path)?;
+            q.set_paused(false)?;
+            loop {
+                let snap = q.snapshot();
+                let pending = snap
+                    .jobs
+                    .iter()
+                    .any(|j| matches!(j.status.as_str(), "queued" | "running"));
+                if !pending {
+                    let json = serde_json::to_string_pretty(&snap)
+                        .map_err(|e| format!("serialize render queue: {e}"))?;
+                    println!("{json}");
+                    q.shutdown();
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+        "cancel" => {
+            let id = flag("--id").ok_or("render-queue cancel needs --id <job-id>")?;
+            let q = RenderQueue::open_with_executor(
+                &store_path,
+                std::sync::Arc::new(DefaultExportExecutor::default()),
+                false,
+            )?;
+            let ok = q.cancel(&id)?;
+            println!("{{\"cancelled\":{ok}}}");
+            Ok(())
+        }
+        "retry" => {
+            let id = flag("--id").ok_or("render-queue retry needs --id <job-id>")?;
+            let q = RenderQueue::open_with_executor(
+                &store_path,
+                std::sync::Arc::new(DefaultExportExecutor::default()),
+                false,
+            )?;
+            let ok = q.retry(&id)?;
+            println!("{{\"retried\":{ok}}}");
+            Ok(())
+        }
+        "remove" => {
+            let id = flag("--id").ok_or("render-queue remove needs --id <job-id>")?;
+            let q = RenderQueue::open_with_executor(
+                &store_path,
+                std::sync::Arc::new(DefaultExportExecutor::default()),
+                false,
+            )?;
+            let ok = q.remove(&id)?;
+            println!("{{\"removed\":{ok}}}");
+            Ok(())
+        }
+        "clear-completed" => {
+            let q = RenderQueue::open_with_executor(
+                &store_path,
+                std::sync::Arc::new(DefaultExportExecutor::default()),
+                false,
+            )?;
+            let cleared = q.clear_completed()?;
+            println!("{{\"cleared\":{cleared}}}");
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown render-queue subcommand {other:?} (expected list, enqueue, run, cancel, retry, remove, clear-completed)"
+        )),
+    }
 }
 
 fn half_to_f32(h: u16) -> f32 {
@@ -2006,5 +2208,83 @@ mod tests {
             saved["metadata"]["colorManagement"]["workingSpace"],
             "ACEScg"
         );
+    }
+
+    #[test]
+    fn cli_render_queue_enqueue_cancel_retry_and_clear_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "editor-cli-render-queue-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let proj = dir.join("project.json");
+        let store = dir.join("render-queue.json");
+        let out = dir.join("plate.mov");
+        let doc = serde_json::json!({
+            "schemaVersion": "2.1",
+            "id": "cli-rq",
+            "name": "CLI Queue Test",
+            "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },
+            "media": {},
+            "timeline": {
+                "tracks": [{ "id": "v1", "name": "V1", "kind": "video", "order": 0, "items": [] }],
+                "items": [],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [],
+                "markers": []
+            }
+        });
+        std::fs::write(&proj, serde_json::to_string(&doc).unwrap()).unwrap();
+
+        let args =
+            |items: &[&str]| -> Vec<String> { items.iter().map(|s| (*s).to_string()).collect() };
+        let store_s = store.to_string_lossy().into_owned();
+        let proj_s = proj.to_string_lossy().into_owned();
+        let out_s = out.to_string_lossy().into_owned();
+
+        run_render_queue(&args(&[
+            "enqueue",
+            &proj_s,
+            "--store",
+            &store_s,
+            "--out",
+            &out_s,
+            "--codec",
+            "prores_4444",
+            "--alpha",
+            "straight",
+            "--audio-codec",
+            "none",
+        ]))
+        .unwrap();
+
+        let q = editor_engine::render_queue::RenderQueue::open_with_executor(
+            &store,
+            std::sync::Arc::new(editor_engine::render_queue::DefaultExportExecutor::default()),
+            false,
+        )
+        .unwrap();
+        let snap = q.snapshot();
+        assert_eq!(snap.jobs.len(), 1);
+        assert_eq!(snap.jobs[0].spec.codec, "prores_4444");
+        assert_eq!(snap.jobs[0].spec.alpha_mode, "straight");
+        let job_id = snap.jobs[0].id.clone();
+        drop(q);
+
+        run_render_queue(&args(&["cancel", "--store", &store_s, "--id", &job_id])).unwrap();
+        run_render_queue(&args(&["retry", "--store", &store_s, "--id", &job_id])).unwrap();
+        run_render_queue(&args(&["cancel", "--store", &store_s, "--id", &job_id])).unwrap();
+        run_render_queue(&args(&["clear-completed", "--store", &store_s])).unwrap();
+
+        let q2 = editor_engine::render_queue::RenderQueue::open_with_executor(
+            &store,
+            std::sync::Arc::new(editor_engine::render_queue::DefaultExportExecutor::default()),
+            false,
+        )
+        .unwrap();
+        assert!(q2.snapshot().jobs.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

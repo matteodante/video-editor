@@ -2,6 +2,10 @@ import type { ExportJobRequest } from '@editor/host-bridge'
 import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import {
+  resolveDeliveryAudioCodec,
+  type ExportAlphaMode,
+} from './alpha-delivery'
+import {
   buildProjectMediaMap,
   collectShadowPiecePaths,
   safePieceRelativePath,
@@ -219,6 +223,16 @@ export interface RunRenderArgs {
   nativePayload?: NativeProjectPayload
   /** HDR transfer for a colour-managed project; the exporter then needs `hevc_main10`. */
   hdr?: ExportJobRequest['hdr']
+  /** Optional Rust delivery codec override (e.g. `prores_4444`, `webm_vp9_alpha`, `exr_16f`, `dnxhr_hqx`, `av1`). */
+  deliveryCodec?: string
+  /** Optional alpha preservation mode for alpha-capable codecs. */
+  alphaMode?: ExportAlphaMode
+  /** Optional audio codec override (`aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`). */
+  audioCodec?: string
+}
+
+interface ExportJobRequestWithAlpha extends ExportJobRequest {
+  readonly alphaMode?: ExportAlphaMode
 }
 
 export interface RunRenderOutcome {
@@ -227,25 +241,50 @@ export interface RunRenderOutcome {
   fallbackReason?: string
 }
 
-function mapNativeCodecs(
+export function mapNativeCodecs(
   clientSettings: ClientExportSettings,
   nativeFormat?: NativeMasterFormat,
+  deliveryCodec?: string,
+  explicitAudioCodec?: string,
 ): { codec: string; audioCodec: string; mimeType: string } {
+  if (deliveryCodec) {
+    const c = deliveryCodec.trim().toLowerCase()
+    const audioCodec = explicitAudioCodec ?? resolveDeliveryAudioCodec(c, 'aac')
+    if (c.includes('vp9') || c.includes('webm')) {
+      return { codec: c, audioCodec, mimeType: 'video/webm' }
+    }
+    if (c.startsWith('prores') || c.startsWith('dnxhr')) {
+      return { codec: c, audioCodec, mimeType: 'video/quicktime' }
+    }
+    if (c.startsWith('exr') || c.startsWith('openexr')) {
+      return { codec: c, audioCodec, mimeType: 'image/x-exr' }
+    }
+    if (c.startsWith('png')) {
+      return { codec: c, audioCodec, mimeType: 'image/png' }
+    }
+    return { codec: c, audioCodec, mimeType: 'video/mp4' }
+  }
   if (nativeFormat === 'prores-422-hq') {
-    return { codec: 'prores_422_hq', audioCodec: 'pcm_s24le', mimeType: 'video/quicktime' }
+    return { codec: 'prores_422_hq', audioCodec: explicitAudioCodec ?? 'pcm_s24le', mimeType: 'video/quicktime' }
   }
   if (nativeFormat === 'hevc-main10') {
-    return { codec: 'hevc_main10', audioCodec: 'aac', mimeType: 'video/mp4' }
+    return { codec: 'hevc_main10', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
+  }
+  if (clientSettings.container === 'webm' || clientSettings.codec === 'vp9') {
+    return { codec: 'webm_vp9_alpha', audioCodec: explicitAudioCodec ?? 'opus', mimeType: 'video/webm' }
+  }
+  if (clientSettings.codec === 'av1') {
+    return { codec: 'av1', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
   }
   if (clientSettings.container === 'mov') {
     const audioCodec =
-      clientSettings.audioCodec === 'pcm-s16' ? 'pcm_s16le' : 'pcm_s24le'
+      explicitAudioCodec ?? (clientSettings.audioCodec === 'pcm-s16' ? 'pcm_s16le' : 'pcm_s24le')
     return { codec: 'prores_422', audioCodec, mimeType: 'video/quicktime' }
   }
   if (clientSettings.codec === 'avc') {
-    return { codec: 'h264', audioCodec: 'aac', mimeType: 'video/mp4' }
+    return { codec: 'h264', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
   }
-  return { codec: 'hevc_main10', audioCodec: 'aac', mimeType: 'video/mp4' }
+  return { codec: 'hevc_main10', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
 }
 
 async function assertShadowPiecesPresent(
@@ -302,6 +341,9 @@ export async function runRender({
   outPath,
   nativePayload,
   hdr,
+  deliveryCodec,
+  alphaMode,
+  audioCodec: explicitAudioCodec,
 }: RunRenderArgs): Promise<RunRenderOutcome> {
   const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
   if (!exportBridge) {
@@ -318,7 +360,12 @@ export async function runRender({
 
   const payload = nativePayload ?? buildNativeProjectPayload()
   await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles)
-  const { codec, audioCodec, mimeType } = mapNativeCodecs(clientSettings, native?.format)
+  const { codec, audioCodec, mimeType } = mapNativeCodecs(
+    clientSettings,
+    native?.format,
+    deliveryCodec,
+    explicitAudioCodec,
+  )
 
   onProgress({
     phase: 'preparing',
@@ -326,7 +373,7 @@ export async function runRender({
     totalFrames: composition.durationInFrames ?? 0,
   })
 
-  const jobId = await exportBridge.start({
+  const jobRequest: ExportJobRequestWithAlpha = {
     projectJson: payload.projectJson,
     mediaFiles: payload.mediaFiles,
     outPath: targetPath,
@@ -340,7 +387,9 @@ export async function runRender({
     toFrame: payload.toFrame,
     overwrite: true,
     ...(hdr ? { hdr } : {}),
-  })
+    ...(alphaMode && alphaMode !== 'none' ? { alphaMode } : {}),
+  }
+  const jobId = await exportBridge.start(jobRequest)
 
   const onAbort = () => {
     void exportBridge.cancel(jobId)

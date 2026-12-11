@@ -96,6 +96,163 @@ impl WorkingFormat {
     }
 }
 
+/// How an exported frame encodes transparency from the compositor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AlphaMode {
+    /// Composite over the project's opaque background (no alpha channel).
+    #[default]
+    None,
+    /// Unassociated (straight) RGB with alpha: RGB channels are never darkened by alpha.
+    Straight,
+    /// Associated (premultiplied) RGB with alpha: RGB channels are multiplied by alpha.
+    Premultiplied,
+}
+
+impl AlphaMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Straight => "straight",
+            Self::Premultiplied => "premultiplied",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "none" | "opaque" | "off" => Some(Self::None),
+            "straight" | "unassociated" | "unmatted" => Some(Self::Straight),
+            "premultiplied" | "associated" | "premul" => Some(Self::Premultiplied),
+            _ => None,
+        }
+    }
+
+    pub fn preserves_alpha(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
+/// Avid DNxHR mastering profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DnxHrProfile {
+    /// 8-bit 4:2:2 high quality (`dnxhr_hq`).
+    Hq,
+    /// 10-bit 4:2:2 high quality (`dnxhr_hqx`).
+    Hqx,
+    /// 10-bit 4:4:4 mastering (`dnxhr_444`).
+    Rgb444,
+}
+
+impl DnxHrProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hq => "dnxhr_hq",
+            Self::Hqx => "dnxhr_hqx",
+            Self::Rgb444 => "dnxhr_444",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "dnxhr_hq" | "dnxhr-hq" | "hq" => Some(Self::Hq),
+            "dnxhr_hqx" | "dnxhr-hqx" | "hqx" => Some(Self::Hqx),
+            "dnxhr_444" | "dnxhr-444" | "444" => Some(Self::Rgb444),
+            _ => None,
+        }
+    }
+}
+
+/// Channel precision for OpenEXR image sequence exports.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ExrBitDepth {
+    /// IEEE 754 16-bit half float per RGBA channel.
+    #[default]
+    Float16,
+    /// IEEE 754 32-bit single float per RGBA channel.
+    Float32,
+}
+
+impl ExrBitDepth {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Float16 => "16f",
+            Self::Float32 => "32f",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "16" | "16f" | "half" | "f16" | "float16" => Some(Self::Float16),
+            "32" | "32f" | "float" | "f32" | "float32" => Some(Self::Float32),
+            _ => None,
+        }
+    }
+}
+
+/// Bit depth per channel for PNG image sequence exports.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PngBitDepth {
+    /// 8-bit per RGBA channel.
+    #[default]
+    Bit8,
+    /// 16-bit per RGBA channel.
+    Bit16,
+}
+
+impl PngBitDepth {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bit8 => "8",
+            Self::Bit16 => "16",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "8" | "8bit" | "u8" => Some(Self::Bit8),
+            "16" | "16bit" | "u16" => Some(Self::Bit16),
+            _ => None,
+        }
+    }
+}
+
+/// Lifecycle state of a job in the persistent background Render Queue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RenderQueueJobStatus {
+    #[default]
+    Queued,
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl RenderQueueJobStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "queued" => Some(Self::Queued),
+            "running" | "rendering" => Some(Self::Running),
+            "completed" | "done" => Some(Self::Completed),
+            "failed" | "error" => Some(Self::Failed),
+            "cancelled" | "canceled" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Primaries {
     Bt709,
@@ -205,5 +362,43 @@ mod tests {
         assert_eq!(PixelFormat::P210.chroma_height(1080), 1080);
         assert_eq!(PixelFormat::P010.chroma_height(1080), 540);
         assert_eq!(PixelFormat::Nv12.bytes_per_sample(), 1);
+    }
+
+    #[test]
+    fn alpha_mode_and_delivery_types_parse_roundtrip() {
+        for mode in [
+            AlphaMode::None,
+            AlphaMode::Straight,
+            AlphaMode::Premultiplied,
+        ] {
+            assert_eq!(AlphaMode::parse(mode.as_str()), Some(mode));
+        }
+        assert!(!AlphaMode::None.preserves_alpha());
+        assert!(AlphaMode::Straight.preserves_alpha());
+        assert!(AlphaMode::Premultiplied.preserves_alpha());
+
+        for profile in [DnxHrProfile::Hq, DnxHrProfile::Hqx, DnxHrProfile::Rgb444] {
+            assert_eq!(DnxHrProfile::parse(profile.as_str()), Some(profile));
+        }
+        for depth in [ExrBitDepth::Float16, ExrBitDepth::Float32] {
+            assert_eq!(ExrBitDepth::parse(depth.as_str()), Some(depth));
+        }
+        for depth in [PngBitDepth::Bit8, PngBitDepth::Bit16] {
+            assert_eq!(PngBitDepth::parse(depth.as_str()), Some(depth));
+        }
+        for status in [
+            RenderQueueJobStatus::Queued,
+            RenderQueueJobStatus::Running,
+            RenderQueueJobStatus::Completed,
+            RenderQueueJobStatus::Failed,
+            RenderQueueJobStatus::Cancelled,
+        ] {
+            assert_eq!(RenderQueueJobStatus::parse(status.as_str()), Some(status));
+        }
+        assert!(!RenderQueueJobStatus::Queued.is_terminal());
+        assert!(!RenderQueueJobStatus::Running.is_terminal());
+        assert!(RenderQueueJobStatus::Completed.is_terminal());
+        assert!(RenderQueueJobStatus::Failed.is_terminal());
+        assert!(RenderQueueJobStatus::Cancelled.is_terminal());
     }
 }

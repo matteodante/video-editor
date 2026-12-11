@@ -1,7 +1,7 @@
 use crate::decode::DecodeError as Error;
 use editor_ffmpeg_sys as ff;
-use editor_types::{ColorInfo, Matrix, Primaries, Range, Rational, Transfer};
-use std::ffi::{CString, c_void};
+use editor_types::{AlphaMode, ColorInfo, Matrix, Primaries, Range, Rational, Transfer};
+use std::ffi::{CStr, CString, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -30,22 +30,59 @@ pub enum EncodeCodec {
     H264Nv12,
     ProRes422,
     ProRes422Hq,
+    ProRes4444,
+    WebmVp9Alpha,
+    DnxHrHq,
+    DnxHrHqx,
+    DnxHr444,
+    Av1,
 }
 
 impl EncodeCodec {
     pub fn pixel_format(self) -> editor_types::PixelFormat {
         match self {
             Self::HevcMain10 => editor_types::PixelFormat::P010,
-            Self::H264Nv12 => editor_types::PixelFormat::Nv12,
-            Self::ProRes422 | Self::ProRes422Hq => editor_types::PixelFormat::P210,
+            Self::H264Nv12 | Self::WebmVp9Alpha | Self::Av1 => editor_types::PixelFormat::Nv12,
+            Self::ProRes422
+            | Self::ProRes422Hq
+            | Self::ProRes4444
+            | Self::DnxHrHq
+            | Self::DnxHrHqx
+            | Self::DnxHr444 => editor_types::PixelFormat::P210,
         }
     }
 
     pub fn container_extension(self) -> &'static str {
         match self {
-            Self::HevcMain10 | Self::H264Nv12 => "mp4",
-            Self::ProRes422 | Self::ProRes422Hq => "mov",
+            Self::HevcMain10 | Self::H264Nv12 | Self::Av1 => "mp4",
+            Self::ProRes422
+            | Self::ProRes422Hq
+            | Self::ProRes4444
+            | Self::DnxHrHq
+            | Self::DnxHrHqx
+            | Self::DnxHr444 => "mov",
+            Self::WebmVp9Alpha => "webm",
         }
+    }
+
+    pub fn supports_alpha(self) -> bool {
+        matches!(self, Self::ProRes4444 | Self::WebmVp9Alpha)
+    }
+
+    pub fn uses_software_path(self, backend: &EncodeBackend) -> bool {
+        matches!(
+            (backend, self),
+            (EncodeBackend::Software, _)
+                | (
+                    _,
+                    Self::ProRes4444
+                        | Self::WebmVp9Alpha
+                        | Self::DnxHrHq
+                        | Self::DnxHrHqx
+                        | Self::DnxHr444,
+                )
+                | (EncodeBackend::VideoToolbox, Self::Av1)
+        )
     }
 }
 
@@ -55,6 +92,7 @@ pub enum AudioEncodeCodec {
     Aac,
     PcmS16Le,
     PcmS24Le,
+    Opus,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +108,7 @@ pub enum EncodeBackend {
     VideoToolbox,
     #[cfg(windows)]
     Nvenc(crate::decode::D3d11Device),
+    Software,
 }
 
 /// Static HDR10 metadata (SMPTE ST 2086 mastering display colour volume and CTA-861.3 content light level).
@@ -237,10 +276,14 @@ pub struct VideoEncoder {
     codec: *mut ff::AVCodecContext,
     stream: *mut ff::AVStream,
     frames_ctx: *mut ff::AVBufferRef,
+    sw_frame: *mut ff::AVFrame,
     packet: *mut ff::AVPacket,
     audio: Option<AudioEncoderState>,
     hdr10: Option<Hdr10Metadata>,
     sw_format: editor_types::PixelFormat,
+    sw_pix_fmt: ff::AVPixelFormat::Type,
+    encoder_name: String,
+    alpha_mode: AlphaMode,
     path: PathBuf,
     frames: i64,
     packets: i64,
@@ -428,12 +471,77 @@ unsafe fn attach_hdr10_frame_side_data(
     }
 }
 
+/// Checks whether the vendored FFmpeg build exposes a named encoder.
+pub fn has_encoder(name: &str) -> bool {
+    if crate::decode::checked_build().is_err() {
+        return false;
+    }
+    let Ok(c_name) = CString::new(name) else {
+        return false;
+    };
+    // SAFETY: static lookup of a NUL-terminated codec name in FFmpeg's registry.
+    unsafe { !ff::avcodec_find_encoder_by_name(c_name.as_ptr()).is_null() }
+}
+
+unsafe fn set_priv_opt(c: *mut ff::AVCodecContext, key: &std::ffi::CStr, val: &std::ffi::CStr) {
+    // SAFETY: caller ensures `c` is a valid allocated codec context.
+    unsafe {
+        if !(*c).priv_data.is_null() {
+            ff::av_opt_set((*c).priv_data, key.as_ptr(), val.as_ptr(), 0);
+        }
+    }
+}
+
+fn format_name_for(codec: EncodeCodec, path: &Path) -> Option<&'static std::ffi::CStr> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    match codec {
+        EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq | EncodeCodec::ProRes4444 => Some(c"mov"),
+        EncodeCodec::WebmVp9Alpha => Some(c"webm"),
+        EncodeCodec::DnxHrHq | EncodeCodec::DnxHrHqx | EncodeCodec::DnxHr444 => {
+            if ext.as_deref() == Some("mxf") {
+                Some(c"mxf")
+            } else {
+                Some(c"mov")
+            }
+        }
+        EncodeCodec::Av1 => {
+            if ext.as_deref() == Some("webm") {
+                Some(c"webm")
+            } else {
+                None
+            }
+        }
+        EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => None,
+    }
+}
+
+fn uses_faststart(codec: EncodeCodec, path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    match codec {
+        EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => true,
+        EncodeCodec::Av1 => ext.as_deref() != Some("webm"),
+        _ => false,
+    }
+}
+
 impl VideoEncoder {
     pub fn create(path: &Path, settings: &EncodeSettings) -> Result<Self, Error> {
-        Self::create_with_hdr_metadata(
+        let default_alpha = if settings.codec.supports_alpha() {
+            AlphaMode::Straight
+        } else {
+            AlphaMode::None
+        };
+        Self::create_with_alpha_and_hdr(
             path,
             settings,
             Hdr10Metadata::default_for_color(settings.color),
+            default_alpha,
         )
     }
 
@@ -441,6 +549,20 @@ impl VideoEncoder {
         path: &Path,
         settings: &EncodeSettings,
         hdr10: Option<Hdr10Metadata>,
+    ) -> Result<Self, Error> {
+        let default_alpha = if settings.codec.supports_alpha() {
+            AlphaMode::Straight
+        } else {
+            AlphaMode::None
+        };
+        Self::create_with_alpha_and_hdr(path, settings, hdr10, default_alpha)
+    }
+
+    pub fn create_with_alpha_and_hdr(
+        path: &Path,
+        settings: &EncodeSettings,
+        hdr10: Option<Hdr10Metadata>,
+        alpha_mode: AlphaMode,
     ) -> Result<Self, Error> {
         if path.exists() {
             return Err(plain(
@@ -452,22 +574,66 @@ impl VideoEncoder {
             ));
         }
         crate::decode::checked_build()?;
+        // For AV1 on Windows with NVENC, try hardware av1_nvenc first and fall back cleanly to libsvtav1 software.
+        #[cfg(windows)]
+        if matches!(settings.backend, EncodeBackend::Nvenc(_)) && settings.codec == EncodeCodec::Av1
+        {
+            match Self::create_inner(path, settings, hdr10, alpha_mode) {
+                Ok(enc) => return Ok(enc),
+                Err(_) => {
+                    let mut sw_settings = settings.clone();
+                    sw_settings.backend = EncodeBackend::Software;
+                    return Self::create_inner(path, &sw_settings, hdr10, alpha_mode);
+                }
+            }
+        }
+        // For ProRes 4444 on macOS with VideoToolbox, try hardware prores_videotoolbox first and fall back to prores_ks.
+        #[cfg(target_os = "macos")]
+        if matches!(settings.backend, EncodeBackend::VideoToolbox)
+            && settings.codec == EncodeCodec::ProRes4444
+        {
+            match Self::create_inner(path, settings, hdr10, alpha_mode) {
+                Ok(enc) => return Ok(enc),
+                Err(_) => {
+                    let mut sw_settings = settings.clone();
+                    sw_settings.backend = EncodeBackend::Software;
+                    return Self::create_inner(path, &sw_settings, hdr10, alpha_mode);
+                }
+            }
+        }
+        Self::create_inner(path, settings, hdr10, alpha_mode)
+    }
+
+    fn create_inner(
+        path: &Path,
+        settings: &EncodeSettings,
+        hdr10: Option<Hdr10Metadata>,
+        alpha_mode: AlphaMode,
+    ) -> Result<Self, Error> {
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain("create", "path has a NUL"))?;
         let sw_format = settings.codec.pixel_format();
         let is_prores = matches!(
             settings.codec,
-            EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq
+            EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq | EncodeCodec::ProRes4444
+        );
+        let is_dnxhr = matches!(
+            settings.codec,
+            EncodeCodec::DnxHrHq | EncodeCodec::DnxHrHqx | EncodeCodec::DnxHr444
         );
         let mut enc = VideoEncoder {
             output: ptr::null_mut(),
             codec: ptr::null_mut(),
             stream: ptr::null_mut(),
             frames_ctx: ptr::null_mut(),
+            sw_frame: ptr::null_mut(),
             packet: ptr::null_mut(),
             audio: None,
             hdr10,
             sw_format,
+            sw_pix_fmt: ff::AVPixelFormat::AV_PIX_FMT_NONE,
+            encoder_name: String::new(),
+            alpha_mode,
             path: path.to_path_buf(),
             frames: 0,
             packets: 0,
@@ -480,11 +646,9 @@ impl VideoEncoder {
         let (primaries, transfer, matrix, range) = color_fields(settings.color);
         // SAFETY: the standard FFmpeg encode set-up; every pointer is checked and Drop frees what was made.
         unsafe {
-            let fmt_name = if is_prores {
-                c"mov".as_ptr()
-            } else {
-                ptr::null()
-            };
+            let fmt_name = format_name_for(settings.codec, path)
+                .map(|c| c.as_ptr())
+                .unwrap_or(ptr::null());
             let r = ff::avformat_alloc_output_context2(
                 &mut enc.output,
                 ptr::null(),
@@ -494,30 +658,48 @@ impl VideoEncoder {
             if r < 0 || enc.output.is_null() {
                 return Err(err("avformat_alloc_output_context2", r));
             }
-            let (encoder_name, hw_format) = match (&settings.backend, settings.codec) {
+            let (encoder_name, hw_format, ff_sw_pix) = match (&settings.backend, settings.codec) {
                 (EncodeBackend::VideoToolbox, EncodeCodec::HevcMain10) => (
                     "hevc_videotoolbox",
-                    ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
+                    Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
+                    ff::AVPixelFormat::AV_PIX_FMT_P010LE,
                 ),
                 (EncodeBackend::VideoToolbox, EncodeCodec::H264Nv12) => (
                     "h264_videotoolbox",
-                    ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
+                    Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
+                    ff::AVPixelFormat::AV_PIX_FMT_NV12,
                 ),
                 (
                     EncodeBackend::VideoToolbox,
                     EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq,
                 ) => (
                     "prores_videotoolbox",
-                    ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
+                    Some(ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX),
+                    ff::AVPixelFormat::AV_PIX_FMT_P210LE,
+                ),
+                (EncodeBackend::VideoToolbox, EncodeCodec::ProRes4444) => (
+                    "prores_videotoolbox",
+                    None,
+                    ff::AVPixelFormat::AV_PIX_FMT_BGRA,
                 ),
                 #[cfg(windows)]
-                (EncodeBackend::Nvenc(_), EncodeCodec::HevcMain10) => {
-                    ("hevc_nvenc", ff::AVPixelFormat::AV_PIX_FMT_D3D11)
-                }
+                (EncodeBackend::Nvenc(_), EncodeCodec::HevcMain10) => (
+                    "hevc_nvenc",
+                    Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
+                    ff::AVPixelFormat::AV_PIX_FMT_P010LE,
+                ),
                 #[cfg(windows)]
-                (EncodeBackend::Nvenc(_), EncodeCodec::H264Nv12) => {
-                    ("h264_nvenc", ff::AVPixelFormat::AV_PIX_FMT_D3D11)
-                }
+                (EncodeBackend::Nvenc(_), EncodeCodec::H264Nv12) => (
+                    "h264_nvenc",
+                    Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
+                    ff::AVPixelFormat::AV_PIX_FMT_NV12,
+                ),
+                #[cfg(windows)]
+                (EncodeBackend::Nvenc(_), EncodeCodec::Av1) => (
+                    "av1_nvenc",
+                    Some(ff::AVPixelFormat::AV_PIX_FMT_D3D11),
+                    ff::AVPixelFormat::AV_PIX_FMT_NV12,
+                ),
                 #[cfg(windows)]
                 (EncodeBackend::Nvenc(_), EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq) => {
                     return Err(plain(
@@ -525,7 +707,37 @@ impl VideoEncoder {
                         "Apple ProRes hardware encode is only available on macOS",
                     ));
                 }
+                (_, EncodeCodec::ProRes4444) => (
+                    "prores_ks",
+                    None,
+                    ff::AVPixelFormat::AV_PIX_FMT_YUVA444P10LE,
+                ),
+                (_, EncodeCodec::WebmVp9Alpha) => {
+                    ("libvpx-vp9", None, ff::AVPixelFormat::AV_PIX_FMT_YUVA420P)
+                }
+                (_, EncodeCodec::DnxHrHq) => ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P),
+                (_, EncodeCodec::DnxHrHqx) => {
+                    ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV422P10LE)
+                }
+                (_, EncodeCodec::DnxHr444) => {
+                    ("dnxhd", None, ff::AVPixelFormat::AV_PIX_FMT_YUV444P10LE)
+                }
+                (_, EncodeCodec::Av1) => ("libsvtav1", None, ff::AVPixelFormat::AV_PIX_FMT_YUV420P),
+                (
+                    EncodeBackend::Software,
+                    EncodeCodec::HevcMain10
+                    | EncodeCodec::H264Nv12
+                    | EncodeCodec::ProRes422
+                    | EncodeCodec::ProRes422Hq,
+                ) => {
+                    return Err(plain(
+                        "create",
+                        "software backend is only used for ProRes 4444, WebM VP9 alpha, DNxHR, and AV1",
+                    ));
+                }
             };
+            enc.encoder_name = encoder_name.to_string();
+            enc.sw_pix_fmt = ff_sw_pix;
             let name = CString::new(encoder_name)
                 .map_err(|_| plain("create", "encoder name contains NUL"))?;
             let codec = ff::avcodec_find_encoder_by_name(name.as_ptr());
@@ -540,54 +752,58 @@ impl VideoEncoder {
             if enc.stream.is_null() || enc.codec.is_null() {
                 return Err(plain("avcodec_alloc_context3", "out of memory"));
             }
-            let mut device: *mut ff::AVBufferRef = ptr::null_mut();
-            match &settings.backend {
-                EncodeBackend::VideoToolbox => {
-                    let r = ff::av_hwdevice_ctx_create(
-                        &mut device,
-                        ff::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
-                        ptr::null(),
-                        ptr::null_mut(),
-                        0,
-                    );
-                    if r < 0 {
-                        return Err(err("av_hwdevice_ctx_create(videotoolbox)", r));
-                    }
-                }
-                #[cfg(windows)]
-                EncodeBackend::Nvenc(shared) => {
-                    device = crate::decode::d3d11_device_context(shared.clone())?
-                }
-            }
-            enc.frames_ctx = ff::av_hwframe_ctx_alloc(device);
-            ff::av_buffer_unref(&mut device);
-            if enc.frames_ctx.is_null() {
-                return Err(plain("av_hwframe_ctx_alloc", "out of memory"));
-            }
-            let frames = (*enc.frames_ctx).data as *mut ff::AVHWFramesContext;
-            // on Windows, with no initial pool size, FFmpeg makes a texture of its own per frame as frames are asked for
-            // (no fixed array to run dry, W5)
-            let ff_sw_pix = match settings.codec {
-                EncodeCodec::HevcMain10 => ff::AVPixelFormat::AV_PIX_FMT_P010LE,
-                EncodeCodec::H264Nv12 => ff::AVPixelFormat::AV_PIX_FMT_NV12,
-                EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq => {
-                    ff::AVPixelFormat::AV_PIX_FMT_P210LE
-                }
-            };
-            (*frames).format = hw_format;
-            (*frames).sw_format = ff_sw_pix;
-            (*frames).width = settings.width as i32;
-            (*frames).height = settings.height as i32;
-            let r = ff::av_hwframe_ctx_init(enc.frames_ctx);
-            if r < 0 {
-                return Err(err("av_hwframe_ctx_init", r));
-            }
             let c = enc.codec;
             (*c).width = settings.width as i32;
             (*c).height = settings.height as i32;
-            (*c).pix_fmt = hw_format;
-            (*c).sw_pix_fmt = ff_sw_pix;
-            (*c).hw_frames_ctx = ff::av_buffer_ref(enc.frames_ctx);
+            if let Some(hw_pix) = hw_format {
+                let mut device: *mut ff::AVBufferRef = ptr::null_mut();
+                match &settings.backend {
+                    EncodeBackend::VideoToolbox => {
+                        let r = ff::av_hwdevice_ctx_create(
+                            &mut device,
+                            ff::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                            ptr::null(),
+                            ptr::null_mut(),
+                            0,
+                        );
+                        if r < 0 {
+                            return Err(err("av_hwdevice_ctx_create(videotoolbox)", r));
+                        }
+                    }
+                    #[cfg(windows)]
+                    EncodeBackend::Nvenc(shared) => {
+                        device = crate::decode::d3d11_device_context(shared.clone())?
+                    }
+                    EncodeBackend::Software => {
+                        return Err(plain(
+                            "create",
+                            "hardware pixel format requires a hardware backend",
+                        ));
+                    }
+                }
+                enc.frames_ctx = ff::av_hwframe_ctx_alloc(device);
+                ff::av_buffer_unref(&mut device);
+                if enc.frames_ctx.is_null() {
+                    return Err(plain("av_hwframe_ctx_alloc", "out of memory"));
+                }
+                let frames = (*enc.frames_ctx).data as *mut ff::AVHWFramesContext;
+                // on Windows, with no initial pool size, FFmpeg makes a texture of its own per frame as frames are asked for
+                // (no fixed array to run dry, W5)
+                (*frames).format = hw_pix;
+                (*frames).sw_format = ff_sw_pix;
+                (*frames).width = settings.width as i32;
+                (*frames).height = settings.height as i32;
+                let r = ff::av_hwframe_ctx_init(enc.frames_ctx);
+                if r < 0 {
+                    return Err(err("av_hwframe_ctx_init", r));
+                }
+                (*c).pix_fmt = hw_pix;
+                (*c).sw_pix_fmt = ff_sw_pix;
+                (*c).hw_frames_ctx = ff::av_buffer_ref(enc.frames_ctx);
+            } else {
+                (*c).pix_fmt = ff_sw_pix;
+                (*c).sw_pix_fmt = ff_sw_pix;
+            }
             (*c).time_base = ff::AVRational {
                 num: settings.frame_rate.den as i32,
                 den: settings.frame_rate.num as i32,
@@ -596,7 +812,11 @@ impl VideoEncoder {
                 num: settings.frame_rate.num as i32,
                 den: settings.frame_rate.den as i32,
             };
-            (*c).bit_rate = if is_prores { 0 } else { settings.bit_rate };
+            (*c).bit_rate = if is_prores || is_dnxhr {
+                0
+            } else {
+                settings.bit_rate
+            };
             if let Some(gop) = settings.gop_size {
                 (*c).gop_size = gop;
             }
@@ -615,20 +835,61 @@ impl VideoEncoder {
                 EncodeCodec::ProRes422 => {
                     (*c).profile = ff::AV_PROFILE_PRORES_STANDARD as i32;
                     (*c).codec_tag = u32::from_le_bytes(*b"apcn");
-                    if !(*c).priv_data.is_null() {
-                        ff::av_opt_set(
-                            (*c).priv_data,
-                            c"profile".as_ptr(),
-                            c"standard".as_ptr(),
-                            0,
-                        );
-                    }
+                    set_priv_opt(c, c"profile", c"standard");
                 }
                 EncodeCodec::ProRes422Hq => {
                     (*c).profile = ff::AV_PROFILE_PRORES_HQ as i32;
                     (*c).codec_tag = u32::from_le_bytes(*b"apch");
-                    if !(*c).priv_data.is_null() {
-                        ff::av_opt_set((*c).priv_data, c"profile".as_ptr(), c"hq".as_ptr(), 0);
+                    set_priv_opt(c, c"profile", c"hq");
+                }
+                EncodeCodec::ProRes4444 => {
+                    (*c).profile = ff::AV_PROFILE_PRORES_4444 as i32;
+                    (*c).codec_tag = u32::from_le_bytes(*b"ap4h");
+                    set_priv_opt(c, c"profile", c"4444");
+                    if encoder_name == "prores_ks" {
+                        let bits = if alpha_mode.preserves_alpha() {
+                            c"16"
+                        } else {
+                            c"0"
+                        };
+                        set_priv_opt(c, c"alpha_bits", bits);
+                        set_priv_opt(c, c"vendor", c"apl0");
+                    } else if alpha_mode.preserves_alpha() {
+                        set_priv_opt(c, c"alpha_bits", c"16");
+                    }
+                }
+                EncodeCodec::WebmVp9Alpha => {
+                    set_priv_opt(c, c"deadline", c"good");
+                    set_priv_opt(c, c"cpu-used", c"4");
+                    set_priv_opt(c, c"row-mt", c"1");
+                    // Keep alpha side-data aligned with every output frame without alt-ref lag.
+                    set_priv_opt(c, c"auto-alt-ref", c"0");
+                    if settings.bit_rate <= 0 {
+                        set_priv_opt(c, c"crf", c"24");
+                    }
+                    ff::av_dict_set(
+                        &mut (*enc.stream).metadata,
+                        c"alpha_mode".as_ptr(),
+                        c"1".as_ptr(),
+                        0,
+                    );
+                }
+                EncodeCodec::DnxHrHq => {
+                    (*c).profile = ff::AV_PROFILE_DNXHR_HQ as i32;
+                    set_priv_opt(c, c"profile", c"dnxhr_hq");
+                }
+                EncodeCodec::DnxHrHqx => {
+                    (*c).profile = ff::AV_PROFILE_DNXHR_HQX as i32;
+                    set_priv_opt(c, c"profile", c"dnxhr_hqx");
+                }
+                EncodeCodec::DnxHr444 => {
+                    (*c).profile = ff::AV_PROFILE_DNXHR_444 as i32;
+                    set_priv_opt(c, c"profile", c"dnxhr_444");
+                }
+                EncodeCodec::Av1 => {
+                    if encoder_name == "libsvtav1" {
+                        set_priv_opt(c, c"preset", c"8");
+                        set_priv_opt(c, c"svtav1-params", c"lp=4");
                     }
                 }
             }
@@ -678,7 +939,7 @@ impl VideoEncoder {
             }
             enc.opened = true;
             let mut mux_opts: *mut ff::AVDictionary = ptr::null_mut();
-            if !is_prores {
+            if uses_faststart(settings.codec, path) {
                 ff::av_dict_set(
                     &mut mux_opts,
                     c"movflags".as_ptr(),
@@ -696,11 +957,42 @@ impl VideoEncoder {
             if enc.packet.is_null() {
                 return Err(plain("av_packet_alloc", "out of memory"));
             }
+            if hw_format.is_none() {
+                enc.sw_frame = ff::av_frame_alloc();
+                if enc.sw_frame.is_null() {
+                    return Err(plain("av_frame_alloc(sw)", "out of memory"));
+                }
+                (*enc.sw_frame).format = ff_sw_pix;
+                (*enc.sw_frame).width = settings.width as i32;
+                (*enc.sw_frame).height = settings.height as i32;
+                let r = ff::av_frame_get_buffer(enc.sw_frame, 32);
+                if r < 0 {
+                    return Err(err("av_frame_get_buffer(sw)", r));
+                }
+            }
         }
         Ok(enc)
     }
 
+    pub fn uses_hardware_surfaces(&self) -> bool {
+        !self.frames_ctx.is_null()
+    }
+
+    pub fn encoder_name(&self) -> &str {
+        &self.encoder_name
+    }
+
+    pub fn alpha_mode(&self) -> AlphaMode {
+        self.alpha_mode
+    }
+
     pub fn surface(&mut self) -> Result<EncoderSurface, Error> {
+        if self.frames_ctx.is_null() {
+            return Err(plain(
+                "surface",
+                "software encoder does not allocate hardware surfaces; use send_rgba_f32",
+            ));
+        }
         // SAFETY: a fresh frame filled by the frames context this encoder owns.
         unsafe {
             let frame = ff::av_frame_alloc();
@@ -718,6 +1010,73 @@ impl VideoEncoder {
                 sw_format: self.sw_format,
             })
         }
+    }
+
+    /// Encodes one straight-alpha float RGBA frame (`width * height * 4` floats in `[0.0, 1.0]`) through a
+    /// software or alpha-capable encoder without background matting.
+    pub fn send_rgba_f32(
+        &mut self,
+        rgba: &[f32],
+        width: u32,
+        height: u32,
+        index: i64,
+        alpha_mode: AlphaMode,
+    ) -> Result<(), Error> {
+        if self.sw_frame.is_null() {
+            return Err(plain(
+                "send_rgba_f32",
+                "hardware surface encoder requires surface()/send()",
+            ));
+        }
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| plain("send_rgba_f32", "frame dimensions overflow"))?;
+        if rgba.len() < expected {
+            return Err(plain(
+                "send_rgba_f32",
+                format!("expected at least {expected} floats, got {}", rgba.len()),
+            ));
+        }
+        // SAFETY: `self.sw_frame` is owned by `self` and allocated for `self.sw_pix_fmt` at `width x height`.
+        unsafe {
+            let f = self.sw_frame;
+            if (*f).width != width as i32 || (*f).height != height as i32 {
+                return Err(plain(
+                    "send_rgba_f32",
+                    format!(
+                        "frame size {}x{} does not match encoder {}x{}",
+                        width,
+                        height,
+                        (*f).width,
+                        (*f).height
+                    ),
+                ));
+            }
+            let r = ff::av_frame_make_writable(f);
+            if r < 0 {
+                return Err(err("av_frame_make_writable(sw)", r));
+            }
+            pack_rgba_f32_into_frame(
+                f,
+                self.sw_pix_fmt,
+                rgba,
+                width as usize,
+                height as usize,
+                alpha_mode,
+            )?;
+            (*f).pts = index;
+            (*f).color_primaries = (*self.codec).color_primaries;
+            (*f).color_trc = (*self.codec).color_trc;
+            (*f).colorspace = (*self.codec).colorspace;
+            (*f).color_range = (*self.codec).color_range;
+            let r = ff::avcodec_send_frame(self.codec, f);
+            if r < 0 {
+                return Err(err("avcodec_send_frame(sw)", r));
+            }
+        }
+        self.frames += 1;
+        self.drain()
     }
 
     pub fn send(&mut self, surface: EncoderSurface, index: i64) -> Result<(), Error> {
@@ -928,6 +1287,11 @@ unsafe fn unsafe_open_audio_stream(
         ),
         AudioEncodeCodec::PcmS16Le => ("pcm_s16le", ff::AVSampleFormat::AV_SAMPLE_FMT_S16, 0),
         AudioEncodeCodec::PcmS24Le => ("pcm_s24le", ff::AVSampleFormat::AV_SAMPLE_FMT_S32, 0),
+        AudioEncodeCodec::Opus => (
+            "libopus",
+            ff::AVSampleFormat::AV_SAMPLE_FMT_FLT,
+            audio.bit_rate.max(32_000),
+        ),
     };
     let c_name =
         CString::new(enc_name).map_err(|_| plain("create", "audio encoder name contains NUL"))?;
@@ -1088,6 +1452,7 @@ impl Drop for VideoEncoder {
                 ff::avio_closep(&mut (*self.output).pb);
             }
             ff::av_packet_free(&mut self.packet);
+            ff::av_frame_free(&mut self.sw_frame);
             ff::avcodec_free_context(&mut self.codec);
             ff::av_buffer_unref(&mut self.frames_ctx);
             if !self.output.is_null() {
@@ -1098,6 +1463,677 @@ impl Drop for VideoEncoder {
         if self.opened && !self.complete {
             let _ = std::fs::remove_file(&self.path);
         }
+    }
+}
+
+#[inline]
+fn rgba_at(rgba: &[f32], width: usize, x: usize, y: usize, alpha_mode: AlphaMode) -> [f32; 4] {
+    let idx = (y * width + x) * 4;
+    let r = rgba[idx].clamp(0.0, 1.0);
+    let g = rgba[idx + 1].clamp(0.0, 1.0);
+    let b = rgba[idx + 2].clamp(0.0, 1.0);
+    let a = rgba[idx + 3].clamp(0.0, 1.0);
+    match alpha_mode {
+        AlphaMode::None => [r, g, b, 1.0],
+        AlphaMode::Straight => [r, g, b, a],
+        AlphaMode::Premultiplied => [r * a, g * a, b * a, a],
+    }
+}
+
+#[inline]
+fn rgb_to_ycbcr_bt709(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    const KR: f32 = 0.2126;
+    const KG: f32 = 0.7152;
+    const KB: f32 = 0.0722;
+    let y = KR * r + KG * g + KB * b;
+    let cb = (b - y) / (2.0 * (1.0 - KB));
+    let cr = (r - y) / (2.0 * (1.0 - KR));
+    (y, cb, cr)
+}
+
+#[inline]
+fn ycbcr_bt709_to_rgb(y: f32, cb: f32, cr: f32) -> [f32; 3] {
+    const KR: f32 = 0.2126;
+    const KG: f32 = 0.7152;
+    const KB: f32 = 0.0722;
+    let r = y + 2.0 * (1.0 - KR) * cr;
+    let b = y + 2.0 * (1.0 - KB) * cb;
+    let g = (y - KR * r - KB * b) / KG;
+    [r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)]
+}
+
+#[inline]
+fn y8_limited(y: f32) -> u8 {
+    (16.0 + 219.0 * y).round().clamp(16.0, 235.0) as u8
+}
+
+#[inline]
+fn c8_limited(c: f32) -> u8 {
+    (128.0 + 224.0 * c).round().clamp(16.0, 240.0) as u8
+}
+
+#[inline]
+fn y10_limited(y: f32) -> u16 {
+    (64.0 + 876.0 * y).round().clamp(64.0, 940.0) as u16
+}
+
+#[inline]
+fn c10_limited(c: f32) -> u16 {
+    (512.0 + 896.0 * c).round().clamp(64.0, 960.0) as u16
+}
+
+/// Packs straight-alpha float RGBA into an allocated software `AVFrame` with BT.709 limited-range YCbCr.
+/// For subsampled alpha formats (`YUVA420P`), chroma averaging weights samples by alpha so transparent pixels
+/// never bleed black chroma into semi-transparent edges.
+unsafe fn pack_rgba_f32_into_frame(
+    frame: *mut ff::AVFrame,
+    pix_fmt: ff::AVPixelFormat::Type,
+    rgba: &[f32],
+    width: usize,
+    height: usize,
+    alpha_mode: AlphaMode,
+) -> Result<(), Error> {
+    use ff::AVPixelFormat as F;
+    // SAFETY: caller verified `frame` has allocated planes matching `pix_fmt` and `width x height`.
+    unsafe {
+        match pix_fmt {
+            F::AV_PIX_FMT_YUVA444P10LE | F::AV_PIX_FMT_YUV444P10LE => {
+                let has_alpha = pix_fmt == F::AV_PIX_FMT_YUVA444P10LE;
+                let y_stride = (*frame).linesize[0] as usize;
+                let u_stride = (*frame).linesize[1] as usize;
+                let v_stride = (*frame).linesize[2] as usize;
+                let a_stride = (*frame).linesize[3] as usize;
+                for row in 0..height {
+                    let y_row = std::slice::from_raw_parts_mut(
+                        (*frame).data[0].add(row * y_stride) as *mut u16,
+                        width,
+                    );
+                    let u_row = std::slice::from_raw_parts_mut(
+                        (*frame).data[1].add(row * u_stride) as *mut u16,
+                        width,
+                    );
+                    let v_row = std::slice::from_raw_parts_mut(
+                        (*frame).data[2].add(row * v_stride) as *mut u16,
+                        width,
+                    );
+                    for col in 0..width {
+                        let [r, g, b, a] = rgba_at(rgba, width, col, row, alpha_mode);
+                        let (y, cb, cr) = rgb_to_ycbcr_bt709(r, g, b);
+                        y_row[col] = y10_limited(y);
+                        u_row[col] = c10_limited(cb);
+                        v_row[col] = c10_limited(cr);
+                        if has_alpha && !(*frame).data[3].is_null() {
+                            let a_ptr = (*frame).data[3].add(row * a_stride) as *mut u16;
+                            *a_ptr.add(col) = (a * 1023.0).round().clamp(0.0, 1023.0) as u16;
+                        }
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUVA420P | F::AV_PIX_FMT_YUV420P => {
+                let has_alpha = pix_fmt == F::AV_PIX_FMT_YUVA420P;
+                let y_stride = (*frame).linesize[0] as usize;
+                let u_stride = (*frame).linesize[1] as usize;
+                let v_stride = (*frame).linesize[2] as usize;
+                let a_stride = (*frame).linesize[3] as usize;
+                for row in 0..height {
+                    let y_row =
+                        std::slice::from_raw_parts_mut((*frame).data[0].add(row * y_stride), width);
+                    for (col, y_out) in y_row.iter_mut().enumerate() {
+                        let [r, g, b, a] = rgba_at(rgba, width, col, row, alpha_mode);
+                        let (y, _, _) = rgb_to_ycbcr_bt709(r, g, b);
+                        *y_out = y8_limited(y);
+                        if has_alpha && !(*frame).data[3].is_null() {
+                            let a_ptr = (*frame).data[3].add(row * a_stride);
+                            *a_ptr.add(col) = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+                let cw = width.div_ceil(2);
+                let ch = height.div_ceil(2);
+                for cy in 0..ch {
+                    let u_row =
+                        std::slice::from_raw_parts_mut((*frame).data[1].add(cy * u_stride), cw);
+                    let v_row =
+                        std::slice::from_raw_parts_mut((*frame).data[2].add(cy * v_stride), cw);
+                    for cx in 0..cw {
+                        let mut sum_cb = 0.0f32;
+                        let mut sum_cr = 0.0f32;
+                        let mut sum_w = 0.0f32;
+                        let mut plain_cb = 0.0f32;
+                        let mut plain_cr = 0.0f32;
+                        let mut count = 0.0f32;
+                        for dy in 0..2 {
+                            let py = (cy * 2 + dy).min(height - 1);
+                            for dx in 0..2 {
+                                let px = (cx * 2 + dx).min(width - 1);
+                                let [r, g, b, a] = rgba_at(rgba, width, px, py, alpha_mode);
+                                let (_, cb, cr) = rgb_to_ycbcr_bt709(r, g, b);
+                                plain_cb += cb;
+                                plain_cr += cr;
+                                count += 1.0;
+                                if has_alpha && a > 1.0e-5 {
+                                    sum_cb += cb * a;
+                                    sum_cr += cr * a;
+                                    sum_w += a;
+                                }
+                            }
+                        }
+                        let (cb, cr) = if has_alpha {
+                            if sum_w > 1.0e-5 {
+                                (sum_cb / sum_w, sum_cr / sum_w)
+                            } else {
+                                (0.0, 0.0)
+                            }
+                        } else {
+                            (plain_cb / count.max(1.0), plain_cr / count.max(1.0))
+                        };
+                        u_row[cx] = c8_limited(cb);
+                        v_row[cx] = c8_limited(cr);
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUV422P => {
+                let y_stride = (*frame).linesize[0] as usize;
+                let u_stride = (*frame).linesize[1] as usize;
+                let v_stride = (*frame).linesize[2] as usize;
+                let cw = width.div_ceil(2);
+                for row in 0..height {
+                    let y_row =
+                        std::slice::from_raw_parts_mut((*frame).data[0].add(row * y_stride), width);
+                    let u_row =
+                        std::slice::from_raw_parts_mut((*frame).data[1].add(row * u_stride), cw);
+                    let v_row =
+                        std::slice::from_raw_parts_mut((*frame).data[2].add(row * v_stride), cw);
+                    for (col, y_out) in y_row.iter_mut().enumerate() {
+                        let [r, g, b, _] = rgba_at(rgba, width, col, row, alpha_mode);
+                        let (y, _, _) = rgb_to_ycbcr_bt709(r, g, b);
+                        *y_out = y8_limited(y);
+                    }
+                    for cx in 0..cw {
+                        let x0 = cx * 2;
+                        let x1 = (x0 + 1).min(width - 1);
+                        let [r0, g0, b0, _] = rgba_at(rgba, width, x0, row, alpha_mode);
+                        let [r1, g1, b1, _] = rgba_at(rgba, width, x1, row, alpha_mode);
+                        let (_, cb0, cr0) = rgb_to_ycbcr_bt709(r0, g0, b0);
+                        let (_, cb1, cr1) = rgb_to_ycbcr_bt709(r1, g1, b1);
+                        u_row[cx] = c8_limited(0.5 * (cb0 + cb1));
+                        v_row[cx] = c8_limited(0.5 * (cr0 + cr1));
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUV422P10LE => {
+                let y_stride = (*frame).linesize[0] as usize;
+                let u_stride = (*frame).linesize[1] as usize;
+                let v_stride = (*frame).linesize[2] as usize;
+                let cw = width.div_ceil(2);
+                for row in 0..height {
+                    let y_row = std::slice::from_raw_parts_mut(
+                        (*frame).data[0].add(row * y_stride) as *mut u16,
+                        width,
+                    );
+                    let u_row = std::slice::from_raw_parts_mut(
+                        (*frame).data[1].add(row * u_stride) as *mut u16,
+                        cw,
+                    );
+                    let v_row = std::slice::from_raw_parts_mut(
+                        (*frame).data[2].add(row * v_stride) as *mut u16,
+                        cw,
+                    );
+                    for (col, y_out) in y_row.iter_mut().enumerate() {
+                        let [r, g, b, _] = rgba_at(rgba, width, col, row, alpha_mode);
+                        let (y, _, _) = rgb_to_ycbcr_bt709(r, g, b);
+                        *y_out = y10_limited(y);
+                    }
+                    for cx in 0..cw {
+                        let x0 = cx * 2;
+                        let x1 = (x0 + 1).min(width - 1);
+                        let [r0, g0, b0, _] = rgba_at(rgba, width, x0, row, alpha_mode);
+                        let [r1, g1, b1, _] = rgba_at(rgba, width, x1, row, alpha_mode);
+                        let (_, cb0, cr0) = rgb_to_ycbcr_bt709(r0, g0, b0);
+                        let (_, cb1, cr1) = rgb_to_ycbcr_bt709(r1, g1, b1);
+                        u_row[cx] = c10_limited(0.5 * (cb0 + cb1));
+                        v_row[cx] = c10_limited(0.5 * (cr0 + cr1));
+                    }
+                }
+            }
+            F::AV_PIX_FMT_BGRA => {
+                let stride = (*frame).linesize[0] as usize;
+                for row in 0..height {
+                    let dst = std::slice::from_raw_parts_mut(
+                        (*frame).data[0].add(row * stride),
+                        width * 4,
+                    );
+                    for col in 0..width {
+                        let [r, g, b, a] = rgba_at(rgba, width, col, row, alpha_mode);
+                        dst[col * 4] = (b * 255.0).round().clamp(0.0, 255.0) as u8;
+                        dst[col * 4 + 1] = (g * 255.0).round().clamp(0.0, 255.0) as u8;
+                        dst[col * 4 + 2] = (r * 255.0).round().clamp(0.0, 255.0) as u8;
+                        dst[col * 4 + 3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+            other => {
+                return Err(plain(
+                    "pack_rgba_f32_into_frame",
+                    format!("unsupported software pixel format {other}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Decoded RGBA float frame returned by [`decode_video_frame_rgba`] for round-trip verification.
+#[derive(Clone, Debug)]
+pub struct DecodedRgbaFrame {
+    pub width: u32,
+    pub height: u32,
+    pub pix_fmt_name: String,
+    pub has_alpha: bool,
+    pub rgba: Vec<f32>,
+}
+
+/// Decodes frame `frame_index` from a media file into float32 RGBA, preserving alpha channels
+/// (`YUVA444P10LE`/`YUVA444P12LE` for ProRes 4444, `YUVA420P` via `libvpx-vp9` for WebM VP9 alpha)
+/// as well as opaque mastering/delivery streams (`DNxHR`, `AV1`, `HEVC`, `H.264`).
+pub fn decode_video_frame_rgba(path: &Path, frame_index: usize) -> Result<DecodedRgbaFrame, Error> {
+    crate::decode::checked_build()?;
+    let c_path = CString::new(path.to_string_lossy().as_bytes())
+        .map_err(|_| plain("decode_video_frame_rgba", "path has a NUL"))?;
+    // SAFETY: every FFmpeg allocation is freed on exit via explicit cleanup before returning.
+    unsafe {
+        let mut fmt: *mut ff::AVFormatContext = ptr::null_mut();
+        let r = ff::avformat_open_input(&mut fmt, c_path.as_ptr(), ptr::null(), ptr::null_mut());
+        if r < 0 {
+            return Err(err("avformat_open_input", r));
+        }
+        let res = (|| -> Result<DecodedRgbaFrame, Error> {
+            let r = ff::avformat_find_stream_info(fmt, ptr::null_mut());
+            if r < 0 {
+                return Err(err("avformat_find_stream_info", r));
+            }
+            let stream_idx = (0..(*fmt).nb_streams as usize)
+                .find(|&i| {
+                    let s = *(*fmt).streams.add(i);
+                    (*(*s).codecpar).codec_type == ff::AVMediaType::AVMEDIA_TYPE_VIDEO
+                        && (*s).disposition & ff::AV_DISPOSITION_ATTACHED_PIC as i32 == 0
+                })
+                .ok_or_else(|| plain("decode_video_frame_rgba", "no video stream"))?;
+            let stream = *(*fmt).streams.add(stream_idx);
+            let par = (*stream).codecpar;
+            // Use libvpx-vp9 explicitly for VP9 so WebM Matroska alpha side-data decodes into YUVA420P.
+            let decoder = match (*par).codec_id {
+                ff::AVCodecID::AV_CODEC_ID_VP9 => {
+                    let d = ff::avcodec_find_decoder_by_name(c"libvpx-vp9".as_ptr());
+                    if d.is_null() {
+                        ff::avcodec_find_decoder((*par).codec_id)
+                    } else {
+                        d
+                    }
+                }
+                ff::AVCodecID::AV_CODEC_ID_AV1 => {
+                    let d = ff::avcodec_find_decoder_by_name(c"libdav1d".as_ptr());
+                    if d.is_null() {
+                        ff::avcodec_find_decoder((*par).codec_id)
+                    } else {
+                        d
+                    }
+                }
+                other => ff::avcodec_find_decoder(other),
+            };
+            if decoder.is_null() {
+                return Err(plain("avcodec_find_decoder", "decoder not found"));
+            }
+            let mut ctx = ff::avcodec_alloc_context3(decoder);
+            if ctx.is_null() {
+                return Err(plain("avcodec_alloc_context3", "out of memory"));
+            }
+            let mut pkt = ff::av_packet_alloc();
+            let mut frame = ff::av_frame_alloc();
+            if pkt.is_null() || frame.is_null() {
+                ff::av_frame_free(&mut frame);
+                ff::av_packet_free(&mut pkt);
+                ff::avcodec_free_context(&mut ctx);
+                return Err(plain("av_packet_alloc", "out of memory"));
+            }
+            let inner = (|| -> Result<DecodedRgbaFrame, Error> {
+                let r = ff::avcodec_parameters_to_context(ctx, par);
+                if r < 0 {
+                    return Err(err("avcodec_parameters_to_context", r));
+                }
+                let r = ff::avcodec_open2(ctx, decoder, ptr::null_mut());
+                if r < 0 {
+                    return Err(err("avcodec_open2(decode)", r));
+                }
+                let mut seen = 0usize;
+                loop {
+                    let r = ff::av_read_frame(fmt, pkt);
+                    let eof = r == ff::AVERROR_EOF;
+                    if r < 0 && !eof {
+                        return Err(err("av_read_frame", r));
+                    }
+                    if eof {
+                        let _ = ff::avcodec_send_packet(ctx, ptr::null());
+                    } else {
+                        if (*pkt).stream_index != stream_idx as i32 {
+                            ff::av_packet_unref(pkt);
+                            continue;
+                        }
+                        let sr = ff::avcodec_send_packet(ctx, pkt);
+                        ff::av_packet_unref(pkt);
+                        if sr < 0 && sr != ff::AVERROR_EAGAIN {
+                            return Err(err("avcodec_send_packet", sr));
+                        }
+                    }
+                    loop {
+                        let rr = ff::avcodec_receive_frame(ctx, frame);
+                        if rr == ff::AVERROR_EAGAIN || rr == ff::AVERROR_EOF {
+                            break;
+                        }
+                        if rr < 0 {
+                            return Err(err("avcodec_receive_frame", rr));
+                        }
+                        if seen == frame_index {
+                            return unpack_frame_to_rgba_f32(frame);
+                        }
+                        seen += 1;
+                    }
+                    if eof {
+                        return Err(plain(
+                            "decode_video_frame_rgba",
+                            format!("frame {frame_index} not found (decoded {seen} frames)"),
+                        ));
+                    }
+                }
+            })();
+            ff::av_frame_free(&mut frame);
+            ff::av_packet_free(&mut pkt);
+            ff::avcodec_free_context(&mut ctx);
+            inner
+        })();
+        ff::avformat_close_input(&mut fmt);
+        res
+    }
+}
+
+unsafe fn unpack_frame_to_rgba_f32(frame: *const ff::AVFrame) -> Result<DecodedRgbaFrame, Error> {
+    use ff::AVPixelFormat as F;
+    // SAFETY: `frame` is a freshly decoded software AVFrame from avcodec_receive_frame.
+    unsafe {
+        let width = (*frame).width.max(0) as usize;
+        let height = (*frame).height.max(0) as usize;
+        let fmt = (*frame).format;
+        let name_ptr = ff::av_get_pix_fmt_name(fmt);
+        let pix_fmt_name = if name_ptr.is_null() {
+            format!("fmt_{fmt}")
+        } else {
+            CStr::from_ptr(name_ptr).to_string_lossy().into_owned()
+        };
+        let mut rgba = vec![0.0f32; width * height * 4];
+        let mut has_alpha = false;
+        let y_stride = (*frame).linesize[0] as usize;
+        let u_stride = (*frame).linesize[1] as usize;
+        let v_stride = (*frame).linesize[2] as usize;
+        let a_stride = (*frame).linesize[3] as usize;
+
+        match fmt {
+            F::AV_PIX_FMT_YUVA444P10LE | F::AV_PIX_FMT_YUVA444P12LE | F::AV_PIX_FMT_YUV444P10LE => {
+                let bits = if fmt == F::AV_PIX_FMT_YUVA444P12LE {
+                    12
+                } else {
+                    10
+                };
+                let scale_y = if bits == 12 { 3504.0f32 } else { 876.0f32 };
+                let off_y = if bits == 12 { 256.0f32 } else { 64.0f32 };
+                let scale_c = if bits == 12 { 3584.0f32 } else { 896.0f32 };
+                let off_c = if bits == 12 { 2048.0f32 } else { 512.0f32 };
+                let max_a = if bits == 12 { 4095.0f32 } else { 1023.0f32 };
+                has_alpha = fmt != F::AV_PIX_FMT_YUV444P10LE && !(*frame).data[3].is_null();
+                for row in 0..height {
+                    let y_row = std::slice::from_raw_parts(
+                        (*frame).data[0].add(row * y_stride) as *const u16,
+                        width,
+                    );
+                    let u_row = std::slice::from_raw_parts(
+                        (*frame).data[1].add(row * u_stride) as *const u16,
+                        width,
+                    );
+                    let v_row = std::slice::from_raw_parts(
+                        (*frame).data[2].add(row * v_stride) as *const u16,
+                        width,
+                    );
+                    for col in 0..width {
+                        let y = (f32::from(y_row[col]) - off_y) / scale_y;
+                        let cb = (f32::from(u_row[col]) - off_c) / scale_c;
+                        let cr = (f32::from(v_row[col]) - off_c) / scale_c;
+                        let [r, g, b] = ycbcr_bt709_to_rgb(y, cb, cr);
+                        let a = if has_alpha {
+                            let a_ptr = (*frame).data[3].add(row * a_stride) as *const u16;
+                            (f32::from(*a_ptr.add(col)) / max_a).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = r;
+                        rgba[dst + 1] = g;
+                        rgba[dst + 2] = b;
+                        rgba[dst + 3] = a;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUVA420P | F::AV_PIX_FMT_YUV420P | F::AV_PIX_FMT_YUVJ420P => {
+                has_alpha = fmt == F::AV_PIX_FMT_YUVA420P && !(*frame).data[3].is_null();
+                let full = fmt == F::AV_PIX_FMT_YUVJ420P;
+                for row in 0..height {
+                    let y_row =
+                        std::slice::from_raw_parts((*frame).data[0].add(row * y_stride), width);
+                    let cy = row / 2;
+                    let u_row = std::slice::from_raw_parts(
+                        (*frame).data[1].add(cy * u_stride),
+                        width.div_ceil(2),
+                    );
+                    let v_row = std::slice::from_raw_parts(
+                        (*frame).data[2].add(cy * v_stride),
+                        width.div_ceil(2),
+                    );
+                    for (col, &y_raw) in y_row.iter().enumerate() {
+                        let cx = col / 2;
+                        let (y, cb, cr) = if full {
+                            (
+                                f32::from(y_raw) / 255.0,
+                                (f32::from(u_row[cx]) - 128.0) / 255.0,
+                                (f32::from(v_row[cx]) - 128.0) / 255.0,
+                            )
+                        } else {
+                            (
+                                (f32::from(y_raw) - 16.0) / 219.0,
+                                (f32::from(u_row[cx]) - 128.0) / 224.0,
+                                (f32::from(v_row[cx]) - 128.0) / 224.0,
+                            )
+                        };
+                        let [r, g, b] = ycbcr_bt709_to_rgb(y, cb, cr);
+                        let a = if has_alpha {
+                            let a_ptr = (*frame).data[3].add(row * a_stride);
+                            f32::from(*a_ptr.add(col)) / 255.0
+                        } else {
+                            1.0
+                        };
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = r;
+                        rgba[dst + 1] = g;
+                        rgba[dst + 2] = b;
+                        rgba[dst + 3] = a;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUV420P10LE => {
+                for row in 0..height {
+                    let y_row = std::slice::from_raw_parts(
+                        (*frame).data[0].add(row * y_stride) as *const u16,
+                        width,
+                    );
+                    let cy = row / 2;
+                    let u_row = std::slice::from_raw_parts(
+                        (*frame).data[1].add(cy * u_stride) as *const u16,
+                        width.div_ceil(2),
+                    );
+                    let v_row = std::slice::from_raw_parts(
+                        (*frame).data[2].add(cy * v_stride) as *const u16,
+                        width.div_ceil(2),
+                    );
+                    for (col, &y_raw) in y_row.iter().enumerate() {
+                        let cx = col / 2;
+                        let y = (f32::from(y_raw) - 64.0) / 876.0;
+                        let cb = (f32::from(u_row[cx]) - 512.0) / 896.0;
+                        let cr = (f32::from(v_row[cx]) - 512.0) / 896.0;
+                        let [r, g, b] = ycbcr_bt709_to_rgb(y, cb, cr);
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = r;
+                        rgba[dst + 1] = g;
+                        rgba[dst + 2] = b;
+                        rgba[dst + 3] = 1.0;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUV422P => {
+                let cw = width.div_ceil(2);
+                for row in 0..height {
+                    let y_row =
+                        std::slice::from_raw_parts((*frame).data[0].add(row * y_stride), width);
+                    let u_row =
+                        std::slice::from_raw_parts((*frame).data[1].add(row * u_stride), cw);
+                    let v_row =
+                        std::slice::from_raw_parts((*frame).data[2].add(row * v_stride), cw);
+                    for (col, &y_raw) in y_row.iter().enumerate() {
+                        let cx = col / 2;
+                        let y = (f32::from(y_raw) - 16.0) / 219.0;
+                        let cb = (f32::from(u_row[cx]) - 128.0) / 224.0;
+                        let cr = (f32::from(v_row[cx]) - 128.0) / 224.0;
+                        let [r, g, b] = ycbcr_bt709_to_rgb(y, cb, cr);
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = r;
+                        rgba[dst + 1] = g;
+                        rgba[dst + 2] = b;
+                        rgba[dst + 3] = 1.0;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_YUV422P10LE => {
+                let cw = width.div_ceil(2);
+                for row in 0..height {
+                    let y_row = std::slice::from_raw_parts(
+                        (*frame).data[0].add(row * y_stride) as *const u16,
+                        width,
+                    );
+                    let u_row = std::slice::from_raw_parts(
+                        (*frame).data[1].add(row * u_stride) as *const u16,
+                        cw,
+                    );
+                    let v_row = std::slice::from_raw_parts(
+                        (*frame).data[2].add(row * v_stride) as *const u16,
+                        cw,
+                    );
+                    for (col, &y_raw) in y_row.iter().enumerate() {
+                        let cx = col / 2;
+                        let y = (f32::from(y_raw) - 64.0) / 876.0;
+                        let cb = (f32::from(u_row[cx]) - 512.0) / 896.0;
+                        let cr = (f32::from(v_row[cx]) - 512.0) / 896.0;
+                        let [r, g, b] = ycbcr_bt709_to_rgb(y, cb, cr);
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = r;
+                        rgba[dst + 1] = g;
+                        rgba[dst + 2] = b;
+                        rgba[dst + 3] = 1.0;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_GBRP10LE => {
+                for row in 0..height {
+                    let g_row = std::slice::from_raw_parts(
+                        (*frame).data[0].add(row * y_stride) as *const u16,
+                        width,
+                    );
+                    let b_row = std::slice::from_raw_parts(
+                        (*frame).data[1].add(row * u_stride) as *const u16,
+                        width,
+                    );
+                    let r_row = std::slice::from_raw_parts(
+                        (*frame).data[2].add(row * v_stride) as *const u16,
+                        width,
+                    );
+                    for col in 0..width {
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = (f32::from(r_row[col]) / 1023.0).clamp(0.0, 1.0);
+                        rgba[dst + 1] = (f32::from(g_row[col]) / 1023.0).clamp(0.0, 1.0);
+                        rgba[dst + 2] = (f32::from(b_row[col]) / 1023.0).clamp(0.0, 1.0);
+                        rgba[dst + 3] = 1.0;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_NV12 => {
+                for row in 0..height {
+                    let y_row =
+                        std::slice::from_raw_parts((*frame).data[0].add(row * y_stride), width);
+                    let uv_row = std::slice::from_raw_parts(
+                        (*frame).data[1].add((row / 2) * u_stride),
+                        width.div_ceil(2) * 2,
+                    );
+                    for (col, &y_raw) in y_row.iter().enumerate() {
+                        let cx = (col / 2) * 2;
+                        let y = (f32::from(y_raw) - 16.0) / 219.0;
+                        let cb = (f32::from(uv_row[cx]) - 128.0) / 224.0;
+                        let cr = (f32::from(uv_row[cx + 1]) - 128.0) / 224.0;
+                        let [r, g, b] = ycbcr_bt709_to_rgb(y, cb, cr);
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = r;
+                        rgba[dst + 1] = g;
+                        rgba[dst + 2] = b;
+                        rgba[dst + 3] = 1.0;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_BGRA => {
+                has_alpha = true;
+                for row in 0..height {
+                    let src =
+                        std::slice::from_raw_parts((*frame).data[0].add(row * y_stride), width * 4);
+                    for col in 0..width {
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = f32::from(src[col * 4 + 2]) / 255.0;
+                        rgba[dst + 1] = f32::from(src[col * 4 + 1]) / 255.0;
+                        rgba[dst + 2] = f32::from(src[col * 4]) / 255.0;
+                        rgba[dst + 3] = f32::from(src[col * 4 + 3]) / 255.0;
+                    }
+                }
+            }
+            F::AV_PIX_FMT_RGBA => {
+                has_alpha = true;
+                for row in 0..height {
+                    let src =
+                        std::slice::from_raw_parts((*frame).data[0].add(row * y_stride), width * 4);
+                    for col in 0..width {
+                        let dst = (row * width + col) * 4;
+                        rgba[dst] = f32::from(src[col * 4]) / 255.0;
+                        rgba[dst + 1] = f32::from(src[col * 4 + 1]) / 255.0;
+                        rgba[dst + 2] = f32::from(src[col * 4 + 2]) / 255.0;
+                        rgba[dst + 3] = f32::from(src[col * 4 + 3]) / 255.0;
+                    }
+                }
+            }
+            other => {
+                return Err(plain(
+                    "unpack_frame_to_rgba_f32",
+                    format!("unsupported decoded pixel format {pix_fmt_name} ({other})"),
+                ));
+            }
+        }
+        Ok(DecodedRgbaFrame {
+            width: width as u32,
+            height: height as u32,
+            pix_fmt_name,
+            has_alpha,
+            rgba,
+        })
     }
 }
 
@@ -1390,5 +2426,213 @@ mod tests {
 
         let _ = std::fs::remove_file(&pq_path);
         let _ = std::fs::remove_file(&sdr_path);
+    }
+
+    fn semi_transparent_square_rgba(w: u32, h: u32) -> Vec<f32> {
+        let mut rgba = vec![0.0f32; (w * h * 4) as usize];
+        // Colored square (orange-coral RGB = [0.90, 0.35, 0.20]) at 50% straight alpha in the center
+        // over a completely transparent background (0, 0, 0, 0).
+        let x0 = w / 4;
+        let x1 = 3 * w / 4;
+        let y0 = h / 4;
+        let y1 = 3 * h / 4;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let idx = ((y * w + x) * 4) as usize;
+                rgba[idx] = 0.90;
+                rgba[idx + 1] = 0.35;
+                rgba[idx + 2] = 0.20;
+                rgba[idx + 3] = 0.50;
+            }
+        }
+        rgba
+    }
+
+    fn opaque_color_bars_rgba(w: u32, h: u32) -> Vec<f32> {
+        let colors = [
+            [0.85f32, 0.15, 0.15],
+            [0.15, 0.80, 0.20],
+            [0.15, 0.30, 0.90],
+            [0.85, 0.80, 0.20],
+        ];
+        let mut rgba = vec![0.0f32; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let band = ((x as usize * colors.len()) / w as usize).min(colors.len() - 1);
+                let c = colors[band];
+                let idx = ((y * w + x) * 4) as usize;
+                rgba[idx] = c[0];
+                rgba[idx + 1] = c[1];
+                rgba[idx + 2] = c[2];
+                rgba[idx + 3] = 1.0;
+            }
+        }
+        rgba
+    }
+
+    fn sample_rgba(frame: &DecodedRgbaFrame, x: u32, y: u32) -> [f32; 4] {
+        let idx = ((y * frame.width + x) * 4) as usize;
+        [
+            frame.rgba[idx],
+            frame.rgba[idx + 1],
+            frame.rgba[idx + 2],
+            frame.rgba[idx + 3],
+        ]
+    }
+
+    #[test]
+    fn prores4444_and_webm_vp9_alpha_preserve_straight_alpha_without_dark_halo() {
+        let w = 256u32;
+        let h = 144u32;
+        let rgba = semi_transparent_square_rgba(w, h);
+        let cases = [
+            (
+                "prores4444",
+                EncodeCodec::ProRes4444,
+                AudioEncodeCodec::PcmS24Le,
+                "mov",
+            ),
+            (
+                "vp9_alpha",
+                EncodeCodec::WebmVp9Alpha,
+                AudioEncodeCodec::Opus,
+                "webm",
+            ),
+        ];
+        for (tag, vcodec, acodec, ext) in cases {
+            let path = std::env::temp_dir().join(format!(
+                "editor-media-alpha-{tag}-{}.{ext}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_file(&path);
+            let mut s = settings();
+            s.backend = EncodeBackend::Software;
+            s.codec = vcodec;
+            s.width = w;
+            s.height = h;
+            s.bit_rate = 4_000_000;
+            s.audio = Some(AudioEncodeSettings {
+                codec: acodec,
+                sample_rate: 48_000,
+                channels: 2,
+                bit_rate: 128_000,
+            });
+            let mut enc =
+                VideoEncoder::create_with_alpha_and_hdr(&path, &s, None, AlphaMode::Straight)
+                    .unwrap_or_else(|e| panic!("create {tag}: {e:?}"));
+            assert!(!enc.uses_hardware_surfaces());
+            let samples_per_frame = 48_000usize / 30;
+            let mut audio_buf = vec![0.0f32; samples_per_frame * 2];
+            for frame_idx in 0..6i64 {
+                enc.send_rgba_f32(&rgba, w, h, frame_idx, AlphaMode::Straight)
+                    .unwrap_or_else(|e| panic!("send {tag} frame {frame_idx}: {e:?}"));
+                for i in 0..samples_per_frame {
+                    let t = (frame_idx as usize * samples_per_frame + i) as f32 / 48_000.0;
+                    let sample = (t * 440.0 * std::f32::consts::TAU).sin() * 0.25;
+                    audio_buf[i * 2] = sample;
+                    audio_buf[i * 2 + 1] = sample;
+                }
+                enc.send_audio(&audio_buf).unwrap();
+            }
+            let summary = enc.finish().unwrap();
+            assert_eq!(summary.frames, 6);
+            assert!(summary.bytes > 0);
+
+            let decoded =
+                decode_video_frame_rgba(&path, 2).unwrap_or_else(|e| panic!("decode {tag}: {e:?}"));
+            assert!(
+                decoded.has_alpha,
+                "{tag} decoded without alpha ({})",
+                decoded.pix_fmt_name
+            );
+            assert_eq!((decoded.width, decoded.height), (w, h));
+
+            // Center of 50%-alpha colored square: RGB must stay near [0.90, 0.35, 0.20] (NOT halved to 0.45!)
+            let center = sample_rgba(&decoded, w / 2, h / 2);
+            assert!(
+                (center[0] - 0.90).abs() < 0.08
+                    && (center[1] - 0.35).abs() < 0.08
+                    && (center[2] - 0.20).abs() < 0.08
+                    && (center[3] - 0.50).abs() < 0.05,
+                "{tag} center pixel drifted (dark halo or alpha error): {center:?}"
+            );
+            // Edge pixel just inside the square boundary (no dark matte halo!)
+            let edge = sample_rgba(&decoded, w / 4 + 2, h / 2);
+            assert!(
+                (edge[0] - 0.90).abs() < 0.10 && (edge[3] - 0.50).abs() < 0.08,
+                "{tag} edge pixel has halo: {edge:?}"
+            );
+            // Transparent background corner must have alpha near 0
+            let bg = sample_rgba(&decoded, 4, 4);
+            assert!(bg[3] < 0.03, "{tag} background not transparent: {bg:?}");
+
+            // Audio round-trip check
+            let mut adec = crate::audio::AudioDecoder::open(&path).unwrap();
+            let mut pcm = vec![0.0f32; 4096 * 2];
+            let got = adec.read_stereo_into(&mut pcm).unwrap();
+            assert!(got > 0, "{tag} decoded zero audio samples");
+            let max_abs = pcm[..got * 2]
+                .iter()
+                .copied()
+                .map(f32::abs)
+                .fold(0.0f32, f32::max);
+            assert!(max_abs > 0.05, "{tag} audio is silent: max_abs={max_abs}");
+
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+
+    #[test]
+    fn dnxhr_profiles_and_av1_roundtrip_encode_and_decode() {
+        let w = 256u32;
+        let h = 144u32;
+        let rgba = opaque_color_bars_rgba(w, h);
+        let cases = [
+            ("dnxhr_hq", EncodeCodec::DnxHrHq, "mov"),
+            ("dnxhr_hqx", EncodeCodec::DnxHrHqx, "mov"),
+            ("dnxhr_444", EncodeCodec::DnxHr444, "mov"),
+            ("av1_sw", EncodeCodec::Av1, "mp4"),
+        ];
+        for (tag, vcodec, ext) in cases {
+            let path = std::env::temp_dir().join(format!(
+                "editor-media-master-{tag}-{}.{ext}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_file(&path);
+            let mut s = settings();
+            s.backend = EncodeBackend::Software;
+            s.codec = vcodec;
+            s.width = w;
+            s.height = h;
+            s.bit_rate = 3_000_000;
+            let mut enc =
+                VideoEncoder::create(&path, &s).unwrap_or_else(|e| panic!("create {tag}: {e:?}"));
+            for i in 0..4i64 {
+                enc.send_rgba_f32(&rgba, w, h, i, AlphaMode::None)
+                    .unwrap_or_else(|e| panic!("send {tag} frame {i}: {e:?}"));
+            }
+            let summary = enc.finish().unwrap();
+            assert_eq!(summary.frames, 4);
+            assert!(summary.bytes > 0);
+
+            let probed = crate::probe::probe_media(&path).unwrap();
+            assert_eq!((probed.width, probed.height), (w, h));
+            let decoded =
+                decode_video_frame_rgba(&path, 1).unwrap_or_else(|e| panic!("decode {tag}: {e:?}"));
+            assert_eq!((decoded.width, decoded.height), (w, h));
+
+            // Check first (red) and third (blue) vertical bars survive accurately
+            let red_bar = sample_rgba(&decoded, w / 8, h / 2);
+            assert!(
+                red_bar[0] > 0.72 && red_bar[1] < 0.28 && red_bar[2] < 0.28,
+                "{tag} red bar color mismatch: {red_bar:?}"
+            );
+            let blue_bar = sample_rgba(&decoded, (5 * w) / 8, h / 2);
+            assert!(
+                blue_bar[2] > 0.75 && blue_bar[0] < 0.28,
+                "{tag} blue bar color mismatch: {blue_bar:?}"
+            );
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }

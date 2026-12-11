@@ -62,10 +62,15 @@ function JobRow({ job }: { job: RenderJob }) {
   const moveJob = useRenderQueueStore((s) => s.moveJob)
 
   const fps = job.snapshot.fps
+  const codecTag = job.nativeCodec
+    ? job.nativeCodec.replace(/_/g, ' ').toUpperCase()
+    : job.clientSettings.container.toUpperCase()
+  const alphaTag =
+    job.alphaMode && job.alphaMode !== 'none' ? ` · ${t(`export.settings.alphaBadge.${job.alphaMode}`)}` : ''
   const formatBits =
     job.exportMode === 'audio'
       ? job.clientSettings.container.toUpperCase()
-      : `${job.clientSettings.container.toUpperCase()} · ${job.clientSettings.resolution.width}×${job.clientSettings.resolution.height}`
+      : `${codecTag}${alphaTag} · ${job.clientSettings.resolution.width}×${job.clientSettings.resolution.height}`
   const rangeText =
     job.inPoint == null || job.outPoint == null
       ? t('export.renderQueue.wholeProject')

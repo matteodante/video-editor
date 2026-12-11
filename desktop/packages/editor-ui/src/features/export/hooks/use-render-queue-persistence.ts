@@ -7,6 +7,7 @@ import {
   type RenderJob,
   type RenderJobSnapshot,
 } from '../stores/render-queue-store'
+import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
 
 const log = createLogger('RenderQueue')
 
@@ -97,6 +98,19 @@ export function useRenderQueuePersistence(projectId: string): void {
     useRenderQueueStore.getState().hydrate([], false)
 
     void (async () => {
+      const nativeBridge = getNativeRenderQueueBridge()
+      if (nativeBridge) {
+        try {
+          const synced = await useRenderQueueStore.getState().syncFromNativeQueue()
+          if (cancelled) return
+          if (synced) {
+            hydrated = false
+            return
+          }
+        } catch (err) {
+          log.warn('Failed to sync native Rust render queue, falling back to local store', err)
+        }
+      }
       let restored: { jobs: RenderJob[]; isPaused: boolean } = { jobs: [], isPaused: false }
       try {
         restored = deserialize(await loadRenderQueue<PersistedRenderQueue>(projectId))

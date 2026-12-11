@@ -130,7 +130,25 @@
       "presetMasterProres": "Master ProRes",
       "presetMasterHevc10": "Master HEVC 10 bits",
       "presetNumbers": "{{width}}x{{height}} · {{fps}} fps · {{codec}} · {{bitrate}} Mbps · {{bitDepth}} bits",
-      "webLimits": "Esta versão web exporta apenas H.265 de 8 bits: sem ProRes e sem 10 bits."
+      "webLimits": "Esta versão web exporta apenas H.265 de 8 bits: sem ProRes e sem 10 bits.",
+      "alphaMode": "Canal alfa",
+      "alphaModeHint": "Preserva a transparência diretamente do compositor RGBA float sem halos escuros.",
+      "alphaModeNone": "Nenhum (opaco)",
+      "alphaModeStraight": "Direto (straight)",
+      "alphaModePremultiplied": "Pré-multiplicado",
+      "alphaBadge": {
+        "straight": "Alfa (Direto)",
+        "premultiplied": "Alfa (Pré-multiplicado)"
+      },
+      "presetProres4444Alpha": "ProRes 4444 (Alfa)",
+      "presetWebmVp9Alpha": "WebM VP9 (Alfa)",
+      "presetOpenExr16f": "Sequência OpenEXR 16-bit Half",
+      "presetOpenExr32f": "Sequência OpenEXR 32-bit Float",
+      "presetPngSequence16": "Sequência PNG 16-bit RGBA",
+      "presetDnxHrHq": "DNxHR HQ",
+      "presetDnxHrHqx": "DNxHR HQX 10-bit",
+      "presetDnxHr444": "DNxHR 444 10-bit",
+      "presetAv1": "Entrega AV1"
     },
     "videoContainer": {
       "mp4": "Amplo suporte, ideal para compartilhar",

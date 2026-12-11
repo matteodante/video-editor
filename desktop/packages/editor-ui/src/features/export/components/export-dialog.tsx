@@ -84,6 +84,17 @@ import {
   resolvePilotPreset,
   type PresetContext,
 } from '@/studio/export/presets'
+import {
+  DELIVERY_PRESETS,
+  codecSupportsAlpha,
+  getDeliveryPreset,
+  isDeliveryPresetId,
+  resolveDeliveryAudioCodec,
+  type DeliveryPresetId,
+  type ExportAlphaMode,
+} from '../utils/alpha-delivery'
+import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
+import { buildNativeProjectPayload } from '../deps/renderer'
 
 export interface ExportDialogProps {
   open: boolean
@@ -128,6 +139,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const colorManaged = useProjectStore((s) => Boolean(s.currentProject?.metadata.colorManagement))
   const brokenMediaIds = useBrokenMediaIds()
   const enqueueJobs = useRenderQueueStore((s) => s.enqueueJobs)
+  const enqueueNativeJob = useRenderQueueStore((s) => s.enqueueNativeJob)
 
   const [settings, setSettings] = useState<ExportSettings>({
     codec: getDefaultCodecForFormat('mp4'),
@@ -143,7 +155,26 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const [subtitleMode, setSubtitleMode] = useState<SubtitleExportMode>('burn')
   const [renderWholeProject, setRenderWholeProject] = useState(false)
   const [dynamicRange, setDynamicRange] = useState<ExportDynamicRange>('sdr')
+  const [selectedDeliveryPresetId, setSelectedDeliveryPresetId] = useState<DeliveryPresetId | null>(
+    null,
+  )
+  const [alphaMode, setAlphaMode] = useState<ExportAlphaMode>('none')
   const wasOpenRef = useRef(false)
+
+  const selectedDeliveryPreset = useMemo(
+    () => getDeliveryPreset(selectedDeliveryPresetId),
+    [selectedDeliveryPresetId],
+  )
+  const activeNativeCodec = selectedDeliveryPreset?.nativeCodec
+  const alphaSupported = useMemo(
+    () =>
+      selectedDeliveryPreset !== null
+        ? selectedDeliveryPreset.supportsAlpha
+        : codecSupportsAlpha(
+            videoContainer === 'webm' && settings.codec === 'vp9' ? 'webm_vp9_alpha' : undefined,
+          ),
+    [selectedDeliveryPreset, settings.codec, videoContainer],
+  )
 
   const { capabilities: presetCapabilities, showWebLimits } = useNativePresetCapabilities()
   const hdrCapabilities = useHdrCapabilities()
@@ -300,13 +331,21 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     [fps, presetCapabilities, projectHeight, projectWidth, sourceMedia],
   )
   const presetChoices = useMemo<ExportPresetChoice[]>(
-    () => [...getPilotPresets(presetContext), ...EXPORT_PRESETS],
-    [presetContext],
+    () => [
+      ...getPilotPresets(presetContext),
+      ...(presetCapabilities.nativeEncoder
+        ? DELIVERY_PRESETS.map(({ id, labelKey }) => ({ id, labelKey }))
+        : []),
+      ...EXPORT_PRESETS,
+    ],
+    [presetCapabilities.nativeEncoder, presetContext],
   )
 
   const activePresetId = useMemo(
-    () => findActivePresetId(videoContainer, settings, projectWidth, projectHeight, presetContext),
-    [videoContainer, settings, projectWidth, projectHeight, presetContext],
+    () =>
+      selectedDeliveryPresetId ??
+      findActivePresetId(videoContainer, settings, projectWidth, projectHeight, presetContext),
+    [selectedDeliveryPresetId, videoContainer, settings, projectWidth, projectHeight, presetContext],
   )
 
   const master = useActiveMaster(activePresetId, presetContext, exportMode, {
@@ -321,6 +360,26 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   // A preset whose codec or format cannot carry HDR switches the export back to SDR.
   const applyPreset = (choice: ExportPresetChoice) => {
+    if (isDeliveryPresetId(choice.id)) {
+      const delivery = getDeliveryPreset(choice.id)
+      if (!delivery) return
+      setDynamicRange('sdr')
+      setSelectedDeliveryPresetId(delivery.id)
+      setAlphaMode(delivery.defaultAlphaMode)
+      setVideoContainer(delivery.uiContainer)
+      setSettings((prev) => ({
+        ...prev,
+        codec: delivery.uiCodec,
+        quality: 'ultra',
+        rateControl: 'variable',
+        videoBitrate: undefined,
+        smartCopy: false,
+        resolution: { width: projectWidth, height: projectHeight },
+      }))
+      return
+    }
+    setSelectedDeliveryPresetId(null)
+    setAlphaMode('none')
     if (isPilotPresetId(choice.id)) {
       const resolved = resolvePilotPreset(choice.id, presetContext)
       if (!resolved) return
@@ -393,9 +452,27 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     renderWholeProject,
   })
 
+  const effectiveAlphaMode: ExportAlphaMode = alphaSupported ? alphaMode : 'none'
+
+  const deliveryJobOverrides = useMemo(
+    () => ({
+      ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
+      ...(effectiveAlphaMode !== 'none' ? { alphaMode: effectiveAlphaMode } : {}),
+      ...(selectedDeliveryPreset ? { audioCodec: selectedDeliveryPreset.defaultAudioCodec } : {}),
+      ...(hdr ? { hdr } : {}),
+    }),
+    [activeNativeCodec, effectiveAlphaMode, hdr, selectedDeliveryPreset],
+  )
+
   const handleStartExport = async () => {
     setView('progress')
-    const options = hdr ? { ...master.startOptions, hdr } : master.startOptions
+    const options = {
+      ...master.startOptions,
+      ...(hdr ? { hdr } : {}),
+      ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
+      ...(effectiveAlphaMode !== 'none' ? { alphaMode: effectiveAlphaMode } : {}),
+      ...(selectedDeliveryPreset ? { audioCodec: selectedDeliveryPreset.defaultAudioCodec } : {}),
+    }
     if ((await startExport(buildExtendedSettings(), options)) === 'declined') {
       setView('settings')
     }
@@ -409,12 +486,52 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const enqueueAndReveal = async (
     build: (settings: ExtendedExportSettings) => Promise<RenderJob[]>,
   ) => {
-    const settings = buildExtendedSettings()
+    const extendedSettings = buildExtendedSettings()
     revealQueue()
     try {
-      const jobs = await build(settings)
+      const jobs = await build(extendedSettings)
       if (jobs.length === 0) return
-      enqueueJobs(jobs)
+      const nativeBridge = getNativeRenderQueueBridge()
+      const workspace = typeof window !== 'undefined' ? window.editorHost?.workspace : undefined
+      if (nativeBridge && workspace) {
+        await workspace.ensureDir('exports')
+        for (const job of jobs) {
+          const outPath = await workspace.resolvePath(`exports/${job.fileName}`)
+          const payload = buildNativeProjectPayload({
+            inPoint: job.inPoint,
+            outPoint: job.outPoint,
+          })
+          const codec =
+            job.nativeCodec ??
+            (job.clientSettings.container === 'webm'
+              ? 'webm_vp9_alpha'
+              : job.clientSettings.codec === 'av1'
+                ? 'av1'
+                : job.clientSettings.codec === 'avc'
+                  ? 'h264'
+                  : 'hevc_main10')
+          await enqueueNativeJob({
+            name: job.name,
+            projectId: job.projectId,
+            projectJson: payload.projectJson,
+            mediaFiles: payload.mediaFiles,
+            outPath,
+            codec,
+            audioCodec: job.audioCodec ?? resolveDeliveryAudioCodec(codec, 'aac'),
+            alphaMode: job.alphaMode ?? 'none',
+            hdr: job.hdr,
+            width: job.clientSettings.resolution.width,
+            height: job.clientSettings.resolution.height,
+            bitRate: job.clientSettings.videoBitrate || undefined,
+            audioBitRate: job.clientSettings.audioBitrate || 192_000,
+            fromFrame: payload.fromFrame,
+            toFrame: payload.toFrame,
+            overwrite: true,
+          })
+        }
+      } else {
+        enqueueJobs(jobs)
+      }
       toast.success(t('export.renderQueue.addedToast', { count: jobs.length }))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('export.renderQueue.buildFailed'))
@@ -425,8 +542,13 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
 
   const handleAddCurrentRange = () => {
     const seq = captureSelection()
-    void enqueueAndReveal(async (settings) => [
-      await buildRenderJob({ settings, ...getQueueRange(seq, renderWholeProject), sequence: seq }),
+    void enqueueAndReveal(async (extendedSettings) => [
+      await buildRenderJob({
+        settings: extendedSettings,
+        ...getQueueRange(seq, renderWholeProject),
+        sequence: seq,
+        ...deliveryJobOverrides,
+      }),
     ])
   }
 
@@ -438,12 +560,13 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       toast.info(t('export.renderQueue.noMarkers'))
       return
     }
-    void enqueueAndReveal((settings) =>
+    void enqueueAndReveal((extendedSettings) =>
       buildSegmentJobs(
-        settings,
+        extendedSettings,
         ranges,
         (i) => t('export.renderQueue.partLabel', { n: i + 1 }),
         seq,
+        deliveryJobOverrides,
       ),
     )
   }
@@ -456,12 +579,13 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       toast.info(t('export.renderQueue.nothingToRender'))
       return
     }
-    void enqueueAndReveal((settings) =>
+    void enqueueAndReveal((extendedSettings) =>
       buildSegmentJobs(
-        settings,
+        extendedSettings,
         ranges,
         (i) => t('export.renderQueue.partLabel', { n: i + 1 }),
         seq,
+        deliveryJobOverrides,
       ),
     )
   }
@@ -475,6 +599,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       setSubtitleMode('burn')
       setRenderWholeProject(false)
       setDynamicRange('sdr')
+      setSelectedDeliveryPresetId(null)
+      setAlphaMode('none')
       setSettings({
         codec: getDefaultCodecForFormat('mp4'),
         quality: 'medium',
@@ -538,7 +664,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   }, [hdr, supportedVideoCodecs, videoContainer])
 
   const hasCapabilityData = supportedVideoCodecs !== null && !videoSupportError
-  const hasWebCodecsData = hasCapabilityData && !master.isNative
+  const hasWebCodecsData = hasCapabilityData && !master.isNative && selectedDeliveryPreset === null
   const hasSupportedVideoPath = videoContainerOptions.some((option) => option.supported)
   useEffect(() => {
     if (exportMode !== 'video' || !hasWebCodecsData) return
@@ -552,7 +678,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const fallbackCodec = resolveFallbackCodec(
     codecOptions,
     settings.codec,
-    smartCopyWillRun || master.isNative,
+    smartCopyWillRun || master.isNative || selectedDeliveryPreset !== null,
   )
   useEffect(() => {
     if (fallbackCodec === null) return
@@ -628,7 +754,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const exportActionsDisabled = areExportActionsDisabled({
     exportMode,
     smartCopyWillRun,
-    nativeMaster: master.isNative || hdr !== undefined,
+    nativeMaster: master.isNative || hdr !== undefined || selectedDeliveryPreset !== null,
     hasSupportedVideoPath,
     isCheckingVideoSupport,
     preflightBlocksExport,
@@ -682,6 +808,11 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
                 value: hdr ?? 'sdr',
                 onChange: setDynamicRange,
               },
+              alpha: {
+                supported: alphaSupported,
+                value: effectiveAlphaMode,
+                onChange: setAlphaMode,
+              },
               alerts: {
                 isCheckingSupport: isCheckingVideoSupport,
                 supportError: videoSupportError,
@@ -731,7 +862,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
             footer={{
               mode: exportMode,
               actionsDisabled: exportActionsDisabled,
-              queueAvailable: !master.isNative && hdr === undefined,
+              queueAvailable: true,
               onClose: handleClose,
               onExport: handleStartExport,
               onAddCurrentRange: handleAddCurrentRange,
