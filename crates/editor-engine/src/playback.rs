@@ -21,7 +21,7 @@ use crate::source::backend_for;
 use crate::video::Videos;
 use editor_core::audio::AudioPlan;
 use editor_core::lottie::LottieTiming;
-use editor_core::project::Project;
+use editor_core::project::{Project, RenderProject};
 use editor_core::time::Rate;
 use editor_gpu::color::{ColorSpaceRegistry, Conversion, YuvToLinear};
 use editor_gpu::compositing::pin::PinWarper;
@@ -85,6 +85,49 @@ impl ProjectSetup {
     }
 }
 
+struct RenderProjectSetup {
+    project: RenderProject,
+    files: HashMap<String, PathBuf>,
+    pictures: HashMap<String, (Vec<u8>, (u32, u32))>,
+    size: Option<(u32, u32)>,
+    stage_provider: Option<Arc<dyn ClipStageProvider>>,
+    disk_cache: Option<DiskCacheConfig>,
+}
+
+impl RenderProjectSetup {
+    fn from_setup(setup: ProjectSetup, is_media_viewer: bool) -> Self {
+        let project = if is_media_viewer {
+            RenderProject::from_already_expanded_media_viewer(setup.project)
+        } else {
+            setup.project.into_render()
+        };
+        Self {
+            project,
+            files: setup.files,
+            pictures: setup.pictures,
+            size: setup.size,
+            stage_provider: setup.stage_provider,
+            disk_cache: setup.disk_cache,
+        }
+    }
+
+    fn render_size(&self) -> (u32, u32) {
+        self.size
+            .unwrap_or((self.project.width, self.project.height))
+    }
+
+    fn prewarm_stages(&self) -> Vec<VideoStagePrewarm> {
+        let Some(provider) = &self.stage_provider else {
+            return Vec::new();
+        };
+        let prewarms = collect_stage_prewarms(&self.project, &self.files, 0);
+        if !prewarms.is_empty() {
+            provider.prewarm_video_stages(&prewarms);
+        }
+        prewarms
+    }
+}
+
 pub struct Delivered<D> {
     pub n: usize,
     pub revision: u64,
@@ -105,7 +148,7 @@ enum Message {
     Release(usize, u64),
     ReleaseScope(usize, u64),
     ConfigureScopes(ScopeConfig),
-    Document(u64, Box<Project>, HashMap<String, PathBuf>),
+    Document(u64, Box<RenderProject>, HashMap<String, PathBuf>),
     Proxies(HashMap<String, PathBuf>),
 }
 
@@ -720,14 +763,7 @@ where
     ) -> Result<Self, EngineError> {
         // Playback draws Motion Graphics Template instances as their own compositions.
         // A media viewer's one-layer project carries no templates, so skip expansion on open.
-        let setup = if is_media_viewer {
-            setup
-        } else {
-            ProjectSetup {
-                project: setup.project.for_render(),
-                ..setup
-            }
-        };
+        let setup = RenderProjectSetup::from_setup(setup, is_media_viewer);
         let size = setup.render_size();
         if presenter.size() != size {
             return Err(EngineError(format!(
@@ -1285,7 +1321,7 @@ where
         project: Project,
         files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
-        let project = project.for_render();
+        let project = project.into_render();
         let len = project.length_in_frames();
         if len > 0 {
             self.frames.store(len as usize, Ordering::Relaxed);
@@ -1683,7 +1719,7 @@ pub trait Maker {
     fn update(
         &mut self,
         _revision: u64,
-        _project: Project,
+        _project: RenderProject,
         _files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
         Err(EngineError("a clip's playback takes no document".into()))
@@ -1750,7 +1786,7 @@ struct ProjectMaker<'a> {
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     last_prewarms: Vec<VideoStagePrewarm>,
     last_prewarm_playhead: i64,
-    project: Project,
+    project: RenderProject,
     revision: u64,
     pictures: HashMap<String, (Picture, (u32, u32))>,
     picture_paths: HashMap<String, PathBuf>,
@@ -1930,7 +1966,7 @@ impl Maker for ProjectMaker<'_> {
     fn update(
         &mut self,
         revision: u64,
-        project: Project,
+        project: RenderProject,
         files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
         if (project.width, project.height) != (self.project.width, self.project.height) {
@@ -2173,7 +2209,7 @@ fn produce<P: FramePresenter>(
 }
 
 fn viewer_gop_config(
-    setup: &ProjectSetup,
+    setup: &RenderProjectSetup,
     render_size: (u32, u32),
     total_frames: usize,
     presenter_format: wgpu::TextureFormat,
@@ -2224,7 +2260,7 @@ fn viewer_gop_config(
 #[allow(clippy::too_many_arguments)]
 fn produce_project<P: FramePresenter>(
     gpu: Gpu,
-    setup: ProjectSetup,
+    setup: RenderProjectSetup,
     color_spaces: Arc<ColorSpaceRegistry>,
     budget: MemoryBudget,
     gop: Option<(gop_cache::GopCacheConfig, gop_cache::SharedGopState)>,
@@ -2514,7 +2550,7 @@ fn serve_project<P: FramePresenter>(
     kits: &ProjectKits,
     blit: Blit,
     color_spaces: Arc<ColorSpaceRegistry>,
-    setup: ProjectSetup,
+    setup: RenderProjectSetup,
     budget: MemoryBudget,
     gop: Option<(gop_cache::GopCacheConfig, gop_cache::SharedGopState)>,
     presenter: &Mutex<P>,
@@ -2529,7 +2565,7 @@ fn serve_project<P: FramePresenter>(
 ) -> Blit {
     let size = setup.render_size();
     let initial_prewarms = setup.prewarm_stages();
-    let ProjectSetup {
+    let RenderProjectSetup {
         project,
         files,
         pictures,
@@ -4171,7 +4207,7 @@ mod tests {
             stage_provider: None,
             last_prewarms: Vec::new(),
             last_prewarm_playhead: 0,
-            project: project.clone(),
+            project: project.clone().into_render(),
             revision: 0,
             pictures: HashMap::new(),
             picture_paths: HashMap::new(),
@@ -4187,7 +4223,7 @@ mod tests {
         maker
             .update(
                 1,
-                project.clone(),
+                project.clone().into_render(),
                 HashMap::from([("img".into(), png_a.clone())]),
             )
             .unwrap();
@@ -4198,7 +4234,7 @@ mod tests {
         maker
             .update(
                 2,
-                project.clone(),
+                project.clone().into_render(),
                 HashMap::from([("img".into(), png_a.clone())]),
             )
             .unwrap();
@@ -4210,14 +4246,16 @@ mod tests {
         maker
             .update(
                 3,
-                project.clone(),
+                project.clone().into_render(),
                 HashMap::from([("img".into(), png_b.clone())]),
             )
             .unwrap();
         assert!(maker.pictures.contains_key("img"));
         assert_eq!(maker.picture_paths.get("img"), Some(&png_b));
 
-        maker.update(4, project.clone(), HashMap::new()).unwrap();
+        maker
+            .update(4, project.clone().into_render(), HashMap::new())
+            .unwrap();
         assert!(!maker.pictures.contains_key("img"));
         assert!(!maker.picture_paths.contains_key("img"));
 
@@ -4225,7 +4263,9 @@ mod tests {
         // same half-float canvas; switching back drops them.
         let mut float32 = project.clone();
         float32.working_format = WorkingFormat::Float32;
-        maker.update(5, float32, HashMap::new()).unwrap();
+        maker
+            .update(5, float32.into_render(), HashMap::new())
+            .unwrap();
         assert_eq!(maker.kits().working, WorkingFormat::Float32);
         assert_eq!(maker.kits().compositor.working(), WorkingFormat::Float32);
         assert_eq!(videos.working_format(), WorkingFormat::Float32);
@@ -4238,7 +4278,9 @@ mod tests {
         maker.render(&mut encoder, 0, &picture).unwrap();
         gpu.queue.submit([encoder.finish()]);
         maker.submitted(&gpu.queue);
-        maker.update(6, project, HashMap::new()).unwrap();
+        maker
+            .update(6, project.into_render(), HashMap::new())
+            .unwrap();
         assert!(maker.switched.is_none());
         assert_eq!(videos.working_format(), WorkingFormat::Float16);
         gpu.device

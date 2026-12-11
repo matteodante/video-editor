@@ -717,6 +717,8 @@ fn map_clip_channels(
                 solo: false,
                 muted: false,
                 volume: 0.0,
+                locked: false,
+                sync_locked: true,
                 routing: Routing::default(),
             });
             added_tracks.push(t.track_id.clone());
@@ -780,7 +782,8 @@ fn map_clip_channels(
                 ducking: e.ducking.clone(),
                 metadata: None,
                 channel_map: None,
-                linked_group: None,
+                linked_group_id: None,
+                origin_id: None,
             };
             (template, old)
         }

@@ -182,14 +182,13 @@ describe('buildSlideTrimCommand', () => {
     })
   })
 
-  it('names the origins of the slid clips and their neighbours', () => {
+  it('omits origin_ids because Rust Session owns item originId continuity', () => {
     const ctx = context()
     ctx.items = ctx.items.map((item) =>
       item.id === 'c1' || item.id === 'c2' || item.id === 'c2a' ? { ...item, originId: `o-${item.id}` } : item,
     )
 
-    expect(buildSlideTrimCommand(ctx, 'c2', 5)?.command).toMatchObject({
-      origin_ids: { c1: 'o-c1', c2: 'o-c2', c2a: 'o-c2a' },
-    })
+    const built = buildSlideTrimCommand(ctx, 'c2', 5)
+    expect(built?.command).not.toHaveProperty('origin_ids')
   })
 })

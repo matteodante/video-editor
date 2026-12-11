@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use editor_core::project::Project;
+use editor_core::project::{Project, RenderProject};
 use editor_engine::export::{
     ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
 };
@@ -341,7 +341,7 @@ fn export_renders_lottie_frames_to_video() {
     fs::write(&lottie_path, MOVING_SQUARE_LOTTIE).expect("write lottie fixture");
     let _ = fs::remove_file(&out_path);
 
-    let project = Project::parse(LOTTIE_PROJECT).expect("parse lottie project");
+    let project = RenderProject::parse(LOTTIE_PROJECT).expect("parse lottie project");
     let files = HashMap::from([("lot-1".into(), lottie_path.clone())]);
     let opts = ExportOptions {
         codec: ExportCodec::H264,

@@ -318,7 +318,8 @@ describe('buildSourceEdit display metadata', () => {
     expect(seed[videoId]!.originId).toBe(seed[audioId]!.originId)
 
     const split = command.split_ids!
-    expect(seed[split.c1!]).toMatchObject({ label: 'Clip one', src: 'blob:one', originId: 'o1' })
+    expect(seed[split.c1!]).toMatchObject({ label: 'Clip one', src: 'blob:one' })
+    expect(seed[split.c1!]).not.toHaveProperty('originId')
     expect(seed[split.c1a!]).toMatchObject({ label: 'Clip one', sourceDuration: 300 })
     expect(seed[split.c1!]!.linkedGroupId).toBeTruthy()
     expect(seed[split.c1!]!.linkedGroupId).not.toBe('g1')
@@ -361,6 +362,6 @@ describe('buildSourceEdit display metadata', () => {
     )
     const result = plan({ tracks, sourceMarks: { in: 10, out: 40 }, playhead: 120 })
 
-    expect(result.edit.seed.tracksById?.v1).toEqual({ name: 'V1', kind: 'video', height: 64, locked: false, syncLock: false })
+    expect(result.edit.seed.tracksById?.v1).toEqual({ name: 'V1', kind: 'video', height: 64 })
   })
 })

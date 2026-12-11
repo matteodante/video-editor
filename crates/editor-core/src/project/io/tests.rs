@@ -248,23 +248,26 @@ fn a_patch_and_a_save_keep_or_drop_the_link_of_a_time_remapped_composition_clip_
     assert!(!unlinked.to_json().expect("save").contains("linkedGroupId"));
 
     // Saved over the file that still holds the link (a save merges that file's editor-only keys, then the editor's
-    // own document, into what the engine writes), the clip and its sound stay unlinked and the sound plays after a
-    // reload. A link on an item the engine reads none for (here a picture) is still carried over from the file.
-    let with_picture = |doc: &str, link: bool| {
+    // own document, into what the engine writes), the clip, its sound, and any unlinked layer stay unlinked and
+    // the sound plays after a reload. A link on a non-layer item (here an adjustment layer) is still carried over
+    // from the file.
+    let with_items = |doc: &str, link: bool| {
         let mut v: serde_json::Value = serde_json::from_str(doc).expect("project json");
         let mut picture = serde_json::json!({ "id": "pic", "trackId": "v0", "from": 60,
             "durationInFrames": 30, "type": "image", "mediaId": "m1" });
+        let mut adj = serde_json::json!({ "id": "adj", "trackId": "v0", "from": 90,
+            "durationInFrames": 30, "type": "adjustment", "effects": [] });
         if link {
             picture["linkedGroupId"] = "g2".into();
+            adj["linkedGroupId"] = "g3".into();
         }
-        v["timeline"]["items"]
-            .as_array_mut()
-            .expect("items")
-            .push(picture);
+        let items = v["timeline"]["items"].as_array_mut().expect("items");
+        items.push(picture);
+        items.push(adj);
         v
     };
-    let file = with_picture(&remapped.to_json().expect("save"), true);
-    let editor = with_picture(&unlinked.to_json().expect("save"), false);
+    let file = with_items(&remapped.to_json().expect("save"), true);
+    let editor = with_items(&unlinked.to_json().expect("save"), false);
     let mut written = editor.clone();
     crate::project::merge_non_engine_metadata(&mut written, &file);
     crate::project::merge_non_engine_metadata_overlay(&mut written, &editor);
@@ -278,8 +281,8 @@ fn a_patch_and_a_save_keep_or_drop_the_link_of_a_time_remapped_composition_clip_
             .get("linkedGroupId")
             .cloned()
     };
-    assert_eq!((link("inst"), link("snd")), (None, None));
-    assert_eq!(link("pic"), Some("g2".into()));
+    assert_eq!((link("inst"), link("snd"), link("pic")), (None, None, None));
+    assert_eq!(link("adj"), Some("g3".into()));
     let reloaded = Project::parse(&written.to_string()).expect("reload the saved file");
     assert_eq!(playing(&reloaded), ["other/leaf", "snd/leaf"]);
 }

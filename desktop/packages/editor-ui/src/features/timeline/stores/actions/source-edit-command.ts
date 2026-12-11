@@ -192,8 +192,6 @@ function trackDisplayMeta(track: TimelineTrack): Partial<TimelineTrack> {
     name: track.name,
     kind: track.kind,
     height: track.height,
-    locked: track.locked,
-    syncLock: track.syncLock,
   }
 }
 

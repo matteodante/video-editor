@@ -272,6 +272,8 @@ export type EditorCommand =
       readonly solo?: boolean | null
       readonly muted?: boolean | null
       readonly volume?: number | null
+      readonly locked?: boolean | null
+      readonly sync_locked?: boolean | null
     }
   | { readonly op: 'addLayer'; readonly composition_id?: string | null; readonly spec: NewLayerSpec }
   | { readonly op: 'removeItem'; readonly composition_id?: string | null; readonly item_id: string }

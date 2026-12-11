@@ -639,6 +639,10 @@ pub enum Command {
         solo: Option<bool>,
         muted: Option<bool>,
         volume: Option<f64>,
+        #[serde(default)]
+        locked: Option<bool>,
+        #[serde(default)]
+        sync_locked: Option<bool>,
     },
     AddLayer {
         composition_id: Option<String>,
@@ -1413,6 +1417,7 @@ pub(crate) enum InverseOp {
         old_duration: i64,
         old_timing_duration: Option<f64>,
         old_source_end: Option<f64>,
+        old_origin_id: Option<String>,
     },
     RestoreRippleDelete {
         composition_id: Option<String>,
@@ -1566,6 +1571,8 @@ pub(crate) struct TrackSnapshot {
     pub solo: bool,
     pub muted: bool,
     pub volume: f64,
+    pub locked: bool,
+    pub sync_locked: bool,
     pub routing: crate::audio::mixer::Routing,
 }
 
@@ -1753,6 +1760,8 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("videoItemId", "video_item_id"),
         ("audioItemId", "audio_item_id"),
         ("syncLockedTrackIds", "sync_locked_track_ids"),
+        ("syncLocked", "sync_locked"),
+        ("syncLock", "sync_locked"),
         ("lockedTrackIds", "locked_track_ids"),
         ("splitIds", "split_ids"),
         ("splitGroupIds", "split_group_ids"),

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use editor_core::project::Project;
+use editor_core::project::RenderProject;
 use editor_engine::export::{
     ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
 };
@@ -76,7 +76,7 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
     let wav_path = std::env::temp_dir().join(format!("dcs_m10_tone_{pid}.wav"));
     write_stereo_wav_s16(&wav_path, 48_000, 5.0, 0.5);
 
-    let project_12 = Project::parse(&sample_project_json(12)).expect("project 12");
+    let project_12 = RenderProject::parse(&sample_project_json(12)).expect("project 12");
     let files = HashMap::from([("m0".to_string(), wav_path.clone())]);
 
     #[cfg(windows)]
@@ -184,7 +184,7 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
     }
 
     // A float32 project draws its frames on an Rgba32Float canvas through the float32 passes, and says so.
-    let float32 = Project::parse(&sample_project_json(12).replace(
+    let float32 = RenderProject::parse(&sample_project_json(12).replace(
         r#""fps": 30 }"#,
         r#""fps": 30, "workingFormat": "float32" }"#,
     ))
@@ -211,7 +211,7 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
 
     let cancel_out = std::env::temp_dir().join(format!("dcs_m10_cancel_{pid}.mp4"));
     let _ = fs::remove_file(&cancel_out);
-    let project_120 = Project::parse(&sample_project_json(120)).expect("project 120");
+    let project_120 = RenderProject::parse(&sample_project_json(120)).expect("project 120");
     let cancel_flag = AtomicBool::new(false);
     let opts = ExportOptions::default();
     let res = export_project_with_options(

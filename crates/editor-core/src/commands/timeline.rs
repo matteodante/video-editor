@@ -49,6 +49,8 @@ pub(super) fn exec(
                 solo: *solo,
                 muted: *muted,
                 volume: *volume,
+                locked: false,
+                sync_locked: true,
                 routing: Default::default(),
             });
             delta.changes.push(ChangeKind::Tracks);
@@ -88,6 +90,8 @@ pub(super) fn exec(
                     solo: removed.solo,
                     muted: removed.muted,
                     volume: removed.volume,
+                    locked: removed.locked,
+                    sync_locked: removed.sync_locked,
                     routing: removed.routing,
                 },
             })
@@ -100,6 +104,8 @@ pub(super) fn exec(
             solo,
             muted,
             volume,
+            locked,
+            sync_locked,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let tr = tl.tracks.iter_mut().find(|t| t.id == *id).ok_or_else(|| {
@@ -114,6 +120,8 @@ pub(super) fn exec(
                 solo: tr.solo,
                 muted: tr.muted,
                 volume: tr.volume,
+                locked: tr.locked,
+                sync_locked: tr.sync_locked,
                 routing: tr.routing.clone(),
             };
             if let Some(o) = order {
@@ -140,6 +148,12 @@ pub(super) fn exec(
                     });
                 }
                 tr.volume = *vol;
+            }
+            if let Some(l) = locked {
+                tr.locked = *l;
+            }
+            if let Some(sl) = sync_locked {
+                tr.sync_locked = *sl;
             }
             delta.changes.push(ChangeKind::Tracks);
             delta.affected_item_ids.push(id.clone());
@@ -299,6 +313,7 @@ pub(super) fn exec(
                 old_duration: split_restore.old_duration,
                 old_timing_duration: split_restore.old_timing_duration,
                 old_source_end: split_restore.old_source_end,
+                old_origin_id: split_restore.old_origin_id,
             })
         }
         Command::RippleDelete {
@@ -507,6 +522,8 @@ pub(super) fn apply_inverse(
                     solo: track.solo,
                     muted: track.muted,
                     volume: track.volume,
+                    locked: track.locked,
+                    sync_locked: track.sync_locked,
                     routing: track.routing.clone(),
                 },
             );
@@ -534,6 +551,8 @@ pub(super) fn apply_inverse(
             t.solo = track.solo;
             t.muted = track.muted;
             t.volume = track.volume;
+            t.locked = track.locked;
+            t.sync_locked = track.sync_locked;
             Ok(make_delta(
                 delta_command,
                 composition_id.clone(),
@@ -630,6 +649,7 @@ pub(super) fn apply_inverse(
             old_duration,
             old_timing_duration,
             old_source_end,
+            old_origin_id,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let right_layer_fades = tl.layers.iter().find(|l| l.id == *right_item_id).map(|r| {
@@ -648,6 +668,7 @@ pub(super) fn apply_inverse(
             tl.audio.retain(|a| a.id != *right_item_id);
             if let Some(left) = tl.layers.iter_mut().find(|l| l.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
+                left.origin_id = old_origin_id.clone();
                 if let Some((fade_out_seconds, audio_fade_out)) = right_layer_fades {
                     left.fade_out_seconds = fade_out_seconds;
                     if let (Content::Video { embedded_audio, .. }, Some(fade_out)) =
@@ -663,6 +684,7 @@ pub(super) fn apply_inverse(
                 }
             } else if let Some(left) = tl.audio.iter_mut().find(|a| a.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
+                left.origin_id = old_origin_id.clone();
                 if let Some(fade_out) = right_audio_fade_out {
                     left.fade_out = fade_out;
                 }
@@ -874,6 +896,8 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
         metadata: None,
         track_matte: None,
         control_overrides: std::collections::BTreeMap::new(),
+        linked_group_id: None,
+        origin_id: None,
     };
     match &spec.payload {
         NewLayerKind::Image { media_id } => {
@@ -997,7 +1021,6 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 source_start: 0,
                 speed: 1.0,
                 source_fps: None,
-                linked_group: None,
             }));
         }
         NewLayerKind::Adjustment => {
@@ -1037,7 +1060,8 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 ducking: None,
                 metadata: None,
                 channel_map: None,
-                linked_group: None,
+                linked_group_id: None,
+                origin_id: None,
             });
         }
     }
@@ -1387,6 +1411,7 @@ struct SplitSpanRestore {
     old_timing_duration: Option<f64>,
     /// The left piece's source out point before the split (video clips).
     old_source_end: Option<f64>,
+    old_origin_id: Option<String>,
     full_span: (i64, i64),
 }
 
@@ -1418,11 +1443,16 @@ fn split_item(
         }
         let left_dur = split_frame - old_from;
         let right_dur = old_end - split_frame;
+        let old_origin_id = tl.layers[pos].origin_id.clone();
+        let origin = old_origin_id
+            .clone()
+            .unwrap_or_else(|| tl.layers[pos].id.clone());
         let mut right = tl.layers[pos].clone();
         right.id = new_item_id.to_owned();
         right.from = split_frame;
         right.duration_in_frames = right_dur;
         right.fade_in_seconds = 0.0;
+        right.origin_id = Some(origin.clone());
         if let Content::Video {
             clip,
             embedded_audio,
@@ -1462,6 +1492,7 @@ fn split_item(
         };
         tl.layers[pos].duration_in_frames = left_dur;
         tl.layers[pos].fade_out_seconds = 0.0;
+        tl.layers[pos].origin_id = Some(origin);
         if let Content::Video {
             clip,
             embedded_audio,
@@ -1486,6 +1517,7 @@ fn split_item(
             old_duration,
             old_timing_duration,
             old_source_end,
+            old_origin_id,
             full_span: (old_from, old_end),
         });
     }
@@ -1506,10 +1538,15 @@ fn split_item(
         }
         let left_dur = split_frame - old_from;
         let right_dur = old_end - split_frame;
+        let old_origin_id = tl.audio[pos].origin_id.clone();
+        let origin = old_origin_id
+            .clone()
+            .unwrap_or_else(|| tl.audio[pos].id.clone());
         let mut right = tl.audio[pos].clone();
         right.id = new_item_id.to_owned();
         right.from = split_frame;
         right.duration_in_frames = right_dur;
+        right.origin_id = Some(origin.clone());
         let src_fps = right.source_fps.unwrap_or(project_fps).max(1.0);
         let delta_src = left_dur as f64 * right.speed * (src_fps / project_fps.max(1.0));
         right.source_start_exact = (right.source_start_exact + delta_src).max(0.0);
@@ -1518,6 +1555,7 @@ fn split_item(
             right.fade_in = NO_AUDIO_FADE;
         }
         tl.audio[pos].duration_in_frames = left_dur;
+        tl.audio[pos].origin_id = Some(origin);
         if tl.audio[pos].fade_out.0 > 0.0 {
             tl.audio[pos].fade_out = NO_AUDIO_FADE;
         }
@@ -1526,6 +1564,7 @@ fn split_item(
             old_duration,
             old_timing_duration: None,
             old_source_end: None,
+            old_origin_id,
             full_span: (old_from, old_end),
         });
     }

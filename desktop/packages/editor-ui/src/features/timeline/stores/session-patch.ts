@@ -239,6 +239,15 @@ export function buildTypedCommandFromDiff(
       }
     }
 
+    if (onlyOp.op === 'set' && onlyOp.key === 'tracks') {
+      const trackCmd = updateTrackCommandFromDiff(
+        beforeDoc.timeline.tracks,
+        afterDoc.timeline.tracks,
+        activeCompositionId,
+      )
+      if (trackCmd) return trackCmd
+    }
+
     if (onlyOp.op === 'set' && onlyOp.key === 'masterBusDb' && typeof onlyOp.value === 'number') {
       return {
         op: 'setProjectMetadata',
@@ -263,6 +272,61 @@ function itemsInScope(doc: SessionPatchDocLike, compositionId: string | null): K
     ? doc.timeline.compositions?.find((c) => c.id === compositionId)?.items
     : doc.timeline.items
   return (items ?? []) as Keyed[]
+}
+
+const ENGINE_TRACK_FIELDS = ['order', 'visible', 'solo', 'muted', 'volume', 'locked', 'syncLock'] as const
+
+/**
+ * Translate a single-track engine property change (`locked`, `syncLock`, `visible`, `solo`,
+ * `muted`, `volume`, `order`) into a typed `updateTrack` command instead of a whole-tracks patch.
+ */
+function updateTrackCommandFromDiff(
+  beforeTracks: unknown[],
+  afterTracks: unknown[],
+  compositionId: string | null,
+): EditorCommand | null {
+  if (beforeTracks.length !== afterTracks.length) return null
+  let changedIndex = -1
+  for (let i = 0; i < beforeTracks.length; i++) {
+    const b = beforeTracks[i] as Record<string, unknown> | undefined
+    const a = afterTracks[i] as Record<string, unknown> | undefined
+    if (!b || !a || typeof b.id !== 'string' || b.id !== a.id) return null
+    const { items: _bi, ...bRest } = b
+    const { items: _ai, ...aRest } = a
+    if (!sameValue(bRest, aRest)) {
+      if (changedIndex !== -1) return null
+      changedIndex = i
+    }
+  }
+  if (changedIndex === -1) return null
+  const b = beforeTracks[changedIndex] as Record<string, unknown>
+  const a = afterTracks[changedIndex] as Record<string, unknown>
+  const stripEngine = (t: Record<string, unknown>) => {
+    const copy: Record<string, unknown> = { ...t }
+    delete copy.items
+    for (const k of ENGINE_TRACK_FIELDS) delete copy[k]
+    return copy
+  }
+  if (!sameValue(stripEngine(b), stripEngine(a))) return null
+
+  const patch: Record<string, unknown> = {}
+  if (a.order !== b.order && typeof a.order === 'number') patch.order = a.order
+  if (a.visible !== b.visible && typeof a.visible === 'boolean') patch.visible = a.visible
+  if (a.solo !== b.solo && typeof a.solo === 'boolean') patch.solo = a.solo
+  if (a.muted !== b.muted && typeof a.muted === 'boolean') patch.muted = a.muted
+  if (a.volume !== b.volume && typeof a.volume === 'number') patch.volume = a.volume
+  if (a.locked !== b.locked && typeof a.locked === 'boolean') patch.locked = a.locked
+  if ((a.syncLock ?? true) !== (b.syncLock ?? true) && typeof (a.syncLock ?? true) === 'boolean') {
+    patch.sync_locked = a.syncLock ?? true
+  }
+  if (Object.keys(patch).length === 0) return null
+
+  return {
+    op: 'updateTrack',
+    composition_id: compositionId,
+    id: String(a.id),
+    ...patch,
+  } as EditorCommand
 }
 
 /**

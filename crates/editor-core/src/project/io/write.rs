@@ -160,6 +160,12 @@ fn layer_to_value(l: &Layer) -> Value {
             json!({ "layerId": tm.layer_id, "mode": tm.mode.as_str() }),
         );
     }
+    if let Some(group) = &l.linked_group_id {
+        m.insert("linkedGroupId".into(), Value::String(group.clone()));
+    }
+    if let Some(origin) = &l.origin_id {
+        m.insert("originId".into(), Value::String(origin.clone()));
+    }
     match &l.content {
         Content::Null => {
             m.insert("type".into(), Value::String("null".into()));
@@ -175,11 +181,7 @@ fn layer_to_value(l: &Layer) -> Value {
             source_start,
             speed,
             source_fps,
-            linked_group,
         } => {
-            if let Some(group) = linked_group {
-                m.insert("linkedGroupId".into(), Value::String(group.clone()));
-            }
             m.insert("type".into(), Value::String("composition".into()));
             m.insert("compositionId".into(), Value::String(id.clone()));
             m.insert("compositionWidth".into(), json!(*width));
@@ -391,6 +393,12 @@ fn timeline_to_value(
                 "items": [],
             });
             if let Some(m) = track.as_object_mut() {
+                if t.locked {
+                    m.insert("locked".into(), Value::Bool(true));
+                }
+                if !t.sync_locked {
+                    m.insert("syncLock".into(), Value::Bool(false));
+                }
                 routing_into(m, &t.routing);
             }
             track

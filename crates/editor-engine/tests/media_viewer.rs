@@ -574,7 +574,7 @@ fn gpu_a_viewer_with_audio_plays_its_file_backwards_with_sound_and_closes_to_bas
     };
     export_project_with_options(
         &gpu,
-        &program_with_tone(),
+        &program_with_tone().into_render(),
         HashMap::from([("m".to_string(), clip()), ("tone".to_string(), audio)]),
         0..FRAMES as i64,
         &av,

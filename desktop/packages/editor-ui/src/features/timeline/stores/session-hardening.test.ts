@@ -615,4 +615,74 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(useSelectionStore.getState().selectedItemIds).toEqual([inserted!.id])
     expect(usePlaybackStore.getState().currentFrame).toBe(15)
   })
+
+  it('syncs track lock and syncLock toggles to Rust Session via typed updateTrack commands and projects them authoritatively', () => {
+    const before = baseDoc()
+    const afterLock = structuredClone(before)
+    ;(afterLock.timeline.tracks[0] as Record<string, unknown>).locked = true
+    expect(buildTypedCommandFromDiff('SET_TRACKS', before, afterLock, null)).toEqual({
+      op: 'updateTrack',
+      composition_id: null,
+      id: 't1',
+      locked: true,
+    })
+
+    const afterSyncOff = structuredClone(before)
+    ;(afterSyncOff.timeline.tracks[0] as Record<string, unknown>).syncLock = false
+    expect(buildTypedCommandFromDiff('SET_TRACKS', before, afterSyncOff, null)).toEqual({
+      op: 'updateTrack',
+      composition_id: null,
+      id: 't1',
+      sync_locked: false,
+    })
+
+    // Rust Session JSON omits default locked=false and syncLock=true; projection must honour
+    // Session defaults and never let stale displayMeta resurrect an unlocked track's old lock.
+    const sessionJson = JSON.stringify({
+      schemaVersion: '2.1',
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#101010' },
+      timeline: {
+        tracks: [
+          { id: 't1', kind: 'video', order: 0, visible: true, solo: false, muted: false, volume: 0 },
+          { id: 't2', kind: 'video', order: 1, visible: true, solo: false, muted: false, volume: 0, locked: true, syncLock: false },
+        ],
+        items: [
+          {
+            id: 'c1',
+            trackId: 't1',
+            from: 0,
+            durationInFrames: 60,
+            type: 'video',
+            mediaId: 'm1',
+            linkedGroupId: 'g-session',
+            originId: 'origin-session',
+          },
+        ],
+        transitions: [],
+        keyframes: [],
+      },
+    })
+    projectSessionJsonToStores(sessionJson, {
+      projectId: 'p1',
+      projectName: 'P1',
+      projectMetadata: { width: 1920, height: 1080, fps: 30 },
+      tracksById: {
+        t1: { name: 'V1', kind: 'video', height: 72, locked: true, syncLock: false },
+        t2: { name: 'V2', kind: 'video', height: 72, locked: false, syncLock: true },
+      },
+      itemsById: { c1: { label: 'Clip 1' } },
+      compositionsById: {},
+      markers: [],
+      inPoint: null,
+      outPoint: null,
+    })
+    const tracks = useItemsStore.getState().tracks
+    expect(tracks.find((t) => t.id === 't1')).toMatchObject({ locked: false, syncLock: true })
+    expect(tracks.find((t) => t.id === 't2')).toMatchObject({ locked: true, syncLock: false })
+    expect(useItemsStore.getState().itemById['c1']).toMatchObject({
+      label: 'Clip 1',
+      linkedGroupId: 'g-session',
+      originId: 'origin-session',
+    })
+  })
 })

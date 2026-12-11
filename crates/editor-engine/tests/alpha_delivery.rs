@@ -3,7 +3,7 @@
 
 #[cfg(any(target_os = "macos", windows))]
 mod suite {
-    use editor_core::project::Project;
+    use editor_core::project::RenderProject;
     use editor_engine::export::{
         ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_alpha_options,
         export_project_with_options, sequence_audio_sidecar_path, sequence_frame_path,
@@ -300,7 +300,7 @@ mod suite {
         write_stereo_wav(&wav, 48_000, 0.5);
 
         let proj_json = image_project_json(&img, Some(&wav), 6);
-        let project = Project::parse_for_render(&proj_json).unwrap();
+        let project = RenderProject::parse(&proj_json).unwrap();
         let files: HashMap<String, PathBuf> = [
             ("img0".to_string(), img.clone()),
             ("aud0".to_string(), wav.clone()),
@@ -489,7 +489,7 @@ mod suite {
         let img = tmp.path().join("bars.png");
         write_color_bars_png(&img);
         let proj_json = image_project_json(&img, None, 6);
-        let project = Project::parse_for_render(&proj_json).unwrap();
+        let project = RenderProject::parse(&proj_json).unwrap();
         let files: HashMap<String, PathBuf> =
             [("img0".to_string(), img.clone())].into_iter().collect();
         let gpu = Gpu::new(false).expect("GPU");

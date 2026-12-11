@@ -212,9 +212,8 @@ export function buildSlipTrimCommand(
 
 /**
  * `slideTrim` for moving `itemId` by `delta` timeline frames. The session finds the neighbours
- * that abut each slid clip and trims them; their media lengths bound how far the left one grows.
- * The clips' origins, which the session does not keep, tell it which neighbours are pieces of the
- * slid clip's take.
+ * that abut each slid clip, trims them, and derives clip `originId` continuity directly from its
+ * own stored item metadata.
  */
 export function buildSlideTrimCommand(
   ctx: TrimCommandContext,
@@ -237,16 +236,6 @@ export function buildSlideTrimCommand(
       linked_item_ids: members.slice(1).map((item) => item.id),
       locked_track_ids: locked,
       media_durations: mediaDurations(ctx, [...members, ...neighbours]),
-      ...originIds([...members, ...neighbours]),
     },
   }
-}
-
-/** `origin_ids` for the items that have an `originId`; nothing when none has. */
-function originIds(items: readonly TimelineItem[]): { origin_ids?: Record<string, string> } {
-  const origins: Record<string, string> = {}
-  for (const item of items) {
-    if (item.originId) origins[item.id] = item.originId
-  }
-  return Object.keys(origins).length > 0 ? { origin_ids: origins } : {}
 }

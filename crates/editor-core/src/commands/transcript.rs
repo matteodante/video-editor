@@ -77,7 +77,23 @@ pub(super) fn exec(
             });
         }
     }
-    let locked: HashSet<&str> = locked_track_ids.iter().map(String::as_str).collect();
+    let locked_owned: HashSet<String> = tl
+        .tracks
+        .iter()
+        .filter(|t| t.locked)
+        .map(|t| t.id.clone())
+        .chain(locked_track_ids.iter().cloned())
+        .collect();
+    let locked: HashSet<&str> = locked_owned.iter().map(String::as_str).collect();
+    let effective_ripple_tracks: Vec<String> = if ripple_track_ids.is_empty() {
+        tl.tracks
+            .iter()
+            .filter(|t| t.sync_locked && !locked.contains(t.id.as_str()))
+            .map(|t| t.id.clone())
+            .collect()
+    } else {
+        ripple_track_ids.clone()
+    };
 
     let mut track_order: Vec<String> = Vec::new();
     let mut spans_by_track: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
@@ -101,7 +117,7 @@ pub(super) fn exec(
             continue;
         }
         let group = synced_items(tl, target_id, media_id.to_owned(), &primary, fps);
-        let tracks = span_tracks(tl, &group, ripple_track_ids, &locked);
+        let tracks = span_tracks(tl, &group, &effective_ripple_tracks, &locked);
         for track in tracks {
             if !spans_by_track.contains_key(&track) {
                 track_order.push(track.clone());
@@ -207,8 +223,8 @@ fn span_tracks(
     out
 }
 
-/// Gives each split slice of an audio item's `linked_group` its own distinct group id so deleting one piece
-/// never deletes every other piece of the original clip.
+/// Gives each split slice of a linked group (across video/layers and audio items) its own distinct
+/// group id so deleting one piece never deletes every other piece of the original clip.
 fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>) {
     if lineage.is_empty() {
         return;
@@ -216,28 +232,53 @@ fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>)
     let mut existing_groups: HashSet<String> = tl
         .audio
         .iter()
-        .filter_map(|a| a.linked_group.clone())
+        .filter_map(|a| a.linked_group_id.clone())
+        .chain(tl.layers.iter().filter_map(|l| l.linked_group_id.clone()))
         .collect();
-    let mut by_group: HashMap<String, Vec<usize>> = HashMap::new();
+    #[derive(Clone, Copy)]
+    enum LinkSlot {
+        Audio(usize),
+        Layer(usize),
+    }
+    let mut by_group: HashMap<String, Vec<LinkSlot>> = HashMap::new();
     for (idx, audio) in tl.audio.iter().enumerate() {
-        if let Some(group) = &audio.linked_group {
-            by_group.entry(group.clone()).or_default().push(idx);
+        if let Some(group) = &audio.linked_group_id {
+            by_group
+                .entry(group.clone())
+                .or_default()
+                .push(LinkSlot::Audio(idx));
         }
     }
-    let mut groups_to_split: Vec<(String, Vec<usize>)> = by_group
+    for (idx, layer) in tl.layers.iter().enumerate() {
+        if let Some(group) = &layer.linked_group_id {
+            by_group
+                .entry(group.clone())
+                .or_default()
+                .push(LinkSlot::Layer(idx));
+        }
+    }
+    fn slot_id(tl: &Timeline, slot: LinkSlot) -> &str {
+        match slot {
+            LinkSlot::Audio(i) => tl.audio[i].id.as_str(),
+            LinkSlot::Layer(i) => tl.layers[i].id.as_str(),
+        }
+    }
+    fn slot_from(tl: &Timeline, slot: LinkSlot) -> i64 {
+        match slot {
+            LinkSlot::Audio(i) => tl.audio[i].from,
+            LinkSlot::Layer(i) => tl.layers[i].from,
+        }
+    }
+    let mut groups_to_split: Vec<(String, Vec<LinkSlot>)> = by_group
         .into_iter()
-        .filter(|(_, indices)| {
-            indices
-                .iter()
-                .any(|&i| lineage.contains_key(&tl.audio[i].id))
-        })
+        .filter(|(_, slots)| slots.iter().any(|&s| lineage.contains_key(slot_id(tl, s))))
         .collect();
     groups_to_split.sort_by(|a, b| a.0.cmp(&b.0));
 
-    for (group_id, indices) in groups_to_split {
-        let starts: Vec<i64> = indices
+    for (group_id, slots) in groups_to_split {
+        let starts: Vec<i64> = slots
             .iter()
-            .map(|&i| tl.audio[i].from)
+            .map(|&s| slot_from(tl, s))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -258,10 +299,13 @@ fn split_audio_link_groups(tl: &mut Timeline, lineage: &HashMap<String, String>)
             };
             group_for_start.insert(start, fresh);
         }
-        for idx in indices {
-            let start = tl.audio[idx].from;
+        for slot in slots {
+            let start = slot_from(tl, slot);
             if let Some(next_group) = group_for_start.get(&start) {
-                tl.audio[idx].linked_group = Some(next_group.clone());
+                match slot {
+                    LinkSlot::Audio(i) => tl.audio[i].linked_group_id = Some(next_group.clone()),
+                    LinkSlot::Layer(i) => tl.layers[i].linked_group_id = Some(next_group.clone()),
+                }
             }
         }
     }
@@ -675,7 +719,13 @@ fn synced_items(
         tl.audio
             .iter()
             .find(|a| a.id == id)
-            .and_then(|a| a.linked_group.clone())
+            .and_then(|a| a.linked_group_id.clone())
+            .or_else(|| {
+                tl.layers
+                    .iter()
+                    .find(|l| l.id == id)
+                    .and_then(|l| l.linked_group_id.clone())
+            })
     };
     let link = group_of(item_id);
     let overlaps = |w: &SourceWindow| {
@@ -1697,7 +1747,7 @@ mod tests {
             .timeline
             .audio
             .iter()
-            .map(|a| (a.id.as_str(), a.linked_group.as_deref()))
+            .map(|a| (a.id.as_str(), a.linked_group_id.as_deref()))
             .collect();
         assert_eq!(audio_groups["sa"], Some("ga"));
         assert_eq!(audio_groups["sa~cut1"], Some("ga~cut1"));
@@ -1783,5 +1833,84 @@ mod tests {
 
         s.undo(None).unwrap();
         assert_eq!(s.project(), &before);
+    }
+
+    #[test]
+    fn delete_source_ranges_derives_track_locks_and_sync_locks_from_session() {
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [
+                    { "id": "v0", "order": 0 },
+                    { "id": "a0", "order": 1 },
+                    { "id": "t_sync", "order": 2 },
+                    { "id": "t_nosync", "order": 3, "syncLock": false },
+                    { "id": "t_locked", "order": 4, "locked": true }
+                ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "audioSrc": "embedded", "sourceStart": 30,
+                      "sourceFps": 30, "linkedGroupId": "g-talk" },
+                    { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 300, "type": "audio",
+                      "mediaId": "m", "sourceStart": 30, "sourceFps": 30, "linkedGroupId": "g-talk" },
+                    { "id": "sync_txt", "trackId": "t_sync", "from": 200, "durationInFrames": 60, "type": "text",
+                      "text": "Sync" },
+                    { "id": "nosync_txt", "trackId": "t_nosync", "from": 200, "durationInFrames": 60, "type": "text",
+                      "text": "NoSync" },
+                    { "id": "locked_txt", "trackId": "t_locked", "from": 200, "durationInFrames": 60, "type": "text",
+                      "text": "Locked" }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        let before = s.to_json().unwrap();
+
+        // Empty ripple_track_ids and locked_track_ids: Session derives sync-locked and locked tracks.
+        let cut = Command::DeleteSourceRanges {
+            composition_id: None,
+            item_id: "cam".into(),
+            ranges: vec![SourceRange {
+                start: 2.5,
+                end: 3.5,
+            }],
+            cuts: Vec::new(),
+            ripple_track_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
+        };
+        s.apply(cut, None).unwrap();
+
+        // t_sync shifts left by 30 frames (200 -> 170); t_nosync and t_locked stay at 200.
+        assert_eq!(
+            text_spans(s.project()),
+            vec![
+                ("locked_txt".into(), 200, 60),
+                ("nosync_txt".into(), 200, 60),
+                ("sync_txt".into(), 170, 60),
+            ]
+        );
+        // Video and audio split slices both get matching distinct linked_group_id values.
+        let cam_cut = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "cam~cut1")
+            .unwrap();
+        let snd_cut = s
+            .project()
+            .timeline
+            .audio
+            .iter()
+            .find(|a| a.id == "snd~cut1")
+            .unwrap();
+        assert_eq!(cam_cut.linked_group_id, snd_cut.linked_group_id);
+        assert_ne!(cam_cut.linked_group_id.as_deref(), Some("g-talk"));
+
+        s.undo(None).unwrap();
+        assert_eq!(s.to_json().unwrap(), before);
     }
 }

@@ -441,7 +441,7 @@ fn proxy_swaps_preview_while_export_uses_original() {
     videos.retire(&gpu.queue);
     assert_eq!(f_proxy.size, (128, 72));
 
-    let project = Project::parse(PROJECT).expect("project");
+    let project = Project::parse(PROJECT).expect("project").into_render();
     let exported = editor_engine::export::export_project(
         &gpu,
         &project,
