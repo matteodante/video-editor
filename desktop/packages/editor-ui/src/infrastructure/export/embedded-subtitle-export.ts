@@ -30,7 +30,7 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
       const itemEndSeconds = (item.from + item.durationInFrames) / fps
 
       if (isSubtitleItem(item)) {
-        const origin = item.originId?.trim() ?? ''
+        const origin = item.originId?.trim()
         for (const cue of item.cues) {
           const startSeconds = Math.max(0, itemStartSeconds + cue.startSeconds)
           const endSeconds = Math.min(
@@ -50,7 +50,7 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
             itemId: item.id,
             itemStart: itemStartSeconds,
             itemEnd: itemEndSeconds,
-            mergeKey: cueId ? `sub:${origin}:${cueId}` : null,
+            mergeKey: origin && cueId ? `sub:${origin}:${cueId}` : null,
           })
         }
       } else if (isCaptionTextItem(item)) {

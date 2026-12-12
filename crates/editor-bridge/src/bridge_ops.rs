@@ -1,5 +1,5 @@
 use editor_core::commands::{Command, SessionDelta, SessionError};
-use editor_core::journal::{decode_journal, recover_journal};
+use editor_core::journal::{decode_journal_bytes, recover_journal_bytes};
 use editor_core::project::Project;
 use editor_engine::api::{EngineApi, find_divergent_journal_backup};
 use serde::{Deserialize, Serialize};
@@ -245,8 +245,8 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
             divergent_entry_count,
         });
     }
-    let text = match std::fs::read_to_string(journal_path) {
-        Ok(text) => text,
+    let bytes = match std::fs::read(journal_path) {
+        Ok(bytes) => bytes,
         Err(e) => {
             return Ok(JournalRecoveryInfo {
                 exists: true,
@@ -261,7 +261,7 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
             });
         }
     };
-    match decode_journal(&text) {
+    match decode_journal_bytes(&bytes) {
         Ok(decoded) => Ok(JournalRecoveryInfo {
             exists: true,
             recoverable: !decoded.records.is_empty() || decoded.ignored_truncated_tail,
@@ -289,9 +289,9 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
 
 /// Replays a journal file into canonical schema 2.1 project JSON without mutating any live session.
 pub fn recover_journal_snapshot(journal_path: &Path) -> Result<String, String> {
-    let text = std::fs::read_to_string(journal_path)
+    let bytes = std::fs::read(journal_path)
         .map_err(|e| format!("read journal {}: {e}", journal_path.display()))?;
-    let session = recover_journal(&text).map_err(|e| e.to_string())?;
+    let session = recover_journal_bytes(&bytes).map_err(|e| e.to_string())?;
     session.to_json().map_err(|e| e.to_string())
 }
 

@@ -540,13 +540,37 @@ describe('external project sync', () => {
     expect(harness.openWithJournalSpy).toHaveBeenCalledTimes(1)
   })
 
-  it('recovers a preserved divergent journal into a standalone copy without disturbing the live session', async () => {
+  it('recovers a preserved divergent journal into a standalone copy without leaking external fields or discarding another project backup', async () => {
     const harness = installMockHost(5)
-    const recoveredDoc = makeProject(1, [makeClip('clip-unsaved-local', 0, 45)])
+    const recoveredDoc = {
+      ...makeProject(1, [makeClip('clip-unsaved-local', 0, 45)]),
+      media: { m1: '/recovered/clip.mp4' },
+    }
     const recoverSnapshotSpy = vi.fn(async () => JSON.stringify(recoveredDoc))
     window.editorHost!.session!.recoverJournalSnapshot = recoverSnapshotSpy
 
-    const diskDoc = makeProject(5, [makeClip('clip-external-v5', 0, 90)])
+    const diskDoc: Project = {
+      ...makeProject(5, [makeClip('clip-external-v5', 0, 90)]),
+      metadata: {
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        backgroundColor: '#000000',
+        workingFormat: 'float32',
+        colorManagement: {
+          config: 'aces-1.3',
+          workingSpace: 'ACEScg',
+          display: 'sRGB',
+          view: 'ACES 1.0 - SDR Video',
+        },
+      } as Project['metadata'],
+      timeline: {
+        ...makeProject(5, [makeClip('clip-external-v5', 0, 90)]).timeline!,
+        masterBusDb: -6,
+        busAudioEq: { enabled: true, bands: [] } as never,
+      },
+      media: { m5: '/external/v5.mp4' },
+    }
     diskProjectJson = JSON.stringify(diskDoc)
     mockJournalStatus = {
       exists: true,
@@ -567,19 +591,152 @@ describe('external project sync', () => {
         `/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`,
       )
 
-    createProjectMock.mockClear()
-    const copy = await saveDivergentJournalAsCopy(PROJECT_ID, 'Recovered')
+    // Suspend createProject so we can simulate switching to Project B mid-recovery.
+    let releaseCreate: ((p: Project) => void) | null = null
+    let savedCopy: Project | null = null
+    createProjectMock.mockImplementationOnce(async (project: Project) => {
+      savedCopy = project
+      return await new Promise<Project>((resolve) => {
+        releaseCreate = resolve
+      })
+    })
+    harness.discardJournalSpy.mockClear()
+
+    const savePromise = saveDivergentJournalAsCopy(PROJECT_ID, 'Recovered')
+    for (let i = 0; i < 20 && !releaseCreate; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseCreate).not.toBeNull()
+
+    // User switches to Project B (which has its own divergent backup) while Project A copy is writing.
+    useSessionStore.setState({
+      activeJournalPath: '/tmp/ws/projects/proj-b/session.journal.ndjson',
+      divergentJournal: {
+        projectId: 'proj-b',
+        backupPath: '/tmp/ws/projects/proj-b/session.journal.conflict-r2.ndjson',
+        baseRevision: 2,
+        diskRevision: 7,
+        entryCount: 4,
+        dismissed: false,
+      },
+    })
+
+    releaseCreate!(savedCopy!)
+    const copy = await savePromise
     expect(copy).not.toBeNull()
     expect(copy?.id).not.toBe(PROJECT_ID)
     expect(copy?.name).toContain('(Recovered)')
     expect(copy?.timeline?.items.map((item) => item.id)).toEqual(['clip-unsaved-local'])
-    expect(recoverSnapshotSpy).toHaveBeenCalledWith(
+    // Must preserve parsed.media and MUST NOT leak external v5 workingFormat / colorManagement / audio bus state.
+    expect(copy?.media).toEqual({ m1: '/recovered/clip.mp4' })
+    expect((copy?.metadata as unknown as Record<string, unknown>)?.workingFormat).toBeUndefined()
+    expect((copy?.metadata as unknown as Record<string, unknown>)?.colorManagement).toBeUndefined()
+    expect(copy?.timeline?.masterBusDb).toBeUndefined()
+    expect(copy?.timeline?.busAudioEq).toBeUndefined()
+    // Must discard ONLY Project A's backup path and leave Project B's divergentJournal untouched!
+    expect(harness.discardJournalSpy).toHaveBeenCalledTimes(1)
+    expect(harness.discardJournalSpy).toHaveBeenCalledWith(
       `/tmp/ws/projects/${PROJECT_ID}/session.journal.conflict-r1.ndjson`,
     )
-    expect(createProjectMock).toHaveBeenCalledTimes(1)
-    expect(useSessionStore.getState().divergentJournal).toBeNull()
-    expect(useSessionStore.getState().revision).toBe(5)
-    expect(harness.openWithJournalSpy).toHaveBeenCalledTimes(1)
+    expect(useSessionStore.getState().divergentJournal).toMatchObject({
+      projectId: 'proj-b',
+      backupPath: '/tmp/ws/projects/proj-b/session.journal.conflict-r2.ndjson',
+    })
+  })
+
+  it('aborts an in-flight automatic external reload when a local edit starts during async hydration', async () => {
+    installMockHost(1)
+    const baseProject = makeProject(1, [makeClip('clip-a', 0, 100)])
+    diskProjectJson = JSON.stringify(baseProject)
+    await useSessionStore
+      .getState()
+      .openSessionForProject(
+        PROJECT_ID,
+        baseProject as never,
+        `/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`,
+      )
+    useItemsStore.getState().setTracks([makeTrack()])
+    useItemsStore.getState().setItems([makeClip('clip-a', 0, 100)])
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markClean()
+
+    // Keep engine session's projectJson separate from the external diskProjectJson update so
+    // the local split projects [clip-a (0..50), clip-b (50..100)] while disk holds clip-external.
+    let engineJson = JSON.stringify(baseProject)
+    window.editorHost!.session!.projectJson = vi.fn(async () => engineJson)
+    window.editorHost!.session!.applyCommand = vi.fn(async () => {
+      engineJson = JSON.stringify(
+        makeProject(2, [makeClip('clip-a', 0, 50), makeClip('clip-b', 50, 50)]),
+      )
+      return {
+        revision: 2,
+        command: 'splitItems',
+        compositionId: null,
+        changes: [],
+        affectedItemIds: ['clip-a', 'clip-b'],
+        affectedFrameRanges: [],
+      }
+    })
+
+    // Suspend resolvePath during reloadTimelineFromExternalProject to simulate async reload I/O.
+    let releaseResolvePath: ((p: string) => void) | null = null
+    const origResolvePath = window.editorHost!.workspace!.resolvePath
+    window.editorHost!.workspace!.resolvePath = vi.fn(async (rel: string) => {
+      if (rel.endsWith('session.journal.ndjson')) {
+        return await new Promise<string>((resolve) => {
+          releaseResolvePath = resolve
+        })
+      }
+      return origResolvePath(rel)
+    })
+
+    const controller = createExternalProjectSyncController(PROJECT_ID, {
+      sleep: async () => undefined,
+    })
+
+    diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-external', 0, 80)]))
+    const checkPromise = controller.triggerCheck()
+
+    for (let i = 0; i < 20 && !releaseResolvePath; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseResolvePath).not.toBeNull()
+
+    // While the automatic external reload is suspended before committing stores, a local split runs.
+    const editPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        { op: 'splitItems', cuts: [{ itemId: 'clip-a', frame: 50, newItemId: 'clip-b' }] },
+        { type: 'SPLIT_ITEM' },
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          useTimelineSettingsStore.getState().markDirty()
+        },
+        undefined,
+        undefined,
+        false,
+      )
+    await editPromise
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    // Resume the suspended external reload; it must abort without overwriting items, isDirty, or undo history.
+    releaseResolvePath!(`/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`)
+    await checkPromise
+
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+    expect(useItemsStore.getState().itemById['clip-a']?.durationInFrames).toBe(50)
+    expect(useItemsStore.getState().itemById['clip-b']?.from).toBe(50)
+    expect(useItemsStore.getState().itemById['clip-external']).toBeUndefined()
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 2,
+    })
+    controller.dispose()
   })
 
   it('defers external reload while a non-optimistic command is pending and transitions to conflict once it marks dirty', async () => {

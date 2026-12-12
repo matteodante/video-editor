@@ -23,6 +23,7 @@ function subtitle(
   durationInFrames: number,
   cues: SubtitleSegmentItem['cues'],
   trackId = 't1',
+  originId?: string,
 ): SubtitleSegmentItem {
   return {
     id,
@@ -34,6 +35,7 @@ function subtitle(
     source: { type: 'subtitle-import', fileName: 'a.srt', format: 'srt', importedAt: 0 },
     cues,
     color: '#ffffff',
+    ...(originId ? { originId } : {}),
   }
 }
 
@@ -84,12 +86,19 @@ describe('captionItemCues', () => {
 
   it('coalesces touching identical cues split across adjacent subtitle segments while keeping separated repeats', () => {
     const items = [
-      subtitle('s1', 0, 30, [{ id: 'c1', startSeconds: 0.5, endSeconds: 1.0, text: 'Split line' }]),
-      subtitle('s2', 30, 15, [{ id: 'c1', startSeconds: 0, endSeconds: 0.5, text: 'Split line' }]),
-      subtitle('s3', 45, 30, [
-        { id: 'c1', startSeconds: 0, endSeconds: 0.4, text: 'Split line' },
-        { id: 'c2', startSeconds: 0.8, endSeconds: 1.0, text: 'Split line' },
-      ]),
+      subtitle('s1', 0, 30, [{ id: 'c1', startSeconds: 0.5, endSeconds: 1.0, text: 'Split line' }], 't1', 'orig-1'),
+      subtitle('s2', 30, 15, [{ id: 'c1', startSeconds: 0, endSeconds: 0.5, text: 'Split line' }], 't1', 'orig-1'),
+      subtitle(
+        's3',
+        45,
+        30,
+        [
+          { id: 'c1', startSeconds: 0, endSeconds: 0.4, text: 'Split line' },
+          { id: 'c2', startSeconds: 0.8, endSeconds: 1.0, text: 'Split line' },
+        ],
+        't1',
+        'orig-1',
+      ),
     ]
 
     expect(captionItemCues(items, tracks, 30)).toEqual([
@@ -98,7 +107,7 @@ describe('captionItemCues', () => {
     ])
   })
 
-  it('keeps distinct overlapping or multi-track identical cues separate while still coalescing split fragments', () => {
+  it('keeps distinct overlapping, multi-track, or independent adjacent subtitle files separate while coalescing split fragments', () => {
     const multiTracks = [
       makeTimelineTrack({ id: 't1', name: 'C1', kind: 'video', order: 0 }),
       makeTimelineTrack({ id: 't2', name: 'C2', kind: 'video', order: 1 }),
@@ -112,11 +121,21 @@ describe('captionItemCues', () => {
       { start: 0.5, end: 1.5, text: 'Yes' },
     ])
 
+    // Two independent imported subtitle files adjacent on the same track without originId stay separate.
+    const independentAdjacent = [
+      subtitle('file-a', 0, 30, [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }], 't1'),
+      subtitle('file-b', 30, 30, [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }], 't1'),
+    ]
+    expect(captionItemCues(independentAdjacent, multiTracks, 30)).toEqual([
+      { start: 0, end: 1.0, text: 'Yes' },
+      { start: 1.0, end: 2.0, text: 'Yes' },
+    ])
+
     // Split cue across t1 still coalesces even when t2 carries an overlapping cue in the middle.
     const interleaved = [
-      subtitle('s1', 0, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Hold' }], 't1'),
+      subtitle('s1', 0, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Hold' }], 't1', 'orig-hold'),
       subtitle('other', 15, 30, [{ id: 'x1', startSeconds: 0, endSeconds: 1.0, text: 'Other' }], 't2'),
-      subtitle('s2', 30, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Hold' }], 't1'),
+      subtitle('s2', 30, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Hold' }], 't1', 'orig-hold'),
     ]
     expect(captionItemCues(interleaved, multiTracks, 30)).toEqual([
       { start: 0, end: 2.0, text: 'Hold' },

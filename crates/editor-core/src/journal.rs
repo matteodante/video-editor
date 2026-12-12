@@ -198,6 +198,34 @@ pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
     })
 }
 
+pub fn decode_journal_bytes(bytes: &[u8]) -> Result<DecodedJournal, SessionError> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => decode_journal(text),
+        Err(utf8_err) => {
+            let valid_up_to = utf8_err.valid_up_to();
+            // Only tolerate an invalid UTF-8 byte sequence if it lies in the final truncated line
+            // (no newline after it); corruption in an earlier record remains a parse error.
+            if bytes[valid_up_to..].contains(&b'\n') {
+                return Err(SessionError::Parse {
+                    reason: format!("invalid UTF-8 in journal: {utf8_err}"),
+                });
+            }
+            let valid_prefix =
+                std::str::from_utf8(&bytes[..valid_up_to]).map_err(|e| SessionError::Parse {
+                    reason: format!("invalid UTF-8 prefix in journal: {e}"),
+                })?;
+            let Some(last_nl) = valid_prefix.rfind('\n') else {
+                return Err(SessionError::Parse {
+                    reason: format!("invalid UTF-8 in journal header: {utf8_err}"),
+                });
+            };
+            let mut decoded = decode_journal(&valid_prefix[..=last_nl])?;
+            decoded.ignored_truncated_tail = true;
+            Ok(decoded)
+        }
+    }
+}
+
 pub fn replay_from_offset(
     header: &JournalHeader,
     entries: &[JournalEntry],
@@ -211,8 +239,7 @@ pub fn replay_from_offset(
     Ok(session)
 }
 
-pub fn recover_journal(text: &str) -> Result<Session, SessionError> {
-    let decoded = decode_journal(text)?;
+fn replay_decoded(decoded: &DecodedJournal) -> Result<Session, SessionError> {
     let mut session = Session::from_json(
         &decoded.header.base_project_json,
         decoded.header.base_revision,
@@ -234,6 +261,16 @@ pub fn recover_journal(text: &str) -> Result<Session, SessionError> {
         }
     }
     Ok(session)
+}
+
+pub fn recover_journal(text: &str) -> Result<Session, SessionError> {
+    let decoded = decode_journal(text)?;
+    replay_decoded(&decoded)
+}
+
+pub fn recover_journal_bytes(bytes: &[u8]) -> Result<Session, SessionError> {
+    let decoded = decode_journal_bytes(bytes)?;
+    replay_decoded(&decoded)
 }
 
 fn parse_checked_line(line: &str) -> Result<JournalRecord, SessionError> {

@@ -57,7 +57,7 @@ export function captionItemCues(
       const origin = item.originId?.trim()
       push(itemStart, itemEnd, item.text, item, itemStart, itemEnd, origin ? `txt:${origin}` : null)
     } else if (item.type === 'subtitle') {
-      const origin = item.originId?.trim() ?? ''
+      const origin = item.originId?.trim()
       for (const cue of item.cues) {
         const cueId = cue.id?.trim()
         push(
@@ -67,7 +67,7 @@ export function captionItemCues(
           item,
           itemStart,
           itemEnd,
-          cueId ? `sub:${origin}:${cueId}` : null,
+          origin && cueId ? `sub:${origin}:${cueId}` : null,
         )
       }
     }

@@ -5,6 +5,7 @@ import type { Project } from '@/types/project'
 import { createLogger } from '@/shared/logging/logger'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
+  ExternalReloadAbortedError,
   clearPersistedProjectRevision,
   getLastPersistedProjectRevision,
   isLocalProjectSaveInFlight,
@@ -293,11 +294,36 @@ export function createExternalProjectSyncController(
 
     useExternalProjectSyncStore.getState().setSyncState({ status: 'reloading', projectId })
     try {
-      await reloadProject(projectId, diskProject)
+      if (deps.reloadProject) {
+        await reloadProject(projectId, diskProject)
+      } else {
+        await reloadTimelineFromExternalProject(projectId, diskProject, {
+          abortIfLocalEdited: true,
+        })
+      }
       if (!disposed) {
         useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
       }
     } catch (error) {
+      if (error instanceof ExternalReloadAbortedError) {
+        if (!disposed) {
+          useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
+          if (checkBusy(projectId)) {
+            markDeferred()
+          } else if (useTimelineSettingsStore.getState().isDirty) {
+            useExternalProjectSyncStore.getState().setSyncState({
+              status: 'conflict',
+              projectId,
+              diskRevision,
+              localBaseRevision,
+              dismissed: false,
+            })
+          } else {
+            pendingRecheck = true
+          }
+        }
+        return
+      }
       logger.error('Failed to reload project after external disk update', { projectId, error })
       if (!disposed) {
         setIdleUnlessConflict()
@@ -465,13 +491,16 @@ export async function saveDivergentJournalAsCopy(
   if (!session.divergentJournal || session.divergentJournal.projectId !== projectId) {
     return null
   }
-  const extracted = await session.extractDivergentJournalSnapshot()
+  const extracted = await session.extractDivergentJournalSnapshot(projectId)
   if (!extracted) return null
   const copy = await createRecoveredProjectCopy(projectId, extracted.projectJson, suffixLabel)
   useProjectStore.setState((state) => ({
     projects: [copy, ...state.projects.filter((p) => p.id !== copy.id)],
   }))
-  await useSessionStore.getState().discardDivergentJournal()
+  await useSessionStore.getState().discardDivergentJournal({
+    projectId,
+    backupPath: extracted.backupPath,
+  })
   return copy
 }
 

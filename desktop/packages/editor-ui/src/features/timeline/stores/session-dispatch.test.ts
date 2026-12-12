@@ -1018,4 +1018,146 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(rightAfter?.from).toBe(50)
     expect(rightAfter?.durationInFrames).toBe(50)
   })
+
+  it('freezes upsertItems baseRevision to lastProjectedRevision when queued while split projectJson() is in flight', async () => {
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        sourceDuration: 300,
+        sourceFps: 30,
+      }),
+    ])
+    useTransitionsStore.getState().setTransitions([])
+    useCompositionsStore.getState().setCompositions([])
+    useMarkersStore.getState().setMarkers([])
+    installTestSessionBridge()
+    useSessionStore.getState().resetSession()
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-proj-race', buildCanonicalProjectSnapshot()!, '/journal-proj-race', {})
+    const bridge = window.editorHost!.session!
+    const rawApply = bridge.applyCommand.bind(bridge)
+    const rawProjectJson = bridge.projectJson.bind(bridge)
+
+    let currentRev = 1
+    let holdNextProjectJson = false
+    let releaseProjectJson: ((json: string) => void) | null = null
+    const seenBaseRevs: Array<{ op: string; baseRevision: number | undefined }> = []
+
+    bridge.applyCommand = vi.fn(async (cmd, baseRevision, media) => {
+      const typed = (typeof cmd === 'string' ? JSON.parse(cmd) : cmd) as EditorCommand
+      seenBaseRevs.push({ op: typed.op, baseRevision })
+      if (baseRevision !== undefined && baseRevision !== currentRev) {
+        throw new Error(`revision conflict: expected ${baseRevision}, found ${currentRev}`)
+      }
+      if (typed.op === 'splitItems') {
+        const splitDoc = JSON.parse(await rawProjectJson()) as {
+          timeline: { items: Array<Record<string, unknown>> }
+        }
+        const left = splitDoc.timeline.items.find((i) => i.id === 'c1')!
+        left.durationInFrames = 50
+        splitDoc.timeline.items.push({
+          ...left,
+          id: 'c1-right',
+          from: 50,
+          durationInFrames: 50,
+        })
+        const delta = await rawApply(
+          {
+            op: 'upsertItems',
+            items_json: JSON.stringify(splitDoc.timeline.items),
+            repair_transitions: false,
+          },
+          baseRevision,
+          media,
+        )
+        currentRev = delta.revision
+        holdNextProjectJson = true
+        return delta
+      }
+      const delta = await rawApply(typed, baseRevision, media)
+      currentRev = delta.revision
+      return delta
+    })
+
+    bridge.projectJson = vi.fn(async () => {
+      const json = await rawProjectJson()
+      if (holdNextProjectJson) {
+        holdNextProjectJson = false
+        return await new Promise<string>((resolve) => {
+          releaseProjectJson = resolve
+        })
+      }
+      return json
+    })
+
+    // 1. Start splitItems: applyCommand completes (advancing lastAcceptedRevision to 2), then suspends on projectJson().
+    const splitPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        { op: 'splitItems', cuts: [{ itemId: 'c1', frame: 50, newItemId: 'c1-right' }] },
+        { type: 'SPLIT_ITEM' },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+      )
+
+    for (let i = 0; i < 20 && !releaseProjectJson; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseProjectJson).not.toBeNull()
+    // UI store still holds the unprojected 100f clip while lastAcceptedRevision already bumped to 2.
+    expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(100)
+
+    // 2. An upsertItems mutation (e.g. updateLayerStyle) fires during await bridge.projectJson().
+    // Its baseRevision MUST freeze to lastProjectedRevision (1), not lastAcceptedRevision (2)!
+    const staleClip = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
+    const staleUpsertPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        {
+          op: 'upsertItems',
+          items_json: JSON.stringify([staleClip]),
+          repair_transitions: false,
+        },
+        { type: 'UPDATE_LAYER_STYLE' },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      )
+      .catch((err: unknown) => err)
+
+    releaseProjectJson!(await rawProjectJson())
+    await splitPromise
+    const staleErr = await staleUpsertPromise
+    await useSessionStore.getState().flush()
+
+    expect(seenBaseRevs.filter((e) => e.op === 'upsertItems')).toEqual([
+      { op: 'upsertItems', baseRevision: 1 },
+    ])
+    expect(staleErr).toBeInstanceOf(Error)
+    expect((staleErr as Error).name).toBe('RevisionConflictError')
+
+    // Zero overlap: left stays [0, 50], right stays [50, 100].
+    expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
+    expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
+    expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)
+  })
 })

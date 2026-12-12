@@ -105,8 +105,11 @@ export async function createRecoveredProjectCopy(
   if (!sourceProject) {
     throw new Error(`Project not found: ${sourceProjectId}`)
   }
-  const parsed = JSON.parse(recoveredProjectJson) as Partial<Project> & {
-    schemaVersion?: string
+  const parsed = JSON.parse(recoveredProjectJson) as {
+    schemaVersion?: Project['schemaVersion']
+    description?: string
+    metadata?: Partial<Project['metadata']>
+    timeline?: Partial<NonNullable<Project['timeline']>>
     media?: Record<string, string>
   }
 
@@ -117,11 +120,39 @@ export async function createRecoveredProjectCopy(
   if (typeof parsed.schemaVersion === 'string') {
     copy.schemaVersion = parsed.schemaVersion
   }
+  if (typeof parsed.description === 'string') {
+    copy.description = parsed.description
+  }
+  // Replace metadata, timeline, and media strictly from the recovered canonical snapshot so
+  // optional fields added by the newer external revision (workingFormat, colorManagement,
+  // masterBusDb, busAudioEq, audioBuses, compositions, media) never leak into the recovered copy.
   if (parsed.metadata && typeof parsed.metadata === 'object') {
-    copy.metadata = { ...copy.metadata, ...parsed.metadata }
+    copy.metadata = {
+      width: sourceProject.metadata.width,
+      height: sourceProject.metadata.height,
+      fps: sourceProject.metadata.fps,
+      ...parsed.metadata,
+    }
   }
   if (parsed.timeline && typeof parsed.timeline === 'object') {
-    copy.timeline = { ...(copy.timeline ?? {}), ...parsed.timeline }
+    copy.timeline = {
+      tracks: [],
+      items: [],
+      transitions: [],
+      keyframes: [],
+      markers: [],
+      scrollPosition: 0,
+      zoomLevel: 1,
+      currentFrame: 0,
+      ...parsed.timeline,
+    }
+  } else {
+    copy.timeline = undefined
+  }
+  if (parsed.media && typeof parsed.media === 'object' && !Array.isArray(parsed.media)) {
+    copy.media = { ...parsed.media }
+  } else {
+    delete copy.media
   }
 
   await createProject(copy)

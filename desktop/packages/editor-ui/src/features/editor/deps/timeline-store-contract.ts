@@ -104,6 +104,7 @@ export {
   updateTransition,
 } from '@/features/timeline/stores/actions'
 export {
+  ExternalReloadAbortedError,
   clearPersistedProjectRevision,
   getLastPersistedProjectRevision,
   isLocalProjectSaveInFlight,

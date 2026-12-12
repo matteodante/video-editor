@@ -225,8 +225,10 @@ interface SessionStoreActions {
   ) => Promise<JournalStatus | null>
   recoverPendingJournal: () => Promise<number | null>
   discardPendingJournal: () => Promise<void>
-  extractDivergentJournalSnapshot: () => Promise<{ projectJson: string; backupPath: string } | null>
-  discardDivergentJournal: () => Promise<void>
+  extractDivergentJournalSnapshot: (
+    expectedProjectId?: string,
+  ) => Promise<{ projectJson: string; backupPath: string } | null>
+  discardDivergentJournal: (target?: { projectId: string; backupPath: string }) => Promise<void>
   dismissDivergentJournal: () => void
   resetSession: () => void
   setActiveContext: (compositionId: string | null) => void
@@ -325,6 +327,8 @@ let sessionGeneration = 0
 let lastAcceptedDoc: CanonicalProjectDoc | null = null
 /** Last authoritative revision confirmed by Rust `Session`, sent as `baseRevision` on outgoing commands. */
 let lastAcceptedRevision: number | null = null
+/** Last engine revision actually projected into the UI stores (`useItemsStore` etc.). */
+let lastProjectedRevision: number | null = null
 /** History entries whose engine command was rejected, so an optimistic undo targeting them becomes a no-op. */
 let refusedUndoEntries = new WeakSet<SessionHistoryEntry>()
 
@@ -617,6 +621,22 @@ function commandContainsUpsertItems(command: EditorCommand): boolean {
   return false
 }
 
+function frozenUpsertBaseRevision(
+  command: EditorCommand,
+  explicitBaseRevision?: number,
+): number | undefined {
+  if (explicitBaseRevision !== undefined || !commandContainsUpsertItems(command)) {
+    return undefined
+  }
+  const projectionLagging =
+    pendingAuthoritativeCommands > 0 ||
+    projectionStale ||
+    (lastProjectedRevision !== null &&
+      lastAcceptedRevision !== null &&
+      lastProjectedRevision !== lastAcceptedRevision)
+  return projectionLagging ? (lastProjectedRevision ?? lastAcceptedRevision ?? undefined) : undefined
+}
+
 function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
   const lastSlash = Math.max(journalPath.lastIndexOf('/'), journalPath.lastIndexOf('\\'))
   const dir = lastSlash >= 0 ? journalPath.slice(0, lastSlash + 1) : ''
@@ -704,7 +724,10 @@ async function reprojectStaleSession(): Promise<void> {
     const projected = projectSessionOrThrow(json, currentMeta)
     projectionStale = false
     lastAcceptedDoc = projected
-    if (rev !== null) lastAcceptedRevision = rev
+    if (rev !== null) {
+      lastAcceptedRevision = rev
+      lastProjectedRevision = rev
+    }
     useSessionStore.setState((state) => {
       const undoEntries =
         undoDepth !== null
@@ -884,6 +907,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         projected = projectSessionOrThrow(projectJson, currentMeta)
         projectionStale = false
         lastAcceptedDoc = projected
+        lastProjectedRevision = revision
       } catch (projErr) {
         projectionStale = true
         lastAcceptedDoc = null
@@ -944,6 +968,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       refusedOpen = null
       lastAcceptedDoc = doc
       lastAcceptedRevision = rev
+      lastProjectedRevision = rev
       if (get().sessionRefusal !== null) set({ sessionRefusal: null })
       return rev
     } catch (err) {
@@ -958,6 +983,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
       refusedOpen = { journalPath, media }
       lastAcceptedRevision = null
+      lastProjectedRevision = null
       set({ sessionOpen: false, sessionRefusal: sessionRefusalReason(classified) })
       throw classified
     }
@@ -1037,6 +1063,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       refusedOpen = null
       lastAcceptedDoc = doc
       lastAcceptedRevision = revision
+      lastProjectedRevision = revision
       set((state) => ({
         sessionOpen: true,
         sessionRefusal: null,
@@ -1060,6 +1087,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       projectionStale = false
       lastAcceptedDoc = projected
       lastAcceptedRevision = event.revision
+      lastProjectedRevision = event.revision
       set((state) => {
         const undoEntries = syncEntriesToEngineDepth(state.undoEntries, event.undoDepth)
         const redoEntries = syncEntriesToEngineDepth(state.redoEntries, event.redoDepth)
@@ -1215,10 +1243,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const queuedGen = sessionGeneration
         const queuedAtRefusalEpoch = refusalEpoch
         const tracksAuthoritative = !options?.optimisticApply
-        const frozenBaseRevision =
-          pendingAuthoritativeCommands > 0 && commandContainsUpsertItems(finalCmd)
-            ? (lastAcceptedRevision ?? undefined)
-            : undefined
+        const frozenBaseRevision = frozenUpsertBaseRevision(finalCmd)
         if (tracksAuthoritative) pendingAuthoritativeCommands += 1
         void enqueueBridgeTask(async () => {
           try {
@@ -1319,6 +1344,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               }
               projectionStale = false
               lastAcceptedDoc = projected
+              lastProjectedRevision = delta.revision
               set({
                 revision: delta.revision,
                 lastCommittedDoc: projected,
@@ -1390,12 +1416,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const queuedGen = sessionGeneration
       const queuedAtRefusalEpoch = refusalEpoch
       const tracksAuthoritative = !hasOptimisticMutation
-      const frozenBaseRevision =
-        baseRevision === undefined &&
-        pendingAuthoritativeCommands > 0 &&
-        commandContainsUpsertItems(command)
-          ? (lastAcceptedRevision ?? undefined)
-          : undefined
+      const frozenBaseRevision = frozenUpsertBaseRevision(command, baseRevision)
       if (tracksAuthoritative) pendingAuthoritativeCommands += 1
       return enqueueBridgeTask(async () => {
         try {
@@ -1543,6 +1564,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             }
             projectionStale = false
             lastAcceptedDoc = projected
+            lastProjectedRevision = delta.revision
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -1668,6 +1690,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           const ticket = ++editsWithoutSession
           const queuedGen = sessionGeneration
           const queuedAtRefusalEpoch = refusalEpoch
+          const frozenBaseRevision = frozenUpsertBaseRevision(finalCmd)
           void enqueueBridgeTask(async () => {
             if (queuedGen !== sessionGeneration) return
             if (!get().sessionOpen) {
@@ -1694,7 +1717,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             try {
               delta = await bridge.applyCommand(
                 finalCmd,
-                lastAcceptedRevision ?? undefined,
+                frozenBaseRevision ?? lastAcceptedRevision ?? undefined,
                 resolvedMedia,
               )
             } catch (err) {
@@ -1772,6 +1795,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
                 }
                 projectionStale = false
                 lastAcceptedDoc = projected
+                lastProjectedRevision = delta.revision
                 set({
                   revision: delta.revision,
                   lastCommittedDoc: projected,
@@ -1939,7 +1963,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             }
           }
         }
+        pendingAuthoritativeCommands += 1
         await enqueueBridgeTask(async () => {
+          try {
           if (queuedGen !== sessionGeneration) return
           if (refusedUndoEntries.has(popped)) {
             // The command this undo targeted was rejected by the engine before undo ran;
@@ -2014,6 +2040,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             }
             projectionStale = false
             lastAcceptedDoc = projected
+            lastProjectedRevision = delta.revision
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -2023,6 +2050,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             projectionStale = true
             lastAcceptedDoc = null
             throw projErr
+          }
+          } finally {
+            pendingAuthoritativeCommands = Math.max(0, pendingAuthoritativeCommands - 1)
           }
         })
       } else if (popped.uiCompanion) {
@@ -2107,7 +2137,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             }
           }
         }
+        pendingAuthoritativeCommands += 1
         await enqueueBridgeTask(async () => {
+          try {
           if (queuedGen !== sessionGeneration) return
           if (refusedUndoEntries.has(popped)) {
             // The command this redo targeted was rejected by the engine; do not call bridge.redo.
@@ -2181,6 +2213,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             }
             projectionStale = false
             lastAcceptedDoc = projected
+            lastProjectedRevision = delta.revision
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -2190,6 +2223,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             projectionStale = true
             lastAcceptedDoc = null
             throw projErr
+          }
+          } finally {
+            pendingAuthoritativeCommands = Math.max(0, pendingAuthoritativeCommands - 1)
           }
         })
       } else if (popped.uiCompanion) {
@@ -2214,6 +2250,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           throw classifySessionError(err)
         }
         lastAcceptedRevision = rev
+        if (!projectionStale) lastProjectedRevision = rev
         set({ revision: rev })
         return rev
       })
@@ -2231,6 +2268,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (!bridge) {
         lastAcceptedDoc = null
         lastAcceptedRevision = null
+        lastProjectedRevision = null
         projectionStale = false
         invalidateSessionEvaluations()
         set({
@@ -2297,12 +2335,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           if (openGen !== sessionGeneration) return
           lastAcceptedDoc = null
           lastAcceptedRevision = null
+          lastProjectedRevision = null
         })
       } else {
         await enqueueBridgeTask(async () => {
           if (openGen !== sessionGeneration || get().pendingRecovery) return
           lastAcceptedDoc = null
           lastAcceptedRevision = null
+          lastProjectedRevision = null
           const rev = await openSession(bridge, doc, journalPath, media ?? doc.media)
           if (openGen !== sessionGeneration) return
           invalidateSessionEvaluations()
@@ -2323,6 +2363,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (!bridge) {
         lastAcceptedDoc = null
         lastAcceptedRevision = null
+        lastProjectedRevision = null
         invalidateSessionEvaluations()
         set({ activeJournalPath: journalPath, pendingRecovery: null })
         return null
@@ -2347,6 +2388,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           if (checkGen !== sessionGeneration) return
           lastAcceptedDoc = doc
           lastAcceptedRevision = rev
+          lastProjectedRevision = rev
           set({ revision: rev })
         })
       }
@@ -2386,6 +2428,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         projectionStale = false
         lastAcceptedDoc = projected
         lastAcceptedRevision = recoveredRevision
+        lastProjectedRevision = recoveredRevision
         invalidateSessionEvaluations()
         useTimelineSettingsStore.getState().markDirty()
         set((state) => {
@@ -2445,10 +2488,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       })
     },
 
-    extractDivergentJournalSnapshot: async () => {
+    extractDivergentJournalSnapshot: async (expectedProjectId) => {
       const divergent = get().divergentJournal
       const bridge = getSessionBridge()
       if (!divergent || !bridge) return null
+      if (expectedProjectId !== undefined && divergent.projectId !== expectedProjectId) {
+        return null
+      }
       const startGen = sessionGeneration
       return enqueueBridgeTask(async () => {
         if (startGen !== sessionGeneration) return null
@@ -2495,18 +2541,33 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               Object.keys(mergedMedia).length > 0 ? mergedMedia : undefined,
             )
             lastAcceptedRevision = rev
+            lastProjectedRevision = rev
           }
         }
       })
     },
 
-    discardDivergentJournal: async () => {
-      const divergent = get().divergentJournal
+    discardDivergentJournal: async (target) => {
       const bridge = getSessionBridge()
+      if (target) {
+        if (bridge) {
+          await enqueueBridgeTask(async () => {
+            await bridge.discardJournal(target.backupPath)
+          })
+        }
+        set((state) =>
+          state.divergentJournal && state.divergentJournal.projectId === target.projectId
+            ? { divergentJournal: null }
+            : state,
+        )
+        return
+      }
+      const divergent = get().divergentJournal
       if (!divergent || !bridge) {
         set({ divergentJournal: null })
         return
       }
+      const targetProjectId = divergent.projectId
       const startGen = sessionGeneration
       await enqueueBridgeTask(async () => {
         if (startGen !== sessionGeneration) return
@@ -2523,9 +2584,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           }
         }
         await bridge.discardJournal(backupPath)
-        if (startGen === sessionGeneration) {
-          set({ divergentJournal: null })
-        }
+        set((state) =>
+          state.divergentJournal?.projectId === targetProjectId
+            ? { divergentJournal: null }
+            : state,
+        )
       })
     },
 
@@ -2554,6 +2617,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       recoveryEpoch = 0
       lastAcceptedDoc = null
       lastAcceptedRevision = null
+      lastProjectedRevision = null
       invalidateSessionEvaluations()
       set({
         revision: 0,
@@ -2668,6 +2732,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
 registerSessionContextSync((compositionId) => {
   useSessionStore.getState().setActiveContext(compositionId)
 })
+
+/** Monotonic counter bumped whenever any session mutation, undo, redo, or recovery begins. */
+export function getSessionMutationEpoch(): number {
+  return mutationEpoch
+}
 
 /** True when the UI stores have not yet re-projected the latest authoritative Rust session state. */
 export function isTimelineProjectionStale(): boolean {

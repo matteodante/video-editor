@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use editor_core::commands::{Command, SessionDelta, SessionError};
 use editor_core::journal::{
-    JournalAction, JournalEntry, decode_journal, encode_clean_journal, encode_entry, encode_header,
-    encode_redo, encode_snapshot, encode_undo, recover_journal,
+    JournalAction, JournalEntry, decode_journal_bytes, encode_clean_journal, encode_entry,
+    encode_header, encode_redo, encode_snapshot, encode_undo, recover_journal_bytes,
 };
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project, RenderProject};
@@ -175,12 +175,12 @@ impl EngineApi {
         media_files: HashMap<String, PathBuf>,
     ) -> Result<Self, String> {
         let path = journal_path.as_ref().to_path_buf();
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("read journal {}: {e}", path.display()))?;
-        let decoded = decode_journal(&text).map_err(|e| e.to_string())?;
-        let mut session = recover_journal(&text).map_err(|e| e.to_string())?;
+        let bytes =
+            std::fs::read(&path).map_err(|e| format!("read journal {}: {e}", path.display()))?;
+        let decoded = decode_journal_bytes(&bytes).map_err(|e| e.to_string())?;
+        let mut session = recover_journal_bytes(&bytes).map_err(|e| e.to_string())?;
         sync_media_into_session(&mut session, &media_files);
-        if decoded.ignored_truncated_tail || !text.ends_with('\n') {
+        if decoded.ignored_truncated_tail || !bytes.ends_with(b"\n") {
             let clean = encode_clean_journal(&decoded).map_err(|e| e.to_string())?;
             atomic_write(&path, clean.as_bytes())?;
         }
@@ -1022,10 +1022,7 @@ pub fn preserve_divergent_journal(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("read existing journal {}: {e}", path.display())),
     };
-    let Ok(text) = std::str::from_utf8(&bytes) else {
-        return Ok(None);
-    };
-    let Ok(decoded) = decode_journal(text) else {
+    let Ok(decoded) = decode_journal_bytes(&bytes) else {
         return Ok(None);
     };
     let has_unsaved = !decoded.records.is_empty() || decoded.ignored_truncated_tail;
@@ -1087,10 +1084,10 @@ pub fn find_divergent_journal_backup(path: &Path) -> Option<(PathBuf, u64, usize
         if !mid.chars().next().is_some_and(|c| c.is_ascii_digit()) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&candidate) else {
+        let Ok(bytes) = std::fs::read(&candidate) else {
             continue;
         };
-        let Ok(decoded) = decode_journal(&text) else {
+        let Ok(decoded) = decode_journal_bytes(&bytes) else {
             continue;
         };
         if decoded.records.is_empty() && !decoded.ignored_truncated_tail {
@@ -1767,6 +1764,22 @@ mod tests {
         let recovered1_still =
             EngineApi::recover_from_journal(&expected_backup, HashMap::new()).expect("recover #1");
         assert_eq!(recovered1_still.project().width, 1920);
+
+        // Truncation mid-UTF-8 multi-byte character on the final line must still preserve and recover
+        // all preceding valid journal edits.
+        let mut truncated = original_journal_bytes.clone();
+        truncated.extend_from_slice(b"deadbeef\t{\"kind\":\"entry\",\"partial\":\"caff");
+        truncated.push(0xc3); // first byte of UTF-8 'è' truncated at EOF
+        std::fs::write(&jpath, &truncated).expect("write mid-utf8 truncated journal");
+        let _ = EngineApi::open_with_journal(v5, &jpath, HashMap::new()).expect("open v5 #3");
+        let third_backup = dir.join("session.journal.conflict-r1-3.ndjson");
+        assert!(
+            third_backup.exists(),
+            "mid-UTF-8 truncated divergent journal must still be preserved"
+        );
+        let recovered3 =
+            EngineApi::recover_from_journal(&third_backup, HashMap::new()).expect("recover #3");
+        assert_eq!(recovered3.project().width, 1920);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

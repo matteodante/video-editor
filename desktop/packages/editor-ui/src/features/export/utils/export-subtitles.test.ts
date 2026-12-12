@@ -100,6 +100,7 @@ describe('export subtitles', () => {
           items: [
             {
               id: 's1',
+              originId: 'orig-1',
               type: 'subtitle',
               trackId: 'captions',
               from: 0,
@@ -109,6 +110,7 @@ describe('export subtitles', () => {
             },
             {
               id: 's2',
+              originId: 'orig-1',
               type: 'subtitle',
               trackId: 'captions',
               from: 30,
@@ -129,7 +131,7 @@ describe('export subtitles', () => {
     ])
   })
 
-  it('sidecar keeps overlapping identical cues on distinct tracks separate', () => {
+  it('sidecar keeps overlapping multi-track cues and independent adjacent subtitle files separate', () => {
     const c = {
       fps: 30,
       durationInFrames: 120,
@@ -144,6 +146,15 @@ describe('export subtitles', () => {
               from: 0,
               durationInFrames: 30,
               source: { type: 'subtitle-import', fileName: 'a.srt' },
+              cues: [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }],
+            },
+            {
+              id: 'a2',
+              type: 'subtitle',
+              trackId: 'captions-1',
+              from: 30,
+              durationInFrames: 30,
+              source: { type: 'subtitle-import', fileName: 'a2.srt' },
               cues: [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }],
             },
           ],
@@ -167,6 +178,7 @@ describe('export subtitles', () => {
     expect(prepareSubtitleExport('sidecar', c).sidecarCues).toEqual([
       { start: 0, end: 1.0, text: 'Yes' },
       { start: 0.5, end: 1.5, text: 'Yes' },
+      { start: 1.0, end: 2.0, text: 'Yes' },
     ])
   })
 

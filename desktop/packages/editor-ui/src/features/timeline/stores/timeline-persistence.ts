@@ -40,7 +40,12 @@ import { useMarkersStore } from './markers-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { getEditorExtensions } from '@/extensions'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { ROOT_HISTORY_CONTEXT, settleTimelineSnapshot, useSessionStore } from './session-store'
+import {
+  ROOT_HISTORY_CONTEXT,
+  getSessionMutationEpoch,
+  settleTimelineSnapshot,
+  useSessionStore,
+} from './session-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -1240,15 +1245,37 @@ export async function saveTimelineOverwritingExternalRevision(
   })
 }
 
-export async function hydrateTimelineStoresFromProject(project: Project): Promise<void> {
-  useCompositionNavigationStore.getState().resetToRoot()
+export class ExternalReloadAbortedError extends Error {
+  constructor(message = 'External project reload aborted because a local edit started') {
+    super(message)
+    this.name = 'ExternalReloadAbortedError'
+  }
+}
 
-  loadTrackHeightOverrides(project.id)
-  useMixerStore.getState().resetForProject(project.timeline?.audioBuses ?? [])
+export async function hydrateTimelineStoresFromProject(
+  project: Project,
+  options?: { shouldAbort?: () => boolean },
+): Promise<boolean> {
+  const hasTracks = Boolean(project.timeline && project.timeline.tracks?.length > 0)
+  const mediaLifecycle = getEditorExtensions().mediaLifecycle
+  const withDefaultLabel = (items: TimelineItem[]): TimelineItem[] =>
+    items.map((item) => ({
+      ...item,
+      label: item.label ?? item.id ?? 'Clip',
+    }))
 
-  if (project.timeline && project.timeline.tracks?.length > 0) {
+  // Phase A: perform all async hydration before mutating any store so an aborted external reload
+  // never leaves partial state or wipes an edit that started during hydration.
+  let sortedTracks: Array<ProjectTimeline['tracks'][number]> = []
+  let sanitizedInOutPoints: { inPoint: number | null; outPoint: number | null } = {
+    inPoint: null,
+    outPoint: null,
+  }
+  let hydratedItems: TimelineItem[] = []
+  let hydratedCompositions: SubComposition[] = []
+
+  if (hasTracks && project.timeline) {
     const t = project.timeline
-
     logger.debug('hydrateTimelineStoresFromProject: loading existing timeline', {
       tracksCount: t.tracks?.length ?? 0,
       itemsCount: t.items?.length ?? 0,
@@ -1257,7 +1284,7 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       schemaVersion: project.schemaVersion ?? 1,
     })
 
-    const sortedTracks = [...(t.tracks || [])]
+    sortedTracks = [...(t.tracks || [])]
       .map((track, index) => ({ track, originalIndex: index }))
       .sort((a, b) => (a.track.order ?? a.originalIndex) - (b.track.order ?? b.originalIndex))
       .map(({ track }) => ({
@@ -1268,62 +1295,38 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       }))
 
     const projectFps = project.metadata?.fps || 30
-    const sanitizedInOutPoints = sanitizeInOutPoints({
+    sanitizedInOutPoints = sanitizeInOutPoints({
       inPoint: t.inPoint ?? null,
       outPoint: t.outPoint ?? null,
       maxFrame: getEffectiveTimelineMaxFrame((t.items || []) as TimelineItem[], projectFps),
     })
-    const mediaLifecycle = getEditorExtensions().mediaLifecycle
-    const withDefaultLabel = (items: TimelineItem[]): TimelineItem[] =>
-      items.map((item) => ({
-        ...item,
-        label: item.label ?? item.id ?? 'Clip',
-      }))
+
     const reverseHydrated = await reverseConformService.hydrateItems(
       withDefaultLabel((t.items || []) as TimelineItem[]),
     )
-    const hydratedItems = mediaLifecycle?.hydrateTimelineItems
+    if (options?.shouldAbort?.()) return false
+    hydratedItems = mediaLifecycle?.hydrateTimelineItems
       ? await mediaLifecycle.hydrateTimelineItems(reverseHydrated)
       : reverseHydrated
-    useItemsStore.getState().setTracks(sortedTracks as TimelineTrack[])
-    useItemsStore.getState().setItems(hydratedItems)
-    mediaLifecycle?.onTimelineHydrated?.(hydratedItems)
-    useTransitionsStore.getState().setTransitions((t.transitions || []) as Transition[])
-    useKeyframesStore
-      .getState()
-      .setKeyframes(canonical21ToUiKeyframes(t.keyframes || []) as unknown as ItemKeyframes[])
-    useMarkersStore.getState().setMarkers(t.markers || [])
-    useMarkersStore.getState().setInPoint(sanitizedInOutPoints.inPoint)
-    useMarkersStore.getState().setOutPoint(sanitizedInOutPoints.outPoint)
-    useTimelineSettingsStore.getState().setScrollPosition(t.scrollPosition || 0)
-    const timelineWith3d = t as ProjectTimeline & { cameras?: unknown[]; lights?: unknown[] }
-    useTimelineSettingsStore
-      .getState()
-      .setRootCameras(Array.isArray(timelineWith3d.cameras) ? timelineWith3d.cameras : [])
-    useTimelineSettingsStore
-      .getState()
-      .setRootLights(Array.isArray(timelineWith3d.lights) ? timelineWith3d.lights : [])
-    usePlaybackStore.getState().setBusAudioEq(t.busAudioEq)
-    usePlaybackStore.getState().setMasterBusDb(t.masterBusDb ?? 0)
+    if (options?.shouldAbort?.()) return false
 
     if (t.compositions && t.compositions.length > 0) {
-      const hydratedCompositions = await Promise.all(
+      hydratedCompositions = await Promise.all(
         t.compositions.map(async (c) => {
           const compWith3d = c as typeof c & { cameras?: unknown[]; lights?: unknown[] }
+          const rev = await reverseConformService.hydrateItems(
+            withDefaultLabel(c.items as TimelineItem[]),
+          )
+          const items = mediaLifecycle?.hydrateTimelineItems
+            ? await mediaLifecycle.hydrateTimelineItems(rev)
+            : rev
           return {
             id: c.id,
             name: c.name ?? c.id,
             editorKind: (c.editorKind === 'composite-2d'
               ? 'composite-2d'
               : 'sequence') as CompositionEditorKind,
-            items: await (async () => {
-              const rev = await reverseConformService.hydrateItems(
-                withDefaultLabel(c.items as TimelineItem[]),
-              )
-              return mediaLifecycle?.hydrateTimelineItems
-                ? await mediaLifecycle.hydrateTimelineItems(rev)
-                : rev
-            })(),
+            items,
             tracks: c.tracks.map((tr) => ({
               ...tr,
               name: tr.name ?? tr.id,
@@ -1350,10 +1353,40 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
           }
         }),
       )
-      useCompositionsStore.getState().setCompositions(hydratedCompositions)
-    } else {
-      useCompositionsStore.getState().setCompositions([])
+      if (options?.shouldAbort?.()) return false
     }
+  }
+
+  if (options?.shouldAbort?.()) return false
+
+  // Phase B: synchronous atomic store commit (zero awaits).
+  useCompositionNavigationStore.getState().resetToRoot()
+  loadTrackHeightOverrides(project.id)
+  useMixerStore.getState().resetForProject(project.timeline?.audioBuses ?? [])
+
+  if (hasTracks && project.timeline) {
+    const t = project.timeline
+    useItemsStore.getState().setTracks(sortedTracks as TimelineTrack[])
+    useItemsStore.getState().setItems(hydratedItems)
+    mediaLifecycle?.onTimelineHydrated?.(hydratedItems)
+    useTransitionsStore.getState().setTransitions((t.transitions || []) as Transition[])
+    useKeyframesStore
+      .getState()
+      .setKeyframes(canonical21ToUiKeyframes(t.keyframes || []) as unknown as ItemKeyframes[])
+    useMarkersStore.getState().setMarkers(t.markers || [])
+    useMarkersStore.getState().setInPoint(sanitizedInOutPoints.inPoint)
+    useMarkersStore.getState().setOutPoint(sanitizedInOutPoints.outPoint)
+    useTimelineSettingsStore.getState().setScrollPosition(t.scrollPosition || 0)
+    const timelineWith3d = t as ProjectTimeline & { cameras?: unknown[]; lights?: unknown[] }
+    useTimelineSettingsStore
+      .getState()
+      .setRootCameras(Array.isArray(timelineWith3d.cameras) ? timelineWith3d.cameras : [])
+    useTimelineSettingsStore
+      .getState()
+      .setRootLights(Array.isArray(timelineWith3d.lights) ? timelineWith3d.lights : [])
+    usePlaybackStore.getState().setBusAudioEq(t.busAudioEq)
+    usePlaybackStore.getState().setMasterBusDb(t.masterBusDb ?? 0)
+    useCompositionsStore.getState().setCompositions(hydratedCompositions)
 
     const hydratedSequenceIds = new Set(
       useCompositionsStore
@@ -1413,6 +1446,7 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
   )
 
   useSessionStore.getState().clearHistory()
+  return true
 }
 
 const inFlightTimelineLoads = new Map<string, Promise<void>>()
@@ -1573,6 +1607,7 @@ async function loadTimelineOnce(
 export async function reloadTimelineFromExternalProject(
   projectId: string,
   rawProject: Project,
+  options?: { abortIfLocalEdited?: boolean },
 ): Promise<number> {
   if (requiresLegacyUpgrade(rawProject.schemaVersion)) {
     throw new Error(
@@ -1595,121 +1630,155 @@ export async function reloadTimelineFromExternalProject(
         id: projectId,
       }
 
-  const playbackBefore = usePlaybackStore.getState()
-  const wasPlaying = playbackBefore.isPlaying
-  const prevFrame = playbackBefore.currentFrame
-  const prevZoom = useZoomStore.getState().level
-  const prevScroll = useTimelineSettingsStore.getState().scrollPosition
-  const prevBreadcrumbs = [...useCompositionNavigationStore.getState().breadcrumbs]
-  const prevSelectedItemIds = [...useSelectionStore.getState().selectedItemIds]
+  const wasLoading = useTimelineSettingsStore.getState().isTimelineLoading
+  useTimelineSettingsStore.getState().setTimelineLoading(true)
+  try {
+    await useSessionStore.getState().flush()
+    const startMutationEpoch = getSessionMutationEpoch()
+    const hasLocalEdit = () =>
+      Boolean(options?.abortIfLocalEdited) &&
+      (getSessionMutationEpoch() !== startMutationEpoch ||
+        useTimelineSettingsStore.getState().isDirty ||
+        useSessionStore.getState().hasPendingBridgeTasks)
 
-  if (wasPlaying) {
-    playbackBefore.pause()
-    if (!usePreviewBridgeStore.getState().requestRedraw) {
-      window.editorHost?.playback?.stop()
+    if (hasLocalEdit()) {
+      throw new ExternalReloadAbortedError()
     }
-  }
-  usePlaybackStore.getState().setPreviewFrame(null)
-  await useSessionStore.getState().flush()
 
-  useProjectStore.setState((state) => ({
-    currentProject: state.currentProject?.id === projectId ? project : state.currentProject,
-    projects: state.projects.map((p) => (p.id === projectId ? project : p)),
-  }))
+    const journalPath =
+      window.editorHost?.session && window.editorHost.workspace
+        ? await window.editorHost.workspace.resolvePath(
+            `projects/${projectId}/session.journal.ndjson`,
+          )
+        : null
 
-  await hydrateTimelineStoresFromProject(project)
+    if (hasLocalEdit()) {
+      throw new ExternalReloadAbortedError()
+    }
 
-  const navStore = useCompositionNavigationStore.getState()
-  const compositionsStore = useCompositionsStore.getState()
-  if (prevBreadcrumbs.length > 0) {
-    const firstCrumb = prevBreadcrumbs[0]
-    const rootValid =
-      !firstCrumb?.compositionId ||
-      Boolean(compositionsStore.getComposition(firstCrumb.compositionId))
-    if (rootValid) {
-      if (firstCrumb?.compositionId) {
-        navStore.switchToSequence(firstCrumb.compositionId)
+    const playbackBefore = usePlaybackStore.getState()
+    const wasPlaying = playbackBefore.isPlaying
+    const prevFrame = playbackBefore.currentFrame
+    const prevZoom = useZoomStore.getState().level
+    const prevScroll = useTimelineSettingsStore.getState().scrollPosition
+    const prevBreadcrumbs = [...useCompositionNavigationStore.getState().breadcrumbs]
+    const prevSelectedItemIds = [...useSelectionStore.getState().selectedItemIds]
+
+    const hydrated = await hydrateTimelineStoresFromProject(project, {
+      shouldAbort: hasLocalEdit,
+    })
+    if (!hydrated) {
+      throw new ExternalReloadAbortedError()
+    }
+
+    // Everything from here through starting `openSessionForProject` runs synchronously (zero awaits),
+    // so no local edit can interleave between hydrating stores and opening the new session revision.
+    if (wasPlaying) {
+      playbackBefore.pause()
+      if (!usePreviewBridgeStore.getState().requestRedraw) {
+        window.editorHost?.playback?.stop()
       }
-      for (const crumb of prevBreadcrumbs.slice(1)) {
-        if (!crumb.compositionId) continue
-        const comp = useCompositionsStore.getState().getComposition(crumb.compositionId)
-        if (!comp) break
-        useCompositionNavigationStore
+    }
+    usePlaybackStore.getState().setPreviewFrame(null)
+
+    useProjectStore.setState((state) => ({
+      currentProject: state.currentProject?.id === projectId ? project : state.currentProject,
+      projects: state.projects.map((p) => (p.id === projectId ? project : p)),
+    }))
+
+    const navStore = useCompositionNavigationStore.getState()
+    const compositionsStore = useCompositionsStore.getState()
+    if (prevBreadcrumbs.length > 0) {
+      const firstCrumb = prevBreadcrumbs[0]
+      const rootValid =
+        !firstCrumb?.compositionId ||
+        Boolean(compositionsStore.getComposition(firstCrumb.compositionId))
+      if (rootValid) {
+        if (firstCrumb?.compositionId) {
+          navStore.switchToSequence(firstCrumb.compositionId)
+        }
+        for (const crumb of prevBreadcrumbs.slice(1)) {
+          if (!crumb.compositionId) continue
+          const comp = useCompositionsStore.getState().getComposition(crumb.compositionId)
+          if (!comp) break
+          useCompositionNavigationStore
+            .getState()
+            .enterComposition(crumb.compositionId, comp.name, crumb.entryItemId)
+        }
+      }
+    }
+
+    useZoomStore.getState().setZoomLevel(prevZoom)
+    useTimelineSettingsStore.getState().setScrollPosition(prevScroll)
+
+    const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
+    const activeComp = activeCompId
+      ? useCompositionsStore.getState().getComposition(activeCompId)
+      : undefined
+    const maxItemEndFrame = useItemsStore.getState().maxItemEndFrame
+    const totalFrames =
+      activeComp?.editorKind === 'composite-2d'
+        ? Math.max(1, activeComp.durationInFrames)
+        : Math.max(1, maxItemEndFrame)
+    const clampedFrame =
+      maxItemEndFrame > 0 || activeComp?.editorKind === 'composite-2d'
+        ? Math.max(0, Math.min(prevFrame, totalFrames - 1))
+        : 0
+    usePlaybackStore.getState().setCurrentFrame(clampedFrame)
+
+    const itemById = useItemsStore.getState().itemById
+    const survivingSelection = prevSelectedItemIds.filter((id) => id in itemById)
+    if (survivingSelection.length > 0) {
+      useSelectionStore.getState().selectItems(survivingSelection)
+    } else {
+      useSelectionStore.getState().clearSelection()
+    }
+
+    useTimelineSettingsStore.getState().markClean()
+    setLastPersistedProjectRevision(projectId, project.revision ?? 1)
+
+    if (journalPath) {
+      const canonicalDoc = buildCanonicalProjectSnapshot()
+      const projectTimeline = project.timeline as
+        | { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> }
+        | undefined
+      const allItems: unknown[] = [
+        ...(projectTimeline?.items ?? []),
+        ...(projectTimeline?.compositions?.flatMap((c) => c.items ?? []) ?? []),
+      ]
+      const mediaMap = buildProjectMediaMap(
+        useMediaLibraryStore.getState().mediaItems,
+        getWorkspaceRoot(),
+        (project as { media?: Record<string, string> }).media,
+        allItems,
+      )
+      if (canonicalDoc) {
+        await useSessionStore
           .getState()
-          .enterComposition(crumb.compositionId, comp.name, crumb.entryItemId)
+          .openSessionForProject(projectId, canonicalDoc, journalPath, mediaMap, {
+            skipJournalRecovery: true,
+          })
       }
+    } else {
+      useSessionStore.setState({ revision: project.revision ?? 1 })
+    }
+
+    const nextRevision = useSessionStore.getState().sessionOpen
+      ? useSessionStore.getState().revision
+      : (project.revision ?? 1)
+    setLastPersistedProjectRevision(projectId, nextRevision)
+
+    const requestRedraw = usePreviewBridgeStore.getState().requestRedraw
+    if (requestRedraw) {
+      requestRedraw()
+    } else {
+      window.editorHost?.playback?.seek(clampedFrame)
+    }
+
+    return nextRevision
+  } finally {
+    if (!wasLoading) {
+      useTimelineSettingsStore.getState().setTimelineLoading(false)
     }
   }
-
-  useZoomStore.getState().setZoomLevel(prevZoom)
-  useTimelineSettingsStore.getState().setScrollPosition(prevScroll)
-
-  const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
-  const activeComp = activeCompId
-    ? useCompositionsStore.getState().getComposition(activeCompId)
-    : undefined
-  const maxItemEndFrame = useItemsStore.getState().maxItemEndFrame
-  const totalFrames =
-    activeComp?.editorKind === 'composite-2d'
-      ? Math.max(1, activeComp.durationInFrames)
-      : Math.max(1, maxItemEndFrame)
-  const clampedFrame =
-    maxItemEndFrame > 0 || activeComp?.editorKind === 'composite-2d'
-      ? Math.max(0, Math.min(prevFrame, totalFrames - 1))
-      : 0
-  usePlaybackStore.getState().setCurrentFrame(clampedFrame)
-
-  const itemById = useItemsStore.getState().itemById
-  const survivingSelection = prevSelectedItemIds.filter((id) => id in itemById)
-  if (survivingSelection.length > 0) {
-    useSelectionStore.getState().selectItems(survivingSelection)
-  } else {
-    useSelectionStore.getState().clearSelection()
-  }
-
-  useTimelineSettingsStore.getState().markClean()
-  setLastPersistedProjectRevision(projectId, project.revision ?? 1)
-
-  if (window.editorHost?.session && window.editorHost.workspace) {
-    const journalPath = await window.editorHost.workspace.resolvePath(
-      `projects/${projectId}/session.journal.ndjson`,
-    )
-    const canonicalDoc = buildCanonicalProjectSnapshot()
-    const projectTimeline = project.timeline as
-      | { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> }
-      | undefined
-    const allItems: unknown[] = [
-      ...(projectTimeline?.items ?? []),
-      ...(projectTimeline?.compositions?.flatMap((c) => c.items ?? []) ?? []),
-    ]
-    const mediaMap = buildProjectMediaMap(
-      useMediaLibraryStore.getState().mediaItems,
-      getWorkspaceRoot(),
-      (project as { media?: Record<string, string> }).media,
-      allItems,
-    )
-    if (canonicalDoc) {
-      await useSessionStore
-        .getState()
-        .openSessionForProject(projectId, canonicalDoc, journalPath, mediaMap, {
-          skipJournalRecovery: true,
-        })
-    }
-  } else {
-    useSessionStore.setState({ revision: project.revision ?? 1 })
-  }
-
-  const nextRevision = useSessionStore.getState().sessionOpen
-    ? useSessionStore.getState().revision
-    : (project.revision ?? 1)
-  setLastPersistedProjectRevision(projectId, nextRevision)
-
-  const requestRedraw = usePreviewBridgeStore.getState().requestRedraw
-  if (requestRedraw) {
-    requestRedraw()
-  } else {
-    window.editorHost?.playback?.seek(clampedFrame)
-  }
-
-  return nextRevision
 }
