@@ -4101,4 +4101,338 @@ fn split_items_refuses_transition_zone_and_edge_trim_breaks_explicit_transitions
     assert_eq!(delta.transition_breakages[0].transition_id, "t");
     s.undo(None).expect("undo");
     assert_eq!(s.to_json().expect("restored"), initial_json);
+
+    // EdgeTrim with delta == 0 and valid break_transition_ids removes transition cleanly + undo.
+    let zero_delta = run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "a".into(),
+            edge: TrimEdge::End,
+            delta: 0,
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec!["t".into()],
+            attached_captions: vec![],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert!(s.project().timeline.transitions.is_empty());
+    assert_eq!(zero_delta.transition_breakages.len(), 1);
+    assert_eq!(layer(&s, "a").duration_in_frames, 60);
+    s.undo(None).expect("undo zero-delta break");
+    assert_eq!(s.to_json().expect("restored zero-delta"), initial_json);
+
+    // Nonexistent break_transition_ids is refused with NotFound (both delta == 0 and non-zero).
+    let missing_err = s
+        .apply(
+            Command::EdgeTrim {
+                composition_id: None,
+                item_id: "a".into(),
+                edge: TrimEdge::End,
+                delta: 0,
+                linked_item_ids: Some(vec![]),
+                locked_track_ids: vec![],
+                break_transition_ids: vec!["missing-transition".into()],
+                attached_captions: vec![],
+                media_durations: BTreeMap::new(),
+            },
+            None,
+        )
+        .expect_err("nonexistent break transition must fail");
+    assert!(
+        matches!(missing_err, SessionError::NotFound { .. }),
+        "expected NotFound, got {missing_err:?}"
+    );
+    assert_eq!(s.to_json().expect("unchanged after missing"), initial_json);
+}
+
+#[test]
+fn split_items_and_edge_trim_handle_adjustments_masks_controllers_and_vector_order() {
+    let vid = r#"{"id":"v1","type":"video","trackId":"v1","from":0,"durationInFrames":90,"mediaId":"m1","sourceStart":0,"sourceEnd":90,"sourceFps":30,"sourceDuration":200,"speed":1,"embeddedAudioMuted":true}"#;
+    let adj = r#"{"id":"adj1","type":"adjustment","trackId":"v2","from":0,"durationInFrames":90}"#;
+    let mask = r#"{"id":"mk1","type":"shape","isMask":true,"shapeType":"rectangle","trackId":"v2","from":0,"durationInFrames":90,"transform":{"x":0,"y":0,"width":200,"height":200}}"#;
+    let ctrl = r#"{"id":"ct1","type":"controller","controllerKind":"null","trackId":"v2","from":0,"durationInFrames":90}"#;
+    let mut s = session(&[vid.into(), adj.into(), mask.into(), ctrl.into()]);
+    let initial_json = s.to_json().expect("initial");
+
+    // 1. Batch SplitItems cutting video + adjustment + mask + controller together,
+    //    plus multi-frame split on v1 verifying chronological vector order [v1, v1-m, v1-r].
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![
+                crate::commands::SplitCut {
+                    item_id: "v1".into(),
+                    frame: 30,
+                    new_item_id: Some("v1-m".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "v1".into(),
+                    frame: 60,
+                    new_item_id: Some("v1-r".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "adj1".into(),
+                    frame: 30,
+                    new_item_id: Some("adj1-r".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "mk1".into(),
+                    frame: 30,
+                    new_item_id: Some("mk1-r".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "ct1".into(),
+                    frame: 30,
+                    new_item_id: Some("ct1-r".into()),
+                },
+            ],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    let layer_ids: Vec<&str> = s
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .map(|l| l.id.as_str())
+        .collect();
+    assert_eq!(layer_ids, vec!["v1", "v1-m", "v1-r"]);
+    assert_eq!(
+        s.project()
+            .timeline
+            .adjustments
+            .iter()
+            .map(|a| (a.id.as_str(), a.from, a.duration_in_frames))
+            .collect::<Vec<_>>(),
+        vec![("adj1", 0, 30), ("adj1-r", 30, 60)]
+    );
+    assert_eq!(
+        s.project()
+            .timeline
+            .masks
+            .iter()
+            .map(|m| (m.id.as_str(), m.from, m.duration_in_frames))
+            .collect::<Vec<_>>(),
+        vec![("mk1", 0, 30), ("mk1-r", 30, 60)]
+    );
+    assert_eq!(
+        s.project()
+            .timeline
+            .controllers
+            .iter()
+            .map(|c| (c.id.as_str(), c.from, c.duration_in_frames))
+            .collect::<Vec<_>>(),
+        vec![("ct1", 0, 30), ("ct1-r", 30, 60)]
+    );
+
+    // 2. Multi-select EdgeTrim includes adjustment, mask, and controller via explicit linked_item_ids.
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "v1".into(),
+            edge: TrimEdge::Start,
+            delta: 5,
+            linked_item_ids: Some(vec!["adj1".into(), "mk1".into(), "ct1".into()]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert_eq!(layer(&s, "v1").from, 5);
+    assert_eq!(s.project().timeline.adjustments[0].from, 5);
+    assert_eq!(s.project().timeline.masks[0].from, 5);
+    assert_eq!(s.project().timeline.controllers[0].from, 5);
+
+    // 3. Explicit nonexistent linked_item_ids returns NotFound instead of silently dropping.
+    let err = s
+        .apply(
+            Command::EdgeTrim {
+                composition_id: None,
+                item_id: "v1".into(),
+                edge: TrimEdge::Start,
+                delta: 2,
+                linked_item_ids: Some(vec!["does-not-exist".into()]),
+                locked_track_ids: vec![],
+                break_transition_ids: vec![],
+                attached_captions: vec![],
+                media_durations: BTreeMap::new(),
+            },
+            None,
+        )
+        .expect_err("nonexistent linked item must fail");
+    assert!(matches!(err, SessionError::NotFound { .. }));
+
+    s.undo(None).expect("undo edge trim");
+    s.undo(None).expect("undo split");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn reversed_24_in_30_split_items_and_edge_trim_preserve_reload_audio_and_handles() {
+    let rev_clip = r#"{"id":"rev","type":"video","trackId":"v1","from":0,"durationInFrames":60,"mediaId":"m1","sourceStart":32,"sourceEnd":80,"sourceFps":24,"sourceDuration":100,"speed":1,"isReversed":true,"embeddedAudioMuted":false,"linkedGroupId":"g1"}"#;
+    let partner_a = r#"{"id":"aud","type":"audio","trackId":"a1","from":0,"durationInFrames":60,"mediaId":"m1","sourceStart":32,"sourceFps":24,"speed":1,"isReversed":true,"linkedGroupId":"g1"}"#;
+    let mut s = session(&[rev_clip.into(), partner_a.into()]);
+    let initial_json = s.to_json().expect("initial");
+    let full_v: Vec<i64> = (0..60).map(|f| source_at(&s, "rev", f)).collect();
+
+    // 1. Lone-item SplitItems on reversed 24-in-30 clip with explicit split_group_ids still unlinks
+    //    both left and right halves because only 1 member of g1 was cut.
+    let mut groups = BTreeMap::new();
+    groups.insert("g1".into(), "g2".into());
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![crate::commands::SplitCut {
+                item_id: "rev".into(),
+                frame: 11,
+                new_item_id: Some("rev-r".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: Some(groups),
+        },
+    );
+    assert_eq!(layer(&s, "rev").linked_group_id, None);
+    assert_eq!(layer(&s, "rev-r").linked_group_id, None);
+    for f in 0..11 {
+        assert_eq!(source_at(&s, "rev", f), full_v[f as usize]);
+    }
+    for f in 11..60 {
+        assert_eq!(source_at(&s, "rev-r", f), full_v[f as usize]);
+    }
+    // Reload JSON round-trip preserves exact embedded audio plan (items.rs:704 parity).
+    let before_audio = s.project().audio().expect("audio before reload");
+    let reloaded = Project::parse(&s.to_json().expect("json")).expect("reload");
+    let after_audio = reloaded.audio().expect("audio after reload");
+    assert_eq!(before_audio.clips.len(), after_audio.clips.len());
+    for (b, a) in before_audio.clips.iter().zip(after_audio.clips.iter()) {
+        assert_eq!(b.id, a.id);
+        assert!(
+            (b.source_start_exact - a.source_start_exact).abs() < 1e-9,
+            "reload drift on {}: {} vs {}",
+            b.id,
+            b.source_start_exact,
+            a.source_start_exact
+        );
+    }
+
+    // 2. EdgeTrim on reversed clip clamps to exact media duration (100 source frames -> +25 timeline
+    //    frames of head room from sourceEnd 80 at 24/30) and preserves transition handle math.
+    s.undo(None).expect("undo split");
+    let mut media = BTreeMap::new();
+    media.insert("m1".into(), 100.0);
+    // Start at frame 40 so there is room to extend head earlier by -40 timeline frames,
+    // which must clamp to media head room (-25 timeline frames: (100 - 80) / 0.8 = 25).
+    let shifted_rev = r#"{"id":"rev2","type":"video","trackId":"v1","from":40,"durationInFrames":60,"mediaId":"m1","sourceStart":32,"sourceEnd":80,"sourceFps":24,"sourceDuration":100,"speed":1,"isReversed":true,"embeddedAudioMuted":true}"#;
+    let mut s2 = session(&[shifted_rev.into()]);
+    run(
+        &mut s2,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "rev2".into(),
+            edge: TrimEdge::Start,
+            delta: -40,
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![],
+            media_durations: media.clone(),
+        },
+    );
+    assert_eq!(layer(&s2, "rev2").from, 15);
+    assert_eq!(layer(&s2, "rev2").duration_in_frames, 85);
+    // Extending tail past source frame 0 clamps to remaining bottom frames (32 / 0.8 = 40 frames).
+    run(
+        &mut s2,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "rev2".into(),
+            edge: TrimEdge::End,
+            delta: 100,
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![],
+            media_durations: media,
+        },
+    );
+    assert_eq!(layer(&s2, "rev2").duration_in_frames, 125);
+    assert_eq!(source_at(&s2, "rev2", 139), 0);
+
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn edge_trim_removes_fully_trimmed_attached_caption_with_keyframes_and_skips_locked_caption() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#101010"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []},
+                {"id": "v2", "kind": "video", "visible": true, "solo": false, "order": 1, "items": []},
+                {"id": "v3", "kind": "video", "visible": true, "solo": false, "order": 2, "locked": true, "items": []}
+            ],
+            "items": [
+                {"id": "clip", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 90, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 90, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "embeddedAudioMuted": true},
+                {"id": "cap-del", "type": "text", "trackId": "v2", "from": 0, "durationInFrames": 20, "text": "gone"},
+                {"id": "cap-lock", "type": "text", "trackId": "v3", "from": 0, "durationInFrames": 20, "text": "locked"}
+            ],
+            "transitions": [],
+            "keyframes": [
+                {"itemId": "cap-del", "lanes": [{"property": "opacity", "keyframes": [{"id": "k1", "frame": 5, "value": 0.4, "easing": "linear"}]}]}
+            ],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    // Shrink clip start by +30 frames: cap-del (0..20) falls completely outside 30..90 so it
+    // and its keyframes are removed; cap-lock sits on locked track v3 so it stays intact.
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "clip".into(),
+            edge: TrimEdge::Start,
+            delta: 30,
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![
+                crate::commands::AttachedCaption {
+                    caption_id: "cap-del".into(),
+                    clip_id: "clip".into(),
+                },
+                crate::commands::AttachedCaption {
+                    caption_id: "cap-lock".into(),
+                    clip_id: "clip".into(),
+                },
+            ],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert!(
+        s.project()
+            .timeline
+            .layers
+            .iter()
+            .all(|l| l.id != "cap-del")
+    );
+    assert!(!s.project().timeline.keyframes.contains_key("cap-del"));
+    assert_eq!(layer(&s, "cap-lock").from, 0);
+    assert_eq!(layer(&s, "cap-lock").duration_in_frames, 20);
+
+    // Undo restores both cap-del and its opacity keyframe identically.
+    s.undo(None).expect("undo");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
 }

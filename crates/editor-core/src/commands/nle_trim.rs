@@ -922,6 +922,12 @@ pub(super) fn retime_video(
                 "clip `{id}` would start before source frame 0"
             )));
         }
+        let last_pos = next_end.sub(&step.mul(&frac(frames - 1)));
+        if !last_pos.num.is_positive() {
+            return Err(invalid(format!(
+                "clip `{id}` would run past source frame 0"
+            )));
+        }
         if advance < 0
             && let Some(len) = known_length(clip.source_duration)
             && next_end.sub(&frac(len)).num.is_positive()
@@ -1944,6 +1950,30 @@ fn item_meta<'a>(tl: &'a Timeline, id: &str) -> Option<(Option<&'a str>, &'a str
             l.from + l.duration_in_frames,
         ));
     }
+    if let Some(m) = tl.masks.iter().find(|m| m.id == id) {
+        return Some((
+            None,
+            m.track_id.as_str(),
+            m.from,
+            m.from + m.duration_in_frames,
+        ));
+    }
+    if let Some(c) = tl.controllers.iter().find(|c| c.id == id) {
+        return Some((
+            None,
+            c.track_id.as_str(),
+            c.from,
+            c.from + c.duration_in_frames,
+        ));
+    }
+    if let Some(a) = tl.adjustments.iter().find(|a| a.id == id) {
+        return Some((
+            None,
+            a.track_id.as_str(),
+            a.from,
+            a.from + a.duration_in_frames,
+        ));
+    }
     if let Some(a) = tl.audio.iter().find(|a| a.id == id) {
         return Some((
             a.linked_group_id.as_deref(),
@@ -2641,14 +2671,19 @@ fn plan_split_items<'a>(
         }
     }
     draft.relink_split_halves(tl, req.split_groups)?;
-    // If only one item from a linked group was split (e.g. linked selection off), unlink that lone
-    // left half from its untouched partner so left and right halves behave identically.
+    // If only one item from a linked group was split (e.g. linked selection off), unlink both
+    // that lone left half and its right halves from the untouched partner.
     for (group, count) in left_cut_count_by_group {
         if count == 1
             && let Some(item_ids) = left_cut_ids_by_group.get(&group)
         {
             for id in item_ids {
                 draft.item_mut(id)?.set_link(None);
+                for entry in &mut draft.entries {
+                    if matches!(&entry.origin, Origin::SplitFrom(orig) if orig == id) {
+                        entry.item.set_link(None);
+                    }
+                }
             }
         }
     }
@@ -2672,7 +2707,21 @@ fn plan_edge_trim<'a>(
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
 ) -> Result<Draft<'a>, SessionError> {
-    check_delta(req.delta, "edgeTrim")?;
+    let mut break_set: HashSet<String> = HashSet::with_capacity(req.break_transitions.len());
+    for id in req.break_transitions {
+        if !tl.transitions.iter().any(|t| t.id == *id) {
+            return Err(not_found(format!("transition `{id}`")));
+        }
+        break_set.insert(id.clone());
+    }
+    if break_set.is_empty() {
+        check_delta(req.delta, "edgeTrim")?;
+    } else if req.delta.unsigned_abs() > FRAME_LIMIT.unsigned_abs() {
+        return Err(invalid(format!(
+            "edgeTrim: delta {} is outside -{FRAME_LIMIT}..={FRAME_LIMIT}",
+            req.delta
+        )));
+    }
     check_media(req.media)?;
     let members = member_ids(req.item_id, req.linked);
     let member_tracks = member_tracks(tl, &members, req.locked, false)?;
@@ -2685,7 +2734,6 @@ fn plan_edge_trim<'a>(
         }
     }
     let mut draft = Draft::load(tl, tracks, ctx, ids);
-    let break_set: HashSet<String> = req.break_transitions.iter().cloned().collect();
     let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
     for id in &members {
         let item = draft.item(id)?;
@@ -2743,10 +2791,8 @@ fn plan_edge_trim<'a>(
     }
     let applied = if break_set.is_empty() {
         clamp_delta(req.delta, lo, hi, "edgeTrim")?
-    } else if req.delta < 0 {
-        req.delta.max(lo).min(0)
     } else {
-        req.delta.min(hi).max(0)
+        req.delta.clamp(lo.min(0), hi.max(0))
     };
     if applied != 0 {
         for id in &members {
@@ -4403,16 +4449,28 @@ fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<Tr
         };
         undo.keyframes.push((id, before));
     }
+    let mut last_anchor: HashMap<String, String> = HashMap::new();
     for (anchor, item) in created {
         undo.report.touch(item.id(), &[(item.start(), item.end())]);
-        undo.created.push(item.id().to_owned());
-        let anchor = anchor.as_deref();
+        let item_id = item.id().to_owned();
+        undo.created.push(item_id.clone());
+        let resolved_anchor = anchor.as_deref().map(|a| {
+            last_anchor
+                .get(a)
+                .map(String::as_str)
+                .unwrap_or(a)
+                .to_owned()
+        });
+        let anchor_ref = resolved_anchor.as_deref();
         match item {
-            AnyItem::Layer(l) => insert_after(tl, anchor, *l),
-            AnyItem::Mask(m) => insert_after(tl, anchor, m),
-            AnyItem::Controller(c) => insert_after(tl, anchor, c),
-            AnyItem::Adjustment(a) => insert_after(tl, anchor, a),
-            AnyItem::Audio(a) => insert_after(tl, anchor, a),
+            AnyItem::Layer(l) => insert_after(tl, anchor_ref, *l),
+            AnyItem::Mask(m) => insert_after(tl, anchor_ref, m),
+            AnyItem::Controller(c) => insert_after(tl, anchor_ref, c),
+            AnyItem::Adjustment(a) => insert_after(tl, anchor_ref, a),
+            AnyItem::Audio(a) => insert_after(tl, anchor_ref, a),
+        }
+        if let Some(orig) = anchor {
+            last_anchor.insert(orig, item_id);
         }
     }
     let changed: HashSet<&str> = undo.report.item_ids.iter().map(String::as_str).collect();
@@ -4594,14 +4652,16 @@ pub(super) fn exec(
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
             let linked = match linked_item_ids {
-                Some(explicit) => explicit
-                    .iter()
-                    .filter(|id| {
-                        item_meta(tl, id)
-                            .is_some_and(|(_, track, _, _)| !locked.iter().any(|l| l == track))
-                    })
-                    .cloned()
-                    .collect(),
+                Some(explicit) => {
+                    let mut out = Vec::with_capacity(explicit.len());
+                    for id in explicit {
+                        let track = item_track(tl, id)?;
+                        if !locked.iter().any(|l| l == &track) {
+                            out.push(id.clone());
+                        }
+                    }
+                    out
+                }
                 None => effective_linked_items(tl, item_id, &[], &locked, true),
             };
             plan_edge_trim(
