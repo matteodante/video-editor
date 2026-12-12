@@ -1,4 +1,6 @@
-use super::helpers::{hex_colour_alpha, parse_vertex_list, path_vertices_to_value};
+use super::helpers::{
+    hex_colour_alpha, metadata_to_value, parse_vertex_list, path_vertices_to_value, to_metadata,
+};
 use crate::graph::{Binding, Expression, Link};
 use crate::keyframes::{
     Bezier, Easing, EasingConfig, ItemKeyframes, KeyframeLane, Spatial, Spring, TemporalHandle,
@@ -190,12 +192,21 @@ fn parse_scalar_kf_with_warnings(
         what,
         warnings,
     );
-    Ok(UnifiedKeyframe::scalar(
+    let id = k
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let source = k.get("source").filter(|v| !v.is_null()).map(to_metadata);
+    let mut kf = UnifiedKeyframe::scalar(
         kf_required(k, "frame", what)?,
         kf_required(k, "value", what)?,
         kf_easing(k.get("easing"), what)?,
         kf_easing_config(k.get("easingConfig"), what, warnings)?,
-    ))
+    );
+    kf.id = id;
+    kf.source = source;
+    Ok(kf)
 }
 
 fn parse_property_value(
@@ -584,11 +595,19 @@ pub(super) fn parse_keyframe(
             Some(Spatial {
                 in_tangent: kf_pair(s.get("inTangent"), what)?,
                 out_tangent: kf_pair(s.get("outTangent"), what)?,
+                continuous: s.get("continuous").and_then(Value::as_bool),
             })
         }
         None => None,
     };
+    let id = ko
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let source = ko.get("source").filter(|v| !v.is_null()).map(to_metadata);
     Ok(UnifiedKeyframe {
+        id,
         frame: kf_required(ko, "frame", what)?,
         value: parse_property_value(kind, ko.get("value"), what, warnings)?,
         easing: kf_easing(ko.get("easing"), what)?,
@@ -596,6 +615,7 @@ pub(super) fn parse_keyframe(
         ease_in: ease.0,
         ease_out: ease.1,
         spatial,
+        source,
     })
 }
 
@@ -668,7 +688,34 @@ pub(super) fn parse_motion_layers_with_warnings(
                 keyframes,
             });
         }
-        out.push(MotionAnimationLayer { enabled, tracks });
+        let id = layer
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let name = layer
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let source = layer
+            .get("source")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let source_preset_id = layer
+            .get("sourcePresetId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        out.push(MotionAnimationLayer {
+            id,
+            name,
+            enabled,
+            source,
+            source_preset_id,
+            tracks,
+        });
     }
     Ok(out)
 }
@@ -737,7 +784,18 @@ pub(super) fn parse_motion_modifiers_with_warnings(
                 }
             }
         };
+        let version = m
+            .get("version")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok());
+        let id = m
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         out.push(MotionModifier {
+            version,
+            id,
             kind,
             enabled: m
                 .get("enabled")
@@ -780,6 +838,9 @@ fn property_value_to_value(v: &PropertyValue) -> Value {
 
 pub(super) fn keyframe_to_value(k: &UnifiedKeyframe) -> Value {
     let mut m = Map::new();
+    if let Some(id) = &k.id {
+        m.insert("id".into(), Value::String(id.clone()));
+    }
     m.insert("frame".into(), json!(k.frame));
     m.insert("value".into(), property_value_to_value(&k.value));
     m.insert("easing".into(), Value::String(easing_name(k.easing).into()));
@@ -824,7 +885,13 @@ pub(super) fn keyframe_to_value(k: &UnifiedKeyframe) -> Value {
         if let Some(ot) = sp.out_tangent {
             sm.insert("outTangent".into(), json!([ot[0], ot[1]]));
         }
+        if let Some(continuous) = sp.continuous {
+            sm.insert("continuous".into(), Value::Bool(continuous));
+        }
         m.insert("spatial".into(), Value::Object(sm));
+    }
+    if let Some(source) = &k.source {
+        m.insert("source".into(), metadata_to_value(source));
     }
     Value::Object(m)
 }
@@ -897,20 +964,40 @@ pub(super) fn motion_layers_to_value(layers: &[MotionAnimationLayer]) -> Value {
         layers
             .iter()
             .map(|l| {
-                json!({
-                    "enabled": l.enabled,
-                    "tracks": l.tracks.iter().map(|t| {
-                        let blend = match t.blend {
-                            MotionLayerBlendMode::Add => "add",
-                            MotionLayerBlendMode::Multiply => "multiply",
-                        };
-                        json!({
-                            "property": PropertyRegistry::canonical_key(&t.property),
-                            "blend": blend,
-                            "keyframes": t.keyframes.iter().map(keyframe_to_value).collect::<Vec<_>>(),
-                        })
-                    }).collect::<Vec<_>>(),
-                })
+                let mut m = Map::new();
+                if !l.id.is_empty() {
+                    m.insert("id".into(), Value::String(l.id.clone()));
+                }
+                if !l.name.is_empty() {
+                    m.insert("name".into(), Value::String(l.name.clone()));
+                }
+                m.insert("enabled".into(), Value::Bool(l.enabled));
+                if let Some(source) = &l.source {
+                    m.insert("source".into(), Value::String(source.clone()));
+                }
+                if let Some(preset_id) = &l.source_preset_id {
+                    m.insert("sourcePresetId".into(), Value::String(preset_id.clone()));
+                }
+                m.insert(
+                    "tracks".into(),
+                    Value::Array(
+                        l.tracks
+                            .iter()
+                            .map(|t| {
+                                let blend = match t.blend {
+                                    MotionLayerBlendMode::Add => "add",
+                                    MotionLayerBlendMode::Multiply => "multiply",
+                                };
+                                json!({
+                                    "property": PropertyRegistry::canonical_key(&t.property),
+                                    "blend": blend,
+                                    "keyframes": t.keyframes.iter().map(keyframe_to_value).collect::<Vec<_>>(),
+                                })
+                            })
+                            .collect(),
+                    ),
+                );
+                Value::Object(m)
             })
             .collect(),
     )
@@ -928,6 +1015,12 @@ pub(super) fn motion_modifiers_to_value(mods: &[MotionModifier]) -> Value {
                     MotionModifierKind::Spin => "spin",
                 };
                 let mut m = Map::new();
+                if let Some(version) = mm.version {
+                    m.insert("version".into(), json!(version));
+                }
+                if !mm.id.is_empty() {
+                    m.insert("id".into(), Value::String(mm.id.clone()));
+                }
                 m.insert("type".into(), Value::String(kind.into()));
                 m.insert("enabled".into(), Value::Bool(mm.enabled));
                 m.insert("amplitude".into(), json!(mm.amplitude));

@@ -67,6 +67,13 @@ const LEGACY_SYNC_EDITORIAL_MUTATORS = new Set([
   'propagateRemovedIntervalsToSyncLockedTracks',
 ])
 
+const RETIRED_SESSION_DIFF_APIS = new Set([
+  'commitDocDiff',
+  'buildTypedCommandFromDiff',
+  'buildTypedEditorCommand',
+  'executeTimelineCommand',
+])
+
 function scanSourceTokens(rel, source, onToken) {
   const variant = /\.(tsx|jsx)$/.test(rel) ? LanguageVariant.JSX : LanguageVariant.Standard
   const scanner = createScanner(true, variant, source)
@@ -330,6 +337,20 @@ export function problemsIn(rel, source) {
         break
       }
     }
+    for (const t of tokens) {
+      if (t.kind === SyntaxKind.Identifier && RETIRED_SESSION_DIFF_APIS.has(t.value)) {
+        problems.push(
+          `${rel}: references retired session diff helper ${t.value}: emit typed Rust EditorCommands via submitTyped / dispatchCommand instead`,
+        )
+        break
+      }
+      if (isStringTok(t) && t.value === 'applyJsonPatch') {
+        problems.push(
+          `${rel}: emits legacy 'applyJsonPatch': emit typed Rust EditorCommands via submitTyped / dispatchCommand instead`,
+        )
+        break
+      }
+    }
   }
 
   return problems
@@ -534,6 +555,13 @@ function selfTest() {
     ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', "import { splitItemSync } from '@/features/timeline/stores/actions'\nsplitItemSync('a', 10)\n", 1],
     ['packages/editor-ui/src/features/timeline/stores/actions/edit/split-actions.ts', 'store._splitItem(id, 10)\n', 1],
     ['packages/editor-ui/src/features/timeline/stores/items-store.ts', '_rateStretchItem(id, 0, 10, 1)\n', 1],
+    // Retired commitDocDiff / applyJsonPatch guardrail (Level 3 Rust-authoritative architecture)
+    ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 'commitDocDiff(cmd, beforeDoc)\n', 1],
+    ['packages/editor-ui/src/features/timeline/stores/session-patch.ts', 'export function buildTypedCommandFromDiff() {}\n', 1],
+    ['packages/editor-ui/src/features/timeline/stores/session-projection.ts', 'export function buildTypedEditorCommand() {}\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/foo.ts', "dispatchCommand({ op: 'applyJsonPatch', patch_json: '{}' })\n", 1],
+    ['packages/editor-ui/src/features/editor/utils/foo.ts', 'executeTimelineCommand("FOO", () => {})\n', 1],
+    ['packages/editor-ui/src/features/timeline/stores/session-store.test.ts', "const op = 'applyJsonPatch'\n", 0],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

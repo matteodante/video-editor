@@ -45,7 +45,9 @@ import {
   GROUP_HEADER_HEIGHT,
   ROW_HEIGHT,
   addKeyframe,
+  buildSetItemKeyframesCommands,
   buildVectorPromotionPlan,
+  getActiveSessionCompositionId,
   getProceduralBands,
   getPropertyAccordionGroups,
   getPropertyDisplayGroups,
@@ -56,6 +58,7 @@ import {
   removeVectorKeyframe,
   resolveAnimatedShapeItem,
   resolveAnimatedTransform,
+  serializeItemKeyframesForSession,
   setVectorDimensionsSeparated,
   updateItem,
   updateKeyframe,
@@ -594,6 +597,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   const currentFrame = useSettledMotionFrame()
   const rootRef = useRef<HTMLDivElement>(null)
   const dragActiveRef = useRef(false)
+  const dragBeforeKeyframesRef = useRef<Map<string, string> | null>(null)
   const crossLayerDragRef = useRef<MotionSelectionDragState | null>(null)
   const pendingCrossLayerDeltaRef = useRef<number | null>(null)
   const crossLayerPreviewFrameRef = useRef<number | null>(null)
@@ -1430,6 +1434,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
             useSessionStore.getState().cancelTransaction()
             dragActiveRef.current = false
           }
+          dragBeforeKeyframesRef.current = null
           crossLayerDragRef.current = null
         }
         return true
@@ -1444,8 +1449,13 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
 
   const handleDragStart = useCallback(() => {
     dragActiveRef.current = true
-    useSessionStore.getState().beginTransaction()
     const keyframesState = useKeyframesStore.getState()
+    const beforeMap = new Map<string, string>()
+    for (const entry of keyframesState.keyframes) {
+      beforeMap.set(entry.itemId, serializeItemKeyframesForSession(entry))
+    }
+    dragBeforeKeyframesRef.current = beforeMap
+    useSessionStore.getState().beginTransaction()
     crossLayerDragRef.current = buildMotionSelectionDragState(
       useKeyframeSelectionStore.getState().selectedKeyframes,
       keyframesState.keyframesByItemId,
@@ -1454,6 +1464,25 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   }, [])
   const handleDragEnd = useCallback(() => {
     if (!dragActiveRef.current) return
+    const beforeMap = dragBeforeKeyframesRef.current ?? new Map<string, string>()
+    const afterById = useKeyframesStore.getState().keyframesByItemId
+    const candidateIds = new Set<string>([...beforeMap.keys(), ...Object.keys(afterById)])
+    const changedIds: string[] = []
+    for (const id of candidateIds) {
+      const beforeJson = beforeMap.get(id) ?? null
+      const afterEntry = afterById[id]
+      const afterJson = afterEntry ? serializeItemKeyframesForSession(afterEntry) : null
+      if (beforeJson !== afterJson) changedIds.push(id)
+    }
+    if (changedIds.length > 0) {
+      const compId = getActiveSessionCompositionId()
+      useSessionStore
+        .getState()
+        .submitTypedCommand(
+          buildSetItemKeyframesCommands(changedIds, compId),
+          { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
+        )
+    }
     const { committed } = useSessionStore
       .getState()
       .commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
@@ -1461,6 +1490,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       useTimelineSettingsStore.getState().markDirty()
     }
     dragActiveRef.current = false
+    dragBeforeKeyframesRef.current = null
     crossLayerDragRef.current = null
     pendingCrossLayerDeltaRef.current = null
   }, [])
@@ -1470,9 +1500,10 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       crossLayerPreviewFrameRef.current = null
     }
     if (dragActiveRef.current) {
-      useSessionStore.getState().cancelTransaction()
+      useSessionStore.getState().rollbackTransaction()
       dragActiveRef.current = false
     }
+    dragBeforeKeyframesRef.current = null
     crossLayerDragRef.current = null
     pendingCrossLayerDeltaRef.current = null
   }, [])
@@ -1481,6 +1512,10 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
     () => () => {
       if (crossLayerPreviewFrameRef.current !== null) {
         cancelAnimationFrame(crossLayerPreviewFrameRef.current)
+      }
+      if (dragActiveRef.current) {
+        useSessionStore.getState().rollbackTransaction()
+        dragActiveRef.current = false
       }
     },
     [],

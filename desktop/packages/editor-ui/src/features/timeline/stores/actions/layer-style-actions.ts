@@ -1,4 +1,5 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import type { AnimatableProperty } from '@/types/keyframe'
 import type { TimelineItem } from '@/types/timeline'
 import {
   applyLayerStyleUpdate,
@@ -13,9 +14,14 @@ import {
 import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
-import { useSessionStore } from '../session-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { execute, getLogger } from './shared'
+import {
+  buildSetItemKeyframesCommands,
+  getLogger,
+  serializeItemsForSession,
+  submitTyped,
+} from './shared'
 
 function findItem(itemId: string): TimelineItem | undefined {
   return useItemsStore.getState().itemById[itemId]
@@ -30,52 +36,103 @@ function writeLayerStyles(itemId: string, styles: LayerStyle[]): void {
 
 /** Append a style of `kind` at Rust's defaults; at most one style per kind. Returns its id. */
 export function addLayerStyle(itemId: string, kind: LayerStyleKind): string | null {
-  const styles = findItem(itemId)?.layerStyles ?? []
-  if (!findItem(itemId) || styles.some((style) => style.kind === kind)) return null
+  const item = findItem(itemId)
+  const styles = item?.layerStyles ?? []
+  if (!item || styles.some((style) => style.kind === kind)) return null
   const id = nextLayerStyleId(kind, styles)
-  execute('ADD_LAYER_STYLE', () => writeLayerStyles(itemId, [...styles, createLayerStyle(id, kind)]), {
-    itemId,
-    kind,
-  })
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
+  submitTyped(
+    'ADD_LAYER_STYLE',
+    {
+      op: 'addLayerStyle',
+      composition_id: compositionId,
+      item_id: itemId,
+      style_id: id,
+      kind,
+    },
+    {
+      payload: { itemId, kind },
+      optimisticApply: () => writeLayerStyles(itemId, [...styles, createLayerStyle(id, kind)]),
+    },
+  )
   return id
 }
 
 export function updateLayerStyle(itemId: string, styleId: string, update: LayerStyleUpdate): void {
-  const styles = findItem(itemId)?.layerStyles
-  if (!styles?.some((style) => style.id === styleId)) return
-  execute(
+  const item = findItem(itemId)
+  const styles = item?.layerStyles
+  if (!item || !styles?.some((style) => style.id === styleId)) return
+  const nextStyles = styles.map((style) =>
+    style.id === styleId ? applyLayerStyleUpdate(style, update) : style,
+  )
+  if (JSON.stringify(nextStyles) === JSON.stringify(styles)) return
+  const nextItem: TimelineItem = {
+    ...item,
+    layerStyles: nextStyles.length > 0 ? nextStyles : undefined,
+  }
+  submitTyped(
     'UPDATE_LAYER_STYLE',
-    () =>
-      writeLayerStyles(
-        itemId,
-        styles.map((style) => (style.id === styleId ? applyLayerStyleUpdate(style, update) : style)),
-      ),
-    { itemId, styleId },
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession([nextItem]),
+      repair_transitions: false,
+    },
+    {
+      payload: { itemId, styleId },
+      optimisticApply: () => writeLayerStyles(itemId, nextStyles),
+    },
   )
 }
 
 /** Remove a style together with its keyframe lanes, as one undo step. */
 export function removeLayerStyle(itemId: string, styleId: string): void {
-  const styles = findItem(itemId)?.layerStyles
+  const item = findItem(itemId)
+  const styles = item?.layerStyles
   const removed = styles?.find((style) => style.id === styleId)
-  if (!styles || !removed) return
-  execute(
-    'REMOVE_LAYER_STYLE',
-    () => {
-      writeLayerStyles(
-        itemId,
-        styles.filter((style) => style.id !== styleId),
-      )
-      const keyframes = useKeyframesStore.getState()
-      for (const param of layerStyleNumberParams(removed.kind)) {
-        keyframes._removeKeyframesForProperty(
-          itemId,
-          buildLayerStyleAnimatableProperty(removed.kind, styleId, param),
-        )
-      }
-    },
-    { itemId, styleId },
+  if (!item || !styles || !removed) return
+
+  const compositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const compId = getActiveSessionCompositionId()
+  const keyframesBefore = useKeyframesStore.getState().keyframesByItemId[itemId]
+  const styleProps = new Set<AnimatableProperty>(
+    layerStyleNumberParams(removed.kind).map((param) =>
+      buildLayerStyleAnimatableProperty(removed.kind, styleId, param),
+    ),
   )
+  const hadStyleKeyframes = Boolean(
+    keyframesBefore?.properties.some((entry) => styleProps.has(entry.property)),
+  )
+
+  writeLayerStyles(
+    itemId,
+    styles.filter((style) => style.id !== styleId),
+  )
+  if (hadStyleKeyframes) {
+    const keyframes = useKeyframesStore.getState()
+    for (const prop of styleProps) {
+      keyframes._removeKeyframesForProperty(itemId, prop)
+    }
+  }
+
+  const commands: EditorCommand[] = [
+    {
+      op: 'removeLayerStyle',
+      composition_id: compositionId,
+      item_id: itemId,
+      style_id: styleId,
+    },
+  ]
+  if (hadStyleKeyframes) {
+    commands.push(...buildSetItemKeyframesCommands([itemId], compId))
+  }
+
+  submitTyped('REMOVE_LAYER_STYLE', commands, {
+    payload: { itemId, styleId },
+    optimisticApply: () => {
+      useTimelineSettingsStore.getState().markDirty()
+    },
+  })
 }
 
 export type SetTimeRemapInput =

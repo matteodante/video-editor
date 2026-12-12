@@ -408,6 +408,8 @@ mod timelines {
 
         // Layer with Spin modifier + live override
         let spin = MotionModifier {
+            version: None,
+            id: String::new(),
             kind: MotionModifierKind::Spin,
             enabled: true,
             amplitude: 1.0,

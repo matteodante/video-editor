@@ -1,9 +1,11 @@
+import { isTransportSessionError } from '@editor/host-bridge'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import {
   getActiveSessionCompositionId,
   isPostCommitSessionError,
+  isTimelineProjectionStale,
   useSessionStore,
 } from '../../session-store'
 import { seedSplitCuts } from '../../display-meta-seed'
@@ -189,9 +191,15 @@ export async function insertFreezeFrame(itemId: string, playheadFrame: number): 
         success = true
       }
     } catch (error) {
-      if (isPostCommitSessionError(error)) {
-        // The freeze frame already committed in Rust and references `frameMediaId`;
-        // keep the media asset so the project does not end up with a dangling reference.
+      if (
+        isPostCommitSessionError(error) ||
+        (isTransportSessionError(error) &&
+          (isTimelineProjectionStale() ||
+            useItemsStore.getState().itemById[freezeItemId] !== undefined))
+      ) {
+        // The freeze frame already committed in Rust (or the resync outcome is still ambiguous)
+        // and may reference `frameMediaId`; keep the media asset so the project does not end up
+        // with a dangling reference.
         committedInEngine = true
       }
       notifyRefusedChange(error)

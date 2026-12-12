@@ -2756,3 +2756,99 @@ fn warp_and_plugin_effects_round_trip_and_invalidate_render_hash() {
         "toggling Effect.enabled must invalidate render graph hash"
     );
 }
+
+#[test]
+fn wave3_roundtrips_keyframe_ids_sources_spatial_continuous_and_motion_metadata() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-w3-rt",
+        "name": "Wave3RoundTrip",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0}],
+            "items": [{
+                "id": "v1",
+                "type": "video",
+                "trackId": "v1",
+                "from": 0,
+                "durationInFrames": 60,
+                "mediaId": "m1",
+                "sourceStart": 0,
+                "sourceEnd": 60,
+                "sourceFps": 30,
+                "sourceDuration": 120,
+                "embeddedAudioMuted": true,
+                "motionLayers": [{
+                    "id": "ml-1",
+                    "name": "Bounce",
+                    "enabled": true,
+                    "source": "saved-preset",
+                    "sourcePresetId": "preset-bounce",
+                    "tracks": [{
+                        "property": "x",
+                        "blend": "add",
+                        "keyframes": [{"id": "ml-k1", "frame": 0, "value": 10.0, "easing": "linear"}]
+                    }]
+                }],
+                "motionModifiers": [{
+                    "version": 2,
+                    "id": "mm-1",
+                    "type": "sway",
+                    "enabled": true,
+                    "amplitude": 1.25,
+                    "frequency": 0.5,
+                    "phaseFrames": 0.0,
+                    "seed": 3.0
+                }]
+            }],
+            "transitions": [],
+            "keyframes": [{
+                "itemId": "v1",
+                "lanes": [
+                    {
+                        "property": "opacity",
+                        "keyframes": [{
+                            "id": "kf-uuid-1",
+                            "frame": 5,
+                            "value": 0.5,
+                            "easing": "linear",
+                            "source": {"applicationId": "app-1", "kind": "saved-preset", "presetId": "p1", "presetName": "Fade"}
+                        }]
+                    },
+                    {
+                        "property": "position",
+                        "keyframes": [{
+                            "id": "vk-uuid-1",
+                            "frame": 10,
+                            "value": [100, 200],
+                            "easing": "linear",
+                            "spatial": {"inTangent": [-10, 0], "outTangent": [10, 0], "continuous": true}
+                        }]
+                    }
+                ]
+            }],
+            "compositions": []
+        }
+    }"##;
+    let s = crate::session::Session::from_json(raw, 1).expect("parse");
+    let out: serde_json::Value =
+        serde_json::from_str(&s.to_json().expect("serialize")).expect("json");
+    let item = &out["timeline"]["items"][0];
+    assert_eq!(item["motionLayers"][0]["id"], "ml-1");
+    assert_eq!(item["motionLayers"][0]["name"], "Bounce");
+    assert_eq!(item["motionLayers"][0]["source"], "saved-preset");
+    assert_eq!(item["motionLayers"][0]["sourcePresetId"], "preset-bounce");
+    assert_eq!(
+        item["motionLayers"][0]["tracks"][0]["keyframes"][0]["id"],
+        "ml-k1"
+    );
+    assert_eq!(item["motionModifiers"][0]["version"], 2);
+    assert_eq!(item["motionModifiers"][0]["id"], "mm-1");
+    let lanes = out["timeline"]["keyframes"][0]["lanes"]
+        .as_array()
+        .expect("lanes");
+    assert_eq!(lanes[0]["keyframes"][0]["id"], "kf-uuid-1");
+    assert_eq!(lanes[0]["keyframes"][0]["source"]["applicationId"], "app-1");
+    assert_eq!(lanes[1]["keyframes"][0]["id"], "vk-uuid-1");
+    assert_eq!(lanes[1]["keyframes"][0]["spatial"]["continuous"], true);
+}

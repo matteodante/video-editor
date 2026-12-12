@@ -6,17 +6,6 @@ import {
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 
-interface UpsertItemPatchOp {
-  readonly op: 'upsert'
-  readonly in: 'items'
-  readonly composition?: string
-  readonly value: Record<string, unknown>
-}
-
-interface ItemPatchEnvelope {
-  readonly ops: readonly UpsertItemPatchOp[]
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -79,9 +68,8 @@ export function readItemFieldFromDoc(
 }
 
 /**
- * Builds a canonical `applyJsonPatch` payload (`{ ops: [{ op: 'upsert', in: 'items', value }] }`)
- * accepted by Rust `apply_compat_json_patch`, merging `fieldPatch` onto the full existing item
- * record from the last committed session document (or the live items store / fallback item).
+ * Builds a canonical `upsertItems` payload (`[nextItem]`) merging `fieldPatch` onto the full
+ * existing item record from the last committed session document (or live store / fallback).
  */
 export function buildItemFieldPatchJson(
   itemId: string,
@@ -89,7 +77,7 @@ export function buildItemFieldPatchJson(
   fallbackItem?: TimelineItem | null,
   explicitCompositionId?: string | null,
 ): string | null {
-  const { compositionId, item: baseItem } = resolveLatestItemRecord(
+  const { item: baseItem } = resolveLatestItemRecord(
     itemId,
     fallbackItem,
     explicitCompositionId,
@@ -97,22 +85,17 @@ export function buildItemFieldPatchJson(
 
   if (!baseItem) return null
 
-  const op: UpsertItemPatchOp = {
-    op: 'upsert',
-    in: 'items',
-    ...(compositionId ? { composition: compositionId } : {}),
-    value: {
+  return JSON.stringify([
+    {
       ...baseItem,
       ...fieldPatch,
       id: itemId,
     },
-  }
-  const envelope: ItemPatchEnvelope = { ops: [op] }
-  return JSON.stringify(envelope)
+  ])
 }
 
 /**
- * Builds an `applyJsonPatch` payload that atomically merges `metadata[key] = value` into the
+ * Builds an `upsertItems` payload that atomically merges `metadata[key] = value` into the
  * item's existing `metadata` map (deleting `key` when `value` is `null` or `undefined`) without
  * clobbering sibling keys such as `multicam`, `shapeModifiers`, or `particleSystem`.
  */
@@ -123,7 +106,7 @@ export function buildItemMetadataPatchJson(
   fallbackItem?: TimelineItem | null,
   explicitCompositionId?: string | null,
 ): string | null {
-  const { compositionId, item: baseItem } = resolveLatestItemRecord(
+  const { item: baseItem } = resolveLatestItemRecord(
     itemId,
     fallbackItem,
     explicitCompositionId,
@@ -148,14 +131,7 @@ export function buildItemMetadataPatchJson(
     delete nextValue.metadata
   }
 
-  const op: UpsertItemPatchOp = {
-    op: 'upsert',
-    in: 'items',
-    ...(compositionId ? { composition: compositionId } : {}),
-    value: nextValue,
-  }
-  const envelope: ItemPatchEnvelope = { ops: [op] }
-  return JSON.stringify(envelope)
+  return JSON.stringify([nextValue])
 }
 
 let itemPatchChain: Promise<unknown> = Promise.resolve()
@@ -184,12 +160,13 @@ export function dispatchItemFieldPatch(
 ): Promise<unknown> {
   const compositionId = useCompositionNavigationStore.getState().activeCompositionId
   return enqueueSerializedItemPatch(() => {
-    const patchJson = buildItemFieldPatchJson(itemId, fieldPatch, fallbackItem, compositionId)
-    if (!patchJson) return Promise.resolve(null)
+    const itemsJson = buildItemFieldPatchJson(itemId, fieldPatch, fallbackItem, compositionId)
+    if (!itemsJson) return Promise.resolve(null)
     const cmd: EditorCommand = {
-      op: 'applyJsonPatch',
+      op: 'upsertItems',
       ...(compositionId ? { composition_id: compositionId } : {}),
-      patch_json: patchJson,
+      items_json: itemsJson,
+      repair_transitions: false,
     }
     return useSessionStore.getState().dispatchCommand(cmd, meta)
   })
@@ -204,12 +181,13 @@ export function dispatchItemMetadataPatch(
 ): Promise<unknown> {
   const compositionId = useCompositionNavigationStore.getState().activeCompositionId
   return enqueueSerializedItemPatch(() => {
-    const patchJson = buildItemMetadataPatchJson(itemId, key, value, fallbackItem, compositionId)
-    if (!patchJson) return Promise.resolve(null)
+    const itemsJson = buildItemMetadataPatchJson(itemId, key, value, fallbackItem, compositionId)
+    if (!itemsJson) return Promise.resolve(null)
     const cmd: EditorCommand = {
-      op: 'applyJsonPatch',
+      op: 'upsertItems',
       ...(compositionId ? { composition_id: compositionId } : {}),
-      patch_json: patchJson,
+      items_json: itemsJson,
+      repair_transitions: false,
     }
     return useSessionStore.getState().dispatchCommand(cmd, meta)
   })

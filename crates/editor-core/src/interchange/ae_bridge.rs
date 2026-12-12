@@ -2418,6 +2418,7 @@ fn convert_property_keyframes(
         let val = raw_val * scale + add;
         let (easing, config, ease_in, ease_out) = convert_keyframe_easing(kf);
         keys.push(UnifiedKeyframe {
+            id: None,
             frame,
             value: PropertyValue::Scalar(val),
             easing,
@@ -2425,6 +2426,7 @@ fn convert_property_keyframes(
             ease_in,
             ease_out,
             spatial: convert_spatial(kf),
+            source: None,
         });
     }
     if keys.is_empty() {
@@ -2465,6 +2467,7 @@ fn convert_vector_component_keyframes(
         };
         let (easing, config, ease_in, ease_out) = convert_keyframe_easing(kf);
         keys.push(UnifiedKeyframe {
+            id: None,
             frame,
             value: PropertyValue::Scalar(v * scale + offset),
             easing,
@@ -2472,6 +2475,7 @@ fn convert_vector_component_keyframes(
             ease_in,
             ease_out,
             spatial: convert_spatial(kf),
+            source: None,
         });
     }
     if keys.is_empty() {
@@ -2554,6 +2558,7 @@ fn convert_spatial(kf: &AeKeyframe) -> Option<Spatial> {
         Some(Spatial {
             in_tangent: in_t,
             out_tangent: out_t,
+            continuous: None,
         })
     }
 }

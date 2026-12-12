@@ -572,12 +572,33 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
           }
         }
       }
+    } else if (cmd.op === 'setMotionBlur') {
+      const list = (compKey === '__root__'
+        ? after.timeline.items
+        : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as
+        | Array<Record<string, unknown>>
+        | undefined
+      const target = list?.find((item) => item.id === cmd.item_id)
+      if (target && target.type === 'video') {
+        if (cmd.motion_blur === null || cmd.motion_blur === undefined) {
+          delete target.motionBlur
+        } else {
+          target.motionBlur = { ...cmd.motion_blur }
+        }
+      }
     } else if (cmd.op === 'setProjectMetadata') {
       after.metadata = {
         ...after.metadata,
         ...(cmd.width != null ? { width: cmd.width } : {}),
         ...(cmd.height != null ? { height: cmd.height } : {}),
         ...(cmd.fps != null ? { fps: cmd.fps } : {}),
+        ...(cmd.background != null
+          ? {
+              backgroundColor: `#${cmd.background
+                .map((v) => v.toString(16).padStart(2, '0'))
+                .join('')}`,
+            }
+          : {}),
       }
       if (cmd.master_bus_db != null) after.timeline.masterBusDb = cmd.master_bus_db
     }

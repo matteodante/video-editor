@@ -18,7 +18,7 @@ import { useClipboardStore } from '@/shared/state/clipboard'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { formatProjectFps } from '@/features/editor/deps/projects'
-import { addItemOnNewTrack, addItemsOnNewTracks, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
+import { addItemOnNewTrack, addItemsOnNewTracks, buildSetItemKeyframesCommands, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, getActiveSessionCompositionId, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, serializeItemKeyframesForSession, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
 import { clearSpanDragVisuals, clearSpanTrimVisuals, createMotionSpanDragCommands, createMotionSpanTrimCommands, type SpanDragState, type SpanTrimState } from './motion-span-interactions'
 import { createMotionRowReorderCommands, type RowReorderDragState } from './motion-row-reorder'
 import { advanceMotionScrubPan, createMotionTimeViewportController, formatFrameTime, normalizeMotionTimeViewport, resolveMotionFrameFromClientX, resolveMotionScrubFramePaint, resolveMotionScrubRelease, resolveMotionScrubReleaseBounds, type MotionTimeViewport, type MotionTimeViewportController } from './motion-time-viewport-controller'
@@ -832,19 +832,42 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
       if (!motionSelectionDragState || !motionSelectionTimeRange || deltaFrames === 0) return
       const currentEdgeFrame =
         edge === 'start' ? motionSelectionTimeRange.startFrame : motionSelectionTimeRange.endFrame
-      useSessionStore.getState().execute(
+      const updates = buildMotionSelectionRetimeUpdates(
+        motionSelectionDragState,
+        itemById,
+        edge,
+        currentEdgeFrame + deltaFrames,
+        durationInFrames,
+      )
+      const touchedIds = Array.from(
+        new Set([
+          ...updates.scalar.map((u) => u.itemId),
+          ...updates.vector.map((u) => u.itemId),
+        ]),
+      )
+      if (touchedIds.length === 0) return
+      const beforeById = new Map<string, string | null>()
+      const kfMapBefore = useKeyframesStore.getState().keyframesByItemId
+      for (const id of touchedIds) {
+        const entry = kfMapBefore[id]
+        beforeById.set(id, entry ? serializeItemKeyframesForSession(entry) : null)
+      }
+      applyMotionSelectionFrameUpdates(updates)
+      const kfMapAfter = useKeyframesStore.getState().keyframesByItemId
+      const changedIds = touchedIds.filter((id) => {
+        const afterEntry = kfMapAfter[id]
+        const afterJson = afterEntry ? serializeItemKeyframesForSession(afterEntry) : null
+        return beforeById.get(id) !== afterJson
+      })
+      if (changedIds.length === 0) return
+      const compId = getActiveSessionCompositionId()
+      useSessionStore.getState().submitTypedCommand(
+        buildSetItemKeyframesCommands(changedIds, compId),
         { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
-        () => {
-          applyMotionSelectionFrameUpdates(
-            buildMotionSelectionRetimeUpdates(
-              motionSelectionDragState,
-              itemById,
-              edge,
-              currentEdgeFrame + deltaFrames,
-              durationInFrames,
-            ),
-          )
-          useTimelineSettingsStore.getState().markDirty()
+        {
+          optimisticApply: () => {
+            useTimelineSettingsStore.getState().markDirty()
+          },
         },
       )
     },

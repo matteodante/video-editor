@@ -212,22 +212,22 @@ describe('Pass 2 P0/P1 inspector wiring & UX regressions', () => {
       )
 
       expect(dispatched).toHaveLength(1)
-      const firstCmd = dispatched[0] as Extract<EditorCommand, { op: 'applyJsonPatch' }>
-      expect(firstCmd.op).toBe('applyJsonPatch')
-      const firstPayload = JSON.parse(firstCmd.patch_json) as {
-        ops: Array<{ value: { metadata?: Record<string, unknown> } }>
-      }
-      expect(firstPayload.ops[0]?.value.metadata).toEqual({
+      const firstCmd = dispatched[0] as Extract<EditorCommand, { op: 'upsertItems' }>
+      expect(firstCmd.op).toBe('upsertItems')
+      const firstItems = JSON.parse(firstCmd.items_json) as Array<{
+        metadata?: Record<string, unknown>
+      }>
+      expect(firstItems[0]?.metadata).toEqual({
         multicam: { id: 'mc-1', name: 'MC', angles: [] },
         particleSystem: { birthRate: 500 },
       })
 
       // Deleting a key removes only that key while keeping sibling metadata intact.
       const deleteJson = buildItemMetadataPatchJson('clip-meta-1', 'multicam', null, null, null)
-      const deletePayload = JSON.parse(deleteJson!) as {
-        ops: Array<{ value: { metadata?: Record<string, unknown> } }>
-      }
-      expect(deletePayload.ops[0]?.value.metadata).toBeUndefined()
+      const deleteItems = JSON.parse(deleteJson!) as Array<{
+        metadata?: Record<string, unknown>
+      }>
+      expect(deleteItems[0]?.metadata).toBeUndefined()
     } finally {
       dispatchSpy.mockRestore()
       useSessionStore.setState({ lastCommittedDoc: prevDoc })

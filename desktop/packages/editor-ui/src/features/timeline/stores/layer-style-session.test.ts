@@ -9,7 +9,8 @@ import { useKeyframesStore } from './keyframes-store'
 import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { projectSessionJsonToStores } from './session-projection'
-import { buildTypedCommandFromDiff, type SessionPatchDocLike } from './session-patch'
+import { useCompositionNavigationStore } from './composition-navigation-store'
+import { useCompositionsStore } from './compositions-store'
 import { updateItem } from './actions/item-actions'
 import { addEffect, updateEffect } from './actions/effect-actions'
 import {
@@ -21,8 +22,6 @@ import {
 import { addKeyframes } from './actions/keyframe-actions'
 import { commitLayerStyleNumber } from '@/features/effects/utils/layer-style-edits'
 import { commitTimeRemapSeconds } from '@/features/editor/components/properties-sidebar/clip-panel/time-remap-utils'
-
-type PatchOp = { op: string; in?: string; value?: Record<string, unknown> }
 
 function compositionItem(overrides: Partial<CompositionItem> = {}): CompositionItem {
   return {
@@ -68,9 +67,9 @@ async function openSession(items: TimelineItem[], keyframes: ItemKeyframes[] = [
   return { sent, bridge }
 }
 
-function patchOps(command: EditorCommand | undefined): PatchOp[] {
-  if (command?.op !== 'applyJsonPatch') throw new Error(`expected applyJsonPatch, got ${command?.op}`)
-  return (JSON.parse(command.patch_json) as { ops: PatchOp[] }).ops
+function flattenCommands(command: EditorCommand | undefined): EditorCommand[] {
+  if (!command) return []
+  return command.op === 'batch' ? command.commands.flatMap((c) => flattenCommands(c)) : [command]
 }
 
 function findUpsertedItemInCommand(
@@ -78,10 +77,6 @@ function findUpsertedItemInCommand(
   id: string,
 ): Record<string, unknown> | undefined {
   if (!command) return undefined
-  if (command.op === 'applyJsonPatch') {
-    const ops = (JSON.parse(command.patch_json) as { ops: PatchOp[] }).ops
-    return ops.find((o) => o.op === 'upsert' && o.in === 'items' && o.value?.id === id)?.value
-  }
   if (command.op === 'upsertItems') {
     const items = JSON.parse(command.items_json) as Array<Record<string, unknown>>
     return items.find((item) => item.id === id)
@@ -192,7 +187,7 @@ describe('layer styles and time remap through the session', () => {
     expect(useItemsStore.getState().itemById.v1?.layerStyles).toEqual([createLayerStyle('st-1', 'stroke')])
   })
 
-  it('removes a keyframed style and its lanes in one patch and one undo step', async () => {
+  it('removes a keyframed style and its lanes in one typed batch and one undo step', async () => {
     const { sent } = await openSession(
       [makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [createLayerStyle('ds-1', 'dropShadow')] })],
       [lane('v1', 'layerStyle:dropShadow:ds-1:distance')],
@@ -202,11 +197,12 @@ describe('layer styles and time remap through the session', () => {
     await useSessionStore.getState().flush()
 
     expect(sent).toHaveLength(1)
-    const ops = patchOps(sent[0])
-    expect(upsertedItem(sent[0], 'v1').layerStyles).toBeUndefined()
-    const keyframesOp = ops.find((o) => o.in === 'keyframes')
-    expect(keyframesOp).toBeDefined()
-    expect(keyframesOp?.value?.lanes ?? []).toEqual([])
+    const sub = flattenCommands(sent[0])
+    expect(sub.map((c) => c.op)).toEqual(['removeLayerStyle', 'setItemKeyframes'])
+    expect(useItemsStore.getState().itemById.v1?.layerStyles).toBeUndefined()
+    const kfCmd = sub[1] as Extract<EditorCommand, { op: 'setItemKeyframes' }>
+    const kfPayload = kfCmd.keyframes_json ? (JSON.parse(kfCmd.keyframes_json) as { lanes?: unknown[] }) : null
+    expect(kfPayload?.lanes ?? []).toEqual([])
     expect(useSessionStore.getState().undoDepth).toBe(1)
   })
 
@@ -284,40 +280,37 @@ describe('layer styles and time remap through the session', () => {
     expect(upserts.at(-1)?.from).toBe(30)
   })
 
-  it('scopes the typed style ops to the sub-composition that holds the item', () => {
-    const doc = (layerStyles?: unknown[]): SessionPatchDocLike => ({
-      schemaVersion: '2.1',
-      metadata: { width: 1920, height: 1080, fps: 30 },
-      timeline: {
-        tracks: [],
-        items: [],
-        compositions: [
-          {
-            id: 'comp-1',
-            items: [{ id: 'title', type: 'text', from: 0, ...(layerStyles ? { layerStyles } : {}) }],
-          },
-        ],
+  it('scopes the typed style ops to the sub-composition that holds the item', async () => {
+    const titleItem = makeTimelineVideoItem({ id: 'title', trackId: 't1' })
+    useCompositionsStore.getState().setCompositions([
+      {
+        id: 'comp-1',
+        name: 'Sub',
+        tracks: [makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })],
+        items: [titleItem],
+        transitions: [],
+        keyframes: [],
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationInFrames: 90,
       },
-    })
-    const glow = createLayerStyle('og-1', 'outerGlow')
+    ])
+    useCompositionNavigationStore.setState({ activeCompositionId: 'comp-1' })
+    useSessionStore.getState().setActiveContext('comp-1')
+    const { sent } = await openSession([titleItem])
 
-    expect(buildTypedCommandFromDiff('ADD_LAYER_STYLE', doc(), doc([glow]), 'comp-1')).toEqual({
-      op: 'addLayerStyle',
-      composition_id: 'comp-1',
-      item_id: 'title',
-      style_id: 'og-1',
-      kind: 'outerGlow',
-    })
-    expect(buildTypedCommandFromDiff('REMOVE_LAYER_STYLE', doc([glow]), doc(), 'comp-1')).toEqual({
-      op: 'removeLayerStyle',
-      composition_id: 'comp-1',
-      item_id: 'title',
-      style_id: 'og-1',
-    })
-    // A pasted style that is not at the defaults cannot be an addLayerStyle.
-    expect(
-      buildTypedCommandFromDiff('PASTE', doc(), doc([{ ...glow, size: 20 }]), 'comp-1')?.op,
-    ).toBe('applyJsonPatch')
+    const id = addLayerStyle('title', 'outerGlow')
+    expect(id).toBe('og-1')
+    removeLayerStyle('title', 'og-1')
+    await useSessionStore.getState().flush()
+
+    expect(sent).toEqual([
+      { op: 'addLayerStyle', composition_id: 'comp-1', item_id: 'title', style_id: 'og-1', kind: 'outerGlow' },
+      { op: 'removeLayerStyle', composition_id: 'comp-1', item_id: 'title', style_id: 'og-1' },
+    ])
+    useCompositionNavigationStore.setState({ activeCompositionId: null })
+    useSessionStore.getState().setActiveContext(null)
   })
 })
 
@@ -339,9 +332,15 @@ describe('layer style and time remap keyframe lanes', () => {
   const DISTANCE = 'layerStyle:dropShadow:ds-1:distance'
 
   function keyframeLanes(command: EditorCommand | undefined): Array<{ property: string; keyframes: Array<{ frame: number; value: number }> }> {
-    return patchOps(command)
-      .filter((o) => o.in === 'keyframes')
-      .flatMap((o) => (o.value?.lanes ?? []) as Array<{ property: string; keyframes: Array<{ frame: number; value: number }> }>)
+    return flattenCommands(command)
+      .filter((c): c is Extract<EditorCommand, { op: 'setItemKeyframes' }> => c.op === 'setItemKeyframes')
+      .flatMap((c) => {
+        if (!c.keyframes_json) return []
+        const parsed = JSON.parse(c.keyframes_json) as {
+          lanes?: Array<{ property: string; keyframes: Array<{ frame: number; value: number }> }>
+        }
+        return parsed.lanes ?? []
+      })
   }
 
   it('sends the lane keys verbatim and projects them back to the same properties', async () => {

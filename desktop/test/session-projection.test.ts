@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  buildTypedCommandFromDiff,
   canonical21ToUiKeyframes,
   computeMinimalSessionPatch,
   uiKeyframesToCanonical21,
@@ -37,36 +36,6 @@ test('computeMinimalSessionPatch emits upsert and remove ops for items and compo
     patch.ops.map((o) => (o.op === 'set' ? o.key : `${o.op}:${o.in}:${o.composition ?? ''}`)),
     ['upsert:items:', 'remove:items:', 'upsert:items:c1', 'upsert:items:c1'],
   )
-})
-
-test('buildTypedCommandFromDiff emits native setTransform and setProjectMetadata', () => {
-  const before = doc([{ id: 'v0', transform: { x: 0, y: 0, width: 100, height: 100 } }])
-  const afterMoved = doc([{ id: 'v0', transform: { x: 42, y: 0, width: 100, height: 100 } }])
-  const cmd = buildTypedCommandFromDiff('UPDATE_TRANSFORM', before, afterMoved, null)
-  assert.deepEqual(cmd, {
-    op: 'setTransform',
-    composition_id: null,
-    item_id: 'v0',
-    transform: { x: 42 },
-  })
-
-  const resized: SessionPatchDocLike = { ...before, metadata: { width: 1280, height: 720, fps: 60 } }
-  assert.deepEqual(buildTypedCommandFromDiff('UPDATE_PROJECT_METADATA', before, resized), {
-    op: 'setProjectMetadata',
-    width: 1280,
-    height: 720,
-    fps: 60,
-  })
-})
-
-test('buildTypedCommandFromDiff falls back to applyJsonPatch for compound timeline ops', () => {
-  const before = doc([{ id: 'v1', from: 0, durationInFrames: 60 }])
-  const after = doc([
-    { id: 'v1', from: 0, durationInFrames: 30 },
-    { id: 'v2', from: 30, durationInFrames: 30 },
-  ])
-  const cmd = buildTypedCommandFromDiff('SPLIT_ITEM', before, after)
-  assert.equal(cmd?.op, 'applyJsonPatch')
 })
 
 test('uiKeyframesToCanonical21 and canonical21ToUiKeyframes round-trip scalar and vector lanes', () => {
@@ -217,13 +186,4 @@ test('uiKeyframesToCanonical21 strips separatedVectorProperties and preserves ex
   assert.deepEqual(back[0]?.expressions, [
     { type: 'expression', targetProperty: 'opacity', source: 'value * 0.5', enabled: true },
   ])
-})
-
-test('buildTypedCommandFromDiff maps masterBusDb change to setProjectMetadata', () => {
-  const before = doc([])
-  const after = doc([], { masterBusDb: -6 })
-  assert.deepEqual(buildTypedCommandFromDiff('SET_MASTER_BUS_DB', before, after), {
-    op: 'setProjectMetadata',
-    master_bus_db: -6,
-  })
 })

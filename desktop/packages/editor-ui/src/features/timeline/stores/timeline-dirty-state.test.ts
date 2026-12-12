@@ -32,7 +32,7 @@ import { useProjectStore } from '@/features/timeline/deps/projects'
 import { installTestSessionBridge } from '../test-helpers'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { clearPersistedProjectRevision, saveTimeline } from './timeline-persistence'
-import { execute } from './actions/shared'
+import { moveItem } from './actions/item-actions'
 import { applySpeedCurve } from '@/studio/speed/actions'
 
 function makeTrack(): TimelineTrack {
@@ -82,9 +82,8 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
   })
 
   it('marks dirty on undo() and redo() after the project was saved clean', async () => {
-    execute('MOVE_ITEM', () => {
-      useItemsStore.getState()._moveItem('vid-1', 30)
-    })
+    moveItem('vid-1', 30)
+    await useSessionStore.getState().flush()
     useTimelineSettingsStore.getState().markClean()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
 

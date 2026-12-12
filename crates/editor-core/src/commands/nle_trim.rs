@@ -1450,11 +1450,11 @@ impl AnyItem {
                     let lo_f = -start / r;
                     let last = start + (frames - 1) as f64 * step;
                     let hi_f = ctx.compositions.get(id).map(|c| (c.1 as f64 - last) / r);
-                    let to_frac = |v: f64| -> Fraction {
-                        let scaled = (v * 1_000_000.0).round() as i64;
-                        Fraction::new(scaled, 1_000_000i64)
-                    };
-                    Ok((to_frac(lo_f), hi_f.map(to_frac)))
+                    let to_frac_ceil =
+                        |v: f64| Fraction::new((v * 1_000_000.0).ceil() as i64, 1_000_000i64);
+                    let to_frac_floor =
+                        |v: f64| Fraction::new((v * 1_000_000.0).floor() as i64, 1_000_000i64);
+                    Ok((to_frac_ceil(lo_f), hi_f.map(to_frac_floor)))
                 }
                 _ => Err(invalid(format!(
                     "item `{}` has no source media to slip",
@@ -1468,11 +1468,11 @@ impl AnyItem {
                 let last = window.start + (frames - 1) as f64 * window.step;
                 let hi_f = known_length(media.get(&a.media_id).copied())
                     .map(|len| (len as f64 - last) / r);
-                let to_frac = |v: f64| -> Fraction {
-                    let scaled = (v * 1_000_000.0).round() as i64;
-                    Fraction::new(scaled, 1_000_000i64)
-                };
-                Ok((to_frac(lo_f), hi_f.map(to_frac)))
+                let to_frac_ceil =
+                    |v: f64| Fraction::new((v * 1_000_000.0).ceil() as i64, 1_000_000i64);
+                let to_frac_floor =
+                    |v: f64| Fraction::new((v * 1_000_000.0).floor() as i64, 1_000_000i64);
+                Ok((to_frac_ceil(lo_f), hi_f.map(to_frac_floor)))
             }
             other => Err(invalid(format!(
                 "item `{}` has no source media to slip",

@@ -1,4 +1,3 @@
-import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
@@ -19,9 +18,7 @@ import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { sanitizeInOutPoints } from '../utils/in-out-points'
 import { getActiveInOutMaxFrame } from './in-out-bound'
-import type { TimelineCommand } from './commands/types'
 import {
-  buildTypedCommandFromDiff,
   canonical21ToUiKeyframes,
   computeMinimalSessionPatch,
   uiKeyframesToCanonical21,
@@ -300,20 +297,6 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     outPoint: markersState.outPoint,
     autoMark: markersState.autoMark,
   }
-}
-
-export function buildTypedEditorCommand(
-  command: TimelineCommand,
-  beforeDoc: CanonicalProjectDoc,
-  afterDoc: CanonicalProjectDoc,
-  activeCompositionId: string | null = null,
-): EditorCommand | null {
-  return buildTypedCommandFromDiff(
-    command.type,
-    beforeDoc as unknown as Parameters<typeof buildTypedCommandFromDiff>[1],
-    afterDoc as unknown as Parameters<typeof buildTypedCommandFromDiff>[2],
-    activeCompositionId,
-  )
 }
 
 /**

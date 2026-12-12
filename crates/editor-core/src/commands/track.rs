@@ -783,6 +783,7 @@ fn apply_mask_track(
         max_frame = max_frame.max(sample.frame);
         let lf = to_local_frame(sample.frame, item_from, timeline_frames);
         path_kfs.push(UnifiedKeyframe {
+            id: None,
             frame: lf,
             value: PropertyValue::Path(verts),
             easing: Easing::Linear,
@@ -790,6 +791,7 @@ fn apply_mask_track(
             ease_in: None,
             ease_out: None,
             spatial: None,
+            source: None,
         });
     }
 

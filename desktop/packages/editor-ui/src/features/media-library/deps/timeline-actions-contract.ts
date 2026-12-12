@@ -19,7 +19,8 @@ import {
   updateItem,
   updateProjectItem,
 } from '@/features/timeline/stores/actions'
-import { execute } from '@/features/timeline/stores/actions/shared'
+import { getActiveSessionCompositionId } from '@/features/timeline/stores/session-store'
+import { submitTyped } from '@/features/timeline/stores/actions/shared'
 
 const unregisterMediaRelinkingTimelineActions = registerMediaRelinkingTimelineActions({
   removeProjectItems,
@@ -40,15 +41,23 @@ function removeTimelineItemsExact(ids: string[]): void {
   const existingIds = ids.filter((id) => useItemsStore.getState().itemById[id] !== undefined)
   if (existingIds.length === 0) return
 
-  execute(
+  submitTyped(
     'REMOVE_ITEMS',
-    () => {
-      useItemsStore.getState()._removeItems(existingIds)
-      useTransitionsStore.getState()._removeTransitionsForItems(existingIds)
-      useKeyframesStore.getState()._removeKeyframesForItems(existingIds)
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'removeItems',
+      composition_id: getActiveSessionCompositionId(),
+      item_ids: existingIds,
+      repair_transitions: false,
     },
-    { ids: existingIds, exact: true },
+    {
+      payload: { ids: existingIds, exact: true },
+      optimisticApply: () => {
+        useItemsStore.getState()._removeItems(existingIds)
+        useTransitionsStore.getState()._removeTransitionsForItems(existingIds)
+        useKeyframesStore.getState()._removeKeyframesForItems(existingIds)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 

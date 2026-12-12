@@ -26,7 +26,14 @@ export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 export { useKeyframeSelectionStore } from '@/features/timeline/stores/keyframe-selection-store'
 export { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 export { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
-export { useSessionStore } from '@/features/timeline/stores/session-store'
+export {
+  getActiveSessionCompositionId,
+  useSessionStore,
+} from '@/features/timeline/stores/session-store'
+export {
+  buildSetItemKeyframesCommands,
+  serializeItemKeyframesForSession,
+} from '@/features/timeline/stores/actions/shared'
 export { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 export {
   addItemOnNewTrack,

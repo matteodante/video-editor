@@ -457,6 +457,7 @@ pub(super) fn exec(
             None,
         ));
         orient_kfs.push(UnifiedKeyframe {
+            id: None,
             frame: local_frame,
             value: PropertyValue::Vec3(kf.orientation),
             easing: Easing::Linear,
@@ -464,6 +465,7 @@ pub(super) fn exec(
             ease_in: None,
             ease_out: None,
             spatial: None,
+            source: None,
         });
         if let Some(z) = kf.zoom_px {
             zoom_kfs.push(UnifiedKeyframe::scalar(

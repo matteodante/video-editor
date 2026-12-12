@@ -47,6 +47,7 @@ pub(super) fn exec(
             let old = tl.keyframes.get(item_id).cloned();
             let entry = tl.keyframes.entry(item_id.clone()).or_default();
             let kf = UnifiedKeyframe {
+                id: None,
                 frame: *frame,
                 value: val,
                 easing: easing_val,
@@ -54,6 +55,7 @@ pub(super) fn exec(
                 ease_in: None,
                 ease_out: None,
                 spatial: None,
+                source: None,
             };
             if let Some(lane) = entry.lanes.iter_mut().find(|l| l.property == prop_id) {
                 if let Some(existing) = lane

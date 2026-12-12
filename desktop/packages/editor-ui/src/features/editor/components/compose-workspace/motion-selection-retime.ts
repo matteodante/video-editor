@@ -1,6 +1,8 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import {
+  buildSetItemKeyframesCommands,
+  getActiveSessionCompositionId,
   useKeyframesStore,
   useSessionStore,
   useTimelineSettingsStore,
@@ -557,6 +559,21 @@ export function createMotionSelectionRetimeCommands(input: {
       if (updates && hasMotionSelectionRetimeChanges(drag, updates)) {
         flushSync(() => applyMotionSelectionFrameUpdates(updates))
         restoreMotionSelectionRetimeVisuals(drag, false)
+        const touchedIds = Array.from(
+          new Set([
+            ...updates.scalar.map((u) => u.itemId),
+            ...updates.vector.map((u) => u.itemId),
+          ]),
+        )
+        if (touchedIds.length > 0) {
+          const compId = getActiveSessionCompositionId()
+          useSessionStore
+            .getState()
+            .submitTypedCommand(
+              buildSetItemKeyframesCommands(touchedIds, compId),
+              { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
+            )
+        }
         useSessionStore.getState().commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
         useTimelineSettingsStore.getState().markDirty()
       } else {

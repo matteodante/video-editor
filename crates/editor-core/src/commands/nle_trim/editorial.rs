@@ -439,12 +439,39 @@ pub(super) fn plan_insert_freeze_frame<'a>(
     let track_id = layer.track_id.clone();
     let copied_transform = layer.transform;
 
+    let mut downstream_ids: HashSet<String> = HashSet::new();
+    for l in &tl.layers {
+        if l.track_id == track_id && l.id != req.item_id && l.from > req.frame {
+            downstream_ids.insert(l.id.clone());
+        }
+    }
+    for m in &tl.masks {
+        if m.track_id == track_id && m.from > req.frame {
+            downstream_ids.insert(m.id.clone());
+        }
+    }
+    for c in &tl.controllers {
+        if c.track_id == track_id && c.from > req.frame {
+            downstream_ids.insert(c.id.clone());
+        }
+    }
+    for a in &tl.adjustments {
+        if a.track_id == track_id && a.from > req.frame {
+            downstream_ids.insert(a.id.clone());
+        }
+    }
+    for a in &tl.audio {
+        if a.track_id == track_id && a.from > req.frame {
+            downstream_ids.insert(a.id.clone());
+        }
+    }
+
     let mut tracks = BTreeSet::new();
     tracks.insert(track_id.clone());
     for l in &tl.layers {
         if let Content::Text(ts) = &l.content
             && let Some(cs) = &ts.caption_source
-            && cs.clip_id == req.item_id
+            && (cs.clip_id == req.item_id || downstream_ids.contains(&cs.clip_id))
             && !req.locked.iter().any(|lk| lk == &l.track_id)
         {
             tracks.insert(l.track_id.clone());
@@ -460,12 +487,16 @@ pub(super) fn plan_insert_freeze_frame<'a>(
         if let AnyItem::Layer(l) = &mut entry.item
             && let Content::Text(ts) = &mut l.content
             && let Some(cs) = &mut ts.caption_source
-            && cs.clip_id == req.item_id
-            && l.from >= req.frame
         {
-            cs.clip_id = req.right_item_id.to_owned();
-            l.from = l.from.saturating_add(req.freeze_duration);
-            continue;
+            if cs.clip_id == req.item_id && l.from >= req.frame {
+                cs.clip_id = req.right_item_id.to_owned();
+                l.from = l.from.saturating_add(req.freeze_duration);
+                continue;
+            }
+            if downstream_ids.contains(&cs.clip_id) {
+                l.from = l.from.saturating_add(req.freeze_duration);
+                continue;
+            }
         }
         if entry.item.track() != track_id {
             continue;
@@ -616,9 +647,7 @@ pub(super) fn plan_join_items<'a>(
             }
             match (left, right) {
                 (AnyItem::Layer(l), AnyItem::Layer(r)) => {
-                    if let (Some(lo), Some(ro)) = (&l.origin_id, &r.origin_id)
-                        && lo != ro
-                    {
+                    if l.origin_id != r.origin_id {
                         return Err(invalid(format!(
                             "join items `{}` and `{}` come from different takes",
                             l.id, r.id
@@ -649,6 +678,34 @@ pub(super) fn plan_join_items<'a>(
                                     l.id, r.id
                                 )));
                             }
+                            let l_speed = lc.timing.speed.unwrap_or(1.0);
+                            let r_speed = rc.timing.speed.unwrap_or(1.0);
+                            if lc.timing.speed_curve.is_none()
+                                && rc.timing.speed_curve.is_none()
+                                && (l_speed - r_speed).abs() > 1e-6
+                            {
+                                return Err(invalid(format!(
+                                    "join video items `{}` and `{}` have different speeds",
+                                    l.id, r.id
+                                )));
+                            }
+                            let l_win = video_window(lc, ctx.rate, &l.id)?;
+                            let r_win = video_window(rc, ctx.rate, &r.id)?;
+                            let l_boundary = if lc.timing.reversed {
+                                l_win
+                                    .anchor
+                                    .sub(&l_win.step_at(0).mul(&frac(l.duration_in_frames)))
+                            } else {
+                                l_win.start_after(l.duration_in_frames)
+                            };
+                            let contiguous =
+                                fraction_to_f64(&l_boundary.sub(&r_win.anchor)).abs() <= 0.5;
+                            if !contiguous {
+                                return Err(invalid(format!(
+                                    "join video items `{}` and `{}` are not source-contiguous",
+                                    l.id, r.id
+                                )));
+                            }
                         }
                         (
                             Content::Image { media_id: lm, .. },
@@ -660,21 +717,48 @@ pub(super) fn plan_join_items<'a>(
                             )));
                         }
                         (
-                            Content::Composition { id: lc, .. },
-                            Content::Composition { id: rc, .. },
-                        ) if lc != rc => {
-                            return Err(invalid(format!(
-                                "join composition items `{}` and `{}` reference different compositions",
-                                l.id, r.id
-                            )));
+                            Content::Composition {
+                                id: lc,
+                                source_start: ls,
+                                speed: lsp,
+                                ..
+                            },
+                            Content::Composition {
+                                id: rc,
+                                source_start: rs,
+                                speed: rsp,
+                                ..
+                            },
+                        ) => {
+                            if lc != rc {
+                                return Err(invalid(format!(
+                                    "join composition items `{}` and `{}` reference different compositions",
+                                    l.id, r.id
+                                )));
+                            }
+                            if (*lsp - *rsp).abs() > 1e-6 {
+                                return Err(invalid(format!(
+                                    "join composition items `{}` and `{}` have different speeds",
+                                    l.id, r.id
+                                )));
+                            }
+                            let expected_rs = ls.saturating_add(composition_frames(
+                                l,
+                                l.duration_in_frames,
+                                ctx,
+                            )?);
+                            if (expected_rs - *rs).abs() > 1 {
+                                return Err(invalid(format!(
+                                    "join composition items `{}` and `{}` are not source-contiguous",
+                                    l.id, r.id
+                                )));
+                            }
                         }
                         _ => {}
                     }
                 }
                 (AnyItem::Audio(l), AnyItem::Audio(r)) => {
-                    if let (Some(lo), Some(ro)) = (&l.origin_id, &r.origin_id)
-                        && lo != ro
-                    {
+                    if l.origin_id != r.origin_id {
                         return Err(invalid(format!(
                             "join audio items `{}` and `{}` come from different takes",
                             l.id, r.id
@@ -689,6 +773,31 @@ pub(super) fn plan_join_items<'a>(
                     if l.is_reversed != r.is_reversed {
                         return Err(invalid(format!(
                             "join audio items `{}` and `{}` have opposite playback directions",
+                            l.id, r.id
+                        )));
+                    }
+                    if (l.speed - r.speed).abs() > 1e-6 {
+                        return Err(invalid(format!(
+                            "join audio items `{}` and `{}` have different speeds",
+                            l.id, r.id
+                        )));
+                    }
+                    let l_fps = l.source_fps.unwrap_or(ctx.fps);
+                    let r_fps = r.source_fps.unwrap_or(ctx.fps);
+                    let ratio_l = if ctx.fps > 0.0 { l_fps / ctx.fps } else { 1.0 };
+                    let ratio_r = if ctx.fps > 0.0 { r_fps / ctx.fps } else { 1.0 };
+                    let contiguous = if l.is_reversed {
+                        let r_end = r.source_start_exact
+                            + (r.duration_in_frames as f64) * r.speed * ratio_r;
+                        (l.source_start_exact - r_end).abs() <= 0.5
+                    } else {
+                        let l_end = l.source_start_exact
+                            + (l.duration_in_frames as f64) * l.speed * ratio_l;
+                        (l_end - r.source_start_exact).abs() <= 0.5
+                    };
+                    if !contiguous {
+                        return Err(invalid(format!(
+                            "join audio items `{}` and `{}` are not source-contiguous",
                             l.id, r.id
                         )));
                     }
@@ -840,7 +949,7 @@ pub(super) fn plan_join_items<'a>(
                             clip.span_source_start = s;
                             embedded_audio.source_start_exact = s;
                         }
-                    } else if info.last_source_end.is_some() {
+                    } else {
                         clip.timing.source_end = info.last_source_end;
                     }
                     l.fade_out_seconds = info.last_fade_out_seconds;
@@ -1227,40 +1336,60 @@ pub(super) fn plan_rate_stretch<'a>(
             }
         }
         let mut extra_shifts: HashMap<String, i64> = HashMap::new();
-        let mut sorted_tracks: Vec<(String, i64)> = min_target_start_by_track.into_iter().collect();
-        sorted_tracks.sort_by(|a, b| a.0.cmp(&b.0));
-        for (track_id, min_start) in &sorted_tracks {
-            let mut ordered: Vec<(i64, String)> = draft
-                .entries
+        let max_passes = draft.entries.len().max(1) + 1;
+        for _pass in 0..max_passes {
+            let mut changed = false;
+            let mut sorted_tracks: Vec<(String, i64)> = min_target_start_by_track
                 .iter()
-                .filter(|e| {
-                    e.item.track() == track_id
-                        && orig_spans.get(e.item.id()).map_or(e.item.start(), |s| s.1) >= *min_start
-                })
-                .map(|e| {
-                    let orig_s = orig_spans.get(e.item.id()).map_or(e.item.start(), |s| s.1);
-                    (orig_s, e.item.id().to_owned())
-                })
+                .map(|(k, v)| (k.clone(), *v))
                 .collect();
-            ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            let mut prev_end: Option<i64> = None;
-            for (_, id) in ordered {
-                let cur_shift = extra_shifts.get(&id).copied().unwrap_or(0);
-                let item = draft.item(&id)?;
-                let cur_start = item.start() + cur_shift;
-                let cur_frames = item.frames();
-                let mut applied_shift = cur_shift;
-                if let Some(pe) = prev_end
-                    && cur_start < pe
-                {
-                    let push = pe - cur_start;
-                    applied_shift += push;
-                    for lid in collect_linked_in_draft(&draft, &id) {
-                        let entry = extra_shifts.entry(lid).or_insert(0);
-                        *entry = (*entry).max(applied_shift);
+            sorted_tracks.sort_by(|a, b| a.0.cmp(&b.0));
+            for (track_id, min_start) in &sorted_tracks {
+                let mut ordered: Vec<(i64, String)> = draft
+                    .entries
+                    .iter()
+                    .filter(|e| {
+                        e.item.track() == track_id
+                            && orig_spans.get(e.item.id()).map_or(e.item.start(), |s| s.1)
+                                >= *min_start
+                    })
+                    .map(|e| {
+                        let orig_s = orig_spans.get(e.item.id()).map_or(e.item.start(), |s| s.1);
+                        (orig_s, e.item.id().to_owned())
+                    })
+                    .collect();
+                ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                let mut prev_end: Option<i64> = None;
+                for (_, id) in ordered {
+                    let cur_shift = extra_shifts.get(&id).copied().unwrap_or(0);
+                    let item = draft.item(&id)?;
+                    let cur_start = item.start() + cur_shift;
+                    let cur_frames = item.frames();
+                    let mut applied_shift = cur_shift;
+                    if let Some(pe) = prev_end
+                        && cur_start < pe
+                    {
+                        let push = pe - cur_start;
+                        applied_shift += push;
+                        for lid in collect_linked_in_draft(&draft, &id) {
+                            let entry = extra_shifts.entry(lid.clone()).or_insert(0);
+                            if applied_shift > *entry {
+                                *entry = applied_shift;
+                                changed = true;
+                                if let Some((l_track, l_orig_from, _)) = orig_spans.get(&lid) {
+                                    let min_entry = min_target_start_by_track
+                                        .entry(l_track.clone())
+                                        .or_insert(*l_orig_from);
+                                    *min_entry = (*min_entry).min(*l_orig_from);
+                                }
+                            }
+                        }
                     }
+                    prev_end = Some(item.start() + applied_shift + cur_frames);
                 }
-                prev_end = Some(item.start() + applied_shift + cur_frames);
+            }
+            if !changed {
+                break;
             }
         }
         for (id, shift) in extra_shifts {

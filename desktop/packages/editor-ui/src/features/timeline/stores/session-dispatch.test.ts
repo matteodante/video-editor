@@ -12,7 +12,7 @@ import { useItemsStore } from './items-store'
 import { useMarkersStore } from './markers-store'
 import { useCompositionsStore } from './compositions-store'
 import { useTransitionsStore } from './transitions-store'
-import { useSessionStore } from './session-store'
+import { isTimelineProjectionStale, useSessionStore } from './session-store'
 import {
   buildCanonicalProjectSnapshot,
   captureUiDisplayMeta,
@@ -30,6 +30,31 @@ import {
   dissolvePreComp,
   renameCompoundClip,
 } from './actions/composition-actions'
+import { addEffect, removeEffect, updateEffect } from './actions/effect-actions'
+import { addLayerStyle, removeLayerStyle, updateLayerStyle } from './actions/layer-style-actions'
+import { updateItemTransform } from './actions/transform-actions'
+import {
+  addKeyframe,
+  removeKeyframe,
+  setVectorDimensionsSeparated,
+  updateKeyframe,
+} from './actions/keyframe-actions'
+import {
+  applyTextMotionEffect,
+  beginTextMotionEdit,
+  commitTextMotionEdit,
+  removeTextMotionEffect,
+} from './actions/text-motion-actions'
+import {
+  applyMotionModifierToItems,
+  beginMotionModifierEdit,
+  commitMotionModifierEdit,
+  removeMotionModifierFromItems,
+} from './actions/motion-modifier-actions'
+import { setMotionBlur } from '@/studio/motion-blur/ui/actions'
+import { addAdjustmentLayer } from '@/features/editor/utils/add-adjustment-layer'
+import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
+import { useKeyframesStore } from './keyframes-store'
 
 const delta = (revision: number, command: string): SessionDelta => ({
   revision,
@@ -176,7 +201,7 @@ describe('dispatchCommand', () => {
   /** One marker as an undo step of its own, undone so the redo list holds it. */
   async function leaveOneRedoEntry() {
     useMarkersStore.getState().setMarkers([])
-    useSessionStore.getState().execute({ type: 'ADD_MARKER' }, () => useMarkersStore.getState().addMarker(10))
+    useSessionStore.getState().recordUiHistory({ type: 'ADD_MARKER' }, () => useMarkersStore.getState().addMarker(10))
     await useSessionStore.getState().undo()
     expect(useSessionStore.getState().redoEntries).toHaveLength(1)
   }
@@ -207,7 +232,7 @@ describe('dispatchCommand', () => {
     const trim = useSessionStore
       .getState()
       .dispatchCommand({ op: 'rollTrim', left_item_id: 'c1', right_item_id: 'c2', delta: 4 }, { type: 'ROLLING_EDIT' })
-    useSessionStore.getState().execute({ type: 'ADD_MARKER' }, () => useMarkersStore.getState().addMarker(20))
+    useSessionStore.getState().recordUiHistory({ type: 'ADD_MARKER' }, () => useMarkersStore.getState().addMarker(20))
     await vi.waitFor(() => expect(reject).toBeTypeOf('function'))
     reject(new Error('rollTrim: delta clamps to 0'))
     await expect(trim).rejects.toThrow('clamps to 0')
@@ -289,9 +314,15 @@ describe('projection after commands that resolve late', () => {
   const rippleTrim: EditorCommand = { op: 'rippleTrim', item_id: 'c1', edge: 'end', delta: -30 }
   const rejectedRoll: EditorCommand = { op: 'rollTrim', left_item_id: 'c1', right_item_id: 'c2', delta: 4 }
   const moveAudio = () =>
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('c1a', { from: 10 })
-    })
+    useSessionStore.getState().submitTypedCommand(
+      { op: 'moveItem', item_id: 'c1a', new_from: 10 },
+      { type: 'MOVE_ITEM' },
+      {
+        optimisticApply: () => {
+          useItemsStore.getState()._updateItem('c1a', { from: 10 })
+        },
+      },
+    )
   const durationOf = (id: string) => useItemsStore.getState().itemById[id]?.durationInFrames
   const committedDuration = (id: string) =>
     (useSessionStore.getState().lastCommittedDoc?.timeline.items as Array<{ id: string; durationInFrames: number }>).find(
@@ -650,5 +681,204 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
         .map((c) => c.id)
       expect(deleteIds).toEqual([parentId, childId])
     }
+  })
+
+  it('dispatches typed commands for Wave 3 animation, effects, motion blur, adjustment layers, and metadata with zero applyJsonPatch', async () => {
+    const sent: EditorCommand[] = []
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'v1', from: 0, durationInFrames: 90 }),
+      {
+        id: 'text-1',
+        type: 'text',
+        trackId: 'v1',
+        from: 90,
+        durationInFrames: 60,
+        label: 'Title',
+        text: 'Hello',
+        color: '#ffffff',
+        fontSize: 48,
+      },
+    ])
+    useKeyframesStore.getState().setKeyframes([])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const origApply = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, base, media) => {
+      sent.push(cmd as EditorCommand)
+      return origApply(cmd, base, media)
+    })
+
+    // Effects
+    addEffect('clip-1', { type: 'gpu-effect', gpuEffectType: 'gpu-brightness', params: { amount: 0.2 } })
+    const effId = useItemsStore.getState().itemById['clip-1']!.effects![0]!.id
+    updateEffect('clip-1', effId, { enabled: false })
+    removeEffect('clip-1', effId)
+
+    // Layer styles
+    const styleId = addLayerStyle('clip-1', 'dropShadow')!
+    updateLayerStyle('clip-1', styleId, { distance: 12 })
+    removeLayerStyle('clip-1', styleId)
+
+    // Transforms
+    updateItemTransform('clip-1', { x: 25, opacity: 0.8 })
+
+    // Keyframes
+    const kfId = addKeyframe('clip-1', 'opacity', 10, 0.5, 'ease-in-out')
+    updateKeyframe('clip-1', 'opacity', kfId, { value: 0.75 })
+    removeKeyframe('clip-1', 'opacity', kfId)
+
+    // Text motion + motion modifiers
+    applyTextMotionEffect(['text-1'], 'in', {
+      presetId: 'fade-up',
+      durationFrames: 12,
+      staggerFrames: 2,
+      intensity: 1,
+      order: 'forward',
+      easing: 'ease-out',
+      seed: 0,
+      offsetFrames: 0,
+    })
+    removeTextMotionEffect(['text-1'], 'in')
+    applyMotionModifierToItems([
+      {
+        itemId: 'clip-1',
+        modifier: {
+          version: 2,
+          id: 'mod-1',
+          type: 'sway',
+          enabled: true,
+          amplitude: 1,
+          frequency: 1,
+          phaseFrames: 0,
+          seed: 0,
+        },
+      },
+    ])
+    removeMotionModifierFromItems(['clip-1'], 'sway')
+
+    // Studio motion blur + adjustment layer + project metadata
+    setMotionBlur(['clip-1'], { shutterDegrees: 180 })
+    addAdjustmentLayer(undefined, 'Grade', { from: 0, durationInFrames: 30 })
+    const curProject = useProjectStore.getState().currentProject!
+    await commitProjectMetadataChange({
+      project: curProject,
+      updates: { width: 1280, height: 720, fps: 24, backgroundColor: '#112233' },
+      command: { type: 'UPDATE_PROJECT_META' },
+      updateProject: async (_id, data) => {
+        const next = { ...curProject, metadata: { ...curProject.metadata, ...data } }
+        useProjectStore.setState({ currentProject: next })
+        return next
+      },
+      markDirty: () => {},
+    })
+
+    await useSessionStore.getState().flush()
+
+    const flattenOps = (cmds: readonly EditorCommand[]): string[] =>
+      cmds.flatMap((c) => (c.op === 'batch' ? flattenOps(c.commands) : [c.op]))
+    const allOps = flattenOps(sent)
+
+    expect(allOps.length).toBeGreaterThanOrEqual(16)
+    expect(allOps).not.toContain('applyJsonPatch')
+    expect(allOps).toContain('upsertItems')
+    expect(allOps).toContain('addLayerStyle')
+    expect(allOps).toContain('removeLayerStyle')
+    expect(allOps).toContain('setItemKeyframes')
+    expect(allOps).toContain('setMotionBlur')
+    expect(allOps).toContain('setProjectMetadata')
+  })
+
+  it('handles Separate/Combine Dimensions undo/redo without resurrecting cleared separation after Rust projection', async () => {
+    const { sent } = await openSpySession()
+
+    // Keyframe-less clip: separating dimensions must record a pure UI undo step (no empty setItemKeyframes).
+    const beforeSent = sent.length
+    setVectorDimensionsSeparated('c1', 'position', true)
+    await useSessionStore.getState().flush()
+    expect(sent.length).toBe(beforeSent)
+    expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties).toEqual([
+      'position',
+    ])
+
+    // Undo clears separation and a subsequent Rust projection must NOT resurrect it.
+    await useSessionStore.getState().undo()
+    expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
+    moveItem('c1', 5)
+    await useSessionStore.getState().flush()
+    expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
+
+    // Separate then Combine explicitly clears displayMeta so projection keeps it combined.
+    setVectorDimensionsSeparated('c1', 'position', true)
+    expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties).toEqual([
+      'position',
+    ])
+    setVectorDimensionsSeparated('c1', 'position', false)
+    expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
+    moveItem('c1', 10)
+    await useSessionStore.getState().flush()
+    expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
+  })
+
+  it('defers projection when beginTransaction starts while bridge.projectJson is in flight', async () => {
+    await openSpySession()
+    const bridge = window.editorHost!.session!
+    let releaseProjectJson: ((json: string) => void) | null = null
+    let holdNextProjectJson = false
+    const origProjectJson = bridge.projectJson.bind(bridge)
+    vi.spyOn(bridge, 'projectJson').mockImplementation(async () => {
+      const json = await origProjectJson()
+      if (holdNextProjectJson) {
+        holdNextProjectJson = false
+        return await new Promise<string>((resolve) => {
+          releaseProjectJson = resolve
+        })
+      }
+      return json
+    })
+
+    holdNextProjectJson = true
+    const movePromise = useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'moveItems', moves: [{ item_id: 'c1', new_from: 10 }] })
+
+    // Wait for applyCommand to finish and projectJson to suspend in flight.
+    for (let i = 0; i < 20 && !releaseProjectJson; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseProjectJson).not.toBeNull()
+
+    // User opens an interactive drag transaction while projectJson is in flight and previews from=42.
+    useSessionStore.getState().beginTransaction()
+    useItemsStore.getState()._updateItem('c1', { from: 42 })
+
+    // Now the stale projectJson (with from=10) resolves; it MUST NOT overwrite the active drag preview.
+    const docAt10 = await origProjectJson()
+    releaseProjectJson!(docAt10)
+    await movePromise
+
+    expect(useItemsStore.getState().itemById['c1']?.from).toBe(42)
+    expect(isTimelineProjectionStale()).toBe(true)
+
+    useSessionStore.getState().rollbackTransaction()
+    await useSessionStore.getState().flush()
+    expect(useItemsStore.getState().itemById['c1']?.from).toBe(10)
+    expect(isTimelineProjectionStale()).toBe(false)
+  })
+
+  it('skips upsertItems and undo entries on no-op commitTextMotionEdit and commitMotionModifierEdit', async () => {
+    const { sent } = await openSpySession()
+    const beforeDepth = useSessionStore.getState().undoDepth
+    const beforeSent = sent.length
+
+    const txText = beginTextMotionEdit()
+    commitTextMotionEdit(txText, { slot: 'in', itemIds: ['c1'] })
+
+    const txMod = beginMotionModifierEdit()
+    commitMotionModifierEdit(txMod, { type: 'sway', itemIds: ['c1'] })
+
+    await useSessionStore.getState().flush()
+    expect(sent.length).toBe(beforeSent)
+    expect(useSessionStore.getState().undoDepth).toBe(beforeDepth)
   })
 })

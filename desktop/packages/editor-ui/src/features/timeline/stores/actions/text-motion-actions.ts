@@ -9,15 +9,18 @@ import {
   TEXT_MOTION_LOOP_PRESET_IDS,
   TEXT_MOTION_OUT_PRESET_IDS,
 } from '@/shared/typography/text-motion/text-motion-preset-ids'
+import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useSessionStore } from '../session-store'
-import { execute } from './shared'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import { serializeItemsForSession, submitTyped } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
 function getLog() {
   return createLogger('TextMotionActions')
 }
+
+const liveEditedTextMotionBefore = new Map<string, string>()
 
 const SLOT_PRESET_IDS: Record<TextMotionSlot, readonly string[]> = {
   in: TEXT_MOTION_IN_PRESET_IDS,
@@ -63,28 +66,35 @@ export function applyTextMotionEffect(
   event.merge({ requested: itemIds.length, slot, presetId: effect.presetId })
 
   try {
-    const updated = execute(
-      'APPLY_TEXT_MOTION',
-      () => {
-        const store = useItemsStore.getState()
-        let count = 0
-        for (const itemId of itemIds) {
-          const item = store.itemById[itemId]
-          if (!item || item.type !== 'text') continue
-          store._updateItem(itemId, {
-            textMotion: withSlotEffect(item.textMotion, slot, effect),
-          })
-          count += 1
-        }
-        if (count > 0) {
-          useTimelineSettingsStore.getState().markDirty()
-        }
-        return count
-      },
-      { count: itemIds.length, slot },
-    )
-    event.success({ updated })
-    return updated
+    const store = useItemsStore.getState()
+    const changedItems: TimelineItem[] = []
+    for (const itemId of itemIds) {
+      const item = store.itemById[itemId]
+      if (!item || item.type !== 'text') continue
+      const nextTextMotion = withSlotEffect(item.textMotion, slot, effect)
+      store._updateItem(itemId, { textMotion: nextTextMotion })
+      const after = useItemsStore.getState().itemById[itemId]
+      if (after) changedItems.push(after)
+    }
+    if (changedItems.length > 0) {
+      submitTyped(
+        'APPLY_TEXT_MOTION',
+        {
+          op: 'upsertItems',
+          composition_id: getActiveSessionCompositionId(),
+          items_json: serializeItemsForSession(changedItems),
+          repair_transitions: false,
+        },
+        {
+          payload: { count: itemIds.length, slot },
+          optimisticApply: () => {
+            useTimelineSettingsStore.getState().markDirty()
+          },
+        },
+      )
+    }
+    event.success({ updated: changedItems.length })
+    return changedItems.length
   } catch (error) {
     event.failure(error)
     throw error
@@ -103,6 +113,9 @@ export function updateTextMotionLive(
     if (!item || item.type !== 'text') continue
     const current = item.textMotion?.[slot]
     if (!current) continue
+    if (!liveEditedTextMotionBefore.has(itemId)) {
+      liveEditedTextMotionBefore.set(itemId, serializeItemsForSession([item]))
+    }
     store._updateItem(itemId, {
       textMotion: withSlotEffect(item.textMotion, slot, { ...current, ...partial }),
     })
@@ -110,11 +123,13 @@ export function updateTextMotionLive(
 }
 
 export function beginTextMotionEdit(): { active: true } {
+  liveEditedTextMotionBefore.clear()
   useSessionStore.getState().beginTransaction()
   return { active: true }
 }
 
 export function cancelTextMotionEdit(): void {
+  liveEditedTextMotionBefore.clear()
   useSessionStore.getState().rollbackTransaction()
 }
 
@@ -125,31 +140,68 @@ export function commitTextMotionEdit(
   const payload: Record<string, unknown> = {}
   if (meta?.slot) payload.slot = meta.slot
   if (meta?.itemIds && meta.itemIds.length > 0) payload.ids = meta.itemIds
-  useSessionStore.getState().commitTransaction({ type: 'UPDATE_TEXT_MOTION', payload })
-  useTimelineSettingsStore.getState().markDirty()
+
+  const beforeSnapshots = new Map(liveEditedTextMotionBefore)
+  liveEditedTextMotionBefore.clear()
+  const itemById = useItemsStore.getState().itemById
+  const changedItems: TimelineItem[] = []
+  for (const [id, prevJson] of beforeSnapshots) {
+    const item = itemById[id]
+    if (!item) continue
+    if (serializeItemsForSession([item]) !== prevJson) {
+      changedItems.push(item)
+    }
+  }
+  if (changedItems.length > 0) {
+    submitTyped(
+      'UPDATE_TEXT_MOTION',
+      {
+        op: 'upsertItems',
+        composition_id: getActiveSessionCompositionId(),
+        items_json: serializeItemsForSession(changedItems),
+        repair_transitions: false,
+      },
+      { payload },
+    )
+  }
+  const { committed } = useSessionStore
+    .getState()
+    .commitTransaction({ type: 'UPDATE_TEXT_MOTION', payload })
+  if (committed) {
+    useTimelineSettingsStore.getState().markDirty()
+  }
 }
 
 export function removeTextMotionEffect(itemIds: string[], slot: TextMotionSlot): number {
   if (itemIds.length === 0) return 0
 
-  return execute(
-    'REMOVE_TEXT_MOTION',
-    () => {
-      const store = useItemsStore.getState()
-      let updated = 0
-      for (const itemId of itemIds) {
-        const item = store.itemById[itemId]
-        if (!item || item.type !== 'text' || !item.textMotion?.[slot]) continue
-        store._updateItem(itemId, {
-          textMotion: withoutSlotEffect(item.textMotion, slot),
-        })
-        updated += 1
-      }
-      if (updated > 0) {
-        useTimelineSettingsStore.getState().markDirty()
-      }
-      return updated
-    },
-    { count: itemIds.length, slot },
-  )
+  const store = useItemsStore.getState()
+  const changedItems: TimelineItem[] = []
+  for (const itemId of itemIds) {
+    const item = store.itemById[itemId]
+    if (!item || item.type !== 'text' || !item.textMotion?.[slot]) continue
+    store._updateItem(itemId, {
+      textMotion: withoutSlotEffect(item.textMotion, slot),
+    })
+    const after = useItemsStore.getState().itemById[itemId]
+    if (after) changedItems.push(after)
+  }
+  if (changedItems.length > 0) {
+    submitTyped(
+      'REMOVE_TEXT_MOTION',
+      {
+        op: 'upsertItems',
+        composition_id: getActiveSessionCompositionId(),
+        items_json: serializeItemsForSession(changedItems),
+        repair_transitions: false,
+      },
+      {
+        payload: { count: itemIds.length, slot },
+        optimisticApply: () => {
+          useTimelineSettingsStore.getState().markDirty()
+        },
+      },
+    )
+  }
+  return changedItems.length
 }

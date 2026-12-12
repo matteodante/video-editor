@@ -8,11 +8,14 @@ import {
 } from '@editor/host-bridge'
 import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
 import {
-  buildTypedCommandFromDiff,
   canonical21ToUiKeyframes,
   uiKeyframesToCanonical21,
   type SessionPatchDocLike,
 } from './session-patch'
+import { moveItem, removeItems } from './actions/item-actions'
+import { setTracks } from './actions/track-actions'
+import { updateItemTransform } from './actions/transform-actions'
+import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
 import { useItemsStore } from './items-store'
 import {
   TimelineTransactionActiveError,
@@ -105,25 +108,36 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     })
   })
 
-  it('includes RGB background in setProjectMetadata and composition_id in applyJsonPatch', () => {
-    const before = baseDoc()
-    const afterBg = baseDoc({
-      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#224466' },
+  it('includes RGB background in setProjectMetadata via commitProjectMetadataChange', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const sent: Array<Record<string, unknown>> = []
+    const orig = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, base, media) => {
+      sent.push(cmd as unknown as Record<string, unknown>)
+      return orig(cmd, base, media)
     })
-    const bgCmd = buildTypedCommandFromDiff('UPDATE_PROJECT_META', before, afterBg, null)
-    expect(bgCmd).toEqual({
+
+    const curProject = useProjectStore.getState().currentProject!
+    await commitProjectMetadataChange({
+      project: curProject,
+      updates: { width: 1920, height: 1080, fps: 30, backgroundColor: '#224466' },
+      command: { type: 'UPDATE_PROJECT_META' },
+      updateProject: async (_id, data) => {
+        const next = { ...curProject, metadata: { ...curProject.metadata, ...data } }
+        useProjectStore.setState({ currentProject: next })
+        return next
+      },
+      markDirty: () => {},
+    })
+    await useSessionStore.getState().flush()
+    expect(sent).toContainEqual({
       op: 'setProjectMetadata',
       width: 1920,
       height: 1080,
       fps: 30,
       background: [0x22, 0x44, 0x66],
     })
-
-    const afterSub = structuredClone(before)
-    ;(afterSub.timeline.compositions![0]!.items![0] as Record<string, unknown>).from = 12
-    const patchCmd = buildTypedCommandFromDiff('MOVE_ITEMS', before, afterSub, 'comp-1')
-    expect(patchCmd?.op).toBe('applyJsonPatch')
-    expect(patchCmd && 'composition_id' in patchCmd ? patchCmd.composition_id : null).toBe('comp-1')
   })
 
   it('omits separatedVectorProperties from canonical 2.1, infers separation from scalar lanes, and preserves expression types', () => {
@@ -175,10 +189,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     installTestSessionBridge()
     await useSessionStore.getState().flush()
 
-    useSessionStore.getState().execute({ type: 'ADD_ITEM', payload: { itemId: 'v1' } }, () => {})
-    useSessionStore.getState().execute({ type: 'REMOVE_ITEMS', payload: { ids: ['v1'] } }, () => {
-      useItemsStore.getState().setItems([])
-    })
+    removeItems(['v1'])
     await useSessionStore.getState().flush()
 
     expect(useSessionStore.getState().displayMeta?.itemsById['v1']?.label).toBe('Important Shot')
@@ -202,16 +213,12 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     })
     vi.spyOn(bridge, 'undo').mockImplementationOnce(() => pendingUndo)
 
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM', payload: { id: 'v1' } }, () => {
-      useItemsStore.getState().setItems([{ ...clip, from: 20 }])
-    })
+    moveItem('v1', 20)
     await useSessionStore.getState().flush()
 
     const undoPromise = useSessionStore.getState().undo()
     // Newer local edit fires while undo is waiting for the native worker.
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM', payload: { id: 'v1' } }, () => {
-      useItemsStore.getState().setItems([{ ...clip, from: 45 }])
-    })
+    moveItem('v1', 45)
     expect(useSessionStore.getState().undoDepth).toBe(1)
 
     releaseUndo({
@@ -380,9 +387,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     const undoSpy = vi.spyOn(bridge, 'undo')
     const redoSpy = vi.spyOn(bridge, 'redo')
 
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM', payload: { id: 'v1' } }, () => {
-      useItemsStore.getState().setItems([{ ...clip, from: 24 }])
-    })
+    moveItem('v1', 24)
     addMarker(15, '#ff0000', 'Mark 1')
     setInPoint(30)
     await useSessionStore.getState().flush()
@@ -628,25 +633,24 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(usePlaybackStore.getState().currentFrame).toBe(15)
   })
 
-  it('syncs track lock and syncLock toggles to Rust Session via typed updateTrack commands and projects them authoritatively', () => {
-    const before = baseDoc()
-    const afterLock = structuredClone(before)
-    ;(afterLock.timeline.tracks[0] as Record<string, unknown>).locked = true
-    expect(buildTypedCommandFromDiff('SET_TRACKS', before, afterLock, null)).toEqual({
-      op: 'updateTrack',
-      composition_id: null,
-      id: 't1',
-      locked: true,
+  it('syncs track lock and syncLock toggles to Rust Session via typed setTracks commands and projects them authoritatively', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const sent: Array<Record<string, unknown>> = []
+    const orig = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, base, media) => {
+      sent.push(cmd as unknown as Record<string, unknown>)
+      return orig(cmd, base, media)
     })
+    const initial = useItemsStore.getState().tracks
+    setTracks(initial.map((t) => ({ ...t, locked: true })))
+    setTracks(useItemsStore.getState().tracks.map((t) => ({ ...t, syncLock: false })))
+    await useSessionStore.getState().flush()
 
-    const afterSyncOff = structuredClone(before)
-    ;(afterSyncOff.timeline.tracks[0] as Record<string, unknown>).syncLock = false
-    expect(buildTypedCommandFromDiff('SET_TRACKS', before, afterSyncOff, null)).toEqual({
-      op: 'updateTrack',
-      composition_id: null,
-      id: 't1',
-      sync_locked: false,
-    })
+    expect(sent[0]?.op).toBe('setTracks')
+    expect(JSON.parse(String(sent[0]?.tracks_json))[0]).toMatchObject({ id: 't1', locked: true })
+    expect(sent[1]?.op).toBe('setTracks')
+    expect(JSON.parse(String(sent[1]?.tracks_json))[0]).toMatchObject({ id: 't1', syncLock: false })
 
     // Rust Session JSON omits default locked=false and syncLock=true; projection must honour
     // Session defaults and never let stale displayMeta resurrect an unlocked track's old lock.
@@ -929,45 +933,42 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     ])
   })
 
-  it('includes aspectRatioLocked in setTransform and falls through to applyJsonPatch when clearing a transform key', () => {
-    const before = baseDoc()
-    ;(before.timeline.items[0] as Record<string, unknown>).transform = {
-      x: 0,
-      y: 0,
-      width: 480,
-      height: 270,
-      aspectRatioLocked: true,
-      cornerRadius: 8,
-    }
-
-    const afterUnlock = structuredClone(before)
-    ;(afterUnlock.timeline.items[0] as Record<string, unknown>).transform = {
-      x: 0,
-      y: 0,
-      width: 756,
-      height: 298,
-      aspectRatioLocked: false,
-      cornerRadius: 8,
-    }
-    const unlockCmd = buildTypedCommandFromDiff('UPDATE_TRANSFORM', before, afterUnlock, null)
-    expect(unlockCmd).toEqual({
-      op: 'setTransform',
-      composition_id: null,
-      item_id: 'item-1',
-      transform: { width: 756, height: 298, aspectRatioLocked: false },
+  it('emits typed upsertItems for transform updates including aspectRatioLocked and cleared keys', async () => {
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'item-1',
+        trackId: 't1',
+        transform: {
+          x: 0,
+          y: 0,
+          width: 480,
+          height: 270,
+          aspectRatioLocked: true,
+          cornerRadius: 8,
+        },
+      }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const sent: Array<Record<string, unknown>> = []
+    const orig = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, base, media) => {
+      sent.push(cmd as unknown as Record<string, unknown>)
+      return orig(cmd, base, media)
     })
 
-    const afterClear = structuredClone(before)
-    ;(afterClear.timeline.items[0] as Record<string, unknown>).transform = {
-      x: 10,
-      y: 0,
-      width: 480,
-      height: 270,
-      aspectRatioLocked: true,
-      cornerRadius: undefined,
-    }
-    const clearCmd = buildTypedCommandFromDiff('UPDATE_TRANSFORM', before, afterClear, null)
-    expect(clearCmd?.op).toBe('applyJsonPatch')
+    updateItemTransform('item-1', { width: 756, height: 298, aspectRatioLocked: false })
+    updateItemTransform('item-1', { x: 10, cornerRadius: undefined })
+    await useSessionStore.getState().flush()
+
+    expect(sent).toHaveLength(2)
+    expect(sent[0]?.op).toBe('upsertItems')
+    expect(sent[1]?.op).toBe('upsertItems')
+    const firstItems = JSON.parse(String(sent[0]?.items_json)) as Array<{ transform?: Record<string, unknown> }>
+    expect(firstItems[0]?.transform).toMatchObject({ width: 756, height: 298, aspectRatioLocked: false })
+    const secondItems = JSON.parse(String(sent[1]?.items_json)) as Array<{ transform?: Record<string, unknown> }>
+    expect(secondItems[0]?.transform?.x).toBe(10)
+    expect(secondItems[0]?.transform?.cornerRadius).toBeUndefined()
   })
 
   it('settleTimelineSnapshot throws TimelineTransactionActiveError while a transaction is open and resolves once rolled back', async () => {
@@ -1001,7 +1002,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     }
   })
 
-  it('sends lastAcceptedRevision as baseRevision on commitDocDiff and rebases disjoint external conflicts', async () => {
+  it('sends lastAcceptedRevision as baseRevision on consecutive typed edits and resyncs on RevisionConflictError', async () => {
     useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
     useItemsStore.getState().setItems([
       makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
@@ -1011,6 +1012,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     const bridge = window.editorHost!.session!
     const receivedBaseRevisions: Array<number | undefined> = []
     const originalApply = bridge.applyCommand.bind(bridge)
+    const originalProjectJson = bridge.projectJson.bind(bridge)
     let engineRev = 1
     let injectConflict = false
     let externalDocJson: string | null = null
@@ -1021,23 +1023,9 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
         throw new Error(`revision conflict: expected ${baseRevision}, actual ${engineRev}`)
       }
       const delta = await originalApply(command, baseRevision, media)
-      if (externalDocJson) {
-        // Mirror Rust having applied the rebased edit onto the external doc.
-        const merged = JSON.parse(externalDocJson) as {
-          timeline: { items: Array<Record<string, unknown>> }
-        }
-        const live = JSON.parse(await originalProjectJson()) as {
-          timeline: { items: Array<Record<string, unknown>> }
-        }
-        const liveClip1 = live.timeline.items.find((i) => i.id === 'clip-1')
-        const mergedClip1 = merged.timeline.items.find((i) => i.id === 'clip-1')
-        if (liveClip1 && mergedClip1) mergedClip1.from = liveClip1.from
-        externalDocJson = JSON.stringify(merged)
-      }
       engineRev = delta.revision
       return delta
     })
-    const originalProjectJson = bridge.projectJson.bind(bridge)
     vi.spyOn(bridge, 'projectJson').mockImplementation(async () => {
       if (externalDocJson) return externalDocJson
       return originalProjectJson()
@@ -1045,53 +1033,31 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     vi.spyOn(bridge, 'snapshot').mockImplementation(async () => ({
       revision: engineRev,
       projectJson: externalDocJson ?? (await originalProjectJson()),
-      undoDepth: 1,
+      undoDepth: 2,
       redoDepth: 0,
     }))
 
     // Consecutive local edits pass authoritative baseRevision (1, then 2).
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-1', { from: 10 })
-    })
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-1', { from: 20 })
-    })
+    moveItem('clip-1', 10)
+    moveItem('clip-1', 20)
     await useSessionStore.getState().flush()
     expect(receivedBaseRevisions).toEqual([1, 2])
     expect(engineRev).toBe(3)
 
-    // External actor mutates clip-2 and bumps engineRev from 3 -> 5.
+    // External actor mutates clip-2 and bumps engineRev from 3 -> 8.
     const externalDoc = JSON.parse(await originalProjectJson()) as {
       timeline: { items: Array<Record<string, unknown>> }
     }
-    const extClip2 = externalDoc.timeline.items.find((i) => i.id === 'clip-2')!
-    extClip2.from = 120
-    externalDocJson = JSON.stringify(externalDoc)
-    engineRev = 5
-    injectConflict = true
-
-    // Local user edits disjoint clip-1 -> first attempt hits conflict (expected 3, actual 5),
-    // fetches fresh snapshot, rebases clip-1 onto external doc, retries with baseRevision 5, succeeds!
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-1', { from: 25 })
-    })
-    await useSessionStore.getState().flush()
-
-    expect(receivedBaseRevisions).toEqual([1, 2, 3, 5])
-    expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(25)
-    expect(useItemsStore.getState().itemById['clip-2']?.from).toBe(120)
-
-    // Now test conflicting edit on clip-2 where external actor also moved clip-2 (rev 6 -> 8).
     externalDoc.timeline.items.find((i) => i.id === 'clip-2')!.from = 200
     externalDocJson = JSON.stringify(externalDoc)
     engineRev = 8
+    injectConflict = true
 
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-2', { from: 90 })
-    })
+    moveItem('clip-2', 90)
     await useSessionStore.getState().flush()
 
-    // Conflicting edit is dropped and UI re-projects Rust's authoritative clip-2 (from: 200).
+    // Conflicting edit is rejected and UI resyncs to Rust's authoritative clip-2 (from: 200, rev 8).
+    expect(receivedBaseRevisions).toEqual([1, 2, 3])
     expect(useItemsStore.getState().itemById['clip-2']?.from).toBe(200)
     expect(useSessionStore.getState().revision).toBe(8)
   })
@@ -1136,7 +1102,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(useSessionStore.getState().undoEntries).toHaveLength(2)
   })
 
-  it('rebases queued commitDocDiff edits after onSessionRecovered instead of bypassing baseRevision with stale patches', async () => {
+  it('re-projects authoritative state after onSessionRecovered interrupts an in-flight typed command', async () => {
     useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
     useItemsStore.getState().setItems([
       makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
@@ -1149,9 +1115,8 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve
     })
-    const originalApply = bridge.applyCommand.bind(bridge)
     const originalProjectJson = bridge.projectJson.bind(bridge)
-    const calls: Array<{ op: string; baseRevision: number | undefined; itemId?: string }> = []
+    const calls: Array<{ op: string; baseRevision: number | undefined }> = []
 
     const recoveredDoc = JSON.parse(await originalProjectJson()) as {
       timeline: { items: Array<Record<string, unknown>> }
@@ -1160,40 +1125,40 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     const recoveredJson = JSON.stringify(recoveredDoc)
 
     let firstCall = true
-    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, baseRevision, media) => {
-      const rec = command as { op: string; item_id?: string }
-      calls.push({ op: rec.op, baseRevision, itemId: rec.item_id })
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, baseRevision) => {
+      const rec = command as { op: string }
+      calls.push({ op: rec.op, baseRevision })
       if (firstCall) {
         firstCall = false
         await firstGate
         return {
-          revision: 2,
-          command: typeof command === 'string' ? command : command.op,
+          revision: 11,
+          command: rec.op,
           compositionId: null,
           changes: ['items'],
           affectedItemIds: [],
           affectedFrameRanges: [],
         }
       }
-      const delta = await originalApply(command, baseRevision, media)
-      return { ...delta, revision: 11 }
+      return {
+        revision: 12,
+        command: rec.op,
+        compositionId: null,
+        changes: ['items'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
     })
     vi.spyOn(bridge, 'projectJson').mockImplementation(async () => recoveredJson)
     vi.spyOn(bridge, 'snapshot').mockImplementation(async () => ({
-      revision: 10,
+      revision: 11,
       projectJson: recoveredJson,
       undoDepth: 1,
       redoDepth: 0,
     }))
 
-    // Queue Edit A on clip-1 (blocks on firstGate) and Edit B on the SAME clip-1 behind it.
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-1', { from: 10 })
-    })
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-1', { from: 20 })
-    })
-    // Wait one microtask so Edit A is actively awaiting bridge.applyCommand before recovery fires.
+    // Queue Edit A on clip-1 (blocks on firstGate).
+    moveItem('clip-1', 10)
     await Promise.resolve()
 
     // Worker recovery fires while Edit A is in flight, moving clip-1 to 40 at revision 10.
@@ -1207,13 +1172,13 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     releaseFirst()
     await useSessionStore.getState().flush()
 
-    // Edit B must have noticed rebaseEpoch advanced on recovery, detected conflict on clip-1
-    // (recovered from=40 vs Edit B base from=10), and dropped instead of overwriting clip-1 at rev 10!
+    // After recovery, the drained queue re-projects the authoritative engine state (rev 11, from=40).
     expect(calls).toHaveLength(1)
+    expect(useSessionStore.getState().revision).toBe(11)
     expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(40)
   })
 
-  it('resyncs lastAcceptedRevision and undoDepth after consecutive double RevisionConflictError in commitDocDiff', async () => {
+  it('resyncs lastAcceptedRevision and undoDepth after RevisionConflictError so the next typed edit sends fresh baseRevision', async () => {
     useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
     useItemsStore.getState().setItems([
       makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
@@ -1222,13 +1187,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     installTestSessionBridge()
     const bridge = window.editorHost!.session! as SessionBridge
 
-    const doc1 = JSON.parse(await bridge.projectJson()) as {
-      timeline: { items: Array<Record<string, unknown>> }
-    }
-    doc1.timeline.items.find((i) => i.id === 'clip-2')!.from = 100
-    const jsonRev5 = JSON.stringify(doc1)
-
-    const doc2 = JSON.parse(jsonRev5) as {
+    const doc2 = JSON.parse(await bridge.projectJson()) as {
       timeline: { items: Array<Record<string, unknown>> }
     }
     doc2.timeline.items.find((i) => i.id === 'clip-2')!.from = 140
@@ -1239,8 +1198,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, baseRevision) => {
       receivedBase.push(baseRevision)
       attempt += 1
-      if (attempt === 1) throw new Error('revision conflict: expected 1, actual 5')
-      if (attempt === 2) throw new Error('revision conflict: expected 5, actual 7')
+      if (attempt === 1) throw new Error('revision conflict: expected 1, actual 7')
       return {
         revision: 8,
         command: typeof command === 'string' ? command : command.op,
@@ -1250,22 +1208,18 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
         affectedFrameRanges: [],
       }
     })
-    let snapCall = 0
-    vi.spyOn(bridge, 'snapshot').mockImplementation(async () => {
-      snapCall += 1
-      return snapCall === 1
-        ? { revision: 5, projectJson: jsonRev5, undoDepth: 2, redoDepth: 0 }
-        : { revision: 7, projectJson: jsonRev7, undoDepth: 3, redoDepth: 0 }
+    vi.spyOn(bridge, 'snapshot').mockResolvedValue({
+      revision: 7,
+      projectJson: jsonRev7,
+      undoDepth: 3,
+      redoDepth: 0,
     })
     vi.spyOn(bridge, 'projectJson').mockImplementation(async () => jsonRev7)
 
-    // Edit clip-1: attempt 1 hits conflict (rev 5), rebases cleanly, retry hits conflict (rev 7).
-    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
-      useItemsStore.getState()._updateItem('clip-1', { from: 25 })
-    })
+    moveItem('clip-1', 25)
     await useSessionStore.getState().flush()
 
-    // Store must have resynced to rev 7 and undoDepth 3 so the next dispatchCommand sends baseRevision=7!
+    // Store resynced to rev 7 and undoDepth 3 so the next command sends baseRevision=7.
     expect(useSessionStore.getState().revision).toBe(7)
     expect(useSessionStore.getState().undoDepth).toBe(3)
     expect(useItemsStore.getState().itemById['clip-2']?.from).toBe(140)
@@ -1274,7 +1228,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
       { op: 'moveItem', item_id: 'clip-1', new_from: 12 },
       { type: 'MOVE_ITEM' },
     )
-    expect(receivedBase).toEqual([1, 5, 7])
+    expect(receivedBase).toEqual([1, 7])
     expect(useSessionStore.getState().revision).toBe(8)
   })
 

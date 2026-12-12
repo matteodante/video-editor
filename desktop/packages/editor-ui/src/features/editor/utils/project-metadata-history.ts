@@ -1,3 +1,4 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import type { Project } from '@/types/project'
 
@@ -22,6 +23,25 @@ interface CommitProjectMetadataChangeParams {
 
 function normalizeColor(value: string | undefined): string {
   return value ?? '#000000'
+}
+
+function parseHexRgb(hex: string): [number, number, number] | undefined {
+  const trimmed = hex.trim()
+  const full = /^#([0-9a-f]{6})$/i.exec(trimmed)
+  if (full) {
+    const value = Number.parseInt(full[1]!, 16)
+    return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]
+  }
+  const short = /^#([0-9a-f]{3})$/i.exec(trimmed)
+  if (short) {
+    const digits = short[1]!
+    return [
+      Number.parseInt(digits[0]! + digits[0]!, 16),
+      Number.parseInt(digits[1]! + digits[1]!, 16),
+      Number.parseInt(digits[2]! + digits[2]!, 16),
+    ]
+  }
+  return undefined
 }
 
 function hasProjectMetadataChanges(project: Project, updates: ProjectMetadataUpdates): boolean {
@@ -53,6 +73,18 @@ export async function commitProjectMetadataChange({
     const updatedProject = await updateProject(project.id, updates)
     onApplied?.(updatedProject)
     markDirty()
+    const bg =
+      updates.backgroundColor !== undefined
+        ? parseHexRgb(normalizeColor(updates.backgroundColor))
+        : undefined
+    const metaCmd: EditorCommand = {
+      op: 'setProjectMetadata',
+      ...(updates.width !== undefined ? { width: updates.width } : {}),
+      ...(updates.height !== undefined ? { height: updates.height } : {}),
+      ...(updates.fps !== undefined ? { fps: updates.fps } : {}),
+      ...(bg !== undefined ? { background: bg } : {}),
+    }
+    useSessionStore.getState().submitTypedCommand(metaCmd, command)
     useSessionStore.getState().commitTransaction(command)
     return updatedProject
   } catch (error) {

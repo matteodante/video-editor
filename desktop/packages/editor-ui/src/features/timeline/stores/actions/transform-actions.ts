@@ -1,3 +1,5 @@
+import type { EditorCommand } from '@editor/host-bridge'
+import type { TimelineItem } from '@/types/timeline'
 import type { TransformProperties } from '@/types/transform'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { MaskVertex } from '@/types/masks'
@@ -11,10 +13,17 @@ import type { AutoKeyframeOperation } from '@/features/timeline/deps/keyframes'
 import { computeLayout, buildTransitionChains } from '../../utils/bento-layout'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
+import { getActiveSessionCompositionId } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useTransitionsStore } from '../transitions-store'
 import { buildTransitionIndexes } from '../../utils/transition-indexes'
-import { canAddKeyframeAtFrame, execute, getLogger } from './shared'
+import {
+  buildSetItemKeyframesCommands,
+  canAddKeyframeAtFrame,
+  getLogger,
+  serializeItemsForSession,
+  submitTyped,
+} from './shared'
 
 function getTransformKeys(transform: Partial<TransformProperties>): Set<string> {
   const keys = new Set<string>()
@@ -73,10 +82,10 @@ function inferTransformOperationFromMap(
 
 function applyAutoKeyframeOperationsInCommand(
   operations: readonly AutoKeyframeOperation[],
-): boolean {
-  if (operations.length === 0) return false
+): Set<string> {
+  const touchedItemIds = new Set<string>()
+  if (operations.length === 0) return touchedItemIds
   const keyframesStore = useKeyframesStore.getState()
-  let changed = false
 
   for (const autoOperation of operations) {
     if (autoOperation.type === 'vector-update') {
@@ -86,7 +95,7 @@ function applyAutoKeyframeOperationsInCommand(
         autoOperation.keyframeId,
         autoOperation.updates,
       )
-      changed = true
+      touchedItemIds.add(autoOperation.itemId)
       continue
     }
     if (autoOperation.type === 'update') {
@@ -96,7 +105,7 @@ function applyAutoKeyframeOperationsInCommand(
         autoOperation.keyframeId,
         autoOperation.updates,
       )
-      changed = true
+      touchedItemIds.add(autoOperation.itemId)
       continue
     }
 
@@ -124,10 +133,43 @@ function applyAutoKeyframeOperationsInCommand(
         autoOperation.easing,
       )
     }
-    changed = true
+    touchedItemIds.add(autoOperation.itemId)
   }
 
-  return changed
+  return touchedItemIds
+}
+
+function submitTransformAndKeyframes(
+  type: string,
+  changedItemIds: Iterable<string>,
+  changedKeyframeItemIds: Iterable<string>,
+  payload?: Record<string, unknown>,
+): void {
+  const compId = getActiveSessionCompositionId()
+  const itemById = useItemsStore.getState().itemById
+  const changedItems: TimelineItem[] = []
+  for (const itemId of new Set(changedItemIds)) {
+    const item = itemById[itemId]
+    if (item) changedItems.push(item)
+  }
+  const commands: EditorCommand[] = []
+  if (changedItems.length > 0) {
+    commands.push({
+      op: 'upsertItems',
+      composition_id: compId,
+      items_json: serializeItemsForSession(changedItems),
+      repair_transitions: false,
+    })
+  }
+  commands.push(...buildSetItemKeyframesCommands(changedKeyframeItemIds, compId))
+  if (commands.length === 0) return
+
+  submitTyped(type, commands, {
+    payload,
+    optimisticApply: () => {
+      useTimelineSettingsStore.getState().markDirty()
+    },
+  })
 }
 
 interface MaskEditCommit {
@@ -145,22 +187,21 @@ export function updateItemTransform(
   const operation = options?.operation ?? inferTransformOperation(transformKeys)
   const autoKeyframeOperations = options?.autoKeyframeOperations ?? []
   if (transformKeys.size === 0 && autoKeyframeOperations.length === 0) return
-  execute(
-    'UPDATE_TRANSFORM',
-    () => {
-      if (transformKeys.size > 0) {
-        useItemsStore.getState()._updateItemTransform(id, transform)
-      }
-      applyAutoKeyframeOperationsInCommand(autoKeyframeOperations)
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    {
-      id,
-      operation,
-      properties: [...transformKeys],
-      autoKeyframeOperationCount: autoKeyframeOperations.length,
-    },
-  )
+
+  const beforeItem = useItemsStore.getState().itemById[id]
+  if (transformKeys.size > 0) {
+    useItemsStore.getState()._updateItemTransform(id, transform)
+  }
+  const touchedKfIds = applyAutoKeyframeOperationsInCommand(autoKeyframeOperations)
+  const changedItemIds =
+    transformKeys.size > 0 && useItemsStore.getState().itemById[id] !== beforeItem ? [id] : []
+
+  submitTransformAndKeyframes('UPDATE_TRANSFORM', changedItemIds, touchedKfIds, {
+    id,
+    operation,
+    properties: [...transformKeys],
+    autoKeyframeOperationCount: autoKeyframeOperations.length,
+  })
 }
 
 export function commitMaskEdit(
@@ -180,46 +221,31 @@ export function commitMaskEdit(
     options?.operation ??
     (commit.pathVertices ? 'transform' : inferTransformOperation(transformKeys))
 
-  execute(
-    'COMMIT_MASK_EDIT',
-    () => {
-      let changed = false
+  const beforeItem = useItemsStore.getState().itemById[id]
+  if (commit.pathVertices) {
+    useItemsStore.getState()._updateItem(id, { pathVertices: commit.pathVertices })
+  }
+  if (transformKeys.size > 0) {
+    useItemsStore.getState()._updateItemTransform(id, transform)
+  }
+  const touchedKfIds = applyAutoKeyframeOperationsInCommand(autoKeyframeOperations)
+  const changedItemIds = useItemsStore.getState().itemById[id] !== beforeItem ? [id] : []
 
-      if (commit.pathVertices) {
-        useItemsStore.getState()._updateItem(id, { pathVertices: commit.pathVertices })
-        changed = true
-      }
-
-      if (transformKeys.size > 0) {
-        useItemsStore.getState()._updateItemTransform(id, transform)
-        changed = true
-      }
-
-      changed = applyAutoKeyframeOperationsInCommand(autoKeyframeOperations) || changed
-
-      if (changed) {
-        useTimelineSettingsStore.getState().markDirty()
-      }
-    },
-    {
-      id,
-      operation,
-      hasPathVertices: !!commit.pathVertices,
-      properties: [...transformKeys],
-      autoKeyframeOperationCount: autoKeyframeOperations.length,
-    },
-  )
+  submitTransformAndKeyframes('COMMIT_MASK_EDIT', changedItemIds, touchedKfIds, {
+    id,
+    operation,
+    hasPathVertices: !!commit.pathVertices,
+    properties: [...transformKeys],
+    autoKeyframeOperationCount: autoKeyframeOperations.length,
+  })
 }
 
 export function resetItemTransform(id: string): void {
-  execute(
-    'RESET_TRANSFORM',
-    () => {
-      useItemsStore.getState()._resetItemTransform(id)
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { id },
-  )
+  const beforeItem = useItemsStore.getState().itemById[id]
+  if (!beforeItem) return
+  useItemsStore.getState()._resetItemTransform(id)
+  if (useItemsStore.getState().itemById[id] === beforeItem) return
+  submitTransformAndKeyframes('RESET_TRANSFORM', [id], [], { id })
 }
 
 export function updateItemsTransform(
@@ -229,14 +255,16 @@ export function updateItemsTransform(
 ): void {
   const keys = getTransformKeys(transform)
   const operation = options?.operation ?? inferTransformOperation(keys)
-  execute(
-    'UPDATE_TRANSFORMS',
-    () => {
-      useItemsStore.getState()._updateItemsTransform(ids, transform)
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { ids, count: ids.length, operation, properties: [...keys] },
-  )
+  const beforeById = useItemsStore.getState().itemById
+  useItemsStore.getState()._updateItemsTransform(ids, transform)
+  const afterById = useItemsStore.getState().itemById
+  const changedIds = ids.filter((id) => afterById[id] && afterById[id] !== beforeById[id])
+  submitTransformAndKeyframes('UPDATE_TRANSFORMS', changedIds, [], {
+    ids,
+    count: ids.length,
+    operation,
+    properties: [...keys],
+  })
 }
 
 export function updateItemsTransformMap(
@@ -253,20 +281,20 @@ export function updateItemsTransformMap(
   }
   const operation = options?.operation ?? inferTransformOperationFromMap(transformsMap)
   const autoKeyframeOperations = options?.autoKeyframeOperations ?? []
-  execute(
-    'UPDATE_TRANSFORMS',
-    () => {
-      useItemsStore.getState()._updateItemsTransformMap(transformsMap, itemUpdates)
-      applyAutoKeyframeOperationsInCommand(autoKeyframeOperations)
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    {
-      count: transformsMap.size,
-      operation,
-      itemUpdateCount: itemUpdates?.size ?? 0,
-      autoKeyframeOperationCount: autoKeyframeOperations.length,
-    },
-  )
+
+  const candidateIds = new Set<string>([...transformsMap.keys(), ...(itemUpdates?.keys() ?? [])])
+  const beforeById = useItemsStore.getState().itemById
+  useItemsStore.getState()._updateItemsTransformMap(transformsMap, itemUpdates)
+  const afterById = useItemsStore.getState().itemById
+  const changedIds = [...candidateIds].filter((id) => afterById[id] && afterById[id] !== beforeById[id])
+  const touchedKfIds = applyAutoKeyframeOperationsInCommand(autoKeyframeOperations)
+
+  submitTransformAndKeyframes('UPDATE_TRANSFORMS', changedIds, touchedKfIds, {
+    count: transformsMap.size,
+    operation,
+    itemUpdateCount: itemUpdates?.size ?? 0,
+    autoKeyframeOperationCount: autoKeyframeOperations.length,
+  })
 }
 
 const BENTO_PROPERTIES: AnimatableProperty[] = ['x', 'y', 'width', 'height', 'rotation']
@@ -318,19 +346,24 @@ export function applyBentoLayout(
     }
   }
 
-  execute(
-    'APPLY_BENTO_LAYOUT',
-    () => {
-      const kfStore = useKeyframesStore.getState()
-      for (const id of visualItemIds) {
-        for (const prop of BENTO_PROPERTIES) {
-          kfStore._removeKeyframesForProperty(id, prop)
-        }
-      }
+  const kfBefore = useKeyframesStore.getState().keyframesByItemId
+  const kfStore = useKeyframesStore.getState()
+  for (const id of visualItemIds) {
+    for (const prop of BENTO_PROPERTIES) {
+      kfStore._removeKeyframesForProperty(id, prop)
+    }
+  }
+  const kfAfter = useKeyframesStore.getState().keyframesByItemId
+  const touchedKfIds = visualItemIds.filter((id) => kfAfter[id] !== kfBefore[id])
 
-      useItemsStore.getState()._updateItemsTransformMap(transformsMap)
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { count: visualItemIds.length },
+  const beforeItems = useItemsStore.getState().itemById
+  useItemsStore.getState()._updateItemsTransformMap(transformsMap)
+  const afterItems = useItemsStore.getState().itemById
+  const changedItemIds = [...transformsMap.keys()].filter(
+    (id) => afterItems[id] && afterItems[id] !== beforeItems[id],
   )
+
+  submitTransformAndKeyframes('APPLY_BENTO_LAYOUT', changedItemIds, touchedKfIds, {
+    count: visualItemIds.length,
+  })
 }

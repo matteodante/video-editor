@@ -1,12 +1,16 @@
-import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
 import { buildEasingConfig, type getTransitionBlockedRanges } from '@/features/timeline/deps/keyframes'
 import { usePlaybackStore } from '@/shared/state/playback'
 import * as timelineActions from '../stores/actions'
+import {
+  buildSetItemKeyframesCommands,
+  serializeItemKeyframesForSession,
+} from '../stores/actions/shared'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
-import { useSessionStore } from '../stores/session-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../stores/session-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import {
   applyKeyframeMoveEntry,
@@ -174,17 +178,42 @@ export function useKeyframeDragCommands({
 }: UseKeyframeDragCommandsParams) {
   const dragActiveRef = useRef(false)
   const dragSelectionSnapshotRef = useRef<KeyframeRef[] | null>(null)
+  const dragBeforeKeyframesRef = useRef<Map<string, string> | null>(null)
 
   const handleDragStart = useCallback(() => {
     valueScrubCreatedKeyframesRef.current.clear()
     promotedVectorDragIdsRef.current.clear()
     dragActiveRef.current = true
+    const beforeMap = new Map<string, string>()
+    for (const entry of useKeyframesStore.getState().keyframes) {
+      beforeMap.set(entry.itemId, serializeItemKeyframesForSession(entry))
+    }
+    dragBeforeKeyframesRef.current = beforeMap
     useSessionStore.getState().beginTransaction()
     dragSelectionSnapshotRef.current = [...useKeyframeSelectionStore.getState().selectedKeyframes]
   }, [promotedVectorDragIdsRef, valueScrubCreatedKeyframesRef])
 
   const handleDragEnd = useCallback(() => {
     if (dragActiveRef.current) {
+      const beforeMap = dragBeforeKeyframesRef.current ?? new Map<string, string>()
+      const afterById = useKeyframesStore.getState().keyframesByItemId
+      const candidateIds = new Set<string>([...beforeMap.keys(), ...Object.keys(afterById)])
+      const changedIds: string[] = []
+      for (const id of candidateIds) {
+        const beforeJson = beforeMap.get(id) ?? null
+        const afterEntry = afterById[id]
+        const afterJson = afterEntry ? serializeItemKeyframesForSession(afterEntry) : null
+        if (beforeJson !== afterJson) changedIds.push(id)
+      }
+      if (changedIds.length > 0) {
+        const compId = getActiveSessionCompositionId()
+        useSessionStore
+          .getState()
+          .submitTypedCommand(
+            buildSetItemKeyframesCommands(changedIds, compId),
+            { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
+          )
+      }
       const { committed } = useSessionStore
         .getState()
         .commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
@@ -192,6 +221,7 @@ export function useKeyframeDragCommands({
         useTimelineSettingsStore.getState().markDirty()
       }
       dragActiveRef.current = false
+      dragBeforeKeyframesRef.current = null
       valueScrubCreatedKeyframesRef.current.clear()
       promotedVectorDragIdsRef.current.clear()
     }
@@ -205,10 +235,21 @@ export function useKeyframeDragCommands({
     }
     if (beforeSelection) selectKeyframes(beforeSelection)
     dragActiveRef.current = false
+    dragBeforeKeyframesRef.current = null
     dragSelectionSnapshotRef.current = null
     valueScrubCreatedKeyframesRef.current.clear()
     promotedVectorDragIdsRef.current.clear()
   }, [promotedVectorDragIdsRef, selectKeyframes, valueScrubCreatedKeyframesRef])
+
+  useEffect(
+    () => () => {
+      if (dragActiveRef.current) {
+        useSessionStore.getState().rollbackTransaction()
+        dragActiveRef.current = false
+      }
+    },
+    [],
+  )
 
   const handleKeyframeMove = useCallback(
     (ref: KeyframeRef, newFrame: number, newValue: number) => {

@@ -22,7 +22,7 @@ import type { TimelineItem } from '@/types/timeline'
 import { canHoldMotionBlur, DEFAULT_SHUTTER_DEGREES } from '@/studio/motion-blur/settings'
 import type { MotionBlurSettings } from '@/studio/motion-blur/types'
 import { canHoldSpeedCurve, toSpeedKeyCommands } from '@/studio/speed/actions'
-import { averageSpeed, type SpeedKey } from '@/studio/speed/curve'
+import { areaAt, averageSpeed, type SpeedKey } from '@/studio/speed/curve'
 import { normalizeSpeedCurve } from '@/studio/speed/normalize'
 import { toRate } from '@/studio/time'
 import { SMOOTH_EDIT_DEFAULTS, SMOOTH_EDIT_MIN_FRAMES, smoothEditCurve } from './curve'
@@ -62,7 +62,13 @@ export function smoothEditLength(
 ): number {
   const peak = options.peak ?? SMOOTH_EDIT_DEFAULTS.peak
   const slow = options.slow ?? SMOOTH_EDIT_DEFAULTS.slow
-  const shape = normalizeSpeedCurve(smoothEditCurve(startFrames, peak, slow), startFrames)
+  const raw = smoothEditCurve(startFrames, peak, slow)
+  const roundedKeys: SpeedKey[] = raw.keys.map((key) => ({
+    ...key,
+    frame: Math.round(key.frame),
+    speed: toHundredth(key.speed),
+  }))
+  const shape = normalizeSpeedCurve({ keys: roundedKeys }, startFrames)
   if (shape === undefined) return Math.round(startFrames)
   const source = toRate(sourceFps)
   const project = toRate(projectFps)
@@ -183,10 +189,17 @@ export async function smoothEditClip(
 
   const timelineFps = useTimelineSettingsStore.getState().fps || 30
   const sourceFps = start.sourceFps ?? timelineFps
+  const existingCurveSpan =
+    start.type === 'video' && start.speedCurve
+      ? Math.floor((areaAt(start.speedCurve, start.durationInFrames) * sourceFps) / timelineFps)
+      : undefined
   const sourceSpan =
     start.sourceStart !== undefined && start.sourceEnd !== undefined
       ? Math.max(1, start.sourceEnd - start.sourceStart)
-      : Math.max(1, (start.durationInFrames * (start.speed ?? 1) * sourceFps) / timelineFps)
+      : Math.max(
+          1,
+          existingCurveSpan ?? (start.durationInFrames * (start.speed ?? 1) * sourceFps) / timelineFps,
+        )
   const rawCurve = smoothEditCurve(start.durationInFrames, peak, slow)
   const expectedLength = smoothEditLength(
     start.durationInFrames,

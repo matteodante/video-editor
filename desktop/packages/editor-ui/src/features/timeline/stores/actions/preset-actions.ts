@@ -19,11 +19,18 @@ import {
   cloneMotionAnimationLayer,
   type PresetIncompatibilityReason,
 } from '@/features/timeline/deps/keyframe-editors'
+import type { EditorCommand } from '@editor/host-bridge'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore, type KeyframeAddPayload } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useSessionStore } from '../session-store'
-import { canAddKeyframeAtFrame, getLogger } from './shared'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import {
+  buildSetItemKeyframesCommands,
+  canAddKeyframeAtFrame,
+  getLogger,
+  serializeItemsForSession,
+  submitTyped,
+} from './shared'
 
 export interface ApplyAnimationPresetResult {
   applied: number
@@ -186,6 +193,7 @@ export function applyAnimationPreset(
   }
 
   useSessionStore.getState().beginTransaction()
+  try {
   const applicationId = crypto.randomUUID()
   const source: AnimationKeyframeSource = {
     applicationId,
@@ -400,6 +408,27 @@ export function applyAnimationPreset(
   }
 
   if (applied > 0 || addedEffects > 0 || appliedProcedural > 0) {
+    const compId = getActiveSessionCompositionId()
+    const cmds: EditorCommand[] = []
+    if (addedEffects > 0 || appliedProcedural > 0) {
+      const updated = useItemsStore.getState().itemById[targetItemId]
+      if (updated) {
+        cmds.push({
+          op: 'upsertItems',
+          composition_id: compId,
+          items_json: serializeItemsForSession([updated]),
+          repair_transitions: false,
+        })
+      }
+    }
+    if (applied > 0) {
+      cmds.push(...buildSetItemKeyframesCommands([targetItemId], compId))
+    }
+    if (cmds.length > 0) {
+      submitTyped('APPLY_ANIMATION_PRESET', cmds, {
+        payload: { targetItemId, presetId: preset.id },
+      })
+    }
     useTimelineSettingsStore.getState().markDirty()
     useSessionStore
       .getState()
@@ -410,4 +439,8 @@ export function applyAnimationPreset(
   }
 
   return { applied, addedEffects, appliedProcedural, skipped, incompatible: false }
+  } catch (err) {
+    useSessionStore.getState().rollbackTransaction()
+    throw err
+  }
 }

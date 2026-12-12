@@ -1,8 +1,12 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type { AdjustmentItem } from '@/types/timeline'
 import type { VisualEffect } from '@/types/effects'
 import {
-  executeTimelineCommand,
+  getActiveSessionCompositionId,
+  serializeItemsForSession,
+  serializeTracksForSession,
   useItemsStore,
+  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import {
@@ -86,17 +90,54 @@ export function addAdjustmentLayer(
     label,
   })
 
-  executeTimelineCommand(
-    'ADD_ADJUSTMENT_LAYER',
-    () => {
-      const store = useItemsStore.getState()
-      if (createdTrack) {
-        store.setTracks([...store.tracks, targetTrack])
-      }
-      store._addItem(adjustmentItem)
-      useTimelineSettingsStore.getState().markDirty()
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = []
+  if (createdTrack) {
+    commands.push({
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession([...tracks, targetTrack]),
+      prune_orphans: false,
+    })
+  }
+  commands.push({
+    op: 'upsertItems',
+    composition_id: compId,
+    items_json: serializeItemsForSession([adjustmentItem]),
+    repair_transitions: false,
+  })
+  useSessionStore.getState().submitTypedCommand(
+    commands,
+    {
+      type: 'ADD_ADJUSTMENT_LAYER',
+      payload: { itemId: adjustmentItem.id, trackCreated: createdTrack },
     },
-    { itemId: adjustmentItem.id, trackCreated: createdTrack },
+    {
+      seed: {
+        ...(createdTrack
+          ? {
+              tracksById: {
+                [targetTrack.id]: {
+                  name: targetTrack.name,
+                  kind: targetTrack.kind,
+                  height: targetTrack.height,
+                },
+              },
+            }
+          : {}),
+        itemsById: {
+          [adjustmentItem.id]: { label: adjustmentItem.label },
+        },
+      },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        if (createdTrack) {
+          store.setTracks([...store.tracks, targetTrack])
+        }
+        store._addItem(adjustmentItem)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
   selectItems([adjustmentItem.id])
   return true

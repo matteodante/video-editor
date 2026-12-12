@@ -361,8 +361,8 @@ describe('i18n 10-locale completeness for new toolbar keys', () => {
   })
 })
 
-describe('applyJsonPatch item helper (Rust apply_compat_json_patch envelope)', () => {
-  it('emits { ops: [{ op: "upsert", in: "items", value }] } merging onto lastCommittedDoc item', () => {
+describe('upsertItems item helper (item-patch.ts)', () => {
+  it('emits an upsertItems JSON array merging onto lastCommittedDoc item', () => {
     const prevDoc = useSessionStore.getState().lastCommittedDoc
     try {
       useSessionStore.setState({
@@ -409,17 +409,12 @@ describe('applyJsonPatch item helper (Rust apply_compat_json_patch envelope)', (
         null,
       )
       expect(rootPatchJson).not.toBeNull()
-      const rootParsed = JSON.parse(rootPatchJson!) as {
-        ops: Array<{ op: string; in: string; composition?: string; value: Record<string, unknown> }>
-      }
-      expect(rootParsed.ops).toHaveLength(1)
-      expect(rootParsed.ops[0]?.op).toBe('upsert')
-      expect(rootParsed.ops[0]?.in).toBe('items')
-      expect(rootParsed.ops[0]?.composition).toBeUndefined()
-      expect(rootParsed.ops[0]?.value.id).toBe('shape-1')
-      expect(rootParsed.ops[0]?.value.type).toBe('shape')
-      expect(rootParsed.ops[0]?.value.fillColor).toBe('#3b82f6')
-      expect(rootParsed.ops[0]?.value.autoOrient).toBe('along-path')
+      const rootParsed = JSON.parse(rootPatchJson!) as Array<Record<string, unknown>>
+      expect(rootParsed).toHaveLength(1)
+      expect(rootParsed[0]?.id).toBe('shape-1')
+      expect(rootParsed[0]?.type).toBe('shape')
+      expect(rootParsed[0]?.fillColor).toBe('#3b82f6')
+      expect(rootParsed[0]?.autoOrient).toBe('along-path')
 
       const compPatchJson = buildItemFieldPatchJson(
         'sub-item-1',
@@ -428,13 +423,11 @@ describe('applyJsonPatch item helper (Rust apply_compat_json_patch envelope)', (
         'comp-sub',
       )
       expect(compPatchJson).not.toBeNull()
-      const compParsed = JSON.parse(compPatchJson!) as {
-        ops: Array<{ op: string; in: string; composition?: string; value: Record<string, unknown> }>
-      }
-      expect(compParsed.ops).toHaveLength(1)
-      expect(compParsed.ops[0]?.composition).toBe('comp-sub')
-      expect(compParsed.ops[0]?.value.shapeType).toBe('ellipse')
-      expect(compParsed.ops[0]?.value.autoOrient).toBe('toward-camera')
+      const compParsed = JSON.parse(compPatchJson!) as Array<Record<string, unknown>>
+      expect(compParsed).toHaveLength(1)
+      expect(compParsed[0]?.id).toBe('sub-item-1')
+      expect(compParsed[0]?.shapeType).toBe('ellipse')
+      expect(compParsed[0]?.autoOrient).toBe('toward-camera')
     } finally {
       useSessionStore.setState({ lastCommittedDoc: prevDoc })
     }

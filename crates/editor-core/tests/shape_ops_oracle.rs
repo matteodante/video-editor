@@ -525,6 +525,7 @@ fn auto_orient_tangent_accuracy_within_0_01_degrees() {
             Some(Spatial {
                 in_tangent: Some([-tx, -ty]),
                 out_tangent: Some([tx, ty]),
+                continuous: None,
             }),
         ));
     }
@@ -565,6 +566,7 @@ fn auto_orient_tangent_accuracy_within_0_01_degrees() {
             Some(Spatial {
                 in_tangent: Some([-tx, -ty]),
                 out_tangent: Some([tx, ty]),
+                continuous: None,
             }),
         ));
     }
@@ -603,6 +605,7 @@ fn auto_orient_tangent_accuracy_within_0_01_degrees() {
             Some(Spatial {
                 in_tangent: None,
                 out_tangent: Some([c1[0] - p0[0], c1[1] - p0[1]]),
+                continuous: None,
             }),
         ),
         UnifiedKeyframe::vec2(
@@ -615,6 +618,7 @@ fn auto_orient_tangent_accuracy_within_0_01_degrees() {
             Some(Spatial {
                 in_tangent: Some([c2[0] - p3[0], c2[1] - p3[1]]),
                 out_tangent: None,
+                continuous: None,
             }),
         ),
     ];

@@ -573,6 +573,7 @@ fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
             Some(Spatial {
                 in_tangent: None,
                 out_tangent: Some([50.0, -100.0]),
+                continuous: None,
             }),
         ),
         UnifiedKeyframe::vec2(
@@ -585,6 +586,7 @@ fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
             Some(Spatial {
                 in_tangent: Some([-800.0, -600.0]),
                 out_tangent: None,
+                continuous: None,
             }),
         ),
     ];
@@ -628,6 +630,7 @@ fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
             Some(Spatial {
                 in_tangent: None,
                 out_tangent: Some([100.0, 300.0]),
+                continuous: None,
             }),
         ),
         UnifiedKeyframe::vec2(
@@ -640,6 +643,7 @@ fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
             Some(Spatial {
                 in_tangent: Some([-100.0, 300.0]),
                 out_tangent: None,
+                continuous: None,
             }),
         ),
     ];

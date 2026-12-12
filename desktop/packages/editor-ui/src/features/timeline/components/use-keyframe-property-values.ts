@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type RefObject } from 'react'
+import type { EditorCommand } from '@editor/host-bridge'
 import { buildVectorPromotionPlan } from '@/features/timeline/deps/keyframes'
 import { getEditorVectorKeyframeId } from '@/features/timeline/deps/keyframes-contract'
 import {
@@ -6,9 +7,14 @@ import {
   type EffectPropertyResetPlan,
 } from '@/features/timeline/utils/effect-property-reset'
 import * as timelineActions from '../stores/actions'
+import {
+  buildSetItemKeyframesCommands,
+  serializeItemsForSession,
+  submitTyped,
+} from '../stores/actions/shared'
 import { useItemsStore } from '../stores/items-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
-import { useSessionStore } from '../stores/session-store'
+import { getActiveSessionCompositionId } from '../stores/session-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import {
   buildCurrentPropertyValues,
@@ -330,24 +336,39 @@ export function useKeyframePropertyValues({
       const hasValueChanges = resetPlan.effectUpdates.length > 0
       if (!hasKeyframes && !hasValueChanges) return
 
-      useSessionStore.getState().execute(
-        {
-          type: 'RESET_EFFECT_PROPERTIES',
-          payload: { count: resetPlan.resettableProperties.length },
-        },
-        () => {
-          for (const property of resetPlan.resettableProperties) {
-            _removeKeyframesForProperty(selectedItemForEditor.id, property)
-          }
-          for (const update of resetPlan.effectUpdates) {
-            useItemsStore.getState()._updateEffect(selectedItemForEditor.id, update.effectId, {
-              effect: update.effect,
-            })
-          }
+      for (const property of resetPlan.resettableProperties) {
+        _removeKeyframesForProperty(selectedItemForEditor.id, property)
+      }
+      for (const update of resetPlan.effectUpdates) {
+        useItemsStore.getState()._updateEffect(selectedItemForEditor.id, update.effectId, {
+          effect: update.effect,
+        })
+      }
+
+      const compId = getActiveSessionCompositionId()
+      const commands: EditorCommand[] = []
+      if (hasValueChanges) {
+        const updatedItem = useItemsStore.getState().itemById[selectedItemForEditor.id]
+        if (updatedItem) {
+          commands.push({
+            op: 'upsertItems',
+            composition_id: compId,
+            items_json: serializeItemsForSession([updatedItem]),
+            repair_transitions: false,
+          })
+        }
+      }
+      if (hasKeyframes) {
+        commands.push(...buildSetItemKeyframesCommands([selectedItemForEditor.id], compId))
+      }
+
+      submitTyped('RESET_EFFECT_PROPERTIES', commands, {
+        payload: { count: resetPlan.resettableProperties.length },
+        optimisticApply: () => {
           selectKeyframes(selectedKeyframes.filter((ref) => !propertySet.has(ref.property)))
           useTimelineSettingsStore.getState().markDirty()
         },
-      )
+      })
     },
     [_removeKeyframesForProperty, selectKeyframes, selectedItemForEditor, selectedKeyframes],
   )

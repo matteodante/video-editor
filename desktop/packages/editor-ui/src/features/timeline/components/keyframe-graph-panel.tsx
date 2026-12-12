@@ -32,9 +32,11 @@ import {
 } from '@/features/timeline/deps/keyframe-editors'
 import { usePropertyLinkPickWhip } from '@/features/timeline/hooks/use-property-link-pick-whip'
 import { bakeMotionToKeyframes } from '../stores/actions/motion-modifier-actions'
+import { updateKeyframes } from '../stores/actions/keyframe-actions'
 import { resolveTransform, getSourceDimensions } from '@/features/timeline/deps/composition-runtime'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
+import { useSessionStore } from '../stores/session-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { perfMarkRender } from '@/shared/logging/perf-marks'
 import {
@@ -51,7 +53,12 @@ import { useKeyframeDragCommands } from './use-keyframe-drag-commands'
 import { useKeyframeScrubAdd } from './use-keyframe-scrub-add'
 import { useKeyframePropertyValues } from './use-keyframe-property-values'
 import { buildDopesheetEditorProps } from './build-dopesheet-editor-props'
-import type { AnimatableProperty, DirectLinkableProperty, EasingType } from '@/types/keyframe'
+import type {
+  AnimatableProperty,
+  DirectLinkableProperty,
+  EasingConfig,
+  EasingType,
+} from '@/types/keyframe'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 import { getDirectPropertyLinks } from '@/types/keyframe'
@@ -596,18 +603,28 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
         copiedEaseCurve,
         canvas.fps,
       )
-      for (const update of updates) {
-        applyVectorKeyframeUpdates(
-          {
-            itemId: selectedItemForEditor.id,
-            property: activeVectorRow.proxyProperty,
-            keyframeId: update.keyframeId,
-          },
-          { temporalEase: update.temporalEase },
-          true,
-        )
-      }
       if (updates.length > 0) {
+        useSessionStore.getState().beginTransaction()
+        try {
+          for (const update of updates) {
+            applyVectorKeyframeUpdates(
+              {
+                itemId: selectedItemForEditor.id,
+                property: activeVectorRow.proxyProperty,
+                keyframeId: update.keyframeId,
+              },
+              { temporalEase: update.temporalEase },
+              true,
+            )
+          }
+          useSessionStore.getState().commitTransaction({
+            type: 'PASTE_EASE_CURVE',
+            payload: { itemId: selectedItemForEditor.id, count: updates.length },
+          })
+        } catch (err) {
+          useSessionStore.getState().rollbackTransaction()
+          throw err
+        }
         toast.success(
           t('shapes.graph.easePasted', {
             defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',
@@ -618,28 +635,37 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
       return
     }
     if (selectedEditorKeyframes.length === 0) return
-    let pastedCount = 0
+    const scalarBatch: Array<{
+      itemId: string
+      property: AnimatableProperty
+      keyframeId: string
+      updates: { easing: EasingType; easingConfig?: EasingConfig }
+    }> = []
     for (const [prop, kfs] of Object.entries(keyframesByProperty)) {
       if (!kfs?.length) continue
       const updates = pasteEaseToScalarKeyframes(kfs, selectedKeyframeIds, copiedEaseCurve)
       for (const update of updates) {
-        _updateKeyframe(selectedItemForEditor.id, prop as AnimatableProperty, update.keyframeId, {
-          easing: update.easing,
-          easingConfig: update.easingConfig,
+        scalarBatch.push({
+          itemId: selectedItemForEditor.id,
+          property: prop as AnimatableProperty,
+          keyframeId: update.keyframeId,
+          updates: {
+            easing: update.easing,
+            easingConfig: update.easingConfig,
+          },
         })
-        pastedCount += 1
       }
     }
-    if (pastedCount > 0) {
+    if (scalarBatch.length > 0) {
+      updateKeyframes(scalarBatch)
       toast.success(
         t('shapes.graph.easePasted', {
           defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',
-          count: pastedCount,
+          count: scalarBatch.length,
         }),
       )
     }
   }, [
-    _updateKeyframe,
     activeVectorRow,
     applyVectorKeyframeUpdates,
     canvas.fps,

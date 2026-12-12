@@ -25,12 +25,6 @@ export function getLogger() {
   return createLogger('TimelineActions')
 }
 
-export function execute<T>(type: string, action: () => T, payload?: Record<string, unknown>): T {
-  return withPerfMeasure(`tl.action.${type}`, () =>
-    useSessionStore.getState().execute({ type, payload }, action),
-  )
-}
-
 export function submitTyped<T = void>(
   type: string,
   command: EditorCommand | readonly EditorCommand[],
@@ -63,6 +57,23 @@ export function serializeItemsForSession(items: readonly TimelineItem[]): string
 
 export function serializeItemKeyframesForSession(kf: ItemKeyframes): string {
   return JSON.stringify(uiKeyframesToCanonical21([kf])[0])
+}
+
+export function buildSetItemKeyframesCommands(
+  itemIds: Iterable<string>,
+  compositionId: string | undefined,
+): EditorCommand[] {
+  const uniqueIds = Array.from(new Set(itemIds))
+  const byId = useKeyframesStore.getState().keyframesByItemId
+  return uniqueIds.map((itemId) => {
+    const kf = byId[itemId]
+    return {
+      op: 'setItemKeyframes',
+      composition_id: compositionId,
+      item_id: itemId,
+      keyframes_json: kf ? serializeItemKeyframesForSession(kf) : null,
+    }
+  })
 }
 
 export function serializeCompositionForSession(comp: SubComposition): string {

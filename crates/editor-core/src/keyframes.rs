@@ -59,10 +59,12 @@ pub struct TemporalHandle {
 pub struct Spatial {
     pub in_tangent: Option<[f64; 2]>,
     pub out_tangent: Option<[f64; 2]>,
+    pub continuous: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnifiedKeyframe {
+    pub id: Option<String>,
     pub frame: f64,
     pub value: PropertyValue,
     pub easing: Easing,
@@ -70,11 +72,13 @@ pub struct UnifiedKeyframe {
     pub ease_in: Option<TemporalHandle>,
     pub ease_out: Option<TemporalHandle>,
     pub spatial: Option<Spatial>,
+    pub source: Option<crate::project::MetadataValue>,
 }
 
 impl UnifiedKeyframe {
     pub fn scalar(frame: f64, value: f64, easing: Easing, config: Option<EasingConfig>) -> Self {
         Self {
+            id: None,
             frame,
             value: PropertyValue::Scalar(value),
             easing,
@@ -82,6 +86,7 @@ impl UnifiedKeyframe {
             ease_in: None,
             ease_out: None,
             spatial: None,
+            source: None,
         }
     }
 
@@ -95,6 +100,7 @@ impl UnifiedKeyframe {
         spatial: Option<Spatial>,
     ) -> Self {
         Self {
+            id: None,
             frame,
             value: PropertyValue::Vec2(value),
             easing,
@@ -102,6 +108,7 @@ impl UnifiedKeyframe {
             ease_in,
             ease_out,
             spatial,
+            source: None,
         }
     }
 }

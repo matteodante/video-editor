@@ -433,6 +433,8 @@ fn motion_layers_modifiers_and_temporal_handles_invalidate_node_hash() {
     p_mod.timeline.layers[0]
         .motion_modifiers
         .push(crate::motion::MotionModifier {
+            version: None,
+            id: String::new(),
             kind: crate::motion::MotionModifierKind::Sway,
             enabled: true,
             amplitude: 12.0,
@@ -454,6 +456,7 @@ fn motion_layers_modifiers_and_temporal_handles_invalidate_node_hash() {
     kf.lanes.push(crate::keyframes::KeyframeLane {
         property: editor_types::property::PropertyId::X,
         keyframes: vec![crate::keyframes::UnifiedKeyframe {
+            id: None,
             frame: 0.0,
             value: editor_types::property::PropertyValue::Scalar(10.0),
             easing: crate::keyframes::Easing::Linear,
@@ -466,7 +469,9 @@ fn motion_layers_modifiers_and_temporal_handles_invalidate_node_hash() {
             spatial: Some(crate::keyframes::Spatial {
                 in_tangent: Some([1.0, 2.0]),
                 out_tangent: None,
+                continuous: None,
             }),
+            source: None,
         }],
     });
     p1.timeline.keyframes.insert(layer_id.clone(), kf);
@@ -476,6 +481,7 @@ fn motion_layers_modifiers_and_temporal_handles_invalidate_node_hash() {
         Some(crate::keyframes::Spatial {
             in_tangent: Some([9.0, 2.0]),
             out_tangent: None,
+            continuous: None,
         });
     let g_kf2 = compile_render_graph(&p1, 5, (640, 360), 1, false, &fp).expect("g_kf2");
     assert_ne!(

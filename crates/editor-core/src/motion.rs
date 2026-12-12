@@ -21,7 +21,11 @@ pub struct MotionLayerTrack {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotionAnimationLayer {
+    pub id: String,
+    pub name: String,
     pub enabled: bool,
+    pub source: Option<String>,
+    pub source_preset_id: Option<String>,
     pub tracks: Vec<MotionLayerTrack>,
 }
 
@@ -46,6 +50,8 @@ pub struct MotionModifierChannelGains {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotionModifier {
+    pub version: Option<u32>,
+    pub id: String,
     pub kind: MotionModifierKind,
     pub enabled: bool,
     pub amplitude: f64,

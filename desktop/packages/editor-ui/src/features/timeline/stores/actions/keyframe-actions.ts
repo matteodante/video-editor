@@ -1,6 +1,7 @@
 import type {
   AnimatableProperty,
   EasingType,
+  ItemKeyframes,
   Keyframe,
   KeyframeRef,
   DirectLinkableProperty,
@@ -21,13 +22,73 @@ import type { AutoKeyframeOperation } from '@/features/timeline/deps/keyframes'
 import { useKeyframesStore } from '../keyframes-store'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { execute, getLogger, canAddKeyframeAtFrame } from './shared'
+import { getActiveSessionCompositionId } from '../session-store'
+import {
+  buildSetItemKeyframesCommands,
+  canAddKeyframeAtFrame,
+  getLogger,
+  recordUi,
+  serializeItemKeyframesForSession,
+  submitTyped,
+} from './shared'
 import { buildEasingConfig, cleanupTrimmedKeyframes } from '@/features/timeline/deps/keyframes'
 import {
   hasTransformParentDependency,
   isTransformParentInheritedProperty,
   wouldCreateItemDependencyCycle,
 } from '@/shared/utils/transform-parenting'
+
+function canonicalItemKeyframesJson(kf: ItemKeyframes | undefined): string | null {
+  if (!kf) return null
+  const hasContent =
+    kf.properties.some((p) => p.keyframes.length > 0) ||
+    (kf.vectorProperties?.some((p) => p.keyframes.length > 0) ?? false) ||
+    (kf.propertyLinks?.length ?? 0) > 0 ||
+    (kf.expressions?.length ?? 0) > 0 ||
+    (kf.controls?.length ?? 0) > 0
+  if (!hasContent) return null
+  return serializeItemKeyframesForSession(kf)
+}
+
+function snapshotItemKeyframesJson(itemIds: Iterable<string>): Map<string, string | null> {
+  const byId = useKeyframesStore.getState().keyframesByItemId
+  const snapshot = new Map<string, string | null>()
+  for (const id of itemIds) {
+    if (snapshot.has(id)) continue
+    snapshot.set(id, canonicalItemKeyframesJson(byId[id]))
+  }
+  return snapshot
+}
+
+function changedKeyframeItemIds(before: Map<string, string | null>): string[] {
+  const byId = useKeyframesStore.getState().keyframesByItemId
+  const changed: string[] = []
+  for (const [id, prevJson] of before) {
+    const nextJson = canonicalItemKeyframesJson(byId[id])
+    if (nextJson !== prevJson) changed.push(id)
+  }
+  return changed
+}
+
+function submitKeyframesMutation<T>(
+  type: string,
+  touchedIds: Iterable<string>,
+  mutate: () => T,
+  payload?: Record<string, unknown>,
+): T {
+  const before = snapshotItemKeyframesJson(touchedIds)
+  const result = mutate()
+  const changedIds = changedKeyframeItemIds(before)
+  if (changedIds.length === 0) return result
+  const compId = getActiveSessionCompositionId()
+  submitTyped(type, buildSetItemKeyframesCommands(changedIds, compId), {
+    payload,
+    optimisticApply: () => {
+      useTimelineSettingsStore.getState().markDirty()
+    },
+  })
+  return result
+}
 
 export function addKeyframe(
   itemId: string,
@@ -41,13 +102,10 @@ export function addKeyframe(
     return ''
   }
 
-  return execute(
+  return submitKeyframesMutation(
     'ADD_KEYFRAME',
-    () => {
-      const id = useKeyframesStore.getState()._addKeyframe(itemId, property, frame, value, easing)
-      useTimelineSettingsStore.getState().markDirty()
-      return id
-    },
+    [itemId],
+    () => useKeyframesStore.getState()._addKeyframe(itemId, property, frame, value, easing),
     { itemId, property, frame },
   )
 }
@@ -79,11 +137,11 @@ export function setDirectPropertyLink(itemId: string, link: DirectPropertyLink):
     return
   }
 
-  execute(
+  submitKeyframesMutation(
     'SET_DIRECT_PROPERTY_LINK',
+    [itemId],
     () => {
       useKeyframesStore.getState()._setDirectPropertyLink(itemId, link)
-      useTimelineSettingsStore.getState().markDirty()
     },
     {
       itemId,
@@ -95,11 +153,11 @@ export function setDirectPropertyLink(itemId: string, link: DirectPropertyLink):
 }
 
 export function removeDirectPropertyLink(itemId: string, property: DirectLinkableProperty): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_DIRECT_PROPERTY_LINK',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeDirectPropertyLink(itemId, property)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property },
   )
@@ -122,22 +180,22 @@ export function setPropertyExpression(
     enabled,
     language: 'ae',
   }
-  execute(
+  submitKeyframesMutation(
     'SET_PROPERTY_EXPRESSION',
+    [itemId],
     () => {
       useKeyframesStore.getState()._setPropertyExpression(itemId, expression)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property: expression.targetProperty, enabled: expression.enabled },
   )
 }
 
 export function removePropertyExpression(itemId: string, property: DirectLinkableProperty): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_PROPERTY_EXPRESSION',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removePropertyExpression(itemId, property)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property },
   )
@@ -157,13 +215,10 @@ export function upsertVectorKeyframe(
     return ''
   }
 
-  return execute(
+  return submitKeyframesMutation(
     'UPSERT_VECTOR_KEYFRAME',
-    () => {
-      const id = useKeyframesStore.getState()._upsertVectorKeyframe(itemId, property, input)
-      useTimelineSettingsStore.getState().markDirty()
-      return id
-    },
+    [itemId],
+    () => useKeyframesStore.getState()._upsertVectorKeyframe(itemId, property, input),
     { itemId, property, frame: input.frame },
   )
 }
@@ -184,11 +239,11 @@ export function updateVectorKeyframe(
     return
   }
 
-  execute(
+  submitKeyframesMutation(
     'UPDATE_VECTOR_KEYFRAME',
+    [itemId],
     () => {
       useKeyframesStore.getState()._updateVectorKeyframe(itemId, property, keyframeId, updates)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property, keyframeId },
   )
@@ -199,11 +254,11 @@ export function removeVectorKeyframe(
   property: VectorAnimatableProperty,
   keyframeId: string,
 ): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_VECTOR_KEYFRAME',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeVectorKeyframe(itemId, property, keyframeId)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property, keyframeId },
   )
@@ -214,13 +269,13 @@ export function promoteTransformToVector(
   vectorProperty: VectorPropertyKeyframes,
   removeScalarProperties: readonly TransformAnimatableProperty[],
 ): void {
-  execute(
+  submitKeyframesMutation(
     'PROMOTE_TRANSFORM_TO_VECTOR',
+    [itemId],
     () => {
       useKeyframesStore
         .getState()
         ._replaceScalarPropertiesWithVectorProperty(itemId, vectorProperty, removeScalarProperties)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property: vectorProperty.property },
   )
@@ -235,16 +290,64 @@ export function setVectorDimensionsSeparated(
     vectorProperty?: VectorPropertyKeyframes
   } = {},
 ): void {
-  execute(
-    separated ? 'SEPARATE_VECTOR_DIMENSIONS' : 'COMBINE_VECTOR_DIMENSIONS',
+  const commandType = separated ? 'SEPARATE_VECTOR_DIMENSIONS' : 'COMBINE_VECTOR_DIMENSIONS'
+  const before = snapshotItemKeyframesJson([itemId])
+  const beforeSeparated = [
+    ...(useKeyframesStore.getState().keyframesByItemId[itemId]?.separatedVectorProperties ?? []),
+  ]
+  useKeyframesStore.getState()._setVectorDimensionsSeparated(itemId, property, {
+    separated,
+    ...conversion,
+  })
+  const changedIds = changedKeyframeItemIds(before)
+  if (changedIds.length > 0) {
+    const compId = getActiveSessionCompositionId()
+    submitTyped(commandType, buildSetItemKeyframesCommands(changedIds, compId), {
+      payload: { itemId, property, separated },
+      optimisticApply: () => {
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    })
+    return
+  }
+  const afterSeparated = [
+    ...(useKeyframesStore.getState().keyframesByItemId[itemId]?.separatedVectorProperties ?? []),
+  ]
+  if (JSON.stringify(beforeSeparated) === JSON.stringify(afterSeparated)) return
+  const restoreSeparated = (nextList: VectorAnimatableProperty[]) => {
+    const store = useKeyframesStore.getState()
+    const existing = store.keyframesByItemId[itemId]
+    if (existing) {
+      store.setKeyframes(
+        store.keyframes.map((entry) =>
+          entry.itemId === itemId
+            ? { ...entry, separatedVectorProperties: [...nextList] }
+            : entry,
+        ),
+      )
+    } else if (nextList.length > 0) {
+      store.setKeyframes([
+        ...store.keyframes,
+        {
+          itemId,
+          animationVersion: 2,
+          properties: [],
+          separatedVectorProperties: [...nextList],
+        },
+      ])
+    }
+    useTimelineSettingsStore.getState().markDirty()
+  }
+  recordUi(
+    commandType,
     () => {
-      useKeyframesStore.getState()._setVectorDimensionsSeparated(itemId, property, {
-        separated,
-        ...conversion,
-      })
       useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property, separated },
+    {
+      undo: () => restoreSeparated(beforeSeparated),
+      redo: () => restoreSeparated(afterSeparated),
+    },
   )
 }
 
@@ -267,13 +370,10 @@ export function addKeyframes(payloads: KeyframeAddPayload[]): string[] {
     })
   }
 
-  return execute(
+  return submitKeyframesMutation(
     'ADD_KEYFRAMES',
-    () => {
-      const ids = useKeyframesStore.getState()._addKeyframes(validPayloads)
-      useTimelineSettingsStore.getState().markDirty()
-      return ids
-    },
+    validPayloads.map((p) => p.itemId),
+    () => useKeyframesStore.getState()._addKeyframes(validPayloads),
     { count: validPayloads.length },
   )
 }
@@ -325,8 +425,15 @@ export function applyMotionPresetKeyframes(
     return []
   }
 
-  return execute(
+  const touchedIds = [
+    ...clearProperties.map((clear) => clear.itemId),
+    ...validPayloads.map((p) => p.itemId),
+    ...vectorApplies.map((apply) => apply.itemId),
+  ]
+
+  return submitKeyframesMutation(
     'APPLY_MOTION_PRESET_KEYFRAMES',
+    touchedIds,
     () => {
       const keyframesStore = useKeyframesStore.getState()
       for (const clear of clearProperties) {
@@ -384,7 +491,6 @@ export function applyMotionPresetKeyframes(
           VECTOR_SCALAR_PROPERTIES[apply.property],
         )
       }
-      useTimelineSettingsStore.getState().markDirty()
       return ids
     },
     {
@@ -411,11 +517,11 @@ export function updateKeyframe(
     return
   }
 
-  execute(
+  submitKeyframesMutation(
     'UPDATE_KEYFRAME',
+    [itemId],
     () => {
       useKeyframesStore.getState()._updateKeyframe(itemId, property, keyframeId, updates)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property, keyframeId },
   )
@@ -443,11 +549,11 @@ export function updateKeyframes(updates: KeyframeUpdatePayload[]): void {
 
   if (validUpdates.length === 0) return
 
-  execute(
+  submitKeyframesMutation(
     'UPDATE_KEYFRAMES',
+    validUpdates.map((u) => u.itemId),
     () => {
       useKeyframesStore.getState()._updateKeyframes(validUpdates)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { count: validUpdates.length },
   )
@@ -456,11 +562,11 @@ export function updateKeyframes(updates: KeyframeUpdatePayload[]): void {
 export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[]): void {
   if (operations.length === 0) return
 
-  execute(
+  submitKeyframesMutation(
     'APPLY_AUTO_KEYFRAME_OPERATIONS',
+    operations.map((op) => op.itemId),
     () => {
       const keyframesStore = useKeyframesStore.getState()
-      let changed = false
 
       for (const operation of operations) {
         if (operation.type === 'vector-update') {
@@ -470,7 +576,6 @@ export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[])
             operation.keyframeId,
             operation.updates,
           )
-          changed = true
           continue
         }
 
@@ -488,7 +593,6 @@ export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[])
             value: operation.value,
             easing: operation.easing,
           })
-          changed = true
           continue
         }
 
@@ -499,7 +603,6 @@ export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[])
             operation.keyframeId,
             operation.updates,
           )
-          changed = true
           continue
         }
 
@@ -519,11 +622,6 @@ export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[])
           operation.value,
           operation.easing,
         )
-        changed = true
-      }
-
-      if (changed) {
-        useTimelineSettingsStore.getState().markDirty()
       }
     },
     { count: operations.length },
@@ -535,63 +633,64 @@ export function removeKeyframe(
   property: AnimatableProperty,
   keyframeId: string,
 ): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_KEYFRAME',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeKeyframe(itemId, property, keyframeId)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property, keyframeId },
   )
 }
 
 export function removeKeyframesForItem(itemId: string): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_KEYFRAMES_FOR_ITEM',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeKeyframesForItem(itemId)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId },
   )
 }
 
 export function removeKeyframesForProperty(itemId: string, property: AnimatableProperty): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_KEYFRAMES_FOR_PROPERTY',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeKeyframesForProperty(itemId, property)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, property },
   )
 }
 
 export function removePresetKeyframeApplication(itemId: string, applicationId: string): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_PRESET_KEYFRAME_APPLICATION',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeKeyframesByApplication(itemId, applicationId)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId, applicationId },
   )
 }
 
 export function removeManualKeyframes(itemId: string): void {
-  execute(
+  submitKeyframesMutation(
     'REMOVE_MANUAL_KEYFRAMES',
+    [itemId],
     () => {
       useKeyframesStore.getState()._removeManualKeyframes(itemId)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { itemId },
   )
 }
 
 export function trimAnimationToItemBounds(itemId: string): number {
-  return execute(
+  return submitKeyframesMutation(
     'TRIM_ANIMATION_TO_BOUNDS',
+    [itemId],
     () => {
       const item = useItemsStore.getState().itemById[itemId]
       const store = useKeyframesStore.getState()
@@ -610,7 +709,6 @@ export function trimAnimationToItemBounds(itemId: string): number {
           candidate.itemId === itemId ? result.itemKeyframes : candidate,
         ),
       )
-      useTimelineSettingsStore.getState().markDirty()
       return result.removedCount
     },
     { itemId },
@@ -620,11 +718,11 @@ export function trimAnimationToItemBounds(itemId: string): number {
 export function removeKeyframes(refs: KeyframeRef[]): void {
   if (refs.length === 0) return
 
-  execute(
+  submitKeyframesMutation(
     'REMOVE_KEYFRAMES',
+    refs.map((r) => r.itemId),
     () => {
       useKeyframesStore.getState()._removeKeyframes(refs)
-      useTimelineSettingsStore.getState().markDirty()
     },
     { count: refs.length },
   )
@@ -645,8 +743,9 @@ function resolveVectorPropertyForEasyEase(
 export function applyEasyEaseToKeyframes(refs: readonly KeyframeRef[]): number {
   if (refs.length === 0) return 0
 
-  return execute(
+  return submitKeyframesMutation(
     'EASY_EASE_KEYFRAMES',
+    refs.map((r) => r.itemId),
     () => {
       const keyframesStore = useKeyframesStore.getState()
       const scalarUpdates: KeyframeUpdatePayload[] = []
@@ -702,9 +801,6 @@ export function applyEasyEaseToKeyframes(refs: readonly KeyframeRef[]): number {
         keyframesStore._updateKeyframes(scalarUpdates)
       }
 
-      if (updatedCount > 0) {
-        useTimelineSettingsStore.getState().markDirty()
-      }
       return updatedCount
     },
     { count: refs.length },
