@@ -677,6 +677,115 @@ describe('engine-worker renderProjectFrame & preload', () => {
     })
   })
 
+  it('avoids macOS Keychain probes via safeStorage.isEncryptionAvailable when signed out or checking status', async () => {
+    const createHarness = (opts: {
+      userDataDir: string
+      platform: NodeJS.Platform
+      isEncryptionAvailable?: () => boolean
+      getSelectedStorageBackend?: () => string
+      fetch?: typeof fetch
+    }) => {
+      const handlers = new Map<string, (...args: unknown[]) => unknown>()
+      const isEncryptionAvailable = vi.fn(opts.isEncryptionAvailable ?? (() => true))
+      const encryptString = vi.fn((text: string) => Buffer.from(text, 'utf8'))
+      const decryptString = vi.fn((buf: Buffer) => buf.toString('utf8'))
+      registerShellAndCloudAuthIpc({
+        ipcMain: {
+          handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
+            handlers.set(ch, fn)
+          },
+        } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+        shell: { openExternal: vi.fn(async () => {}) },
+        safeStorage: {
+          isEncryptionAvailable,
+          encryptString,
+          decryptString,
+          ...(opts.getSelectedStorageBackend
+            ? { getSelectedStorageBackend: opts.getSelectedStorageBackend }
+            : {}),
+        },
+        userDataDir: opts.userDataDir,
+        cloudOrigin: 'https://cloud.example.com',
+        platform: opts.platform,
+        fetch: (opts.fetch ?? vi.fn()) as unknown as typeof fetch,
+      })
+      return {
+        call: (ch: string, ...args: unknown[]) => handlers.get(ch)!(null, ...args),
+        isEncryptionAvailable,
+        encryptString,
+        decryptString,
+      }
+    }
+
+    const emptyDir = await makeTempDir('cloud-auth-empty-')
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      const statusHarness = createHarness({ userDataDir: emptyDir, platform })
+      expect(await statusHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
+      expect(statusHarness.isEncryptionAvailable).not.toHaveBeenCalled()
+      expect(statusHarness.decryptString).not.toHaveBeenCalled()
+
+      const signOutHarness = createHarness({ userDataDir: emptyDir, platform })
+      await signOutHarness.call(CLOUD_AUTH_SIGN_OUT_CHANNEL)
+      expect(signOutHarness.isEncryptionAvailable).not.toHaveBeenCalled()
+      expect(signOutHarness.decryptString).not.toHaveBeenCalled()
+
+      const coldApiHarness = createHarness({ userDataDir: emptyDir, platform })
+      const unauth = (await coldApiHarness.call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
+        status: number
+      }
+      expect(unauth.status).toBe(401)
+      expect(coldApiHarness.isEncryptionAvailable).not.toHaveBeenCalled()
+      expect(coldApiHarness.decryptString).not.toHaveBeenCalled()
+      expect(coldApiHarness.encryptString).not.toHaveBeenCalled()
+    }
+
+    const tokenDir = await makeTempDir('cloud-auth-token-')
+    await fs.writeFile(
+      path.join(tokenDir, 'cloud-auth.bin'),
+      JSON.stringify({ token: 'disk-tok', email: 'pilot@example.com' }),
+      { mode: 0o600 },
+    )
+
+    const darwinHarness = createHarness({
+      userDataDir: tokenDir,
+      platform: 'darwin',
+      fetch: vi.fn(async () => new Response('{"ok":true}', { status: 200 })) as unknown as typeof fetch,
+    })
+    expect(await darwinHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: true })
+    expect(darwinHarness.isEncryptionAvailable).not.toHaveBeenCalled()
+    expect(darwinHarness.decryptString).not.toHaveBeenCalled()
+
+    const apiRes = (await darwinHarness.call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
+      status: number
+    }
+    expect(apiRes.status).toBe(200)
+    expect(darwinHarness.isEncryptionAvailable).toHaveBeenCalledTimes(1)
+    expect(darwinHarness.decryptString).toHaveBeenCalledTimes(1)
+
+    const winHarness = createHarness({
+      userDataDir: tokenDir,
+      platform: 'win32',
+      isEncryptionAvailable: () => false,
+    })
+    expect(await winHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
+    expect(winHarness.isEncryptionAvailable).toHaveBeenCalledTimes(1)
+
+    const linuxBasicHarness = createHarness({
+      userDataDir: tokenDir,
+      platform: 'linux',
+      getSelectedStorageBackend: () => 'basic_text',
+    })
+    expect(await linuxBasicHarness.call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
+    expect(linuxBasicHarness.isEncryptionAvailable).not.toHaveBeenCalled()
+    const linuxUnauth = (await linuxBasicHarness.call(
+      CLOUD_AUTH_REQUEST_CHANNEL,
+      '/v1/balance',
+    )) as { status: number }
+    expect(linuxUnauth.status).toBe(401)
+    expect(linuxBasicHarness.isEncryptionAvailable).not.toHaveBeenCalled()
+    expect(linuxBasicHarness.decryptString).not.toHaveBeenCalled()
+  })
+
   it('exposes HostBridge.session and HostBridge.viewports in preload and routes keyed sharedTexture frames', async () => {
     const onListeners = new Map<string, (...args: unknown[]) => void>()
     let textureReceiver: ((payload: { importedSharedTexture: { getVideoFrame: () => unknown; release: () => void } }, options?: Record<string, unknown>) => Promise<void>) | null = null

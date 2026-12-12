@@ -548,9 +548,11 @@ export function registerShellAndCloudAuthIpc(options: {
   readonly cloudOrigin?: string
   readonly cloudForwardedHeaders?: readonly string[]
   readonly fetch?: typeof fetch
+  readonly platform?: NodeJS.Platform
 }): void {
   const { ipcMain, shell, safeStorage, userDataDir } = options
   const doFetch = options.fetch ?? fetch
+  const platform = options.platform ?? process.platform
   const allowedForwardedHeaders = new Set<string>([
     ...BASE_ALLOWED_CLOUD_FORWARDED_HEADERS,
     ...(options.cloudForwardedHeaders ?? []).map((h) => h.toLowerCase()),
@@ -575,9 +577,13 @@ export function registerShellAndCloudAuthIpc(options: {
     }
   })()
 
-  const canEncrypt = (): boolean => {
-    if (!safeStorage.isEncryptionAvailable()) return false
-    return safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
+  const canEncrypt = (probeDarwinKeychain = true): boolean => {
+    if (safeStorage.getSelectedStorageBackend?.() === 'basic_text') return false
+    // On macOS, Electron's safeStorage.isEncryptionAvailable() calls Chromium's
+    // OSCrypt::IsEncryptionAvailable(), which synchronously reads Keychain and opens
+    // a password modal on unsigned/rebuilt apps.
+    if (!probeDarwinKeychain && platform === 'darwin') return true
+    return safeStorage.isEncryptionAvailable()
   }
 
   const hasTokenFile = async (): Promise<boolean> => {
@@ -616,10 +622,6 @@ export function registerShellAndCloudAuthIpc(options: {
     if (loadPromise) return loadPromise
     const epoch = sessionEpoch
     loadPromise = (async () => {
-      if (!canEncrypt()) {
-        if (sessionEpoch === epoch) sessionLoaded = true
-        return memorySession
-      }
       let cipher: Buffer
       try {
         cipher = await fs.readFile(tokenFile)
@@ -628,6 +630,10 @@ export function registerShellAndCloudAuthIpc(options: {
         return memorySession
       }
       if (sessionEpoch !== epoch) return memorySession
+      if (!canEncrypt()) {
+        if (sessionEpoch === epoch) sessionLoaded = true
+        return memorySession
+      }
       try {
         const json = safeStorage.decryptString(cipher)
         if (sessionEpoch !== epoch) return memorySession
@@ -709,15 +715,23 @@ export function registerShellAndCloudAuthIpc(options: {
     await shell.openExternal(parsed.toString())
   })
 
-  ipcMain.handle(CLOUD_AUTH_STATUS_CHANNEL, async (): Promise<CloudAuthStatus> => {
+  const cachedStatus = (): CloudAuthStatus | null => {
     if (memorySession !== null) {
       return {
         signedIn: true,
         ...(memorySession.email ? { email: memorySession.email } : {}),
       }
     }
-    const onDisk = !sessionLoaded && canEncrypt() && (await hasTokenFile())
-    return { signedIn: onDisk }
+    return sessionLoaded ? { signedIn: false } : null
+  }
+
+  ipcMain.handle(CLOUD_AUTH_STATUS_CHANNEL, async (): Promise<CloudAuthStatus> => {
+    const cached = cachedStatus()
+    if (cached !== null) return cached
+    const hasFile = await hasTokenFile()
+    const cachedAfter = cachedStatus()
+    if (cachedAfter !== null) return cachedAfter
+    return { signedIn: hasFile && canEncrypt(false) }
   })
 
   ipcMain.handle(CLOUD_AUTH_SET_TOKEN_CHANNEL, async (): Promise<void> => {
@@ -725,10 +739,6 @@ export function registerShellAndCloudAuthIpc(options: {
   })
 
   ipcMain.handle(CLOUD_AUTH_SIGN_OUT_CHANNEL, async (): Promise<void> => {
-    if (memorySession === null && (!canEncrypt() || !(await hasTokenFile()))) {
-      await forgetSession()
-      return
-    }
     const sess = await readSession()
     await forgetSession()
     if (!sess) return
