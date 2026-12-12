@@ -1426,10 +1426,9 @@ impl AnyItem {
                         let min_delta = step.mul(&frac(frames - 1)).sub(&window.anchor);
                         let lo = floor_i64(&frac_div(&min_delta, ratio))? + 1;
                         let hi = match len {
-                            Some(len) => Some(floor_i64(&frac_div(
-                                &frac(len).sub(&window.anchor),
-                                ratio,
-                            ))?),
+                            Some(len) => {
+                                Some(floor_i64(&frac_div(&frac(len).sub(&window.anchor), ratio))?)
+                            }
                             None => None,
                         };
                         return Ok((lo, hi));
@@ -2593,8 +2592,8 @@ fn plan_split_items<'a>(
                 cut.frame
             )));
         }
-        let (_, track, from, end) =
-            item_meta(tl, &cut.item_id).ok_or_else(|| not_found(format!("item `{}`", cut.item_id)))?;
+        let (_, track, from, end) = item_meta(tl, &cut.item_id)
+            .ok_or_else(|| not_found(format!("item `{}`", cut.item_id)))?;
         if req.locked.iter().any(|l| l == track) {
             return Err(invalid(format!("track `{track}` is locked")));
         }
@@ -4011,7 +4010,14 @@ fn transition_handle(l: &Layer, head: bool, ctx: Ctx<'_>) -> f64 {
             )
             .trunc();
             let end = (speed.is_finite() && *speed > 0.0).then_some(*source_start as f64 + reach);
-            (*source_start as f64, end, length, *source_fps, *speed, false)
+            (
+                *source_start as f64,
+                end,
+                length,
+                *source_fps,
+                *speed,
+                false,
+            )
         }
         _ => return f64::INFINITY,
     };

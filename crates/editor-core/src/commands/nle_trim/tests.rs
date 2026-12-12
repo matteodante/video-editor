@@ -3792,7 +3792,10 @@ fn ripple_roll_slip_and_slide_preserve_reversed_24fps_video_frames_and_undo() {
         },
     );
     run(&mut roll_s, roll("take", "take-r", 11, &[]));
-    assert_eq!(spans(&roll_s, "v1"), vec![at("take", 0, 51), at("take-r", 51, 100)]);
+    assert_eq!(
+        spans(&roll_s, "v1"),
+        vec![at("take", 0, 51), at("take-r", 51, 100)]
+    );
     for f in 0..51 {
         assert_eq!(source_at(&roll_s, "take", f), full_frames[f as usize]);
     }
