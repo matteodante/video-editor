@@ -108,7 +108,8 @@
       "general": "Generali",
       "timeline": "Timeline",
       "ai": "IA",
-      "storage": "Archiviazione"
+      "storage": "Archiviazione",
+      "appearance": "Aspetto"
     },
     "general": {
       "autoSave": "Salvataggio automatico",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "Scarica",
       "updateNoticeLater": "Più tardi",
       "never": "Mai inviati: i tuoi filmati, i fotogrammi, i nomi di file e cartelle, i nomi dei progetti o il tuo account. Il tuo indirizzo IP non viene memorizzato."
+    },
+    "appearance": {
+      "presetsTitle": "Palette interfaccia",
+      "presetsDescription": "Scegli un preset o personalizza sfondo e colore accento.",
+      "resetPalette": "Ripristina palette",
+      "customTitle": "Colori personalizzati",
+      "customDescription": "Sovrascrivi sfondo o accento primario. Il contrasto dei pulsanti si regola da solo.",
+      "surfaceColor": "Sfondo",
+      "accentColor": "Accento",
+      "accentSwatches": "Colori accento rapidi",
+      "clearCustomColor": "Rimuovi colore personalizzato",
+      "presets": {
+        "default": "Predefinito app",
+        "pine": "Pino scuro",
+        "emerald": "Bosco smeraldo",
+        "graphite": "Grafite neutro",
+        "obsidian": "Ossidiana blu",
+        "carbon": "Carbone caldo",
+        "cinema": "Carbone cinema"
+      }
     }
   },
   "telemetry": {

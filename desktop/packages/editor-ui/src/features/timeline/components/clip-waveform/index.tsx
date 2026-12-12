@@ -18,6 +18,7 @@ import { useTimelineViewportStore } from '../../stores/timeline-viewport-store'
 import { useZoomStore } from '../../stores/zoom-store'
 import { CLIP_VISIBILITY_PREFETCH_MARGIN_PX } from '../../hooks/use-clip-visibility'
 import { drawnSourceSeconds } from '@/studio/speed'
+import { useUiThemeStore } from '@/shared/state/ui-theme-store'
 
 const logger = createLogger('ClipWaveform')
 
@@ -340,9 +341,10 @@ export const ClipWaveform = memo(function ClipWaveform({
     ],
   )
 
+  const themeKey = useUiThemeStore((s) => `${s.presetId}:${s.customBackground ?? ''}:${s.customAccent ?? ''}`)
   const renderVersion = `${loadedSamples}:${height}:e${Math.round(
     renderPixelsPerSecond * 1000,
-  )}:w${Math.round(settledRenderClipWidth)}`
+  )}:w${Math.round(settledRenderClipWidth)}:${themeKey}`
 
   if (!audioCodecSupported || !!error) {
     return (

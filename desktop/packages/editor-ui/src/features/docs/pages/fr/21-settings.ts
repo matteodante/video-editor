@@ -133,7 +133,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor utilise actuellement un seul thème sombre\u00a0; il n’y a pas de sélecteur de thème.',
+          text: 'Ouvre Paramètres → Apparence pour choisir une palette sombre ou personnaliser le fond et la couleur d’accent (enregistrés localement avec contraste automatique).',
         },
       ],
     },

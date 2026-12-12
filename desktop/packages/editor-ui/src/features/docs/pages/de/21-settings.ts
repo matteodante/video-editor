@@ -133,7 +133,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor verwendet derzeit ein einziges dunkles Design; es gibt keine Designauswahl.',
+          text: 'Unter Einstellungen → Darstellung kannst du ein dunkles Farbschema wählen oder Hintergrund- und Akzentfarbe anpassen (lokal gespeichert, mit automatischem Kontrast).',
         },
       ],
     },

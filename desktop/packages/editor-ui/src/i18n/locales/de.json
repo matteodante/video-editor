@@ -108,7 +108,8 @@
       "general": "Allgemein",
       "timeline": "Zeitleiste",
       "ai": "KI",
-      "storage": "Speicher"
+      "storage": "Speicher",
+      "appearance": "Darstellung"
     },
     "general": {
       "autoSave": "Automatisches Speichern",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "Herunterladen",
       "updateNoticeLater": "Später",
       "never": "Nie gesendet: deine Aufnahmen, Bilder, Datei- und Ordnernamen, Projektnamen oder dein Konto. Deine IP-Adresse wird nicht gespeichert."
+    },
+    "appearance": {
+      "presetsTitle": "Oberflächen-Palette",
+      "presetsDescription": "Wähle eine Vorlage oder passe Hintergrund- und Akzentfarbe an.",
+      "resetPalette": "Palette zurücksetzen",
+      "customTitle": "Eigene Farben",
+      "customDescription": "Überschreibe Hintergrund oder Primärakzent. Der Kontrast passt sich automatisch an.",
+      "surfaceColor": "Hintergrund",
+      "accentColor": "Akzent",
+      "accentSwatches": "Schnelle Akzentfarben",
+      "clearCustomColor": "Eigene Farbe entfernen",
+      "presets": {
+        "default": "App-Standard",
+        "pine": "Tiefes Kieferngrün",
+        "emerald": "Wald-Smaragd",
+        "graphite": "Neutrales Graphit",
+        "obsidian": "Obsidianblau",
+        "carbon": "Warmes Karbon",
+        "cinema": "Kino-Karbon"
+      }
     }
   },
   "telemetry": {

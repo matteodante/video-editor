@@ -108,7 +108,8 @@
       "general": "Genel",
       "timeline": "Zaman Çizelgesi",
       "ai": "YZ",
-      "storage": "Depolama"
+      "storage": "Depolama",
+      "appearance": "Görünüm"
     },
     "general": {
       "autoSave": "Otomatik kaydet",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "İndir",
       "updateNoticeLater": "Sonra",
       "never": "Asla gönderilmez: görüntüleriniz, kareler, dosya ve klasör adları, proje adları veya hesabınız. IP adresiniz saklanmaz."
+    },
+    "appearance": {
+      "presetsTitle": "Arayüz paleti",
+      "presetsDescription": "Hazır bir palet seçin veya yüzey ve vurgu rengini özelleştirin.",
+      "resetPalette": "Paleti sıfırla",
+      "customTitle": "Özel renkler",
+      "customDescription": "Taban yüzeyi veya ana vurgu rengini değiştirin. Düğme kontrastı otomatik ayarlanır.",
+      "surfaceColor": "Yüzey",
+      "accentColor": "Vurgu",
+      "accentSwatches": "Hızlı vurgu renkleri",
+      "clearCustomColor": "Özel rengi temizle",
+      "presets": {
+        "default": "Uygulama varsayılanı",
+        "pine": "Koyu Çam",
+        "emerald": "Orman Zümrütü",
+        "graphite": "Nötr Grafit",
+        "obsidian": "Obsidyen Mavi",
+        "carbon": "Sıcak Karbon",
+        "cinema": "Sinema Karbonu"
+      }
     }
   },
   "telemetry": {

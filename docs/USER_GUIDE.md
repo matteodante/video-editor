@@ -7,7 +7,7 @@ Practical reference for editing, grading, compositing, mixing, and exporting in 
 - **Built-in Workspaces:** Switch between **Edit** (`Alt+1`), **Color** (`Alt+2`), **Motion** (`Alt+3`), and **Audio**, or open the **Workspaces** dialog to save custom dock layouts, reset defaults, or enable **Second-Monitor Transmit** on an external display.
 - **Icon-Tab Inspector:** Selecting a clip opens the right-hand inspector with compact icon tabs showing only the groups relevant to the selected layer(s): **Transform**, contextual **Content**, **Effects**, **3D / VFX** (Scene 3D, Particles, Tracking & Warp, and Expression Controls), **Motion**, and **Audio**. Editing a shared field across a multi-selection updates all selected clips atomically.
 - **Persistent SSD Disk Cache:** Cached renders persist across sessions on disk with automatic LRU eviction and can be cleared safely without touching source media.
-- **10 Languages:** Switch UI language in **Settings** (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`).
+- **10 Languages & Customizable Palette:** Switch UI language in the top bar or **Settings** (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`), and customize the interface palette under **Settings → Appearance** (built-in dark presets plus custom surface and accent pickers with automatic contrast).
 
 ## 2. Editorial, 3-Point Editing, Trim & Multicam
 

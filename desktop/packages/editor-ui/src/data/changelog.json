@@ -2,6 +2,25 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.3",
+      "date": "2026-12-12",
+      "groups": {
+        "added": [
+          {
+            "title": "Customizable UI palette in Settings → Appearance: pick from curated dark workspace presets or customize surface and accent colors with automatic WCAG button contrast and live canvas updates"
+          }
+        ],
+        "changed": [
+          {
+            "title": "Refreshed desktop app identity, native icons, typography subsets (full Latin Extended / Turkish coverage), and bundled SIL OFL-1.1 font notices"
+          },
+          {
+            "title": "Restored accessible keyboard focus indicators across toolbar controls and aligned native window chrome with the active brand theme"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.2",
       "date": "2026-12-11",
       "groups": {

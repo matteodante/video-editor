@@ -108,7 +108,8 @@
       "general": "General",
       "timeline": "Línea de tiempo",
       "ai": "IA",
-      "storage": "Almacenamiento"
+      "storage": "Almacenamiento",
+      "appearance": "Apariencia"
     },
     "general": {
       "autoSave": "Guardado automático",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "Descargar",
       "updateNoticeLater": "Más tarde",
       "never": "Nunca se envía: tus vídeos, fotogramas, nombres de archivos y carpetas, nombres de proyectos ni tu cuenta. Tu dirección IP no se guarda."
+    },
+    "appearance": {
+      "presetsTitle": "Paleta de la interfaz",
+      "presetsDescription": "Elige un preajuste o personaliza el fondo y el color de acento.",
+      "resetPalette": "Restablecer paleta",
+      "customTitle": "Colores personalizados",
+      "customDescription": "Cambia el fondo base o el acento principal. El contraste se ajusta automáticamente.",
+      "surfaceColor": "Fondo",
+      "accentColor": "Acento",
+      "accentSwatches": "Colores de acento rápidos",
+      "clearCustomColor": "Quitar color personalizado",
+      "presets": {
+        "default": "Predeterminado",
+        "pine": "Pino oscuro",
+        "emerald": "Bosque esmeralda",
+        "graphite": "Grafito neutro",
+        "obsidian": "Azul obsidiana",
+        "carbon": "Carbón cálido",
+        "cinema": "Carbón cine"
+      }
     }
   },
   "telemetry": {

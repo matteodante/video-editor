@@ -130,7 +130,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor currently uses a single dark theme; there is no theme selector.',
+          text: 'Open Settings → Appearance to pick a dark workspace preset or customize surface and accent colors (stored locally with automatic button contrast).',
         },
       ],
     },

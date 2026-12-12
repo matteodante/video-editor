@@ -130,7 +130,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor şu anda tek bir koyu tema kullanır; tema seçici yoktur.',
+          text: 'Koyu bir palet seçmek veya yüzey ve vurgu renklerini özelleştirmek için Ayarlar → Görünüm bölümünü açın (otomatik kontrastla yerel olarak kaydedilir).',
         },
       ],
     },

@@ -133,7 +133,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Al momento Editor usa un unico tema scuro; non c’è un selettore del tema.',
+          text: 'Apri Impostazioni → Aspetto per scegliere un preset scuro o personalizzare sfondo e colore accento (salvati in locale con contrasto automatico).',
         },
       ],
     },

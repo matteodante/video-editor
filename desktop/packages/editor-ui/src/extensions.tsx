@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { BrandExtension, EditorExtensions, LogoProps } from '@editor/host-bridge'
 import { applyI18nOverrides } from './i18n'
+import { setHostThemeVars } from './shared/state/ui-theme-store'
 
 function DefaultLogo({ variant = 'full', size = 'md', className = '' }: LogoProps) {
   const heightClass = size === 'sm' ? 'h-5 text-sm' : size === 'lg' ? 'h-8 text-xl' : 'h-6 text-base'
@@ -26,16 +27,9 @@ const listeners = new Set<() => void>()
 export function setEditorExtensions(extensions: EditorExtensions): void {
   currentExtensions = extensions
   applyI18nOverrides(extensions.i18nOverrides)
-  if (typeof document !== 'undefined') {
-    const vars = extensions.brand?.themeVars
-    if (vars) {
-      for (const [name, value] of Object.entries(vars)) {
-        document.documentElement.style.setProperty(name, value)
-      }
-    }
-    if (extensions.brand?.appName) {
-      document.title = extensions.brand.appName
-    }
+  setHostThemeVars(extensions.brand?.themeVars)
+  if (typeof document !== 'undefined' && extensions.brand?.appName) {
+    document.title = extensions.brand.appName
   }
   for (const listener of listeners) listener()
 }

@@ -108,7 +108,8 @@
       "general": "General",
       "timeline": "Timeline",
       "ai": "AI",
-      "storage": "Storage"
+      "storage": "Storage",
+      "appearance": "Appearance"
     },
     "general": {
       "autoSave": "Auto-save",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "Download",
       "updateNoticeLater": "Later",
       "never": "Never sent: your footage, frames, file and folder names, project names or your account. Your IP address is not stored."
+    },
+    "appearance": {
+      "presetsTitle": "Interface palette",
+      "presetsDescription": "Choose a preset or fine-tune surface and accent colors.",
+      "resetPalette": "Reset palette",
+      "customTitle": "Custom colors",
+      "customDescription": "Override the base surface or primary accent. Button contrast adjusts automatically.",
+      "surfaceColor": "Surface",
+      "accentColor": "Accent",
+      "accentSwatches": "Quick accent colors",
+      "clearCustomColor": "Clear custom color",
+      "presets": {
+        "default": "App default",
+        "pine": "Deep Pine",
+        "emerald": "Forest Emerald",
+        "graphite": "Neutral Graphite",
+        "obsidian": "Obsidian Blue",
+        "carbon": "Warm Carbon",
+        "cinema": "Cinema Carbon"
+      }
     }
   },
   "telemetry": {

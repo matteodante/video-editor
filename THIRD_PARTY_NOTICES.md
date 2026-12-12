@@ -24,7 +24,7 @@
 | FFmpeg (`libavformat`, `libavcodec`, `libavutil`, `libswresample`) | `9.0.2`, built by `scripts/build-ffmpeg-shared.sh` (macOS) and `scripts/build-ffmpeg-shared-win.sh` (Windows) | LGPL-2.1-or-later (no `--enable-gpl`, no `--enable-nonfree`) | Dynamically linked shared libraries; redistribute with `COPYING.LGPLv2.1` and `NOTICE.txt` so users can relink/replace them. `libavcodec` carries the permissive codec libraries below, linked in statically |
 | `option-ext` (via `dirs-sys`) | `0.2.0` (Cargo transitive) | MPL-2.0 | File-level weak copyleft unmodified crates.io dependency |
 | `mediabunny` + `@mediabunny/*` encoders | `1.66.1` (JS/UI) | MPL-2.0 | File-level weak copyleft dependency used for browser AI worker demux/helpers |
-| Bundled web fonts (`@fontsource/*`) | WOFF2 UI & title families | SIL OFL-1.1 / Apache-2.0 / Ubuntu Font Licence 1.0 | Per-family attribution in `desktop/packages/editor-ui/src/studio/licenses/font-licenses.ts` |
+| Bundled web fonts (`@fontsource/*`, `apps/standalone/src/fonts/`, `docs/media/fonts/`) | WOFF2 UI, site & title families (Space Grotesk, Anton, IBM Plex Sans/Mono, title faces) | SIL OFL-1.1 / Apache-2.0 / Ubuntu Font Licence 1.0 | Per-family attribution in `desktop/packages/editor-ui/src/studio/licenses/font-licenses.ts`; `space-grotesk-OFL.txt` and per-package `@fontsource/*/LICENSE` files shipped under `fonts/` in app bundles |
 | Anime4K CNN x2 M weights | `src/infrastructure/upscale/models/` | MIT (`bloc97/Anime4K`, `sb2702/websr`) | `NOTICE.md` alongside `.onnx` files |
 
 ## Codec Libraries Linked into the Vendored `libavcodec`

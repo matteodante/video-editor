@@ -38,6 +38,7 @@ import {
   Bot,
   ShieldCheck,
   Palette,
+  SwatchBook,
 } from 'lucide-react'
 import {
   AgentAccessPanel,
@@ -69,6 +70,7 @@ import { clearPreviewAudioCache } from '@/features/editor/deps/composition-runti
 import { CAPTION_STYLE_PRESETS } from '@/shared/typography/caption-style-presets'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { useUiSoundStore } from '@/shared/state/ui-sound-store'
+import { AppearancePanel } from './appearance-panel'
 import { emitUiSound, previewUiSound } from '@/shared/ui/ui-sound'
 import { VOICE_OPTIONS, type VoiceName } from '@/infrastructure/audio/ui-sound'
 import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -83,6 +85,7 @@ const MAX_SECTION_HEIGHT_VH = 0.7
 
 const SETTINGS_SECTIONS = [
   { id: 'general', labelKey: 'settings.sections.general', icon: Settings2 },
+  { id: 'appearance', labelKey: 'settings.sections.appearance', icon: SwatchBook },
   { id: 'timeline', labelKey: 'settings.sections.timeline', icon: Rows3 },
   { id: 'colorManagement', labelKey: 'colorManagement.title', icon: Palette },
   { id: 'ai', labelKey: 'settings.sections.ai', icon: Cpu },
@@ -627,6 +630,8 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                     exit={{ opacity: 0 }}
                     transition={{ duration: reduceMotion ? 0 : 0.12 }}
                   >
+                    {activeSection === 'appearance' && <AppearancePanel />}
+
                     {activeSection === 'general' && (
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">

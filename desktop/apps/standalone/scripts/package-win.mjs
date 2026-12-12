@@ -260,7 +260,15 @@ for (const slug of readdirSync(fontsourceSrc)) {
   for (const name of woffs) {
     copyFileSync(path.join(srcFilesDir, name), path.join(dstFilesDir, name))
   }
+  const fontLicense = path.join(fontsourceSrc, slug, 'LICENSE')
+  if (existsSync(fontLicense)) {
+    copyFileSync(fontLicense, path.join(fontsourceDst, slug, 'LICENSE'))
+  }
 }
+copyFileSync(
+  path.join(standaloneDir, 'src/fonts/space-grotesk-OFL.txt'),
+  path.join(resourcesDir, 'fonts/space-grotesk-OFL.txt'),
+)
 if (!existsSync(path.join(fontsourceDst, 'inter/files/inter-latin-400-normal.woff'))) {
   throw new Error(`Missing bundled Inter fallback font under ${fontsourceDst}`)
 }

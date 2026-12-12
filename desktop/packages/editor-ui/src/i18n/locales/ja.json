@@ -108,7 +108,8 @@
       "general": "一般",
       "timeline": "タイムライン",
       "ai": "AI",
-      "storage": "ストレージ"
+      "storage": "ストレージ",
+      "appearance": "外観"
     },
     "general": {
       "autoSave": "自動保存",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "ダウンロード",
       "updateNoticeLater": "後で",
       "never": "送信しないもの：映像、フレーム、ファイル名とフォルダー名、プロジェクト名、アカウント。IP アドレスは保存されません。"
+    },
+    "appearance": {
+      "presetsTitle": "インターフェースパレット",
+      "presetsDescription": "プリセットを選ぶか、背景色とアクセントカラーをカスタマイズします。",
+      "resetPalette": "パレットをリセット",
+      "customTitle": "カスタムカラー",
+      "customDescription": "背景またはメインアクセントを上書きします。ボタンの文字コントラストは自動調整されます。",
+      "surfaceColor": "背景",
+      "accentColor": "アクセント",
+      "accentSwatches": "アクセントのクイック選択",
+      "clearCustomColor": "カスタムカラーを解除",
+      "presets": {
+        "default": "アプリ標準",
+        "pine": "ディープパイン",
+        "emerald": "フォレストエメラルド",
+        "graphite": "ニュートラルグラファイト",
+        "obsidian": "オブシディアンブルー",
+        "carbon": "ウォームカーボン",
+        "cinema": "シネマカーボン"
+      }
     }
   },
   "telemetry": {

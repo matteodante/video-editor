@@ -108,7 +108,8 @@
       "general": "Général",
       "timeline": "Montage",
       "ai": "IA",
-      "storage": "Stockage"
+      "storage": "Stockage",
+      "appearance": "Apparence"
     },
     "general": {
       "autoSave": "Enregistrement automatique",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "Télécharger",
       "updateNoticeLater": "Plus tard",
       "never": "Jamais envoyés : vos vidéos, images, noms de fichiers et de dossiers, noms de projets ou votre compte. Votre adresse IP n'est pas conservée."
+    },
+    "appearance": {
+      "presetsTitle": "Palette de l’interface",
+      "presetsDescription": "Choisis un préréglage ou ajuste le fond et la couleur d’accent.",
+      "resetPalette": "Réinitialiser la palette",
+      "customTitle": "Couleurs personnalisées",
+      "customDescription": "Remplace le fond ou l’accent principal. Le contraste des boutons s’adapte automatiquement.",
+      "surfaceColor": "Fond",
+      "accentColor": "Accent",
+      "accentSwatches": "Couleurs d’accent rapides",
+      "clearCustomColor": "Effacer la couleur personnalisée",
+      "presets": {
+        "default": "Par défaut",
+        "pine": "Pin sombre",
+        "emerald": "Forêt émeraude",
+        "graphite": "Graphite neutre",
+        "obsidian": "Bleu obsidienne",
+        "carbon": "Carbone chaud",
+        "cinema": "Carbone cinéma"
+      }
     }
   },
   "telemetry": {

@@ -108,7 +108,8 @@
       "general": "Geral",
       "timeline": "Linha do tempo",
       "ai": "IA",
-      "storage": "Armazenamento"
+      "storage": "Armazenamento",
+      "appearance": "Aparência"
     },
     "general": {
       "autoSave": "Salvamento automático",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "Baixar",
       "updateNoticeLater": "Depois",
       "never": "Nunca enviados: seus vídeos, quadros, nomes de arquivos e pastas, nomes de projetos ou sua conta. Seu endereço IP não é armazenado."
+    },
+    "appearance": {
+      "presetsTitle": "Paleta da interface",
+      "presetsDescription": "Escolha um tema pronto ou personalize fundo e cor de destaque.",
+      "resetPalette": "Redefinir paleta",
+      "customTitle": "Cores personalizadas",
+      "customDescription": "Substitua o fundo base ou o destaque principal. O contraste dos botões se ajusta sozinho.",
+      "surfaceColor": "Fundo",
+      "accentColor": "Destaque",
+      "accentSwatches": "Cores de destaque rápidas",
+      "clearCustomColor": "Limpar cor personalizada",
+      "presets": {
+        "default": "Padrão do app",
+        "pine": "Pinheiro escuro",
+        "emerald": "Floresta esmeralda",
+        "graphite": "Grafite neutro",
+        "obsidian": "Azul obsidiana",
+        "carbon": "Carbono quente",
+        "cinema": "Carbono cinema"
+      }
     }
   },
   "telemetry": {

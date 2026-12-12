@@ -108,7 +108,8 @@
       "general": "常规",
       "timeline": "时间线",
       "ai": "AI",
-      "storage": "存储"
+      "storage": "存储",
+      "appearance": "外观"
     },
     "general": {
       "autoSave": "自动保存",
@@ -236,6 +237,26 @@
       "updateNoticeDownload": "下载",
       "updateNoticeLater": "稍后",
       "never": "绝不发送：你的素材、画面、文件和文件夹名称、项目名称或账户。不会保存你的 IP 地址。"
+    },
+    "appearance": {
+      "presetsTitle": "界面配色",
+      "presetsDescription": "选择预设方案，或自定义背景与强调色。",
+      "resetPalette": "重置配色",
+      "customTitle": "自定义颜色",
+      "customDescription": "覆盖基础背景或主强调色，按钮文字对比度会自动适配。",
+      "surfaceColor": "背景",
+      "accentColor": "强调色",
+      "accentSwatches": "快捷强调色",
+      "clearCustomColor": "清除自定义颜色",
+      "presets": {
+        "default": "应用默认",
+        "pine": "深松绿",
+        "emerald": "森林祖母绿",
+        "graphite": "中性石墨",
+        "obsidian": "黑曜蓝",
+        "carbon": "暖炭黑",
+        "cinema": "影院炭黑"
+      }
     }
   },
   "telemetry": {

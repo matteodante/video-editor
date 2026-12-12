@@ -191,6 +191,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/scripts/media-viewer-perf.mjs` | `v2` | CDP perf driver for media viewer cold and late-GOP opens and presented 2-up trim preview fps |
 | `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, i18n, and promoted `infrastructure/{audio,composition,export,storage,analysis,browser,gpu-effects,gpu-shared,gpu-transitions,interpolation,lottie,upscale}/` modules (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); `_legacy/` removed (`0` files); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
+| `desktop/packages/editor-ui/src/shared/state/ui-theme-store.ts` | `v2` | persisted UI palette presets, dark-clamped custom surface derivation, WCAG accent contrast, and live CSS variable application |
+| `desktop/packages/editor-ui/src/shared/state/ui-theme-store.test.ts` | `v2` | unit tests for UI theme normalization, preset WCAG contrast, dark surface clamping, and CSS variable updates |
+| `desktop/packages/editor-ui/src/features/editor/components/appearance-panel.tsx` | `v2` | Settings → Appearance UI for selecting dark presets and custom surface/accent colors |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
 | `desktop/packages/editor-ui/src/viewport/stream.ts` | `v2` | frame stream adapter that lets `<VideoViewport/>` draw the program or a keyed media viewer |
 | `desktop/packages/editor-ui/src/viewport/stream.test.ts` | `v2` | keyed stream selection for frames, stream info and audio |

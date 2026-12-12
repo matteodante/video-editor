@@ -133,7 +133,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor usa actualmente un único tema oscuro; no hay selector de tema.',
+          text: 'Abre Ajustes → Apariencia para elegir una paleta oscura o personalizar el fondo y el color de acento (se guarda localmente con contraste automático).',
         },
       ],
     },

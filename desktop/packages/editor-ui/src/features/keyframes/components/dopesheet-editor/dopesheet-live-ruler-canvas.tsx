@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { TIMELINE_LIVE_SCROLL_EVENT } from '@/shared/timeline/live-scroll-sync'
+import { useUiThemeStore } from '@/shared/state/ui-theme-store'
 import { RULER_HEIGHT } from './dopesheet-constants'
 import {
   formatDopesheetRulerCanvasLabel,
@@ -26,6 +27,7 @@ export function DopesheetLiveRulerCanvas({
   rulerUnit,
 }: DopesheetLiveRulerCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const themeKey = useUiThemeStore((s) => `${s.presetId}:${s.customBackground ?? ''}:${s.customAccent ?? ''}`)
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current
@@ -140,7 +142,7 @@ export function DopesheetLiveRulerCanvas({
       resizeObserver?.disconnect()
       if (drawFrame !== null) cancelAnimationFrame(drawFrame)
     }
-  }, [fallbackPixelsPerSecond, fps, getLivePixelsPerSecond, rulerUnit, scrollContainerRef])
+  }, [fallbackPixelsPerSecond, fps, getLivePixelsPerSecond, rulerUnit, scrollContainerRef, themeKey])
 
   return (
     <canvas

@@ -16,6 +16,7 @@ import { observeParentElementHeight } from '../measure-parent-height'
 import { useTimelineViewportStore } from '../../stores/timeline-viewport-store'
 import { useZoomStore } from '../../stores/zoom-store'
 import { CLIP_VISIBILITY_PREFETCH_MARGIN_PX } from '../../hooks/use-clip-visibility'
+import { useUiThemeStore } from '@/shared/state/ui-theme-store'
 
 const logger = createLogger('CompoundClipWaveform')
 const WAVEFORM_VERTICAL_PADDING_PX = 3
@@ -279,9 +280,10 @@ export const CompoundClipWaveform = memo(function CompoundClipWaveform({
     [height, normalizationPeak, peaks, sampleRate, sourceDuration, sourceStart],
   )
 
+  const themeKey = useUiThemeStore((s) => `${s.presetId}:${s.customBackground ?? ''}:${s.customAccent ?? ''}`)
   const renderVersion = `${peaks?.length ?? 0}:${height}:${waveformsByMediaId.size}:w${Math.round(
     settledRenderClipWidth,
-  )}`
+  )}:${themeKey}`
 
   if (hasError) {
     return (

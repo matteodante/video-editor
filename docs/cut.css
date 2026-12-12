@@ -401,7 +401,7 @@ dt {
   font-size: clamp(20px, 2vw, 40px);
 }
 dd {
-  font: 400 clamp(39px, 5vw, 90px) Anton;
+  font: 400 clamp(39px, 5vw, 90px) Anton, sans-serif;
 }
 #download {
   background: var(--cut);
