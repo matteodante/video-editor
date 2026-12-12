@@ -102,6 +102,7 @@ import {
   type WasmValidateOptions,
   type WorkspaceDirEntry,
   type WorkspaceEntryStat,
+  type WorkspaceProjectChangeEvent,
   type WorkspaceState,
   type WriteBinaryFileResult,
 } from '@editor/host-bridge'
@@ -251,12 +252,15 @@ import {
   WORKSPACE_FORGET_DIR_CHANNEL,
   WORKSPACE_GET_STATE_CHANNEL,
   WORKSPACE_LIST_CHANNEL,
+  WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
   WORKSPACE_READ_BYTES_CHANNEL,
   WORKSPACE_READ_TEXT_CHANNEL,
   WORKSPACE_REMOVE_CHANNEL,
   WORKSPACE_RESOLVE_PATH_CHANNEL,
   WORKSPACE_SELECT_DIR_CHANNEL,
   WORKSPACE_STAT_CHANNEL,
+  WORKSPACE_UNWATCH_PROJECT_CHANNEL,
+  WORKSPACE_WATCH_PROJECT_CHANNEL,
   WORKSPACE_WRITE_BYTES_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
   isMediaViewerKey,
@@ -356,6 +360,16 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     if (!listeners) return
     for (const cb of listeners) cb(progress)
   })
+  const projectWatchSubscribers = new Map<string, Set<(event: WorkspaceProjectChangeEvent) => void>>()
+  ipcRenderer.on(
+    WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+    (_e, payload: WorkspaceProjectChangeEvent | undefined) => {
+      if (!payload?.projectId) return
+      const listeners = projectWatchSubscribers.get(payload.projectId)
+      if (!listeners) return
+      for (const cb of [...listeners]) cb(payload)
+    },
+  )
   const withTranscribeProgress = keyedProgress<TranscribeProgress>(AI_TRANSCRIBE_PROGRESS_CHANNEL)
   const withDownloadProgress = keyedProgress<ModelDownloadProgress>(AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL)
   const emitLiveLog = (
@@ -618,12 +632,21 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
             JSON.stringify({ op: 'templatePackage', compositionId, name }),
           )) as string,
         ) as string,
-      saveProject: (destination: string, uiMetadataJson?: string) =>
-        (ipcRenderer.invoke(SESSION_SAVE_PROJECT_CHANNEL, destination, uiMetadataJson) as Promise<number>).catch(
-          (err) => {
-            throw classifySessionError(err)
-          },
-        ),
+      saveProject: (
+        destination: string,
+        uiMetadataJson?: string,
+        expectedBaseRevision?: number,
+      ) =>
+        (
+          ipcRenderer.invoke(
+            SESSION_SAVE_PROJECT_CHANNEL,
+            destination,
+            uiMetadataJson,
+            expectedBaseRevision,
+          ) as Promise<number>
+        ).catch((err) => {
+          throw classifySessionError(err)
+        }),
       openWithJournal: (projectJson: string, journalPath: string, media?: Record<string, string>) =>
         (ipcRenderer.invoke(SESSION_OPEN_WITH_JOURNAL_CHANNEL, projectJson, journalPath, media) as Promise<number>).catch(
           (err) => {
@@ -768,6 +791,33 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(WORKSPACE_REMOVE_CHANNEL, relPath, opts) as Promise<void>,
       resolvePath: (relPath: string) =>
         ipcRenderer.invoke(WORKSPACE_RESOLVE_PATH_CHANNEL, relPath) as Promise<string>,
+      watchProject: (
+        projectId: string,
+        listener: (event: WorkspaceProjectChangeEvent) => void,
+      ) => {
+        let listeners = projectWatchSubscribers.get(projectId)
+        const needsWatch = !listeners || listeners.size === 0
+        if (!listeners) {
+          listeners = new Set()
+          projectWatchSubscribers.set(projectId, listeners)
+        }
+        listeners.add(listener)
+        if (needsWatch) {
+          void ipcRenderer.invoke(WORKSPACE_WATCH_PROJECT_CHANNEL, projectId).catch(() => {})
+        }
+        let active = true
+        return () => {
+          if (!active) return
+          active = false
+          const current = projectWatchSubscribers.get(projectId)
+          if (!current) return
+          current.delete(listener)
+          if (current.size === 0) {
+            projectWatchSubscribers.delete(projectId)
+            void ipcRenderer.invoke(WORKSPACE_UNWATCH_PROJECT_CHANNEL, projectId).catch(() => {})
+          }
+        }
+      },
     },
     files: {
       pickMediaFiles: (opts?: { readonly multiple?: boolean }) =>

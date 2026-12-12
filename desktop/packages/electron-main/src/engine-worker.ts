@@ -578,8 +578,18 @@ function syncPlaybackWithSession(extraMedia?: Record<string, string>): void {
     playback.syncFromSession(session, activeCompositionId ?? undefined, extraMedia)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    // Canvas size changes require VideoPreview to reopen the viewport; leave session intact.
-    if (!msg.includes('size changed')) throw err
+    if (msg.includes('size changed')) return
+    if (activeCompositionId && msg.includes('is not there')) {
+      activeCompositionId = null
+      try {
+        playback.syncFromSession(session, undefined, extraMedia)
+      } catch (fallbackErr) {
+        const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+        if (!fallbackMsg.includes('size changed')) throw fallbackErr
+      }
+      return
+    }
+    throw err
   }
 }
 
@@ -1030,10 +1040,12 @@ port.on('message', async (event: Electron.MessageEvent) => {
         const destination = String(msg.destination ?? '')
         const uiMetadataJson =
           typeof msg.uiMetadataJson === 'string' ? msg.uiMetadataJson : undefined
+        const expectedBaseRevision =
+          typeof msg.expectedBaseRevision === 'number' ? msg.expectedBaseRevision : undefined
         let rev: number
         let projectJson: string | undefined
         if (session) {
-          rev = session.saveProject(destination, uiMetadataJson)
+          rev = session.saveProject(destination, uiMetadataJson, expectedBaseRevision)
           if (typeof session.projectJson === 'function') {
             projectJson = session.projectJson()
           }

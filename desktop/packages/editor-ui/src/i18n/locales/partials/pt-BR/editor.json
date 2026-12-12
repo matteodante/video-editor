@@ -1084,6 +1084,16 @@
       "description": "Encontradas {{count}} edições não salvas no diário da sessão anterior. Recuperá-las ou descartar e abrir o último projeto salvo?",
       "recover": "Recuperar",
       "discard": "Descartar"
+    },
+    "externalSync": {
+      "conflictTitle": "Projeto atualizado no disco",
+      "conflictDescription": "Outra ferramenta atualizou este projeto no disco (revisão {{revision}}) enquanto você tem edições não salvas. O salvamento automático está pausado para evitar sobrescrever alterações externas.",
+      "reloadFromDisk": "Recarregar do disco",
+      "keepLocalAndSave": "Manter minhas edições e salvar",
+      "dismiss": "Dispensar aviso de alteração externa",
+      "reloaded": "Últimas alterações recarregadas do disco",
+      "reloadFailed": "Falha ao recarregar o projeto do disco",
+      "saveConflict": "O projeto foi atualizado no disco. Recarregue do disco ou confirme a sobrescrita antes de salvar."
     }
   }
 }

@@ -1084,6 +1084,16 @@
       "description": "Trovate {{count}} modifiche non salvate dal journal della sessione precedente. Recuperarle o scartarle e aprire l’ultimo progetto salvato?",
       "recover": "Recupera",
       "discard": "Scarta"
+    },
+    "externalSync": {
+      "conflictTitle": "Progetto aggiornato su disco",
+      "conflictDescription": "Un altro strumento ha aggiornato questo progetto su disco (revisione {{revision}}) mentre hai modifiche non salvate. Il salvataggio automatico è in pausa per non sovrascrivere le modifiche esterne.",
+      "reloadFromDisk": "Ricarica da disco",
+      "keepLocalAndSave": "Mantieni le mie modifiche e salva",
+      "dismiss": "Chiudi avviso di modifica esterna",
+      "reloaded": "Ultime modifiche ricaricate da disco",
+      "reloadFailed": "Impossibile ricaricare il progetto da disco",
+      "saveConflict": "Il progetto è stato aggiornato su disco. Ricarica da disco o conferma la sovrascrittura prima di salvare."
     }
   }
 }

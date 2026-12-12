@@ -136,13 +136,18 @@ interface SessionStoreActions {
   cancelTransaction: () => void
   undo: () => Promise<void>
   redo: () => Promise<void>
-  saveSession: (destination: string, uiMetadataJson?: string) => Promise<number | null>
+  saveSession: (
+    destination: string,
+    uiMetadataJson?: string,
+    expectedBaseRevision?: number,
+  ) => Promise<number | null>
   setJournalPath: (journalPath: string | null) => void
   openSessionForProject: (
     projectId: string,
     doc: CanonicalProjectDoc,
     journalPath: string,
     media?: Record<string, string>,
+    options?: { skipJournalRecovery?: boolean },
   ) => Promise<JournalStatus | null>
   checkJournalForProject: (
     projectId: string,
@@ -1634,12 +1639,15 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
     },
 
-    saveSession: async (destination, uiMetadataJson) => {
+    saveSession: async (destination, uiMetadataJson, expectedBaseRevision) => {
       const bridge = getSessionBridge()
       if (!bridge) return null
       return enqueueBridgeTask(async () => {
         if (!get().sessionOpen) return null
-        const rev = await bridge.saveProject(destination, uiMetadataJson)
+        const rev =
+          expectedBaseRevision !== undefined
+            ? await bridge.saveProject(destination, uiMetadataJson, expectedBaseRevision)
+            : await bridge.saveProject(destination, uiMetadataJson)
         lastAcceptedRevision = rev
         set({ revision: rev })
         return rev
@@ -1650,7 +1658,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       set({ activeJournalPath: journalPath })
     },
 
-    openSessionForProject: async (projectId, doc, journalPath, media) => {
+    openSessionForProject: async (projectId, doc, journalPath, media, options) => {
       const openGen = ++sessionGeneration
       const bridge = getSessionBridge()
       ensureRecoveryListener(bridge)
@@ -1658,6 +1666,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (!bridge) {
         lastAcceptedDoc = null
         lastAcceptedRevision = null
+        projectionStale = false
         invalidateSessionEvaluations()
         set({
           activeJournalPath: journalPath,
@@ -1669,14 +1678,27 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         })
         return null
       }
-      const status = await bridge.checkJournal(journalPath)
+      const skipJournalRecovery = options?.skipJournalRecovery === true
+      const status = skipJournalRecovery ? null : await bridge.checkJournal(journalPath)
       if (openGen !== sessionGeneration) return null
-      const hasPending = status.exists && status.recoverable && status.entryCount > 0
+      const docRevision = doc.revision ?? 1
+      const journalIsStale = Boolean(
+        status && status.exists && status.baseRevision > 0 && docRevision > status.baseRevision,
+      )
+      const hasPending = Boolean(
+        status &&
+          status.exists &&
+          status.recoverable &&
+          status.entryCount > 0 &&
+          !journalIsStale,
+      )
       refusedOpen = null
+      projectionStale = false
+      editsWithoutSession = 0
       invalidateSessionEvaluations()
       set({
         activeJournalPath: journalPath,
-        pendingRecovery: hasPending ? { projectId, journalPath, status, media } : null,
+        pendingRecovery: hasPending && status ? { projectId, journalPath, status, media } : null,
         sessionOpen: false,
         sessionRefusal: null,
         lastCommittedDoc: doc,

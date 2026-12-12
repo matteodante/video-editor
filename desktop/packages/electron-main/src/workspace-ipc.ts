@@ -58,15 +58,19 @@ import {
   WORKSPACE_FORGET_DIR_CHANNEL,
   WORKSPACE_GET_STATE_CHANNEL,
   WORKSPACE_LIST_CHANNEL,
+  WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
   WORKSPACE_READ_BYTES_CHANNEL,
   WORKSPACE_READ_TEXT_CHANNEL,
   WORKSPACE_REMOVE_CHANNEL,
   WORKSPACE_RESOLVE_PATH_CHANNEL,
   WORKSPACE_SELECT_DIR_CHANNEL,
   WORKSPACE_STAT_CHANNEL,
+  WORKSPACE_UNWATCH_PROJECT_CHANNEL,
+  WORKSPACE_WATCH_PROJECT_CHANNEL,
   WORKSPACE_WRITE_BYTES_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
 } from './channels'
+import { ProjectWatcherManager } from './project-watcher'
 import { isPathInside, retryOnBusy, serveNativeMedia, type WorkspaceFs } from './workspace-fs'
 import type { EngineHost } from './engine-host'
 
@@ -151,8 +155,14 @@ export function registerWorkspaceIpc(options: {
   readonly dialog: Dialog
   readonly workspaceFs: WorkspaceFs
   readonly getWindow: () => BrowserWindow | null
-}): void {
-  const { ipcMain, dialog, workspaceFs, getWindow } = options
+  readonly onWatchError?: (projectId: string, error: unknown) => void
+}): { dispose(): void } {
+  const { ipcMain, dialog, workspaceFs, getWindow, onWatchError } = options
+  const projectWatchers = new ProjectWatcherManager({
+    resolveProjectDir: (projectId) => workspaceFs.resolvePath(`projects/${projectId}`),
+    eventChannel: WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
+    onError: onWatchError,
+  })
 
   ipcMain.handle(WORKSPACE_GET_STATE_CHANNEL, () => workspaceFs.getState())
   ipcMain.handle(WORKSPACE_CHOOSE_DIR_CHANNEL, async () => {
@@ -163,14 +173,20 @@ export function registerWorkspaceIpc(options: {
     if (picked.canceled || picked.filePaths.length === 0) {
       return workspaceFs.getState()
     }
-    return workspaceFs.selectDirectory(picked.filePaths[0]!)
+    const nextState = await workspaceFs.selectDirectory(picked.filePaths[0]!)
+    projectWatchers.unwatchAll()
+    return nextState
   })
-  ipcMain.handle(WORKSPACE_SELECT_DIR_CHANNEL, (_e, dirPath: string) =>
-    workspaceFs.selectDirectory(dirPath),
-  )
-  ipcMain.handle(WORKSPACE_FORGET_DIR_CHANNEL, (_e, dirPath: string) =>
-    workspaceFs.forgetDirectory(dirPath),
-  )
+  ipcMain.handle(WORKSPACE_SELECT_DIR_CHANNEL, async (_e, dirPath: string) => {
+    const nextState = await workspaceFs.selectDirectory(dirPath)
+    projectWatchers.unwatchAll()
+    return nextState
+  })
+  ipcMain.handle(WORKSPACE_FORGET_DIR_CHANNEL, async (_e, dirPath: string) => {
+    const nextState = await workspaceFs.forgetDirectory(dirPath)
+    projectWatchers.unwatchAll()
+    return nextState
+  })
   ipcMain.handle(WORKSPACE_READ_BYTES_CHANNEL, (_e, relPath: string) =>
     workspaceFs.readBytes(relPath),
   )
@@ -202,6 +218,12 @@ export function registerWorkspaceIpc(options: {
   ipcMain.handle(WORKSPACE_RESOLVE_PATH_CHANNEL, (_e, relPath: string) =>
     workspaceFs.resolvePath(relPath),
   )
+  ipcMain.handle(WORKSPACE_WATCH_PROJECT_CHANNEL, (event, projectId: string) =>
+    projectWatchers.watch(event.sender, projectId),
+  )
+  ipcMain.handle(WORKSPACE_UNWATCH_PROJECT_CHANNEL, (event, projectId: string) => {
+    projectWatchers.unwatch(event.sender.id, projectId)
+  })
 
   ipcMain.handle(
     FILES_PICK_MEDIA_CHANNEL,
@@ -280,6 +302,12 @@ export function registerWorkspaceIpc(options: {
   ipcMain.handle(FILES_MEDIA_URL_CHANNEL, (_e, absPath: string) =>
     workspaceFs.mediaUrlForPath(absPath),
   )
+
+  return {
+    dispose: () => {
+      projectWatchers.dispose()
+    },
+  }
 }
 
 /** Asks where to save; `EDITOR_SAVE_DIALOG_PATH` answers without a dialog (automation). `null` when cancelled. */

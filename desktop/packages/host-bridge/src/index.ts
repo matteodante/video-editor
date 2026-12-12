@@ -782,6 +782,12 @@ export interface AtomicWriteOptions {
   readonly maxBackups?: number
 }
 
+export interface WorkspaceProjectChangeEvent {
+  readonly projectId: string
+  readonly mtimeMs: number
+  readonly size: number
+}
+
 export interface WorkspaceBridge {
   getState(): Promise<WorkspaceState>
   chooseDirectory(): Promise<WorkspaceState>
@@ -796,6 +802,10 @@ export interface WorkspaceBridge {
   ensureDir(relPath: string): Promise<void>
   remove(relPath: string, options?: { readonly recursive?: boolean }): Promise<void>
   resolvePath(relPath: string): Promise<string>
+  watchProject?(
+    projectId: string,
+    listener: (event: WorkspaceProjectChangeEvent) => void,
+  ): () => void
 }
 
 export interface NativeFileInfo {

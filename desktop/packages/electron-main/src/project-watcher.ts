@@ -1,0 +1,321 @@
+import { watch as fsWatch, type FSWatcher } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import path from 'node:path'
+import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
+
+const PROJECT_JSON_FILENAME = 'project.json'
+const DEFAULT_DEBOUNCE_MS = 250
+const DEFAULT_EVENT_CHANNEL = 'editor:workspace:projectChanged'
+
+export interface ProjectWatcherSender {
+  readonly id: number
+  isDestroyed(): boolean
+  send(channel: string, ...args: unknown[]): void
+  on?(event: string, listener: (...args: unknown[]) => void): unknown
+  once?(event: string, listener: (...args: unknown[]) => void): unknown
+}
+
+export interface ProjectWatcherManagerOptions {
+  readonly resolveProjectDir: (projectId: string) => Promise<string>
+  readonly eventChannel?: string
+  readonly debounceMs?: number
+  readonly onError?: (projectId: string, error: unknown) => void
+}
+
+interface WatchEntry {
+  readonly projectId: string
+  readonly dirAbs: string
+  readonly projectJsonAbs: string
+  readonly sender: ProjectWatcherSender
+  readonly watcher: FSWatcher
+  timer: ReturnType<typeof setTimeout> | null
+  lastStatFingerprint: string | null
+  closed: boolean
+}
+
+export function assertValidProjectId(projectId: string): string {
+  if (typeof projectId !== 'string') {
+    throw new Error('Project ID must be a string')
+  }
+  const trimmed = projectId.trim()
+  if (
+    trimmed.length === 0 ||
+    trimmed === '.' ||
+    trimmed === '..' ||
+    trimmed.includes('\0') ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\')
+  ) {
+    throw new Error(`Invalid project ID for watch: ${projectId}`)
+  }
+  return trimmed
+}
+
+function classifyWatchedFilename(filename: string | Buffer | null): 'match' | 'ambiguous' | 'ignore' {
+  if (filename === null) return 'ambiguous'
+  const raw = Buffer.isBuffer(filename) ? filename.toString('utf8') : filename
+  if (!raw) return 'ambiguous'
+  const parts = raw.split(/[/\\]/)
+  const base = parts[parts.length - 1] ?? ''
+  return base.toLowerCase() === PROJECT_JSON_FILENAME ? 'match' : 'ignore'
+}
+
+async function readFileStat(filePath: string): Promise<{ mtimeMs: number; size: number; fingerprint: string } | null> {
+  try {
+    const s = await fs.stat(filePath)
+    if (!s.isFile()) return null
+    return {
+      mtimeMs: s.mtimeMs,
+      size: s.size,
+      fingerprint: `${s.ino}:${s.mtimeMs}:${s.ctimeMs}:${s.size}`,
+    }
+  } catch {
+    return null
+  }
+}
+
+export class ProjectWatcherManager {
+  private readonly resolveProjectDir: (projectId: string) => Promise<string>
+  private readonly eventChannel: string
+  private readonly debounceMs: number
+  private readonly onError?: (projectId: string, error: unknown) => void
+  private readonly watchersBySender = new Map<number, Map<string, WatchEntry>>()
+  private readonly generationByKey = new Map<string, number>()
+  private readonly attachedSenders = new Set<number>()
+  private disposed = false
+
+  constructor(options: ProjectWatcherManagerOptions) {
+    this.resolveProjectDir = options.resolveProjectDir
+    this.eventChannel = options.eventChannel ?? DEFAULT_EVENT_CHANNEL
+    this.debounceMs = Math.max(0, options.debounceMs ?? DEFAULT_DEBOUNCE_MS)
+    this.onError = options.onError
+  }
+
+  get activeWatchCount(): number {
+    let total = 0
+    for (const senderMap of this.watchersBySender.values()) {
+      total += senderMap.size
+    }
+    return total
+  }
+
+  private watchKey(senderId: number, projectId: string): string {
+    return `${senderId}:${projectId}`
+  }
+
+  private bumpGeneration(senderId: number, projectId: string): number {
+    const key = this.watchKey(senderId, projectId)
+    const next = (this.generationByKey.get(key) ?? 0) + 1
+    this.generationByKey.set(key, next)
+    return next
+  }
+
+  private attachSenderCleanup(sender: ProjectWatcherSender): void {
+    if (this.attachedSenders.has(sender.id)) return
+    this.attachedSenders.add(sender.id)
+
+    const cleanup = () => {
+      this.unwatchSender(sender.id)
+    }
+    sender.on?.('did-start-navigation', (details: unknown) => {
+      const nav = details as { isMainFrame?: boolean; isSameDocument?: boolean } | undefined
+      if (nav?.isMainFrame && !nav.isSameDocument) {
+        cleanup()
+      }
+    })
+    sender.on?.('render-process-gone', cleanup)
+    sender.once?.('destroyed', () => {
+      cleanup()
+      this.attachedSenders.delete(sender.id)
+    })
+  }
+
+  private closeEntry(entry: WatchEntry): void {
+    if (entry.closed) return
+    entry.closed = true
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer)
+      entry.timer = null
+    }
+    try {
+      entry.watcher.close()
+    } catch {}
+  }
+
+  async watch(sender: ProjectWatcherSender, rawProjectId: string): Promise<boolean> {
+    if (this.disposed || sender.isDestroyed()) return false
+    const projectId = assertValidProjectId(rawProjectId)
+    this.attachSenderCleanup(sender)
+
+    const gen = this.bumpGeneration(sender.id, projectId)
+    const dirAbs = path.resolve(await this.resolveProjectDir(projectId))
+    if (
+      this.disposed ||
+      sender.isDestroyed() ||
+      this.generationByKey.get(this.watchKey(sender.id, projectId)) !== gen
+    ) {
+      return false
+    }
+
+    const existing = this.watchersBySender.get(sender.id)?.get(projectId)
+    if (existing && !existing.closed && existing.dirAbs === dirAbs) {
+      return true
+    }
+    if (existing) {
+      this.closeEntry(existing)
+      this.watchersBySender.get(sender.id)?.delete(projectId)
+    }
+
+    try {
+      const dirStat = await fs.stat(dirAbs)
+      if (!dirStat.isDirectory()) return false
+    } catch {
+      return false
+    }
+
+    if (
+      this.disposed ||
+      sender.isDestroyed() ||
+      this.generationByKey.get(this.watchKey(sender.id, projectId)) !== gen
+    ) {
+      return false
+    }
+
+    const projectJsonAbs = path.join(dirAbs, PROJECT_JSON_FILENAME)
+    const initialStat = await readFileStat(projectJsonAbs)
+
+    if (
+      this.disposed ||
+      sender.isDestroyed() ||
+      this.generationByKey.get(this.watchKey(sender.id, projectId)) !== gen
+    ) {
+      return false
+    }
+
+    let watcher: FSWatcher
+    try {
+      watcher = fsWatch(dirAbs, { persistent: false })
+    } catch (err) {
+      this.onError?.(projectId, err)
+      return false
+    }
+
+    const entry: WatchEntry = {
+      projectId,
+      dirAbs,
+      projectJsonAbs,
+      sender,
+      watcher,
+      timer: null,
+      lastStatFingerprint: initialStat?.fingerprint ?? null,
+      closed: false,
+    }
+
+    const flush = async () => {
+      if (entry.closed || this.disposed) return
+      entry.timer = null
+
+      if (entry.sender.isDestroyed()) {
+        this.unwatchSender(entry.sender.id)
+        return
+      }
+      const nextStat = await readFileStat(entry.projectJsonAbs)
+      if (entry.closed || this.disposed || !nextStat) return
+      if (nextStat.fingerprint === entry.lastStatFingerprint) return
+      entry.lastStatFingerprint = nextStat.fingerprint
+      if (entry.sender.isDestroyed()) {
+        this.unwatchSender(entry.sender.id)
+        return
+      }
+      const payload: WorkspaceProjectChangeEvent = {
+        projectId: entry.projectId,
+        mtimeMs: nextStat.mtimeMs,
+        size: nextStat.size,
+      }
+      try {
+        entry.sender.send(this.eventChannel, payload)
+      } catch (err) {
+        this.onError?.(entry.projectId, err)
+        this.unwatch(entry.sender.id, entry.projectId)
+      }
+    }
+
+    watcher.on('change', (_eventType, filename) => {
+      if (entry.closed || this.disposed) return
+      if (classifyWatchedFilename(filename) === 'ignore') return
+      if (entry.timer !== null) {
+        clearTimeout(entry.timer)
+      }
+      entry.timer = setTimeout(() => {
+        void flush()
+      }, this.debounceMs)
+      entry.timer.unref?.()
+    })
+
+    watcher.on('error', (err) => {
+      this.onError?.(entry.projectId, err)
+      this.unwatch(entry.sender.id, entry.projectId)
+    })
+
+    let senderMap = this.watchersBySender.get(sender.id)
+    if (!senderMap) {
+      senderMap = new Map()
+      this.watchersBySender.set(sender.id, senderMap)
+    }
+    senderMap.set(projectId, entry)
+    return true
+  }
+
+  unwatch(senderId: number, rawProjectId: string): void {
+    let projectId: string
+    try {
+      projectId = assertValidProjectId(rawProjectId)
+    } catch {
+      return
+    }
+    this.bumpGeneration(senderId, projectId)
+    const senderMap = this.watchersBySender.get(senderId)
+    if (!senderMap) return
+    const entry = senderMap.get(projectId)
+    if (entry) {
+      this.closeEntry(entry)
+      senderMap.delete(projectId)
+    }
+    if (senderMap.size === 0) {
+      this.watchersBySender.delete(senderId)
+    }
+  }
+
+  unwatchSender(senderId: number): void {
+    const senderMap = this.watchersBySender.get(senderId)
+    if (senderMap) {
+      for (const [projectId, entry] of senderMap) {
+        this.bumpGeneration(senderId, projectId)
+        this.closeEntry(entry)
+      }
+      senderMap.clear()
+      this.watchersBySender.delete(senderId)
+    }
+    const prefix = `${senderId}:`
+    for (const key of this.generationByKey.keys()) {
+      if (key.startsWith(prefix)) {
+        this.generationByKey.set(key, (this.generationByKey.get(key) ?? 0) + 1)
+      }
+    }
+  }
+
+  unwatchAll(): void {
+    for (const senderId of [...this.watchersBySender.keys()]) {
+      this.unwatchSender(senderId)
+    }
+    for (const key of this.generationByKey.keys()) {
+      this.generationByKey.set(key, (this.generationByKey.get(key) ?? 0) + 1)
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.unwatchAll()
+    this.attachedSenders.clear()
+  }
+}

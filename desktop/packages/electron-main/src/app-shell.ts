@@ -238,6 +238,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   let host: EngineHost | null = null
   let secondMonitor: SecondMonitorController | null = null
   let pluginWindows: PluginWindowManager | null = null
+  let workspaceIpc: { dispose(): void } | null = null
   let liveLog: LiveLog | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
   const stopWatchdog = () => {
@@ -255,6 +256,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
   app.on('window-all-closed', () => {
     stopWatchdog()
+    workspaceIpc?.dispose()
+    workspaceIpc = null
     pluginWindows?.dispose()
     pluginWindows = null
     secondMonitor?.dispose()
@@ -373,11 +376,19 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       installApplicationMenu(win, options.uiDir)
     }
 
-    registerWorkspaceIpc({
+    workspaceIpc = registerWorkspaceIpc({
       ipcMain,
       dialog,
       workspaceFs,
       getWindow: () => (win.isDestroyed() ? null : win),
+      onWatchError: (projectId, error) => {
+        liveLog?.write(
+          'main',
+          'workspace.watch.error',
+          { projectId, message: error instanceof Error ? error.message : String(error) },
+          'warn',
+        )
+      },
     })
     registerMediaIpc({
       ipcMain,
@@ -677,11 +688,14 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.sessionSnapshot(compositionId)
     })
-    ipcMain.handle(SESSION_SAVE_PROJECT_CHANNEL, async (_e, destination: string, uiMetadataJson?: string) => {
-      if (!host) throw new Error('EngineHost is not initialized')
-      const safeDestination = await requireWorkspaceSessionPath(destination)
-      return host.saveProject(safeDestination, uiMetadataJson)
-    })
+    ipcMain.handle(
+      SESSION_SAVE_PROJECT_CHANNEL,
+      async (_e, destination: string, uiMetadataJson?: string, expectedBaseRevision?: number) => {
+        if (!host) throw new Error('EngineHost is not initialized')
+        const safeDestination = await requireWorkspaceSessionPath(destination)
+        return host.saveProject(safeDestination, uiMetadataJson, expectedBaseRevision)
+      },
+    )
     ipcMain.handle(
       SESSION_OPEN_WITH_JOURNAL_CHANNEL,
       async (_e, projectJson: string, journalPath: string, media?: Record<string, string>) => {
@@ -845,6 +859,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     watchdogTimer.unref()
     win.on('closed', () => {
       stopWatchdog()
+      workspaceIpc?.dispose()
+      workspaceIpc = null
       pluginWindows?.dispose()
       pluginWindows = null
       secondMonitor?.dispose()

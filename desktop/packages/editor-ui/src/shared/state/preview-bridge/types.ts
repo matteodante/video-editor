@@ -14,6 +14,7 @@ export interface PreviewBridgeState {
   captureCanvasSource:
     | ((options?: CaptureOptions) => Promise<OffscreenCanvas | HTMLCanvasElement | null>)
     | null
+  requestRedraw: (() => void) | null
   postEditWarmRequest: PostEditWarmRequest | null
 }
 
@@ -26,5 +27,6 @@ export interface PreviewBridgeActions {
   setCaptureCanvasSource: (
     fn: ((options?: CaptureOptions) => Promise<OffscreenCanvas | HTMLCanvasElement | null>) | null,
   ) => void
+  setRequestRedraw: (fn: (() => void) | null) => void
   requestPostEditWarm: (frame: number, itemIds: string[], frames?: number[]) => void
 }

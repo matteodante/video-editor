@@ -1084,6 +1084,16 @@
       "description": "Se encontraron {{count}} ediciones sin guardar en el registro de la sesión anterior. ¿Recuperarlas o descartarlas y abrir el último proyecto guardado?",
       "recover": "Recuperar",
       "discard": "Descartar"
+    },
+    "externalSync": {
+      "conflictTitle": "Proyecto actualizado en disco",
+      "conflictDescription": "Otra herramienta actualizó este proyecto en disco (revisión {{revision}}) mientras tienes cambios sin guardar. El guardado automático está en pausa para evitar sobrescribir cambios externos.",
+      "reloadFromDisk": "Recargar desde disco",
+      "keepLocalAndSave": "Conservar mis cambios y guardar",
+      "dismiss": "Descartar aviso de cambios externos",
+      "reloaded": "Últimos cambios recargados desde disco",
+      "reloadFailed": "No se pudo recargar el proyecto desde disco",
+      "saveConflict": "El proyecto se actualizó en disco. Recárgalo desde disco o confirma sobrescribir antes de guardar."
     }
   }
 }

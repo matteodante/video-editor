@@ -1,4 +1,6 @@
 import type { LoadTimelineOptions } from '../types'
+import { RevisionConflictError } from '@editor/host-bridge'
+import { useSelectionStore } from '@/shared/state/selection'
 import {
   cloneVectorKeyframe,
   getDirectPropertyLinks,
@@ -907,10 +909,66 @@ export function buildTimelineFromStores(): ProjectTimeline {
   return buildTimelineFromPersistenceSnapshot(captureTimelinePersistenceSnapshot())
 }
 
-export async function saveTimeline(projectId: string): Promise<void> {
+export interface SaveTimelineOptions {
+  readonly expectedBaseRevision?: number
+  readonly forceRevision?: number
+}
+
+const lastPersistedRevisionByProject = new Map<string, number>()
+const inFlightSavesByProject = new Map<string, number>()
+const localSaveSettledListeners = new Set<(projectId: string) => void>()
+
+export function getLastPersistedProjectRevision(projectId: string): number | null {
+  return lastPersistedRevisionByProject.get(projectId) ?? null
+}
+
+export function setLastPersistedProjectRevision(projectId: string, revision: number): void {
+  if (Number.isFinite(revision) && revision >= 0) {
+    lastPersistedRevisionByProject.set(projectId, Math.floor(revision))
+  }
+}
+
+export function clearPersistedProjectRevision(projectId: string): void {
+  lastPersistedRevisionByProject.delete(projectId)
+}
+
+export function isLocalProjectSaveInFlight(projectId: string): boolean {
+  return (inFlightSavesByProject.get(projectId) ?? 0) > 0
+}
+
+export function subscribeLocalProjectSaveSettled(
+  listener: (projectId: string) => void,
+): () => void {
+  localSaveSettledListeners.add(listener)
+  return () => {
+    localSaveSettledListeners.delete(listener)
+  }
+}
+
+function beginLocalProjectSave(projectId: string): void {
+  inFlightSavesByProject.set(projectId, (inFlightSavesByProject.get(projectId) ?? 0) + 1)
+}
+
+function endLocalProjectSave(projectId: string): void {
+  const remaining = Math.max(0, (inFlightSavesByProject.get(projectId) ?? 1) - 1)
+  if (remaining === 0) {
+    inFlightSavesByProject.delete(projectId)
+    for (const listener of [...localSaveSettledListeners]) {
+      listener(projectId)
+    }
+  } else {
+    inFlightSavesByProject.set(projectId, remaining)
+  }
+}
+
+export async function saveTimeline(
+  projectId: string,
+  options?: SaveTimelineOptions,
+): Promise<void> {
   const opId = createOperationId()
   const event = logger.startEvent('saveTimeline', opId)
   event.set('projectId', projectId)
+  beginLocalProjectSave(projectId)
 
   try {
     // Drain any queued/in-flight session commands (dispatchCommand, undo, redo) before snapshotting
@@ -1084,8 +1142,12 @@ export async function saveTimeline(projectId: string): Promise<void> {
         },
       }
       const nextRev =
-        (await sessionStore.saveSession(projectDest, JSON.stringify(uiMetadataPayload))) ??
-        savedRevision
+        (await sessionStore.saveSession(
+          projectDest,
+          JSON.stringify(uiMetadataPayload),
+          options?.expectedBaseRevision,
+        )) ?? savedRevision
+      setLastPersistedProjectRevision(projectId, nextRev)
       await updateProjectIndexOnly(projectId, project.name, updatedAt)
       const nextProject: Project = {
         ...project,
@@ -1103,15 +1165,26 @@ export async function saveTimeline(projectId: string): Promise<void> {
         projects: state.projects.map((p) => (p.id === projectId ? nextProject : p)),
       }))
     } else {
+      const expectedBase =
+        options?.expectedBaseRevision ?? lastPersistedRevisionByProject.get(projectId)
+      const diskRevision = project.revision ?? 1
+      if (expectedBase !== undefined && diskRevision > expectedBase) {
+        throw new RevisionConflictError(
+          `revision conflict: expected ${expectedBase}, found ${diskRevision}`,
+          { expected: expectedBase, actual: diskRevision },
+        )
+      }
+      const nextRevision = options?.forceRevision ?? savedRevision
       await updateProject(projectId, {
         metadata: effectiveMetadata,
         schemaVersion: CANONICAL_SCHEMA_VERSION,
-        revision: savedRevision,
+        revision: nextRevision,
         timeline: canonicalTimeline,
         ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
         ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
         updatedAt,
       })
+      setLastPersistedProjectRevision(projectId, nextRevision)
     }
 
     useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
@@ -1120,7 +1193,40 @@ export async function saveTimeline(projectId: string): Promise<void> {
   } catch (error) {
     event.failure(error)
     throw error
+  } finally {
+    endLocalProjectSave(projectId)
   }
+}
+
+export async function saveTimelineOverwritingExternalRevision(
+  projectId: string,
+  diskRevision: number,
+): Promise<void> {
+  await settleTimelineSnapshot()
+  const sessionStore = useSessionStore.getState()
+  const nextRevision = Math.max(sessionStore.revision, diskRevision) + 1
+  if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
+    const canonicalDoc = buildCanonicalProjectSnapshot()
+    if (!canonicalDoc) {
+      throw new Error(`Project not open: ${projectId}`)
+    }
+    const journalPath = await window.editorHost.workspace.resolvePath(
+      `projects/${projectId}/session.journal.ndjson`,
+    )
+    await sessionStore.openSessionForProject(
+      projectId,
+      { ...canonicalDoc, revision: nextRevision },
+      journalPath,
+      canonicalDoc.media,
+      { skipJournalRecovery: true },
+    )
+    await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
+    return
+  }
+  await saveTimeline(projectId, {
+    expectedBaseRevision: diskRevision,
+    forceRevision: nextRevision,
+  })
 }
 
 export async function hydrateTimelineStoresFromProject(project: Project): Promise<void> {
@@ -1426,6 +1532,11 @@ async function loadTimelineOnce(
       }
     }
 
+    const loadedRevision = useSessionStore.getState().sessionOpen
+      ? useSessionStore.getState().revision
+      : (project.revision ?? 1)
+    setLastPersistedProjectRevision(projectId, loadedRevision)
+
     await reconcileSubclipsWithProjectMedia(projectId)
 
     const loadedItems = useItemsStore.getState().items
@@ -1446,4 +1557,142 @@ async function loadTimelineOnce(
     logger.error('Failed to load timeline:', error)
     throw error
   }
+}
+
+export async function reloadTimelineFromExternalProject(
+  projectId: string,
+  rawProject: Project,
+): Promise<number> {
+  if (requiresLegacyUpgrade(rawProject.schemaVersion)) {
+    throw new Error(
+      `Project schema v${rawProject.schemaVersion ?? 1} requires upgrade before reloading`,
+    )
+  }
+
+  const migrationResult = migrateProject(rawProject)
+  const sanitizedTimeline = migrationResult.project.timeline
+    ? sanitizeTimelineEphemeralFields(migrationResult.project.timeline)
+    : { timeline: migrationResult.project.timeline, cleaned: false }
+  const project: Project = sanitizedTimeline.cleaned
+    ? {
+        ...migrationResult.project,
+        id: projectId,
+        timeline: sanitizedTimeline.timeline,
+      }
+    : {
+        ...migrationResult.project,
+        id: projectId,
+      }
+
+  const playbackBefore = usePlaybackStore.getState()
+  const wasPlaying = playbackBefore.isPlaying
+  const prevFrame = playbackBefore.currentFrame
+  const prevZoom = useZoomStore.getState().level
+  const prevScroll = useTimelineSettingsStore.getState().scrollPosition
+  const prevBreadcrumbs = [...useCompositionNavigationStore.getState().breadcrumbs]
+  const prevSelectedItemIds = [...useSelectionStore.getState().selectedItemIds]
+
+  if (wasPlaying) {
+    playbackBefore.pause()
+    if (!usePreviewBridgeStore.getState().requestRedraw) {
+      window.editorHost?.playback?.stop()
+    }
+  }
+  usePlaybackStore.getState().setPreviewFrame(null)
+
+  useProjectStore.setState((state) => ({
+    currentProject: state.currentProject?.id === projectId ? project : state.currentProject,
+    projects: state.projects.map((p) => (p.id === projectId ? project : p)),
+  }))
+
+  await hydrateTimelineStoresFromProject(project)
+
+  const navStore = useCompositionNavigationStore.getState()
+  const compositionsStore = useCompositionsStore.getState()
+  if (prevBreadcrumbs.length > 0) {
+    const firstCrumb = prevBreadcrumbs[0]
+    if (firstCrumb?.compositionId && compositionsStore.getComposition(firstCrumb.compositionId)) {
+      navStore.switchToSequence(firstCrumb.compositionId)
+    }
+    for (const crumb of prevBreadcrumbs.slice(1)) {
+      if (!crumb.compositionId) continue
+      const comp = useCompositionsStore.getState().getComposition(crumb.compositionId)
+      if (!comp) break
+      useCompositionNavigationStore
+        .getState()
+        .enterComposition(crumb.compositionId, comp.name, crumb.entryItemId)
+    }
+  }
+
+  useZoomStore.getState().setZoomLevel(prevZoom)
+  useTimelineSettingsStore.getState().setScrollPosition(prevScroll)
+
+  const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
+  const activeComp = activeCompId
+    ? useCompositionsStore.getState().getComposition(activeCompId)
+    : undefined
+  const maxItemEndFrame = useItemsStore.getState().maxItemEndFrame
+  const totalFrames =
+    activeComp?.editorKind === 'composite-2d'
+      ? Math.max(1, activeComp.durationInFrames)
+      : Math.max(1, maxItemEndFrame)
+  const clampedFrame =
+    maxItemEndFrame > 0 || activeComp?.editorKind === 'composite-2d'
+      ? Math.max(0, Math.min(prevFrame, totalFrames - 1))
+      : 0
+  usePlaybackStore.getState().setCurrentFrame(clampedFrame)
+
+  const itemById = useItemsStore.getState().itemById
+  const survivingSelection = prevSelectedItemIds.filter((id) => id in itemById)
+  if (survivingSelection.length > 0) {
+    useSelectionStore.getState().selectItems(survivingSelection)
+  } else {
+    useSelectionStore.getState().clearSelection()
+  }
+
+  useTimelineSettingsStore.getState().markClean()
+  setLastPersistedProjectRevision(projectId, project.revision ?? 1)
+
+  if (window.editorHost?.session && window.editorHost.workspace) {
+    const journalPath = await window.editorHost.workspace.resolvePath(
+      `projects/${projectId}/session.journal.ndjson`,
+    )
+    const canonicalDoc = buildCanonicalProjectSnapshot()
+    const projectTimeline = project.timeline as
+      | { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> }
+      | undefined
+    const allItems: unknown[] = [
+      ...(projectTimeline?.items ?? []),
+      ...(projectTimeline?.compositions?.flatMap((c) => c.items ?? []) ?? []),
+    ]
+    const mediaMap = buildProjectMediaMap(
+      useMediaLibraryStore.getState().mediaItems,
+      getWorkspaceRoot(),
+      (project as { media?: Record<string, string> }).media,
+      allItems,
+    )
+    if (canonicalDoc) {
+      await useSessionStore
+        .getState()
+        .openSessionForProject(projectId, canonicalDoc, journalPath, mediaMap, {
+          skipJournalRecovery: true,
+        })
+    }
+  } else {
+    useSessionStore.setState({ revision: project.revision ?? 1 })
+  }
+
+  const nextRevision = useSessionStore.getState().sessionOpen
+    ? useSessionStore.getState().revision
+    : (project.revision ?? 1)
+  setLastPersistedProjectRevision(projectId, nextRevision)
+
+  const requestRedraw = usePreviewBridgeStore.getState().requestRedraw
+  if (requestRedraw) {
+    requestRedraw()
+  } else {
+    window.editorHost?.playback?.seek(clampedFrame)
+  }
+
+  return nextRevision
 }

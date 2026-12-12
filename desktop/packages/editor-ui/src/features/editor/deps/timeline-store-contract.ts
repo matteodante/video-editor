@@ -97,4 +97,14 @@ export {
   updateMarker,
   updateTransition,
 } from '@/features/timeline/stores/actions'
-export { loadTimeline, saveTimeline } from '@/features/timeline/stores/timeline-persistence'
+export {
+  clearPersistedProjectRevision,
+  getLastPersistedProjectRevision,
+  isLocalProjectSaveInFlight,
+  loadTimeline,
+  reloadTimelineFromExternalProject,
+  saveTimeline,
+  saveTimelineOverwritingExternalRevision,
+  setLastPersistedProjectRevision,
+  subscribeLocalProjectSaveSettled,
+} from '@/features/timeline/stores/timeline-persistence'

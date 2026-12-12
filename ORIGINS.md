@@ -640,6 +640,11 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/preview/components/gizmos3d/scene3d-viewport-store.ts` | `v2` | reactive viewport state for 3D gizmos and active camera view |
 | `desktop/packages/editor-ui/src/features/preview/components/vfx-overlays-container.tsx` | `v2` | viewport container composing tracker, puppet, camera-tracker, and 3D gizmo overlays |
 | `desktop/packages/editor-ui/src/i18n/i18n-locale-sync.test.ts` | `v2` | Vitest specs verifying locale key parity across all 10 editor languages |
+| `desktop/packages/electron-main/src/project-watcher.ts` | `v2` | main-process debounced `project.json` directory watcher with per-sender lifecycle cleanup |
+| `desktop/packages/editor-ui/src/features/editor/components/external-project-conflict-notice.tsx` | `v2` | non-blocking external project conflict banner (reload from disk, keep local & save, dismiss) |
+| `desktop/packages/editor-ui/src/features/editor/services/external-project-sync.ts` | `v2` | live external `project.json` sync state machine, watcher controller, and conflict handlers |
+| `desktop/packages/editor-ui/src/features/editor/services/external-project-sync.test.tsx` | `v2` | Vitest specs for live external reload, self-write suppression, drag deferral, stale journal, and conflict notice |
+| `desktop/test/project-watcher.test.ts` | `v2` | Node tests for atomic rename detection, debouncing, and renderer lifecycle watcher cleanup |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
