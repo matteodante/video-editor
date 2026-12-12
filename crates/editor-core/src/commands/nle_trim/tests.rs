@@ -3715,3 +3715,125 @@ fn split_clip_propagates_origin_id_and_slide_derives_continuity_from_session() {
     assert_eq!(layer(&s, "take").origin_id, None);
     assert_eq!(s.to_json().expect("restored"), initial_json);
 }
+
+#[test]
+fn ripple_roll_slip_and_slide_preserve_reversed_24fps_video_frames_and_undo() {
+    let reversed_clip = |id: &str, from: i64, frames: i64, start: f64, end: f64| -> String {
+        format!(
+            r#"{{"id":"{id}","type":"video","trackId":"v1","from":{from},"durationInFrames":{frames},"mediaId":"m1","sourceStart":{start},"sourceEnd":{end},"sourceFps":24,"sourceDuration":200,"speed":1,"isReversed":true,"embeddedAudioMuted":true}}"#
+        )
+    };
+
+    // 1. Ripple start shrink + start extend + end shrink + end extend on reversed 24-in-30 clip.
+    let mut s = session(&[reversed_clip("rv", 0, 50, 100.0, 140.0)]);
+    let initial_json = s.to_json().expect("initial");
+    let before: Vec<i64> = (0..50).map(|f| source_at(&s, "rv", f)).collect();
+
+    // Head shrink by +11 frames (fractional 11 * 4/5 = 8.8 source frames -> sourceEnd 132, rem 4/5).
+    run(&mut s, ripple("rv", TrimEdge::Start, 11, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("rv", 0, 39)]);
+    for f in 0..39 {
+        assert_eq!(
+            source_at(&s, "rv", f),
+            before[(f + 11) as usize],
+            "head-shrunk reversed frame {f}"
+        );
+    }
+
+    // Head extend back out by -11 frames restores every original frame across 0..50.
+    run(&mut s, ripple("rv", TrimEdge::Start, -11, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("rv", 0, 50)]);
+    for f in 0..50 {
+        assert_eq!(
+            source_at(&s, "rv", f),
+            before[f as usize],
+            "head-restored reversed frame {f}"
+        );
+    }
+
+    // Tail shrink by -12 frames keeps frames 0..38 identical.
+    run(&mut s, ripple("rv", TrimEdge::End, -12, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("rv", 0, 38)]);
+    for f in 0..38 {
+        assert_eq!(
+            source_at(&s, "rv", f),
+            before[f as usize],
+            "tail-shrunk reversed frame {f}"
+        );
+    }
+
+    // Slip by +10 source frames moves every frame later in the source media by exactly +10.
+    let pre_slip: Vec<i64> = (0..38).map(|f| source_at(&s, "rv", f)).collect();
+    run(&mut s, slip("rv", 10, &[]));
+    for f in 0..38 {
+        assert_eq!(
+            source_at(&s, "rv", f),
+            pre_slip[f as usize] + 10,
+            "slipped reversed frame {f}"
+        );
+    }
+
+    // Undo all 4 edits restores exact initial JSON.
+    for _ in 0..4 {
+        s.undo(None).expect("undo");
+    }
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+
+    // 2. Roll between two reversed clips from one split take keeps frame continuity across the cut.
+    let mut roll_s = session(&[reversed_clip("take", 0, 100, 20.0, 100.0)]);
+    let full_frames: Vec<i64> = (0..100).map(|f| source_at(&roll_s, "take", f)).collect();
+    run(
+        &mut roll_s,
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "take".into(),
+            split_frame: 40,
+            new_item_id: "take-r".into(),
+        },
+    );
+    run(&mut roll_s, roll("take", "take-r", 11, &[]));
+    assert_eq!(spans(&roll_s, "v1"), vec![at("take", 0, 51), at("take-r", 51, 100)]);
+    for f in 0..51 {
+        assert_eq!(source_at(&roll_s, "take", f), full_frames[f as usize]);
+    }
+    for f in 51..100 {
+        assert_eq!(source_at(&roll_s, "take-r", f), full_frames[f as usize]);
+    }
+
+    // 3. Slide middle piece of a 3-way split reversed take keeps continuous reversed playback.
+    let mut slide_s = session(&[reversed_clip("s", 0, 90, 28.0, 100.0)]);
+    let slide_full: Vec<i64> = (0..90).map(|f| source_at(&slide_s, "s", f)).collect();
+    run(
+        &mut slide_s,
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "s".into(),
+            split_frame: 30,
+            new_item_id: "s-m".into(),
+        },
+    );
+    run(
+        &mut slide_s,
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "s-m".into(),
+            split_frame: 60,
+            new_item_id: "s-r".into(),
+        },
+    );
+    run(&mut slide_s, slide("s-m", 10, &[]));
+    assert_eq!(
+        spans(&slide_s, "v1"),
+        vec![at("s", 0, 40), at("s-m", 40, 70), at("s-r", 70, 90)]
+    );
+    // Sliding +10 later on a reversed take plays 8 source frames earlier (10 * 24/30 = 8).
+    for f in 0..40 {
+        assert_eq!(source_at(&slide_s, "s", f), slide_full[f as usize]);
+    }
+    for f in 40..70 {
+        assert_eq!(source_at(&slide_s, "s-m", f), slide_full[f as usize]);
+    }
+    for f in 70..90 {
+        assert_eq!(source_at(&slide_s, "s-r", f), slide_full[f as usize]);
+    }
+}

@@ -652,15 +652,16 @@ macro_rules! each_item {
     };
 }
 
-/// The source window of a video clip: frame `k` of the clip shows source position
-/// `start + advance(k)` (see `clip_source_position`), which follows the speed curve when the
-/// clip has one.
+/// The source window of a video clip: for forward clips, frame `k` shows `anchor + advance(k)`
+/// (`source_start + remainder`). For reversed clips, frame `k` plays downward from `anchor`
+/// (`source_end - remainder`) at constant `step = speed * ratio`.
 struct VideoWindow<'c> {
-    start: Fraction,
+    anchor: Fraction,
     speed: Fraction,
     ratio: Fraction,
     curve: Option<&'c SpeedCurve>,
     rate: Rate,
+    reversed: bool,
 }
 
 impl VideoWindow<'_> {
@@ -674,7 +675,7 @@ impl VideoWindow<'_> {
     }
 
     fn position(&self, k: i64) -> Fraction {
-        self.start.add(&self.advance(k))
+        self.anchor.add(&self.advance(k))
     }
 
     /// Source frames per timeline frame at clip frame `k`.
@@ -685,11 +686,11 @@ impl VideoWindow<'_> {
         }
     }
 
-    /// The window start after moving the clip's start by `advance` frames: into the curve, or
-    /// back at the speed of its first frame, as the UI extends a start.
+    /// The forward window start after moving the clip's start by `advance` frames: into the curve,
+    /// or back at the speed of its first frame, as the UI extends a start.
     fn start_after(&self, advance: i64) -> Fraction {
         if advance < 0 {
-            self.start.sub(&self.step_at(0).mul(&frac(-advance)))
+            self.anchor.sub(&self.step_at(0).mul(&frac(-advance)))
         } else {
             self.position(advance)
         }
@@ -702,12 +703,6 @@ fn video_window<'c>(
     id: &str,
 ) -> Result<VideoWindow<'c>, SessionError> {
     let timing = &clip.timing;
-    // The reversed mapping anchors at `sourceEnd`, which `VideoWindow` does not yet support.
-    if timing.reversed {
-        return Err(invalid(format!(
-            "clip `{id}` is reversed; editorial trims cannot re-time it"
-        )));
-    }
     let speed = timing.speed.unwrap_or(1.0);
     if !(speed.is_finite() && speed > 0.0) {
         return Err(invalid(format!("clip `{id}` has invalid speed {speed}")));
@@ -733,17 +728,34 @@ fn video_window<'c>(
     };
     let exact = exact_speed(speed);
     let ratio = rate_ratio(rate, project);
-    if timing.speed_curve.is_none() && !exact.mul(&ratio).num.is_positive() {
+    let curve = (!timing.reversed)
+        .then_some(timing.speed_curve.as_ref())
+        .flatten();
+    if curve.is_none() && !exact.mul(&ratio).num.is_positive() {
         return Err(invalid(format!(
             "clip `{id}` has speed {speed} too small to edit"
         )));
     }
+    let anchor = if timing.reversed {
+        let end_int = match timing.source_end {
+            Some(end) if end.is_finite() => end.floor() as i64,
+            _ => {
+                let dur = clip.duration_in_frames.round().max(0.0) as i64;
+                let reach = floor_i64(&exact.mul(&frac(dur)).mul(&ratio))?;
+                clip_source_base(timing) + reach
+            }
+        };
+        frac(end_int).sub(&remainder)
+    } else {
+        frac(clip_source_base(timing)).add(&remainder)
+    };
     Ok(VideoWindow {
-        start: frac(clip_source_base(timing)).add(&remainder),
+        anchor,
         speed: exact,
         ratio,
-        curve: timing.speed_curve.as_ref(),
+        curve,
         rate,
+        reversed: timing.reversed,
     })
 }
 
@@ -836,6 +848,39 @@ fn set_curve_source_end(clip: &mut VideoClip, project: Rate) -> Result<(), Sessi
     Ok(())
 }
 
+fn write_video_reversed(
+    clip: &mut VideoClip,
+    audio: &mut EmbeddedAudio,
+    end: &Fraction,
+    step: &Fraction,
+    frames: i64,
+) -> Result<(), SessionError> {
+    let mut end_int = ceil_i64(end)?;
+    let rest = frac(end_int).sub(end);
+    let fitting = nearest_fraction_of(&rest, MAX_SAFE_INTEGER);
+    let remainder = if fitting.num.is_zero() {
+        None
+    } else if fitting.num == fitting.den {
+        end_int = end_int.saturating_sub(1);
+        None
+    } else {
+        match (fitting.num.to_i64(), fitting.den.to_i64()) {
+            (Some(num), Some(den)) => Some(Remainder { num, den }),
+            _ => return Err(invalid("source frame offset overflows i64")),
+        }
+    };
+    let bottom = fraction_to_f64(&end.sub(&step.mul(&frac(frames)))).max(0.0);
+    clip.timing.remainder = remainder;
+    clip.timing.source_end = Some(end_int as f64);
+    clip.timing.source_start = Some(bottom);
+    clip.timing.speed_curve = None;
+    clip.span_source_start = bottom;
+    clip.duration_in_frames = frames as f64;
+    clip.timing.duration_in_frames = Some(frames as f64);
+    audio.source_start_exact = bottom;
+    Ok(())
+}
+
 pub(super) fn retime_video(
     clip: &mut VideoClip,
     embedded_audio: &mut EmbeddedAudio,
@@ -847,8 +892,25 @@ pub(super) fn retime_video(
 ) -> Result<(), SessionError> {
     let end_moved = frames != old_frames - advance;
     let window = video_window(clip, rate, id)?;
-    let start = window.start_after(advance);
     let step = window.step_at(0);
+    if window.reversed {
+        let next_end = window.anchor.sub(&step.mul(&frac(advance)));
+        if !next_end.num.is_positive() {
+            return Err(invalid(format!(
+                "clip `{id}` would start before source frame 0"
+            )));
+        }
+        if advance < 0
+            && let Some(len) = known_length(clip.source_duration)
+            && next_end.sub(&frac(len)).num.is_positive()
+        {
+            return Err(invalid(format!(
+                "clip `{id}` would extend past media duration"
+            )));
+        }
+        return write_video_reversed(clip, embedded_audio, &next_end, &step, frames);
+    }
+    let start = window.start_after(advance);
     let curve = match window.curve {
         Some(_) if advance == 0 && !end_moved => None,
         Some(curve) => Some(retimed_curve(curve, old_frames, advance, frames).ok_or_else(|| {
@@ -1131,11 +1193,20 @@ impl AnyItem {
     ) -> Result<Option<i64>, SessionError> {
         match self {
             Self::Layer(l) => match &l.content {
-                Content::Video { clip, .. } => {
-                    // The source before the window, at the speed of the first frame.
+                Content::Video { media_id, clip, .. } => {
                     let window = video_window(clip, ctx.rate, &l.id)?;
+                    if window.reversed {
+                        let Some(len) = known_length(clip.source_duration)
+                            .or_else(|| known_length(media.get(media_id).copied()))
+                        else {
+                            return Ok(None);
+                        };
+                        let room = frac(len).sub(&window.anchor);
+                        return Ok(Some(floor_i64(&frac_div(&room, &window.step_at(0)))?));
+                    }
+                    // The source before the window, at the speed of the first frame.
                     Ok(Some(floor_i64(&frac_div(
-                        &window.start,
+                        &window.anchor,
                         &window.step_at(0),
                     ))?))
                 }
@@ -1193,6 +1264,11 @@ impl AnyItem {
             Self::Layer(l) => match &l.content {
                 Content::Video { media_id, clip, .. } => {
                     let window = video_window(clip, ctx.rate, &l.id)?;
+                    if window.reversed {
+                        return Ok(Some(
+                            ceil_i64(&frac_div(&window.anchor, &window.step_at(0)))?.max(0),
+                        ));
+                    }
                     let len = known_length(clip.source_duration)
                         .or_else(|| known_length(media.get(media_id).copied()));
                     let Some(len) = len else {
@@ -1207,7 +1283,7 @@ impl AnyItem {
                         let more = floor_i64(&frac_div(&left, &window.step_at(frames)))?;
                         return Ok(Some(frames + more));
                     }
-                    let room = frac(len).sub(&window.start);
+                    let room = frac(len).sub(&window.anchor);
                     Ok(Some(ceil_i64(&frac_div(&room, &window.step_at(0)))?.max(0)))
                 }
                 _ => Ok(None),
@@ -1267,10 +1343,23 @@ impl AnyItem {
             Self::Layer(l) => match &l.content {
                 Content::Video { media_id, clip, .. } => {
                     let window = video_window(clip, ctx.rate, &l.id)?;
-                    let lo = ceil_i64(&frac_div(&window.start.mul(&frac(-1)), ratio))?;
-                    let last = window.position(frames - 1);
                     let len = known_length(clip.source_duration)
                         .or_else(|| known_length(media.get(media_id).copied()));
+                    if window.reversed {
+                        let step = window.step_at(0);
+                        let min_delta = step.mul(&frac(frames - 1)).sub(&window.anchor);
+                        let lo = floor_i64(&frac_div(&min_delta, ratio))? + 1;
+                        let hi = match len {
+                            Some(len) => Some(floor_i64(&frac_div(
+                                &frac(len).sub(&window.anchor),
+                                ratio,
+                            ))?),
+                            None => None,
+                        };
+                        return Ok((lo, hi));
+                    }
+                    let lo = ceil_i64(&frac_div(&window.anchor.mul(&frac(-1)), ratio))?;
+                    let last = window.position(frames - 1);
                     let hi = match len {
                         Some(len) => Some(ceil_i64(&frac_div(&frac(len).sub(&last), ratio))? - 1),
                         None => None,
@@ -1321,8 +1410,28 @@ impl AnyItem {
                 } = &mut l.content
                 {
                     let window = video_window(clip, ctx.rate, &l.id)?;
-                    let start = window.start.add(by);
                     let step = window.step_at(0);
+                    if window.reversed {
+                        let next_end = window.anchor.add(by);
+                        let last_pos = next_end.sub(&step.mul(&frac(frames - 1)));
+                        if !last_pos.num.is_positive() {
+                            return Err(invalid(format!(
+                                "clip `{}` would start before source frame 0",
+                                l.id
+                            )));
+                        }
+                        if let Some(len) = known_length(clip.source_duration)
+                            && next_end.sub(&frac(len)).num.is_positive()
+                        {
+                            return Err(invalid(format!(
+                                "clip `{}` would extend past media duration",
+                                l.id
+                            )));
+                        }
+                        write_video_reversed(clip, embedded_audio, &next_end, &step, frames)?;
+                        return Ok(());
+                    }
+                    let start = window.anchor.add(by);
                     let curved = window.curve.is_some();
                     if start.num.is_negative() {
                         return Err(invalid(format!(
@@ -2839,6 +2948,7 @@ struct StoredWindow<'a> {
     end: Option<f64>,
     speed: f64,
     fps: f64,
+    reversed: bool,
     /// Its media's length in source frames, when known.
     length: Option<f64>,
 }
@@ -2853,9 +2963,19 @@ fn stored_window<'a>(
             Content::Video { media_id, clip, .. } => Some(StoredWindow {
                 source: media_id,
                 start: clip.timing.source_start.unwrap_or(0.0),
-                end: clip.timing.source_end,
+                end: if clip.timing.reversed {
+                    clip.timing.source_end.map(|end| {
+                        crate::timeline::position::exact_reversed_source_end(
+                            end,
+                            clip.timing.remainder,
+                        )
+                    })
+                } else {
+                    clip.timing.source_end
+                },
                 speed: clip.timing.speed.unwrap_or(1.0),
                 fps: clip.source_fps.unwrap_or(ctx.fps),
+                reversed: clip.timing.reversed,
                 length: clip
                     .source_duration
                     .or_else(|| media.get(media_id.as_str()).copied()),
@@ -2874,6 +2994,7 @@ fn stored_window<'a>(
                     .map(|reach| (*source_start + reach) as f64),
                 speed: *speed,
                 fps: ctx.inner_fps(*source_fps, id),
+                reversed: false,
                 length: ctx.compositions.get(id).map(|c| c.1 as f64),
             }),
             _ => None,
@@ -2890,6 +3011,7 @@ fn stored_window<'a>(
                 end: Some(window.start + a.duration_in_frames as f64 * window.step),
                 speed: a.speed,
                 fps: audio_source_fps(a, ctx),
+                reversed: a.is_reversed,
                 length,
             })
         }
@@ -2917,12 +3039,21 @@ fn through_edit(
     ) else {
         return false;
     };
-    let left_end = l.end.unwrap_or(l.start + left.frames() as f64 * l.speed);
+    if l.reversed != r.reversed {
+        return false;
+    }
+    let contiguous = if l.reversed {
+        let right_end = r.end.unwrap_or(r.start + right.frames() as f64 * r.speed);
+        (l.start - right_end).abs() <= 0.5
+    } else {
+        let left_end = l.end.unwrap_or(l.start + left.frames() as f64 * l.speed);
+        (left_end - r.start).abs() <= 0.5
+    };
     !l.source.is_empty()
         && l.source == r.source
         && meet(left.end(), right.start())
         && l.speed == r.speed
-        && (left_end - r.start).abs() <= 0.5
+        && contiguous
 }
 
 /// The source frames each slid member slips by, in its own source frames, when the slide by
@@ -2960,7 +3091,12 @@ fn slide_slips(
     let Some(end) = window.end else {
         return Ok(Vec::new());
     };
-    let wanted = timeline_to_source_frames(applied as f64, window.speed, ctx.fps, window.fps);
+    let raw_wanted = timeline_to_source_frames(applied as f64, window.speed, ctx.fps, window.fps);
+    let wanted = if window.reversed {
+        -raw_wanted
+    } else {
+        raw_wanted
+    };
     let mut by = wanted;
     if window.start + by < 0.0 {
         by = -window.start;

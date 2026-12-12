@@ -9,14 +9,13 @@ use crate::project::{
     AutoOrientMode, Content, EmbeddedAudio, Layer, Project, Timeline, Transform3D,
 };
 use crate::text::{HAlign, Span, TextStyle, VAlign};
-use crate::time::{Fraction, fraction_to_f64, to_rate};
-use crate::timeline::position::{ClipTiming, clip_source_base, clip_source_offset};
+use crate::time::to_rate;
+use crate::timeline::position::ClipTiming;
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformProperties};
 use crate::transitions::{
     Property as TransitionProperty, Timing, Transition, is_supported_transition, resolve_windows,
 };
-use num_traits::ToPrimitive;
 use std::collections::BTreeMap;
 
 pub(super) fn exec(
@@ -1528,66 +1527,26 @@ fn split_item(
         right.duration_in_frames = right_dur;
         right.fade_in_seconds = 0.0;
         right.origin_id = Some(origin.clone());
-        let mut reversed_left_bounds: Option<(f64, f64)> = None;
         if let Content::Video {
             clip,
             embedded_audio,
             ..
         } = &mut right.content
         {
-            if clip.timing.reversed {
-                let project_rate = to_rate(project_fps);
-                let source_fps = clip.source_fps.unwrap_or(project_fps);
-                let speed = clip.timing.speed.unwrap_or(1.0);
-                let base_start = clip.timing.source_start.unwrap_or(0.0);
-                let orig_end = match clip.timing.source_end {
-                    Some(end) => end.floor() as i64,
-                    None => {
-                        let base = clip_source_base(&clip.timing);
-                        let needed = crate::time::timeline_to_source_frames(
-                            old_duration as f64,
-                            speed,
-                            project_fps,
-                            source_fps,
-                        );
-                        base + needed.floor() as i64
-                    }
-                };
-                let delta = clip_source_offset(&clip.timing, left_dur, project_rate);
-                let whole = delta
-                    .floor()
-                    .to_i64()
-                    .ok_or_else(|| SessionError::Invalid {
-                        reason: format!("clip `{item_id}` reverse split offset overflows i64"),
-                    })?;
-                let rest = delta.sub(&Fraction::integer(whole));
-                let right_end = (orig_end - whole).max(0) as f64;
-                let left_start = (orig_end as f64 - fraction_to_f64(&delta)).max(0.0);
-                reversed_left_bounds = Some((left_start, orig_end as f64));
-                clip.timing.source_start = Some(base_start);
-                clip.timing.source_end = Some(right_end);
-                clip.timing.speed_curve = None;
-                clip.timing.remainder = super::nle_trim::source_remainder(&rest)?;
-                clip.from = split_frame;
-                clip.span_from = split_frame;
-                clip.span_source_start = base_start;
-                clip.duration_in_frames = right_dur as f64;
-                clip.timing.duration_in_frames = Some(right_dur as f64);
-                embedded_audio.source_start_exact = base_start;
-            } else {
-                super::nle_trim::retime_video(
-                    clip,
-                    embedded_audio,
-                    item_id,
-                    to_rate(project_fps),
-                    old_duration,
-                    left_dur,
-                    right_dur,
-                )?;
+            super::nle_trim::retime_video(
+                clip,
+                embedded_audio,
+                item_id,
+                to_rate(project_fps),
+                old_duration,
+                left_dur,
+                right_dur,
+            )?;
+            if !clip.timing.reversed {
                 clip.timing.source_end = old_clip.as_ref().and_then(|v| v.timing.source_end);
-                clip.from = split_frame;
-                clip.span_from = split_frame;
             }
+            clip.from = split_frame;
+            clip.span_from = split_frame;
             if embedded_audio.fade_in.0 > 0.0 {
                 embedded_audio.fade_in = NO_AUDIO_FADE;
             }
@@ -1627,24 +1586,15 @@ fn split_item(
             ..
         } = &mut left.content
         {
-            if let Some((left_start, left_end)) = reversed_left_bounds {
-                clip.duration_in_frames = left_dur as f64;
-                clip.timing.duration_in_frames = Some(left_dur as f64);
-                clip.timing.source_start = Some(left_start);
-                clip.span_source_start = left_start;
-                clip.timing.source_end = Some(left_end);
-                embedded_audio.source_start_exact = left_start;
-            } else {
-                super::nle_trim::retime_video(
-                    clip,
-                    embedded_audio,
-                    item_id,
-                    to_rate(project_fps),
-                    old_duration,
-                    0,
-                    left_dur,
-                )?;
-            }
+            super::nle_trim::retime_video(
+                clip,
+                embedded_audio,
+                item_id,
+                to_rate(project_fps),
+                old_duration,
+                0,
+                left_dur,
+            )?;
             if embedded_audio.fade_out.0 > 0.0 {
                 embedded_audio.fade_out = NO_AUDIO_FADE;
             }
