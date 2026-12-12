@@ -1,4 +1,4 @@
-import { watch as fsWatch, type FSWatcher } from 'node:fs'
+import { watch as fsWatch, type FSWatcher, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
@@ -6,6 +6,11 @@ import type { WorkspaceProjectChangeEvent } from '@editor/host-bridge'
 const PROJECT_JSON_FILENAME = 'project.json'
 const DEFAULT_DEBOUNCE_MS = 250
 const DEFAULT_EVENT_CHANNEL = 'editor:workspace:projectChanged'
+const DEFAULT_STAT_RETRY_DELAYS_MS = [50, 100, 150] as const
+
+export type ProjectWatcherStatFn = (
+  filePath: string,
+) => Promise<Pick<Stats, 'isFile' | 'mtimeMs' | 'ctimeMs' | 'size' | 'ino'>>
 
 export interface ProjectWatcherSender {
   readonly id: number
@@ -20,6 +25,8 @@ export interface ProjectWatcherManagerOptions {
   readonly eventChannel?: string
   readonly debounceMs?: number
   readonly onError?: (projectId: string, error: unknown) => void
+  readonly statFile?: ProjectWatcherStatFn
+  readonly statRetryDelaysMs?: readonly number[]
 }
 
 interface WatchEntry {
@@ -60,18 +67,45 @@ function classifyWatchedFilename(filename: string | Buffer | null): 'match' | 'a
   return base.toLowerCase() === PROJECT_JSON_FILENAME ? 'match' : 'ignore'
 }
 
-async function readFileStat(filePath: string): Promise<{ mtimeMs: number; size: number; fingerprint: string } | null> {
-  try {
-    const s = await fs.stat(filePath)
-    if (!s.isFile()) return null
-    return {
-      mtimeMs: s.mtimeMs,
-      size: s.size,
-      fingerprint: `${s.ino}:${s.mtimeMs}:${s.ctimeMs}:${s.size}`,
+function isTransientStatError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  return code === 'EBUSY' || code === 'EPERM' || code === 'ENOENT'
+}
+
+interface FileStatSummary {
+  readonly mtimeMs: number
+  readonly size: number
+  readonly fingerprint: string
+}
+
+async function readFileStat(
+  filePath: string,
+  statFile: ProjectWatcherStatFn,
+  retryDelaysMs: readonly number[] = [],
+  shouldAbort?: () => boolean,
+): Promise<FileStatSummary | null> {
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+    if (shouldAbort?.()) return null
+    try {
+      const s = await statFile(filePath)
+      if (!s.isFile()) return null
+      return {
+        mtimeMs: s.mtimeMs,
+        size: s.size,
+        fingerprint: `${s.ino}:${s.mtimeMs}:${s.ctimeMs}:${s.size}`,
+      }
+    } catch (error) {
+      if (attempt < retryDelaysMs.length && isTransientStatError(error)) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, retryDelaysMs[attempt]!)
+          timer.unref?.()
+        })
+        continue
+      }
+      return null
     }
-  } catch {
-    return null
   }
+  return null
 }
 
 export class ProjectWatcherManager {
@@ -79,6 +113,8 @@ export class ProjectWatcherManager {
   private readonly eventChannel: string
   private readonly debounceMs: number
   private readonly onError?: (projectId: string, error: unknown) => void
+  private readonly statFile: ProjectWatcherStatFn
+  private readonly statRetryDelaysMs: readonly number[]
   private readonly watchersBySender = new Map<number, Map<string, WatchEntry>>()
   private readonly generationByKey = new Map<string, number>()
   private readonly attachedSenders = new Set<number>()
@@ -89,6 +125,8 @@ export class ProjectWatcherManager {
     this.eventChannel = options.eventChannel ?? DEFAULT_EVENT_CHANNEL
     this.debounceMs = Math.max(0, options.debounceMs ?? DEFAULT_DEBOUNCE_MS)
     this.onError = options.onError
+    this.statFile = options.statFile ?? ((filePath) => fs.stat(filePath))
+    this.statRetryDelaysMs = options.statRetryDelaysMs ?? DEFAULT_STAT_RETRY_DELAYS_MS
   }
 
   get activeWatchCount(): number {
@@ -182,7 +220,7 @@ export class ProjectWatcherManager {
     }
 
     const projectJsonAbs = path.join(dirAbs, PROJECT_JSON_FILENAME)
-    const initialStat = await readFileStat(projectJsonAbs)
+    const initialStat = await readFileStat(projectJsonAbs, this.statFile)
 
     if (
       this.disposed ||
@@ -219,7 +257,12 @@ export class ProjectWatcherManager {
         this.unwatchSender(entry.sender.id)
         return
       }
-      const nextStat = await readFileStat(entry.projectJsonAbs)
+      const nextStat = await readFileStat(
+        entry.projectJsonAbs,
+        this.statFile,
+        this.statRetryDelaysMs,
+        () => entry.closed || this.disposed,
+      )
       if (entry.closed || this.disposed || !nextStat) return
       if (nextStat.fingerprint === entry.lastStatFingerprint) return
       entry.lastStatFingerprint = nextStat.fingerprint

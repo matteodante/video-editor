@@ -31,7 +31,7 @@ import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { installTestSessionBridge } from '../test-helpers'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { saveTimeline } from './timeline-persistence'
+import { clearPersistedProjectRevision, saveTimeline } from './timeline-persistence'
 import { execute } from './actions/shared'
 import { applySpeedCurve } from '@/studio/speed/actions'
 
@@ -77,6 +77,7 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     useItemsStore.getState().setTracks([makeTrack()])
     useItemsStore.getState().setItems([makeVideo()])
     useSessionStore.getState().clearHistory()
+    clearPersistedProjectRevision('proj-1')
     installTestSessionBridge()
   })
 
