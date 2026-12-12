@@ -32,12 +32,16 @@ import {
   writeBlobToDestination,
   type ExportDestination,
 } from '../deps/renderer'
-import { settleTimelineSnapshot } from '@/features/export/deps/timeline'
+import {
+  settleTimelineSnapshot,
+  useTimelineSettingsStore,
+} from '@/features/export/deps/timeline'
 import {
   getActiveExportSequenceId,
   getExportableSequence,
 } from '@/features/export/deps/timeline-compositions'
 import { useProjectStore } from '@/features/export/deps/projects'
+import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { resolveMediaUrls } from '@/features/export/deps/media-library'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { getEditorExtensions } from '@/extensions'

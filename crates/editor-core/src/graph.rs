@@ -1362,14 +1362,11 @@ fn layer_property(
         | PropertyId::CropBottom
         | PropertyId::CropSoftness => {
             let dims = match &layer.content {
-                Content::Composition { id: comp_id, .. } => {
-                    scope.project.compositions.get(comp_id).map(|comp| {
-                        (
-                            f64::from(comp.width).max(1.0),
-                            f64::from(comp.height).max(1.0),
-                        )
-                    })
-                }
+                Content::Composition { id: comp_id, .. } => scope
+                    .project
+                    .compositions
+                    .get(comp_id)
+                    .map(|comp| (comp.width.max(1.0), comp.height.max(1.0))),
                 _ => None,
             }
             .unwrap_or_else(|| {

@@ -312,7 +312,7 @@ describe('runRender alpha delivery and professional codecs', () => {
       useItemsStore.getState().setTracks([rootTrack])
       useItemsStore.getState().setItems([rootClip])
       useMixerStore.setState({
-        buses: [{ id: 'bus-fx', name: 'FX Bus', volume: -2, pan: 0, muted: false, solo: false }],
+        buses: [{ id: 'bus-fx', name: 'FX Bus', volume: -2, pan: 0, muted: false }],
       })
       const rootEq = { enabled: true, lowGainDb: -4 }
       const subEq = { enabled: true, highGainDb: 9 }
