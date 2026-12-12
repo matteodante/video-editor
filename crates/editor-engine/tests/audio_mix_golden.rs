@@ -322,5 +322,103 @@ fn fractional_split_preserves_embedded_and_linked_audio_impulse_sample() {
         "linked fractional split: impulse shifted to sample {got_linked} (expected 48000)"
     );
 
+    let rev_wav_path = dir.join("impulse_rev.wav");
+    write_impulse_wav(&rev_wav_path, 84_000, 144_000);
+    let mut rev_files = HashMap::new();
+    rev_files.insert("m".to_string(), rev_wav_path);
+
+    let reversed_embedded = r#"{
+        "schemaVersion": "2.1", "id": "p", "name": "p",
+        "metadata": { "width": 256, "height": 144, "fps": 30 },
+        "media": { "m": "impulse_rev.wav" },
+        "timeline": {
+            "tracks": [{ "id": "v", "order": 0 }],
+            "items": [{
+                "id": "a", "trackId": "v", "from": 0, "durationInFrames": 60,
+                "type": "video", "mediaId": "m", "src": "impulse_rev.wav", "audioSrc": "embedded",
+                "sourceWidth": 256, "sourceHeight": 144, "sourceStart": 0, "sourceEnd": 48,
+                "sourceDuration": 72, "sourceFps": 24, "isReversed": true, "embeddedAudioMuted": false
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let unsplit_rev_emb = mix_impulse_index(
+        &Project::parse(reversed_embedded).expect("rev emb parse"),
+        &rev_files,
+        96_000,
+    );
+    for cut in [11, 29, 41] {
+        let mut s = Session::from_json(reversed_embedded, 1).expect("open rev emb");
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "a".into(),
+                split_frame: cut,
+                new_item_id: "r".into(),
+            },
+            None,
+        )
+        .expect("split rev emb");
+        let reopened = Project::parse(&s.to_json().expect("save")).expect("reopen");
+        let got = mix_impulse_index(&reopened, &rev_files, 96_000);
+        assert!(
+            got.abs_diff(unsplit_rev_emb) <= 2,
+            "reversed embedded cut {cut}: impulse shifted to {got} (expected {unsplit_rev_emb})"
+        );
+    }
+
+    let reversed_linked = r#"{
+        "schemaVersion": "2.1", "id": "p", "name": "p",
+        "metadata": { "width": 256, "height": 144, "fps": 30 },
+        "media": { "m": "impulse_rev.wav" },
+        "timeline": {
+            "tracks": [{ "id": "a1", "order": 0, "kind": "audio" }],
+            "items": [{
+                "id": "a", "trackId": "a1", "from": 0, "durationInFrames": 60,
+                "type": "audio", "mediaId": "m", "src": "impulse_rev.wav",
+                "sourceStart": 0, "sourceEnd": 48, "sourceDuration": 72,
+                "sourceFps": 24, "isReversed": true
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let unsplit_rev_linked = mix_impulse_index(
+        &Project::parse(reversed_linked).expect("rev linked parse"),
+        &rev_files,
+        96_000,
+    );
+    for cut in [11, 29, 41] {
+        let mut s = Session::from_json(reversed_linked, 1).expect("open rev linked");
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "a".into(),
+                split_frame: cut,
+                new_item_id: "r".into(),
+            },
+            None,
+        )
+        .expect("split rev linked");
+        let reopened = Project::parse(&s.to_json().expect("save")).expect("reopen");
+        let got = mix_impulse_index(&reopened, &rev_files, 96_000);
+        assert!(
+            got.abs_diff(unsplit_rev_linked) <= 2,
+            "reversed linked cut {cut}: impulse shifted to {got} (expected {unsplit_rev_linked})"
+        );
+        s.undo(None).expect("undo rev linked split");
+        let after_undo = Project::parse(&s.to_json().expect("save undo")).expect("reopen undo");
+        let undo_plan = after_undo.audio().expect("undo audio plan");
+        assert_eq!(undo_plan.clips.len(), 1);
+        assert!(
+            (undo_plan.clips[0].source_start_exact - 0.0).abs() < 1e-9,
+            "undo must restore reversed audio source_start_exact"
+        );
+        let got_undo = mix_impulse_index(&after_undo, &rev_files, 96_000);
+        assert!(
+            got_undo.abs_diff(unsplit_rev_linked) <= 2,
+            "reversed linked undo cut {cut}: impulse shifted to {got_undo} (expected {unsplit_rev_linked})"
+        );
+    }
+
     let _ = fs::remove_dir_all(&dir);
 }
