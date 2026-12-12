@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Image, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem, ImageItem } from '@/types/timeline'
 import {
-  rateStretchItemWithoutHistory,
+  rateStretchItems,
   useItemsStore,
-  useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import { PropertySection, PropertyRow, NumberInput } from '../components'
 import { getMixedValue } from '../utils'
@@ -29,63 +28,42 @@ export function GifSection({ items }: GifSectionProps) {
   const gifItems = useMemo(() => items.filter(isAnimatedImageItem), [items])
 
   const itemIds = useMemo(() => gifItems.map((item) => item.id), [gifItems])
-  const speedDragActiveRef = useRef(false)
+  const [draftSpeed, setDraftSpeed] = useState<number | null>(null)
 
   const speed = getMixedValue(gifItems, (item) => item.speed, 1)
 
-  const applySpeedChangeWithoutHistory = useCallback(
+  const commitSpeedChange = useCallback(
     (newSpeed: number) => {
+      setDraftSpeed(null)
       const roundedSpeed = Math.round(newSpeed * 100) / 100
       const clampedSpeed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed))
 
       const currentItems = useItemsStore.getState().items
-      currentItems
+      const targets = currentItems
         .filter(
           (item: TimelineItem): item is ImageItem =>
             isAnimatedImageItem(item) && itemIds.includes(item.id),
         )
-        .forEach((item: ImageItem) => {
-          rateStretchItemWithoutHistory(item.id, item.from, item.durationInFrames, clampedSpeed)
-        })
+        .map((item: ImageItem) => ({
+          item_id: item.id,
+          new_from: Math.max(0, Math.round(item.from)),
+          new_duration: Math.max(1, Math.round(item.durationInFrames)),
+          new_speed: clampedSpeed,
+          linked_item_ids: [] as string[],
+          keep_speed_curve: false,
+        }))
 
-      return clampedSpeed
+      void rateStretchItems(targets, 'none', {
+        type: 'RATE_STRETCH_ITEM',
+        payload: { ids: itemIds, newSpeed: clampedSpeed },
+      })
     },
     [itemIds],
   )
 
-  const commitSpeedChange = useCallback(
-    (newSpeed: number) => {
-      if (!speedDragActiveRef.current) {
-        useSessionStore.getState().beginTransaction()
-      }
-      const clampedSpeed = applySpeedChangeWithoutHistory(newSpeed)
-      useSessionStore.getState().commitTransaction({
-        type: 'RATE_STRETCH_ITEM',
-        payload: { ids: itemIds, newSpeed: clampedSpeed },
-      })
-      speedDragActiveRef.current = false
-    },
-    [applySpeedChangeWithoutHistory, itemIds],
-  )
-
-  const handleSpeedLiveChange = useCallback(
-    (newSpeed: number) => {
-      if (!speedDragActiveRef.current) {
-        speedDragActiveRef.current = true
-        useSessionStore.getState().beginTransaction()
-      }
-      applySpeedChangeWithoutHistory(newSpeed)
-    },
-    [applySpeedChangeWithoutHistory],
-  )
-
-  useEffect(() => {
-    return () => {
-      if (speedDragActiveRef.current) {
-        speedDragActiveRef.current = false
-        useSessionStore.getState().rollbackTransaction()
-      }
-    }
+  const handleSpeedLiveChange = useCallback((newSpeed: number) => {
+    const roundedSpeed = Math.round(newSpeed * 100) / 100
+    setDraftSpeed(Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed)))
   }, [])
 
   const handleResetSpeed = useCallback(() => {
@@ -111,7 +89,7 @@ export function GifSection({ items }: GifSectionProps) {
       <PropertyRow label={t('editor.gifSection.speed')}>
         <div className="flex items-center gap-1 w-full">
           <NumberInput
-            value={speed}
+            value={draftSpeed ?? speed}
             onChange={commitSpeedChange}
             onLiveChange={handleSpeedLiveChange}
             min={MIN_SPEED}

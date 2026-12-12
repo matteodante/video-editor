@@ -322,6 +322,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreEffectParam {
@@ -355,6 +356,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreEffectEnabled {
@@ -380,6 +382,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreMaskExpansion {
@@ -404,6 +407,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreMaskBooleanMode {
@@ -428,6 +432,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreLayerStyles {
@@ -452,6 +457,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         _ => Err(SessionError::Invalid {

@@ -3,6 +3,7 @@ use crate::time::{
 };
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
+use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -12,7 +13,8 @@ pub const MAX_CURVE_SPEED: f64 = 10.0;
 /// speeds along the ramp no longer fit the speed denominator.
 pub const MAX_RAMP_SEGMENT_FRAMES: i64 = MAX_SPEED_DENOMINATOR / 100;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Ease {
     Linear,
     Smooth,
@@ -79,7 +81,8 @@ impl Ease {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EaseSlice {
     pub offset: i64,
     pub length: i64,
@@ -87,11 +90,14 @@ pub struct EaseSlice {
     pub to: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SpeedKey {
     pub frame: i64,
     pub speed: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ease: Option<Ease>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "ease_slice")]
     pub ease_slice: Option<EaseSlice>,
 }
 
@@ -474,6 +480,172 @@ impl SpeedCurve {
     pub fn normalized(&self, duration: i64) -> Option<SpeedCurve> {
         normalize_keys(&self.keys, duration)
     }
+
+    /// Normalize raw authored keys into a valid curve for `duration` frames.
+    pub fn from_raw_keys(keys: &[SpeedKey], duration: i64) -> Option<SpeedCurve> {
+        normalize_keys(keys, duration)
+    }
+
+    /// Scale keyframe positions from `from_duration` to `to_duration` while keeping key speeds.
+    pub fn scale_frames(&self, from_duration: i64, to_duration: i64) -> Option<SpeedCurve> {
+        if from_duration < 1 || to_duration < 1 {
+            return None;
+        }
+        let factor = to_duration as f64 / from_duration as f64;
+        let keys: Vec<SpeedKey> = self
+            .keys
+            .iter()
+            .map(|key| {
+                let (ease, ease_slice) = scale_ease_fields(*key, factor, 1.0);
+                SpeedKey {
+                    frame: (key.frame as f64 * factor).round() as i64,
+                    speed: key.speed,
+                    ease,
+                    ease_slice,
+                }
+            })
+            .collect();
+        normalize_keys(&keys, to_duration)
+    }
+
+    /// Rate-stretch the curve from `from_duration` to `to_duration`, dividing speeds by `factor`.
+    /// Returns `None` if any key speed leaves `[MIN_CURVE_SPEED, MAX_CURVE_SPEED]`.
+    pub fn stretch(&self, from_duration: i64, to_duration: i64) -> Option<SpeedCurve> {
+        if from_duration < 1 || to_duration < 1 {
+            return None;
+        }
+        let factor = to_duration as f64 / from_duration as f64;
+        let mut keys = Vec::with_capacity(self.keys.len());
+        for key in &self.keys {
+            let speed = key.speed / factor;
+            if !(MIN_CURVE_SPEED..=MAX_CURVE_SPEED).contains(&speed) {
+                return None;
+            }
+            let (ease, ease_slice) = scale_ease_fields(*key, factor, factor);
+            keys.push(SpeedKey {
+                frame: (key.frame as f64 * factor).round() as i64,
+                speed: (speed * 100.0).round() / 100.0,
+                ease,
+                ease_slice,
+            });
+        }
+        normalize_keys(&keys, to_duration)
+    }
+
+    /// Join adjacent parts `(from, duration, speed, curve)` spanning `total_duration` from `first_from`.
+    pub fn join(
+        parts: &[(i64, i64, f64, Option<&SpeedCurve>)],
+        total_duration: i64,
+        first_from: i64,
+    ) -> Option<SpeedCurve> {
+        if !parts.iter().any(|part| part.3.is_some()) {
+            return None;
+        }
+        let mut keys: Vec<SpeedKey> = Vec::new();
+        for &(from, duration, speed, curve_opt) in parts {
+            let owned;
+            let curve = match curve_opt {
+                Some(c) => c,
+                None => {
+                    owned = normalize_keys(&[plain_key(0, speed)], duration)?;
+                    &owned
+                }
+            };
+            let offset = from - first_from;
+            for key in &curve.keys {
+                let frame = offset + key.frame;
+                match keys.last_mut() {
+                    None => keys.push(SpeedKey { frame, ..*key }),
+                    Some(prev) if frame > prev.frame => keys.push(SpeedKey { frame, ..*key }),
+                    Some(prev) if (key.speed - prev.speed).abs() > f64::EPSILON => {
+                        let next_frame = prev.frame + 1;
+                        keys.push(SpeedKey {
+                            frame: next_frame,
+                            ..*key
+                        });
+                    }
+                    Some(prev) => {
+                        let prev_frame = prev.frame;
+                        *prev = SpeedKey {
+                            frame: prev_frame,
+                            ..*key
+                        };
+                    }
+                }
+            }
+        }
+        let joined = normalize_keys(&keys, total_duration)?;
+        let coalesced = coalesce_ease_slices(&joined.keys);
+        SpeedCurve::new(coalesced).ok()
+    }
+}
+
+fn scale_ease_fields(
+    key: SpeedKey,
+    factor: f64,
+    speed_divisor: f64,
+) -> (Option<Ease>, Option<EaseSlice>) {
+    let Some(ease) = key.ease else {
+        return (None, None);
+    };
+    let Some(slice) = key.ease_slice else {
+        return (Some(ease), None);
+    };
+    let scale_speed = |s: f64| -> f64 {
+        if (speed_divisor - 1.0).abs() < f64::EPSILON {
+            s
+        } else {
+            ((s / speed_divisor) * 100.0).round() / 100.0
+        }
+    };
+    (
+        Some(ease),
+        Some(EaseSlice {
+            offset: (slice.offset as f64 * factor).round() as i64,
+            length: (slice.length as f64 * factor).round().max(1.0) as i64,
+            from: scale_speed(slice.from),
+            to: scale_speed(slice.to),
+        }),
+    )
+}
+
+fn coalesce_ease_slices(keys: &[SpeedKey]) -> Vec<SpeedKey> {
+    let mut merged: Vec<SpeedKey> = Vec::with_capacity(keys.len());
+    for (index, key) in keys.iter().enumerate() {
+        let is_inner = index + 1 < keys.len();
+        let skip = if is_inner
+            && let Some(prev) = merged.last()
+            && prev.ease.is_some()
+            && prev.ease == key.ease
+            && let (Some(ps), Some(ks)) = (prev.ease_slice, key.ease_slice)
+        {
+            ps.length == ks.length
+                && (ps.from - ks.from).abs() <= f64::EPSILON
+                && (ps.to - ks.to).abs() <= f64::EPSILON
+                && ps.offset + (key.frame - prev.frame) == ks.offset
+        } else {
+            false
+        };
+        if !skip {
+            merged.push(*key);
+        }
+    }
+    let len = merged.len();
+    for i in 0..len {
+        if let Some(slice) = merged[i].ease_slice
+            && let Some(next) = merged.get(i + 1)
+            && slice.offset == 0
+            && next.frame - merged[i].frame == slice.length
+        {
+            merged[i] = SpeedKey {
+                frame: merged[i].frame,
+                speed: slice.from,
+                ease: merged[i].ease,
+                ease_slice: None,
+            };
+        }
+    }
+    merged
 }
 
 fn plain_key(frame: i64, speed: f64) -> SpeedKey {

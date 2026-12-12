@@ -66,6 +66,11 @@ export interface SessionDelta {
    * with the editor's message for each. Absent when it removed none, and on undo.
    */
   readonly transitionBreakages?: readonly SessionTransitionBreakage[]
+  /**
+   * `(sourceItemId, createdItemId)` pairs created by split / freeze / sync-lock cut commands
+   * so UI projections inherit display-only metadata automatically.
+   */
+  readonly splitOrigins?: readonly (readonly [string, string])[]
 }
 
 /** A transition an editorial command removed (`TransitionBreakage` in `editor-core`). */
@@ -254,6 +259,13 @@ export type CommandPropertyValue =
 
 export type EffectParamValue = number | boolean | string
 
+export interface MotionBlurPatch {
+  readonly shutterDegrees: number
+  readonly smoothSlowMotion?: 'blend' | 'optical-flow' | null
+  readonly flowDetail?: 'normal' | 'high' | null
+  readonly flowEdges?: 'mix' | 'nearest' | null
+}
+
 export type EditorCommand =
   | {
       readonly op: 'addTrack'
@@ -326,6 +338,12 @@ export type EditorCommand =
       readonly composition_id?: string | null
       readonly item_id: string
       readonly blend_mode: number
+    }
+  | {
+      readonly op: 'setMotionBlur'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly motion_blur?: MotionBlurPatch | null
     }
   | {
       readonly op: 'addTransition'
@@ -894,6 +912,88 @@ export type EditorCommand =
       readonly audio_track_id?: string | null
       readonly id_prefix?: string | null
     }
+  | {
+      readonly op: 'batch'
+      readonly composition_id?: string | null
+      readonly commands: readonly EditorCommand[]
+    }
+  | {
+      readonly op: 'insertFreezeFrame'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly frame: number
+      readonly freeze_duration: number
+      readonly freeze_item_id: string
+      readonly right_item_id: string
+      readonly media_id: string
+      readonly source_width?: number | null
+      readonly source_height?: number | null
+      readonly locked_track_ids?: readonly string[]
+    }
+  | {
+      readonly op: 'joinItems'
+      readonly composition_id?: string | null
+      readonly groups: readonly (readonly string[])[]
+      readonly locked_track_ids?: readonly string[]
+    }
+  | {
+      readonly op: 'rateStretch'
+      readonly composition_id?: string | null
+      readonly targets: readonly RateStretchTargetCommand[]
+      readonly ripple_mode?: RateStretchRippleModeCommand
+      readonly locked_track_ids?: readonly string[]
+    }
+  | {
+      readonly op: 'setSpeedCurve'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly keys?: readonly SpeedKeyCommand[] | null
+      readonly linked_item_ids?: readonly string[] | null
+      readonly locked_track_ids?: readonly string[]
+    }
+  | {
+      readonly op: 'rippleDeleteItems'
+      readonly composition_id?: string | null
+      readonly item_ids: readonly string[]
+      readonly sync_locked_track_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly linked_selection?: boolean
+    }
+  | {
+      readonly op: 'closeGap'
+      readonly composition_id?: string | null
+      readonly track_id: string
+      readonly frame: number
+      readonly sync_locked_track_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+    }
+
+export type RateStretchRippleModeCommand = 'always' | 'growthOnly' | 'overlapOnly' | 'none'
+
+export interface RateStretchTargetCommand {
+  readonly item_id: string
+  readonly new_from: number
+  readonly new_duration: number
+  readonly new_speed: number
+  readonly linked_item_ids?: readonly string[] | null
+  readonly keep_speed_curve?: boolean
+}
+
+export type SpeedEaseName = 'linear' | 'smooth' | 'ease-in' | 'ease-out'
+
+export interface SpeedEaseSliceCommand {
+  readonly offset: number
+  readonly length: number
+  readonly from: number
+  readonly to: number
+}
+
+export interface SpeedKeyCommand {
+  readonly frame: number
+  readonly speed: number
+  readonly ease?: SpeedEaseName | null
+  readonly easeSlice?: SpeedEaseSliceCommand | null
+}
 
 export type EditorCommandOp = EditorCommand['op']
 
@@ -911,6 +1011,7 @@ export const EDITOR_COMMAND_OPS = [
   'setCrop',
   'setGuide',
   'setBlendMode',
+  'setMotionBlur',
   'addTransition',
   'removeTransition',
   'setKeyframe',
@@ -989,6 +1090,13 @@ export const EDITOR_COMMAND_OPS = [
   'createMulticamSequence',
   'switchMulticamAngle',
   'flattenMulticam',
+  'batch',
+  'insertFreezeFrame',
+  'joinItems',
+  'rateStretch',
+  'setSpeedCurve',
+  'rippleDeleteItems',
+  'closeGap',
 ] as const satisfies readonly EditorCommandOp[]
 
 type AssertExactCommandOps<T extends never> = T

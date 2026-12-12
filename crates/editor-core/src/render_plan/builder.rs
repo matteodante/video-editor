@@ -873,9 +873,10 @@ impl<'a> GraphBuilder<'a> {
         h.option_hash(subcomp_hash);
         match &layer.content {
             Content::Null => h.u8(0),
-            Content::Image { media_id } => {
+            Content::Image { media_id, speed } => {
                 h.u8(1);
                 self.hash_media_ref(&mut h, media_id);
+                h.option_f64(*speed);
             }
             Content::Composition {
                 id,

@@ -206,15 +206,17 @@ function useApplyEdit(onClose: () => void) {
     if (frames === undefined) return
     setApplying(true)
     setTimeout(() => {
-      try {
-        const result = applySmoothPlan(songId, frames, bars, { crossfade })
-        toast.success(t('timeline.smoothEdit.done', { count: result.shots.length }))
-        onClose()
-      } catch (error) {
-        logger.warn('Smooth edit failed', error)
-        toast.error(t('timeline.smoothEdit.failed'))
-        setApplying(false)
-      }
+      void (async () => {
+        try {
+          const result = await applySmoothPlan(songId, frames, bars, { crossfade })
+          toast.success(t('timeline.smoothEdit.done', { count: result.shots.length }))
+          onClose()
+        } catch (error) {
+          logger.warn('Smooth edit failed', error)
+          toast.error(t('timeline.smoothEdit.failed'))
+          setApplying(false)
+        }
+      })()
     }, 0)
   }
   return { applying, apply }

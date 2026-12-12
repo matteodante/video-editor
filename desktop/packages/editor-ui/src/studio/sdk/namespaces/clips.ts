@@ -48,9 +48,9 @@ import {
   rateStretchItem,
   removeItems,
   rippleDeleteItems,
-  splitItemSync,
-  trimItemEndSync,
-  trimItemStartSync,
+  splitItem,
+  trimItemEnd,
+  trimItemStart,
   updateItem,
 } from '@/features/timeline/stores/actions'
 import { isInTransitionOverlap } from '@/features/timeline/stores/actions/edit/shared'
@@ -84,7 +84,7 @@ import {
   requireTrack,
 } from '../context'
 import { formatValue, invalidArgumentError, studioError, type StudioError } from '../errors'
-import { transaction } from '../transaction'
+import { asyncTransaction, transaction } from '../transaction'
 import type {
   ClipAddInput,
   ClipDuplicateOptions,
@@ -992,16 +992,18 @@ export function createClipsApi(): ClipsApi {
       })
     },
 
-    remove(ids: ClipId[], options?: ClipRemoveOptions): void {
+    async remove(ids: ClipId[], options?: ClipRemoveOptions): Promise<void> {
       const items = requireClipItems(ids, 'clips.remove')
       if (items.length === 0) return
       const ripple = options?.ripple === true
+      if (ripple) {
+        await asyncTransaction('CLIPS_REMOVE', 'clips.remove', () =>
+          rippleDeleteItems(ids, { throwOnRefusal: true }),
+        )
+        return
+      }
       transaction('CLIPS_REMOVE', () => {
-        if (ripple) {
-          rippleDeleteItems(ids)
-        } else {
-          removeItems(ids)
-        }
+        removeItems(ids)
       })
     },
 
@@ -1019,7 +1021,7 @@ export function createClipsApi(): ClipsApi {
       return copies.map((copy) => copy.id)
     },
 
-    split(id: ClipId, frame: Frame): [ClipId, ClipId] {
+    async split(id: ClipId, frame: Frame): Promise<[ClipId, ClipId]> {
       const item = requireClip(id, 'clips.split', 'id')
       const at = requireFrame(frame, 'frame', 'clips.split')
       const end = item.from + item.durationInFrames
@@ -1045,41 +1047,41 @@ export function createClipsApi(): ClipsApi {
         })
       }
 
-      return transaction('CLIPS_SPLIT', () => {
-        const result = splitItemSync(id, at)
-        if (!result) {
-          throw studioError({
-            code: 'CONFLICT',
-            method: 'clips.split',
-            message: `the clip cannot be split at ${formatValue(at)}`,
-            argument: 'frame',
-            entity: { kind: 'clip', id },
-            hint: 'A linked clip on another track may be too short to split at this frame.',
-          })
-        }
-        return [result.leftItem.id, result.rightItem.id] as [ClipId, ClipId]
-      }).value
+      const { value: result } = await asyncTransaction('CLIPS_SPLIT', 'clips.split', () =>
+        splitItem(id, at, { throwOnRefusal: true }),
+      )
+      if (!result) {
+        throw studioError({
+          code: 'CONFLICT',
+          method: 'clips.split',
+          message: `the clip cannot be split at ${formatValue(at)}`,
+          argument: 'frame',
+          entity: { kind: 'clip', id },
+          hint: 'A linked clip on another track may be too short to split at this frame.',
+        })
+      }
+      return [result.leftItem.id, result.rightItem.id] as [ClipId, ClipId]
     },
 
-    trimStart(id: ClipId, frames: number): void {
+    async trimStart(id: ClipId, frames: number): Promise<void> {
       requireClip(id, 'clips.trimStart', 'id')
       const amount = requireIntegerFrames(frames, 'frames', 'clips.trimStart')
       if (amount === 0) return
-      transaction('CLIPS_TRIM_START', () => {
-        trimItemStartSync(id, amount)
-      })
+      await asyncTransaction('CLIPS_TRIM_START', 'clips.trimStart', () =>
+        trimItemStart(id, amount, { throwOnRefusal: true }),
+      )
     },
 
-    trimEnd(id: ClipId, frames: number): void {
+    async trimEnd(id: ClipId, frames: number): Promise<void> {
       requireClip(id, 'clips.trimEnd', 'id')
       const amount = requireIntegerFrames(frames, 'frames', 'clips.trimEnd')
       if (amount === 0) return
-      transaction('CLIPS_TRIM_END', () => {
-        trimItemEndSync(id, -amount)
-      })
+      await asyncTransaction('CLIPS_TRIM_END', 'clips.trimEnd', () =>
+        trimItemEnd(id, -amount, { throwOnRefusal: true }),
+      )
     },
 
-    setSpeed(id: ClipId, speed: number): void {
+    async setSpeed(id: ClipId, speed: number): Promise<void> {
       const item = requireClip(id, 'clips.setSpeed', 'id')
       const target = requireSpeed(speed, 'clips.setSpeed')
       if (!isRateStretchableItem(item)) {
@@ -1096,8 +1098,8 @@ export function createClipsApi(): ClipsApi {
       const currentSpeed = item.speed ?? 1
       if (Math.abs(currentSpeed - target) < 1e-9) {
         if (item.speedCurve !== undefined) {
-          transaction('CLIPS_SET_SPEED', () =>
-            updateItem(id, { speedCurve: undefined, sourceFrameOffset: undefined }),
+          await asyncTransaction('CLIPS_SET_SPEED', 'clips.setSpeed', () =>
+            setSpeedCurveAction(id, null, { throwOnRefusal: true }),
           )
         }
         return
@@ -1115,11 +1117,12 @@ export function createClipsApi(): ClipsApi {
       )
       const resolved = resolveDurationAndSpeed(sourceSpan, proposedDuration, sourceFps, timelineFps)
 
-      transaction('CLIPS_SET_SPEED', () => {
+      await asyncTransaction('CLIPS_SET_SPEED', 'clips.setSpeed', () =>
         rateStretchItem(id, item.from, resolved.duration, resolved.speed, {
           rippleOverlapOnly: true,
-        })
-      })
+          throwOnRefusal: true,
+        }),
+      )
     },
 
     getSpeedCurve(id: ClipId): ClipSpeedCurve | null {
@@ -1136,11 +1139,13 @@ export function createClipsApi(): ClipsApi {
       }
     },
 
-    setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): void {
+    async setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): Promise<void> {
       const item = requireSpeedCurveClip(id, 'clips.setSpeedCurve')
       const curve =
         keys === null ? null : { keys: requireSpeedKeys(keys, item, 'clips.setSpeedCurve') }
-      transaction('CLIPS_SET_SPEED_CURVE', () => setSpeedCurveAction(id, curve))
+      await asyncTransaction('CLIPS_SET_SPEED_CURVE', 'clips.setSpeedCurve', () =>
+        setSpeedCurveAction(id, curve, { throwOnRefusal: true }),
+      )
     },
 
     getMotionBlur(id: ClipId): MotionBlurSettings | null {
@@ -1162,12 +1167,18 @@ export function createClipsApi(): ClipsApi {
       transaction('CLIPS_SET_MOTION_BLUR', () => setMotionBlurAction([id], next))
     },
 
-    setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): void {
+    async setSpeedPreset(
+      id: ClipId,
+      preset: SpeedPreset,
+      options?: SpeedPresetOptions,
+    ): Promise<void> {
       const item = requireSpeedCurveClip(id, 'clips.setSpeedPreset')
       const name = requireSpeedPreset(preset, 'clips.setSpeedPreset')
       const { peak, rampFrames } = speedPresetOptions(options, 'clips.setSpeedPreset')
       const curve = speedPresetCurve(name, item.durationInFrames, peak, rampFrames)
-      transaction('CLIPS_SET_SPEED_PRESET', () => setSpeedCurveAction(id, curve))
+      await asyncTransaction('CLIPS_SET_SPEED_PRESET', 'clips.setSpeedPreset', () =>
+        setSpeedCurveAction(id, curve, { throwOnRefusal: true }),
+      )
     },
 
     applySmoothEdit,

@@ -176,9 +176,12 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
         Content::Null => {
             m.insert("type".into(), Value::String("null".into()));
         }
-        Content::Image { media_id } => {
+        Content::Image { media_id, speed } => {
             m.insert("type".into(), Value::String("image".into()));
             m.insert("mediaId".into(), Value::String(media_id.clone()));
+            if let Some(s) = speed {
+                m.insert("speed".into(), json!(*s));
+            }
         }
         Content::Composition {
             id,

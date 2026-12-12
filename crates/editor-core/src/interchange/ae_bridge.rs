@@ -1216,7 +1216,10 @@ fn convert_composition(
                     next_media_seq,
                 );
                 if ae_layer.source.is_still || is_still_extension(&ae_layer.source.footage_path) {
-                    Content::Image { media_id }
+                    Content::Image {
+                        media_id,
+                        speed: None,
+                    }
                 } else {
                     let speed = stretch_to_speed(ae_layer.stretch);
                     if ae_layer.stretch < 0.0 {
@@ -2271,6 +2274,8 @@ fn convert_text_content(
         motion: None,
         animators,
         path: None,
+        text_role: None,
+        caption_source: None,
     }
 }
 
@@ -2297,6 +2302,8 @@ fn default_text_style(text: &str) -> TextStyle {
         motion: None,
         animators: Vec::new(),
         path: None,
+        text_role: None,
+        caption_source: None,
     }
 }
 

@@ -13,7 +13,7 @@ import {
 } from '@/studio/smooth-edit/curve'
 import { requireClip } from '../context'
 import { invalidArgumentError, studioError } from '../errors'
-import { transaction } from '../transaction'
+import { asyncTransaction } from '../transaction'
 import { isShotBars, smoothEditTimeline } from '@/studio/smooth-edit/timeline'
 import type {
   ClipId,
@@ -57,7 +57,10 @@ function requireOption(
  * @throws CONFLICT when the clip is shorter than four frames, or a zoom was asked for and the clip's
  *   first or last frame is inside a transition
  */
-export function applySmoothEdit(id: ClipId, options?: SmoothEditOptions): SmoothEditResult {
+export async function applySmoothEdit(
+  id: ClipId,
+  options?: SmoothEditOptions,
+): Promise<SmoothEditResult> {
   const item = requireClip(id, METHOD, 'id')
   if (
     options !== undefined &&
@@ -97,29 +100,28 @@ export function applySmoothEdit(id: ClipId, options?: SmoothEditOptions): Smooth
     })
   }
 
-  const { value: result } = transaction('CLIPS_APPLY_SMOOTH_EDIT', () => {
-    const applied = smoothEditClip(id, { peak, slow, zoom })
-    if (applied === undefined) {
-      throw studioError({
-        code: 'CONFLICT',
-        method: METHOD,
-        message: `the speed curve of clip ${JSON.stringify(id)} could not be fitted`,
-        entity: { kind: 'clip', id },
-      })
-    }
-    if (applied.zoomBlocked) {
-      throw studioError({
-        code: 'CONFLICT',
-        method: METHOD,
-        argument: 'options.zoom',
-        message: `the zoom keyframes of clip ${JSON.stringify(id)} cannot sit in a transition region at its first or last frame`,
-        entity: { kind: 'clip', id },
-        hint: 'Pass zoom: 0 to apply the speed curve and the blur without a zoom.',
-      })
-    }
-    return applied
-  })
-  const { keys, averageSpeed, durationInFrames, motionBlur, zoom: zoomed } = result
+  const { value: applied } = await asyncTransaction('CLIPS_APPLY_SMOOTH_EDIT', METHOD, () =>
+    smoothEditClip(id, { peak, slow, zoom, strictZoom: true, throwOnRefusal: true }),
+  )
+  if (applied === undefined) {
+    throw studioError({
+      code: 'CONFLICT',
+      method: METHOD,
+      message: `the speed curve of clip ${JSON.stringify(id)} could not be fitted`,
+      entity: { kind: 'clip', id },
+    })
+  }
+  if (applied.zoomBlocked) {
+    throw studioError({
+      code: 'CONFLICT',
+      method: METHOD,
+      argument: 'options.zoom',
+      message: `the zoom keyframes of clip ${JSON.stringify(id)} cannot sit in a transition region at its first or last frame`,
+      entity: { kind: 'clip', id },
+      hint: 'Pass zoom: 0 to apply the speed curve and the blur without a zoom.',
+    })
+  }
+  const { keys, averageSpeed, durationInFrames, motionBlur, zoom: zoomed } = applied
   return { speedCurve: keys, averageSpeed, durationInFrames, motionBlur, zoom: zoomed }
 }
 

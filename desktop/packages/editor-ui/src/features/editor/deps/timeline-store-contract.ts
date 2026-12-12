@@ -18,7 +18,7 @@ export {
 export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export { execute as executeTimelineCommand } from '@/features/timeline/stores/actions/shared'
 export {
-  rateStretchItemWithoutHistory,
+  rateStretchItems,
   resetSpeedWithRipple,
 } from '@/features/timeline/stores/actions/item-edit-actions'
 export {

@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
 import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useSessionStore } from '@/features/timeline/stores/session-store'
-import { applySpeedCurve, canHoldSpeedCurve } from './actions'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { applySpeedCurve, canHoldSpeedCurve, setSpeedCurve } from './actions'
 import { splitClipTiming, trimClipTiming } from './edits'
 
 function makeTrack(id: string, kind: 'video' | 'audio', order: number): TimelineTrack {
@@ -61,6 +63,16 @@ function makeAudio(overrides: Partial<AudioItem> = {}): AudioItem {
 
 describe('UI-1 speed curve & sub-frame timing Rust contract', () => {
   beforeEach(() => {
+    useSessionStore.getState().resetSession()
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-speed',
+      name: 'Speed',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1280, height: 720, fps: 30 },
+    })
     useTimelineSettingsStore.getState().setFps(30)
     useTimelineSettingsStore.getState().markClean()
     useItemsStore.getState().setTracks([
@@ -68,7 +80,12 @@ describe('UI-1 speed curve & sub-frame timing Rust contract', () => {
       makeTrack('track-a1', 'audio', 1),
     ])
     useItemsStore.getState().setItems([])
-    useSessionStore.getState().clearHistory()
+    useSessionStore.setState({ sessionOpen: true })
+  })
+
+  afterEach(() => {
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    if (g.window?.editorHost) delete (g.window.editorHost as Record<string, unknown>).session
   })
 
   it('restricts canHoldSpeedCurve to non-reversed video items only', () => {
@@ -77,45 +94,88 @@ describe('UI-1 speed curve & sub-frame timing Rust contract', () => {
     expect(canHoldSpeedCurve(makeAudio())).toBe(false)
   })
 
-  it('mutes embedded video audio and keeps linked audio free of speedCurve/sourceFrameOffset when applying a speed curve', () => {
+  it('dispatches authoritative setSpeedCurve command with linked companions and projects engine result', async () => {
     const video = makeVideo({ linkedGroupId: 'grp-1' })
     const audio = makeAudio({ linkedGroupId: 'grp-1' })
     useItemsStore.getState().setItems([video, audio])
 
-    applySpeedCurve('vid-1', {
+    const sent: EditorCommand[] = []
+    const bridge = {
+      applyCommand: async (command: EditorCommand) => {
+        sent.push(command)
+        return {
+          revision: 2,
+          command: command.op,
+          compositionId: null,
+          changes: ['items'],
+          affectedItemIds: ['vid-1', 'aud-1'],
+          affectedFrameRanges: [],
+        }
+      },
+      projectJson: async () =>
+        JSON.stringify({
+          schemaVersion: '2.1',
+          metadata: { width: 1280, height: 720, fps: 30 },
+          timeline: {
+            tracks: [
+              { id: 'track-v1', order: 0, visible: true, muted: false, solo: false, volume: 0 },
+              { id: 'track-a1', order: 1, visible: true, muted: false, solo: false, volume: 0 },
+            ],
+            items: [
+              {
+                ...video,
+                speedCurve: { keys: [{ frame: 0, speed: 0.5 }, { frame: 60, speed: 1.5 }] },
+                embeddedAudioMuted: true,
+              },
+              { ...audio },
+            ],
+            transitions: [],
+            keyframes: [],
+          },
+        }),
+      onDelta: () => () => {},
+    } as unknown as SessionBridge
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    g.window ??= {}
+    g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
+
+    await applySpeedCurve('vid-1', {
       keys: [
         { frame: 0, speed: 0.5 },
         { frame: 60, speed: 1.5 },
       ],
     })
 
+    expect(sent).toEqual([
+      {
+        op: 'setSpeedCurve',
+        composition_id: undefined,
+        item_id: 'vid-1',
+        keys: [
+          { frame: 0, speed: 0.5 },
+          { frame: 60, speed: 1.5 },
+        ],
+        linked_item_ids: ['aud-1'],
+        locked_track_ids: [],
+      },
+    ])
     const nextVideo = useItemsStore.getState().itemById['vid-1'] as VideoItem
     const nextAudio = useItemsStore.getState().itemById['aud-1'] as AudioItem
-
     expect(nextVideo.speedCurve).toBeDefined()
     expect(nextVideo.embeddedAudioMuted).toBe(true)
     expect(nextAudio.speedCurve).toBeUndefined()
     expect(nextAudio.sourceFrameOffset).toBeUndefined()
-    expect(nextAudio.durationInFrames).toBe(nextVideo.durationInFrames)
-    expect(nextAudio.speed).toBeCloseTo(1, 3)
+
+    await setSpeedCurve('vid-1', null)
+    expect(sent[1]).toMatchObject({ op: 'setSpeedCurve', item_id: 'vid-1', keys: null })
   })
 
-  it('never writes sourceFrameOffset onto audio items during sub-frame split or start-trim', () => {
+  it('keeps pure timing preview helpers scoped to video items only', () => {
     const video = makeVideo({ speed: 0.5, durationInFrames: 60, sourceEnd: 30 })
     const audio = makeAudio({ speed: 0.5, durationInFrames: 60, sourceEnd: 30 })
-    useItemsStore.getState().setItems([video, audio])
 
     expect(splitClipTiming(audio, 1, 30)).toBeNull()
     expect(trimClipTiming(audio, 'start', 1, 59, 30)).toBeNull()
     expect(splitClipTiming(video, 1, 30)?.right.sourceFrameOffset).toEqual({ num: 1, den: 2 })
-
-    const splitAudio = useItemsStore.getState()._splitItem('aud-1', 1)
-    expect(splitAudio).not.toBeNull()
-    expect(splitAudio!.leftItem.sourceFrameOffset).toBeUndefined()
-    expect(splitAudio!.rightItem.sourceFrameOffset).toBeUndefined()
-
-    useItemsStore.getState()._trimItemStart(splitAudio!.rightItem.id, 1)
-    const trimmedAudio = useItemsStore.getState().itemById[splitAudio!.rightItem.id]!
-    expect(trimmedAudio.sourceFrameOffset).toBeUndefined()
   })
 })

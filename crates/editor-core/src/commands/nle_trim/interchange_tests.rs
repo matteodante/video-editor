@@ -37,6 +37,21 @@ fn commands_read_their_documented_json_and_round_trip() {
             "breakTransitionIds": ["tr-1"],
             "attachedCaptions": [{"captionId": "cap-1", "clipId": "clip-1"}],
             "mediaDurations": {"m1": 4800}}"#,
+        r#"{"op": "insertFreezeFrame", "itemId": "clip-1", "frame": 30, "freezeDuration": 60,
+            "freezeItemId": "ff-1", "rightItemId": "clip-1-r", "mediaId": "m-ff",
+            "sourceWidth": 1920, "sourceHeight": 1080, "lockedTrackIds": ["v3"]}"#,
+        r#"{"op": "joinItems", "groups": [["clip-1", "clip-2"], ["aud-1", "aud-2"]],
+            "lockedTrackIds": ["v3"]}"#,
+        r#"{"op": "rateStretch", "targets": [{"itemId": "clip-1", "newFrom": 0,
+            "newDuration": 120, "newSpeed": 0.5, "linkedItemIds": ["clip-1a"],
+            "keepSpeedCurve": true}], "rippleMode": "overlapOnly", "lockedTrackIds": ["v3"]}"#,
+        r#"{"op": "setSpeedCurve", "itemId": "clip-1",
+            "keys": [{"frame": 0, "speed": 1.0, "ease": "smooth"}, {"frame": 60, "speed": 2.0}],
+            "linkedItemIds": ["clip-1a"], "lockedTrackIds": ["v3"]}"#,
+        r#"{"op": "rippleDeleteItems", "itemIds": ["clip-1"],
+            "syncLockedTrackIds": ["v2"], "lockedTrackIds": ["v3"], "linkedSelection": true}"#,
+        r#"{"op": "closeGap", "trackId": "v1", "frame": 45,
+            "syncLockedTrackIds": ["v2"], "lockedTrackIds": ["v3"]}"#,
     ];
     let mut names = Vec::new();
     for text in documented {
@@ -60,7 +75,13 @@ fn commands_read_their_documented_json_and_round_trip() {
             "slideTrim",
             "slideTrim",
             "splitItems",
-            "edgeTrim"
+            "edgeTrim",
+            "insertFreezeFrame",
+            "joinItems",
+            "rateStretch",
+            "setSpeedCurve",
+            "rippleDeleteItems",
+            "closeGap"
         ]
     );
     for name in names {

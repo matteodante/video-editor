@@ -58,7 +58,7 @@ pub fn render_project_frame(
                     .ok_or_else(|| reason(format!("the media `{media_id}` has no file path")))?;
                 videos_used.insert(media_id.clone(), file.clone());
             }
-            Content::Image { media_id } => {
+            Content::Image { media_id, .. } => {
                 if !pictures.contains_key(media_id) {
                     let file = resolved_media.get(media_id).ok_or_else(|| {
                         reason(format!("the media `{media_id}` has no file path"))

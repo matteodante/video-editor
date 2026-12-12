@@ -782,6 +782,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreMulticamSwitch(snap) => {
@@ -805,6 +806,7 @@ pub(super) fn apply_inverse(
                     layer.from.saturating_add(layer.duration_in_frames),
                 )],
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         _ => Err(SessionError::Invalid {

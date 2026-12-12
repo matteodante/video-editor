@@ -668,7 +668,7 @@ studio.clips.move('c1', 120, 'v2')
 ### `studio.clips.remove()`
 
 ```ts
-remove(ids: ClipId[], options?: ClipRemoveOptions): void
+remove(ids: ClipId[], options?: ClipRemoveOptions): Promise<void>
 ```
 
 Delete clips, optionally closing the gap. One undo step.
@@ -679,7 +679,7 @@ Delete clips, optionally closing the gap. One undo step.
 Example:
 
 ```ts
-studio.clips.remove(['c1'], { ripple: true })
+await studio.clips.remove(['c1'], { ripple: true })
 ```
 
 ### `studio.clips.duplicate()`
@@ -702,7 +702,7 @@ studio.clips.duplicate(['c1'], { count: 2 })
 ### `studio.clips.split()`
 
 ```ts
-split(id: ClipId, frame: Frame): [ClipId, ClipId]
+split(id: ClipId, frame: Frame): Promise<[ClipId, ClipId]>
 ```
 
 Split a clip at a timeline frame. One undo step.
@@ -713,13 +713,13 @@ Split a clip at a timeline frame. One undo step.
 Example:
 
 ```ts
-const [left, right] = studio.clips.split('c1', 240)
+const [left, right] = await studio.clips.split('c1', 240)
 ```
 
 ### `studio.clips.trimStart()`
 
 ```ts
-trimStart(id: ClipId, frames: number): void
+trimStart(id: ClipId, frames: number): Promise<void>
 ```
 
 Trim a clip's start by `frames`; positive shortens, negative extends. One undo step.
@@ -730,13 +730,13 @@ Trim a clip's start by `frames`; positive shortens, negative extends. One undo s
 Example:
 
 ```ts
-studio.clips.trimStart('c1', 30)
+await studio.clips.trimStart('c1', 30)
 ```
 
 ### `studio.clips.trimEnd()`
 
 ```ts
-trimEnd(id: ClipId, frames: number): void
+trimEnd(id: ClipId, frames: number): Promise<void>
 ```
 
 Trim a clip's end by `frames`; positive shortens, negative extends. One undo step.
@@ -747,13 +747,13 @@ Trim a clip's end by `frames`; positive shortens, negative extends. One undo ste
 Example:
 
 ```ts
-studio.clips.trimEnd('c1', 30)
+await studio.clips.trimEnd('c1', 30)
 ```
 
 ### `studio.clips.setSpeed()`
 
 ```ts
-setSpeed(id: ClipId, speed: number): void
+setSpeed(id: ClipId, speed: number): Promise<void>
 ```
 
 Change a clip's playback speed, keeping its source range, and clear any speed curve: a constant speed is the no-curve case. One undo step.
@@ -764,7 +764,7 @@ Change a clip's playback speed, keeping its source range, and clear any speed cu
 Example:
 
 ```ts
-studio.clips.setSpeed('c1', 0.5)
+await studio.clips.setSpeed('c1', 0.5)
 ```
 
 ### `studio.clips.getSpeedCurve()`
@@ -787,7 +787,7 @@ studio.clips.getSpeedCurve('c1')?.keys
 ### `studio.clips.setSpeedCurve()`
 
 ```ts
-setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): void
+setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): Promise<void>
 ```
 
 Set a clip's speed curve, or remove it with null (the clip keeps playing at the curve's average speed). The shape keeps the clip's source span and takes the length it needs, moving the clips after it. One undo step.
@@ -798,7 +798,7 @@ Set a clip's speed curve, or remove it with null (the clip keeps playing at the 
 Example:
 
 ```ts
-studio.clips.setSpeedCurve('c1', [{ frame: 0, speed: 1, ease: 'smooth' }, { frame: 120, speed: 4 }, { frame: 300, speed: 1 }])
+await studio.clips.setSpeedCurve('c1', [{ frame: 0, speed: 1, ease: 'smooth' }, { frame: 120, speed: 4 }, { frame: 300, speed: 1 }])
 ```
 
 ### `studio.clips.getMotionBlur()`
@@ -838,7 +838,7 @@ studio.clips.setMotionBlur('c1', { shutterDegrees: 180, smoothSlowMotion: 'optic
 ### `studio.clips.setSpeedPreset()`
 
 ```ts
-setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): void
+setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): Promise<void>
 ```
 
 Give a clip one of the three ramp presets: ramp in from 1x, ramp out to 1x, or both with a hold at the peak. The shape keeps the clip's source span and takes the length it needs, moving the clips after it. One undo step.
@@ -849,13 +849,13 @@ Give a clip one of the three ramp presets: ramp in from 1x, ramp out to 1x, or b
 Example:
 
 ```ts
-studio.clips.setSpeedPreset('c1', 'ramp-in-out', { peak: 4, rampFrames: 15 })
+await studio.clips.setSpeedPreset('c1', 'ramp-in-out', { peak: 4, rampFrames: 15 })
 ```
 
 ### `studio.clips.applySmoothEdit()`
 
 ```ts
-applySmoothEdit(id: ClipId, options?: SmoothEditOptions): SmoothEditResult
+applySmoothEdit(id: ClipId, options?: SmoothEditOptions): Promise<SmoothEditResult>
 ```
 
 The reference look of the drone reels on one clip, in one call: a speed curve fast-slow-fast (default 4x, 0.45x, 4x, the ramps eased `smooth`) that keeps the clip's source content and takes the length it needs, smooth slow motion by optical flow and motion blur on (the clip's own shutter angle, else 360; the slow part is made by optical flow whatever mode the clip had), and an eased zoom-in on the clip's width and height from its size to `1 + zoom` times it, over the new length. Earlier width, height and scale keyframes of the clip are replaced. The clips after it move by the speed slider's rule (only past the next clip's start). Returns what it set. One undo step.
@@ -866,7 +866,7 @@ The reference look of the drone reels on one clip, in one call: a speed curve fa
 Example:
 
 ```ts
-studio.clips.applySmoothEdit('c1', { peak: 4, slow: 0.45, zoom: 0.2 })
+await studio.clips.applySmoothEdit('c1', { peak: 4, slow: 0.45, zoom: 0.2 })
 ```
 
 ### `studio.clips.smoothEditTimeline()`

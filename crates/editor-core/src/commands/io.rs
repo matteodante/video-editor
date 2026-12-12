@@ -21,6 +21,14 @@ pub fn normalize_command_json(mut val: Value) -> Value {
         {
             obj.insert("patch_json".into(), Value::String(s));
         }
+        if obj.get("op").and_then(Value::as_str) == Some("batch")
+            && let Some(Value::Array(sub_cmds)) = obj.get_mut("commands")
+        {
+            for sub in sub_cmds.iter_mut() {
+                let owned = std::mem::replace(sub, Value::Null);
+                *sub = normalize_command_json(owned);
+            }
+        }
     }
     val
 }

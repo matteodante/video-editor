@@ -58,6 +58,12 @@ const LEGACY_SYNC_EDITORIAL_MUTATORS = new Set([
   '_splitItem',
   '_trimItemStart',
   '_trimItemEnd',
+  '_joinItems',
+  '_rateStretchItem',
+  '_rippleDeleteItems',
+  '_closeGapAtPosition',
+  'rateStretchItemWithoutHistory',
+  'propagateRemovedIntervalsToSyncLockedTracks',
 ])
 
 function scanSourceTokens(rel, source, onToken) {
@@ -315,17 +321,12 @@ export function problemsIn(rel, source) {
 
   if (inUiSrc && !isTestFile) {
     problems.push(...checkPlaceholderHandlers(rel, source, tokens))
-    const allowedLegacyEditorial =
-      rel.startsWith('packages/editor-ui/src/features/timeline/stores/') ||
-      rel.startsWith('packages/editor-ui/src/studio/')
-    if (!allowedLegacyEditorial) {
-      for (const t of tokens) {
-        if (t.kind === SyntaxKind.Identifier && LEGACY_SYNC_EDITORIAL_MUTATORS.has(t.value)) {
-          problems.push(
-            `${rel}: calls ${t.value}: interactive UI must dispatch authoritative Rust splitItems/edgeTrim commands`,
-          )
-          break
-        }
+    for (const t of tokens) {
+      if (t.kind === SyntaxKind.Identifier && LEGACY_SYNC_EDITORIAL_MUTATORS.has(t.value)) {
+        problems.push(
+          `${rel}: references legacy editorial mutator ${t.value}: all editorial splits, trims, joins, rate stretches, speed curves, and sync-lock ripples must run through Rust Session`,
+        )
+        break
       }
     }
   }
@@ -526,11 +527,12 @@ function selfTest() {
     ['packages/editor-ui/src/Panel.tsx', 'const v = interpolatePropertyValue(kfs, 10, 0)\n', 1],
     ['packages/editor-ui/src/Panel.tsx', 'function interpolateBetweenKeyframes(a, b, f) { return a }\n', 1],
     ['packages/editor-ui/src/Panel.tsx', "const note = 'interpolatePropertyValue keyframes/utils/interpolation'\n", 0],
-    // Authoritative Rust split/trim boundary guardrail
+    // Authoritative Rust editorial boundary guardrail (banned everywhere in editor-ui/src)
     ['packages/editor-ui/src/features/timeline/hooks/use-foo.ts', "import { splitItemSync } from '../stores/actions'\nsplitItemSync('a', 10)\n", 1],
     ['packages/editor-ui/src/features/timeline/hooks/use-foo.ts', 'store._trimItemStart(id, 5)\n', 1],
-    ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', "import { splitItemSync } from '@/features/timeline/stores/actions'\nsplitItemSync('a', 10)\n", 0],
-    ['packages/editor-ui/src/features/timeline/stores/actions/edit/split-actions.ts', 'store._splitItem(id, 10)\n', 0],
+    ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', "import { splitItemSync } from '@/features/timeline/stores/actions'\nsplitItemSync('a', 10)\n", 1],
+    ['packages/editor-ui/src/features/timeline/stores/actions/edit/split-actions.ts', 'store._splitItem(id, 10)\n', 1],
+    ['packages/editor-ui/src/features/timeline/stores/items-store.ts', '_rateStretchItem(id, 0, 10, 1)\n', 1],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

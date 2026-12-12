@@ -395,16 +395,20 @@ function SpeedCurvePanelBody({
     return () => observer.disconnect()
   }, [])
 
+  const { draggingIndex, previewCurve, beginDrag } = useSpeedCurveKeyDrag({
+    itemId,
+    fps,
+    pixelsPerSecond,
+  })
   const curve = useMemo<SpeedCurve | null>(
-    () => (item ? curveOnItem(item) : null),
-    [item],
+    () => previewCurve ?? (item ? curveOnItem(item) : null),
+    [previewCurve, item],
   )
   const rows = useMemo(() => (item ? curveKeyRows(curve ?? { keys: [] }, item, fps) : []), [
     curve,
     fps,
     item,
   ])
-  const { draggingIndex, beginDrag } = useSpeedCurveKeyDrag({ itemId, fps, pixelsPerSecond })
   const keyframePanelOpen = useSelectionStore((state) => state.editKeyframePanelOpen)
 
   useEffect(() => {
@@ -439,7 +443,7 @@ function SpeedCurvePanelBody({
     : null
 
   const commitCurve = (next: SpeedCurve) => {
-    setSpeedCurve(item.id, next)
+    void setSpeedCurve(item.id, next)
   }
 
   const commitSpeed = (index: number, speed: number) => {
@@ -464,7 +468,9 @@ function SpeedCurvePanelBody({
     commitCurve(speedPresetCurve(preset, duration, peak, rampFrames))
   }
 
-  const flat = () => setSpeedCurve(item.id, null)
+  const flat = () => {
+    void setSpeedCurve(item.id, null)
+  }
 
   return (
     <div
@@ -506,7 +512,9 @@ function SpeedCurvePanelBody({
         <Button
           className="h-6 shrink-0 px-2 text-[11px]"
           disabled={!canHoldSmoothEdit(item)}
-          onClick={() => smoothEditClip(item.id, { peak: Math.max(1, peak) })}
+          onClick={() => {
+            void smoothEditClip(item.id, { peak: Math.max(1, peak) })
+          }}
           size="sm"
           title={label('editor.speedCurve.smoothEditTitle')}
           variant="secondary"

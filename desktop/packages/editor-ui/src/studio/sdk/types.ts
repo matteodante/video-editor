@@ -2156,7 +2156,7 @@ export interface ClipsApi {
    * @throws INVALID_ARGUMENT when `ids` is not an array of clip ids
    * @example studio.clips.remove(['c1'], { ripple: true })
    */
-  remove(ids: ClipId[], options?: ClipRemoveOptions): void
+  remove(ids: ClipId[], options?: ClipRemoveOptions): Promise<void>
 
   /**
    * Copy clips after themselves. One undo step.
@@ -2173,9 +2173,9 @@ export interface ClipsApi {
    * @throws NOT_FOUND when `id` is not a clip in the active context
    * @throws INVALID_ARGUMENT when `frame` is not an integer frame >= 0
    * @throws CONFLICT when the frame is outside the clip or inside a transition
-   * @example const [left, right] = studio.clips.split('c1', 240)
+   * @example const [left, right] = await studio.clips.split('c1', 240)
    */
-  split(id: ClipId, frame: Frame): [ClipId, ClipId]
+  split(id: ClipId, frame: Frame): Promise<[ClipId, ClipId]>
 
   /**
    * Trim a clip's start by `frames`; positive shortens, negative extends.
@@ -2185,7 +2185,7 @@ export interface ClipsApi {
    * @throws INVALID_ARGUMENT when `frames` is not an integer
    * @example studio.clips.trimStart('c1', 30)
    */
-  trimStart(id: ClipId, frames: number): void
+  trimStart(id: ClipId, frames: number): Promise<void>
 
   /**
    * Trim a clip's end by `frames`; positive shortens, negative extends.
@@ -2195,7 +2195,7 @@ export interface ClipsApi {
    * @throws INVALID_ARGUMENT when `frames` is not an integer
    * @example studio.clips.trimEnd('c1', 30)
    */
-  trimEnd(id: ClipId, frames: number): void
+  trimEnd(id: ClipId, frames: number): Promise<void>
 
   /**
    * Change a clip's playback speed, keeping its source range, and clear any
@@ -2207,7 +2207,7 @@ export interface ClipsApi {
    *   plain image and lottie clips
    * @example studio.clips.setSpeed('c1', 0.5)
    */
-  setSpeed(id: ClipId, speed: number): void
+  setSpeed(id: ClipId, speed: number): Promise<void>
 
   /**
    * A clip's speed curve, or null when it plays at one speed. Not an undo
@@ -2235,7 +2235,7 @@ export interface ClipsApi {
    *   clip's length, or an `ease` is not linear, smooth, ease-in or ease-out
    * @example studio.clips.setSpeedCurve('c1', [{ frame: 0, speed: 1, ease: 'smooth' }, { frame: 120, speed: 4 }, { frame: 300, speed: 1 }])
    */
-  setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): void
+  setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): Promise<void>
 
   /**
    * A clip's motion blur settings, or null when it has none (blur off). Not an
@@ -2289,7 +2289,7 @@ export interface ClipsApi {
    *   `peak` is outside 0.1..10, or `rampFrames` is not an integer >= 1
    * @example studio.clips.setSpeedPreset('c1', 'ramp-in-out', { peak: 4, rampFrames: 15 })
    */
-  setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): void
+  setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): Promise<void>
 
   /**
    * The reference look of the drone reels on one clip, in one call: a speed curve
@@ -2311,7 +2311,7 @@ export interface ClipsApi {
    *   frame is inside a transition and a zoom was asked for (pass `zoom: 0`)
    * @example studio.clips.applySmoothEdit('c1', { peak: 4, slow: 0.45, zoom: 0.2 })
    */
-  applySmoothEdit(id: ClipId, options?: SmoothEditOptions): SmoothEditResult
+  applySmoothEdit(id: ClipId, options?: SmoothEditOptions): Promise<SmoothEditResult>
 
   /**
    * The smooth edit of the whole timeline, cut to a song, in one call: the song's beats are marked (a
@@ -3263,7 +3263,7 @@ export interface Studio {
    * `CLIPS_SPLIT` or `TRACKS_REMOVE`.
    * @mapsTo useSessionStore.beginTransaction / commitTransaction / rollbackTransaction
    * @throws INTERNAL when `fn` throws a non-`StudioError` (a `StudioError` is rethrown as it is)
-   * @example const { value, changes } = studio.transaction('two cuts', s => s.clips.split('c1', 120))
+   * @example const { value, changes } = studio.transaction('two moves', s => { s.clips.move('c1', 120); s.clips.move('c2', 240) })
    */
   transaction<T>(label: string, fn: (studio: Studio) => T): TransactionResult<T>
 

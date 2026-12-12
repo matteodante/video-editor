@@ -292,7 +292,7 @@ impl Timeline {
         let mut ids = Vec::new();
         for layer in &self.layers {
             match &layer.content {
-                super::Content::Image { media_id }
+                super::Content::Image { media_id, .. }
                 | super::Content::Lottie { media_id, .. }
                 | super::Content::Video { media_id, .. } => ids.push(media_id.as_str()),
                 super::Content::GltfModel(model) => ids.push(model.media_id.as_str()),

@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use crate::commands::{
-    COMMAND_CATALOG, Command, InversePair, SessionDelta, SessionError, apply_inverse, execute,
+    COMMAND_CATALOG, Command, InverseOp, InversePair, SessionDelta, SessionError, apply_inverse,
+    execute,
 };
 use crate::project::Project;
-use crate::project::io::ShadowRemovalMap;
+use crate::project::io::{ShadowRemovalDiff, ShadowRemovalMap};
 
 const DEFAULT_MAX_HISTORY: usize = 500;
 
@@ -126,13 +127,14 @@ impl Session {
         }
         let comp_key = cmd.composition_id().map(str::to_owned);
         let (undo_op, mut delta) = execute(&mut self.project, &cmd)?;
-        let old_shadow_removals = if let Command::ApplyJsonPatch { patch_json, .. } = &cmd {
-            let old = self.shadow_removals.clone();
-            self.shadow_removals.update_from_patch(patch_json);
-            Some(old)
-        } else {
-            None
-        };
+        let old_shadow_removals =
+            if !self.shadow_removals.is_empty() || command_has_json_patch(&cmd) {
+                let before = self.shadow_removals.clone();
+                update_shadow_removals(&mut self.shadow_removals, &cmd, &undo_op, &self.project);
+                self.shadow_removals.diff_to_revert(&before)
+            } else {
+                ShadowRemovalDiff::default()
+            };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -166,8 +168,8 @@ impl Session {
                 return Err(err);
             }
         };
-        if let Some(old_shadows) = &pair.old_shadow_removals {
-            self.shadow_removals = old_shadows.clone();
+        if !pair.old_shadow_removals.is_empty() {
+            self.shadow_removals.apply_diff(&pair.old_shadow_removals);
         }
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
@@ -191,12 +193,17 @@ impl Session {
             }
         };
         let old_shadow_removals =
-            if let Command::ApplyJsonPatch { patch_json, .. } = &pair.cmd_replay {
-                let old = self.shadow_removals.clone();
-                self.shadow_removals.update_from_patch(patch_json);
-                Some(old)
+            if !self.shadow_removals.is_empty() || command_has_json_patch(&pair.cmd_replay) {
+                let before = self.shadow_removals.clone();
+                update_shadow_removals(
+                    &mut self.shadow_removals,
+                    &pair.cmd_replay,
+                    &undo_op,
+                    &self.project,
+                );
+                self.shadow_removals.diff_to_revert(&before)
             } else {
-                None
+                ShadowRemovalDiff::default()
             };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
@@ -214,6 +221,66 @@ impl Session {
             stack.drain(..excess);
         }
         Ok(delta)
+    }
+}
+
+fn command_has_json_patch(cmd: &Command) -> bool {
+    match cmd {
+        Command::ApplyJsonPatch { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_has_json_patch),
+        _ => false,
+    }
+}
+
+fn update_shadow_removals(
+    map: &mut ShadowRemovalMap,
+    cmd: &Command,
+    undo_op: &InverseOp,
+    project: &Project,
+) {
+    apply_shadow_removals_step(map, cmd, undo_op, project);
+    map.prune_missing(project);
+}
+
+fn apply_shadow_removals_step(
+    map: &mut ShadowRemovalMap,
+    cmd: &Command,
+    undo_op: &InverseOp,
+    project: &Project,
+) {
+    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, undo_op)
+    {
+        for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
+            apply_shadow_removals_step(map, sub_cmd, sub_undo, project);
+        }
+        return;
+    }
+    match cmd {
+        Command::ApplyJsonPatch { patch_json, .. } => map.update_from_patch(patch_json),
+        Command::DeleteSourceRanges { composition_id, .. } => {
+            map.inherit_by_origin(composition_id.as_deref(), project);
+        }
+        _ => {}
+    }
+    match undo_op {
+        InverseOp::RestoreSplit {
+            composition_id,
+            left_item_id,
+            right_item_id,
+            ..
+        } => map.clone_for_split(composition_id.as_deref(), left_item_id, right_item_id),
+        InverseOp::RestoreNleEdit {
+            composition_id,
+            undo,
+        } => {
+            for (src_id, new_id) in &undo.split_origins {
+                map.clone_for_split(composition_id.as_deref(), src_id, new_id);
+            }
+            if !undo.join_merges.is_empty() {
+                map.merge_for_join(composition_id.as_deref(), &undo.join_merges);
+            }
+        }
+        _ => {}
     }
 }
 

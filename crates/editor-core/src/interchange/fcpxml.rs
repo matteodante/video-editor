@@ -633,7 +633,7 @@ pub fn export_fcpxml(
 
     for l in &project.timeline.layers {
         match &l.content {
-            Content::Video { media_id, .. } | Content::Image { media_id } => {
+            Content::Video { media_id, .. } | Content::Image { media_id, .. } => {
                 register_asset(media_id);
             }
             _ => {}
@@ -768,7 +768,7 @@ pub fn export_fcpxml(
                             embedded_audio.muted,
                         )
                     }
-                    Content::Image { media_id } => (
+                    Content::Image { media_id, .. } => (
                         media_ref_map.get(media_id).cloned(),
                         proj_rate,
                         RationalSec::ZERO,
@@ -913,7 +913,7 @@ pub fn export_fcpxml(
                             embedded_audio.muted,
                         )
                     }
-                    Content::Image { media_id } => (
+                    Content::Image { media_id, .. } => (
                         media_ref_map.get(media_id).cloned().unwrap_or_default(),
                         proj_rate,
                         RationalSec::ZERO,
@@ -1116,7 +1116,9 @@ pub fn export_fcpxml(
             basename_of(raw_path)
         };
         let has_video = project.timeline.layers.iter().any(|l| match &l.content {
-            Content::Video { media_id: m, .. } | Content::Image { media_id: m } => m == media_id,
+            Content::Video { media_id: m, .. } | Content::Image { media_id: m, .. } => {
+                m == media_id
+            }
             _ => false,
         });
         let has_audio = project

@@ -300,6 +300,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RemoveImportedTemplate {
@@ -320,6 +321,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: compositions.clone(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         _ => Err(invalid("not a template inverse")),

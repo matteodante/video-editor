@@ -1,13 +1,6 @@
-import { useItemsStore } from '../items-store'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { isTrackSyncLockEnabled } from '../../utils/track-sync-lock'
 import type { PreviewItemUpdate } from '../../utils/item-edit-preview'
-import { applySplitBookkeeping } from './split-bookkeeping'
-
-export interface RipplePropagationResult {
-  affectedIds: string[]
-  removedIds: string[]
-}
 
 interface TimeInterval {
   start: number
@@ -19,10 +12,6 @@ interface PreviewTrackItemState {
   trackId: string
   from: number
   durationInFrames: number
-}
-
-function uniqueIds(ids: string[]): string[] {
-  return Array.from(new Set(ids))
 }
 
 function normalizeIntervals(intervals: TimeInterval[]): TimeInterval[] {
@@ -78,11 +67,6 @@ function getCandidateTrackIdsFromState(
   return [...trackIds]
 }
 
-function getCandidateTrackIds(editedTrackIds: Set<string>): string[] {
-  const { items, tracks } = useItemsStore.getState()
-  return getCandidateTrackIdsFromState(items, tracks, editedTrackIds)
-}
-
 function toPreviewTrackState(item: TimelineItem): PreviewTrackItemState {
   return {
     id: item.id,
@@ -101,31 +85,6 @@ function setPreviewUpdate(
     ...(updatesById.get(itemId) ?? { id: itemId }),
     ...updates,
   })
-}
-
-function splitItemWithBookkeeping(
-  itemId: string,
-  splitFrame: number,
-): { leftItem: TimelineItem; rightItem: TimelineItem } | null {
-  const current = useItemsStore.getState().itemById[itemId]
-  if (!current) {
-    return null
-  }
-
-  const result = useItemsStore.getState()._splitItem(itemId, splitFrame)
-  if (!result) {
-    return null
-  }
-
-  applySplitBookkeeping([
-    {
-      originalId: current.id,
-      originalLinkedGroupId: current.linkedGroupId,
-      result,
-    },
-  ])
-
-  return result
 }
 
 function buildRemovedIntervalPreviewUpdatesForTrack(
@@ -293,135 +252,4 @@ export function buildInsertedGapPreviewUpdatesForSyncLockedTracks(params: {
       amount,
     ),
   )
-}
-
-function removeItemsOnTrackInterval(
-  trackId: string,
-  interval: TimeInterval,
-): RipplePropagationResult {
-  const store = useItemsStore.getState()
-  const affectedIds: string[] = []
-  const removedIds: string[] = []
-  const overlapping = useItemsStore
-    .getState()
-    .items.filter(
-      (item) =>
-        item.trackId === trackId &&
-        item.from < interval.end &&
-        item.from + item.durationInFrames > interval.start,
-    )
-    .sort((left, right) => left.from - right.from)
-
-  for (const overlappingItem of overlapping) {
-    const current = useItemsStore.getState().itemById[overlappingItem.id]
-    if (!current || current.trackId !== trackId) continue
-
-    const itemEnd = current.from + current.durationInFrames
-    const startsBeforeInterval = current.from < interval.start
-    const endsAfterInterval = itemEnd > interval.end
-
-    if (!startsBeforeInterval && !endsAfterInterval) {
-      store._removeItems([current.id])
-      removedIds.push(current.id)
-      continue
-    }
-
-    if (startsBeforeInterval && endsAfterInterval) {
-      const splitAtStart = splitItemWithBookkeeping(current.id, interval.start)
-      if (!splitAtStart) continue
-      affectedIds.push(splitAtStart.leftItem.id, splitAtStart.rightItem.id)
-
-      const splitAtEnd = splitItemWithBookkeeping(splitAtStart.rightItem.id, interval.end)
-      if (!splitAtEnd) continue
-      store._removeItems([splitAtEnd.leftItem.id])
-      removedIds.push(splitAtEnd.leftItem.id)
-      affectedIds.push(splitAtEnd.rightItem.id)
-      continue
-    }
-
-    if (startsBeforeInterval) {
-      const split = splitItemWithBookkeeping(current.id, interval.start)
-      if (!split) continue
-      store._removeItems([split.rightItem.id])
-      removedIds.push(split.rightItem.id)
-      affectedIds.push(split.leftItem.id)
-      continue
-    }
-
-    const split = splitItemWithBookkeeping(current.id, interval.end)
-    if (!split) continue
-    store._removeItems([split.leftItem.id])
-    removedIds.push(split.leftItem.id)
-    affectedIds.push(split.rightItem.id)
-  }
-
-  return {
-    affectedIds: uniqueIds(affectedIds),
-    removedIds: uniqueIds(removedIds),
-  }
-}
-
-function shiftTrackItems(
-  trackId: string,
-  predicate: (item: TimelineItem) => boolean,
-  delta: number,
-): string[] {
-  if (delta === 0) {
-    return []
-  }
-
-  const store = useItemsStore.getState()
-  const updates = useItemsStore
-    .getState()
-    .items.filter((item) => item.trackId === trackId && predicate(item))
-    .map((item) => ({
-      id: item.id,
-      from: Math.max(0, item.from + delta),
-    }))
-
-  if (updates.length > 0) {
-    store._moveItems(updates)
-  }
-
-  return updates.map((update) => update.id)
-}
-
-export function propagateRemovedIntervalsToSyncLockedTracks(params: {
-  editedTrackIds: Set<string>
-  intervals: TimeInterval[]
-}): RipplePropagationResult {
-  const intervals = normalizeIntervals(params.intervals)
-  if (intervals.length === 0) {
-    return { affectedIds: [], removedIds: [] }
-  }
-
-  const candidateTrackIds = getCandidateTrackIds(params.editedTrackIds)
-  const affectedIds: string[] = []
-  const removedIds: string[] = []
-
-  for (const trackId of candidateTrackIds) {
-    let removedFrames = 0
-    for (const interval of intervals) {
-      const currentInterval = {
-        start: interval.start - removedFrames,
-        end: interval.end - removedFrames,
-      }
-      const intervalLength = currentInterval.end - currentInterval.start
-      if (intervalLength <= 0) continue
-
-      const overlapResult = removeItemsOnTrackInterval(trackId, currentInterval)
-      affectedIds.push(...overlapResult.affectedIds)
-      removedIds.push(...overlapResult.removedIds)
-      affectedIds.push(
-        ...shiftTrackItems(trackId, (item) => item.from >= currentInterval.end, -intervalLength),
-      )
-
-      removedFrames += intervalLength
-    }
-  }
-
-  return {
-    affectedIds: uniqueIds(affectedIds),
-    removedIds: uniqueIds(removedIds),
-  }
 }

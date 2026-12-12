@@ -358,31 +358,56 @@ impl EngineApi {
         self.media_files.extend(extra);
     }
 
+    fn validate_command_ocio_pre(cmd: &Command) -> Result<(), SessionError> {
+        match cmd {
+            Command::SetProjectMetadata {
+                color_management: Some(Some(settings)),
+                ..
+            } => settings
+                .check()
+                .and_then(|()| crate::color_kit::check_settings(settings))
+                .map_err(|reason| SessionError::Invalid { reason }),
+            Command::Batch { commands, .. } => {
+                for sub in commands {
+                    Self::validate_command_ocio_pre(sub)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn command_may_change_color_management(cmd: &Command) -> bool {
+        match cmd {
+            Command::ApplyJsonPatch { .. }
+            | Command::SetProjectMetadata {
+                color_management: Some(_),
+                ..
+            } => true,
+            Command::Batch { commands, .. } => commands
+                .iter()
+                .any(Self::command_may_change_color_management),
+            _ => false,
+        }
+    }
+
     pub fn apply(
         &mut self,
         cmd: Command,
         base_revision: Option<u64>,
     ) -> Result<SessionDelta, SessionError> {
-        // The config behind a colour management setting must load and hold its names before the project names it.
-        if let Command::SetProjectMetadata {
-            color_management: Some(Some(settings)),
-            ..
-        } = &cmd
-        {
-            settings
-                .check()
-                .and_then(|()| crate::color_kit::check_settings(settings))
-                .map_err(|reason| SessionError::Invalid { reason })?;
-        }
-        let is_patch = matches!(&cmd, Command::ApplyJsonPatch { .. });
-        let prev_cm = is_patch
+        // The config behind a colour management setting must load and hold its names before the
+        // project names it — including when nested inside `Command::Batch`.
+        Self::validate_command_ocio_pre(&cmd)?;
+        let may_change_cm = Self::command_may_change_color_management(&cmd);
+        let prev_cm = may_change_cm
             .then(|| self.session.project().color_management.clone())
             .flatten();
         let scope = cmd.composition_id().map(str::to_owned);
         let cmd_for_journal = cmd.clone();
-        let snapshot = (self.journal_path.is_some() || is_patch).then(|| self.session.clone());
+        let snapshot = (self.journal_path.is_some() || may_change_cm).then(|| self.session.clone());
         let delta = self.session.apply(cmd, base_revision)?;
-        if is_patch
+        if may_change_cm
             && let Some(settings) = &self.session.project().color_management
             && prev_cm.as_ref() != Some(settings)
             && let Err(reason) = settings
@@ -744,7 +769,7 @@ impl EngineApi {
                         videos_used.insert(media_id.clone(), file.clone());
                     }
                 }
-                Content::Image { media_id } => {
+                Content::Image { media_id, .. } => {
                     if !pictures.contains_key(media_id)
                         && let Some(file) = resolved_media.get(media_id)
                     {
@@ -1440,5 +1465,51 @@ mod tests {
                 .any(|px| px[0] > 180 && px[2] < 80),
             "3D particleSystem must render orange-red particles through ParticlePass in live FrameDrawer"
         );
+    }
+
+    #[test]
+    fn batch_with_invalid_ocio_color_management_is_rejected_without_mutating_session() {
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "revision": 1,
+  "metadata": { "width": 1280, "height": 720, "fps": 30 },
+  "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }
+}"##;
+        let mut api = EngineApi::open(initial, HashMap::new()).expect("open");
+        let mut bad_cm = editor_core::project::ColorManagement::aces();
+        bad_cm.view = "Nonexistent View That Fails OCIO".to_owned();
+
+        let err = api
+            .apply(
+                Command::Batch {
+                    composition_id: None,
+                    commands: vec![
+                        Command::SetProjectMetadata {
+                            width: Some(1920),
+                            height: None,
+                            fps: None,
+                            background: None,
+                            master_bus_db: None,
+                            working_format: None,
+                            color_management: None,
+                        },
+                        Command::SetProjectMetadata {
+                            width: None,
+                            height: None,
+                            fps: None,
+                            background: None,
+                            master_bus_db: None,
+                            working_format: None,
+                            color_management: Some(Some(bad_cm)),
+                        },
+                    ],
+                },
+                Some(1),
+            )
+            .expect_err("invalid OCIO color management nested inside Batch must be rejected");
+        assert!(matches!(err, SessionError::Invalid { .. }));
+        assert_eq!(api.revision(), 1);
+        assert_eq!(api.project().width, 1280);
+        assert!(api.project().color_management.is_none());
     }
 }

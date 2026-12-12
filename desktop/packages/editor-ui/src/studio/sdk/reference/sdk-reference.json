@@ -3,7 +3,7 @@
   "namespaces": [
     {
       "name": "project",
-      "summary": "`studio.project`: the open project and its metadata (design §4.2, §0.6). Implemented by `createProjectApi(): ProjectApi` in `namespaces/project.ts`.",
+      "summary": "`studio.project`: the open project and its metadata (design \u00a74.2, \u00a70.6). Implemented by `createProjectApi(): ProjectApi` in `namespaces/project.ts`.",
       "methods": [
         {
           "name": "current",
@@ -109,7 +109,7 @@
     },
     {
       "name": "media",
-      "summary": "`studio.media`: the media library (design §4.2). Implemented by `createMediaApi(): MediaApi` in `namespaces/media.ts`.",
+      "summary": "`studio.media`: the media library (design \u00a74.2). Implemented by `createMediaApi(): MediaApi` in `namespaces/media.ts`.",
       "methods": [
         {
           "name": "list",
@@ -287,7 +287,7 @@
     },
     {
       "name": "tracks",
-      "summary": "`studio.tracks`: the track stack of the active context (design §4.2). Implemented by `createTracksApi(): TracksApi` in `namespaces/tracks.ts`. Classic `V#`/`A#` names are re-derived from a track's position on every write, exactly as in the app.",
+      "summary": "`studio.tracks`: the track stack of the active context (design \u00a74.2). Implemented by `createTracksApi(): TracksApi` in `namespaces/tracks.ts`. Classic `V#`/`A#` names are re-derived from a track's position on every write, exactly as in the app.",
       "methods": [
         {
           "name": "list",
@@ -322,7 +322,7 @@
           "name": "remove",
           "signature": "remove(id: TrackId): void",
           "summary": "Delete a track and every clip on it. One undo step.",
-          "mapsTo": "SET_TRACKS + REMOVE_ITEMS (design §0.2)",
+          "mapsTo": "SET_TRACKS + REMOVE_ITEMS (design \u00a70.2)",
           "throws": [
             "NOT_FOUND"
           ],
@@ -342,7 +342,7 @@
     },
     {
       "name": "clips",
-      "summary": "`studio.clips`: the clips of the active context (design §4.2, §4.3). Implemented by `createClipsApi(): ClipsApi` in `namespaces/clips.ts`.",
+      "summary": "`studio.clips`: the clips of the active context (design \u00a74.2, \u00a74.3). Implemented by `createClipsApi(): ClipsApi` in `namespaces/clips.ts`.",
       "methods": [
         {
           "name": "list",
@@ -410,14 +410,14 @@
         },
         {
           "name": "remove",
-          "signature": "remove(ids: ClipId[], options?: ClipRemoveOptions): void",
+          "signature": "remove(ids: ClipId[], options?: ClipRemoveOptions): Promise<void>",
           "summary": "Delete clips, optionally closing the gap. One undo step.",
           "mapsTo": "REMOVE_ITEMS (item-actions.ts:915) / RIPPLE_DELETE_ITEMS (:945)",
           "throws": [
             "NOT_FOUND",
             "INVALID_ARGUMENT"
           ],
-          "example": "studio.clips.remove(['c1'], { ripple: true })"
+          "example": "await studio.clips.remove(['c1'], { ripple: true })"
         },
         {
           "name": "duplicate",
@@ -432,7 +432,7 @@
         },
         {
           "name": "split",
-          "signature": "split(id: ClipId, frame: Frame): [ClipId, ClipId]",
+          "signature": "split(id: ClipId, frame: Frame): Promise<[ClipId, ClipId]>",
           "summary": "Split a clip at a timeline frame. One undo step.",
           "mapsTo": "SPLIT_ITEM (edit/split-actions.ts:13)",
           "throws": [
@@ -440,33 +440,33 @@
             "INVALID_ARGUMENT",
             "CONFLICT"
           ],
-          "example": "const [left, right] = studio.clips.split('c1', 240)"
+          "example": "const [left, right] = await studio.clips.split('c1', 240)"
         },
         {
           "name": "trimStart",
-          "signature": "trimStart(id: ClipId, frames: number): void",
+          "signature": "trimStart(id: ClipId, frames: number): Promise<void>",
           "summary": "Trim a clip's start by `frames`; positive shortens, negative extends. One undo step.",
           "mapsTo": "TRIM_ITEM_START (edit/trim-actions.ts:253)",
           "throws": [
             "NOT_FOUND",
             "INVALID_ARGUMENT"
           ],
-          "example": "studio.clips.trimStart('c1', 30)"
+          "example": "await studio.clips.trimStart('c1', 30)"
         },
         {
           "name": "trimEnd",
-          "signature": "trimEnd(id: ClipId, frames: number): void",
+          "signature": "trimEnd(id: ClipId, frames: number): Promise<void>",
           "summary": "Trim a clip's end by `frames`; positive shortens, negative extends. One undo step.",
           "mapsTo": "TRIM_ITEM_END (edit/trim-actions.ts:267)",
           "throws": [
             "NOT_FOUND",
             "INVALID_ARGUMENT"
           ],
-          "example": "studio.clips.trimEnd('c1', 30)"
+          "example": "await studio.clips.trimEnd('c1', 30)"
         },
         {
           "name": "setSpeed",
-          "signature": "setSpeed(id: ClipId, speed: number): void",
+          "signature": "setSpeed(id: ClipId, speed: number): Promise<void>",
           "summary": "Change a clip's playback speed, keeping its source range, and clear any speed curve: a constant speed is the no-curve case. One undo step.",
           "mapsTo": "RATE_STRETCH_ITEM (edit/rate-stretch-actions.ts:425)",
           "throws": [
@@ -474,7 +474,7 @@
             "INVALID_ARGUMENT",
             "UNSUPPORTED"
           ],
-          "example": "studio.clips.setSpeed('c1', 0.5)"
+          "example": "await studio.clips.setSpeed('c1', 0.5)"
         },
         {
           "name": "getSpeedCurve",
@@ -489,7 +489,7 @@
         },
         {
           "name": "setSpeedCurve",
-          "signature": "setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): void",
+          "signature": "setSpeedCurve(id: ClipId, keys: SpeedKey[] | null): Promise<void>",
           "summary": "Set a clip's speed curve, or remove it with null (the clip keeps playing at the curve's average speed). The shape keeps the clip's source span and takes the length it needs, moving the clips after it. One undo step.",
           "mapsTo": "SET_SPEED_CURVE (src/studio/speed/actions.ts:77)",
           "throws": [
@@ -497,7 +497,7 @@
             "UNSUPPORTED",
             "INVALID_ARGUMENT"
           ],
-          "example": "studio.clips.setSpeedCurve('c1', [{ frame: 0, speed: 1, ease: 'smooth' }, { frame: 120, speed: 4 }, { frame: 300, speed: 1 }])"
+          "example": "await studio.clips.setSpeedCurve('c1', [{ frame: 0, speed: 1, ease: 'smooth' }, { frame: 120, speed: 4 }, { frame: 300, speed: 1 }])"
         },
         {
           "name": "getMotionBlur",
@@ -524,7 +524,7 @@
         },
         {
           "name": "setSpeedPreset",
-          "signature": "setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): void",
+          "signature": "setSpeedPreset(id: ClipId, preset: SpeedPreset, options?: SpeedPresetOptions): Promise<void>",
           "summary": "Give a clip one of the three ramp presets: ramp in from 1x, ramp out to 1x, or both with a hold at the peak. The shape keeps the clip's source span and takes the length it needs, moving the clips after it. One undo step.",
           "mapsTo": "SET_SPEED_CURVE (src/studio/speed/actions.ts:77) with speedPresetCurve (src/studio/speed/presets.ts:86)",
           "throws": [
@@ -532,11 +532,11 @@
             "UNSUPPORTED",
             "INVALID_ARGUMENT"
           ],
-          "example": "studio.clips.setSpeedPreset('c1', 'ramp-in-out', { peak: 4, rampFrames: 15 })"
+          "example": "await studio.clips.setSpeedPreset('c1', 'ramp-in-out', { peak: 4, rampFrames: 15 })"
         },
         {
           "name": "applySmoothEdit",
-          "signature": "applySmoothEdit(id: ClipId, options?: SmoothEditOptions): SmoothEditResult",
+          "signature": "applySmoothEdit(id: ClipId, options?: SmoothEditOptions): Promise<SmoothEditResult>",
           "summary": "The reference look of the drone reels on one clip, in one call: a speed curve fast-slow-fast (default 4x, 0.45x, 4x, the ramps eased `smooth`) that keeps the clip's source content and takes the length it needs, smooth slow motion by optical flow and motion blur on (the clip's own shutter angle, else 360; the slow part is made by optical flow whatever mode the clip had), and an eased zoom-in on the clip's width and height from its size to `1 + zoom` times it, over the new length. Earlier width, height and scale keyframes of the clip are replaced. The clips after it move by the speed slider's rule (only past the next clip's start). Returns what it set. One undo step.",
           "mapsTo": "SMOOTH_EDIT (src/studio/smooth-edit/action.ts:142)",
           "throws": [
@@ -545,7 +545,7 @@
             "INVALID_ARGUMENT",
             "CONFLICT"
           ],
-          "example": "studio.clips.applySmoothEdit('c1', { peak: 4, slow: 0.45, zoom: 0.2 })"
+          "example": "await studio.clips.applySmoothEdit('c1', { peak: 4, slow: 0.45, zoom: 0.2 })"
         },
         {
           "name": "smoothEditTimeline",
@@ -648,7 +648,7 @@
     },
     {
       "name": "titles",
-      "summary": "`studio.titles`: text clips of the active context (design §4.2). Implemented by `createTitlesApi(): TitlesApi` in `namespaces/titles.ts`.",
+      "summary": "`studio.titles`: text clips of the active context (design \u00a74.2). Implemented by `createTitlesApi(): TitlesApi` in `namespaces/titles.ts`.",
       "methods": [
         {
           "name": "list",
@@ -685,7 +685,7 @@
     },
     {
       "name": "effects",
-      "summary": "`studio.effects`: GPU effects on clips (design §4.2). Implemented by `createEffectsApi(): EffectsApi` in `namespaces/effects.ts`.",
+      "summary": "`studio.effects`: GPU effects on clips (design \u00a74.2). Implemented by `createEffectsApi(): EffectsApi` in `namespaces/effects.ts`.",
       "methods": [
         {
           "name": "types",
@@ -741,7 +741,7 @@
     },
     {
       "name": "keyframes",
-      "summary": "`studio.keyframes`: scalar animation lanes of a clip (design §4.2). Implemented by `createKeyframesApi(): KeyframesApi` in `namespaces/keyframes.ts`. An update that writes nothing adds no undo entry, and `removeAll` clears the clip's vector lanes too.",
+      "summary": "`studio.keyframes`: scalar animation lanes of a clip (design \u00a74.2). Implemented by `createKeyframesApi(): KeyframesApi` in `namespaces/keyframes.ts`. An update that writes nothing adds no undo entry, and `removeAll` clears the clip's vector lanes too.",
       "methods": [
         {
           "name": "properties",
@@ -811,7 +811,7 @@
     },
     {
       "name": "transitions",
-      "summary": "`studio.transitions`: transitions at the cuts of the active context (design §4.2). Implemented by `createTransitionsApi(): TransitionsApi` in `namespaces/transitions.ts`.",
+      "summary": "`studio.transitions`: transitions at the cuts of the active context (design \u00a74.2). Implemented by `createTransitionsApi(): TransitionsApi` in `namespaces/transitions.ts`.",
       "methods": [
         {
           "name": "presentations",
@@ -867,7 +867,7 @@
     },
     {
       "name": "markers",
-      "summary": "`studio.markers`: markers and the in/out range (design §4.2). Implemented by `createMarkersApi(): MarkersApi` in `namespaces/markers.ts`.",
+      "summary": "`studio.markers`: markers and the in/out range (design \u00a74.2). Implemented by `createMarkersApi(): MarkersApi` in `namespaces/markers.ts`.",
       "methods": [
         {
           "name": "list",
@@ -1062,13 +1062,13 @@
     },
     {
       "name": "export",
-      "summary": "`studio.export`: the render queue (design §4.2, §0.5, §4.7). Implemented by `createExportApi(): ExportApi` in `namespaces/export.ts`; the settings half lives in `namespaces/export-settings.ts`.",
+      "summary": "`studio.export`: the render queue (design \u00a74.2, \u00a70.5, \u00a74.7). Implemented by `createExportApi(): ExportApi` in `namespaces/export.ts`; the settings half lives in `namespaces/export-settings.ts`.",
       "methods": [
         {
           "name": "settings",
           "signature": "settings(): ExportSettingsInfo",
           "summary": "The SDK's export settings. Not an undo step.",
-          "mapsTo": "the SDK settings store (design §0.3); the export dialog does not read it yet",
+          "mapsTo": "the SDK settings store (design \u00a70.3); the export dialog does not read it yet",
           "throws": [],
           "example": "studio.export.settings()"
         },
@@ -1076,7 +1076,7 @@
           "name": "setSettings",
           "signature": "setSettings(patch: ExportSettingsPatch): void",
           "summary": "Change the SDK's export settings. Not an undo step.",
-          "mapsTo": "the SDK settings store (design §0.3); the export dialog does not read it yet",
+          "mapsTo": "the SDK settings store (design \u00a70.3); the export dialog does not read it yet",
           "throws": [
             "INVALID_ARGUMENT",
             "UNSUPPORTED"
@@ -1147,7 +1147,7 @@
     },
     {
       "name": "history",
-      "summary": "`studio.history`: the undo history of the active context (design §4.2, §4.4). Implemented by `createHistoryApi(): HistoryApi` in `namespaces/history.ts`.",
+      "summary": "`studio.history`: the undo history of the active context (design \u00a74.2, \u00a74.4). Implemented by `createHistoryApi(): HistoryApi` in `namespaces/history.ts`.",
       "methods": [
         {
           "name": "undo",
@@ -1250,7 +1250,7 @@
         {
           "name": "add",
           "signature": "add(input: LookAddInput): Promise<LookInfo>",
-          "summary": "Add a look to the library from the text of a `.cube` file (3D table, 65 points per side at most, input range 0…1) and answer it as `list` does. An agent can write the text with code in the same `run` call (a function over r, g, b) instead of sending a large file. The look is the workspace's, not the project's: not an undo step. `name` is the picker's label (default: the file's TITLE, or its name).",
+          "summary": "Add a look to the library from the text of a `.cube` file (3D table, 65 points per side at most, input range 0\u20261) and answer it as `list` does. An agent can write the text with code in the same `run` call (a function over r, g, b) instead of sending a large file. The look is the workspace's, not the project's: not an undo step. `name` is the picker's label (default: the file's TITLE, or its name).",
           "mapsTo": "useLooksStore.add (src/studio/looks/store.ts)",
           "throws": [
             "INVALID_ARGUMENT",
@@ -1470,12 +1470,12 @@
     {
       "name": "Rate",
       "declaration": "export interface Rate {\n    num: number;\n    den: number;\n}",
-      "summary": "A frame rate as an exact fraction of frames per second (design §4.3): 59.94 is `{ num: 60000, den: 1001 }`, never `{ num: 59.94, den: 1 }`. Both numbers are positive whole numbers; a rate is read back reduced, and `@/studio/time`'s `toRate` and `rateValue` are the only conversions."
+      "summary": "A frame rate as an exact fraction of frames per second (design \u00a74.3): 59.94 is `{ num: 60000, den: 1001 }`, never `{ num: 59.94, den: 1 }`. Both numbers are positive whole numbers; a rate is read back reduced, and `@/studio/time`'s `toRate` and `rateValue` are the only conversions."
     },
     {
       "name": "TimelineContext",
       "declaration": "export type TimelineContext = MainTimelineContext | CompositionTimelineContext;",
-      "summary": "The context the SDK reads and writes: the Main timeline, or the composition that is open for editing in the app (design §4.3). Ids and the undo history belong to one context; an id from another context is `NOT_FOUND`."
+      "summary": "The context the SDK reads and writes: the Main timeline, or the composition that is open for editing in the app (design \u00a74.3). Ids and the undo history belong to one context; an id from another context is `NOT_FOUND`."
     },
     {
       "name": "MainTimelineContext",
@@ -1500,7 +1500,7 @@
     {
       "name": "ProjectCreateInput",
       "declaration": "export interface ProjectCreateInput {\n    name: string;\n    width: number;\n    height: number;\n    fps: Rate;\n}",
-      "summary": "Input of `project.create` (design §0.6)."
+      "summary": "Input of `project.create` (design \u00a70.6)."
     },
     {
       "name": "ProjectPatch",
@@ -1520,7 +1520,7 @@
     {
       "name": "MediaImportOptions",
       "declaration": "export interface MediaImportOptions {\n    storageMode?: 'copy' | 'link';\n}",
-      "summary": "Options of `media.import` (design §2)."
+      "summary": "Options of `media.import` (design \u00a72)."
     },
     {
       "name": "MediaFilter",
@@ -1585,7 +1585,7 @@
     {
       "name": "ClipInfo",
       "declaration": "export interface ClipInfo {\n    id: ClipId;\n    trackId: TrackId;\n    type: ClipType;\n    from: Frame;\n    durationInFrames: Frame;\n    label: string;\n    mediaId?: MediaId;\n    compositionId?: string;\n    trimStart?: SourceFrame;\n    trimEnd?: SourceFrame;\n    sourceStart?: SourceFrame;\n    sourceEnd?: SourceFrame;\n    sourceDuration?: SourceFrame;\n    sourceFps?: number;\n    speed?: number;\n    isReversed?: boolean;\n    volume?: number;\n    audioFadeIn?: Seconds;\n    audioFadeOut?: Seconds;\n    fadeIn?: Seconds;\n    fadeOut?: Seconds;\n    transform?: ClipTransform;\n    text?: string;\n    color?: string;\n}",
-      "summary": "A clip as the SDK reads it. Positions and durations are timeline frames; `source*` and `trim*` are source frames (design §4.3). Effects and keyframes are read through `studio.effects` and `studio.keyframes`, not duplicated here."
+      "summary": "A clip as the SDK reads it. Positions and durations are timeline frames; `source*` and `trim*` are source frames (design \u00a74.3). Effects and keyframes are read through `studio.effects` and `studio.keyframes`, not duplicated here."
     },
     {
       "name": "ClipPlacement",
@@ -1625,7 +1625,7 @@
     {
       "name": "ClipSpeedCurve",
       "declaration": "export interface ClipSpeedCurve {\n    keys: SpeedKey[];\n    averageSpeed: number;\n}",
-      "summary": "A clip's speed curve, as `clips.getSpeedCurve` reads it (design §4.9 of task 7.1)."
+      "summary": "A clip's speed curve, as `clips.getSpeedCurve` reads it (design \u00a74.9 of task 7.1)."
     },
     {
       "name": "MotionBlurSettings",
@@ -1635,7 +1635,7 @@
     {
       "name": "SpeedPreset",
       "declaration": "export type SpeedPreset = 'ramp-in' | 'ramp-out' | 'ramp-in-out';",
-      "summary": "The ramp shapes `clips.setSpeedPreset` builds (design §4.9 of task 7.1)."
+      "summary": "The ramp shapes `clips.setSpeedPreset` builds (design \u00a74.9 of task 7.1)."
     },
     {
       "name": "SpeedPresetOptions",
@@ -1960,7 +1960,7 @@
     {
       "name": "ExportSettingsInfo",
       "declaration": "export interface ExportSettingsInfo {\n    codec: ExportCodec;\n    quality: ExportQuality;\n    resolution: {\n        width: number;\n        height: number;\n    };\n    rateControl?: ExportRateControl;\n    videoBitrate?: number;\n    smartCopy?: boolean;\n    mode: ExportMode;\n    videoContainer?: ExportVideoContainer;\n    audioContainer?: ExportAudioContainer;\n    subtitleMode?: ExportSubtitleMode;\n    renderWholeProject?: boolean;\n}",
-      "summary": "The export settings the SDK owns (design §0.3, §4.7). The export dialog does not read these yet; task 3.4 makes it use the same store."
+      "summary": "The export settings the SDK owns (design \u00a70.3, \u00a74.7). The export dialog does not read these yet; task 3.4 makes it use the same store."
     },
     {
       "name": "ExportSettingsPatch",
@@ -1990,7 +1990,7 @@
     {
       "name": "EntityKind",
       "declaration": "export type EntityKind = 'clip' | 'track' | 'transition' | 'keyframe' | 'marker' | 'effect' | 'media' | 'subclip' | 'project' | 'range';",
-      "summary": "Kind of an entity the SDK can name (design §4.5, §4.6)."
+      "summary": "Kind of an entity the SDK can name (design \u00a74.5, \u00a74.6)."
     },
     {
       "name": "EntityRef",
@@ -2010,7 +2010,7 @@
     {
       "name": "Changes",
       "declaration": "export interface Changes {\n    commands: CommandInfo[];\n    added: EntityRef[];\n    removed: EntityRef[];\n    updated: UpdatedEntityRef[];\n    undoSteps: number;\n}",
-      "summary": "What a call or a transaction changed (design §4.6)."
+      "summary": "What a call or a transaction changed (design \u00a74.6)."
     },
     {
       "name": "TransactionResult",
@@ -2020,7 +2020,7 @@
     {
       "name": "SdkMethodReference",
       "declaration": "export interface SdkMethodReference {\n    name: string;\n    signature: string;\n    summary: string;\n    mapsTo: string;\n    throws: string[];\n    example: string;\n}",
-      "summary": "One method of the generated reference (design §4.9)."
+      "summary": "One method of the generated reference (design \u00a74.9)."
     },
     {
       "name": "SdkNamespaceReference",
@@ -2045,12 +2045,12 @@
     {
       "name": "StudioErrorCode",
       "declaration": "export type StudioErrorCode = 'INVALID_ARGUMENT' | 'NOT_FOUND' | 'CONFLICT' | 'UNSUPPORTED' | 'MEDIA_UNAVAILABLE' | 'EXPORT_FAILED' | 'INTERNAL';",
-      "summary": "Code of a `StudioError` (design §4.5)."
+      "summary": "Code of a `StudioError` (design \u00a74.5)."
     },
     {
       "name": "StudioErrorJson",
       "declaration": "export interface StudioErrorJson {\n    name: 'StudioError';\n    code: StudioErrorCode;\n    message: string;\n    argument?: string;\n    valid?: readonly string[];\n    entity?: EntityRef;\n    hint?: string;\n}",
-      "summary": "JSON form of a `StudioError`, what the MCP passes to its caller (design §4.5)."
+      "summary": "JSON form of a `StudioError`, what the MCP passes to its caller (design \u00a74.5)."
     },
     {
       "name": "MediaTranscribeOptions",
@@ -2100,7 +2100,7 @@
     {
       "name": "Studio",
       "declaration": "export interface Studio {\n    readonly version: 1;\n    readonly project: ProjectApi;\n    readonly media: MediaApi;\n    readonly subclips: SubclipsApi;\n    readonly scenes: ScenesApi;\n    readonly tracks: TracksApi;\n    readonly clips: ClipsApi;\n    readonly titles: TitlesApi;\n    readonly effects: EffectsApi;\n    readonly keyframes: KeyframesApi;\n    readonly transitions: TransitionsApi;\n    readonly markers: MarkersApi;\n    readonly selection: SelectionApi;\n    readonly playback: PlaybackApi;\n    readonly export: ExportApi;\n    readonly history: HistoryApi;\n    readonly workspace: WorkspaceApi;\n    readonly looks: LooksApi;\n    readonly shadow: ShadowApi;\n    readonly preview: PreviewApi;\n    transaction<T>(label: string, fn: (studio: Studio) => T): TransactionResult<T>;\n    reference(): SdkReference;\n}",
-      "summary": "The Editor SDK: one typed object over the editor's command store and domain stores (design §4.2). Every call that changes the timeline is one undo step; a failed call leaves the project exactly as it was."
+      "summary": "The Editor SDK: one typed object over the editor's command store and domain stores (design \u00a74.2). Every call that changes the timeline is one undo step; a failed call leaves the project exactly as it was."
     }
   ],
   "errors": [

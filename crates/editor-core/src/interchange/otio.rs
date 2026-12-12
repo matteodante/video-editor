@@ -443,7 +443,7 @@ pub fn export_otio(
                         ),
                     )
                 }
-                Content::Image { media_id } => {
+                Content::Image { media_id, .. } => {
                     if !project.media.contains_key(media_id) {
                         warnings.push(InterchangeWarning::warning(
                             "missing_media_reference",

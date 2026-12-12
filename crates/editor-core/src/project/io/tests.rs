@@ -1489,6 +1489,182 @@ fn shadow_removal_preserves_mark_pending_and_extra_fields_through_session_patch_
 }
 
 #[test]
+fn shadow_removal_survives_split_reversed_join_merge_and_cross_composition_undo() {
+    use crate::commands::{Command, SplitCut};
+    use crate::session::Session;
+
+    let raw = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-shadow-ops",
+        "name": "Shadow Ops",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "v1", "kind": "video", "visible": true, "order": 0 }],
+            "items": [{
+                "id": "v1",
+                "type": "video",
+                "trackId": "v1",
+                "from": 0,
+                "durationInFrames": 90,
+                "mediaId": "m1",
+                "sourceStart": 0,
+                "sourceEnd": 90,
+                "sourceFps": 30,
+                "sourceDuration": 90,
+                "embeddedAudioMuted": true,
+                "shadowRemoval": {
+                    "mark": { "x": 0.4, "y": 0.6, "sourceFrame": 12, "radius": 0.08 },
+                    "pending": [{ "attemptId": "att-1", "startFrame": 0, "frames": 90 }],
+                    "ranges": [{ "startFrame": 0, "endFrame": 40, "credits": 10, "jobId": "j1", "passJobId": "p1" }],
+                    "pieces": [{ "jobId": "j1", "path": "clean/j1.mp4", "startFrame": 0, "frames": 40, "availableUntil": "2026-12-20T00:00:00Z" }]
+                }
+            }],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [{
+                "id": "comp-c",
+                "name": "Comp C",
+                "fps": 30,
+                "durationInFrames": 90,
+                "width": 1280,
+                "height": 720,
+                "tracks": [{ "id": "cv1", "kind": "video", "visible": true, "order": 0 }],
+                "items": [{
+                    "id": "cv1-clip",
+                    "type": "video",
+                    "trackId": "cv1",
+                    "from": 0,
+                    "durationInFrames": 90,
+                    "mediaId": "m2",
+                    "sourceStart": 0,
+                    "sourceEnd": 90,
+                    "sourceFps": 30,
+                    "sourceDuration": 90,
+                    "embeddedAudioMuted": true,
+                    "shadowRemoval": {
+                        "mark": { "x": 0.2, "y": 0.3, "sourceFrame": 5, "radius": 0.05 },
+                        "ranges": [],
+                        "pieces": [{ "jobId": "cj1", "path": "clean/cj1.mp4", "startFrame": 0, "frames": 90 }]
+                    }
+                }],
+                "transitions": [],
+                "keyframes": []
+            }]
+        }
+    }"#;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+
+    // 1. Split root v1 -> v1 + v1-r: right half keeps mark/ranges/pieces, strips pending.
+    let split_delta = s
+        .apply(
+            Command::SplitItems {
+                composition_id: None,
+                cuts: vec![SplitCut {
+                    item_id: "v1".into(),
+                    frame: 40,
+                    new_item_id: Some("v1-r".into()),
+                }],
+                locked_track_ids: vec![],
+                split_group_ids: None,
+            },
+            Some(1),
+        )
+        .expect("split root");
+    assert_eq!(
+        split_delta.split_origins,
+        vec![("v1".into(), "v1-r".into())]
+    );
+    let after_split: serde_json::Value =
+        serde_json::from_str(&s.to_json().expect("json")).expect("parse");
+    let right = after_split["timeline"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|i| i["id"] == "v1-r")
+        .expect("v1-r");
+    assert_eq!(right["shadowRemoval"]["mark"]["sourceFrame"], 12);
+    assert!(right["shadowRemoval"].get("pending").is_none());
+
+    // 2. Split comp-c clip -> cv1-clip + cv1-clip-r.
+    s.apply(
+        Command::SplitItems {
+            composition_id: Some("comp-c".into()),
+            cuts: vec![SplitCut {
+                item_id: "cv1-clip".into(),
+                frame: 45,
+                new_item_id: Some("cv1-clip-r".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+        None,
+    )
+    .expect("split comp-c");
+
+    // 3. Undo root split MUST NOT wipe comp-c's cv1-clip-r shadowRemoval metadata!
+    s.undo(None).expect("undo root");
+    let after_root_undo: serde_json::Value =
+        serde_json::from_str(&s.to_json().expect("json")).expect("parse");
+    let comp_items = after_root_undo["timeline"]["compositions"][0]["items"]
+        .as_array()
+        .expect("comp items");
+    let comp_right = comp_items
+        .iter()
+        .find(|i| i["id"] == "cv1-clip-r")
+        .expect("comp right survives");
+    assert_eq!(comp_right["shadowRemoval"]["mark"]["sourceFrame"], 5);
+
+    // 4. Redo root split, attach a distinct piece to v1-r, then join in REVERSED order [v1-r, v1].
+    s.redo(None).expect("redo root");
+    let mut r_obj = right.clone();
+    r_obj["shadowRemoval"]["pieces"] = serde_json::json!([
+        { "jobId": "j2", "path": "clean/j2.mp4", "startFrame": 40, "frames": 50, "availableUntil": "2026-12-25T00:00:00Z" }
+    ]);
+    r_obj["shadowRemoval"]["ranges"] = serde_json::json!([
+        { "startFrame": 40, "endFrame": 90, "credits": 12, "jobId": "j2", "passJobId": "p2" }
+    ]);
+    s.apply(
+        Command::ApplyJsonPatch {
+            composition_id: None,
+            patch_json: serde_json::json!({
+                "ops": [{ "op": "upsert", "in": "items", "value": r_obj }]
+            })
+            .to_string(),
+        },
+        None,
+    )
+    .expect("attach piece j2 to v1-r");
+
+    // Pass [v1-r, v1] out of temporal order; survivor is v1 and MUST merge both j1 and j2!
+    s.apply(
+        Command::JoinItems {
+            composition_id: None,
+            groups: vec![vec!["v1-r".into(), "v1".into()]],
+            locked_track_ids: vec![],
+        },
+        None,
+    )
+    .expect("join reversed order");
+    let after_join: serde_json::Value =
+        serde_json::from_str(&s.to_json().expect("json")).expect("parse");
+    let joined = after_join["timeline"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|i| i["id"] == "v1")
+        .expect("v1 survivor");
+    assert_eq!(joined["shadowRemoval"]["mark"]["sourceFrame"], 12);
+    let piece_ids: Vec<&str> = joined["shadowRemoval"]["pieces"]
+        .as_array()
+        .expect("pieces")
+        .iter()
+        .filter_map(|p| p["jobId"].as_str())
+        .collect();
+    assert!(piece_ids.contains(&"j1"), "must keep j1: {piece_ids:?}");
+    assert!(piece_ids.contains(&"j2"), "must merge j2: {piece_ids:?}");
+}
+
+#[test]
 fn bus_audio_eq_and_all_four_eq_slopes_round_trip() {
     let doc = serde_json::json!({
         "schemaVersion": "2.1",

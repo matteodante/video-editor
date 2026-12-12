@@ -86,10 +86,47 @@ function toCommandInfos(recorded: readonly TimelineCommand[]): CommandInfo[] {
 }
 
 /** The `StudioError` to rethrow: the callback's own, or an `INTERNAL` wrapper. */
-function toStudioError(error: unknown): StudioError {
+function toStudioError(error: unknown, method?: string): StudioError {
   if (error instanceof StudioError) return error
   const message = error instanceof Error ? error.message : String(error)
-  return new StudioError({ code: 'INTERNAL', message })
+  if (
+    error !== null &&
+    typeof error === 'object' &&
+    'kind' in error &&
+    ((error as { kind?: unknown }).kind === 'engine_refusal' ||
+      (error as { kind?: unknown }).kind === 'revision_conflict')
+  ) {
+    return new StudioError({ code: 'CONFLICT', ...(method ? { method } : {}), message })
+  }
+  return new StudioError({ code: 'INTERNAL', ...(method ? { method } : {}), message })
+}
+
+/**
+ * Run an authoritative async Rust `Session` command inside SDK abort checking, change-baseline
+ * diffing, observer notification, and typed `StudioError` wrapping.
+ */
+export async function asyncTransaction<T>(
+  label: string,
+  method: string,
+  fn: () => Promise<T>,
+): Promise<TransactionResult<T>> {
+  throwIfAgentAborted(label)
+  const baseline = captureChangeBaseline()
+  const undoBefore = useSessionStore.getState().undoDepth
+  try {
+    const value = await fn()
+    const diff = diffChangeBaselines(baseline, captureChangeBaseline())
+    const undoAfter = useSessionStore.getState().undoDepth
+    const undoSteps = Math.max(0, undoAfter - undoBefore)
+    const changed =
+      undoSteps > 0 || diff.added.length > 0 || diff.removed.length > 0 || diff.updated.length > 0
+    const commands: CommandInfo[] = changed ? [{ type: label }] : []
+    const changes: Changes = { ...diff, commands, undoSteps }
+    for (const observer of observers) observer(changes)
+    return { value, changes }
+  } catch (error) {
+    throw toStudioError(error, method)
+  }
 }
 
 /**

@@ -244,7 +244,7 @@ pub fn export_edl(
                         clip.timing.speed_curve.is_some(),
                     )
                 }
-                Content::Image { media_id } => (media_id.as_str(), 0, 1.0, false),
+                Content::Image { media_id, .. } => (media_id.as_str(), 0, 1.0, false),
                 _ => continue,
             };
             if has_curve {

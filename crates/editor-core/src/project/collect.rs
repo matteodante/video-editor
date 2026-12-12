@@ -84,7 +84,7 @@ fn scan_timeline_media(
 ) {
     for layer in &timeline.layers {
         match &layer.content {
-            Content::Image { media_id } | Content::Lottie { media_id, .. } => {
+            Content::Image { media_id, .. } | Content::Lottie { media_id, .. } => {
                 if !media_id.is_empty() {
                     merge_usage(out, media_id, false, 0, 0, comp_fps);
                 }

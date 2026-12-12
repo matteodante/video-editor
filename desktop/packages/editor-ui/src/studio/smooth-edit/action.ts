@@ -1,14 +1,27 @@
-import type { KeyframeAddPayload } from '@/features/timeline/stores/keyframes-store'
+import type { EditorCommand, MotionBlurPatch } from '@editor/host-bridge'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
-import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
+import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
-import { execute, canAddKeyframeAtFrame } from '@/features/timeline/stores/actions/shared'
+import {
+  getActiveSessionCompositionId,
+  useSessionStore,
+} from '@/features/timeline/stores/session-store'
+import { notifyRefusedChange } from '@/features/timeline/stores/session-refusal'
+import {
+  canAddKeyframeAtFrame,
+  reportSessionTransitionBreakages,
+} from '@/features/timeline/stores/actions/shared'
+import { getSynchronizedLinkedItemsForEdit } from '@/features/timeline/stores/actions/linked-edit'
+import {
+  isLinkedSelectionEnabled,
+  requestPostEditWarmForItems,
+} from '@/features/timeline/stores/actions/edit/shared'
 import { useProjectStore } from '@/features/projects/stores/project-store'
 import { getSourceDimensions, resolveTransform } from '@/infrastructure/composition/transform-resolver'
 import type { TimelineItem } from '@/types/timeline'
 import { canHoldMotionBlur, DEFAULT_SHUTTER_DEGREES } from '@/studio/motion-blur/settings'
 import type { MotionBlurSettings } from '@/studio/motion-blur/types'
-import { applySpeedCurve, canHoldSpeedCurve } from '@/studio/speed/actions'
+import { canHoldSpeedCurve, toSpeedKeyCommands } from '@/studio/speed/actions'
 import { averageSpeed, type SpeedKey } from '@/studio/speed/curve'
 import { normalizeSpeedCurve } from '@/studio/speed/normalize'
 import { toRate } from '@/studio/time'
@@ -18,6 +31,9 @@ export interface SmoothEditInput {
   peak?: number
   slow?: number
   zoom?: number
+  /** When true (SDK), prevalidate zoom transition regions and refuse before mutating speed/blur. */
+  strictZoom?: boolean
+  throwOnRefusal?: boolean
 }
 
 export interface SmoothEditOutcome {
@@ -70,74 +86,195 @@ function resolvedSize(item: TimelineItem): { width: number; height: number } {
   return { width, height }
 }
 
-function zoomPayloads(item: TimelineItem, lastFrame: number, scale: number): KeyframeAddPayload[] {
+export function buildZoomKeyframeCommands(
+  item: TimelineItem,
+  lastFrame: number,
+  scale: number,
+  compositionId: string | null | undefined,
+): EditorCommand[] {
   const { width, height } = resolvedSize(item)
-  const lanes = [
-    ['width', width],
-    ['height', height],
-  ] as const
-  return lanes.flatMap(([property, value]) => [
-    { itemId: item.id, property, frame: 0, value: toHundredth(value), easing: 'ease-in-out' as const },
-    { itemId: item.id, property, frame: lastFrame, value: toHundredth(value * scale), easing: 'linear' as const },
-  ])
+  return [
+    { op: 'clearKeyframeLane', composition_id: compositionId, item_id: item.id, property: 'width' },
+    { op: 'clearKeyframeLane', composition_id: compositionId, item_id: item.id, property: 'height' },
+    { op: 'clearKeyframeLane', composition_id: compositionId, item_id: item.id, property: 'scale' },
+    {
+      op: 'setKeyframe',
+      composition_id: compositionId,
+      item_id: item.id,
+      property: 'width',
+      frame: 0,
+      value: toHundredth(width),
+      easing: 'ease-in-out',
+    },
+    {
+      op: 'setKeyframe',
+      composition_id: compositionId,
+      item_id: item.id,
+      property: 'width',
+      frame: lastFrame,
+      value: toHundredth(width * scale),
+      easing: 'linear',
+    },
+    {
+      op: 'setKeyframe',
+      composition_id: compositionId,
+      item_id: item.id,
+      property: 'height',
+      frame: 0,
+      value: toHundredth(height),
+      easing: 'ease-in-out',
+    },
+    {
+      op: 'setKeyframe',
+      composition_id: compositionId,
+      item_id: item.id,
+      property: 'height',
+      frame: lastFrame,
+      value: toHundredth(height * scale),
+      easing: 'linear',
+    },
+  ]
 }
 
-function turnOnBlur(before: TimelineItem): MotionBlurSettings {
-  const motionBlur: MotionBlurSettings = {
-    shutterDegrees:
-      before.type === 'video'
-        ? (before.motionBlur?.shutterDegrees ?? DEFAULT_SHUTTER_DEGREES)
-        : DEFAULT_SHUTTER_DEGREES,
+export function buildSmoothMotionBlur(before: TimelineItem): {
+  settings: MotionBlurSettings
+  patch: MotionBlurPatch
+} {
+  const shutterDegrees =
+    before.type === 'video'
+      ? (before.motionBlur?.shutterDegrees ?? DEFAULT_SHUTTER_DEGREES)
+      : DEFAULT_SHUTTER_DEGREES
+  const settings: MotionBlurSettings = {
+    shutterDegrees,
     smoothSlowMotion: 'optical-flow',
   }
-  useItemsStore.getState()._updateItem(before.id, { motionBlur: { ...motionBlur } })
-  return motionBlur
-}
-
-function writeZoom(
-  item: TimelineItem,
-  zoom: number,
-): { zoom: SmoothEditOutcome['zoom']; blocked: boolean } {
-  const lastFrame = item.durationInFrames - 1
-  if (zoom <= 0 || lastFrame < 1) return { zoom: null, blocked: false }
-  if (!canAddKeyframeAtFrame(item.id, 0) || !canAddKeyframeAtFrame(item.id, lastFrame)) {
-    return { zoom: null, blocked: true }
+  const patch: MotionBlurPatch = {
+    shutterDegrees,
+    smoothSlowMotion: 'optical-flow',
   }
-  const keyframes = useKeyframesStore.getState()
-  keyframes._removeKeyframesForProperty(item.id, 'width')
-  keyframes._removeKeyframesForProperty(item.id, 'height')
-  keyframes._removeVectorKeyframesForProperty(item.id, 'scale')
-  keyframes._addKeyframes(zoomPayloads(item, lastFrame, 1 + zoom))
-  useTimelineSettingsStore.getState().markDirty()
-  return { zoom: { firstFrame: 0, lastFrame, scale: 1 + zoom }, blocked: false }
+  return { settings, patch }
 }
 
-export function smoothEditClip(itemId: string, options: SmoothEditInput = {}): SmoothEditOutcome | undefined {
-  const start = useItemsStore.getState().itemById[itemId]
+function isZoomEndpointBlockedByTransition(
+  itemId: string,
+  currentDuration: number,
+  expectedLength: number,
+): boolean {
+  if (!canAddKeyframeAtFrame(itemId, 0)) return true
+  if (!canAddKeyframeAtFrame(itemId, expectedLength - 1)) return true
+  // When a clip grows and already carries an outgoing transition, check the current end frame too
+  // because the transition region occupies the trailing portion of the clip.
+  if (expectedLength >= currentDuration && !canAddKeyframeAtFrame(itemId, currentDuration - 1)) {
+    return true
+  }
+  return false
+}
+
+export async function smoothEditClip(
+  itemId: string,
+  options: SmoothEditInput = {},
+): Promise<SmoothEditOutcome | undefined> {
+  const { items, tracks, itemById } = useItemsStore.getState()
+  const start = itemById[itemId]
   if (start === undefined || !canHoldSmoothEdit(start)) return undefined
   const peak = options.peak ?? SMOOTH_EDIT_DEFAULTS.peak
   const slow = options.slow ?? SMOOTH_EDIT_DEFAULTS.slow
   const zoom = options.zoom ?? SMOOTH_EDIT_DEFAULTS.zoom
 
-  return execute(
-    'SMOOTH_EDIT',
-    () => {
-      applySpeedCurve(itemId, smoothEditCurve(start.durationInFrames, peak, slow))
-      const stretched = useItemsStore.getState().itemById[itemId]
-      const curve = stretched?.speedCurve
-      if (stretched === undefined || curve === undefined) return undefined
-
-      const motionBlur = turnOnBlur(start)
-      const { zoom: zoomResult, blocked } = writeZoom(stretched, zoom)
-      return {
-        keys: curve.keys.map((key) => ({ ...key })),
-        averageSpeed: averageSpeed(curve),
-        durationInFrames: stretched.durationInFrames,
-        motionBlur,
-        zoom: zoomResult,
-        zoomBlocked: blocked,
-      }
-    },
-    { id: itemId, peak, slow, zoom },
+  const timelineFps = useTimelineSettingsStore.getState().fps || 30
+  const sourceFps = start.sourceFps ?? timelineFps
+  const sourceSpan =
+    start.sourceStart !== undefined && start.sourceEnd !== undefined
+      ? Math.max(1, start.sourceEnd - start.sourceStart)
+      : Math.max(1, (start.durationInFrames * (start.speed ?? 1) * sourceFps) / timelineFps)
+  const rawCurve = smoothEditCurve(start.durationInFrames, peak, slow)
+  const expectedLength = smoothEditLength(
+    start.durationInFrames,
+    sourceSpan,
+    sourceFps,
+    timelineFps,
+    { peak, slow },
   )
+  const { settings: motionBlur, patch: motionBlurPatch } = buildSmoothMotionBlur(start)
+
+  const wantsZoom = zoom > 0 && expectedLength >= 2
+  const zoomBlocked =
+    wantsZoom && isZoomEndpointBlockedByTransition(start.id, start.durationInFrames, expectedLength)
+  if (zoomBlocked && options.strictZoom) {
+    return {
+      keys: [],
+      averageSpeed: 1,
+      durationInFrames: start.durationInFrames,
+      motionBlur,
+      zoom: null,
+      zoomBlocked: true,
+    }
+  }
+
+  const synchronized = getSynchronizedLinkedItemsForEdit(
+    items,
+    itemId,
+    isLinkedSelectionEnabled(),
+  )
+  const linkedIds = synchronized
+    .filter((candidate) => candidate.id !== itemId)
+    .map((candidate) => candidate.id)
+  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const compositionId = getActiveSessionCompositionId()
+  const zoomResult =
+    wantsZoom && !zoomBlocked
+      ? { firstFrame: 0, lastFrame: expectedLength - 1, scale: 1 + zoom }
+      : null
+
+  const commands: EditorCommand[] = [
+    {
+      op: 'setSpeedCurve',
+      composition_id: compositionId,
+      item_id: itemId,
+      keys: toSpeedKeyCommands(rawCurve),
+      linked_item_ids: linkedIds,
+      locked_track_ids: lockedTrackIds,
+    },
+    {
+      op: 'setMotionBlur',
+      composition_id: compositionId,
+      item_id: itemId,
+      motion_blur: motionBlurPatch,
+    },
+    ...(zoomResult
+      ? buildZoomKeyframeCommands(start, zoomResult.lastFrame, zoomResult.scale, compositionId)
+      : []),
+  ]
+
+  const transitionsBefore = useTransitionsStore.getState().transitions
+  try {
+    const delta = await useSessionStore.getState().dispatchCommand(
+      {
+        op: 'batch',
+        composition_id: compositionId,
+        commands,
+      },
+      { type: 'SMOOTH_EDIT', payload: { id: itemId, peak, slow, zoom } },
+    )
+    if (!delta) return undefined
+    useTimelineSettingsStore.getState().markDirty()
+    requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+  } catch (error) {
+    if (options.throwOnRefusal) throw error
+    notifyRefusedChange(error)
+    return undefined
+  }
+
+  const stretched = useItemsStore.getState().itemById[itemId]
+  const curve = stretched?.speedCurve
+  if (stretched === undefined || curve === undefined) return undefined
+  return {
+    keys: curve.keys.map((key) => ({ ...key })),
+    averageSpeed: averageSpeed(curve),
+    durationInFrames: stretched.durationInFrames,
+    motionBlur,
+    zoom: zoomResult,
+    zoomBlocked,
+  }
 }

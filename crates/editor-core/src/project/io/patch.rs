@@ -509,7 +509,10 @@ fn keep_engine_owned_layer(
                 None => {}
             }
         }
-        Content::Image { media_id: _ }
+        Content::Image {
+            media_id: _,
+            speed: _,
+        }
         | Content::Composition {
             id: _,
             width: _,
@@ -1087,16 +1090,163 @@ fn merge_shadow_entries(
 /// [`crate::session::Session`] retains non-engine metadata (`mark`, `pending`, `credits`,
 /// `passJobId`, `availableUntil`, etc.) across `from_json` / `apply` / `to_json` round-trips
 /// without leaking `serde_json::Value` outside `project::io`.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ShadowRemovalMap(BTreeMap<(Option<String>, String), Value>);
+type ShadowRemovalKey = (Option<String>, String);
+
+/// Per-key diff recording the prior `shadowRemoval` JSON value (`None` if absent) for keys
+/// added, modified, or deleted by a single command, so undo in one composition never overwrites
+/// entries belonging to another composition.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ShadowRemovalDiff(Vec<(ShadowRemovalKey, Option<Value>)>);
+
+impl ShadowRemovalDiff {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ShadowRemovalMap(BTreeMap<ShadowRemovalKey, Value>);
 
 impl ShadowRemovalMap {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(crate) fn from_project_json(json: &str) -> Self {
         let mut out = Self::default();
         if let Ok(root) = serde_json::from_str::<Value>(json) {
             extract_shadow_removals(&root, &mut out.0);
         }
         out
+    }
+
+    /// Computes the minimal per-key diff needed to revert `self` back to `before`.
+    pub(crate) fn diff_to_revert(&self, before: &Self) -> ShadowRemovalDiff {
+        let mut entries = Vec::new();
+        for (key, old_val) in &before.0 {
+            if self.0.get(key) != Some(old_val) {
+                entries.push((key.clone(), Some(old_val.clone())));
+            }
+        }
+        for key in self.0.keys() {
+            if !before.0.contains_key(key) {
+                entries.push((key.clone(), None));
+            }
+        }
+        ShadowRemovalDiff(entries)
+    }
+
+    /// Replays a per-key diff onto `self`, touching only the recorded keys.
+    pub(crate) fn apply_diff(&mut self, diff: &ShadowRemovalDiff) {
+        for (key, val) in &diff.0 {
+            match val {
+                Some(v) => {
+                    self.0.insert(key.clone(), v.clone());
+                }
+                None => {
+                    self.0.remove(key);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn clone_for_split(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
+        let comp_key = comp_id.map(str::to_owned);
+        let Some(existing) = self.0.get(&(comp_key.clone(), source_id.to_owned())) else {
+            return;
+        };
+        let mut cloned = existing.clone();
+        // Pending cloud jobs belong to the original clip id; do not duplicate in-flight jobs
+        // onto newly created right halves while keeping mark, ranges, pieces, and metadata.
+        if let Some(obj) = cloned.as_object_mut() {
+            obj.remove("pending");
+        }
+        self.0.insert((comp_key, new_id.to_owned()), cloned);
+    }
+
+    /// Merges shadowRemoval metadata from `removed_ids` into the planner's actual surviving
+    /// `primary_id`, combining pieces and ranges without dropping results from joined halves.
+    pub(crate) fn merge_for_join(
+        &mut self,
+        comp_id: Option<&str>,
+        merges: &[(String, Vec<String>)],
+    ) {
+        let comp_key = comp_id.map(str::to_owned);
+        for (primary_id, removed_ids) in merges {
+            let primary_key = (comp_key.clone(), primary_id.clone());
+            let mut merged = self.0.get(&primary_key).cloned();
+            for sibling in removed_ids {
+                let Some(sib_val) = self.0.remove(&(comp_key.clone(), sibling.clone())) else {
+                    continue;
+                };
+                match &mut merged {
+                    None => {
+                        let mut cloned = sib_val;
+                        if let Some(obj) = cloned.as_object_mut() {
+                            obj.remove("pending");
+                        }
+                        merged = Some(cloned);
+                    }
+                    Some(dst_val) => {
+                        merge_joined_shadow_values(dst_val, &sib_val);
+                    }
+                }
+            }
+            if let Some(val) = merged {
+                self.0.insert(primary_key, val);
+            }
+        }
+    }
+
+    pub(crate) fn inherit_by_origin(&mut self, comp_id: Option<&str>, project: &Project) {
+        let tl = match comp_id {
+            Some(cid) => match project.compositions.get(cid) {
+                Some(comp) => &comp.timeline,
+                None => return,
+            },
+            None => &project.timeline,
+        };
+        let comp_key = comp_id.map(str::to_owned);
+        // Map surviving origin_id -> existing shadowRemoval entry in this timeline.
+        let mut by_origin: BTreeMap<String, Value> = BTreeMap::new();
+        for layer in &tl.layers {
+            if let Some(sr) = self.0.get(&(comp_key.clone(), layer.id.clone())) {
+                let origin = layer.origin_id.as_deref().unwrap_or(&layer.id);
+                by_origin
+                    .entry(origin.to_owned())
+                    .or_insert_with(|| sr.clone());
+            }
+        }
+        for layer in &tl.layers {
+            let key = (comp_key.clone(), layer.id.clone());
+            if self.0.contains_key(&key) {
+                continue;
+            }
+            if let Some(origin) = layer.origin_id.as_deref()
+                && let Some(sr) = by_origin.get(origin)
+            {
+                let mut cloned = sr.clone();
+                if let Some(obj) = cloned.as_object_mut() {
+                    obj.remove("pending");
+                }
+                self.0.insert(key, cloned);
+            }
+        }
+    }
+
+    pub(crate) fn prune_missing(&mut self, project: &Project) {
+        self.0.retain(|(comp_id, item_id), _| {
+            let tl = match comp_id.as_deref() {
+                Some(cid) => match project.compositions.get(cid) {
+                    Some(comp) => &comp.timeline,
+                    None => return false,
+                },
+                None => &project.timeline,
+            };
+            tl.layers.iter().any(|l| {
+                l.id == *item_id && matches!(l.content, crate::project::Content::Video { .. })
+            })
+        });
     }
 
     pub(crate) fn update_from_patch(&mut self, patch_json: &str) {
@@ -1220,5 +1370,36 @@ fn apply_timeline_shadows(
         if let Some(sr) = shadows.get(&(comp_id.clone(), id)) {
             merge_shadow_removal(obj, sr, false);
         }
+    }
+}
+
+fn merge_joined_shadow_values(dst: &mut Value, src: &Value) {
+    let (Some(dst_obj), Some(src_obj)) = (dst.as_object_mut(), src.as_object()) else {
+        return;
+    };
+    if !dst_obj.contains_key("mark")
+        && let Some(mark) = src_obj.get("mark")
+    {
+        dst_obj.insert("mark".into(), mark.clone());
+    }
+    for array_key in ["pieces", "ranges"] {
+        if let Some(src_arr) = src_obj.get(array_key).and_then(Value::as_array) {
+            let dst_arr = dst_obj
+                .entry(array_key.to_owned())
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Some(dst_vec) = dst_arr.as_array_mut() {
+                for item in src_arr {
+                    if !dst_vec.contains(item) {
+                        dst_vec.push(item.clone());
+                    }
+                }
+            }
+        }
+    }
+    for (k, v) in src_obj {
+        if matches!(k.as_str(), "mark" | "pieces" | "ranges" | "pending") {
+            continue;
+        }
+        dst_obj.entry(k.clone()).or_insert_with(|| v.clone());
     }
 }

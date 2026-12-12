@@ -615,6 +615,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: vec![(layer.from, layer.from + layer.duration_in_frames)],
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dUndo::RemoveAddedCamera {
@@ -631,6 +632,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![camera_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dUndo::RestoreCamera {
@@ -651,6 +653,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![camera.id.clone()],
                 affected_frame_ranges: vec![(camera.from, camera.from + camera.duration_in_frames)],
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dUndo::RemoveAddedNull3d {
@@ -667,6 +670,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
     }

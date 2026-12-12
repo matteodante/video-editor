@@ -108,6 +108,8 @@ fn layouts_equal_0_1_11() {
             motion: None,
             animators: Vec::new(),
             path: None,
+            text_role: None,
+            caption_source: None,
         };
         if !item["textSpans"].is_null() {
             span_cases += 1;

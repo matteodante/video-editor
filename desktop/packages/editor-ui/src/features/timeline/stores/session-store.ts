@@ -29,6 +29,26 @@ import {
 import { notifyRefusedChange, sessionRefusalReason } from './session-refusal'
 import { invalidateSessionEvaluations } from '../deps/keyframes'
 import { i18n } from '@/i18n'
+import { seedSplitCuts } from './display-meta-seed'
+import { useItemsStore } from './items-store'
+
+const POST_COMMIT_ERROR_FLAG = Symbol('postCommitSessionError')
+
+function markPostCommitError(error: unknown): unknown {
+  if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
+    ;(error as Record<PropertyKey, unknown>)[POST_COMMIT_ERROR_FLAG] = true
+  }
+  return error
+}
+
+/** True when `dispatchCommand` already committed in Rust and failed only while reading/projecting. */
+export function isPostCommitSessionError(error: unknown): boolean {
+  return (
+    error !== null &&
+    (typeof error === 'object' || typeof error === 'function') &&
+    (error as Record<PropertyKey, unknown>)[POST_COMMIT_ERROR_FLAG] === true
+  )
+}
 
 export class TimelineTransactionActiveError extends Error {
   constructor(message: string) {
@@ -61,6 +81,10 @@ export interface SessionHistoryEntry {
   command: TimelineCommand
   timestamp: number
   uiOnly?: {
+    before: UiMarkerInOutSnapshot
+    after: UiMarkerInOutSnapshot
+  }
+  uiCompanion?: {
     before: UiMarkerInOutSnapshot
     after: UiMarkerInOutSnapshot
   }
@@ -129,6 +153,7 @@ interface SessionStoreActions {
     media?: Record<string, string>,
     baseRevision?: number,
     seed?: DisplayMetaSeed,
+    afterCommitUi?: () => void,
   ) => Promise<SessionDelta | null>
   beginTransaction: () => void
   commitTransaction: (command: TimelineCommand) => { committed: boolean; commands: TimelineCommand[] }
@@ -203,6 +228,8 @@ let pendingDirectCommands = 0
 let lastAcceptedDoc: CanonicalProjectDoc | null = null
 /** Last authoritative revision confirmed by Rust `Session`, sent as `baseRevision` on outgoing commands. */
 let lastAcceptedRevision: number | null = null
+/** History entries whose engine command was rejected, so an optimistic undo targeting them becomes a no-op. */
+let refusedUndoEntries = new WeakSet<SessionHistoryEntry>()
 
 type KeyedRecord = { id?: string; itemId?: string; [field: string]: unknown }
 
@@ -648,12 +675,22 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     entry: SessionHistoryEntry,
     redo?: { cleared: SessionHistoryEntry[]; left: SessionHistoryEntry[] },
   ) => {
+    refusedUndoEntries.add(entry)
+    const matchesLeft = (list: SessionHistoryEntry[]) =>
+      redo !== undefined &&
+      list.length === redo.left.length &&
+      redo.left.every((item, idx) => list[idx] === item)
+    const matchesLeftPlusEntry = (list: SessionHistoryEntry[]) =>
+      redo !== undefined &&
+      list.length === redo.left.length + 1 &&
+      list[list.length - 1] === entry &&
+      redo.left.every((item, idx) => list[idx] === item)
     set((state) => {
       if (state.undoEntries.includes(entry)) {
         const restoresRedo =
           redo !== undefined &&
           state.undoEntries[state.undoEntries.length - 1] === entry &&
-          state.redoEntries === redo.left
+          matchesLeft(state.redoEntries)
         const undoEntries = state.undoEntries.filter((candidate) => candidate !== entry)
         const top = undoEntries[undoEntries.length - 1]
         const redoEntries = restoresRedo ? redo.cleared : state.redoEntries
@@ -674,14 +711,30 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             : {}),
         }
       }
+      if (state.redoEntries.includes(entry)) {
+        const restoresRedo = redo !== undefined && matchesLeftPlusEntry(state.redoEntries)
+        const redoEntries = restoresRedo
+          ? redo.cleared
+          : state.redoEntries.filter((candidate) => candidate !== entry)
+        const topRedo = redoEntries[redoEntries.length - 1]
+        return {
+          redoEntries,
+          redoDepth: redoEntries.length,
+          canRedo: redoEntries.length > 0,
+          redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+        }
+      }
       for (const [ctxKey, ctx] of Object.entries(state.historyByContext)) {
-        if (!ctx.undoEntries.includes(entry)) continue
+        if (!ctx.undoEntries.includes(entry) && !ctx.redoEntries.includes(entry)) continue
         const restoresRedo =
           redo !== undefined &&
-          ctx.undoEntries[ctx.undoEntries.length - 1] === entry &&
-          ctx.redoEntries === redo.left
+          ((ctx.undoEntries[ctx.undoEntries.length - 1] === entry &&
+            matchesLeft(ctx.redoEntries)) ||
+            matchesLeftPlusEntry(ctx.redoEntries))
         const undoEntries = ctx.undoEntries.filter((candidate) => candidate !== entry)
-        const redoEntries = restoresRedo ? redo.cleared : ctx.redoEntries
+        const redoEntries = restoresRedo
+          ? redo.cleared
+          : ctx.redoEntries.filter((candidate) => candidate !== entry)
         return {
           historyByContext: {
             ...state.historyByContext,
@@ -970,7 +1023,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           try {
             delta = await bridge.applyCommand(commandToSend, lastAcceptedRevision ?? undefined, media)
           } catch (err) {
-            if (queuedGen !== sessionGeneration || recoveryEpoch !== startRecoveryEpoch) return
+            if (queuedGen !== sessionGeneration) return
+            if (recoveryEpoch !== startRecoveryEpoch) {
+              const classified = classifySessionError(err)
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              projectionStale = true
+              notifyRefusedChange(classified)
+              return
+            }
             let classified = classifySessionError(err)
             if (isTransportSessionError(classified)) {
               await tryResyncSessionFromEngine(bridge)
@@ -1068,7 +1128,17 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               return
             }
           }
-          if (queuedGen !== sessionGeneration || recoveryEpoch !== startRecoveryEpoch) return
+          if (queuedGen !== sessionGeneration) return
+          if (recoveryEpoch !== startRecoveryEpoch) {
+            // The command succeeded on Rust after worker recovery: record its revision and
+            // force a clean re-projection when the queue drains so UI never diverges from Rust.
+            rebaseEpoch += 1
+            lastAcceptedRevision = delta.revision
+            lastAcceptedDoc = null
+            projectionStale = true
+            set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+            return
+          }
           lastAcceptedDoc = appliedAfterDoc
           lastAcceptedRevision = delta.revision
           if (conflictUndoDepth !== null) {
@@ -1222,7 +1292,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       return result
     },
 
-    dispatchCommand: async (command, meta, media, baseRevision, seed) => {
+    dispatchCommand: async (command, meta, media, baseRevision, seed, afterCommitUi) => {
       const bridge = getSessionBridge()
       const entryMeta = meta ?? { type: command.op.toUpperCase() }
       const cmdEpoch = ++mutationEpoch
@@ -1231,6 +1301,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const leftRedo = get().redoEntries
       if (seed) set((state) => ({ displayMeta: seedDisplayMeta(state.displayMeta, seed) }))
       if (!bridge) {
+        if (afterCommitUi) {
+          const before = captureMarkerInOutSnapshot()
+          afterCommitUi()
+          entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+        }
         set((state) => ({ revision: state.revision + 1 }))
         return null
       }
@@ -1245,8 +1320,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             const effectiveBaseRevision = baseRevision ?? lastAcceptedRevision ?? undefined
             delta = await bridge.applyCommand(command, effectiveBaseRevision, media)
           } catch (err) {
-            if (queuedGen !== sessionGeneration || recoveryEpoch !== startRecoveryEpoch) return null
+            if (queuedGen !== sessionGeneration) return null
             const classified = classifySessionError(err)
+            if (recoveryEpoch !== startRecoveryEpoch) {
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              projectionStale = true
+              throw classified
+            }
             if (isTransportSessionError(classified)) {
               await tryResyncSessionFromEngine(bridge)
               throw classified
@@ -1258,10 +1338,52 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             }
             throw classified
           }
-          if (queuedGen !== sessionGeneration || recoveryEpoch !== startRecoveryEpoch) return null
+          if (queuedGen !== sessionGeneration) return null
+          if (recoveryEpoch !== startRecoveryEpoch) {
+            rebaseEpoch += 1
+            lastAcceptedRevision = delta.revision
+            lastAcceptedDoc = null
+            projectionStale = true
+            if (delta.splitOrigins && delta.splitOrigins.length > 0) {
+              const autoSeed = {
+                itemsById: seedSplitCuts(
+                  useItemsStore.getState().items,
+                  delta.splitOrigins.map(([itemId, newItemId]) => ({ itemId, newItemId })),
+                ),
+              }
+              set((state) => ({
+                revision: Math.max(state.revision, delta.revision),
+                displayMeta: seedDisplayMeta(state.displayMeta, autoSeed),
+              }))
+            } else {
+              set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+            }
+            if (afterCommitUi) {
+              const before = captureMarkerInOutSnapshot()
+              afterCommitUi()
+              entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+              set((state) => ({
+                displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
+              }))
+            }
+            return delta
+          }
           rebaseEpoch += 1
           lastAcceptedRevision = delta.revision
-          set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+          if (delta.splitOrigins && delta.splitOrigins.length > 0) {
+            const autoSeed = {
+              itemsById: seedSplitCuts(
+                useItemsStore.getState().items,
+                delta.splitOrigins.map(([itemId, newItemId]) => ({ itemId, newItemId })),
+              ),
+            }
+            set((state) => ({
+              revision: Math.max(state.revision, delta.revision),
+              displayMeta: seedDisplayMeta(state.displayMeta, autoSeed),
+            }))
+          } else {
+            set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+          }
           if (mutationEpoch === cmdEpoch) {
             let json: string
             try {
@@ -1274,11 +1396,16 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
                 projectionStale = true
                 lastAcceptedDoc = null
               }
-              throw classified
+              throw markPostCommitError(classified)
             }
             try {
               const currentMeta = get().displayMeta
               const projected = projectSessionOrThrow(json, currentMeta)
+              if (afterCommitUi) {
+                const before = captureMarkerInOutSnapshot()
+                afterCommitUi()
+                entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+              }
               projectionStale = false
               lastAcceptedDoc = projected
               set({
@@ -1290,9 +1417,17 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               // The command applied in the engine; keep the undo step and mark projection stale.
               projectionStale = true
               lastAcceptedDoc = null
-              throw projErr
+              throw markPostCommitError(projErr)
             }
           } else {
+            if (afterCommitUi) {
+              const before = captureMarkerInOutSnapshot()
+              afterCommitUi()
+              entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+              set((state) => ({
+                displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
+              }))
+            }
             // A newer mutation started while the session applied this command; snapshot the engine
             // doc for rebasing queued edits and mark projection stale so the queue tail re-projects.
             projectionStale = true
@@ -1442,6 +1577,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         await enqueueBridgeTask(async () => {
           try {
             if (queuedGen !== sessionGeneration) return
+            if (refusedUndoEntries.has(popped)) {
+              // The command this undo targeted was rejected by the engine before undo ran;
+              // dropHistoryEntry already evicted it, so do not undo the earlier committed step.
+              return
+            }
             if (!get().sessionOpen) {
               rollbackUndoStack()
               return
@@ -1464,6 +1604,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             lastAcceptedRevision = delta.revision
             set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
             if (mutationEpoch !== myEpoch) {
+              if (popped.uiCompanion) {
+                applyMarkerInOutSnapshot(popped.uiCompanion.before)
+                set((cur) => ({
+                  displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()),
+                }))
+              }
               projectionStale = true
               lastAcceptedDoc = null
               return
@@ -1484,6 +1630,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             try {
               const currentMeta = get().displayMeta
               const projected = projectSessionOrThrow(json, currentMeta)
+              if (popped.uiCompanion) {
+                applyMarkerInOutSnapshot(popped.uiCompanion.before)
+              }
               projectionStale = false
               lastAcceptedDoc = projected
               set({
@@ -1500,6 +1649,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             undoRedoInFlight = Math.max(0, undoRedoInFlight - 1)
           }
         })
+      } else if (popped.uiCompanion) {
+        applyMarkerInOutSnapshot(popped.uiCompanion.before)
+        set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
       }
     },
 
@@ -1578,6 +1730,10 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         await enqueueBridgeTask(async () => {
           try {
             if (queuedGen !== sessionGeneration) return
+            if (refusedUndoEntries.has(popped)) {
+              // The command this redo targeted was rejected by the engine; do not call bridge.redo.
+              return
+            }
             if (!get().sessionOpen) {
               rollbackRedoStack()
               return
@@ -1600,6 +1756,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             lastAcceptedRevision = delta.revision
             set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
             if (mutationEpoch !== myEpoch) {
+              if (popped.uiCompanion) {
+                applyMarkerInOutSnapshot(popped.uiCompanion.after)
+                set((cur) => ({
+                  displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()),
+                }))
+              }
               projectionStale = true
               lastAcceptedDoc = null
               return
@@ -1620,6 +1782,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             try {
               const currentMeta = get().displayMeta
               const projected = projectSessionOrThrow(json, currentMeta)
+              if (popped.uiCompanion) {
+                applyMarkerInOutSnapshot(popped.uiCompanion.after)
+              }
               projectionStale = false
               lastAcceptedDoc = projected
               set({
@@ -1636,6 +1801,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             undoRedoInFlight = Math.max(0, undoRedoInFlight - 1)
           }
         })
+      } else if (popped.uiCompanion) {
+        applyMarkerInOutSnapshot(popped.uiCompanion.after)
+        set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
       }
     },
 

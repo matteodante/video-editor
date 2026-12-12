@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SpeedCurve } from '@/studio/speed'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
-import { useSessionStore } from '@/features/timeline/stores/session-store'
-import { applySpeedCurve } from '../actions'
+import { setSpeedCurve } from '../actions'
 import { clampCurveSpeed, curveOnItem, roundCurveSpeed, withKeyFrame, withKeySpeed } from './curve-on-item'
 import { plotYToSpeed } from './graph-geometry'
 
@@ -18,6 +17,8 @@ interface KeyDragState extends SpeedKeyDragStart {
   frame: number
   speed: number
   duration: number
+  baseCurve: SpeedCurve
+  latestCurve: SpeedCurve | null
 }
 
 function curvesEqual(left: SpeedCurve, right: SpeedCurve): boolean {
@@ -44,9 +45,11 @@ export function useSpeedCurveKeyDrag({
   pixelsPerSecond: number
 }): {
   draggingIndex: number | null
+  previewCurve: SpeedCurve | null
   beginDrag: (start: SpeedKeyDragStart) => void
 } {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null)
+  const [previewCurve, setPreviewCurve] = useState<SpeedCurve | null>(null)
   const dragRef = useRef<KeyDragState | null>(null)
 
   const beginDrag = useCallback(
@@ -56,12 +59,13 @@ export function useSpeedCurveKeyDrag({
       const curve = curveOnItem(item)
       const key = curve.keys[start.index]
       if (!key) return
-      useSessionStore.getState().beginTransaction()
       dragRef.current = {
         ...start,
         frame: key.frame,
         speed: key.speed,
         duration: Math.max(1, Math.round(item.durationInFrames)),
+        baseCurve: curve,
+        latestCurve: null,
       }
       setDraggingIndex(start.index)
     },
@@ -71,22 +75,27 @@ export function useSpeedCurveKeyDrag({
   useEffect(() => {
     if (draggingIndex === null) return
 
-    const finish = () => {
+    const commit = () => {
       const drag = dragRef.current
       if (!drag) return
       dragRef.current = null
       setDraggingIndex(null)
-      useSessionStore
-        .getState()
-        .commitTransaction({ type: 'SET_SPEED_CURVE', payload: { id: itemId } })
+      setPreviewCurve(null)
+      if (drag.latestCurve && !curvesEqual(drag.latestCurve, drag.baseCurve)) {
+        void setSpeedCurve(itemId, drag.latestCurve)
+      }
+    }
+
+    const cancel = () => {
+      dragRef.current = null
+      setDraggingIndex(null)
+      setPreviewCurve(null)
     }
 
     const handleMove = (event: PointerEvent) => {
       const drag = dragRef.current
       if (!drag) return
-      const item = useItemsStore.getState().itemById[itemId]
-      if (!item) return
-      const base = curveOnItem(item)
+      const base = drag.baseCurve
       const last = base.keys.length - 1
       if (drag.index < 0 || drag.index > last) return
 
@@ -97,23 +106,24 @@ export function useSpeedCurveKeyDrag({
         next = withKeyFrame(
           next,
           drag.index,
-          draggedFrame(drag, event.clientX, item.durationInFrames, pixelsPerFrame),
+          draggedFrame(drag, event.clientX, drag.duration, pixelsPerFrame),
         )
       }
-      if (curvesEqual(next, base)) return
-      applySpeedCurve(itemId, next)
+      if (drag.latestCurve && curvesEqual(next, drag.latestCurve)) return
+      drag.latestCurve = next
+      setPreviewCurve(next)
     }
 
     window.addEventListener('pointermove', handleMove)
-    window.addEventListener('pointerup', finish)
-    window.addEventListener('pointercancel', finish)
+    window.addEventListener('pointerup', commit)
+    window.addEventListener('pointercancel', cancel)
     return () => {
       window.removeEventListener('pointermove', handleMove)
-      window.removeEventListener('pointerup', finish)
-      window.removeEventListener('pointercancel', finish)
-      finish()
+      window.removeEventListener('pointerup', commit)
+      window.removeEventListener('pointercancel', cancel)
+      cancel()
     }
   }, [draggingIndex, fps, itemId, pixelsPerSecond])
 
-  return { draggingIndex, beginDrag }
+  return { draggingIndex, previewCurve, beginDrag }
 }

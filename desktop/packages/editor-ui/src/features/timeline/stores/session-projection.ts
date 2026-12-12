@@ -18,7 +18,6 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { sanitizeInOutPoints } from '../utils/in-out-points'
-import { timelineToSourceFrames } from '../utils/source-calculations'
 import { getActiveInOutMaxFrame } from './in-out-bound'
 import type { TimelineCommand } from './commands/types'
 import {
@@ -306,12 +305,13 @@ export function buildTypedEditorCommand(
  */
 export function withDerivedAudioSourceEnd(item: TimelineItem, timelineFps: number): TimelineItem {
   if (item.type !== 'audio' || typeof item.sourceStart !== 'number') return item
-  const sourceFrames = timelineToSourceFrames(
-    item.durationInFrames,
-    item.speed ?? 1,
-    timelineFps,
-    item.sourceFps ?? timelineFps,
-  )
+  const safeFps = timelineFps > 0 && Number.isFinite(timelineFps) ? timelineFps : 30
+  const sourceFps =
+    typeof item.sourceFps === 'number' && item.sourceFps > 0 && Number.isFinite(item.sourceFps)
+      ? item.sourceFps
+      : safeFps
+  const speed = typeof item.speed === 'number' && item.speed > 0 && Number.isFinite(item.speed) ? item.speed : 1
+  const sourceFrames = (item.durationInFrames * speed * sourceFps) / safeFps
   const sourceEnd = item.sourceStart + sourceFrames
   return item.sourceEnd === sourceEnd ? item : { ...item, sourceEnd }
 }

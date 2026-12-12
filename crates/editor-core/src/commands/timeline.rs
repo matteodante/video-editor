@@ -6,10 +6,11 @@ use super::{
 use crate::keyframes::ItemKeyframes;
 use crate::project::types::{AudioItem, Track};
 use crate::project::{
-    AutoOrientMode, Content, EmbeddedAudio, Layer, Project, Timeline, Transform3D,
+    AutoOrientMode, Content, EmbeddedAudio, Layer, MotionBlurSpec, Project, Timeline, Transform3D,
 };
 use crate::text::{HAlign, Span, TextStyle, VAlign};
 use crate::time::to_rate;
+use crate::timeline::motion_blur::SmoothSlowMotion;
 use crate::timeline::position::ClipTiming;
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformProperties};
@@ -332,6 +333,9 @@ pub(super) fn exec(
             delta.changes.push(ChangeKind::Items);
             delta.affected_item_ids.push(item_id.clone());
             delta.affected_item_ids.push(new_item_id.clone());
+            delta
+                .split_origins
+                .push((item_id.clone(), new_item_id.clone()));
             delta.affected_frame_ranges.push(split_restore.full_span);
             Ok(InverseOp::RestoreSplit {
                 composition_id: composition_id.clone(),
@@ -463,6 +467,90 @@ pub(super) fn exec(
                 composition_id: composition_id.clone(),
                 item_id: item_id.clone(),
                 old_blend,
+            })
+        }
+        Command::SetMotionBlur {
+            composition_id,
+            item_id,
+            motion_blur,
+        } => {
+            let parsed = match motion_blur {
+                None => None,
+                Some(patch) => {
+                    if !patch.shutter_degrees.is_finite()
+                        || !(0.0..=360.0).contains(&patch.shutter_degrees)
+                    {
+                        return Err(SessionError::Invalid {
+                            reason: format!(
+                                "motionBlur.shutterDegrees must be in 0..=360, got {}",
+                                patch.shutter_degrees
+                            ),
+                        });
+                    }
+                    let smooth_slow_motion = match patch.smooth_slow_motion.as_deref() {
+                        None => None,
+                        Some("blend") => Some(SmoothSlowMotion::Blend),
+                        Some("optical-flow") => Some(SmoothSlowMotion::OpticalFlow),
+                        Some(other) => {
+                            return Err(SessionError::Invalid {
+                                reason: format!("unknown motionBlur.smoothSlowMotion `{other}`"),
+                            });
+                        }
+                    };
+                    let high_detail = match patch.flow_detail.as_deref() {
+                        None | Some("normal") => false,
+                        Some("high") => true,
+                        Some(other) => {
+                            return Err(SessionError::Invalid {
+                                reason: format!(
+                                    "motionBlur.flowDetail must be normal or high, got `{other}`"
+                                ),
+                            });
+                        }
+                    };
+                    let nearest_edges = match patch.flow_edges.as_deref() {
+                        None | Some("mix") => false,
+                        Some("nearest") => true,
+                        Some(other) => {
+                            return Err(SessionError::Invalid {
+                                reason: format!(
+                                    "motionBlur.flowEdges must be mix or nearest, got `{other}`"
+                                ),
+                            });
+                        }
+                    };
+                    Some(MotionBlurSpec {
+                        shutter_degrees: patch.shutter_degrees,
+                        smooth_slow_motion,
+                        high_detail,
+                        nearest_edges,
+                    })
+                }
+            };
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let Content::Video {
+                motion_blur: slot, ..
+            } = &mut layer.content
+            else {
+                return Err(SessionError::Invalid {
+                    reason: format!("layer `{item_id}` is not a video clip"),
+                });
+            };
+            let old_motion_blur = *slot;
+            *slot = parsed;
+            delta.changes.push(ChangeKind::Effects);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreMotionBlur {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_motion_blur,
             })
         }
         Command::AddTransition {
@@ -868,6 +956,35 @@ pub(super) fn apply_inverse(
                 vec![item_id.clone()],
             ))
         }
+        InverseOp::RestoreMotionBlur {
+            composition_id,
+            item_id,
+            old_motion_blur,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let Content::Video {
+                motion_blur: slot, ..
+            } = &mut layer.content
+            else {
+                return Err(SessionError::Invalid {
+                    reason: format!("layer `{item_id}` is not a video clip"),
+                });
+            };
+            *slot = *old_motion_blur;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Effects,
+                vec![item_id.clone()],
+            ))
+        }
         InverseOp::RemoveTransition {
             composition_id,
             transition_id,
@@ -918,6 +1035,7 @@ fn make_delta(
         affected_item_ids,
         affected_frame_ranges: Vec::new(),
         transition_breakages: Vec::new(),
+        split_origins: Vec::new(),
     }
 }
 
@@ -967,6 +1085,7 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
         NewLayerKind::Image { media_id } => {
             tl.layers.push(base_layer(Content::Image {
                 media_id: media_id.clone(),
+                speed: None,
             }));
         }
         NewLayerKind::Null => {
@@ -1012,6 +1131,8 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
                 motion: None,
                 animators: Vec::new(),
                 path: None,
+                text_role: None,
+                caption_source: None,
             })));
         }
         NewLayerKind::Video {

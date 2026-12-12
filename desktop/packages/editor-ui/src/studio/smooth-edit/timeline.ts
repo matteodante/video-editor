@@ -1,27 +1,36 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
-import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import {
-  moveItems,
-  removeTransition,
-  trimItemEndSync,
-} from '@/features/timeline/stores/actions'
-import { resetSpeedWithRipple } from '@/features/timeline/stores/actions/edit/rate-stretch-actions'
+  getActiveSessionCompositionId,
+  useSessionStore,
+} from '@/features/timeline/stores/session-store'
+import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
+import { reportSessionTransitionBreakages } from '@/features/timeline/stores/actions/shared'
+import { requestPostEditWarmForItems } from '@/features/timeline/stores/actions/edit/shared'
 import { getSynchronizedLinkedItemsForEdit } from '@/features/timeline/stores/actions/linked-edit'
 import {
   sourceToTimelineFrames,
   timelineToSourceFrames,
 } from '@/features/timeline/utils/source-calculations'
-import { addBeatMarkers, findBeatFrames } from '@/studio/beats/mark'
-import { applySpeedCurve } from '@/studio/speed/actions'
+import {
+  canAddTransition,
+  getMaxTransitionDurationForHandles,
+} from '@/features/timeline/utils/transition-utils'
+import { findBeatFrames } from '@/studio/beats/mark'
+import { toSpeedKeyCommands } from '@/studio/speed/actions'
 import { averageSpeed } from '@/studio/speed/curve'
-import { createTransitionsApi } from '@/studio/sdk/namespaces/transitions'
 import { requireClip } from '@/studio/sdk/context'
 import { studioError, type StudioError } from '@/studio/sdk/errors'
-import { transaction } from '@/studio/sdk/transaction'
 import type { Frame, SmoothEditTimelineOptions, SmoothEditTimelineResult } from '@/studio/sdk/types'
-import { canHoldSmoothEdit, smoothEditClip, smoothEditLength } from './action'
+import {
+  buildSmoothMotionBlur,
+  buildZoomKeyframeCommands,
+  canHoldSmoothEdit,
+  smoothEditLength,
+} from './action'
 import { smoothEditCurve, SMOOTH_EDIT_DEFAULTS } from './curve'
 import { planSmoothEdit, SMOOTH_SHOT_BARS, type PlanClip, type SmoothPlan } from './plan'
 
@@ -40,6 +49,19 @@ export interface SmoothEditPreview {
   plan: SmoothPlan
   clipCount: number
   unsupported: string[]
+}
+
+interface SimItem {
+  item: TimelineItem
+  from: number
+  trackId: string
+  duration: number
+  sourceStart: number
+  sourceEnd: number
+  sourceDuration: number | undefined
+  sourceFps: number
+  speed: number
+  hasSpeedCurve: boolean
 }
 
 function timelineFps(): number {
@@ -80,15 +102,6 @@ function availableFrames(item: TimelineItem): number {
   return sourceToTimelineFrames(Math.max(0, end - start), 1, sourceRateOf(item), timelineFps())
 }
 
-function sourceSpanOf(item: TimelineItem): number {
-  const start = item.sourceStart ?? 0
-  if (item.sourceEnd !== undefined) return Math.max(1, item.sourceEnd - start)
-  return Math.max(
-    1,
-    timelineToSourceFrames(item.durationInFrames, item.speed ?? 1, timelineFps(), sourceRateOf(item)),
-  )
-}
-
 export function startLengthFor(shotFrames: number, sourceFps: number, projectFps: number): number {
   const { peak, slow } = SMOOTH_EDIT_DEFAULTS
   const shape = smoothEditCurve(shotFrames, peak, slow)
@@ -121,105 +134,10 @@ export function previewSmoothEdit(songId: string, beats: readonly number[], bars
   return { plan, clipCount: clips.length, unsupported }
 }
 
-function moveGroup(id: string, to: number, trackId?: string): void {
-  const items = useItemsStore.getState().items
-  const anchor = items.find((item) => item.id === id)
-  if (anchor === undefined) return
-  const delta = to - anchor.from
-  moveItems(
-    getSynchronizedLinkedItemsForEdit(items, id, true).map((item) => ({
-      id: item.id,
-      from: item.from + delta,
-      ...(item.id === id && trackId !== undefined ? { trackId } : {}),
-    })),
-  )
-}
-
 function stored(id: string): TimelineItem {
   const item = useItemsStore.getState().itemById[id]
   if (item === undefined) throw studioError({ code: 'NOT_FOUND', method: METHOD, message: `clip ${id} is gone` })
   return item
-}
-
-function prepareClip(id: string, shotFrames: number): void {
-  if (stored(id).speedCurve !== undefined) applySpeedCurve(id, null)
-  if (Math.abs((stored(id).speed ?? 1) - 1) > 1e-9) resetSpeedWithRipple([id])
-  const fps = timelineFps()
-  let start = startLengthFor(shotFrames, sourceRateOf(stored(id)), fps)
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const delta = start - stored(id).durationInFrames
-    if (delta !== 0) trimItemEndSync(id, delta)
-    const item = stored(id)
-    const got = smoothEditLength(item.durationInFrames, sourceSpanOf(item), sourceRateOf(item), fps)
-    if (got === shotFrames) return
-    start += got < shotFrames ? 1 : -1
-  }
-}
-
-function crossfade(left: string, right: string, frames: number): boolean {
-  const transitions = createTransitionsApi()
-  const tries: Array<{ durationInFrames: number; alignment?: number }> = []
-  for (const durationInFrames of [frames, Math.floor(frames / 2)]) {
-    if (durationInFrames < 1) continue
-    tries.push({ durationInFrames }, { durationInFrames, alignment: 0 }, { durationInFrames, alignment: 1 })
-  }
-  for (const attempt of tries) {
-    try {
-      transitions.add({ left, right, presentation: 'fade', ...attempt })
-      return true
-    } catch {
-      // No handle for this alignment or length: try the next.
-    }
-  }
-  return false
-}
-
-function removeTransitionsOf(touched: ReadonlySet<string>): void {
-  for (const transition of useTransitionsStore.getState().transitions) {
-    if (touched.has(transition.leftClipId) || touched.has(transition.rightClipId)) {
-      removeTransition(transition.id)
-    }
-  }
-}
-
-function parkClips(ids: readonly string[], songEnd: number): void {
-  const items = useItemsStore.getState().items
-  const farthest = Math.max(songEnd, ...items.map((item) => item.from + item.durationInFrames))
-  const room =
-    Math.max(...ids.map((id) => availableFrames(stored(id)) + stored(id).durationInFrames)) + 100
-  ids.forEach((id, index) => {
-    moveGroup(id, farthest + 1000 + index * room)
-  })
-}
-
-function layShots(shots: SmoothPlan['shots'], track: string): void {
-  for (const shot of shots) {
-    prepareClip(shot.clipId, shot.durationInFrames)
-    smoothEditClip(shot.clipId)
-    const over = stored(shot.clipId).durationInFrames - shot.durationInFrames
-    if (over > 0) trimItemEndSync(shot.clipId, -over)
-    moveGroup(shot.clipId, shot.from, track)
-  }
-}
-
-function layLeftovers(ids: readonly string[], start: number): void {
-  let next = start
-  for (const id of ids) {
-    moveGroup(id, next)
-    next += stored(id).durationInFrames
-  }
-}
-
-function crossfadeCuts(shots: SmoothPlan['shots'], frames: number): number {
-  let added = 0
-  for (let index = 1; index < shots.length; index += 1) {
-    const left = stored(shots[index - 1]!.clipId)
-    const right = stored(shots[index]!.clipId)
-    if (left.from + left.durationInFrames === right.from && crossfade(left.id, right.id, frames)) {
-      added += 1
-    }
-  }
-  return added
 }
 
 function emptyPlanError(plan: SmoothPlan, songId: string): StudioError {
@@ -234,35 +152,412 @@ function emptyPlanError(plan: SmoothPlan, songId: string): StudioError {
   })
 }
 
-export function applySmoothPlan(
+function toSimTimelineItem(sim: SimItem): TimelineItem {
+  return {
+    ...sim.item,
+    from: sim.from,
+    trackId: sim.trackId,
+    durationInFrames: sim.duration,
+    sourceStart: sim.sourceStart,
+    sourceEnd: sim.sourceEnd,
+    sourceDuration: sim.sourceDuration,
+    sourceFps: sim.sourceFps,
+    speed: sim.speed,
+  } as TimelineItem
+}
+
+function planCrossfade(
+  left: SimItem,
+  right: SimItem,
+  frames: number,
+  fps: number,
+  compositionId: string | null | undefined,
+): EditorCommand | null {
+  const leftClip = toSimTimelineItem(left)
+  const rightClip = toSimTimelineItem(right)
+  const maxByClipDuration = Math.floor(Math.min(left.duration, right.duration) - 1)
+  if (maxByClipDuration < 1) return null
+
+  const tries: Array<{ durationInFrames: number; alignment: number }> = []
+  for (const durationInFrames of [frames, Math.floor(frames / 2)]) {
+    if (durationInFrames < 1) continue
+    tries.push(
+      { durationInFrames, alignment: 0.5 },
+      { durationInFrames, alignment: 0 },
+      { durationInFrames, alignment: 1 },
+    )
+  }
+  for (const attempt of tries) {
+    let duration = Math.max(1, Math.min(Math.round(attempt.durationInFrames), maxByClipDuration))
+    const maxHandle = getMaxTransitionDurationForHandles(leftClip, rightClip, attempt.alignment, fps)
+    if (maxHandle < 1) continue
+    duration = Math.min(duration, maxHandle)
+    const validation = canAddTransition(leftClip, rightClip, duration, attempt.alignment, fps)
+    if (!validation.canAdd) continue
+    return {
+      op: 'addTransition',
+      composition_id: compositionId,
+      transition: {
+        id: crypto.randomUUID(),
+        trackId: left.trackId,
+        leftClipId: left.item.id,
+        rightClipId: right.item.id,
+        presentation: 'fade',
+        durationInFrames: duration,
+        alignment: attempt.alignment,
+      },
+    }
+  }
+  return null
+}
+
+export async function applySmoothPlan(
   songId: string,
   beats: readonly number[],
   bars: number,
   options: { crossfade: boolean },
-): SmoothEditTimelineResult {
+): Promise<SmoothEditTimelineResult> {
   const song = requireClip(songId, METHOD, 'songId')
   const preview = previewSmoothEdit(songId, beats, bars)
   const { plan } = preview
   if (plan.shots.length === 0) throw emptyPlanError(plan, songId)
-  const crossfadeFrames = Math.max(1, Math.round(timelineFps() * SMOOTH_CROSSFADE_SECONDS))
+  const fps = timelineFps()
+  const crossfadeFrames = Math.max(1, Math.round(fps * SMOOTH_CROSSFADE_SECONDS))
   const songEnd = song.from + song.durationInFrames
   const baseTrack = stored(plan.shots[0]!.clipId).trackId
 
-  const { value: crossfades } = transaction('CLIPS_SMOOTH_EDIT_TIMELINE', () => {
-    addBeatMarkers(beats)
-    const shotIds = plan.shots.map((shot) => shot.clipId)
-    const leftoverIds = videoClips()
-      .map((clip) => clip.id)
-      .filter((id) => !shotIds.includes(id))
-    removeTransitionsOf(new Set([...shotIds, ...leftoverIds]))
-    parkClips([...shotIds, ...leftoverIds], songEnd)
-    layShots(plan.shots, baseTrack)
-    layLeftovers(
-      leftoverIds,
-      Math.max(songEnd, ...plan.shots.map((shot) => shot.from + shot.durationInFrames)),
-    )
-    return options.crossfade ? crossfadeCuts(plan.shots, crossfadeFrames) : 0
+  const shotIds = plan.shots.map((shot) => shot.clipId)
+  const leftoverIds = videoClips()
+    .map((clip) => clip.id)
+    .filter((id) => !shotIds.includes(id))
+  const allManagedIds = [...shotIds, ...leftoverIds]
+
+  const itemsState = useItemsStore.getState()
+  const lockedTrackList = itemsState.tracks.filter((track) => track.locked).map((track) => track.id)
+  const lockedTrackIds = new Set(lockedTrackList)
+  for (const clipId of allManagedIds) {
+    const clip = stored(clipId)
+    if (lockedTrackIds.has(clip.trackId)) {
+      throw studioError({
+        code: 'CONFLICT',
+        method: METHOD,
+        message: `track ${JSON.stringify(clip.trackId)} is locked`,
+        entity: { kind: 'clip', id: clipId },
+      })
+    }
+  }
+
+  const compositionId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = []
+
+  // Build local simulation state for all managed clips and their synchronized linked partners so
+  // every sub-command in the single atomic Rust `Batch` computes exact positions and durations.
+  const linkedByAnchor = new Map<string, string[]>()
+  const simById = new Map<string, SimItem>()
+  const registerSim = (item: TimelineItem): SimItem => {
+    const existing = simById.get(item.id)
+    if (existing) return existing
+    const srcStart = item.sourceStart ?? 0
+    const srcFps = item.sourceFps ?? fps
+    const srcEnd =
+      item.sourceEnd !== undefined
+        ? item.sourceEnd
+        : srcStart + timelineToSourceFrames(item.durationInFrames, item.speed ?? 1, fps, srcFps)
+    const entry: SimItem = {
+      item,
+      from: item.from,
+      trackId: item.trackId,
+      duration: item.durationInFrames,
+      sourceStart: srcStart,
+      sourceEnd: srcEnd,
+      sourceDuration: item.sourceDuration,
+      sourceFps: srcFps,
+      speed: item.speed ?? 1,
+      hasSpeedCurve: item.speedCurve !== undefined,
+    }
+    simById.set(item.id, entry)
+    return entry
+  }
+
+  for (const id of allManagedIds) {
+    const group = getSynchronizedLinkedItemsForEdit(itemsState.items, id, true)
+    const companions = group
+      .filter((candidate) => candidate.id !== id && !lockedTrackIds.has(candidate.trackId))
+      .map((candidate) => candidate.id)
+    linkedByAnchor.set(id, companions)
+    registerSim(stored(id))
+    for (const compId of companions) {
+      const comp = itemsState.itemById[compId]
+      if (comp) registerSim(comp)
+    }
+  }
+
+  const pushMoveGroup = (anchorId: string, toFrame: number, newTrackId?: string): void => {
+    const anchor = simById.get(anchorId)
+    if (!anchor) return
+    const delta = toFrame - anchor.from
+    const companions = linkedByAnchor.get(anchorId) ?? []
+    for (const memberId of [anchorId, ...companions]) {
+      const sim = simById.get(memberId)
+      if (!sim) continue
+      const nextFrom = Math.max(0, sim.from + delta)
+      const nextTrack = memberId === anchorId && newTrackId !== undefined ? newTrackId : undefined
+      if (nextFrom === sim.from && (nextTrack === undefined || nextTrack === sim.trackId)) continue
+      commands.push({
+        op: 'moveItem',
+        composition_id: compositionId,
+        item_id: memberId,
+        new_from: nextFrom,
+        ...(nextTrack !== undefined ? { new_track_id: nextTrack } : {}),
+      })
+      sim.from = nextFrom
+      if (nextTrack !== undefined) sim.trackId = nextTrack
+    }
+  }
+
+  // 1. Remove transitions touching any managed clip.
+  const touchedSet = new Set(allManagedIds)
+  for (const transition of useTransitionsStore.getState().transitions) {
+    if (touchedSet.has(transition.leftClipId) || touchedSet.has(transition.rightClipId)) {
+      commands.push({
+        op: 'removeTransition',
+        composition_id: compositionId,
+        transition_id: transition.id,
+      })
+    }
+  }
+
+  // 2. Park all managed clips past the end of the timeline so trims/curves never collide.
+  const farthest = Math.max(
+    songEnd,
+    ...itemsState.items.map((item) => item.from + item.durationInFrames),
+  )
+  const room =
+    Math.max(...allManagedIds.map((id) => availableFrames(stored(id)) + stored(id).durationInFrames)) +
+    100
+  allManagedIds.forEach((id, index) => {
+    pushMoveGroup(id, farthest + 1000 + index * room)
   })
+
+  // 3. Prepare, smooth-edit, trim, and place every planned shot.
+  const { peak, slow, zoom } = SMOOTH_EDIT_DEFAULTS
+  for (const shot of plan.shots) {
+    const sim = simById.get(shot.clipId)!
+    const linkedIds = linkedByAnchor.get(shot.clipId) ?? []
+    const syncCompanionsDuration = (nextDuration: number, nextSpeed?: number): void => {
+      for (const compId of linkedIds) {
+        const comp = simById.get(compId)
+        if (!comp) continue
+        comp.duration = nextDuration
+        if (nextSpeed !== undefined) comp.speed = nextSpeed
+      }
+    }
+
+    if (sim.hasSpeedCurve) {
+      commands.push({
+        op: 'setSpeedCurve',
+        composition_id: compositionId,
+        item_id: shot.clipId,
+        keys: null,
+        linked_item_ids: linkedIds,
+        locked_track_ids: lockedTrackList,
+      })
+      sim.hasSpeedCurve = false
+    }
+
+    if (Math.abs(sim.speed - 1) > 1e-9) {
+      const span = Math.max(1, sim.sourceEnd - sim.sourceStart)
+      const resetDuration = Math.max(1, Math.round(sourceToTimelineFrames(span, 1, sim.sourceFps, fps)))
+      commands.push({
+        op: 'rateStretch',
+        composition_id: compositionId,
+        targets: [
+          {
+            item_id: shot.clipId,
+            new_from: sim.from,
+            new_duration: resetDuration,
+            new_speed: 1,
+            linked_item_ids: linkedIds,
+            keep_speed_curve: false,
+          },
+        ],
+        ripple_mode: 'growthOnly',
+        locked_track_ids: lockedTrackList,
+      })
+      sim.speed = 1
+      sim.duration = resetDuration
+      syncCompanionsDuration(resetDuration, 1)
+    }
+
+    // Refine start length before curve so smoothEditLength hits shot.durationInFrames.
+    const maxStartDuration =
+      sim.sourceDuration !== undefined
+        ? Math.max(
+            1,
+            Math.floor(
+              sourceToTimelineFrames(
+                Math.max(1, sim.sourceDuration - sim.sourceStart),
+                1,
+                sim.sourceFps,
+                fps,
+              ),
+            ),
+          )
+        : Number.MAX_SAFE_INTEGER
+    let start = startLengthFor(shot.durationInFrames, sim.sourceFps, fps)
+    let chosenStart = sim.duration
+    let chosenSourceSpan = Math.max(1, sim.sourceEnd - sim.sourceStart)
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const clampedStart = Math.max(1, Math.min(start, maxStartDuration))
+      const nextSourceSpan = Math.max(
+        1,
+        timelineToSourceFrames(clampedStart, 1, fps, sim.sourceFps),
+      )
+      chosenStart = clampedStart
+      chosenSourceSpan = nextSourceSpan
+      const got = smoothEditLength(clampedStart, nextSourceSpan, sim.sourceFps, fps)
+      if (got === shot.durationInFrames) break
+      start += got < shot.durationInFrames ? 1 : -1
+    }
+
+    const trimDelta = chosenStart - sim.duration
+    if (trimDelta !== 0) {
+      commands.push({
+        op: 'edgeTrim',
+        composition_id: compositionId,
+        item_id: shot.clipId,
+        edge: 'end',
+        delta: trimDelta,
+        linked_item_ids: linkedIds,
+        locked_track_ids: lockedTrackList,
+        break_transition_ids: [],
+        attached_captions: [],
+        media_durations: {},
+      })
+      sim.duration = chosenStart
+      sim.sourceEnd = Math.min(
+        sim.sourceDuration ?? Number.POSITIVE_INFINITY,
+        sim.sourceStart + chosenSourceSpan,
+      )
+      syncCompanionsDuration(chosenStart)
+    }
+
+    const rawCurve = smoothEditCurve(sim.duration, peak, slow)
+    const expectedLength = smoothEditLength(
+      sim.duration,
+      Math.max(1, sim.sourceEnd - sim.sourceStart),
+      sim.sourceFps,
+      fps,
+      { peak, slow },
+    )
+    const { patch: motionBlurPatch } = buildSmoothMotionBlur(sim.item)
+
+    commands.push(
+      {
+        op: 'setSpeedCurve',
+        composition_id: compositionId,
+        item_id: shot.clipId,
+        keys: toSpeedKeyCommands(rawCurve),
+        linked_item_ids: linkedIds,
+        locked_track_ids: lockedTrackList,
+      },
+      {
+        op: 'setMotionBlur',
+        composition_id: compositionId,
+        item_id: shot.clipId,
+        motion_blur: motionBlurPatch,
+      },
+    )
+    sim.duration = expectedLength
+    sim.hasSpeedCurve = true
+    syncCompanionsDuration(expectedLength)
+
+    const over = sim.duration - shot.durationInFrames
+    if (over > 0) {
+      commands.push({
+        op: 'edgeTrim',
+        composition_id: compositionId,
+        item_id: shot.clipId,
+        edge: 'end',
+        delta: -over,
+        linked_item_ids: linkedIds,
+        locked_track_ids: lockedTrackList,
+        break_transition_ids: [],
+        attached_captions: [],
+        media_durations: {},
+      })
+      sim.duration = shot.durationInFrames
+      syncCompanionsDuration(shot.durationInFrames)
+    }
+
+    const lastZoomFrame = sim.duration - 1
+    if (zoom > 0 && lastZoomFrame >= 1) {
+      commands.push(
+        ...buildZoomKeyframeCommands(sim.item, lastZoomFrame, 1 + zoom, compositionId),
+      )
+    }
+
+    pushMoveGroup(shot.clipId, shot.from, baseTrack)
+  }
+
+  // 4. Lay leftover clips sequentially after the song and shots.
+  let nextLeftover = Math.max(
+    songEnd,
+    ...plan.shots.map((shot) => shot.from + shot.durationInFrames),
+  )
+  for (const id of leftoverIds) {
+    const sim = simById.get(id)!
+    pushMoveGroup(id, nextLeftover)
+    nextLeftover += sim.duration
+  }
+
+  // 5. Add crossfades between adjacent shots when handles permit.
+  let crossfades = 0
+  if (options.crossfade) {
+    for (let index = 1; index < plan.shots.length; index += 1) {
+      const left = simById.get(plan.shots[index - 1]!.clipId)!
+      const right = simById.get(plan.shots[index]!.clipId)!
+      if (left.from + left.duration === right.from) {
+        const cmd = planCrossfade(left, right, crossfadeFrames, fps, compositionId)
+        if (cmd) {
+          commands.push(cmd)
+          crossfades += 1
+        }
+      }
+    }
+  }
+
+  // 6. Commit everything in ONE atomic Rust `Batch` (one undo step) + attach beat markers to the
+  // same undo entry so a single Ctrl+Z reverts the entire timeline and its beat markers.
+  const transitionsBefore = useTransitionsStore.getState().transitions
+  const addFreshBeatMarkers = (): void => {
+    const markersStore = useMarkersStore.getState()
+    const taken = new Set(markersStore.markers.map((marker) => marker.frame))
+    for (const frame of beats) {
+      if (!taken.has(frame)) {
+        markersStore.addMarker(frame)
+        taken.add(frame)
+      }
+    }
+  }
+
+  const delta = await useSessionStore.getState().dispatchCommand(
+    {
+      op: 'batch',
+      composition_id: compositionId,
+      commands,
+    },
+    { type: 'CLIPS_SMOOTH_EDIT_TIMELINE', payload: { songId, bars } },
+    undefined,
+    undefined,
+    undefined,
+    addFreshBeatMarkers,
+  )
+  if (delta) {
+    useTimelineSettingsStore.getState().markDirty()
+    requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+  }
 
   return {
     songId,

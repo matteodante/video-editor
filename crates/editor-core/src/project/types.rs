@@ -147,6 +147,7 @@ pub struct EmbeddedAudio {
 pub enum Content {
     Image {
         media_id: String,
+        speed: Option<f64>,
     },
     Composition {
         id: String,

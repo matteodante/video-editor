@@ -49,6 +49,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/template.rs` | `v2` | Motion Graphics Templates: promoted controls, instance expansion, packages |
 | `crates/editor-core/src/commands/templates.rs` | `v2` | Expression Control, template control, instance value and template package commands |
 | `crates/editor-core/src/commands/nle_trim.rs` | `v2` | three/four-point insert and overwrite edits with track targeting and sync-lock, and ripple, roll, slip and slide trims as atomic session commands, over speed-curve clips and reversed audio, with the editor's transition repair |
+| `crates/editor-core/src/commands/nle_trim/editorial.rs` | `v2` | authoritative freeze-frame, join, rate-stretch, speed-curve, multi-item ripple-delete, and gap-close editorial session commands |
 | `crates/editor-core/src/commands/nle_trim/tests.rs` | `v2` | edit-point resolution, insert/overwrite, sync-lock, trim, keyframe, transition, link-group and undo/redo invariants of the editorial commands |
 | `crates/editor-core/src/commands/nle_trim/interchange_tests.rs` | `v2` | the editorial commands' documented JSON shapes parse, round-trip and sit in the catalog |
 | `crates/editor-core/tests/templates.rs` | `v2` | a lower third template end to end: two instances, `sourceRectAtTime`, Color Control, packages, undo |

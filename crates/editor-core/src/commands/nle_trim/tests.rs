@@ -3160,7 +3160,8 @@ fn a_slide_between_pieces_of_one_take_keeps_the_picture_running() {
     }
 
     // The razor's pieces of 23.976 fps media at 1.5x on a 29.97 fps timeline: 10 timeline frames
-    // are 12 source frames, -9 are -10.8 and 7 are 8.4, rounded toward zero.
+    // are 12 source frames, -9 are -10.8 (floor 85 with remainder 1/5) and 7 are 8.4 (floor 104
+    // with remainder 2/5), keeping exact frame-accurate continuity across all three pieces.
     let ntsc = |id: &str, from: i64, frames: i64, source: (f64, f64)| {
         take(id, "v1", from, frames, source, 24000.0 / 1001.0, 1.5)
     };
@@ -3169,10 +3170,41 @@ fn a_slide_between_pieces_of_one_take_keeps_the_picture_running() {
         ntsc("m", 80, 40, (96.0, 144.0)),
         ntsc("r", 120, 80, (144.0, 240.0)),
     ];
-    for (delta, slipped) in [(10, 12.0), (-9, -10.0), (7, 8.0)] {
+    let full_ntsc = Session::from_json(
+        &doc_at(&[ntsc("full", 0, 200, (0.0, 240.0))], "", FPS_2997),
+        1,
+    )
+    .expect("parse full");
+    let expected_ntsc: Vec<i64> = (0..200)
+        .map(|f| source_frame(clip(&full_ntsc, "full"), f, FPS_2997))
+        .collect();
+    for (delta, expected_floor) in [(10, 108.0), (-9, 85.0), (7, 104.0)] {
         let mut s = Session::from_json(&doc_at(&items, "", FPS_2997), 1).expect("parse");
         run(&mut s, slide("m", delta, &[]));
-        assert_eq!(source_start(&s, "m"), Some(96.0 + slipped), "slide {delta}");
+        assert_eq!(source_start(&s, "m"), Some(expected_floor), "slide {delta}");
+        let m_from = layer(&s, "m").from;
+        let m_end = m_from + layer(&s, "m").duration_in_frames;
+        for f in 0..m_from {
+            assert_eq!(
+                source_frame(clip(&s, "l"), f, FPS_2997),
+                expected_ntsc[f as usize],
+                "slide {delta} l f={f}"
+            );
+        }
+        for f in m_from..m_end {
+            assert_eq!(
+                source_frame(clip(&s, "m"), f, FPS_2997),
+                expected_ntsc[f as usize],
+                "slide {delta} m f={f}"
+            );
+        }
+        for f in m_end..200 {
+            assert_eq!(
+                source_frame(clip(&s, "r"), f, FPS_2997),
+                expected_ntsc[f as usize],
+                "slide {delta} r f={f}"
+            );
+        }
     }
 
     // The sound under the pieces, cut alike, slips with the picture.
@@ -3846,7 +3878,7 @@ fn split_items_and_edge_trim_multi_edit_replay_preserves_phase_links_captions_an
     let linked_v = r#"{"id":"v1","type":"video","trackId":"v1","from":0,"durationInFrames":90,"mediaId":"m1","sourceStart":0,"sourceEnd":72,"sourceFps":24,"sourceDuration":200,"speed":1,"embeddedAudioMuted":true,"linkedGroupId":"g1","fadeIn":0.5,"fadeOut":0.5}"#;
     let linked_a = r#"{"id":"a1","type":"audio","trackId":"a1","from":0,"durationInFrames":90,"mediaId":"m1","sourceStart":0,"sourceFps":24,"speed":1,"linkedGroupId":"g1","audioFadeIn":0.5,"audioFadeOut":0.5}"#;
     let neighbour_v = r#"{"id":"v2","type":"video","trackId":"v1","from":100,"durationInFrames":40,"mediaId":"m1","sourceStart":80,"sourceEnd":112,"sourceFps":24,"sourceDuration":200,"speed":1,"embeddedAudioMuted":true}"#;
-    let caption = r#"{"id":"cap1","type":"text","trackId":"v2","from":0,"durationInFrames":90,"text":"hello"}"#;
+    let caption = r#"{"id":"cap1","type":"text","trackId":"v2","from":0,"durationInFrames":90,"text":"hello","textRole":"caption"}"#;
     let mut s = session(&[
         linked_v.into(),
         linked_a.into(),
@@ -4383,8 +4415,8 @@ fn edge_trim_removes_fully_trimmed_attached_caption_with_keyframes_and_skips_loc
             ],
             "items": [
                 {"id": "clip", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 90, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 90, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "embeddedAudioMuted": true},
-                {"id": "cap-del", "type": "text", "trackId": "v2", "from": 0, "durationInFrames": 20, "text": "gone"},
-                {"id": "cap-lock", "type": "text", "trackId": "v3", "from": 0, "durationInFrames": 20, "text": "locked"}
+                {"id": "cap-del", "type": "text", "trackId": "v2", "from": 0, "durationInFrames": 20, "text": "gone", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "clip", "mediaId": "m1"}},
+                {"id": "cap-lock", "type": "text", "trackId": "v3", "from": 0, "durationInFrames": 20, "text": "locked", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "clip", "mediaId": "m1"}}
             ],
             "transitions": [],
             "keyframes": [
@@ -4435,4 +4467,1267 @@ fn edge_trim_removes_fully_trimmed_attached_caption_with_keyframes_and_skips_loc
     // Undo restores both cap-del and its opacity keyframe identically.
     s.undo(None).expect("undo");
     assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn insert_freeze_frame_splits_shifts_copies_transform_and_undoes_cleanly() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}
+            ],
+            "items": [
+                {"id": "c1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "speed": 1, "embeddedAudioMuted": true, "transform": {"x": 12, "y": -8, "width": 640, "height": 360}},
+                {"id": "c2", "type": "video", "trackId": "v1", "from": 60, "durationInFrames": 40, "mediaId": "m1", "sourceStart": 60, "sourceEnd": 100, "sourceFps": 30, "sourceDuration": 120, "speed": 1, "embeddedAudioMuted": true}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    run(
+        &mut s,
+        Command::InsertFreezeFrame {
+            composition_id: None,
+            item_id: "c1".into(),
+            frame: 20,
+            freeze_duration: 60,
+            freeze_item_id: "ff-1".into(),
+            right_item_id: "c1-r".into(),
+            media_id: "m-ff".into(),
+            source_width: Some(1280),
+            source_height: Some(720),
+            locked_track_ids: vec![],
+        },
+    );
+
+    assert_eq!(layer(&s, "c1").from, 0);
+    assert_eq!(layer(&s, "c1").duration_in_frames, 20);
+    assert_eq!(layer(&s, "ff-1").from, 20);
+    assert_eq!(layer(&s, "ff-1").duration_in_frames, 60);
+    assert_eq!(
+        layer(&s, "ff-1").transform.as_ref().and_then(|t| t.x),
+        Some(12.0)
+    );
+    assert_eq!(layer(&s, "c1-r").from, 80);
+    assert_eq!(layer(&s, "c1-r").duration_in_frames, 40);
+    assert_eq!(layer(&s, "c2").from, 120);
+
+    s.undo(None).expect("undo");
+    assert_eq!(s.to_json().expect("undo json"), initial_json);
+    s.redo(None).expect("redo");
+    assert_eq!(layer(&s, "ff-1").from, 20);
+    assert_eq!(layer(&s, "c1-r").from, 80);
+    assert_eq!(layer(&s, "c2").from, 120);
+}
+
+#[test]
+fn join_items_merges_keyframes_coalesces_speed_curves_and_drops_internal_transition() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}
+            ],
+            "items": [
+                {"id": "v-a", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 120, "sourceFps": 30, "sourceDuration": 240, "speed": 2.0, "speedCurve": {"keys": [{"frame": 0, "speed": 1.0, "ease": "smooth"}, {"frame": 60, "speed": 3.0}]}, "embeddedAudioMuted": true}
+            ],
+            "transitions": [],
+            "keyframes": [
+                {"itemId": "v-a", "lanes": [{"property": "opacity", "keyframes": [{"id": "k0", "frame": 0, "value": 0.2, "easing": "linear"}, {"id": "k60", "frame": 60, "value": 1.0, "easing": "linear"}]}]}
+            ],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let before_split = s.to_json().expect("before");
+
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![crate::commands::SplitCut {
+                item_id: "v-a".into(),
+                frame: 25,
+                new_item_id: Some("v-b".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    let after_split = s.to_json().expect("after split");
+
+    run(
+        &mut s,
+        Command::JoinItems {
+            composition_id: None,
+            groups: vec![vec!["v-a".into(), "v-b".into()]],
+            locked_track_ids: vec![],
+        },
+    );
+
+    assert_eq!(s.project().timeline.layers.len(), 1);
+    let joined = layer(&s, "v-a");
+    assert_eq!(joined.duration_in_frames, 60);
+    if let Content::Video { clip, .. } = &joined.content {
+        let curve = clip.timing.speed_curve.as_ref().expect("coalesced curve");
+        assert_eq!(curve.keys.len(), 2);
+        assert_eq!(curve.keys[0].frame, 0);
+        assert_eq!(curve.keys[1].frame, 60);
+        assert!(curve.keys[0].ease_slice.is_none());
+    } else {
+        panic!("expected video");
+    }
+    let kf = s
+        .project()
+        .timeline
+        .keyframes
+        .get("v-a")
+        .expect("merged kf");
+    let frames: Vec<f64> = kf.lanes[0].keyframes.iter().map(|k| k.frame).collect();
+    assert_eq!(frames, vec![0.0, 60.0]);
+
+    s.undo(None).expect("undo join");
+    assert_eq!(s.to_json().expect("after undo join"), after_split);
+    s.undo(None).expect("undo split");
+    assert_eq!(s.to_json().expect("after undo split"), before_split);
+}
+
+#[test]
+fn rate_stretch_scales_off_clip_keyframes_stretches_curve_and_ripples_linked_downstream() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []},
+                {"id": "a1", "kind": "audio", "visible": true, "solo": false, "order": 1, "items": []}
+            ],
+            "items": [
+                {"id": "v1c", "type": "video", "trackId": "v1", "from": 10, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 20, "sourceEnd": 50, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "linkedGroupId": "g1", "embeddedAudioMuted": true},
+                {"id": "a1c", "type": "audio", "trackId": "a1", "from": 10, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 20, "sourceFps": 30, "speed": 1, "linkedGroupId": "g1"},
+                {"id": "v2c", "type": "video", "trackId": "v1", "from": 40, "durationInFrames": 20, "mediaId": "m1", "sourceStart": 50, "sourceEnd": 70, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "embeddedAudioMuted": true}
+            ],
+            "transitions": [],
+            "keyframes": [
+                {"itemId": "v1c", "lanes": [{"property": "opacity", "keyframes": [{"id": "k1", "frame": -20, "value": 0.0, "easing": "ease-in"}, {"id": "k2", "frame": 30, "value": 1.0, "easing": "linear"}]}]}
+            ],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    run(
+        &mut s,
+        Command::RateStretch {
+            composition_id: None,
+            targets: vec![crate::commands::RateStretchTarget {
+                item_id: "v1c".into(),
+                new_from: 10,
+                new_duration: 60,
+                new_speed: 0.5,
+                linked_item_ids: None,
+                keep_speed_curve: false,
+            }],
+            ripple_mode: crate::commands::RateStretchRippleMode::Always,
+            locked_track_ids: vec![],
+        },
+    );
+
+    assert_eq!(layer(&s, "v1c").duration_in_frames, 60);
+    let a1c = s
+        .project()
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == "a1c")
+        .expect("a1c");
+    assert_eq!(a1c.duration_in_frames, 60);
+    assert!((a1c.speed - 0.5).abs() < 1e-6);
+    assert_eq!(layer(&s, "v2c").from, 70);
+    let kf = s
+        .project()
+        .timeline
+        .keyframes
+        .get("v1c")
+        .expect("scaled kf");
+    let frames: Vec<f64> = kf.lanes[0].keyframes.iter().map(|k| k.frame).collect();
+    assert_eq!(frames, vec![-40.0, 60.0]);
+
+    s.undo(None).expect("undo stretch");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn set_speed_curve_mutes_embedded_audio_ripples_overlap_and_undoes() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []},
+                {"id": "a1", "kind": "audio", "visible": true, "solo": false, "order": 1, "items": []}
+            ],
+            "items": [
+                {"id": "v1c", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "linkedGroupId": "g1", "embeddedAudioMuted": false},
+                {"id": "a1c", "type": "audio", "trackId": "a1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceFps": 30, "speed": 1, "linkedGroupId": "g1"}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    run(
+        &mut s,
+        Command::SetSpeedCurve {
+            composition_id: None,
+            item_id: "v1c".into(),
+            keys: Some(vec![
+                crate::timeline::speed::SpeedKey {
+                    frame: 0,
+                    speed: 0.5,
+                    ease: Some(crate::timeline::speed::Ease::Smooth),
+                    ease_slice: None,
+                },
+                crate::timeline::speed::SpeedKey {
+                    frame: 60,
+                    speed: 1.5,
+                    ease: None,
+                    ease_slice: None,
+                },
+            ]),
+            linked_item_ids: None,
+            locked_track_ids: vec![],
+        },
+    );
+
+    if let Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &layer(&s, "v1c").content
+    {
+        assert!(clip.timing.speed_curve.is_some());
+        assert!(embedded_audio.muted);
+    } else {
+        panic!("expected video");
+    }
+    let a1c = s
+        .project()
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == "a1c")
+        .expect("a1c");
+    assert_eq!(a1c.duration_in_frames, layer(&s, "v1c").duration_in_frames);
+
+    s.undo(None).expect("undo");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn ripple_delete_items_and_close_gap_propagate_to_sync_locked_tracks_with_exact_undo() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "syncLock": true, "items": []},
+                {"id": "v2", "kind": "video", "visible": true, "solo": false, "order": 1, "syncLock": true, "items": []}
+            ],
+            "items": [
+                {"id": "c1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "embeddedAudioMuted": true},
+                {"id": "c2", "type": "video", "trackId": "v1", "from": 60, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 60, "sourceEnd": 90, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "embeddedAudioMuted": true},
+                {"id": "sync", "type": "video", "trackId": "v2", "from": 0, "durationInFrames": 120, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 120, "sourceFps": 30, "sourceDuration": 200, "speed": 1, "embeddedAudioMuted": true}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    // Close the 30-frame gap [30, 60) on v1; sync on v2 splits and removes [30, 60) -> total 90f.
+    run(
+        &mut s,
+        Command::CloseGap {
+            composition_id: None,
+            track_id: "v1".into(),
+            frame: 40,
+            sync_locked_track_ids: vec!["v2".into()],
+            locked_track_ids: vec![],
+        },
+    );
+    assert_eq!(layer(&s, "c2").from, 30);
+    let v2_total: i64 = s
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .filter(|l| l.track_id == "v2")
+        .map(|l| l.duration_in_frames)
+        .sum();
+    assert_eq!(v2_total, 90);
+
+    // Ripple delete c1 [0, 30) on v1; c2 shifts to 0 and v2 loses [0, 30) -> total 60f.
+    run(
+        &mut s,
+        Command::RippleDeleteItems {
+            composition_id: None,
+            item_ids: vec!["c1".into()],
+            sync_locked_track_ids: vec!["v2".into()],
+            locked_track_ids: vec![],
+            linked_selection: true,
+        },
+    );
+    assert_eq!(layer(&s, "c2").from, 0);
+    let v2_after_del: i64 = s
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .filter(|l| l.track_id == "v2")
+        .map(|l| l.duration_in_frames)
+        .sum();
+    assert_eq!(v2_after_del, 60);
+
+    s.undo(None).expect("undo ripple delete");
+    s.undo(None).expect("undo close gap");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn batch_command_applies_atomically_rolls_back_on_error_and_undoes_in_one_step() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": {"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000"},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}
+            ],
+            "items": [
+                {"id": "c1", "type": "image", "trackId": "v1", "from": 0, "durationInFrames": 30, "mediaId": "m1"},
+                {"id": "c2", "type": "image", "trackId": "v1", "from": 30, "durationInFrames": 30, "mediaId": "m1"}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    // Mid-batch failure rolls back earlier step leaving project and revision untouched.
+    let err = s
+        .apply(
+            Command::Batch {
+                composition_id: None,
+                commands: vec![
+                    Command::MoveItem {
+                        composition_id: None,
+                        item_id: "c1".into(),
+                        new_from: 100,
+                        new_track_id: None,
+                    },
+                    Command::MoveItem {
+                        composition_id: None,
+                        item_id: "missing".into(),
+                        new_from: 200,
+                        new_track_id: None,
+                    },
+                ],
+            },
+            Some(1),
+        )
+        .expect_err("mid-batch failure must error");
+    assert!(matches!(err, SessionError::NotFound { .. }));
+    assert_eq!(s.revision(), 1);
+    assert_eq!(s.undo_depth(None), 0);
+    assert_eq!(s.to_json().expect("unchanged"), initial_json);
+
+    // Valid batch commits as one revision and one undo step.
+    let delta = s
+        .apply(
+            Command::Batch {
+                composition_id: None,
+                commands: vec![
+                    Command::MoveItem {
+                        composition_id: None,
+                        item_id: "c1".into(),
+                        new_from: 10,
+                        new_track_id: None,
+                    },
+                    Command::MoveItem {
+                        composition_id: None,
+                        item_id: "c2".into(),
+                        new_from: 40,
+                        new_track_id: None,
+                    },
+                ],
+            },
+            Some(1),
+        )
+        .expect("batch succeeds");
+    assert_eq!(delta.revision, 2);
+    assert_eq!(s.undo_depth(None), 1);
+    assert_eq!(layer(&s, "c1").from, 10);
+    assert_eq!(layer(&s, "c2").from, 40);
+
+    s.undo(None).expect("single undo reverts whole batch");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+    s.redo(None).expect("single redo reapplies whole batch");
+    assert_eq!(layer(&s, "c1").from, 10);
+    assert_eq!(layer(&s, "c2").from, 40);
+}
+
+#[test]
+fn captions_preserve_role_source_and_remap_across_split_trim_and_join() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-cap",
+        "name": "Captions",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "order": 0},
+                {"id": "v2", "kind": "video", "visible": true, "order": 1}
+            ],
+            "items": [
+                {"id": "c1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 90, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 90, "sourceFps": 30, "sourceDuration": 90, "embeddedAudioMuted": true},
+                {"id": "cap-l", "type": "text", "trackId": "v2", "from": 5, "durationInFrames": 20, "text": "left", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "c1", "mediaId": "m1"}},
+                {"id": "cap-r", "type": "text", "trackId": "v2", "from": 50, "durationInFrames": 20, "text": "right", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "c1", "mediaId": "m1"}}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+
+    // Split c1 at 40 -> cap-r remaps captionSource.clipId to c1-r, cap-l stays on c1.
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![SplitCut {
+                item_id: "c1".into(),
+                frame: 40,
+                new_item_id: Some("c1-r".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    let reloaded = Session::from_json(&s.to_json().expect("json"), 2).expect("reload");
+    let text_meta = |sess: &Session, id: &str| {
+        let Content::Text(ts) = &layer(sess, id).content else {
+            panic!("expected text {id}");
+        };
+        (
+            ts.text_role.clone(),
+            ts.caption_source.as_ref().map(|c| c.clip_id.clone()),
+        )
+    };
+    assert_eq!(
+        text_meta(&reloaded, "cap-l"),
+        (Some("caption".into()), Some("c1".into()))
+    );
+    assert_eq!(
+        text_meta(&reloaded, "cap-r"),
+        (Some("caption".into()), Some("c1-r".into()))
+    );
+
+    // Two consecutive edge trims on c1-r using cap-r still work because captionSource persisted.
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "c1-r".into(),
+            edge: TrimEdge::Start,
+            delta: 15,
+            linked_item_ids: None,
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![AttachedCaption {
+                caption_id: "cap-r".into(),
+                clip_id: "c1-r".into(),
+            }],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert_eq!(layer(&s, "cap-r").from, 55);
+    assert_eq!(layer(&s, "cap-r").duration_in_frames, 15);
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "c1-r".into(),
+            edge: TrimEdge::End,
+            delta: -25,
+            linked_item_ids: None,
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![AttachedCaption {
+                caption_id: "cap-r".into(),
+                clip_id: "c1-r".into(),
+            }],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert_eq!(layer(&s, "cap-r").from, 55);
+    assert_eq!(layer(&s, "cap-r").duration_in_frames, 10);
+
+    // Undo back to split, then join c1 + c1-r -> cap-r remaps back to c1.
+    s.undo(None).expect("undo trim 2");
+    s.undo(None).expect("undo trim 1");
+    run(
+        &mut s,
+        Command::JoinItems {
+            composition_id: None,
+            groups: vec![vec!["c1".into(), "c1-r".into()]],
+            locked_track_ids: vec![],
+        },
+    );
+    let reloaded_join = Session::from_json(&s.to_json().expect("json"), 3).expect("reload");
+    assert_eq!(
+        text_meta(&reloaded_join, "cap-r"),
+        (Some("caption".into()), Some("c1".into()))
+    );
+}
+
+#[test]
+fn set_speed_curve_constant_round_trips_and_leaves_audio_active() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-const-curve",
+        "name": "ConstCurve",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0}],
+            "items": [
+                {"id": "v1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "speed": 1}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    run(
+        &mut s,
+        Command::SetSpeedCurve {
+            composition_id: None,
+            item_id: "v1".into(),
+            keys: Some(vec![crate::timeline::speed::SpeedKey {
+                frame: 0,
+                speed: 2.0,
+                ease: Some(crate::timeline::speed::Ease::Linear),
+                ease_slice: None,
+            }]),
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+        },
+    );
+    let Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &layer(&s, "v1").content
+    else {
+        panic!("expected video");
+    };
+    assert!(clip.timing.speed_curve.is_none());
+    assert_eq!(clip.timing.speed, Some(2.0));
+    assert!(!embedded_audio.muted);
+    // Serialized project MUST reopen cleanly!
+    let json = s.to_json().expect("to_json");
+    let reopened = Session::from_json(&json, 2).expect("reopen constant curve project");
+    assert_eq!(layer(&reopened, "v1").duration_in_frames, 30);
+}
+
+#[test]
+fn batch_rejects_mixed_composition_scope() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-batch-scope",
+        "name": "BatchScope",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0}],
+            "items": [{"id": "a", "type": "image", "trackId": "v1", "from": 0, "durationInFrames": 30, "mediaId": "m1"}],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [{
+                "id": "comp-c",
+                "name": "C",
+                "fps": 30,
+                "durationInFrames": 60,
+                "width": 1280,
+                "height": 720,
+                "tracks": [{"id": "cv1", "kind": "video", "visible": true, "order": 0}],
+                "items": [{"id": "b", "type": "image", "trackId": "cv1", "from": 0, "durationInFrames": 30, "mediaId": "m1"}],
+                "transitions": [],
+                "keyframes": []
+            }]
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let before = s.to_json().expect("before");
+    let err = s
+        .apply(
+            Command::Batch {
+                composition_id: None,
+                commands: vec![
+                    Command::MoveItem {
+                        composition_id: Some("comp-c".into()),
+                        item_id: "b".into(),
+                        new_from: 10,
+                        new_track_id: None,
+                    },
+                    Command::MoveItem {
+                        composition_id: None,
+                        item_id: "a".into(),
+                        new_from: 5,
+                        new_track_id: None,
+                    },
+                ],
+            },
+            Some(1),
+        )
+        .expect_err("mixed-scope batch must be rejected");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+    assert_eq!(s.to_json().expect("unchanged"), before);
+}
+
+#[test]
+fn rate_stretch_multi_target_accumulates_shifts_without_overlap() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-multi-stretch",
+        "name": "MultiStretch",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0}],
+            "items": [
+                {"id": "a", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "sourceDuration": 120, "speed": 1, "embeddedAudioMuted": true},
+                {"id": "b", "type": "video", "trackId": "v1", "from": 30, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 30, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "speed": 1, "embeddedAudioMuted": true},
+                {"id": "c", "type": "video", "trackId": "v1", "from": 60, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 60, "sourceEnd": 90, "sourceFps": 30, "sourceDuration": 120, "speed": 1, "embeddedAudioMuted": true}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    run(
+        &mut s,
+        Command::RateStretch {
+            composition_id: None,
+            targets: vec![
+                RateStretchTarget {
+                    item_id: "b".into(),
+                    new_from: 30,
+                    new_duration: 60,
+                    new_speed: 0.5,
+                    linked_item_ids: Some(vec![]),
+                    keep_speed_curve: false,
+                },
+                RateStretchTarget {
+                    item_id: "a".into(),
+                    new_from: 0,
+                    new_duration: 60,
+                    new_speed: 0.5,
+                    linked_item_ids: Some(vec![]),
+                    keep_speed_curve: false,
+                },
+            ],
+            ripple_mode: RateStretchRippleMode::Always,
+            locked_track_ids: vec![],
+        },
+    );
+    assert_eq!(layer(&s, "a").from, 0);
+    assert_eq!(layer(&s, "a").duration_in_frames, 60);
+    assert_eq!(layer(&s, "b").from, 60);
+    assert_eq!(layer(&s, "b").duration_in_frames, 60);
+    assert_eq!(layer(&s, "c").from, 120);
+    assert_eq!(layer(&s, "c").duration_in_frames, 30);
+}
+
+#[test]
+fn join_items_handles_reversed_windows_restores_fade_out_and_rejects_mismatched_media() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-join-rev",
+        "name": "JoinRev",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "order": 0},
+                {"id": "a1", "kind": "audio", "visible": true, "order": 1}
+            ],
+            "items": [
+                {"id": "vr", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "speed": 1, "isReversed": true, "fadeIn": 0.25, "fadeOut": 0.5, "embeddedAudioMuted": true},
+                {"id": "ar", "type": "audio", "trackId": "a1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceFps": 30, "speed": 1, "isReversed": true, "audioFadeIn": 0.2, "audioFadeOut": 0.4},
+                {"id": "other", "type": "video", "trackId": "v1", "from": 60, "durationInFrames": 30, "mediaId": "m-other", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "sourceDuration": 60, "speed": 1, "isReversed": true, "embeddedAudioMuted": true}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let expected_frames: Vec<i64> = (0..60).map(|f| source_at(&s, "vr", f)).collect();
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![
+                SplitCut {
+                    item_id: "vr".into(),
+                    frame: 30,
+                    new_item_id: Some("vr-r".into()),
+                },
+                SplitCut {
+                    item_id: "ar".into(),
+                    frame: 30,
+                    new_item_id: Some("ar-r".into()),
+                },
+            ],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    // Joining clips with mismatched media must be rejected.
+    let err = s
+        .apply(
+            Command::JoinItems {
+                composition_id: None,
+                groups: vec![vec!["vr-r".into(), "other".into()]],
+                locked_track_ids: vec![],
+            },
+            None,
+        )
+        .expect_err("mismatched media join must fail");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+
+    run(
+        &mut s,
+        Command::JoinItems {
+            composition_id: None,
+            groups: vec![
+                vec!["vr".into(), "vr-r".into()],
+                vec!["ar".into(), "ar-r".into()],
+            ],
+            locked_track_ids: vec![],
+        },
+    );
+    let rejoined_frames: Vec<i64> = (0..60).map(|f| source_at(&s, "vr", f)).collect();
+    assert_eq!(rejoined_frames, expected_frames);
+    assert!((layer(&s, "vr").fade_out_seconds - 0.5).abs() < 1e-6);
+    assert!((audio_item(&s, "ar").source_start_exact - 0.0).abs() < 1e-6);
+    assert!((audio_item(&s, "ar").fade_out.0 - 0.4).abs() < 1e-6);
+}
+
+#[test]
+fn close_gap_relinks_sync_locked_split_halves_and_ripple_delete_moves_attached_captions() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-sync-relink",
+        "name": "SyncRelink",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "order": 0, "syncLock": true},
+                {"id": "v2", "kind": "video", "visible": true, "order": 1, "syncLock": true},
+                {"id": "a2", "kind": "audio", "visible": true, "order": 2, "syncLock": true},
+                {"id": "cap-t", "kind": "video", "visible": true, "order": 3, "syncLock": false}
+            ],
+            "items": [
+                {"id": "v1-a", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true},
+                {"id": "v1-b", "type": "video", "trackId": "v1", "from": 60, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 60, "sourceEnd": 90, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true},
+                {"id": "v2-span", "type": "video", "trackId": "v2", "from": 0, "durationInFrames": 120, "mediaId": "m2", "sourceStart": 0, "sourceEnd": 120, "sourceFps": 30, "sourceDuration": 120, "linkedGroupId": "grp-2", "embeddedAudioMuted": true},
+                {"id": "a2-span", "type": "audio", "trackId": "a2", "from": 0, "durationInFrames": 120, "mediaId": "m2", "sourceStart": 0, "sourceFps": 30, "linkedGroupId": "grp-2"},
+                {"id": "cap-a", "type": "text", "trackId": "cap-t", "from": 0, "durationInFrames": 25, "text": "A", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "v1-a", "mediaId": "m1"}},
+                {"id": "cap-b", "type": "text", "trackId": "cap-t", "from": 65, "durationInFrames": 20, "text": "B", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "v1-b", "mediaId": "m1"}}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+
+    // CloseGap [30, 60) on v1 splits linked v2-span & a2-span; right halves must get a distinct group!
+    let gap_delta = s
+        .apply(
+            Command::CloseGap {
+                composition_id: None,
+                track_id: "v1".into(),
+                frame: 40,
+                sync_locked_track_ids: vec!["v1".into(), "v2".into(), "a2".into()],
+                locked_track_ids: vec![],
+            },
+            Some(1),
+        )
+        .expect("closeGap");
+    assert_eq!(gap_delta.split_origins.len(), 2);
+    let v2_right_id = gap_delta
+        .split_origins
+        .iter()
+        .find(|(src, _)| src == "v2-span")
+        .expect("v2 split origin")
+        .1
+        .clone();
+    let a2_right_id = gap_delta
+        .split_origins
+        .iter()
+        .find(|(src, _)| src == "a2-span")
+        .expect("a2 split origin")
+        .1
+        .clone();
+    let v2_left_grp = layer(&s, "v2-span").linked_group_id.clone();
+    let v2_right_grp = layer(&s, &v2_right_id).linked_group_id.clone();
+    let a2_right_grp = audio_item(&s, &a2_right_id).linked_group_id.clone();
+    assert_eq!(v2_left_grp.as_deref(), Some("grp-2"));
+    assert!(v2_right_grp.is_some());
+    assert_ne!(v2_right_grp, v2_left_grp);
+    assert_eq!(v2_right_grp, a2_right_grp);
+    // cap-b followed v1-b from 65 -> 35 even though cap-t is not sync-locked!
+    assert_eq!(layer(&s, "cap-b").from, 35);
+
+    // RippleDelete v1-a deletes cap-a and shifts v1-b (30->0) and cap-b (35->5)!
+    run(
+        &mut s,
+        Command::RippleDeleteItems {
+            composition_id: None,
+            item_ids: vec!["v1-a".into()],
+            sync_locked_track_ids: vec![],
+            locked_track_ids: vec![],
+            linked_selection: true,
+        },
+    );
+    assert!(s.project().timeline.layers.iter().all(|l| l.id != "cap-a"));
+    assert_eq!(layer(&s, "v1-b").from, 0);
+    assert_eq!(layer(&s, "cap-b").from, 5);
+}
+
+#[test]
+fn edge_trim_rejects_non_caption_and_unrelated_transition_ids() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-guard",
+        "name": "Guard",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "order": 0},
+                {"id": "v2", "kind": "video", "visible": true, "order": 1}
+            ],
+            "items": [
+                {"id": "a", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true},
+                {"id": "b", "type": "video", "trackId": "v2", "from": 0, "durationInFrames": 20, "mediaId": "m2", "sourceStart": 0, "sourceEnd": 20, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true},
+                {"id": "c", "type": "video", "trackId": "v2", "from": 20, "durationInFrames": 40, "mediaId": "m2", "sourceStart": 20, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true}
+            ],
+            "transitions": [
+                {"id": "tr-bc", "trackId": "v2", "leftClipId": "b", "rightClipId": "c", "type": "crossfade", "presentation": "fade", "durationInFrames": 10}
+            ],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+
+    // Passing a video clip as attached caption must be rejected, never deleted.
+    let err = s
+        .apply(
+            Command::EdgeTrim {
+                composition_id: None,
+                item_id: "a".into(),
+                edge: TrimEdge::Start,
+                delta: 30,
+                linked_item_ids: None,
+                locked_track_ids: vec![],
+                break_transition_ids: vec![],
+                attached_captions: vec![AttachedCaption {
+                    caption_id: "b".into(),
+                    clip_id: "a".into(),
+                }],
+                media_durations: BTreeMap::new(),
+            },
+            Some(1),
+        )
+        .expect_err("non-caption item must be refused");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+    assert_eq!(layer(&s, "b").duration_in_frames, 20);
+
+    // Passing an unrelated transition in break_transition_ids must be rejected.
+    let err = s
+        .apply(
+            Command::EdgeTrim {
+                composition_id: None,
+                item_id: "a".into(),
+                edge: TrimEdge::End,
+                delta: -10,
+                linked_item_ids: None,
+                locked_track_ids: vec![],
+                break_transition_ids: vec!["tr-bc".into()],
+                attached_captions: vec![],
+                media_durations: BTreeMap::new(),
+            },
+            Some(1),
+        )
+        .expect_err("unrelated transition must be refused");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+    assert_eq!(s.project().timeline.transitions.len(), 1);
+}
+
+#[test]
+fn slide_reversed_fractional_continuity_at_single_frame_24_in_30() {
+    let rev_clip = r#"{"id":"v1","type":"video","trackId":"v1","from":0,"durationInFrames":90,"mediaId":"m1","sourceStart":28,"sourceEnd":100,"sourceFps":24,"sourceDuration":200,"speed":1,"isReversed":true,"embeddedAudioMuted":true,"originId":"take-rev"}"#;
+    let mut base = session(&[rev_clip.into()]);
+    let expected_full: Vec<i64> = (0..90).map(|f| source_at(&base, "v1", f)).collect();
+    run(
+        &mut base,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![
+                SplitCut {
+                    item_id: "v1".into(),
+                    frame: 30,
+                    new_item_id: Some("v1-m".into()),
+                },
+                SplitCut {
+                    item_id: "v1".into(),
+                    frame: 60,
+                    new_item_id: Some("v1-r".into()),
+                },
+            ],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    let split_json = base.to_json().expect("split json");
+    for delta in [1, -1, 11, -11] {
+        let mut s = Session::from_json(&split_json, 1).expect("parse");
+        run(&mut s, slide("v1-m", delta, &[]));
+        let l_end = layer(&s, "v1").duration_in_frames;
+        let m_from = layer(&s, "v1-m").from;
+        let m_end = m_from + layer(&s, "v1-m").duration_in_frames;
+        assert_eq!(m_from, l_end);
+        for f in 0..l_end {
+            assert_eq!(
+                source_at(&s, "v1", f),
+                expected_full[f as usize],
+                "delta {delta} left f={f}"
+            );
+        }
+        for f in m_from..m_end {
+            assert_eq!(
+                source_at(&s, "v1-m", f),
+                expected_full[f as usize],
+                "delta {delta} mid f={f}"
+            );
+        }
+        for f in m_end..90 {
+            assert_eq!(
+                source_at(&s, "v1-r", f),
+                expected_full[f as usize],
+                "delta {delta} right f={f}"
+            );
+        }
+    }
+}
+
+#[test]
+fn split_items_blocks_cut_inside_overlapping_transition_window() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-ov",
+        "name": "Overlap",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0}],
+            "items": [
+                {"id": "a", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true},
+                {"id": "b", "type": "video", "trackId": "v1", "from": 40, "durationInFrames": 60, "mediaId": "m2", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "embeddedAudioMuted": true}
+            ],
+            "transitions": [
+                {"id": "tr1", "trackId": "v1", "leftClipId": "a", "rightClipId": "b", "type": "crossfade", "presentation": "fade", "durationInFrames": 20, "alignment": 0.5}
+            ],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    // Frame 45 is inside the actual [40, 60) overlap even though nominal left_portion is 10 (50..60).
+    let err = s
+        .apply(
+            Command::SplitItems {
+                composition_id: None,
+                cuts: vec![SplitCut {
+                    item_id: "a".into(),
+                    frame: 45,
+                    new_item_id: Some("a-r".into()),
+                }],
+                locked_track_ids: vec![],
+                split_group_ids: None,
+            },
+            Some(1),
+        )
+        .expect_err("split inside overlap window must be refused");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+    // Frame 35 is outside [40, 60) and succeeds.
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![SplitCut {
+                item_id: "a".into(),
+                frame: 35,
+                new_item_id: Some("a-r".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(layer(&s, "a").duration_in_frames, 35);
+}
+
+#[test]
+fn reversed_clip_from_source_zero_with_step_lt_one_splits_and_head_trims() {
+    // 0.5x reversed clip starting at sourceStart 0 with duration 5 (floor sourceEnd = 2):
+    // splitting at frame 2 and head-trimming must succeed rather than failing on floored tail.
+    let slow_rev = r#"{"id":"v1","type":"video","trackId":"v1","from":0,"durationInFrames":5,"mediaId":"m1","sourceStart":0,"sourceEnd":2,"sourceFps":30,"sourceDuration":60,"speed":0.5,"isReversed":true,"embeddedAudioMuted":true}"#;
+    let mut s = session(&[slow_rev.into()]);
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![SplitCut {
+                item_id: "v1".into(),
+                frame: 2,
+                new_item_id: Some("v1-r".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(layer(&s, "v1").duration_in_frames, 2);
+    assert_eq!(layer(&s, "v1-r").duration_in_frames, 3);
+
+    // 24-in-30 reversed clip starting at sourceStart 0: head trim must succeed too.
+    let rate_rev = r#"{"id":"v2","type":"video","trackId":"v1","from":0,"durationInFrames":11,"mediaId":"m1","sourceStart":0,"sourceEnd":8,"sourceFps":24,"sourceDuration":60,"speed":1,"isReversed":true,"embeddedAudioMuted":true}"#;
+    let mut s2 = session(&[rate_rev.into()]);
+    run(
+        &mut s2,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "v2".into(),
+            edge: TrimEdge::Start,
+            delta: 3,
+            linked_item_ids: None,
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert_eq!(layer(&s2, "v2").from, 3);
+    assert_eq!(layer(&s2, "v2").duration_in_frames, 8);
+}
+
+#[test]
+fn edge_trim_clamps_before_overlapping_kept_transition_partner() {
+    let mut s = Session::from_json(
+        &crossfaded(
+            &[
+                video("a", "v1", 0, 60, 0, 30.0, 200),
+                video("b", "v1", 60, 60, 60, 30.0, 200),
+            ],
+            20,
+            Some(0.5),
+            FPS,
+        ),
+        1,
+    )
+    .expect("parse");
+    let err = s
+        .apply(
+            Command::EdgeTrim {
+                composition_id: None,
+                item_id: "a".into(),
+                edge: TrimEdge::End,
+                delta: 10,
+                linked_item_ids: Some(vec![]),
+                locked_track_ids: vec![],
+                break_transition_ids: vec![],
+                attached_captions: vec![],
+                media_durations: BTreeMap::new(),
+            },
+            Some(1),
+        )
+        .expect_err("extending end over adjacent transition partner must clamp to 0");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+    assert_eq!(layer(&s, "a").duration_in_frames, 60);
+}
+
+#[test]
+fn set_motion_blur_and_smooth_edit_batch_undo_in_one_step() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-smooth-batch",
+        "name": "SmoothBatch",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [{"id": "v1", "kind": "video", "visible": true, "order": 0}],
+            "items": [
+                {"id": "v1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 120, "speed": 1}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    run(
+        &mut s,
+        Command::Batch {
+            composition_id: None,
+            commands: vec![
+                Command::SetSpeedCurve {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    keys: Some(vec![
+                        crate::timeline::speed::SpeedKey {
+                            frame: 0,
+                            speed: 2.0,
+                            ease: Some(crate::timeline::speed::Ease::EaseOut),
+                            ease_slice: None,
+                        },
+                        crate::timeline::speed::SpeedKey {
+                            frame: 30,
+                            speed: 0.5,
+                            ease: Some(crate::timeline::speed::Ease::EaseIn),
+                            ease_slice: None,
+                        },
+                        crate::timeline::speed::SpeedKey {
+                            frame: 60,
+                            speed: 2.0,
+                            ease: None,
+                            ease_slice: None,
+                        },
+                    ]),
+                    linked_item_ids: Some(vec![]),
+                    locked_track_ids: vec![],
+                },
+                Command::SetMotionBlur {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    motion_blur: Some(crate::commands::MotionBlurPatch {
+                        shutter_degrees: 180.0,
+                        smooth_slow_motion: Some("optical-flow".into()),
+                        flow_detail: None,
+                        flow_edges: None,
+                    }),
+                },
+                Command::ClearKeyframeLane {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    property: "width".into(),
+                },
+                Command::SetKeyframe {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    property: "width".into(),
+                    frame: 0.0,
+                    value: crate::commands::CommandPropertyValue::Scalar(1280.0),
+                    easing: "ease-in-out".into(),
+                },
+            ],
+        },
+    );
+    let Content::Video { motion_blur, .. } = &layer(&s, "v1").content else {
+        panic!("expected video");
+    };
+    assert!(motion_blur.is_some());
+    assert_eq!(
+        motion_blur.as_ref().and_then(|m| m.smooth_slow_motion),
+        Some(crate::timeline::motion_blur::SmoothSlowMotion::OpticalFlow)
+    );
+    assert!(s.project().timeline.keyframes.contains_key("v1"));
+    s.undo(None).expect("single undo restores everything");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}
+
+#[test]
+fn rate_stretch_overlap_only_preserves_upstream_and_shifts_attached_captions() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-rs-cap",
+        "name": "RsCap",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "order": 0},
+                {"id": "c1", "kind": "video", "visible": true, "order": 1}
+            ],
+            "items": [
+                {"id": "up1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 20, "mediaId": "m0", "sourceStart": 0, "sourceEnd": 20, "sourceFps": 30, "sourceDuration": 60, "embeddedAudioMuted": true},
+                {"id": "up2", "type": "video", "trackId": "v1", "from": 10, "durationInFrames": 20, "mediaId": "m0", "sourceStart": 0, "sourceEnd": 20, "sourceFps": 30, "sourceDuration": 60, "embeddedAudioMuted": true},
+                {"id": "mid", "type": "video", "trackId": "v1", "from": 40, "durationInFrames": 30, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "sourceDuration": 60, "embeddedAudioMuted": true},
+                {"id": "after", "type": "video", "trackId": "v1", "from": 70, "durationInFrames": 30, "mediaId": "m2", "sourceStart": 0, "sourceEnd": 30, "sourceFps": 30, "sourceDuration": 60, "embeddedAudioMuted": true},
+                {"id": "cap", "type": "text", "trackId": "c1", "from": 75, "durationInFrames": 15, "text": "Hi", "textRole": "caption", "captionSource": {"type": "transcript", "clipId": "after", "mediaId": "m2"}}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    run(
+        &mut s,
+        Command::RateStretch {
+            composition_id: None,
+            targets: vec![crate::commands::RateStretchTarget {
+                item_id: "mid".into(),
+                new_from: 40,
+                new_duration: 60,
+                new_speed: 0.5,
+                linked_item_ids: Some(vec![]),
+                keep_speed_curve: false,
+            }],
+            ripple_mode: crate::commands::RateStretchRippleMode::OverlapOnly,
+            locked_track_ids: vec![],
+        },
+    );
+    // Upstream pre-existing overlap (up1 [0,20), up2 [10,30)) must NOT be touched!
+    assert_eq!(layer(&s, "up2").from, 10);
+    // Downstream `after` pushed 70 -> 100 and its attached `cap` followed 75 -> 105!
+    assert_eq!(layer(&s, "after").from, 100);
+    assert_eq!(layer(&s, "cap").from, 105);
 }

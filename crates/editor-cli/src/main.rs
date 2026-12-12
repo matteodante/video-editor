@@ -810,7 +810,7 @@ fn render(
                 })?;
                 videos_used.insert(media_id.clone(), file.clone());
             }
-            Content::Image { media_id } => {
+            Content::Image { media_id, .. } => {
                 if !pictures.contains_key(media_id) {
                     let file = resolved_media.get(media_id).ok_or_else(|| {
                         format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
@@ -1834,39 +1834,24 @@ fn apply_commands_to_file(
         } else {
             let cmd: Command = serde_json::from_value(normalize_command_json(item_val))
                 .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
-            if let Command::SetProjectMetadata {
-                color_management: Some(Some(settings)),
-                ..
-            } = &cmd
-            {
-                settings
-                    .check()
-                    .and_then(|()| editor_engine::color_kit::check_settings(settings))
-                    .map_err(|reason| {
-                        structured_session_error(editor_core::commands::SessionError::Invalid {
-                            reason,
-                        })
-                    })?;
-            }
-            let is_patch = matches!(&cmd, Command::ApplyJsonPatch { .. });
-            let prev_cm = is_patch
+            validate_cli_command_ocio_pre(&cmd)?;
+            let may_change_cm = cli_command_may_change_color_management(&cmd);
+            let prev_cm = may_change_cm
                 .then(|| session.project().color_management.clone())
                 .flatten();
             let delta = session
                 .apply(cmd, step_base)
                 .map_err(structured_session_error)?;
-            if is_patch
+            if may_change_cm
                 && let Some(settings) = &session.project().color_management
                 && prev_cm.as_ref() != Some(settings)
-            {
-                settings
+                && let Err(reason) = settings
                     .check()
                     .and_then(|()| editor_engine::color_kit::check_settings(settings))
-                    .map_err(|reason| {
-                        structured_session_error(editor_core::commands::SessionError::Invalid {
-                            reason,
-                        })
-                    })?;
+            {
+                return Err(structured_session_error(
+                    editor_core::commands::SessionError::Invalid { reason },
+                ));
             }
             deltas.push(delta);
         }
@@ -1905,6 +1890,41 @@ fn apply_commands_to_file(
         deltas: if is_batch { Some(deltas) } else { None },
         written: dest.is_some(),
     })
+}
+
+fn validate_cli_command_ocio_pre(cmd: &Command) -> Result<(), CliError> {
+    match cmd {
+        Command::SetProjectMetadata {
+            color_management: Some(Some(settings)),
+            ..
+        } => settings
+            .check()
+            .and_then(|()| editor_engine::color_kit::check_settings(settings))
+            .map_err(|reason| {
+                structured_session_error(editor_core::commands::SessionError::Invalid { reason })
+            }),
+        Command::Batch { commands, .. } => {
+            for sub in commands {
+                validate_cli_command_ocio_pre(sub)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn cli_command_may_change_color_management(cmd: &Command) -> bool {
+    match cmd {
+        Command::ApplyJsonPatch { .. }
+        | Command::SetProjectMetadata {
+            color_management: Some(_),
+            ..
+        } => true,
+        Command::Batch { commands, .. } => {
+            commands.iter().any(cli_command_may_change_color_management)
+        }
+        _ => false,
+    }
 }
 
 fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {

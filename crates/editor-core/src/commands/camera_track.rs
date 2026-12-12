@@ -180,6 +180,8 @@ fn build_spawned_layer(
                 motion: None,
                 animators: Vec::new(),
                 path: None,
+                text_role: None,
+                caption_source: None,
             };
             (Content::Text(style), None, 0u32, None)
         }
@@ -563,6 +565,7 @@ pub(super) fn apply_inverse(
         affected_item_ids: affected,
         affected_frame_ranges: Vec::new(),
         transition_breakages: Vec::new(),
+        split_origins: Vec::new(),
     })
 }
 

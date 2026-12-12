@@ -163,6 +163,8 @@ pub fn resolve_subtitle_text(
         motion: None,
         animators: Vec::new(),
         path: None,
+        text_role: None,
+        caption_source: None,
     })
 }
 

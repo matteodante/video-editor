@@ -194,6 +194,13 @@ pub enum VAlign {
     Bottom,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptionSource {
+    pub kind: String,
+    pub clip_id: String,
+    pub media_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
     pub text: String,
@@ -219,6 +226,10 @@ pub struct TextStyle {
     /// Stacked over the preset motion, top to bottom.
     pub animators: Vec<crate::text_animator::TextAnimator>,
     pub path: Option<crate::text_animator::TextPath>,
+    /// Optional semantic role (e.g. `"caption"` or `"title"`).
+    pub text_role: Option<String>,
+    /// Optional provenance binding generated captions to their source clip and media.
+    pub caption_source: Option<CaptionSource>,
 }
 
 impl TextStyle {
@@ -1253,6 +1264,8 @@ mod tests {
             motion: None,
             animators: Vec::new(),
             path: None,
+            text_role: None,
+            caption_source: None,
         };
         let laid = layout(&style, 50.0, 200.0, &MonoMeasurer);
         assert!(
@@ -1323,6 +1336,8 @@ mod tests {
             motion: None,
             animators: Vec::new(),
             path: None,
+            text_role: None,
+            caption_source: None,
         };
         let laid = layout(&style, 500.0, 200.0, &MonoMeasurer);
         assert_eq!(laid.lines.len(), 1);
@@ -1390,6 +1405,8 @@ mod tests {
             motion: None,
             animators: Vec::new(),
             path: None,
+            text_role: None,
+            caption_source: None,
         };
         let laid = layout(&style, 600.0, 200.0, &MonoMeasurer);
         assert_eq!(laid.lines.len(), 1);

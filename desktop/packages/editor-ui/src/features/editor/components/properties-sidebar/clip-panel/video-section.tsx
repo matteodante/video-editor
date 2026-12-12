@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Crop, RotateCcw, Video } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -11,12 +11,11 @@ import type { CropSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
 import {
   applyAutoKeyframeOperations,
-  rateStretchItemWithoutHistory,
+  rateStretchItems,
   resetSpeedWithRipple,
   updateItem,
   useItemsStore,
   useKeyframesStore,
-  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
@@ -302,22 +301,23 @@ export function VideoSection({ items }: VideoSectionProps) {
       ),
     [cropItems],
   )
-  const speedDragActiveRef = useRef(false)
+  const [draftSpeed, setDraftSpeed] = useState<number | null>(null)
 
-  const applySpeedChangeWithoutHistory = useCallback(
+  const commitSpeedChange = useCallback(
     (newSpeed: number) => {
+      setDraftSpeed(null)
       const roundedSpeed = Math.round(newSpeed * 100) / 100
       const clampedSpeed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed))
 
       const { items: currentItems } = useItemsStore.getState()
       const { fps } = useTimelineSettingsStore.getState()
-      currentItems
+      const targets = currentItems
         .filter(
           (item: TimelineItem): item is VideoItem | AudioItem =>
             (item.type === 'video' || item.type === 'audio') &&
             rateStretchableIds.includes(item.id),
         )
-        .forEach((item: VideoItem | AudioItem) => {
+        .map((item: VideoItem | AudioItem) => {
           const currentSpeed = item.speed || 1
           const sourceFps = item.sourceFps ?? fps
           const effectiveSourceFrames =
@@ -326,49 +326,28 @@ export function VideoSection({ items }: VideoSectionProps) {
               : timelineToSourceFrames(item.durationInFrames, currentSpeed, fps, sourceFps)
           const newDuration = Math.max(
             1,
-            sourceToTimelineFrames(effectiveSourceFrames, clampedSpeed, sourceFps, fps),
+            Math.round(sourceToTimelineFrames(effectiveSourceFrames, clampedSpeed, sourceFps, fps)),
           )
-          rateStretchItemWithoutHistory(item.id, item.from, newDuration, clampedSpeed)
+          return {
+            item_id: item.id,
+            new_from: Math.max(0, Math.round(item.from)),
+            new_duration: newDuration,
+            new_speed: clampedSpeed,
+            keep_speed_curve: false,
+          }
         })
 
-      return clampedSpeed
+      void rateStretchItems(targets, 'always', {
+        type: 'RATE_STRETCH_ITEM',
+        payload: { ids: rateStretchableIds, newSpeed: clampedSpeed },
+      })
     },
     [rateStretchableIds],
   )
 
-  const commitSpeedChange = useCallback(
-    (newSpeed: number) => {
-      if (!speedDragActiveRef.current) {
-        useSessionStore.getState().beginTransaction()
-      }
-      const clampedSpeed = applySpeedChangeWithoutHistory(newSpeed)
-      useSessionStore.getState().commitTransaction({
-        type: 'RATE_STRETCH_ITEM',
-        payload: { ids: rateStretchableIds, newSpeed: clampedSpeed },
-      })
-      speedDragActiveRef.current = false
-    },
-    [applySpeedChangeWithoutHistory, rateStretchableIds],
-  )
-
-  const handleSpeedLiveChange = useCallback(
-    (newSpeed: number) => {
-      if (!speedDragActiveRef.current) {
-        speedDragActiveRef.current = true
-        useSessionStore.getState().beginTransaction()
-      }
-      applySpeedChangeWithoutHistory(newSpeed)
-    },
-    [applySpeedChangeWithoutHistory],
-  )
-
-  useEffect(() => {
-    return () => {
-      if (speedDragActiveRef.current) {
-        speedDragActiveRef.current = false
-        useSessionStore.getState().rollbackTransaction()
-      }
-    }
+  const handleSpeedLiveChange = useCallback((newSpeed: number) => {
+    const roundedSpeed = Math.round(newSpeed * 100) / 100
+    setDraftSpeed(Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed)))
   }, [])
 
   const commitPreviewClear = useCallback(() => {
@@ -541,7 +520,8 @@ export function VideoSection({ items }: VideoSectionProps) {
   }, [commitCropSoftness, cropItems, resolvedCropStatesByItem])
 
   const handleResetSpeed = useCallback(() => {
-    resetSpeedWithRipple(rateStretchableIds)
+    setDraftSpeed(null)
+    void resetSpeedWithRipple(rateStretchableIds)
   }, [rateStretchableIds])
 
   const handleResetFadeIn = useCallback(() => {
@@ -577,7 +557,7 @@ export function VideoSection({ items }: VideoSectionProps) {
           <PropertyRow label={t('editor.videoSection.speed')}>
             <div className="flex items-center gap-1 w-full">
               <SliderInput
-                value={speed}
+                value={draftSpeed ?? speed}
                 onChange={commitSpeedChange}
                 onLiveChange={handleSpeedLiveChange}
                 min={MIN_SPEED}

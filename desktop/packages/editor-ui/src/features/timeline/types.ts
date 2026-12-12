@@ -73,9 +73,9 @@ export interface TimelineActions {
   addItemOnNewTrack: (item: TimelineItem, tracks: TimelineTrack[]) => void
   updateItem: (id: string, updates: Partial<TimelineItem>) => void
   removeItems: (ids: string[]) => void
-  rippleDeleteItems: (ids: string[]) => void
+  rippleDeleteItems: (ids: string[]) => Promise<void>
   reverseItems: (ids: string[]) => void
-  closeGapAtPosition: (trackId: string, frame: number) => void
+  closeGapAtPosition: (trackId: string, frame: number) => Promise<void>
   closeAllGapsOnTrack: (trackId: string) => void
   toggleSnap: () => void
   toggleAudioSkimming: () => void
@@ -103,9 +103,9 @@ export interface TimelineActions {
     rangesByMediaId: SourceRangesByMediaId,
     label: SourceRangeCutLabel,
   ) => Promise<SourceRangeCutResult>
-  joinItems: (itemIds: string[]) => void
-  rateStretchItem: (id: string, newFrom: number, newDuration: number, newSpeed: number) => void
-  resetSpeedWithRipple: (itemIds: string[]) => void
+  joinItems: (itemIds: string[]) => Promise<void>
+  rateStretchItem: (id: string, newFrom: number, newDuration: number, newSpeed: number) => Promise<void>
+  resetSpeedWithRipple: (itemIds: string[]) => Promise<void>
   setInPoint: (frame: number) => void
   setOutPoint: (frame: number) => void
   clearInOutPoints: () => void

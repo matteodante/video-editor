@@ -28,10 +28,13 @@
 //! `source_in`/`source_out`, `source_duration`, `media_durations` and the slip
 //! `delta` are source frames at the media's own frame rate.
 
+mod editorial;
 #[cfg(test)]
 mod interchange_tests;
 #[cfg(test)]
 mod tests;
+
+pub use editorial::{RateStretchRippleMode, RateStretchTarget};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -923,7 +926,7 @@ pub(super) fn retime_video(
             )));
         }
         let last_pos = next_end.sub(&step.mul(&frac(frames - 1)));
-        if !last_pos.num.is_positive() {
+        if advance + frames > old_frames && !last_pos.num.is_positive() {
             return Err(invalid(format!(
                 "clip `{id}` would run past source frame 0"
             )));
@@ -1412,6 +1415,72 @@ impl AnyItem {
         }
     }
 
+    /// Exact fractional range of slip deltas (in source frames of the slip anchor) that keeps the
+    /// item inside its media. `ratio` converts anchor frames to this item's frames.
+    fn slip_bounds_frac(
+        &self,
+        ratio: &Fraction,
+        ctx: Ctx<'_>,
+        media: &BTreeMap<String, f64>,
+    ) -> Result<(Fraction, Option<Fraction>), SessionError> {
+        let frames = self.frames();
+        match self {
+            Self::Layer(l) => match &l.content {
+                Content::Video { media_id, clip, .. } => {
+                    let window = video_window(clip, ctx.rate, &l.id)?;
+                    let len = known_length(clip.source_duration)
+                        .or_else(|| known_length(media.get(media_id).copied()));
+                    if window.reversed {
+                        let step = window.step_at(0);
+                        // Strict lower bound: last_pos = anchor + delta - step*(frames-1) > 0.
+                        // Keep a tiny rational margin? No, callers check strictly > min_delta or >= lo.
+                        let min_delta = step.mul(&frac(frames - 1)).sub(&window.anchor);
+                        let lo = frac_div(&min_delta, ratio);
+                        let hi = len.map(|len| frac_div(&frac(len).sub(&window.anchor), ratio));
+                        return Ok((lo, hi));
+                    }
+                    let lo = frac_div(&window.anchor.mul(&frac(-1)), ratio);
+                    let last = window.position(frames - 1);
+                    let hi = len.map(|len| frac_div(&frac(len).sub(&last), ratio));
+                    Ok((lo, hi))
+                }
+                Content::Composition { id, .. } => {
+                    let (start, step) = composition_window(l, ctx)?;
+                    let r = fraction_to_f64(ratio);
+                    let lo_f = -start / r;
+                    let last = start + (frames - 1) as f64 * step;
+                    let hi_f = ctx.compositions.get(id).map(|c| (c.1 as f64 - last) / r);
+                    let to_frac = |v: f64| -> Fraction {
+                        let scaled = (v * 1_000_000.0).round() as i64;
+                        Fraction::new(scaled, 1_000_000i64)
+                    };
+                    Ok((to_frac(lo_f), hi_f.map(to_frac)))
+                }
+                _ => Err(invalid(format!(
+                    "item `{}` has no source media to slip",
+                    l.id
+                ))),
+            },
+            Self::Audio(a) => {
+                let window = audio_window(a, ctx)?;
+                let r = fraction_to_f64(ratio);
+                let lo_f = -window.start / r;
+                let last = window.start + (frames - 1) as f64 * window.step;
+                let hi_f = known_length(media.get(&a.media_id).copied())
+                    .map(|len| (len as f64 - last) / r);
+                let to_frac = |v: f64| -> Fraction {
+                    let scaled = (v * 1_000_000.0).round() as i64;
+                    Fraction::new(scaled, 1_000_000i64)
+                };
+                Ok((to_frac(lo_f), hi_f.map(to_frac)))
+            }
+            other => Err(invalid(format!(
+                "item `{}` has no source media to slip",
+                other.id()
+            ))),
+        }
+    }
+
     /// Range of slip deltas (in source frames of the slip anchor) that keeps the
     /// item inside its media. `ratio` converts anchor frames to this item's frames.
     fn slip_bounds(
@@ -1637,6 +1706,9 @@ struct Draft<'a> {
     tracks: BTreeSet<String>,
     new_tracks: Vec<Track>,
     remove_transitions: HashSet<String>,
+    transition_remaps: HashMap<String, String>,
+    keyframe_overrides: HashMap<String, Option<ItemKeyframes>>,
+    join_merges: Vec<(String, Vec<String>)>,
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
 }
@@ -1680,6 +1752,9 @@ impl<'a> Draft<'a> {
             tracks,
             new_tracks: Vec::new(),
             remove_transitions: HashSet::new(),
+            transition_remaps: HashMap::new(),
+            keyframe_overrides: HashMap::new(),
+            join_merges: Vec::new(),
             ctx,
             ids,
         }
@@ -2450,6 +2525,7 @@ fn fresh_visual(
     let content = match src.kind {
         EditSourceKind::Image => Content::Image {
             media_id: src.media_id.clone(),
+            speed: None,
         },
         EditSourceKind::Lottie => {
             source_size = Some(lottie_size(src));
@@ -2588,7 +2664,30 @@ fn is_in_transition_overlap(
     relative_frame: i64,
     item_duration: i64,
 ) -> bool {
+    let item_from = item_meta(tl, item_id)
+        .map(|(_, _, from, _)| from)
+        .unwrap_or(0);
+    let abs_frame = (item_from + relative_frame) as f64;
+    if !tl.windows.is_empty() {
+        return tl.windows.iter().any(|w| {
+            tl.transitions.get(w.transition).is_some_and(|t| {
+                (t.left_clip_id == item_id || t.right_clip_id == item_id)
+                    && abs_frame >= w.start_frame
+                    && abs_frame < w.end_frame
+            })
+        });
+    }
     tl.transitions.iter().any(|t| {
+        if t.left_clip_id != item_id && t.right_clip_id != item_id {
+            return false;
+        }
+        if let (Some((_, _, _, left_end)), Some((_, _, right_from, _))) = (
+            item_meta(tl, &t.left_clip_id),
+            item_meta(tl, &t.right_clip_id),
+        ) && right_from < left_end
+        {
+            return abs_frame >= right_from as f64 && abs_frame < left_end as f64;
+        }
         let safe_dur = (t.duration_in_frames.floor() as i64).max(1);
         let align = t.alignment.unwrap_or(0.5).clamp(0.0, 1.0);
         let left_portion = (safe_dur as f64 * align).floor() as i64;
@@ -2645,9 +2744,19 @@ fn plan_split_items<'a>(
             .or_default()
             .push((cut.frame, cut.new_item_id.as_deref()));
     }
+    for layer in &tl.layers {
+        if let Content::Text(ts) = &layer.content
+            && let Some(cs) = &ts.caption_source
+            && cuts_by_item.contains_key(cs.clip_id.as_str())
+            && !req.locked.iter().any(|l| l == &layer.track_id)
+        {
+            tracks.insert(layer.track_id.clone());
+        }
+    }
     let mut draft = Draft::load(tl, tracks, ctx, ids);
     let mut left_cut_count_by_group: HashMap<String, usize> = HashMap::new();
     let mut left_cut_ids_by_group: HashMap<String, Vec<String>> = HashMap::new();
+    let cut_source_ids: HashSet<String> = cuts_by_item.keys().map(|k| (*k).to_owned()).collect();
     for (item_id, mut cuts) in cuts_by_item {
         cuts.sort_by_key(|a| std::cmp::Reverse(a.0));
         for pair in cuts.windows(2) {
@@ -2671,6 +2780,49 @@ fn plan_split_items<'a>(
         }
     }
     draft.relink_split_halves(tl, req.split_groups)?;
+    // Remap captionSource.clipId for captions whose clip was split onto whichever half spans them.
+    let mut pieces_by_orig: HashMap<String, Vec<(i64, i64, String)>> = HashMap::new();
+    for entry in &draft.entries {
+        let orig = match &entry.origin {
+            Origin::Existing if cut_source_ids.contains(entry.item.id()) => {
+                Some(entry.item.id().to_owned())
+            }
+            Origin::SplitFrom(src) if cut_source_ids.contains(src) => Some(src.clone()),
+            _ => None,
+        };
+        if let Some(orig) = orig {
+            pieces_by_orig.entry(orig).or_default().push((
+                entry.item.start(),
+                entry.item.end(),
+                entry.item.id().to_owned(),
+            ));
+        }
+    }
+    for pieces in pieces_by_orig.values_mut() {
+        pieces.sort_by_key(|p| p.0);
+    }
+    for entry in &mut draft.entries {
+        if let AnyItem::Layer(l) = &mut entry.item
+            && let Content::Text(ts) = &mut l.content
+            && let Some(cs) = &mut ts.caption_source
+            && let Some(pieces) = pieces_by_orig.get(&cs.clip_id)
+        {
+            let cap_start = l.from;
+            let target = pieces
+                .iter()
+                .find(|(s, e, _)| cap_start >= *s && cap_start < *e)
+                .or_else(|| {
+                    if cap_start >= pieces.last().map_or(0, |p| p.1) {
+                        pieces.last()
+                    } else {
+                        pieces.first()
+                    }
+                });
+            if let Some((_, _, new_clip_id)) = target {
+                cs.clip_id.clone_from(new_clip_id);
+            }
+        }
+    }
     // If only one item from a linked group was split (e.g. linked selection off), unlink both
     // that lone left half and its right halves from the untouched partner.
     for (group, count) in left_cut_count_by_group {
@@ -2707,10 +2859,19 @@ fn plan_edge_trim<'a>(
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
 ) -> Result<Draft<'a>, SessionError> {
+    let members = member_ids(req.item_id, req.linked);
+    let member_set: HashSet<&str> = members.iter().map(String::as_str).collect();
     let mut break_set: HashSet<String> = HashSet::with_capacity(req.break_transitions.len());
     for id in req.break_transitions {
-        if !tl.transitions.iter().any(|t| t.id == *id) {
+        let Some(t) = tl.transitions.iter().find(|t| t.id == *id) else {
             return Err(not_found(format!("transition `{id}`")));
+        };
+        if !member_set.contains(t.left_clip_id.as_str())
+            && !member_set.contains(t.right_clip_id.as_str())
+        {
+            return Err(invalid(format!(
+                "edgeTrim: transition `{id}` is not attached to any trimmed item"
+            )));
         }
         break_set.insert(id.clone());
     }
@@ -2723,14 +2884,48 @@ fn plan_edge_trim<'a>(
         )));
     }
     check_media(req.media)?;
-    let members = member_ids(req.item_id, req.linked);
     let member_tracks = member_tracks(tl, &members, req.locked, false)?;
     let mut tracks: BTreeSet<String> = member_tracks.iter().cloned().collect();
     for cap in req.attached_captions {
-        if let Some((_, track, _, _)) = item_meta(tl, &cap.caption_id)
-            && !req.locked.iter().any(|l| l == track)
-        {
-            tracks.insert(track.to_owned());
+        if !member_set.contains(cap.clip_id.as_str()) {
+            continue;
+        }
+        if member_set.contains(cap.caption_id.as_str()) {
+            return Err(invalid(format!(
+                "edgeTrim: caption `{}` cannot also be a trimmed clip",
+                cap.caption_id
+            )));
+        }
+        let Some(layer) = tl.layers.iter().find(|l| l.id == cap.caption_id) else {
+            // Ignore missing/already-removed caption IDs, but reject non-layer items.
+            if item_meta(tl, &cap.caption_id).is_some() {
+                return Err(invalid(format!(
+                    "edgeTrim: attached caption `{}` is not a caption text layer",
+                    cap.caption_id
+                )));
+            }
+            continue;
+        };
+        let valid_caption = match &layer.content {
+            Content::Text(ts) => {
+                let is_caption =
+                    ts.text_role.as_deref() == Some("caption") || ts.caption_source.is_some();
+                let source_matches = ts
+                    .caption_source
+                    .as_ref()
+                    .is_none_or(|src| src.clip_id == cap.clip_id);
+                is_caption && source_matches
+            }
+            _ => false,
+        };
+        if !valid_caption {
+            return Err(invalid(format!(
+                "edgeTrim: item `{}` is not a caption attached to clip `{}`",
+                cap.caption_id, cap.clip_id
+            )));
+        }
+        if !req.locked.iter().any(|l| l == &layer.track_id) {
+            tracks.insert(layer.track_id.clone());
         }
     }
     let mut draft = Draft::load(tl, tracks, ctx, ids);
@@ -2741,20 +2936,6 @@ fn plan_edge_trim<'a>(
         let start = item.start();
         let end = item.end();
         let track = item.track();
-        let transition_linked: HashSet<&str> = tl
-            .transitions
-            .iter()
-            .filter(|t| !break_set.contains(&t.id))
-            .filter_map(|t| {
-                if t.left_clip_id == *id {
-                    Some(t.right_clip_id.as_str())
-                } else if t.right_clip_id == *id {
-                    Some(t.left_clip_id.as_str())
-                } else {
-                    None
-                }
-            })
-            .collect();
         match req.edge {
             TrimEdge::Start => {
                 hi = hi.min(frames - 1);
@@ -2764,7 +2945,7 @@ fn plan_edge_trim<'a>(
                 }
                 for other in &draft.entries {
                     let o = &other.item;
-                    if o.id() == *id || o.track() != track || transition_linked.contains(o.id()) {
+                    if o.id() == *id || o.track() != track {
                         continue;
                     }
                     if o.end() <= start {
@@ -2779,7 +2960,7 @@ fn plan_edge_trim<'a>(
                 }
                 for other in &draft.entries {
                     let o = &other.item;
-                    if o.id() == *id || o.track() != track || transition_linked.contains(o.id()) {
+                    if o.id() == *id || o.track() != track {
                         continue;
                     }
                     if o.start() >= end {
@@ -3361,17 +3542,10 @@ struct StoredWindow<'a> {
     /// last frame reaches.
     end: Option<f64>,
     speed: f64,
-    fps: f64,
     reversed: bool,
-    /// Its media's length in source frames, when known.
-    length: Option<f64>,
 }
 
-fn stored_window<'a>(
-    item: &'a AnyItem,
-    ctx: Ctx<'_>,
-    media: &BTreeMap<String, f64>,
-) -> Option<StoredWindow<'a>> {
+fn stored_window<'a>(item: &'a AnyItem, ctx: Ctx<'_>) -> Option<StoredWindow<'a>> {
     match item {
         AnyItem::Layer(l) => match &l.content {
             Content::Video { media_id, clip, .. } => Some(StoredWindow {
@@ -3388,17 +3562,12 @@ fn stored_window<'a>(
                     clip.timing.source_end
                 },
                 speed: clip.timing.speed.unwrap_or(1.0),
-                fps: clip.source_fps.unwrap_or(ctx.fps),
                 reversed: clip.timing.reversed,
-                length: clip
-                    .source_duration
-                    .or_else(|| media.get(media_id.as_str()).copied()),
             }),
             Content::Composition {
                 id,
                 source_start,
                 speed,
-                source_fps,
                 ..
             } => Some(StoredWindow {
                 source: id,
@@ -3407,26 +3576,18 @@ fn stored_window<'a>(
                     .ok()
                     .map(|reach| (*source_start + reach) as f64),
                 speed: *speed,
-                fps: ctx.inner_fps(*source_fps, id),
                 reversed: false,
-                length: ctx.compositions.get(id).map(|c| c.1 as f64),
             }),
             _ => None,
         },
         AnyItem::Audio(a) => {
             let window = audio_window(a, ctx).ok()?;
-            let length = match &a.composition_id {
-                Some(composition) => ctx.compositions.get(composition).map(|c| c.1 as f64),
-                None => media.get(&a.media_id).copied(),
-            };
             Some(StoredWindow {
                 source: a.composition_id.as_deref().unwrap_or(&a.media_id),
                 start: window.start,
                 end: Some(window.start + a.duration_in_frames as f64 * window.step),
                 speed: a.speed,
-                fps: audio_source_fps(a, ctx),
                 reversed: a.is_reversed,
-                length,
             })
         }
         _ => None,
@@ -3442,15 +3603,11 @@ fn through_edit(
     right: &AnyItem,
     origins: &BTreeMap<String, String>,
     ctx: Ctx<'_>,
-    media: &BTreeMap<String, f64>,
 ) -> bool {
     if origins.get(left.id()) != origins.get(right.id()) || left.track() != right.track() {
         return false;
     }
-    let (Some(l), Some(r)) = (
-        stored_window(left, ctx, media),
-        stored_window(right, ctx, media),
-    ) else {
+    let (Some(l), Some(r)) = (stored_window(left, ctx), stored_window(right, ctx)) else {
         return false;
     };
     if l.reversed != r.reversed {
@@ -3470,11 +3627,9 @@ fn through_edit(
         && contiguous
 }
 
-/// The source frames each slid member slips by, in its own source frames, when the slide by
-/// `applied` moves a clip between two pieces of its own take, so the picture runs on across both
-/// cuts as the editor kept it (`computeSlideContinuitySourceDelta`): the slide's length in the
-/// anchor's source frames, rounded toward zero and kept inside its media, and the same time in
-/// every other slid audio, video or composition clip. Empty otherwise.
+/// The exact rational source frames each slid member slips by, in its own source frames, when the
+/// slide by `applied` moves a clip between two pieces of its own take, so picture and sound run
+/// continuously across both cuts even for fractional source/timeline frame-rate ratios.
 fn slide_slips(
     draft: &Draft<'_>,
     parts: &[SlideParts],
@@ -3494,34 +3649,40 @@ fn slide_slips(
     let item = draft.item(member)?;
     let (left, right) = (draft.item(left)?, draft.item(right)?);
     if applied == 0
-        || !through_edit(left, item, origins, ctx, media)
-        || !through_edit(item, right, origins, ctx, media)
+        || !through_edit(left, item, origins, ctx)
+        || !through_edit(item, right, origins, ctx)
     {
         return Ok(Vec::new());
     }
-    let Some(window) = stored_window(item, ctx, media) else {
+    let Some(window) = stored_window(item, ctx) else {
         return Ok(Vec::new());
     };
-    let Some(end) = window.end else {
+    if window.end.is_none() {
         return Ok(Vec::new());
+    }
+    let anchor_rate = item.source_rate(ctx)?;
+    let anchor_step = match item {
+        AnyItem::Layer(l) => match &l.content {
+            Content::Video { clip, .. } => video_window(clip, ctx.rate, &l.id)?.step_at(0),
+            Content::Composition { speed, .. } => {
+                let sr = rate_of(*speed, "composition speed")?;
+                rate_ratio(anchor_rate, ctx.rate).mul(&Fraction::new(sr.num, sr.den))
+            }
+            _ => return Ok(Vec::new()),
+        },
+        AnyItem::Audio(a) => {
+            let sr = rate_of(a.speed, "audio speed")?;
+            rate_ratio(anchor_rate, ctx.rate).mul(&Fraction::new(sr.num, sr.den))
+        }
+        _ => return Ok(Vec::new()),
     };
-    let raw_wanted = timeline_to_source_frames(applied as f64, window.speed, ctx.fps, window.fps);
+    let raw_wanted = frac(applied).mul(&anchor_step);
     let wanted = if window.reversed {
-        -raw_wanted
+        raw_wanted.mul(&frac(-1))
     } else {
         raw_wanted
     };
-    let mut by = wanted;
-    if window.start + by < 0.0 {
-        by = -window.start;
-    }
-    if let Some(length) = window.length
-        && end + by > length
-    {
-        by = length - end;
-    }
-    let mut by = by.trunc() as i64;
-    let anchor_rate = item.source_rate(ctx)?;
+    let mut by = wanted.clone();
     let mut slipped = Vec::with_capacity(parts.len());
     for part in parts {
         let member = draft.item(&part.member)?;
@@ -3537,20 +3698,70 @@ fn slide_slips(
             continue;
         }
         let ratio = rate_ratio(member.source_rate(ctx)?, anchor_rate);
-        let (lo, hi) = member.slip_bounds(&ratio, ctx, media)?;
-        by = by.max(lo.min(0));
+        let (lo, hi) = member.slip_bounds_frac(&ratio, ctx, media)?;
+        let zero = Fraction::zero();
+        let lo_cap = if lo.num.is_positive() {
+            zero.clone()
+        } else {
+            lo
+        };
+        if by.sub(&lo_cap).num.is_negative() {
+            by = lo_cap;
+        }
         if let Some(hi) = hi {
-            by = by.min(hi.max(0));
+            let hi_cap = if hi.num.is_negative() {
+                zero.clone()
+            } else {
+                hi
+            };
+            // Forward media clips require the last played frame to stay strictly `< len`
+            // (matching `slip_bounds`'s exclusive upper bound).
+            let is_forward_media = match member {
+                AnyItem::Layer(l) => match &l.content {
+                    Content::Video { clip, .. } => !clip.timing.reversed,
+                    Content::Composition { .. } => true,
+                    _ => false,
+                },
+                AnyItem::Audio(_) => true,
+                _ => false,
+            };
+            let diff = by.sub(&hi_cap);
+            if diff.num.is_positive() || (is_forward_media && diff.num.is_zero()) {
+                if is_forward_media {
+                    let (_, int_hi) = member.slip_bounds(&ratio, ctx, media)?;
+                    if let Some(int_hi) = int_hi {
+                        by = frac(int_hi.max(0));
+                    }
+                } else {
+                    by = hi_cap;
+                }
+            }
+        }
+        // Reversed video requires strict `last_pos > 0` (`by > lo`), so if clamping landed on `lo`,
+        // fall back to the integer slip bound.
+        if let AnyItem::Layer(l) = member
+            && let Content::Video { clip, .. } = &l.content
+            && clip.timing.reversed
+        {
+            let vwin = video_window(clip, ctx.rate, &l.id)?;
+            let step = vwin.step_at(0);
+            let member_by = ratio.mul(&by);
+            let next_end = vwin.anchor.add(&member_by);
+            let last_pos = next_end.sub(&step.mul(&frac(member.frames() - 1)));
+            if !last_pos.num.is_positive() {
+                let (int_lo, _) = member.slip_bounds(&ratio, ctx, media)?;
+                by = frac(int_lo.min(0));
+            }
         }
         slipped.push((part.member.clone(), ratio));
     }
     // Never the other way, which the media of a clip already past its end would ask for.
-    if by == 0 || (by > 0) != (wanted > 0.0) {
+    if by.num.is_zero() || by.num.is_positive() != wanted.num.is_positive() {
         return Ok(Vec::new());
     }
     Ok(slipped
         .into_iter()
-        .map(|(id, ratio)| (id, ratio.mul(&frac(by))))
+        .map(|(id, ratio)| (id, ratio.mul(&by)))
         .collect())
 }
 
@@ -3763,6 +3974,10 @@ impl Report {
 pub(crate) struct NleUndo {
     created_tracks: Vec<String>,
     created: Vec<String>,
+    /// `(source_item_id, created_item_id)` for items cloned/split from an existing item.
+    pub(crate) split_origins: Vec<(String, String)>,
+    /// `(surviving_primary_id, removed_sibling_ids)` recorded by `JoinItems`.
+    pub(crate) join_merges: Vec<(String, Vec<String>)>,
     shifted: Vec<(String, i64)>,
     modified: Vec<AnyItem>,
     removed: Vec<RemovedItemSnapshot>,
@@ -3924,10 +4139,24 @@ fn commit_kind<T: Kind>(
 
 /// The keyframes each draft entry carries after the command, for the entries whose keyframes
 /// change: a piece carries its item's keyframes, moved back by its shift.
-fn planned_keyframes(tl: &Timeline, entries: &[Entry]) -> Vec<(String, Option<ItemKeyframes>)> {
+fn planned_keyframes(
+    tl: &Timeline,
+    entries: &[Entry],
+    overrides: &HashMap<String, Option<ItemKeyframes>>,
+) -> Vec<(String, Option<ItemKeyframes>)> {
     let mut out = Vec::new();
+    let mut handled: HashSet<&str> = HashSet::new();
+    for (id, next) in overrides {
+        handled.insert(id.as_str());
+        if tl.keyframes.get(id) != next.as_ref() {
+            out.push((id.clone(), next.clone()));
+        }
+    }
     for entry in entries {
         let id = entry.item.id();
+        if handled.contains(id) {
+            continue;
+        }
         if entry.piece_of.as_deref() == Some(id) && entry.shift == 0 {
             continue;
         }
@@ -4247,6 +4476,7 @@ fn repair(
 fn repair_transitions(
     tl: &mut Timeline,
     tails: &HashMap<String, String>,
+    remaps: &HashMap<String, String>,
     changed: &HashSet<&str>,
     force_drop: &HashSet<String>,
     ctx: Ctx<'_>,
@@ -4305,10 +4535,23 @@ fn repair_transitions(
                     return None;
                 }
                 let mut t = t.clone();
+                let mut remapped = false;
+                if let Some(target) = remaps.get(&t.left_clip_id) {
+                    t.left_clip_id.clone_from(target);
+                    remapped = true;
+                }
+                if let Some(target) = remaps.get(&t.right_clip_id) {
+                    t.right_clip_id.clone_from(target);
+                    remapped = true;
+                }
+                if remapped && t.left_clip_id == t.right_clip_id {
+                    return None;
+                }
                 if let Some(tail) = tails.get(&t.left_clip_id) {
                     t.left_clip_id.clone_from(tail);
                 }
-                if !changed.contains(t.left_clip_id.as_str())
+                if !remapped
+                    && !changed.contains(t.left_clip_id.as_str())
                     && !changed.contains(t.right_clip_id.as_str())
                 {
                     return Some(t);
@@ -4375,20 +4618,24 @@ pub(super) fn repair_cut_transitions(
     };
     let tl = timeline_mut(project, composition_id)?;
     tl.transitions = before;
+    let no_remaps = HashMap::new();
     let no_force = HashSet::new();
-    let (_, breakages) = repair_transitions(tl, tails, changed, &no_force, ctx);
+    let (_, breakages) = repair_transitions(tl, tails, &no_remaps, changed, &no_force, ctx);
     Ok(breakages)
 }
 
 /// Applies a planned draft to the timeline and returns its exact inverse, with the transitions
 /// it removed.
 fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<TransitionBreakage>) {
-    let mut undo = NleUndo::default();
+    let mut undo = NleUndo {
+        join_merges: draft.join_merges,
+        ..NleUndo::default()
+    };
     for track in draft.new_tracks {
         undo.created_tracks.push(track.id.clone());
         tl.tracks.push(track);
     }
-    let keyframes = planned_keyframes(tl, &draft.entries);
+    let keyframes = planned_keyframes(tl, &draft.entries, &draft.keyframe_overrides);
     let tails = cut_tails(&draft.entries);
     let mut existing: HashMap<String, AnyItem> = HashMap::new();
     let mut created: Vec<(Option<String>, AnyItem)> = Vec::new();
@@ -4454,6 +4701,9 @@ fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<Tr
         undo.report.touch(item.id(), &[(item.start(), item.end())]);
         let item_id = item.id().to_owned();
         undo.created.push(item_id.clone());
+        if let Some(orig) = &anchor {
+            undo.split_origins.push((orig.clone(), item_id.clone()));
+        }
         let resolved_anchor = anchor.as_deref().map(|a| {
             last_anchor
                 .get(a)
@@ -4474,8 +4724,14 @@ fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<Tr
         }
     }
     let changed: HashSet<&str> = undo.report.item_ids.iter().map(String::as_str).collect();
-    let (transitions, breakages) =
-        repair_transitions(tl, &tails, &changed, &draft.remove_transitions, ctx);
+    let (transitions, breakages) = repair_transitions(
+        tl,
+        &tails,
+        &draft.transition_remaps,
+        &changed,
+        &draft.remove_transitions,
+        ctx,
+    );
     undo.transitions = transitions;
     (undo, breakages)
 }
@@ -4680,6 +4936,135 @@ pub(super) fn exec(
                 IdAlloc::new(tl, &no_splits),
             )?
         }
+        Command::InsertFreezeFrame {
+            item_id,
+            frame,
+            freeze_duration,
+            freeze_item_id,
+            right_item_id,
+            media_id,
+            source_width,
+            source_height,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            editorial::plan_insert_freeze_frame(
+                tl,
+                &editorial::InsertFreezeFrameRequest {
+                    item_id,
+                    frame: *frame,
+                    freeze_duration: *freeze_duration,
+                    freeze_item_id,
+                    right_item_id,
+                    media_id,
+                    source_width: *source_width,
+                    source_height: *source_height,
+                    locked: &locked,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::JoinItems {
+            groups,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            editorial::plan_join_items(tl, groups, &locked, ctx, IdAlloc::new(tl, &no_splits))?
+        }
+        Command::RateStretch {
+            targets,
+            ripple_mode,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            editorial::plan_rate_stretch(
+                tl,
+                targets,
+                *ripple_mode,
+                &locked,
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SetSpeedCurve {
+            item_id,
+            keys,
+            linked_item_ids,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = match linked_item_ids {
+                Some(explicit) => {
+                    let mut out = Vec::with_capacity(explicit.len());
+                    for id in explicit {
+                        let track = item_track(tl, id)?;
+                        if !locked.iter().any(|l| l == &track) {
+                            out.push(id.clone());
+                        }
+                    }
+                    out
+                }
+                None => effective_linked_items(tl, item_id, &[], &locked, true),
+            };
+            editorial::plan_set_speed_curve(
+                tl,
+                &editorial::SetSpeedCurveRequest {
+                    item_id,
+                    keys: keys.as_deref(),
+                    linked: &linked,
+                    locked: &locked,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::RippleDeleteItems {
+            item_ids,
+            sync_locked_track_ids,
+            locked_track_ids,
+            linked_selection,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
+            editorial::plan_ripple_delete_items(
+                tl,
+                &editorial::RippleDeleteItemsRequest {
+                    item_ids,
+                    sync_locked: &sync_locked,
+                    locked: &locked,
+                    linked_selection: *linked_selection,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::CloseGap {
+            track_id,
+            frame,
+            sync_locked_track_ids,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
+            editorial::plan_close_gap(
+                tl,
+                &editorial::CloseGapRequest {
+                    track_id,
+                    frame: *frame,
+                    sync_locked: &sync_locked,
+                    locked: &locked,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
         other => {
             return Err(invalid(format!(
                 "`{}` is not an editorial command",
@@ -4691,6 +5076,7 @@ pub(super) fn exec(
     recompute_timeline_derived(tl);
     undo.fill(delta);
     delta.transition_breakages = breakages;
+    delta.split_origins = undo.split_origins.clone();
     Ok(InverseOp::RestoreNleEdit {
         composition_id,
         undo: Box::new(undo),
@@ -4720,6 +5106,7 @@ pub(super) fn apply_inverse(
         affected_item_ids: Vec::new(),
         affected_frame_ranges: Vec::new(),
         transition_breakages: Vec::new(),
+        split_origins: Vec::new(),
     };
     undo.fill(&mut delta);
     Ok(delta)

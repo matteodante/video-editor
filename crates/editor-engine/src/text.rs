@@ -1740,6 +1740,8 @@ mod tests {
             motion: None,
             animators: Vec::new(),
             path: None,
+            text_role: None,
+            caption_source: None,
         }
     }
 

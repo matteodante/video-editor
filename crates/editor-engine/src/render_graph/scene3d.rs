@@ -1290,7 +1290,7 @@ fn prepare_3d_layer_picture(
         && !has_masks
         && !has_crop
         && drawer.color.is_none()
-        && let Content::Image { media_id } = &layer.content
+        && let Content::Image { media_id, .. } = &layer.content
         && let Some((pic, _)) = (drawer.pictures)(media_id)
     {
         return Ok(Some((Rc::new(pic.clone()), false)));

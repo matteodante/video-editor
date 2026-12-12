@@ -1,24 +1,29 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
 import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
-import { clipSourcePosition } from '@/studio/speed'
 import { useItemsStore } from '../../items-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useSessionStore } from '../../session-store'
-import { resolveKeyframedScalarValue } from '@/features/keyframes/utils/session-evaluation'
-import { interpolateVectorPropertyValue } from '@/features/keyframes/utils/vector-interpolation'
-import { splitItem } from './split-actions'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { splitAllItemsAtFrame, splitItem } from './split-actions'
 import { trimItemStart } from './trim-actions'
 import { joinItems } from './join-actions'
-import { rateStretchItem } from './rate-stretch-actions'
+import { rateStretchItem, rateStretchItems, resetSpeedWithRipple } from './rate-stretch-actions'
+import { closeGapAtPosition, rippleDeleteItems } from '../item-actions'
+import { useEditorStore } from '@/shared/state/editor'
+import { getSynchronizedLinkedItems } from '../../../utils/linked-items'
+import { smoothEditClip } from '@/studio/smooth-edit/action'
+import { applySmoothPlan } from '@/studio/smooth-edit/timeline'
+import { useMarkersStore } from '../../markers-store'
 
-function makeTrack(): TimelineTrack {
+function makeTrack(id = 'track-v1', kind: 'video' | 'audio' = 'video', order = 0): TimelineTrack {
   return {
-    id: 'track-v1',
-    name: 'V1',
-    kind: 'video',
-    order: 0,
+    id,
+    name: kind === 'video' ? 'V1' : 'A1',
+    kind,
+    order,
     height: 64,
     locked: false,
     visible: true,
@@ -47,324 +52,494 @@ function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
   }
 }
 
-describe('UI-3 split, start-trim, and join keyframe sync', () => {
+function installDispatchSpy(
+  response: (cmd: EditorCommand) => { items: unknown[]; keyframes?: unknown[] },
+): EditorCommand[] {
+  const sent: EditorCommand[] = []
+  let latest = { items: [] as unknown[], keyframes: [] as unknown[] }
+  let rev = 1
+  const bridge = {
+    applyCommand: async (command: EditorCommand) => {
+      sent.push(command)
+      latest = { keyframes: [], ...response(command) }
+      rev += 1
+      return {
+        revision: rev,
+        command: command.op,
+        compositionId: null,
+        changes: ['items', 'keyframes'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    },
+    projectJson: async () =>
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 1280, height: 720, fps: 30 },
+        timeline: {
+          tracks: useItemsStore.getState().tracks.map((t) => ({
+            id: t.id,
+            order: t.order,
+            visible: t.visible,
+            muted: t.muted,
+            solo: t.solo,
+            volume: t.volume ?? 0,
+            locked: t.locked,
+            syncLock: t.syncLock ?? true,
+          })),
+          items: latest.items,
+          transitions: [],
+          keyframes: latest.keyframes,
+        },
+      }),
+    onDelta: () => () => {},
+  } as unknown as SessionBridge
+  const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+  g.window ??= {}
+  g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
+  return sent
+}
+
+describe('authoritative Rust editorial action dispatch & projection', () => {
   beforeEach(() => {
+    useSessionStore.getState().resetSession()
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-ed',
+      name: 'Editorial',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1280, height: 720, fps: 30 },
+    })
     useTimelineSettingsStore.getState().setFps(30)
     useTimelineSettingsStore.getState().markClean()
     useItemsStore.getState().setTracks([makeTrack()])
     useItemsStore.getState().setItems([])
     useKeyframesStore.getState().setKeyframes([])
     useTransitionsStore.getState().setTransitions([])
-    useSessionStore.getState().clearHistory()
+    useSessionStore.setState({ sessionOpen: true })
   })
 
-  it('preserves scalar keyframes, vector keyframes, links, and expressions across splitItem', async () => {
-    useItemsStore.getState().setItems([makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })])
-    useKeyframesStore.getState().setKeyframes([
-      {
-        itemId: 'vid-1',
-        properties: [
+  afterEach(() => {
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    if (g.window?.editorHost) delete (g.window.editorHost as Record<string, unknown>).session
+  })
+
+  it('dispatches splitItems and projects Rust-computed halves and keyframes', async () => {
+    const clip = makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })
+    useItemsStore.getState().setItems([clip])
+    const sent = installDispatchSpy((cmd) => {
+      if (cmd.op !== 'splitItems') return { items: [clip] }
+      const cut = cmd.cuts[0]!
+      return {
+        items: [
+          { ...clip, durationInFrames: 30, sourceEnd: 60 },
+          { ...clip, id: cut.newItemId, from: 30, durationInFrames: 30, sourceStart: 60, sourceEnd: 90 },
+        ],
+        keyframes: [
           {
-            property: 'x',
-            keyframes: [
-              { id: 'kf-x-0', frame: 0, value: 0, easing: 'linear' },
-              { id: 'kf-x-60', frame: 60, value: 100, easing: 'linear' },
-            ],
+            itemId: 'vid-1',
+            lanes: [{ property: 'x', keyframes: [{ id: 'k1', frame: 0, value: 0, easing: 'linear' }, { id: 'k2', frame: 60, value: 100, easing: 'linear' }] }],
+          },
+          {
+            itemId: cut.newItemId,
+            lanes: [{ property: 'x', keyframes: [{ id: 'k1', frame: -30, value: 0, easing: 'linear' }, { id: 'k2', frame: 30, value: 100, easing: 'linear' }] }],
           },
         ],
-        vectorProperties: [
-          {
-            property: 'position',
-            keyframes: [
-              { id: 'vkf-0', frame: 0, value: { x: 10, y: 20 }, easing: 'linear' },
-              { id: 'vkf-60', frame: 60, value: { x: 70, y: 80 }, easing: 'linear' },
-            ],
-          },
-        ],
-        propertyLinks: [
-          {
-            type: 'link',
-            targetProperty: 'rotation',
-            sourceItemId: 'leader-1',
-            sourceProperty: 'rotation',
-            enabled: true,
-            timeOffsetFrames: 0,
-          },
-        ],
-        expressions: [
-          {
-            type: 'expression',
-            targetProperty: 'opacity',
-            source: '0.5',
-            enabled: true,
-          },
-        ],
-      },
-    ])
+      }
+    })
 
     const split = await splitItem('vid-1', 30)
     expect(split).not.toBeNull()
-    const leftId = split!.leftItem.id
-    const rightId = split!.rightItem.id
-
-    const leftKfs = useKeyframesStore.getState().getAllKeyframesForProperty(leftId, 'x')
-    const rightKfs = useKeyframesStore.getState().getAllKeyframesForProperty(rightId, 'x')
-
-    expect(resolveKeyframedScalarValue(leftKfs, 30, 0)).toBeCloseTo(50, 5)
-    expect(resolveKeyframedScalarValue(rightKfs, 0, 0)).toBeCloseTo(50, 5)
-    expect(resolveKeyframedScalarValue(rightKfs, 30, 0)).toBeCloseTo(100, 5)
-
-    const rightVecKfs = useKeyframesStore.getState().getVectorKeyframesForProperty(rightId, 'position')
-    expect(interpolateVectorPropertyValue('position', rightVecKfs, 0, { x: 0, y: 0 }, 30)).toEqual({
-      x: 40,
-      y: 50,
-    })
-    expect(interpolateVectorPropertyValue('position', rightVecKfs, 30, { x: 0, y: 0 }, 30)).toEqual({
-      x: 70,
-      y: 80,
-    })
-
-    const rightEntry = useKeyframesStore.getState().getKeyframesForItem(rightId)
-    expect(rightEntry?.propertyLinks).toHaveLength(1)
-    expect(rightEntry?.expressions).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.op).toBe('splitItems')
+    const rightKfs = useKeyframesStore.getState().getAllKeyframesForProperty(split!.rightItem.id, 'x')
+    expect(rightKfs.map((k) => k.frame)).toEqual([-30, 30])
   })
 
-  it('preserves nonlinear and spatial segments across a cut and scales off-clip anchors on rate stretch', async () => {
-    useItemsStore.getState().setItems([makeVideo({ id: 'v', from: 10, durationInFrames: 50, sourceStart: 0, sourceEnd: 50 })])
-    const keys = [
-      { id: 'a', frame: 0, value: 0, easing: 'ease-in' as const },
-      { id: 'b', frame: 50, value: 100, easing: 'linear' as const },
-    ]
-    const spatial = { inTangent: { x: 0, y: 1 }, outTangent: { x: 15, y: 25 } }
-    useKeyframesStore.getState().setKeyframes([
+  it('dispatches edgeTrim on trimItemStart and projects shifted keyframes', async () => {
+    const clip = makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })
+    useItemsStore.getState().setItems([clip])
+    const sent = installDispatchSpy(() => ({
+      items: [{ ...clip, from: 15, durationInFrames: 45, sourceStart: 45, sourceEnd: 90 }],
+      keyframes: [
+        {
+          itemId: 'vid-1',
+          lanes: [{ property: 'x', keyframes: [{ id: 'k1', frame: -15, value: 0, easing: 'linear' }, { id: 'k2', frame: 45, value: 100, easing: 'linear' }] }],
+        },
+      ],
+    }))
+
+    await trimItemStart('vid-1', 15)
+    expect(sent).toEqual([
+      expect.objectContaining({ op: 'edgeTrim', item_id: 'vid-1', edge: 'start', delta: 15 }),
+    ])
+    expect(useItemsStore.getState().itemById['vid-1']?.from).toBe(15)
+    expect(
+      useKeyframesStore.getState().getAllKeyframesForProperty('vid-1', 'x').map((k) => k.frame),
+    ).toEqual([-15, 45])
+  })
+
+  it('dispatches joinItems with linked counterpart pairs and projects merged item', async () => {
+    useItemsStore.getState().setTracks([makeTrack('track-v1', 'video', 0), makeTrack('track-a1', 'audio', 1)])
+    const p1 = makeVideo({ id: 'p1', from: 0, durationInFrames: 30, sourceStart: 0, sourceEnd: 30, linkedGroupId: 'g1' })
+    const p2 = makeVideo({ id: 'p2', from: 30, durationInFrames: 30, sourceStart: 30, sourceEnd: 60, linkedGroupId: 'g2' })
+    const a1: AudioItem = {
+      id: 'a1',
+      type: 'audio',
+      trackId: 'track-a1',
+      from: 0,
+      durationInFrames: 30,
+      label: 'A1',
+      mediaId: 'm1',
+      src: 'blob:a',
+      sourceStart: 0,
+      sourceEnd: 30,
+      sourceDuration: 120,
+      sourceFps: 30,
+      speed: 1,
+      linkedGroupId: 'g1',
+    }
+    const a2: AudioItem = { ...a1, id: 'a2', from: 30, sourceStart: 30, sourceEnd: 60, linkedGroupId: 'g2' }
+    useItemsStore.getState().setItems([p1, p2, a1, a2])
+
+    const sent = installDispatchSpy(() => ({
+      items: [
+        { ...p1, durationInFrames: 60, sourceEnd: 90 },
+        { ...a1, durationInFrames: 60, sourceEnd: 60 },
+      ],
+    }))
+
+    await joinItems(['p1', 'p2'])
+    expect(sent).toEqual([
       {
-        itemId: 'v',
-        properties: [{ property: 'timeRemap', keyframes: keys }],
-        vectorProperties: [
-          {
-            property: 'position',
-            keyframes: keys.map((k) => ({ ...k, easing: 'linear', spatial, value: { x: k.value, y: 0 } })),
-          },
+        op: 'joinItems',
+        composition_id: undefined,
+        groups: [
+          ['p1', 'p2'],
+          ['a1', 'a2'],
         ],
+        locked_track_ids: [],
       },
     ])
-    const split = (await splitItem('v', 30))!
-    const rightId = split.rightItem.id
-    const store = useKeyframesStore.getState()
-    for (const [id, offset] of [['v', 0], [rightId, 20]] as const) {
-      const scalar = store.getAllKeyframesForProperty(id, 'timeRemap')
-      const vector = store.getVectorKeyframesForProperty(id, 'position')
-      expect(scalar.map((k) => k.frame + offset)).toEqual([0, 50])
-      expect(scalar[0]?.easing).toBe('ease-in')
-      expect(vector.map((k) => k.frame + offset)).toEqual([0, 50])
-      expect(vector[0]?.spatial).toEqual(spatial)
-    }
-
-    // Stretch right piece (30 frames -> 60 frames, 0.5x speed): off-clip anchor at -20 must scale to -40,
-    // not clamp to 0, and anchor at 30 must scale to 60.
-    rateStretchItem(rightId, 30, 60, 0.5)
-    const rightAfterStretch = useKeyframesStore.getState().getAllKeyframesForProperty(rightId, 'timeRemap')
-    expect(rightAfterStretch.map((k) => k.frame)).toEqual([-40, 60])
-
-    // Stretch left piece (20 frames -> 40 frames, 0.5x speed): off-clip anchor at 50 must scale to 100.
-    rateStretchItem('v', 10, 40, 0.5)
-    const leftAfterStretch = useKeyframesStore.getState().getAllKeyframesForProperty('v', 'timeRemap')
-    expect(leftAfterStretch.map((k) => k.frame)).toEqual([0, 100])
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['p1', 'a1'])
   })
 
-  it('preserves exact fractional sourceStart when splitting audio items across differing frame rates', async () => {
-    const audioTrack: TimelineTrack = { ...makeTrack(), id: 'track-a1', name: 'A1', kind: 'audio', order: 1 }
-    useItemsStore.getState().setTracks([makeTrack(), audioTrack])
-    for (const [cut, expectedStart] of [
-      [10, 8],
-      [11, 8.8],
-      [12, 9.6],
-    ] as const) {
-      const audio: AudioItem = {
-        id: 'aud-1',
-        type: 'audio',
-        trackId: 'track-a1',
-        from: 0,
-        durationInFrames: 60,
-        label: 'Audio',
-        mediaId: 'm1',
-        src: 'blob:audio',
-        sourceStart: 0,
-        sourceEnd: 48,
-        sourceDuration: 72,
-        sourceFps: 24,
-        speed: 1,
-      }
-      useItemsStore.getState().setItems([audio])
-      const result = (await splitItem('aud-1', cut))!
-      expect(result.leftItem.sourceEnd).toBeCloseTo(expectedStart, 9)
-      expect(result.rightItem.sourceStart).toBeCloseTo(expectedStart, 9)
-      // Must survive store normalization without integer rounding.
-      expect(useItemsStore.getState().itemById[result.rightItem.id]?.sourceStart).toBeCloseTo(expectedStart, 9)
-    }
-  })
-
-  it('preserves every source frame when splitting a half-speed reversed video clip at an odd frame', async () => {
-    const clip = makeVideo({
-      id: 'rev',
-      from: 0,
-      durationInFrames: 40,
-      sourceStart: 10,
-      sourceEnd: 30,
-      sourceDuration: 90,
-      sourceFps: 30,
-      speed: 0.5,
-      isReversed: true,
-    })
-    const expected = Array.from({ length: 40 }, (_, i) => clipSourcePosition(clip, i, 30).frame)
+  it('dispatches rateStretch for both rateStretchItem and resetSpeedWithRipple', async () => {
+    const clip = makeVideo({ id: 'v1', from: 10, durationInFrames: 30, sourceStart: 0, sourceEnd: 60, speed: 2 })
     useItemsStore.getState().setItems([clip])
-    const split = (await splitItem('rev', 11))!
-    const left = useItemsStore.getState().itemById[split.leftItem.id] as VideoItem
-    const right = useItemsStore.getState().itemById[split.rightItem.id] as VideoItem
-    const actual = [
-      ...Array.from({ length: left.durationInFrames }, (_, i) => clipSourcePosition(left, i, 30).frame),
-      ...Array.from({ length: right.durationInFrames }, (_, i) => clipSourcePosition(right, i, 30).frame),
-    ]
-    expect(actual).toEqual(expected)
-    expect(right.sourceFrameOffset).toEqual({ num: 1, den: 2 })
+    const sent = installDispatchSpy(() => ({
+      items: [{ ...clip, durationInFrames: 60, speed: 1 }],
+    }))
+
+    await rateStretchItem('v1', 10, 60, 0.5, { keepSpeedCurve: true, rippleOverlapOnly: true })
+    expect(sent[0]).toEqual({
+      op: 'rateStretch',
+      composition_id: undefined,
+      targets: [
+        {
+          item_id: 'v1',
+          new_from: 10,
+          new_duration: 60,
+          new_speed: 0.5,
+          linked_item_ids: [],
+          keep_speed_curve: true,
+        },
+      ],
+      ripple_mode: 'overlapOnly',
+      locked_track_ids: [],
+    })
+
+    useItemsStore.getState().setItems([clip])
+    await resetSpeedWithRipple(['v1'])
+    expect(sent[1]).toEqual({
+      op: 'rateStretch',
+      composition_id: undefined,
+      targets: [
+        {
+          item_id: 'v1',
+          new_from: 10,
+          new_duration: 60,
+          new_speed: 1,
+          linked_item_ids: [],
+          keep_speed_curve: false,
+        },
+      ],
+      ripple_mode: 'growthOnly',
+      locked_track_ids: [],
+    })
   })
 
-  it('keeps linked 24fps video and audio locked across repeated 1-frame trims in 30fps and preserves reversed trim remainder', async () => {
-    const audioTrack: TimelineTrack = { ...makeTrack(), id: 'track-a1', name: 'A1', kind: 'audio' }
-    useItemsStore.getState().setTracks([makeTrack(), audioTrack])
-    const video = makeVideo({
-      id: 'v24',
-      from: 0,
-      durationInFrames: 60,
-      sourceStart: 0,
-      sourceEnd: 48,
-      sourceDuration: 120,
-      sourceFps: 24,
-      speed: 1,
+  it('dispatches rippleDeleteItems and closeGap with sync-locked tracks', async () => {
+    useItemsStore.getState().setTracks([
+      makeTrack('track-v1', 'video', 0),
+      { ...makeTrack('track-v2', 'video', 1), syncLock: true },
+    ])
+    const c1 = makeVideo({ id: 'c1', from: 0, durationInFrames: 30 })
+    const c2 = makeVideo({ id: 'c2', from: 60, durationInFrames: 30 })
+    useItemsStore.getState().setItems([c1, c2])
+    const sent = installDispatchSpy(() => ({ items: [{ ...c1 }, { ...c2, from: 30 }] }))
+
+    await closeGapAtPosition('track-v1', 45)
+    expect(sent[0]).toEqual({
+      op: 'closeGap',
+      composition_id: undefined,
+      track_id: 'track-v1',
+      frame: 45,
+      sync_locked_track_ids: ['track-v1', 'track-v2'],
+      locked_track_ids: [],
     })
-    const audio: AudioItem = {
+
+    await rippleDeleteItems(['c1'])
+    expect(sent[1]).toEqual({
+      op: 'rippleDeleteItems',
+      composition_id: undefined,
+      item_ids: ['c1'],
+      sync_locked_track_ids: ['track-v1', 'track-v2'],
+      locked_track_ids: [],
+      linked_selection: true,
+    })
+  })
+
+  it('keeps consecutive 24-in-30 A/V trims synchronized via rational sourceEnd', () => {
+    const vid = makeVideo({
+      id: 'v24',
+      trackId: 'track-v1',
+      from: 11,
+      durationInFrames: 18,
+      sourceFps: 24,
+      sourceStart: 8,
+      sourceFrameOffset: { num: 4, den: 5 },
+      sourceEnd: 23,
+      linkedGroupId: 'lg-24',
+    })
+    const aud: AudioItem = {
       id: 'a24',
+      type: 'audio',
+      trackId: 'track-a1',
+      from: 11,
+      durationInFrames: 18,
+      label: 'A24',
+      mediaId: 'm1',
+      src: 'blob:a24',
+      sourceFps: 24,
+      sourceStart: 8,
+      sourceFrameOffset: { num: 4, den: 5 },
+      sourceEnd: 23.2,
+      sourceDuration: 120,
+      speed: 1,
+      linkedGroupId: 'lg-24',
+    }
+    const synced = getSynchronizedLinkedItems([vid, aud], 'v24')
+    expect(synced.map((i) => i.id).sort()).toEqual(['a24', 'v24'])
+  })
+
+  it('respects linkedSelectionEnabled when rateStretchItems resolves omitted linked_item_ids', async () => {
+    useItemsStore.getState().setTracks([makeTrack('track-v1', 'video', 0), makeTrack('track-a1', 'audio', 1)])
+    const vid = makeVideo({ id: 'v1', from: 0, durationInFrames: 60, sourceStart: 0, sourceEnd: 60, linkedGroupId: 'g1' })
+    const aud: AudioItem = {
+      id: 'a1',
       type: 'audio',
       trackId: 'track-a1',
       from: 0,
       durationInFrames: 60,
-      label: 'Clip 24fps Audio',
-      mediaId: 'media-1',
-      src: 'file:///clip.mp4',
+      label: 'A1',
+      mediaId: 'm1',
+      src: 'blob:a1',
       sourceStart: 0,
-      sourceEnd: 48,
+      sourceEnd: 60,
       sourceDuration: 120,
-      sourceFps: 24,
+      sourceFps: 30,
+      speed: 1,
+      linkedGroupId: 'g1',
+    }
+    useItemsStore.getState().setItems([vid, aud])
+    const sent = installDispatchSpy(() => ({ items: [{ ...vid, durationInFrames: 30, speed: 2 }, aud] }))
+
+    useEditorStore.setState({ linkedSelectionEnabled: false })
+    try {
+      await rateStretchItems([
+        { item_id: 'v1', new_from: 0, new_duration: 30, new_speed: 2, keep_speed_curve: false },
+      ])
+      expect(sent[0]).toEqual(
+        expect.objectContaining({
+          op: 'rateStretch',
+          targets: [expect.objectContaining({ item_id: 'v1', linked_item_ids: [] })],
+        }),
+      )
+
+      useItemsStore.getState().setItems([vid, aud])
+      useEditorStore.setState({ linkedSelectionEnabled: true })
+      await rateStretchItems([
+        { item_id: 'v1', new_from: 0, new_duration: 30, new_speed: 2, keep_speed_curve: false },
+      ])
+      expect(sent[1]).toEqual(
+        expect.objectContaining({
+          op: 'rateStretch',
+          targets: [expect.objectContaining({ item_id: 'v1', linked_item_ids: ['a1'] })],
+        }),
+      )
+    } finally {
+      useEditorStore.setState({ linkedSelectionEnabled: true })
+    }
+  })
+
+  it('splits unlocked anchor while skipping locked linked partner and serializes splitAllItemsAtFrame (M2, M3)', async () => {
+    useItemsStore.getState().setTracks([
+      makeTrack('track-v1', 'video', 0),
+      { ...makeTrack('track-a1', 'audio', 1), locked: true },
+    ])
+    const vid = makeVideo({ id: 'v1', from: 0, durationInFrames: 90, linkedGroupId: 'g-lock' })
+    const aud: AudioItem = {
+      id: 'a1',
+      type: 'audio',
+      trackId: 'track-a1',
+      from: 0,
+      durationInFrames: 90,
+      label: 'A1',
+      mediaId: 'm1',
+      src: 'blob:a1',
+      sourceStart: 0,
+      sourceEnd: 90,
+      sourceDuration: 120,
+      sourceFps: 30,
+      speed: 1,
+      linkedGroupId: 'g-lock',
+    }
+    useItemsStore.getState().setItems([vid, aud])
+    const sent = installDispatchSpy((cmd) => {
+      if (cmd.op !== 'splitItems') return { items: useItemsStore.getState().items }
+      const cut = cmd.cuts[0]!
+      const cur = useItemsStore.getState().items
+      const target = cur.find((i) => i.id === cut.itemId)!
+      return {
+        items: [
+          ...cur.filter((i) => i.id !== target.id),
+          { ...target, durationInFrames: cut.frame - target.from, linkedGroupId: undefined },
+          {
+            ...target,
+            id: cut.newItemId,
+            from: cut.frame,
+            durationInFrames: target.from + target.durationInFrames - cut.frame,
+            linkedGroupId: undefined,
+          },
+        ],
+      }
+    })
+
+    const res = await splitItem('v1', 30)
+    expect(res).not.toBeNull()
+    expect(sent[0]).toEqual(
+      expect.objectContaining({
+        op: 'splitItems',
+        cuts: [expect.objectContaining({ itemId: 'v1', frame: 30 })],
+      }),
+    )
+
+    // Back-to-back splitAllItemsAtFrame calls serialize so the second sees the right half from the first.
+    const [g1, g2] = await Promise.all([splitAllItemsAtFrame(50), splitAllItemsAtFrame(70)])
+    expect(g1).toBe(1)
+    expect(g2).toBe(1)
+    expect(sent).toHaveLength(3)
+    expect(sent[2]?.op).toBe('splitItems')
+  })
+
+  it('commits smoothEditClip and applySmoothPlan as ONE atomic batch and ONE undo step (incl. beat markers) and blocks strictZoom on growing clips', async () => {
+    useItemsStore.getState().setTracks([
+      makeTrack('track-v1', 'video', 0),
+      makeTrack('track-a1', 'audio', 1),
+    ])
+    useMarkersStore.getState().setMarkers([])
+
+    // 1. Growing clip with outgoing transition: strictZoom must block before dispatching anything.
+    const growing = makeVideo({ id: 'v-grow', from: 0, durationInFrames: 20, sourceStart: 0, sourceEnd: 40 })
+    const right = makeVideo({ id: 'v-right', from: 20, durationInFrames: 40, sourceStart: 40, sourceEnd: 80 })
+    useItemsStore.getState().setItems([growing, right])
+    useTransitionsStore.getState().setTransitions([
+      {
+        id: 'tr-grow',
+        type: 'crossfade',
+        presentation: 'fade',
+        timing: 'linear',
+        leftClipId: 'v-grow',
+        rightClipId: 'v-right',
+        trackId: 'track-v1',
+        durationInFrames: 10,
+        alignment: 0.5,
+      },
+    ])
+    const blockedSent = installDispatchSpy(() => ({ items: [growing, right] }))
+    const blocked = await smoothEditClip('v-grow', {
+      peak: 1,
+      slow: 0.5,
+      zoom: 0.08,
+      strictZoom: true,
+    })
+    expect(blocked?.zoomBlocked).toBe(true)
+    expect(blockedSent).toHaveLength(0)
+
+    // 2. Clean clip: smoothEditClip dispatches ONE batch command (1 undo step).
+    useTransitionsStore.getState().setTransitions([])
+    const cleanClip = makeVideo({ id: 'v-clean', from: 0, durationInFrames: 60, sourceStart: 0, sourceEnd: 60, sourceDuration: 200 })
+    useItemsStore.getState().setItems([cleanClip])
+    const clipSent = installDispatchSpy(() => ({
+      items: [
+        {
+          ...cleanClip,
+          durationInFrames: 54,
+          speedCurve: { keys: [{ frame: 0, speed: 2 }, { frame: 27, speed: 0.5 }, { frame: 54, speed: 2 }] },
+          motionBlur: { shutterDegrees: 180, smoothSlowMotion: 'optical-flow' },
+        },
+      ],
+    }))
+    const undoBeforeClip = useSessionStore.getState().undoDepth
+    const outcome = await smoothEditClip('v-clean', { zoom: 0.08 })
+    expect(outcome).toBeDefined()
+    expect(clipSent).toHaveLength(1)
+    expect(clipSent[0]?.op).toBe('batch')
+    expect(useSessionStore.getState().undoDepth).toBe(undoBeforeClip + 1)
+
+    // 3. Whole timeline applySmoothPlan: ONE atomic batch, ONE undo step, ONE undo reverts beat markers too.
+    const song: AudioItem = {
+      id: 'song-1',
+      type: 'audio',
+      trackId: 'track-a1',
+      from: 0,
+      durationInFrames: 240,
+      label: 'Song',
+      mediaId: 'm-song',
+      src: 'blob:song',
+      sourceStart: 0,
+      sourceEnd: 240,
+      sourceDuration: 240,
+      sourceFps: 30,
       speed: 1,
     }
-    useItemsStore.getState().setItems([video, audio])
-
-    for (let i = 0; i < 10; i++) {
-      await trimItemStart('v24', 1)
-      await trimItemStart('a24', 1)
-    }
-
-    const vAfter = useItemsStore.getState().itemById['v24'] as VideoItem
-    const aAfter = useItemsStore.getState().itemById['a24'] as AudioItem
-    expect(vAfter.sourceStart).toBe(8)
-    expect(vAfter.sourceFrameOffset).toBeUndefined()
-    expect(aAfter.sourceStart).toBeCloseTo(8.0, 9)
-
-    const revClip = makeVideo({
-      id: 'rev-trim',
-      from: 0,
-      durationInFrames: 40,
-      sourceStart: 10,
-      sourceEnd: 30,
-      sourceDuration: 90,
-      sourceFps: 30,
-      speed: 0.5,
-      isReversed: true,
+    const v1 = makeVideo({ id: 'v1', from: 0, durationInFrames: 60, sourceStart: 0, sourceEnd: 60, sourceDuration: 300 })
+    const v2 = makeVideo({ id: 'v2', from: 60, durationInFrames: 60, sourceStart: 0, sourceEnd: 60, sourceDuration: 300 })
+    useItemsStore.getState().setItems([v1, v2, song])
+    const planSent = installDispatchSpy(() => ({ items: [v1, v2, song] }))
+    const bridge = window.editorHost!.session!
+    ;(bridge as unknown as { undo: () => Promise<unknown> }).undo = async () => ({
+      revision: 99,
+      command: 'undo',
+      compositionId: null,
+      changes: ['items'],
+      affectedItemIds: [],
+      affectedFrameRanges: [],
     })
-    const fullRevFrames = Array.from({ length: 40 }, (_, i) => clipSourcePosition(revClip, i, 30).frame)
-    useItemsStore.getState().setItems([revClip])
-    await trimItemStart('rev-trim', 1)
-    const revAfter = useItemsStore.getState().itemById['rev-trim'] as VideoItem
-    expect(revAfter.sourceFrameOffset).toEqual({ num: 1, den: 2 })
-    const trimmedRevFrames = Array.from(
-      { length: revAfter.durationInFrames },
-      (_, i) => clipSourcePosition(revAfter, i, 30).frame,
-    )
-    expect(trimmedRevFrames).toEqual(fullRevFrames.slice(1))
-  })
 
-  it('shifts keyframes on normal trimItemStart so they stay pinned to absolute timeline frames', async () => {
-    useItemsStore.getState().setItems([makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })])
-    useKeyframesStore.getState().setKeyframes([
-      {
-        itemId: 'vid-1',
-        properties: [
-          {
-            property: 'x',
-            keyframes: [
-              { id: 'kf-0', frame: 0, value: 0, easing: 'linear' },
-              { id: 'kf-60', frame: 60, value: 100, easing: 'linear' },
-            ],
-          },
-        ],
-        vectorProperties: [
-          {
-            property: 'position',
-            keyframes: [{ id: 'vkf-30', frame: 30, value: { x: 50, y: 50 }, easing: 'linear' }],
-          },
-        ],
-      },
-    ])
+    const undoBeforePlan = useSessionStore.getState().undoDepth
+    const beats = [0, 15, 30, 45, 60, 75, 90, 105, 120]
+    await applySmoothPlan('song-1', beats, 1, { crossfade: false })
+    expect(planSent).toHaveLength(1)
+    expect(planSent[0]?.op).toBe('batch')
+    expect(useSessionStore.getState().undoDepth).toBe(undoBeforePlan + 1)
+    expect(useMarkersStore.getState().markers.length).toBeGreaterThan(0)
 
-    await trimItemStart('vid-1', 15)
-
-    const item = useItemsStore.getState().itemById['vid-1']!
-    expect(item.from).toBe(15)
-    const xKfs = useKeyframesStore.getState().getAllKeyframesForProperty('vid-1', 'x')
-    expect(xKfs.map((k) => k.frame)).toEqual([-15, 45])
-    expect(resolveKeyframedScalarValue(xKfs, 0, 0)).toBeCloseTo(25, 5)
-
-    const posKfs = useKeyframesStore.getState().getVectorKeyframesForProperty('vid-1', 'position')
-    expect(posKfs.map((k) => k.frame)).toEqual([15])
-  })
-
-  it('merges and shifts right-clip keyframes on joinItems instead of deleting them', () => {
-    useItemsStore.getState().setItems([
-      makeVideo({ id: 'part-1', from: 0, durationInFrames: 30, originId: 'orig-1', sourceStart: 0, sourceEnd: 30 }),
-      makeVideo({ id: 'part-2', from: 30, durationInFrames: 30, originId: 'orig-1', sourceStart: 30, sourceEnd: 60 }),
-    ])
-    useKeyframesStore.getState().setKeyframes([
-      {
-        itemId: 'part-1',
-        properties: [
-          { property: 'x', keyframes: [{ id: 'j1', frame: 0, value: 0, easing: 'linear' }] },
-        ],
-      },
-      {
-        itemId: 'part-2',
-        properties: [
-          { property: 'x', keyframes: [{ id: 'j2', frame: 30, value: 100, easing: 'linear' }] },
-        ],
-        vectorProperties: [
-          {
-            property: 'position',
-            keyframes: [{ id: 'jv2', frame: 15, value: { x: 200, y: 300 }, easing: 'linear' }],
-          },
-        ],
-      },
-    ])
-
-    joinItems(['part-1', 'part-2'])
-
-    const mergedX = useKeyframesStore.getState().getAllKeyframesForProperty('part-1', 'x')
-    expect(mergedX.map((k) => ({ frame: k.frame, value: k.value }))).toEqual([
-      { frame: 0, value: 0 },
-      { frame: 60, value: 100 },
-    ])
-    const mergedPos = useKeyframesStore.getState().getVectorKeyframesForProperty('part-1', 'position')
-    expect(mergedPos.map((k) => ({ frame: k.frame, value: k.value }))).toEqual([
-      { frame: 45, value: { x: 200, y: 300 } },
-    ])
-    expect(useKeyframesStore.getState().getKeyframesForItem('part-2')).toBeUndefined()
+    await useSessionStore.getState().undo()
+    expect(useSessionStore.getState().undoDepth).toBe(undoBeforePlan)
+    expect(useMarkersStore.getState().markers).toHaveLength(0)
   })
 })

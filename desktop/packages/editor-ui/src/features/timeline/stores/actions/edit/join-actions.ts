@@ -1,99 +1,62 @@
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
-import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
-import { execute, applyTransitionRepairs } from '../shared'
+import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
+import { notifyRefusedChange } from '../../session-refusal'
+import { reportSessionTransitionBreakages } from '../shared'
 import { getSynchronizedLinkedCounterpartPairForEdit } from '../linked-edit'
-import { isLinkedSelectionEnabled } from './shared'
+import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
 
-export function joinItems(itemIds: string[]): void {
-  execute(
-    'JOIN_ITEMS',
-    () => {
-      const items = useItemsStore.getState().items
-      const itemsToJoin = items
-        .filter((item) => itemIds.includes(item.id))
-        .toSorted((left, right) => left.from - right.from)
-      if (itemsToJoin.length < 2) return
+export async function joinItems(itemIds: string[]): Promise<void> {
+  const { items, tracks } = useItemsStore.getState()
+  const itemsToJoin = items
+    .filter((item) => itemIds.includes(item.id))
+    .toSorted((left, right) => left.from - right.from)
+  if (itemsToJoin.length < 2) return
 
-      const joinGroups = [itemIds]
-      if (itemsToJoin.length === 2) {
-        const [leftItem, rightItem] = itemsToJoin
-        if (leftItem && rightItem) {
-          const counterpartPair = getSynchronizedLinkedCounterpartPairForEdit(
-            items,
-            leftItem.id,
-            rightItem.id,
-            isLinkedSelectionEnabled(),
-          )
-          if (counterpartPair) {
-            joinGroups.push([
-              counterpartPair.leftCounterpart.id,
-              counterpartPair.rightCounterpart.id,
-            ])
-          }
-        }
-      }
+  const first = itemsToJoin[0]!
+  if (!itemsToJoin.every((item) => item.type === first.type && item.trackId === first.trackId)) {
+    return
+  }
 
-      const groupDescriptors = joinGroups
-        .map((groupItemIds) =>
-          items
-            .filter((item) => groupItemIds.includes(item.id))
-            .toSorted((left, right) => left.from - right.from),
+  const groups: string[][] = [itemsToJoin.map((item) => item.id)]
+  if (itemsToJoin.length === 2) {
+    const [leftItem, rightItem] = itemsToJoin
+    if (leftItem && rightItem) {
+      const counterpartPair = getSynchronizedLinkedCounterpartPairForEdit(
+        items,
+        leftItem.id,
+        rightItem.id,
+        isLinkedSelectionEnabled(),
+      )
+      if (counterpartPair) {
+        const pair = [counterpartPair.leftCounterpart, counterpartPair.rightCounterpart].toSorted(
+          (a, b) => a.from - b.from,
         )
-        .filter((groupItems) => groupItems.length >= 2)
-        .map((groupItems) => {
-          const firstFrom = groupItems[0]!.from
-          return {
-            itemIds: groupItems.map((item) => item.id),
-            primaryId: groupItems[0]!.id,
-            removedIds: groupItems.slice(1).map((item) => item.id),
-            parts: groupItems.map((item) => ({
-              itemId: item.id,
-              frameOffset: Math.round(item.from - firstFrom),
-            })),
-          }
-        })
-
-      for (const group of groupDescriptors) {
-        useItemsStore.getState()._joinItems(group.itemIds)
-      }
-
-      const replacementByRemovedId = new Map<string, string>()
-      for (const group of groupDescriptors) {
-        for (const removedId of group.removedIds) {
-          replacementByRemovedId.set(removedId, group.primaryId)
+        if (pair[0]!.type === pair[1]!.type && pair[0]!.trackId === pair[1]!.trackId) {
+          groups.push(pair.map((item) => item.id))
         }
       }
+    }
+  }
 
-      if (replacementByRemovedId.size > 0) {
-        const transitions = useTransitionsStore.getState().transitions
-        const updatedTransitions = transitions.flatMap((transition) => {
-          const nextTransition = {
-            ...transition,
-            leftClipId: replacementByRemovedId.get(transition.leftClipId) ?? transition.leftClipId,
-            rightClipId:
-              replacementByRemovedId.get(transition.rightClipId) ?? transition.rightClipId,
-          }
-
-          if (nextTransition.leftClipId === nextTransition.rightClipId) {
-            return []
-          }
-
-          return [nextTransition]
-        })
-
-        useTransitionsStore.getState().setTransitions(updatedTransitions)
-        applyTransitionRepairs(groupDescriptors.map((group) => group.primaryId))
-      }
-
-      const keyframesStore = useKeyframesStore.getState()
-      for (const group of groupDescriptors) {
-        keyframesStore._mergeKeyframesForJoin(group.primaryId, group.parts)
-      }
-
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { itemIds },
-  )
+  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const transitionsBefore = useTransitionsStore.getState().transitions
+  try {
+    const delta = await useSessionStore.getState().dispatchCommand(
+      {
+        op: 'joinItems',
+        composition_id: getActiveSessionCompositionId(),
+        groups,
+        locked_track_ids: lockedTrackIds,
+      },
+      { type: 'JOIN_ITEMS', payload: { itemIds } },
+    )
+    if (!delta) return
+    useTimelineSettingsStore.getState().markDirty()
+    requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+  } catch (error) {
+    notifyRefusedChange(error)
+  }
 }

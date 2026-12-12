@@ -855,6 +855,7 @@ pub(super) fn apply_inverse(
         affected_item_ids: vec![snap.item_id.clone()],
         affected_frame_ranges: Vec::new(),
         transition_breakages: Vec::new(),
+        split_origins: Vec::new(),
     })
 }
 

@@ -360,6 +360,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreComposition { id, comp } => {
@@ -372,6 +373,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreTimeRemap {
@@ -400,6 +402,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreProjectMetadata {
@@ -426,6 +429,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestoreMediaPath { media_id, old_path } => {
@@ -445,6 +449,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         InverseOp::RestorePatchedSections {
@@ -488,6 +493,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         _ => Err(SessionError::Invalid {

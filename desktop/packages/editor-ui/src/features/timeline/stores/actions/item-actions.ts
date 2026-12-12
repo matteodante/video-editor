@@ -27,9 +27,15 @@ import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { hasCleanedShadowPieces } from '@/shared/utils/reverse-conform-item'
 import { emitUiSound } from '@/shared/ui/ui-sound'
-import { execute, applyTransitionRepairs, warnIfOverlapping } from './shared'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import { notifyRefusedChange } from '../session-refusal'
+import {
+  execute,
+  applyTransitionRepairs,
+  reportSessionTransitionBreakages,
+  warnIfOverlapping,
+} from './shared'
 import { buildLinkedLeftShiftUpdates, expandIdsWithLinkedItems } from './linked-edit'
-import { propagateRemovedIntervalsToSyncLockedTracks } from './sync-lock-ripple'
 import {
   canLinkSelection,
   expandSelectionWithLinkedItems,
@@ -986,133 +992,50 @@ export function removeItems(ids: string[]): void {
   emitUiSound('delete')
 }
 
-export function rippleDeleteItems(ids: string[]): void {
-  const items = useItemsStore.getState().items
+export async function rippleDeleteItems(
+  ids: string[],
+  options?: { throwOnRefusal?: boolean },
+): Promise<void> {
+  const { items, tracks } = useItemsStore.getState()
   const linkedSelectionEnabled = isLinkedSelectionEnabled()
   const expandedIds = expandIdsWithLinkedItems(items, ids, linkedSelectionEnabled)
   if (expandedIds.length === 0) return
 
-  const idsToDelete = new Set(expandedIds)
-  const remainingItems = items.filter((item) => !idsToDelete.has(item.id))
-  const baseShiftByItemId = new Map<string, number>()
-  const editedTrackIds = new Set(
-    items.filter((item) => idsToDelete.has(item.id)).map((item) => item.trackId),
-  )
-  const removedIntervals = items
-    .filter((item) => idsToDelete.has(item.id))
-    .map((item) => ({
-      start: item.from,
-      end: item.from + item.durationInFrames,
-    }))
+  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const syncLockedTrackIds = tracks
+    .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
+    .map((track) => track.id)
+  const transitionsBefore = useTransitionsStore.getState().transitions
 
-  for (const item of remainingItems) {
-    const shiftAmount = items
-      .filter((candidate) => idsToDelete.has(candidate.id))
-      .filter(
-        (deletedItem) =>
-          deletedItem.trackId === item.trackId &&
-          deletedItem.from + deletedItem.durationInFrames <= item.from,
-      )
-      .reduce((sum, deletedItem) => sum + deletedItem.durationInFrames, 0)
-
-    if (shiftAmount > 0) {
-      baseShiftByItemId.set(item.id, shiftAmount)
-    }
+  try {
+    const delta = await useSessionStore.getState().dispatchCommand(
+      {
+        op: 'rippleDeleteItems',
+        composition_id: getActiveSessionCompositionId(),
+        item_ids: expandedIds,
+        sync_locked_track_ids: syncLockedTrackIds,
+        locked_track_ids: lockedTrackIds,
+        linked_selection: linkedSelectionEnabled,
+      },
+      { type: 'RIPPLE_DELETE_ITEMS', payload: { ids: expandedIds } },
+    )
+    if (!delta) return
+    pruneLayerGroupsAfterItemRemoval()
+    useTimelineSettingsStore.getState().markDirty()
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+    emitUiSound('delete')
+  } catch (error) {
+    if (options?.throwOnRefusal) throw error
+    notifyRefusedChange(error)
   }
-
-  const trackById = new Map(useItemsStore.getState().tracks.map((track) => [track.id, track]))
-  const itemById = new Map(remainingItems.map((item) => [item.id, item]))
-  const shiftByItemId = new Map<string, number>()
-
-  for (const [itemId, shiftAmount] of baseShiftByItemId) {
-    if (shiftAmount <= 0) continue
-
-    const relatedIds = expandIdsWithLinkedItems(remainingItems, [itemId], linkedSelectionEnabled)
-    for (const relatedId of relatedIds) {
-      const relatedItem = itemById.get(relatedId)
-      if (!relatedItem) continue
-
-      const handledBySyncLock =
-        !editedTrackIds.has(relatedItem.trackId) &&
-        isTrackSyncLockEnabled(trackById.get(relatedItem.trackId))
-      if (handledBySyncLock) {
-        continue
-      }
-
-      shiftByItemId.set(relatedId, Math.max(shiftByItemId.get(relatedId) ?? 0, shiftAmount))
-    }
-  }
-
-  const updates = remainingItems.flatMap((item) => {
-    const shiftAmount = shiftByItemId.get(item.id) ?? 0
-    return shiftAmount > 0 ? [{ id: item.id, from: item.from - shiftAmount }] : []
-  })
-
-  const shiftedById = new Map(updates.map((u) => [u.id, u.from]))
-  const coveredIds: string[] = []
-  for (const item of remainingItems) {
-    if (shiftedById.has(item.id) || idsToDelete.has(item.id)) continue
-    const itemEnd = item.from + item.durationInFrames
-    for (const other of remainingItems) {
-      const newFrom = shiftedById.get(other.id)
-      if (newFrom === undefined || other.trackId !== item.trackId) continue
-      const newEnd = newFrom + other.durationInFrames
-      if (newFrom < itemEnd && newEnd > item.from) {
-        coveredIds.push(item.id)
-        break
-      }
-    }
-  }
-
-  const expandedCoveredIds = expandIdsWithLinkedItems(
-    remainingItems,
-    coveredIds,
-    linkedSelectionEnabled,
-  )
-  const allRemoveIds = [...expandedIds, ...expandedCoveredIds]
-
-  const coveredSet = new Set(expandedCoveredIds)
-  const filteredUpdates =
-    coveredSet.size > 0 ? updates.filter((u) => !coveredSet.has(u.id)) : updates
-
-  execute(
-    'RIPPLE_DELETE_ITEMS',
-    () => {
-      useItemsStore.getState()._removeItems(allRemoveIds)
-      if (filteredUpdates.length > 0) {
-        useItemsStore.getState()._moveItems(filteredUpdates)
-      }
-
-      const syncLockResult = propagateRemovedIntervalsToSyncLockedTracks({
-        editedTrackIds,
-        intervals: removedIntervals,
-      })
-
-      const cascadedRemoveIds = Array.from(new Set([...allRemoveIds, ...syncLockResult.removedIds]))
-      useTransitionsStore.getState()._removeTransitionsForItems(cascadedRemoveIds)
-      useKeyframesStore.getState()._removeKeyframesForItems(cascadedRemoveIds)
-
-      if (filteredUpdates.length > 0) {
-        applyTransitionRepairs(filteredUpdates.map((u) => u.id))
-      }
-
-      const repairedClipIds = Array.from(
-        new Set([...updates.map((update) => update.id), ...syncLockResult.affectedIds]),
-      )
-      if (repairedClipIds.length > 0) {
-        applyTransitionRepairs(repairedClipIds, new Set(cascadedRemoveIds))
-      }
-
-      pruneLayerGroupsAfterItemRemoval()
-
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { ids: allRemoveIds },
-  )
 }
 
-export function closeGapAtPosition(trackId: string, frame: number): void {
-  const items = useItemsStore.getState().items
+export async function closeGapAtPosition(
+  trackId: string,
+  frame: number,
+  options?: { throwOnRefusal?: boolean },
+): Promise<void> {
+  const { items, tracks } = useItemsStore.getState()
   const targetFrame = Math.max(0, Math.round(frame))
   const trackItems = items
     .filter((item) => item.trackId === trackId)
@@ -1128,41 +1051,37 @@ export function closeGapAtPosition(trackId: string, frame: number): void {
       gapEnd = item.from
       break
     }
-    gapStart = item.from + item.durationInFrames
+    gapStart = Math.max(gapStart, item.from + item.durationInFrames)
   }
 
   if (gapEnd <= gapStart) return
+  if (!trackItems.some((item) => item.from >= gapEnd)) return
 
-  const gapSize = gapEnd - gapStart
-  const updates = items
-    .filter((item) => item.trackId === trackId && item.from >= gapEnd)
-    .map((item) => ({ id: item.id, from: item.from - gapSize }))
-  if (updates.length === 0) return
+  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const syncLockedTrackIds = tracks
+    .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
+    .map((track) => track.id)
+  const transitionsBefore = useTransitionsStore.getState().transitions
 
-  execute(
-    'CLOSE_GAP',
-    () => {
-      useItemsStore.getState()._moveItems(updates)
-      const syncLockResult = propagateRemovedIntervalsToSyncLockedTracks({
-        editedTrackIds: new Set([trackId]),
-        intervals: [{ start: gapStart, end: gapEnd }],
-      })
-
-      const removedIds = syncLockResult.removedIds
-      if (removedIds.length > 0) {
-        useTransitionsStore.getState()._removeTransitionsForItems(removedIds)
-        useKeyframesStore.getState()._removeKeyframesForItems(removedIds)
-      }
-
-      applyTransitionRepairs(
-        Array.from(new Set([...updates.map((update) => update.id), ...syncLockResult.affectedIds])),
-        removedIds.length > 0 ? new Set(removedIds) : undefined,
-      )
-
-      useTimelineSettingsStore.getState().markDirty()
-    },
-    { trackId, frame },
-  )
+  try {
+    const delta = await useSessionStore.getState().dispatchCommand(
+      {
+        op: 'closeGap',
+        composition_id: getActiveSessionCompositionId(),
+        track_id: trackId,
+        frame: targetFrame,
+        sync_locked_track_ids: syncLockedTrackIds,
+        locked_track_ids: lockedTrackIds,
+      },
+      { type: 'CLOSE_GAP', payload: { trackId, frame: targetFrame } },
+    )
+    if (!delta) return
+    useTimelineSettingsStore.getState().markDirty()
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+  } catch (error) {
+    if (options?.throwOnRefusal) throw error
+    notifyRefusedChange(error)
+  }
 }
 
 export function closeAllGapsOnTrack(trackId: string): void {

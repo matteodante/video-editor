@@ -580,6 +580,30 @@ pub(super) fn text_style(
         .max(0.0);
     let animators = parse_text_animators(map, what, warnings)?;
     let path = parse_text_path(map, what, warnings)?;
+    let text_role = text("textRole")?.map(str::to_owned);
+    let caption_source = match map.get("captionSource").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => {
+            let cs = object(v, &format!("{what}'s `captionSource`"))?;
+            let kind = opt_string(cs, "type", &format!("{what}'s `captionSource`"))?
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| refuse(format!("{what}'s `captionSource.type` must be text")))?
+                .to_owned();
+            let clip_id = opt_string(cs, "clipId", &format!("{what}'s `captionSource`"))?
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| refuse(format!("{what}'s `captionSource.clipId` must be text")))?
+                .to_owned();
+            let media_id = opt_string(cs, "mediaId", &format!("{what}'s `captionSource`"))?
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| refuse(format!("{what}'s `captionSource.mediaId` must be text")))?
+                .to_owned();
+            Some(crate::text::CaptionSource {
+                kind,
+                clip_id,
+                media_id,
+            })
+        }
+    };
     Ok(TextStyle {
         text: item_text,
         font_size,
@@ -602,6 +626,8 @@ pub(super) fn text_style(
         motion,
         animators,
         path,
+        text_role,
+        caption_source,
     })
 }
 
@@ -1228,6 +1254,16 @@ pub(super) fn write_text_content(m: &mut Map<String, Value>, ts: &TextStyle) {
     }
     if let Some(path) = &ts.path {
         m.insert("textPath".into(), text_path_to_value(path));
+    }
+    if let Some(role) = &ts.text_role {
+        m.insert("textRole".into(), Value::String(role.clone()));
+    }
+    if let Some(cs) = &ts.caption_source {
+        let mut obj = Map::new();
+        obj.insert("type".into(), Value::String(cs.kind.clone()));
+        obj.insert("clipId".into(), Value::String(cs.clip_id.clone()));
+        obj.insert("mediaId".into(), Value::String(cs.media_id.clone()));
+        m.insert("captionSource".into(), Value::Object(obj));
     }
     if let Some(bg) = ts.background {
         m.insert("backgroundColor".into(), Value::String(hex_rgba(bg)));

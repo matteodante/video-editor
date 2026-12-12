@@ -135,6 +135,41 @@ export function hasLinkedItems(items: TimelineItem[], itemId: string): boolean {
   return getLinkedItemIds(items, itemId).length > 1
 }
 
+function exactSourceStart(item: TimelineItem): number | null {
+  if (item.sourceStart === undefined) return null
+  if (item.isReversed !== true && item.sourceFrameOffset && item.sourceFrameOffset.den > 0) {
+    return item.sourceStart + item.sourceFrameOffset.num / item.sourceFrameOffset.den
+  }
+  return item.sourceStart
+}
+
+function exactSourceEnd(item: TimelineItem): number | null {
+  if (item.sourceEnd === undefined) return null
+  if (item.isReversed === true && item.sourceFrameOffset && item.sourceFrameOffset.den > 0) {
+    return item.sourceEnd - item.sourceFrameOffset.num / item.sourceFrameOffset.den
+  }
+  return item.sourceEnd
+}
+
+function sameSourceStart(a: TimelineItem, b: TimelineItem): boolean {
+  const sa = exactSourceStart(a)
+  const sb = exactSourceStart(b)
+  if (sa === null && sb === null) return true
+  if (sa === null || sb === null) return false
+  return Math.abs(sa - sb) <= 1e-3
+}
+
+function sameSourceEnd(a: TimelineItem, b: TimelineItem): boolean {
+  const ea = exactSourceEnd(a)
+  const eb = exactSourceEnd(b)
+  if (ea === null && eb === null) return true
+  if (ea === null || eb === null) return false
+  // Video items store integer floor `sourceEnd` while projected audio derives fractional `sourceEnd`
+  // (e.g. 23 vs 23.2 for 24 fps in 30 fps); allow sub-frame rounding difference when types differ.
+  if (Math.abs(ea - eb) <= 1e-3) return true
+  return a.type !== b.type && Math.abs(ea - eb) < 1 - 1e-6
+}
+
 export function getSynchronizedLinkedItems(items: TimelineItem[], itemId: string): TimelineItem[] {
   const linkedItems = getLinkedItems(items, itemId)
   const anchor = linkedItems.find((item) => item.id === itemId)
@@ -145,8 +180,8 @@ export function getSynchronizedLinkedItems(items: TimelineItem[], itemId: string
       item.id === anchor.id ||
       (item.from === anchor.from &&
         item.durationInFrames === anchor.durationInFrames &&
-        (item.sourceStart ?? null) === (anchor.sourceStart ?? null) &&
-        (item.sourceEnd ?? null) === (anchor.sourceEnd ?? null) &&
+        sameSourceStart(item, anchor) &&
+        sameSourceEnd(item, anchor) &&
         (item.speed ?? 1) === (anchor.speed ?? 1)),
   )
 

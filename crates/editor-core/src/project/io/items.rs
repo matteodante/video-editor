@@ -64,6 +64,8 @@ const ITEM_KEYS: &[&str] = &[
     "trackMatte",
 ];
 
+const IMAGE_ITEM_KEYS: &[&str] = &["speed"];
+
 const COMPOSITION_ITEM_KEYS: &[&str] = &[
     "compositionId",
     "compositionWidth",
@@ -1018,6 +1020,7 @@ pub(super) fn item(
         )));
     }
     let own: &[&str] = match kind {
+        "image" => IMAGE_ITEM_KEYS,
         "composition" => COMPOSITION_ITEM_KEYS,
         "text" => TEXT_ITEM_KEYS,
         "lottie" => LOTTIE_ITEM_KEYS,
@@ -1089,6 +1092,12 @@ pub(super) fn item(
         "null" => Content::Null,
         _ => Content::Image {
             media_id: string(map, "mediaId", &what)?.to_string(),
+            speed: match number(map, "speed", &what)? {
+                Some(v) if !v.is_finite() || v <= 0.0 => {
+                    return Err(refuse(format!("{what} has invalid `speed: {v}`")));
+                }
+                other => other,
+            },
         },
     };
     let source_size = match (

@@ -85,7 +85,7 @@ export function seedSplitCuts(
   items: readonly TimelineItem[],
   cuts: readonly { readonly itemId: string; readonly newItemId: string }[],
 ): Record<string, Partial<TimelineItem>> {
-  const byId = new Map(items.map((item) => [item.id, item]))
+  const byId = new Map<string, Partial<TimelineItem>>(items.map((item) => [item.id, item]))
   const seed: Record<string, Partial<TimelineItem>> = {}
   for (const cut of cuts) {
     const original = byId.get(cut.itemId)
@@ -95,7 +95,9 @@ export function seedSplitCuts(
       const value = (original as Record<string, unknown>)[key]
       if (value !== undefined) fields[key] = value
     }
-    seed[cut.newItemId] = fields as Partial<TimelineItem>
+    const seeded = fields as Partial<TimelineItem>
+    seed[cut.newItemId] = seeded
+    byId.set(cut.newItemId, seeded)
   }
   return seed
 }

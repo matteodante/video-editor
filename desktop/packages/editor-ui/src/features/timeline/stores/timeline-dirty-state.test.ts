@@ -100,8 +100,8 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
   })
 
-  it('marks dirty when clearing a speed curve via applySpeedCurve(id, null)', () => {
-    applySpeedCurve('vid-1', {
+  it('marks dirty when clearing a speed curve via applySpeedCurve(id, null)', async () => {
+    await applySpeedCurve('vid-1', {
       keys: [
         { frame: 0, speed: 0.5 },
         { frame: 60, speed: 1.5 },
@@ -110,7 +110,7 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     useTimelineSettingsStore.getState().markClean()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
 
-    applySpeedCurve('vid-1', null)
+    await applySpeedCurve('vid-1', null)
     expect(useItemsStore.getState().itemById['vid-1']?.speedCurve).toBeUndefined()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
   })

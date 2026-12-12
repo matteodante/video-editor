@@ -33,8 +33,8 @@ pub mod transcript;
 
 pub use camera_track::{GroundPlaneSpawnKind, GroundPlaneSpawnSpec, SolvedCameraKeyframe};
 pub use nle_trim::{
-    AttachedCaption, EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair,
-    SplitCut, SplitGroups, TrimEdge,
+    AttachedCaption, EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode,
+    RateStretchRippleMode, RateStretchTarget, RollPair, SplitCut, SplitGroups, TrimEdge,
 };
 pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
 pub use scene3d_lights::{ExtrusionMaterialSpec, ExtrusionSettingsSpec, Light3dPatch};
@@ -144,6 +144,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "timeline",
         description: "Set layer compositing blend mode index",
         params: "{ itemId, blendMode: u32, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setMotionBlur",
+        domain: "timeline",
+        description: "Set or clear per-clip motion blur and smooth slow motion settings on a video layer",
+        params: "{ itemId, motionBlur: { shutterDegrees, smoothSlowMotion?, flowDetail?, flowEdges? } | null, compositionId? }",
         mutates_timeline: false,
     },
     CommandMeta {
@@ -692,6 +699,55 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         params: "{ itemId, videoTrackId?, audioTrackId?, idPrefix?, compositionId? }",
         mutates_timeline: true,
     },
+    CommandMeta {
+        name: "batch",
+        domain: "session",
+        description: "Execute multiple commands atomically as a single undoable session step, rolling back all steps if any fails",
+        params: "{ commands: Command[], compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "insertFreezeFrame",
+        domain: "timeline",
+        description: "Split a video clip at a frame, insert a freeze-frame image layer, and shift downstream items on its track",
+        params: "{ itemId, frame, freezeDuration, freezeItemId, rightItemId, mediaId, sourceWidth?, sourceHeight?, lockedTrackIds?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "joinItems",
+        domain: "timeline",
+        description: "Merge one or more groups of same-track, same-type clips into a single clip, coalescing speed curves, keyframes, and transitions",
+        params: "{ groups: string[][], lockedTrackIds?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rateStretch",
+        domain: "timeline",
+        description: "Rate-stretch one or more clips and their linked companions with configurable downstream/upstream ripple, speed-curve scaling, and keyframe scaling",
+        params: "{ targets: RateStretchTarget[], rippleMode?, lockedTrackIds?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setSpeedCurve",
+        domain: "timeline",
+        description: "Apply or clear a variable speed ramp curve on a forward video clip and its linked companions with overlap-only ripple",
+        params: "{ itemId, keys?: SpeedKey[] | null, linkedItemIds?, lockedTrackIds?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rippleDeleteItems",
+        domain: "timeline",
+        description: "Delete one or more clips, close gaps on edited tracks, and propagate removed intervals across sync-locked tracks",
+        params: "{ itemIds: string[], syncLockedTrackIds?, lockedTrackIds?, linkedSelection?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "closeGap",
+        domain: "timeline",
+        description: "Close an empty timeline gap on a track and propagate the removed interval across sync-locked tracks",
+        params: "{ trackId, frame, syncLockedTrackIds?, lockedTrackIds?, compositionId? }",
+        mutates_timeline: true,
+    },
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -721,6 +777,18 @@ pub struct CropPatch {
     pub bottom: Option<f64>,
     pub softness: Option<f64>,
     pub refit: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionBlurPatch {
+    pub shutter_degrees: f64,
+    #[serde(default)]
+    pub smooth_slow_motion: Option<String>,
+    #[serde(default)]
+    pub flow_detail: Option<String>,
+    #[serde(default)]
+    pub flow_edges: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -943,6 +1011,13 @@ pub enum Command {
         composition_id: Option<String>,
         item_id: String,
         blend_mode: u32,
+    },
+    SetMotionBlur {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        motion_blur: Option<MotionBlurPatch>,
     },
     AddTransition {
         composition_id: Option<String>,
@@ -1357,6 +1432,75 @@ pub enum Command {
         #[serde(default)]
         media_durations: BTreeMap<String, f64>,
     },
+    InsertFreezeFrame {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        frame: i64,
+        freeze_duration: i64,
+        freeze_item_id: String,
+        right_item_id: String,
+        media_id: String,
+        #[serde(default)]
+        source_width: Option<u32>,
+        #[serde(default)]
+        source_height: Option<u32>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+    },
+    JoinItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        groups: Vec<Vec<String>>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+    },
+    RateStretch {
+        #[serde(default)]
+        composition_id: Option<String>,
+        targets: Vec<RateStretchTarget>,
+        #[serde(default)]
+        ripple_mode: RateStretchRippleMode,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+    },
+    SetSpeedCurve {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        keys: Option<Vec<crate::timeline::speed::SpeedKey>>,
+        #[serde(default)]
+        linked_item_ids: Option<Vec<String>>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+    },
+    RippleDeleteItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_ids: Vec<String>,
+        #[serde(default)]
+        sync_locked_track_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default = "default_true")]
+        linked_selection: bool,
+    },
+    CloseGap {
+        #[serde(default)]
+        composition_id: Option<String>,
+        track_id: String,
+        frame: i64,
+        #[serde(default)]
+        sync_locked_track_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+    },
+    Batch {
+        #[serde(default)]
+        composition_id: Option<String>,
+        commands: Vec<Command>,
+    },
     ApplyPointTrack {
         #[serde(default)]
         composition_id: Option<String>,
@@ -1603,6 +1747,7 @@ impl Command {
             Self::SetCrop { .. } => "setCrop",
             Self::SetGuide { .. } => "setGuide",
             Self::SetBlendMode { .. } => "setBlendMode",
+            Self::SetMotionBlur { .. } => "setMotionBlur",
             Self::AddTransition { .. } => "addTransition",
             Self::RemoveTransition { .. } => "removeTransition",
             Self::SetKeyframe { .. } => "setKeyframe",
@@ -1660,6 +1805,13 @@ impl Command {
             Self::SlideTrim { .. } => "slideTrim",
             Self::SplitItems { .. } => "splitItems",
             Self::EdgeTrim { .. } => "edgeTrim",
+            Self::InsertFreezeFrame { .. } => "insertFreezeFrame",
+            Self::JoinItems { .. } => "joinItems",
+            Self::RateStretch { .. } => "rateStretch",
+            Self::SetSpeedCurve { .. } => "setSpeedCurve",
+            Self::RippleDeleteItems { .. } => "rippleDeleteItems",
+            Self::CloseGap { .. } => "closeGap",
+            Self::Batch { .. } => "batch",
             Self::ApplyPointTrack { .. } => "applyPointTrack",
             Self::ApplyPlanarTrack { .. } => "applyPlanarTrack",
             Self::ApplyMaskTrack { .. } => "applyMaskTrack",
@@ -1699,6 +1851,7 @@ impl Command {
             | Self::SetCrop { composition_id, .. }
             | Self::SetGuide { composition_id, .. }
             | Self::SetBlendMode { composition_id, .. }
+            | Self::SetMotionBlur { composition_id, .. }
             | Self::AddTransition { composition_id, .. }
             | Self::RemoveTransition { composition_id, .. }
             | Self::SetKeyframe { composition_id, .. }
@@ -1756,6 +1909,13 @@ impl Command {
             | Self::SlideTrim { composition_id, .. }
             | Self::SplitItems { composition_id, .. }
             | Self::EdgeTrim { composition_id, .. }
+            | Self::InsertFreezeFrame { composition_id, .. }
+            | Self::JoinItems { composition_id, .. }
+            | Self::RateStretch { composition_id, .. }
+            | Self::SetSpeedCurve { composition_id, .. }
+            | Self::RippleDeleteItems { composition_id, .. }
+            | Self::CloseGap { composition_id, .. }
+            | Self::Batch { composition_id, .. }
             | Self::ApplyPointTrack { composition_id, .. }
             | Self::ApplyPlanarTrack { composition_id, .. }
             | Self::ApplyMaskTrack { composition_id, .. }
@@ -1808,6 +1968,10 @@ pub struct SessionDelta {
     /// them, in timeline order. Empty for every other command and for an undo.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transition_breakages: Vec<TransitionBreakage>,
+    /// `(source_item_id, created_item_id)` pairs created by split / freeze / sync-lock cut commands
+    /// so UI projections can inherit display-only metadata (`label`, `src`, `transcriptCaptions`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub split_origins: Vec<(String, String)>,
 }
 
 /// Why an edit removed a transition.
@@ -1943,6 +2107,11 @@ pub(crate) enum InverseOp {
         item_id: String,
         old_blend: u32,
     },
+    RestoreMotionBlur {
+        composition_id: Option<String>,
+        item_id: String,
+        old_motion_blur: Option<crate::project::MotionBlurSpec>,
+    },
     RemoveTransition {
         composition_id: Option<String>,
         transition_id: String,
@@ -2069,6 +2238,10 @@ pub(crate) enum InverseOp {
     RestoreCameraSolve(Box<camera_track::CameraSolveUndoSnapshot>),
     RestoreMulticam(Box<multicam::MulticamUndoSnapshot>),
     RestoreMulticamSwitch(Box<multicam::MulticamSwitchSnapshot>),
+    RestoreBatch {
+        composition_id: Option<String>,
+        steps: Vec<(InverseOp, String)>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -2098,7 +2271,7 @@ pub(crate) struct InversePair {
     pub undo: InverseOp,
     pub cmd_replay: Command,
     pub delta: SessionDelta,
-    pub old_shadow_removals: Option<crate::project::io::ShadowRemovalMap>,
+    pub old_shadow_removals: crate::project::io::ShadowRemovalDiff,
 }
 
 pub(crate) fn timeline_mut<'a>(
@@ -2125,9 +2298,23 @@ pub(crate) fn parse_property_id(name: &str) -> Result<PropertyId, SessionError> 
     })
 }
 
+const MAX_BATCH_DEPTH: usize = 8;
+
+fn default_true() -> bool {
+    true
+}
+
 pub(crate) fn execute(
     project: &mut Project,
     cmd: &Command,
+) -> Result<(InverseOp, SessionDelta), SessionError> {
+    execute_with_depth(project, cmd, 0)
+}
+
+fn execute_with_depth(
+    project: &mut Project,
+    cmd: &Command,
+    depth: usize,
 ) -> Result<(InverseOp, SessionDelta), SessionError> {
     let mut delta = SessionDelta {
         revision: 0,
@@ -2137,8 +2324,59 @@ pub(crate) fn execute(
         affected_item_ids: Vec::new(),
         affected_frame_ranges: Vec::new(),
         transition_breakages: Vec::new(),
+        split_origins: Vec::new(),
     };
     let inv = match cmd {
+        Command::Batch {
+            composition_id,
+            commands,
+        } => {
+            if depth >= MAX_BATCH_DEPTH {
+                return Err(SessionError::Invalid {
+                    reason: "batch command nesting exceeds maximum depth".into(),
+                });
+            }
+            if commands.is_empty() {
+                return Err(SessionError::Invalid {
+                    reason: "batch requires at least one command".into(),
+                });
+            }
+            check_batch_scope(composition_id.as_deref(), commands, depth + 1)?;
+            let project_snapshot = project.clone();
+            let mut steps: Vec<(InverseOp, String)> = Vec::with_capacity(commands.len());
+            for sub in commands {
+                match execute_with_depth(project, sub, depth + 1) {
+                    Ok((sub_inv, sub_delta)) => {
+                        steps.push((sub_inv, sub_delta.command));
+                        for kind in sub_delta.changes {
+                            if !delta.changes.contains(&kind) {
+                                delta.changes.push(kind);
+                            }
+                        }
+                        for id in sub_delta.affected_item_ids {
+                            if !delta.affected_item_ids.contains(&id) {
+                                delta.affected_item_ids.push(id);
+                            }
+                        }
+                        delta
+                            .affected_frame_ranges
+                            .extend(sub_delta.affected_frame_ranges);
+                        delta
+                            .transition_breakages
+                            .extend(sub_delta.transition_breakages);
+                        delta.split_origins.extend(sub_delta.split_origins);
+                    }
+                    Err(err) => {
+                        *project = project_snapshot;
+                        return Err(err);
+                    }
+                }
+            }
+            InverseOp::RestoreBatch {
+                composition_id: composition_id.clone(),
+                steps,
+            }
+        }
         Command::AddTrack { .. }
         | Command::RemoveTrack { .. }
         | Command::UpdateTrack { .. }
@@ -2152,6 +2390,7 @@ pub(crate) fn execute(
         | Command::SetCrop { .. }
         | Command::SetGuide { .. }
         | Command::SetBlendMode { .. }
+        | Command::SetMotionBlur { .. }
         | Command::AddTransition { .. }
         | Command::RemoveTransition { .. } => timeline::exec(project, cmd, &mut delta)?,
         Command::SetKeyframe { .. }
@@ -2208,7 +2447,13 @@ pub(crate) fn execute(
         | Command::SlipTrim { .. }
         | Command::SlideTrim { .. }
         | Command::SplitItems { .. }
-        | Command::EdgeTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
+        | Command::EdgeTrim { .. }
+        | Command::InsertFreezeFrame { .. }
+        | Command::JoinItems { .. }
+        | Command::RateStretch { .. }
+        | Command::SetSpeedCurve { .. }
+        | Command::RippleDeleteItems { .. }
+        | Command::CloseGap { .. } => nle_trim::exec(project, cmd, &mut delta)?,
         Command::ApplyPointTrack { .. }
         | Command::ApplyPlanarTrack { .. }
         | Command::ApplyMaskTrack { .. } => track::exec(project, cmd, &mut delta)?,
@@ -2257,6 +2502,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("newItemId", "new_item_id"),
         ("isGuide", "is_guide"),
         ("blendMode", "blend_mode"),
+        ("motionBlur", "motion_blur"),
         ("transitionId", "transition_id"),
         ("targetProperty", "target_property"),
         ("sourceItemId", "source_item_id"),
@@ -2334,6 +2580,13 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("rollCutIndex", "roll_cut_index"),
         ("idPrefix", "id_prefix"),
         ("newTracks", "new_tracks"),
+        ("freezeDuration", "freeze_duration"),
+        ("freezeItemId", "freeze_item_id"),
+        ("sourceWidth", "source_width"),
+        ("sourceHeight", "source_height"),
+        ("rippleMode", "ripple_mode"),
+        ("itemIds", "item_ids"),
+        ("linkedSelection", "linked_selection"),
     ];
     FIELD_ALIASES
 }
@@ -2366,6 +2619,7 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreCrop { .. }
         | InverseOp::RestoreGuide { .. }
         | InverseOp::RestoreBlendMode { .. }
+        | InverseOp::RestoreMotionBlur { .. }
         | InverseOp::RemoveTransition { .. }
         | InverseOp::RestoreTransition { .. } => {
             timeline::apply_inverse(project, inv, delta_command)
@@ -2408,5 +2662,75 @@ pub(crate) fn apply_inverse(
         InverseOp::RestoreMulticam(_) | InverseOp::RestoreMulticamSwitch(_) => {
             multicam::apply_inverse(project, inv, delta_command)
         }
+        InverseOp::RestoreBatch {
+            composition_id,
+            steps,
+        } => {
+            let project_snapshot = project.clone();
+            let mut delta = SessionDelta {
+                revision: 0,
+                command: delta_command.to_owned(),
+                composition_id: composition_id.clone(),
+                changes: Vec::new(),
+                affected_item_ids: Vec::new(),
+                affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
+            };
+            for (sub_inv, sub_name) in steps.iter().rev() {
+                let sub_delta = match apply_inverse(project, sub_inv, sub_name) {
+                    Ok(d) => d,
+                    Err(err) => {
+                        *project = project_snapshot;
+                        return Err(err);
+                    }
+                };
+                for kind in sub_delta.changes {
+                    if !delta.changes.contains(&kind) {
+                        delta.changes.push(kind);
+                    }
+                }
+                for id in sub_delta.affected_item_ids {
+                    if !delta.affected_item_ids.contains(&id) {
+                        delta.affected_item_ids.push(id);
+                    }
+                }
+                delta
+                    .affected_frame_ranges
+                    .extend(sub_delta.affected_frame_ranges);
+            }
+            Ok(delta)
+        }
     }
+}
+
+fn check_batch_scope(
+    expected_comp: Option<&str>,
+    commands: &[Command],
+    depth: usize,
+) -> Result<(), SessionError> {
+    if depth > MAX_BATCH_DEPTH {
+        return Err(SessionError::Invalid {
+            reason: "batch command nesting exceeds maximum depth".into(),
+        });
+    }
+    for sub in commands {
+        if sub.composition_id() != expected_comp {
+            return Err(SessionError::Invalid {
+                reason: format!(
+                    "batch subcommand `{}` targets composition {:?}, expected {:?}",
+                    sub.catalog_name(),
+                    sub.composition_id(),
+                    expected_comp
+                ),
+            });
+        }
+        if let Command::Batch {
+            commands: inner, ..
+        } = sub
+        {
+            check_batch_scope(expected_comp, inner, depth + 1)?;
+        }
+    }
+    Ok(())
 }

@@ -646,6 +646,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![light_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dLightsUndo::RestoreLight {
@@ -666,6 +667,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![light.id.clone()],
                 affected_frame_ranges: vec![(light.from, light.from + light.duration_in_frames)],
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dLightsUndo::ReinsertLight {
@@ -684,6 +686,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![light.id.clone()],
                 affected_frame_ranges: vec![(light.from, light.from + light.duration_in_frames)],
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dLightsUndo::RestoreExtrusion {
@@ -716,6 +719,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: vec![(from, from + dur)],
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
         Scene3dLightsUndo::RemoveAddedGltfModel {
@@ -732,6 +736,7 @@ pub(super) fn apply_inverse(
                 affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
             })
         }
     }

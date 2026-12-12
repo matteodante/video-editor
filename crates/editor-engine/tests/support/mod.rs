@@ -91,6 +91,8 @@ pub fn style(text: &str, font: Font, color: [u8; 3]) -> TextStyle {
         motion: None,
         animators: Vec::new(),
         path: None,
+        text_role: None,
+        caption_source: None,
     }
 }
 

@@ -389,7 +389,7 @@ impl Project {
                     )
                     .hash(hasher);
                 }
-                Content::Image { media_id } | Content::Lottie { media_id, .. } => {
+                Content::Image { media_id, .. } | Content::Lottie { media_id, .. } => {
                     resolved_media(media_id).hash(hasher);
                     format!("{:?}", layer.content).hash(hasher);
                 }

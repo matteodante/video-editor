@@ -260,6 +260,22 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
               : styles.filter((style) => style.id !== cmd.style_id)
           target.layerStyles = next.length > 0 ? next : undefined
         }
+      } else if (cmd.op === 'setSpeedCurve') {
+        const list = (compKey === '__root__'
+          ? after.timeline.items
+          : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as
+          | Array<Record<string, unknown>>
+          | undefined
+        const target = list?.find((item) => item.id === cmd.item_id)
+        if (target && target.type === 'video') {
+          if (cmd.keys === null || cmd.keys === undefined) {
+            delete target.speedCurve
+            delete target.sourceFrameOffset
+          } else {
+            target.speedCurve = { keys: cmd.keys }
+            target.embeddedAudioMuted = true
+          }
+        }
       } else if (cmd.op === 'setTimeRemap') {
         // Mirrors Rust `commands/composition.rs` + `timeline/precomp.rs::natural_time_seconds`.
         const targetTimeline =

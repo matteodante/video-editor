@@ -4,6 +4,7 @@ import {
   isRevisionConflictError,
   RevisionConflictError,
   type SessionBridge,
+  type SessionDelta,
 } from '@editor/host-bridge'
 import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
 import {
@@ -1349,5 +1350,257 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
       { type: 'MOVE_ITEM' },
     )
     expect(seenBase).toEqual([1, 1])
+  })
+
+  it('does not undo an earlier committed edit when a concurrent undo targets a pending command that is refused', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const undoSpy = vi.spyOn(bridge, 'undo')
+
+    // Commit first edit cleanly.
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 10 },
+      { type: 'MOVE_ITEM' },
+    )
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    // Start second edit that stalls and will be refused by the engine.
+    let rejectSecond!: (err: Error) => void
+    vi.spyOn(bridge, 'applyCommand').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSecond = reject
+        }),
+    )
+    const secondCmd = useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'moveItem', item_id: 'clip-1', new_from: -999 }, { type: 'MOVE_ITEM' })
+      .catch(() => null)
+    await vi.waitFor(() => expect(rejectSecond).toBeTypeOf('function'))
+
+    // User presses Undo immediately while the second edit is still in flight.
+    const concurrentUndo = useSessionStore.getState().undo()
+
+    // Engine rejects the second edit.
+    rejectSecond(new Error('Invalid: negative frame'))
+    await secondCmd
+    await concurrentUndo
+
+    // The concurrent undo targeted the refused entry and MUST NOT call bridge.undo on the first edit.
+    expect(undoSpy).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+  })
+
+  it('skips both bridge.undo and bridge.redo and restores prior redo stack when a refused command had concurrent undo + redo', async () => {
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+
+    // Commit two edits and undo the second so redo stack holds one valid prior entry.
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 10 },
+      { type: 'MOVE_ITEM' },
+    )
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 20 },
+      { type: 'MOVE_ITEM' },
+    )
+    await useSessionStore.getState().undo()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+    expect(useSessionStore.getState().redoDepth).toBe(1)
+
+    const undoSpy = vi.spyOn(bridge, 'undo')
+    const redoSpy = vi.spyOn(bridge, 'redo')
+
+    // Queue a new command that will be refused by Rust.
+    let rejectCmd!: (err: Error) => void
+    vi.spyOn(bridge, 'applyCommand').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectCmd = reject
+        }),
+    )
+    const refusedCmd = useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'moveItem', item_id: 'clip-1', new_from: -999 }, { type: 'MOVE_ITEM' })
+      .catch(() => null)
+    await vi.waitFor(() => expect(rejectCmd).toBeTypeOf('function'))
+
+    // User immediately triggers undo then redo while the refused command is still in flight.
+    const concurrentUndo = useSessionStore.getState().undo()
+    const concurrentRedo = useSessionStore.getState().redo()
+
+    rejectCmd(new Error('Invalid: negative frame'))
+    await refusedCmd
+    await concurrentUndo
+    await concurrentRedo
+
+    expect(undoSpy).not.toHaveBeenCalled()
+    expect(redoSpy).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+    expect(useSessionStore.getState().redoDepth).toBe(1)
+  })
+
+  it('auto-seeds displayMeta for splitOrigins returned by delta before projecting', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'clip-1',
+        trackId: 'track-1',
+        from: 0,
+        durationInFrames: 90,
+        label: 'Hero Shot.mov',
+        src: 'blob:hero-shot',
+      }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const projectedDoc = {
+      schemaVersion: '2.1',
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [{ id: 'track-1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+        items: [
+          { id: 'clip-1', type: 'video', trackId: 'track-1', from: 0, durationInFrames: 45, mediaId: 'media-1', sourceStart: 0, sourceEnd: 45 },
+          { id: 'clip-1-auto', type: 'video', trackId: 'track-1', from: 45, durationInFrames: 45, mediaId: 'media-1', sourceStart: 45, sourceEnd: 90 },
+        ],
+      },
+    }
+    vi.spyOn(bridge, 'applyCommand').mockResolvedValueOnce({
+      revision: 2,
+      command: 'closeGap',
+      compositionId: null,
+      changes: ['items'],
+      affectedItemIds: ['clip-1', 'clip-1-auto'],
+      affectedFrameRanges: [],
+      splitOrigins: [['clip-1', 'clip-1-auto']],
+    })
+    vi.spyOn(bridge, 'projectJson').mockResolvedValueOnce(JSON.stringify(projectedDoc))
+
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'closeGap', track_id: 'track-1', frame: 45 },
+      { type: 'CLOSE_GAP' },
+    )
+
+    const splitChild = useItemsStore.getState().itemById['clip-1-auto']
+    expect(splitChild).toBeDefined()
+    expect(splitChild?.label).toBe('Hero Shot.mov')
+    expect((splitChild as { src?: string })?.src).toBe('blob:hero-shot')
+  })
+
+  it('auto-seeds chained multi-level splitOrigins before projecting', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'clip-1',
+        trackId: 'track-1',
+        from: 0,
+        durationInFrames: 90,
+        label: 'Chained Shot.mov',
+        src: 'blob:chained-shot',
+      }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const projectedDoc = {
+      schemaVersion: '2.1',
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [{ id: 'track-1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+        items: [
+          { id: 'clip-1', type: 'video', trackId: 'track-1', from: 0, durationInFrames: 30, mediaId: 'media-1', sourceStart: 0, sourceEnd: 30 },
+          { id: 'clip-1-r', type: 'video', trackId: 'track-1', from: 30, durationInFrames: 30, mediaId: 'media-1', sourceStart: 30, sourceEnd: 60 },
+          { id: 'clip-1-rr', type: 'video', trackId: 'track-1', from: 60, durationInFrames: 30, mediaId: 'media-1', sourceStart: 60, sourceEnd: 90 },
+        ],
+      },
+    }
+    vi.spyOn(bridge, 'applyCommand').mockResolvedValueOnce({
+      revision: 2,
+      command: 'rippleDeleteItems',
+      compositionId: null,
+      changes: ['items'],
+      affectedItemIds: ['clip-1', 'clip-1-r', 'clip-1-rr'],
+      affectedFrameRanges: [],
+      splitOrigins: [
+        ['clip-1', 'clip-1-r'],
+        ['clip-1-r', 'clip-1-rr'],
+      ],
+    })
+    vi.spyOn(bridge, 'projectJson').mockResolvedValueOnce(JSON.stringify(projectedDoc))
+
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'rippleDeleteItems', item_ids: ['other'] },
+      { type: 'RIPPLE_DELETE_ITEMS' },
+    )
+
+    expect(useItemsStore.getState().itemById['clip-1-r']?.label).toBe('Chained Shot.mov')
+    expect(useItemsStore.getState().itemById['clip-1-rr']?.label).toBe('Chained Shot.mov')
+    expect((useItemsStore.getState().itemById['clip-1-rr'] as { src?: string })?.src).toBe(
+      'blob:chained-shot',
+    )
+  })
+
+  it('re-projects and preserves delta when a command succeeds after onSessionRecovered bumped recoveryEpoch (M1)', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 60 }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    let resolveApply!: (delta: SessionDelta) => void
+    vi.spyOn(bridge, 'applyCommand').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveApply = resolve
+        }),
+    )
+    const recoveredDocJson = JSON.stringify({
+      schemaVersion: '2.1',
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [{ id: 'track-1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+        items: [{ id: 'clip-1', type: 'video', trackId: 'track-1', from: 0, durationInFrames: 60, mediaId: 'media-1', sourceStart: 0, sourceEnd: 60 }],
+      },
+    })
+    const postApplyDocJson = JSON.stringify({
+      schemaVersion: '2.1',
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [{ id: 'track-1', order: 0, visible: true, muted: false, solo: false, volume: 0 }],
+        items: [{ id: 'clip-1', type: 'video', trackId: 'track-1', from: 42, durationInFrames: 60, mediaId: 'media-1', sourceStart: 0, sourceEnd: 60 }],
+      },
+    })
+    vi.spyOn(bridge, 'snapshot').mockResolvedValue({
+      revision: 3,
+      projectJson: postApplyDocJson,
+      undoDepth: 1,
+      redoDepth: 0,
+    })
+
+    const cmdPromise = useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'moveItem', item_id: 'clip-1', new_from: 42 }, { type: 'MOVE_ITEM' })
+    await vi.waitFor(() => expect(resolveApply).toBeTypeOf('function'))
+
+    // Worker recovery fires while applyCommand was waiting in main process, then applyCommand succeeds.
+    useSessionStore.getState().onSessionRecovered({
+      revision: 2,
+      projectJson: recoveredDocJson,
+      undoDepth: 0,
+      redoDepth: 0,
+    })
+    resolveApply({
+      revision: 3,
+      command: 'moveItem',
+      compositionId: null,
+      changes: ['items'],
+      affectedItemIds: ['clip-1'],
+      affectedFrameRanges: [],
+    })
+    const delta = await cmdPromise
+
+    expect(delta?.revision).toBe(3)
+    expect(useSessionStore.getState().revision).toBe(3)
+    expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(42)
   })
 })
