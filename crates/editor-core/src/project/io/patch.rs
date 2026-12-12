@@ -237,7 +237,7 @@ fn keep_engine_owned(old: &Project, next: &mut Project) {
     }
 }
 
-fn keep_engine_owned_composition(old: Option<&Composition>, next: &mut Composition) {
+pub(crate) fn keep_engine_owned_composition(old: Option<&Composition>, next: &mut Composition) {
     let Composition {
         timeline,
         fps: _,
@@ -408,7 +408,7 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
     }
 }
 
-fn keep_engine_owned_track(old: Option<&Track>, next: &mut Track, strip_new: bool) {
+pub(crate) fn keep_engine_owned_track(old: Option<&Track>, next: &mut Track, strip_new: bool) {
     let Track {
         id: _,
         order: _,
@@ -419,11 +419,42 @@ fn keep_engine_owned_track(old: Option<&Track>, next: &mut Track, strip_new: boo
         locked: _,
         sync_locked: _,
         routing,
+        audio_eq: _,
     } = next;
     match old {
         Some(prev) => routing.clone_from(&prev.routing),
         None if strip_new => *routing = Routing::default(),
         None => {}
+    }
+}
+
+pub(crate) fn keep_engine_owned_item_against_timeline(
+    tl: &Timeline,
+    item: &mut super::super::types::Item,
+) {
+    match item {
+        super::super::types::Item::Image(layer) => {
+            if let Some(prev) = tl.layers.iter().find(|l| l.id == layer.id) {
+                let prev_map = match &prev.content {
+                    Content::Video { embedded_audio, .. } => Some(&embedded_audio.channel_map),
+                    _ => None,
+                };
+                keep_engine_owned_layer(prev_map, Some(&prev.control_overrides), layer, false);
+            } else {
+                keep_engine_owned_layer(None, None, layer, false);
+            }
+        }
+        super::super::types::Item::Audio(clip) => {
+            let prev_map = tl
+                .audio
+                .iter()
+                .find(|a| a.id == clip.id)
+                .map(|a| &a.channel_map);
+            keep_engine_owned_audio(prev_map, clip, false);
+        }
+        super::super::types::Item::Mask(mask) => keep_engine_owned_mask(mask),
+        super::super::types::Item::Controller(ctrl) => keep_engine_owned_controller(ctrl),
+        super::super::types::Item::Adjustment(adj) => keep_engine_owned_adjustment(adj),
     }
 }
 
@@ -1290,6 +1321,44 @@ impl ShadowRemovalMap {
                 _ => {}
             }
         }
+    }
+
+    pub(crate) fn update_from_items_json(&mut self, comp_id: Option<&str>, items_json: &str) {
+        let Ok(val) = serde_json::from_str::<Value>(items_json) else {
+            return;
+        };
+        let Some(list) = val.as_array() else {
+            return;
+        };
+        let comp_key = comp_id.map(str::to_owned);
+        for entry in list {
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let Some(id) = obj.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let key = (comp_key.clone(), id.to_owned());
+            match obj.get("shadowRemoval").filter(|v| !v.is_null()) {
+                Some(sr) => {
+                    self.0.insert(key, sr.clone());
+                }
+                None => {
+                    self.0.remove(&key);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn update_from_composition_json(&mut self, composition_json: &str) {
+        let Ok(val) = serde_json::from_str::<Value>(composition_json) else {
+            return;
+        };
+        let Some(cid) = val.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            return;
+        };
+        self.0.retain(|(comp, _), _| comp.as_deref() != Some(&cid));
+        extract_timeline_shadows(&val, Some(cid), &mut self.0);
     }
 
     pub(crate) fn serialize_project(&self, project: &Project) -> Result<String, String> {

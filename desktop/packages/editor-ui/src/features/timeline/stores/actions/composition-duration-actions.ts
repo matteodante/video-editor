@@ -1,3 +1,4 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -7,26 +8,39 @@ import { useItemsStore } from '../items-store'
 import { trimSubtitleCuesAtStart } from '../items-store-normalize'
 import { useKeyframesStore } from '../keyframes-store'
 import { useMarkersStore } from '../markers-store'
+import { getActiveSessionCompositionId } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { calculateTrimSourceUpdate } from '../../utils/trim-utils'
-import { execute } from './shared'
+import {
+  serializeItemKeyframesForSession,
+  serializeItemsForSession,
+  submitTyped,
+} from './shared'
 
 export function setCompositionDuration(compositionId: string, durationInFrames: number): void {
-  execute(
+  const composition = useCompositionsStore.getState().getComposition(compositionId)
+  if (!composition || !Number.isFinite(durationInFrames)) return
+
+  const next = Math.max(1, Math.round(durationInFrames))
+  if (next === composition.durationInFrames) return
+
+  submitTyped(
     'SET_COMPOSITION_DURATION',
-    () => {
-      const composition = useCompositionsStore.getState().getComposition(compositionId)
-      if (!composition || !Number.isFinite(durationInFrames)) return
-
-      const next = Math.max(1, Math.round(durationInFrames))
-      if (next === composition.durationInFrames) return
-
-      useCompositionsStore.getState().updateComposition(compositionId, { durationInFrames: next })
-      sanitizeCompositionRange(compositionId, next)
-      clampPlayheadToComposition(compositionId, next)
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'updateComposition',
+      id: compositionId,
+      composition_id: getActiveSessionCompositionId(),
+      duration_in_frames: next,
     },
-    { compositionId, durationInFrames },
+    {
+      payload: { compositionId, durationInFrames },
+      optimisticApply: () => {
+        useCompositionsStore.getState().updateComposition(compositionId, { durationInFrames: next })
+        sanitizeCompositionRange(compositionId, next)
+        clampPlayheadToComposition(compositionId, next)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
@@ -108,68 +122,108 @@ export function trimCompositionToActiveRegion(): boolean {
   if (inPoint === null || outPoint === null || outPoint <= inPoint) return false
   if (inPoint === 0 && outPoint === composition.durationInFrames) return false
 
-  return execute(
+  const fps = composition.fps
+  const currentItems = useItemsStore.getState().items
+  const nextItems: TimelineItem[] = []
+  const keptItemIds = new Set<string>()
+  const removedItemIds: string[] = []
+  const headTrimByItemId = new Map<string, number>()
+
+  for (const item of currentItems) {
+    const itemEnd = item.from + item.durationInFrames
+    if (itemEnd <= inPoint || item.from >= outPoint) {
+      removedItemIds.push(item.id)
+      continue
+    }
+    keptItemIds.add(item.id)
+
+    if (item.from >= inPoint) {
+      nextItems.push({ ...item, from: item.from - inPoint })
+      continue
+    }
+
+    const trimAmount = inPoint - item.from
+    const nextDuration = item.durationInFrames - trimAmount
+    const sourceUpdate = calculateTrimSourceUpdate(item, 'start', trimAmount, nextDuration, fps)
+    const cueUpdate =
+      item.type === 'subtitle' ? trimSubtitleCuesAtStart(item, trimAmount, fps) : null
+
+    headTrimByItemId.set(item.id, trimAmount)
+    nextItems.push({
+      ...item,
+      from: 0,
+      durationInFrames: nextDuration,
+      ...sourceUpdate,
+      ...(cueUpdate ?? {}),
+    } as TimelineItem)
+  }
+
+  const nextDuration = outPoint - inPoint
+  const currentKeyframes = useKeyframesStore.getState().keyframes
+  const nextKeyframes = rebaseKeyframesOnTrimmedItems(
+    currentKeyframes,
+    keptItemIds,
+    headTrimByItemId,
+  )
+  const markersState = useMarkersStore.getState()
+  const nextMarkers = markersState.markers
+    .map((marker) => ({ ...marker, frame: marker.frame - inPoint }))
+    .filter((marker) => marker.frame >= 0 && marker.frame <= nextDuration)
+
+  const commands: EditorCommand[] = []
+  if (removedItemIds.length > 0) {
+    commands.push({
+      op: 'removeItems',
+      composition_id: compositionId,
+      item_ids: removedItemIds,
+      repair_transitions: false,
+    })
+  }
+  if (nextItems.length > 0) {
+    commands.push({
+      op: 'upsertItems',
+      composition_id: compositionId,
+      items_json: serializeItemsForSession(nextItems),
+      repair_transitions: false,
+    })
+  }
+  for (const kf of nextKeyframes) {
+    if (headTrimByItemId.has(kf.itemId)) {
+      commands.push({
+        op: 'setItemKeyframes',
+        composition_id: compositionId,
+        item_id: kf.itemId,
+        keyframes_json: serializeItemKeyframesForSession(kf),
+      })
+    }
+  }
+  commands.push({
+    op: 'updateComposition',
+    id: compositionId,
+    composition_id: compositionId,
+    duration_in_frames: nextDuration,
+  })
+
+  return submitTyped(
     'TRIM_COMPOSITION_TO_ACTIVE_REGION',
-    () => {
-      const fps = composition.fps
-      const nextItems: TimelineItem[] = []
-      const keptItemIds = new Set<string>()
-      const headTrimByItemId = new Map<string, number>()
-
-      for (const item of useItemsStore.getState().items) {
-        const itemEnd = item.from + item.durationInFrames
-        if (itemEnd <= inPoint || item.from >= outPoint) continue
-        keptItemIds.add(item.id)
-
-        if (item.from >= inPoint) {
-          nextItems.push({ ...item, from: item.from - inPoint })
-          continue
-        }
-
-        const trimAmount = inPoint - item.from
-        const nextDuration = item.durationInFrames - trimAmount
-        const sourceUpdate = calculateTrimSourceUpdate(item, 'start', trimAmount, nextDuration, fps)
-        const cueUpdate =
-          item.type === 'subtitle' ? trimSubtitleCuesAtStart(item, trimAmount, fps) : null
-
-        headTrimByItemId.set(item.id, trimAmount)
-        nextItems.push({
-          ...item,
-          from: 0,
-          durationInFrames: nextDuration,
-          ...sourceUpdate,
-          ...(cueUpdate ?? {}),
-        } as TimelineItem)
-      }
-
-      const nextDuration = outPoint - inPoint
-      const markersState = useMarkersStore.getState()
-      const nextMarkers = markersState.markers
-        .map((marker) => ({ ...marker, frame: marker.frame - inPoint }))
-        .filter((marker) => marker.frame >= 0 && marker.frame <= nextDuration)
-
-      useItemsStore.getState().setItems(nextItems)
-      useKeyframesStore
-        .getState()
-        .setKeyframes(
-          rebaseKeyframesOnTrimmedItems(
-            useKeyframesStore.getState().keyframes,
-            keptItemIds,
-            headTrimByItemId,
-          ),
+    commands,
+    {
+      payload: { compositionId, inPoint, outPoint },
+      optimisticApply: () => {
+        useItemsStore.getState().setItems(nextItems)
+        useKeyframesStore.getState().setKeyframes(nextKeyframes)
+        markersState.setMarkers(nextMarkers)
+        const playback = usePlaybackStore.getState()
+        playback.setCurrentFrame(
+          Math.max(0, Math.min(nextDuration - 1, playback.currentFrame - inPoint)),
         )
-      markersState.setMarkers(nextMarkers)
-      const playback = usePlaybackStore.getState()
-      playback.setCurrentFrame(
-        Math.max(0, Math.min(nextDuration - 1, playback.currentFrame - inPoint)),
-      )
-      useCompositionsStore
-        .getState()
-        .updateComposition(compositionId, { durationInFrames: nextDuration })
-      markersState.setInOutPoints(0, nextDuration)
-      useTimelineSettingsStore.getState().markDirty()
-      return true
+        useCompositionsStore
+          .getState()
+          .updateComposition(compositionId, { durationInFrames: nextDuration })
+        markersState.setInOutPoints(0, nextDuration)
+        useTimelineSettingsStore.getState().markDirty()
+        return true
+      },
     },
-    { compositionId, inPoint, outPoint },
   )
 }

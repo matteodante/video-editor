@@ -2434,6 +2434,7 @@ fn plan_edit<'a>(
             locked: false,
             sync_locked: true,
             routing: Default::default(),
+            audio_eq: None,
         });
     }
     let locked = effective_locked_tracks(tl, &args.locked_track_ids);
@@ -4622,6 +4623,44 @@ pub(super) fn repair_cut_transitions(
     let no_force = HashSet::new();
     let (_, breakages) = repair_transitions(tl, tails, &no_remaps, changed, &no_force, ctx);
     Ok(breakages)
+}
+
+/// Repairs transitions touching `changed_ids` after structural edits (`UpsertItems`, `MoveItems`,
+/// `RemoveItems`), returning the prior transition list if any changed alongside removed breakages.
+pub(super) fn repair_timeline_transitions(
+    project: &mut Project,
+    composition_id: Option<&str>,
+    changed_ids: &[String],
+) -> Result<(Option<Vec<Transition>>, Vec<TransitionBreakage>), SessionError> {
+    if changed_ids.is_empty() {
+        return Ok((None, Vec::new()));
+    }
+    let fps = match composition_id {
+        Some(cid) => project
+            .compositions
+            .get(cid)
+            .map(|c| c.fps)
+            .ok_or_else(|| not_found(format!("composition `{cid}`")))?,
+        None => project.fps,
+    };
+    let compositions: HashMap<String, (f64, i64)> = project
+        .compositions
+        .iter()
+        .map(|(id, c)| (id.clone(), (c.fps, c.duration_in_frames)))
+        .collect();
+    let ctx = Ctx {
+        rate: rate_of(fps, "the composition fps")?,
+        fps,
+        compositions: &compositions,
+    };
+    let tl = timeline_mut(project, composition_id)?;
+    let no_tails = HashMap::new();
+    let no_remaps = HashMap::new();
+    let no_force = HashSet::new();
+    let changed: HashSet<&str> = changed_ids.iter().map(String::as_str).collect();
+    Ok(repair_transitions(
+        tl, &no_tails, &no_remaps, &changed, &no_force, ctx,
+    ))
 }
 
 /// Applies a planned draft to the timeline and returns its exact inverse, with the transitions

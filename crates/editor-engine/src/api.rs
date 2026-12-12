@@ -1483,6 +1483,7 @@ mod tests {
             .apply(
                 Command::Batch {
                     composition_id: None,
+                    cross_scope: false,
                     commands: vec![
                         Command::SetProjectMetadata {
                             width: Some(1920),

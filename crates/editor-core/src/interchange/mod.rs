@@ -885,6 +885,7 @@ impl ProjectBuilder {
                 locked: false,
                 sync_locked: true,
                 routing: Routing::default(),
+                audio_eq: None,
             });
         }
         id.to_owned()

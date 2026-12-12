@@ -145,6 +145,73 @@ pub(super) fn exec(
                 old,
             })
         }
+        Command::SetItemKeyframes {
+            composition_id,
+            item_id,
+            keyframes_json,
+        } => {
+            let parsed = match keyframes_json {
+                None => None,
+                Some(raw) => {
+                    let (parsed_id, kf) = crate::project::io::parse_item_keyframes_json(raw)
+                        .map_err(|reason| SessionError::Parse { reason })?;
+                    if parsed_id != *item_id {
+                        return Err(SessionError::Invalid {
+                            reason: format!(
+                                "keyframesJson itemId `{parsed_id}` does not match `{item_id}`"
+                            ),
+                        });
+                    }
+                    Some(kf)
+                }
+            };
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if parsed.is_some() && !super::timeline::has_item_id(tl, item_id) {
+                return Err(SessionError::NotFound {
+                    what: format!("item `{item_id}`"),
+                });
+            }
+            let old = tl.keyframes.get(item_id).cloned();
+            let prev_controls = old.as_ref().map(|k| k.controls.clone()).unwrap_or_default();
+            match parsed {
+                Some(mut next) => {
+                    if next.controls.is_empty() && !prev_controls.is_empty() {
+                        next.controls = prev_controls;
+                    }
+                    if next.lanes.is_empty()
+                        && next.links.is_empty()
+                        && next.expressions.is_empty()
+                        && next.controls.is_empty()
+                    {
+                        tl.keyframes.remove(item_id);
+                    } else {
+                        tl.keyframes.insert(item_id.clone(), next);
+                    }
+                }
+                None => {
+                    if prev_controls.is_empty() {
+                        tl.keyframes.remove(item_id);
+                    } else {
+                        tl.keyframes.insert(
+                            item_id.clone(),
+                            ItemKeyframes {
+                                lanes: Vec::new(),
+                                links: Vec::new(),
+                                expressions: Vec::new(),
+                                controls: prev_controls,
+                            },
+                        );
+                    }
+                }
+            }
+            delta.changes.push(ChangeKind::Keyframes);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreKeyframes {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old,
+            })
+        }
         Command::SetPropertyLink {
             composition_id,
             item_id,

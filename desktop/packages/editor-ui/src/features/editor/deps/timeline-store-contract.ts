@@ -12,6 +12,7 @@ export {
 export {
   TimelineSessionUnsettledError,
   TimelineTransactionActiveError,
+  getActiveSessionCompositionId,
   settleTimelineSnapshot,
   useSessionStore,
 } from '@/features/timeline/stores/session-store'

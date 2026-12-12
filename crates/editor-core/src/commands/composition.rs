@@ -42,7 +42,7 @@ pub(super) fn exec(
             delta.changes.push(ChangeKind::Composition);
             Ok(InverseOp::RemoveComposition { id: id.clone() })
         }
-        Command::DeleteComposition { id } => {
+        Command::DeleteComposition { id, composition_id } => {
             if !project.compositions.contains_key(id) {
                 return Err(SessionError::NotFound {
                     what: format!("composition `{id}`"),
@@ -75,7 +75,186 @@ pub(super) fn exec(
             delta.changes.push(ChangeKind::Composition);
             Ok(InverseOp::RestoreComposition {
                 id: id.clone(),
+                scope_composition_id: composition_id.clone(),
                 comp,
+            })
+        }
+        Command::UpdateComposition {
+            id,
+            composition_id,
+            fps,
+            duration_in_frames,
+            width,
+            height,
+            background,
+        } => {
+            if let Some(f) = fps
+                && (!f.is_finite() || *f <= 0.0)
+            {
+                return Err(SessionError::Invalid {
+                    reason: "composition fps must be positive".into(),
+                });
+            }
+            if let Some(d) = duration_in_frames
+                && *d < 0
+            {
+                return Err(SessionError::Invalid {
+                    reason: "composition durationInFrames must be non-negative".into(),
+                });
+            }
+            if let Some(w) = width
+                && (!w.is_finite() || *w <= 0.0)
+            {
+                return Err(SessionError::Invalid {
+                    reason: "composition width must be positive".into(),
+                });
+            }
+            if let Some(h) = height
+                && (!h.is_finite() || *h <= 0.0)
+            {
+                return Err(SessionError::Invalid {
+                    reason: "composition height must be positive".into(),
+                });
+            }
+            let comp = project
+                .compositions
+                .get_mut(id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("composition `{id}`"),
+                })?;
+            let inv = InverseOp::RestoreCompositionMeta {
+                id: id.clone(),
+                composition_id: composition_id.clone(),
+                fps: comp.fps,
+                duration_in_frames: comp.duration_in_frames,
+                width: comp.width,
+                height: comp.height,
+                background: comp.background,
+            };
+            if let Some(f) = fps {
+                comp.fps = *f;
+            }
+            if let Some(d) = duration_in_frames {
+                comp.duration_in_frames = *d;
+            }
+            if let Some(w) = width {
+                comp.width = *w;
+            }
+            if let Some(h) = height {
+                comp.height = *h;
+            }
+            if let Some(bg) = background {
+                comp.background = *bg;
+            }
+            delta.changes.push(ChangeKind::Composition);
+            delta.affected_item_ids.push(id.clone());
+            Ok(inv)
+        }
+        Command::UpsertComposition {
+            composition_json,
+            composition_id,
+        } => {
+            let (id, mut next_comp) = crate::project::io::parse_composition_json(composition_json)
+                .map_err(|e| SessionError::Parse { reason: e.0 })?;
+            if id.is_empty()
+                || !next_comp.fps.is_finite()
+                || next_comp.fps <= 0.0
+                || !next_comp.width.is_finite()
+                || next_comp.width <= 0.0
+                || !next_comp.height.is_finite()
+                || next_comp.height <= 0.0
+                || next_comp.duration_in_frames < 0
+            {
+                return Err(SessionError::Invalid {
+                    reason: "composition requires non-empty id, positive fps/width/height, and non-negative duration".into(),
+                });
+            }
+            let prev = project.compositions.get(&id).cloned();
+            if let Some(prev_comp) = prev.as_ref() {
+                crate::project::io::keep_engine_owned_composition(Some(prev_comp), &mut next_comp);
+            }
+            project.compositions.insert(id.clone(), next_comp);
+            if let Err(e) = project.refuse_cycles() {
+                match prev {
+                    Some(c) => {
+                        project.compositions.insert(id, c);
+                    }
+                    None => {
+                        project.compositions.remove(&id);
+                    }
+                }
+                return Err(SessionError::Invalid { reason: e.0 });
+            }
+            delta.changes.push(ChangeKind::Composition);
+            delta.affected_item_ids.push(id.clone());
+            Ok(InverseOp::RestoreUpsertedComposition {
+                id,
+                composition_id: composition_id.clone(),
+                old: prev,
+            })
+        }
+        Command::SetAudioBusState {
+            composition_id,
+            master_bus_db,
+            bus_audio_eq_json,
+        } => {
+            if let Some(db) = master_bus_db
+                && !db.is_finite()
+            {
+                return Err(SessionError::Invalid {
+                    reason: "masterBusDb must be finite".into(),
+                });
+            }
+            let parsed_eq = match bus_audio_eq_json {
+                None => None,
+                Some(None) => Some(None),
+                Some(Some(raw)) => Some(Some(
+                    crate::project::io::parse_audio_eq_json(raw)
+                        .map_err(|e| SessionError::Parse { reason: e.0 })?,
+                )),
+            };
+            let old_master_bus_db = master_bus_db.map(|_| project.master_bus_db);
+            let old_bus_audio_eq = if parsed_eq.is_some() {
+                Some(match composition_id.as_deref() {
+                    None => project.bus_audio_eq.clone(),
+                    Some(cid) => {
+                        let comp = project.compositions.get(cid).ok_or_else(|| {
+                            SessionError::NotFound {
+                                what: format!("composition `{cid}`"),
+                            }
+                        })?;
+                        comp.bus_audio_eq.clone()
+                    }
+                })
+            } else {
+                // Validate composition_id exists even when only setting master_bus_db in a sub-comp scope.
+                if let Some(cid) = composition_id.as_deref()
+                    && !project.compositions.contains_key(cid)
+                {
+                    return Err(SessionError::NotFound {
+                        what: format!("composition `{cid}`"),
+                    });
+                }
+                None
+            };
+            if let Some(db) = master_bus_db {
+                project.master_bus_db = *db;
+            }
+            if let Some(eq_opt) = parsed_eq {
+                match composition_id.as_deref() {
+                    None => project.bus_audio_eq = eq_opt,
+                    Some(cid) => {
+                        if let Some(comp) = project.compositions.get_mut(cid) {
+                            comp.bus_audio_eq = eq_opt;
+                        }
+                    }
+                }
+            }
+            delta.changes.push(ChangeKind::Metadata);
+            Ok(InverseOp::RestoreAudioBusState {
+                composition_id: composition_id.clone(),
+                old_master_bus_db,
+                old_bus_audio_eq,
             })
         }
         Command::SetTimeRemap {
@@ -363,13 +542,97 @@ pub(super) fn apply_inverse(
                 split_origins: Vec::new(),
             })
         }
-        InverseOp::RestoreComposition { id, comp } => {
+        InverseOp::RestoreComposition {
+            id,
+            scope_composition_id,
+            comp,
+        } => {
             project.compositions.insert(id.clone(), comp.clone());
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
-                composition_id: Some(id.clone()),
+                composition_id: scope_composition_id.clone(),
                 changes: vec![ChangeKind::Composition],
+                affected_item_ids: vec![id.clone()],
+                affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
+            })
+        }
+        InverseOp::RestoreCompositionMeta {
+            id,
+            composition_id,
+            fps,
+            duration_in_frames,
+            width,
+            height,
+            background,
+        } => {
+            if let Some(comp) = project.compositions.get_mut(id) {
+                comp.fps = *fps;
+                comp.duration_in_frames = *duration_in_frames;
+                comp.width = *width;
+                comp.height = *height;
+                comp.background = *background;
+            }
+            Ok(SessionDelta {
+                revision: 0,
+                command: delta_command.to_owned(),
+                composition_id: composition_id.clone(),
+                changes: vec![ChangeKind::Composition],
+                affected_item_ids: vec![id.clone()],
+                affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
+            })
+        }
+        InverseOp::RestoreUpsertedComposition {
+            id,
+            composition_id,
+            old,
+        } => {
+            match old {
+                Some(comp) => {
+                    project.compositions.insert(id.clone(), comp.clone());
+                }
+                None => {
+                    project.compositions.remove(id);
+                }
+            }
+            Ok(SessionDelta {
+                revision: 0,
+                command: delta_command.to_owned(),
+                composition_id: composition_id.clone(),
+                changes: vec![ChangeKind::Composition],
+                affected_item_ids: vec![id.clone()],
+                affected_frame_ranges: Vec::new(),
+                transition_breakages: Vec::new(),
+                split_origins: Vec::new(),
+            })
+        }
+        InverseOp::RestoreAudioBusState {
+            composition_id,
+            old_master_bus_db,
+            old_bus_audio_eq,
+        } => {
+            if let Some(db) = old_master_bus_db {
+                project.master_bus_db = *db;
+            }
+            if let Some(prev_eq) = old_bus_audio_eq {
+                match composition_id.as_deref() {
+                    None => project.bus_audio_eq = prev_eq.clone(),
+                    Some(cid) => {
+                        if let Some(comp) = project.compositions.get_mut(cid) {
+                            comp.bus_audio_eq = prev_eq.clone();
+                        }
+                    }
+                }
+            }
+            Ok(SessionDelta {
+                revision: 0,
+                command: delta_command.to_owned(),
+                composition_id: composition_id.clone(),
+                changes: vec![ChangeKind::Metadata],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
                 transition_breakages: Vec::new(),

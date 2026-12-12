@@ -15,7 +15,7 @@ import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { useCompositionsStore } from '../compositions-store'
 import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { execute } from './shared'
+import { recordUi } from './shared'
 
 export interface AddCompositionControlInput {
   name: string
@@ -147,7 +147,7 @@ export async function importTemplatePackage(
   const rootId = compositionIds[0]
   if (!rootId) return null
   const displayName = name.trim()
-  execute(
+  recordUi(
     'NAME_IMPORTED_TEMPLATE',
     () => {
       const store = useCompositionsStore.getState()

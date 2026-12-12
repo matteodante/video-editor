@@ -4845,6 +4845,7 @@ fn batch_command_applies_atomically_rolls_back_on_error_and_undoes_in_one_step()
         .apply(
             Command::Batch {
                 composition_id: None,
+                cross_scope: false,
                 commands: vec![
                     Command::MoveItem {
                         composition_id: None,
@@ -4873,6 +4874,7 @@ fn batch_command_applies_atomically_rolls_back_on_error_and_undoes_in_one_step()
         .apply(
             Command::Batch {
                 composition_id: None,
+                cross_scope: false,
                 commands: vec![
                     Command::MoveItem {
                         composition_id: None,
@@ -5100,6 +5102,7 @@ fn batch_rejects_mixed_composition_scope() {
         .apply(
             Command::Batch {
                 composition_id: None,
+                cross_scope: false,
                 commands: vec![
                     Command::MoveItem {
                         composition_id: Some("comp-c".into()),
@@ -5618,6 +5621,7 @@ fn set_motion_blur_and_smooth_edit_batch_undo_in_one_step() {
         &mut s,
         Command::Batch {
             composition_id: None,
+            cross_scope: false,
             commands: vec![
                 Command::SetSpeedCurve {
                     composition_id: None,
@@ -5730,4 +5734,142 @@ fn rate_stretch_overlap_only_preserves_upstream_and_shifts_attached_captions() {
     // Downstream `after` pushed 70 -> 100 and its attached `cap` followed 75 -> 105!
     assert_eq!(layer(&s, "after").from, 100);
     assert_eq!(layer(&s, "cap").from, 105);
+}
+
+#[test]
+fn smooth_edit_timeline_batch_with_fractional_offset_and_single_undo() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-smooth-tl",
+        "name": "SmoothTl",
+        "metadata": {"width": 1920, "height": 1080, "fps": 30},
+        "timeline": {
+            "tracks": [
+                {"id": "v1", "kind": "video", "visible": true, "order": 0},
+                {"id": "a1", "kind": "audio", "visible": true, "order": 1}
+            ],
+            "items": [
+                {"id": "v1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 90, "mediaId": "m1", "sourceStart": 20, "sourceEnd": 92, "sourceFrameOffset": {"num": 4, "den": 5}, "sourceFps": 24, "sourceDuration": 300, "embeddedAudioMuted": true},
+                {"id": "v2", "type": "video", "trackId": "v1", "from": 90, "durationInFrames": 90, "mediaId": "m2", "sourceStart": 20, "sourceEnd": 92, "sourceFps": 24, "sourceDuration": 300, "embeddedAudioMuted": true},
+                {"id": "song", "type": "audio", "trackId": "a1", "from": 0, "durationInFrames": 240, "mediaId": "m3", "sourceStart": 0, "sourceEnd": 240, "sourceFps": 30, "sourceDuration": 240}
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut s = Session::from_json(raw, 1).expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    // Simulate an `applySmoothPlan`-style single atomic Batch: park -> trim -> speed curve ->
+    // motion blur -> zoom keyframes -> place sequentially -> crossfade transition.
+    run(
+        &mut s,
+        Command::Batch {
+            composition_id: None,
+            cross_scope: false,
+            commands: vec![
+                Command::MoveItem {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    new_from: 1000,
+                    new_track_id: None,
+                },
+                Command::MoveItem {
+                    composition_id: None,
+                    item_id: "v2".into(),
+                    new_from: 1500,
+                    new_track_id: None,
+                },
+                Command::EdgeTrim {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    edge: TrimEdge::End,
+                    delta: -10,
+                    linked_item_ids: Some(vec![]),
+                    locked_track_ids: vec![],
+                    break_transition_ids: vec![],
+                    attached_captions: vec![],
+                    media_durations: Default::default(),
+                },
+                Command::SetSpeedCurve {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    keys: Some(vec![
+                        crate::timeline::speed::SpeedKey {
+                            frame: 0,
+                            speed: 2.0,
+                            ease: Some(crate::timeline::speed::Ease::EaseOut),
+                            ease_slice: None,
+                        },
+                        crate::timeline::speed::SpeedKey {
+                            frame: 40,
+                            speed: 0.6,
+                            ease: Some(crate::timeline::speed::Ease::EaseIn),
+                            ease_slice: None,
+                        },
+                        crate::timeline::speed::SpeedKey {
+                            frame: 80,
+                            speed: 2.0,
+                            ease: Some(crate::timeline::speed::Ease::Linear),
+                            ease_slice: None,
+                        },
+                    ]),
+                    linked_item_ids: Some(vec![]),
+                    locked_track_ids: vec![],
+                },
+                Command::SetMotionBlur {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    motion_blur: Some(crate::commands::MotionBlurPatch {
+                        shutter_degrees: 180.0,
+                        smooth_slow_motion: Some("optical-flow".into()),
+                        flow_detail: None,
+                        flow_edges: None,
+                    }),
+                },
+                Command::SetKeyframe {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    property: "width".into(),
+                    frame: 0.0,
+                    value: crate::commands::CommandPropertyValue::Scalar(1920.0),
+                    easing: "ease-in-out".into(),
+                },
+                Command::SetKeyframe {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    property: "width".into(),
+                    frame: 50.0,
+                    value: crate::commands::CommandPropertyValue::Scalar(2073.6),
+                    easing: "ease-in-out".into(),
+                },
+                Command::MoveItem {
+                    composition_id: None,
+                    item_id: "v1".into(),
+                    new_from: 0,
+                    new_track_id: Some("v1".into()),
+                },
+                Command::MoveItem {
+                    composition_id: None,
+                    item_id: "v2".into(),
+                    new_from: 65,
+                    new_track_id: Some("v1".into()),
+                },
+            ],
+        },
+    );
+
+    let v1 = layer(&s, "v1");
+    assert_eq!(v1.from, 0);
+    let Content::Video { clip, .. } = &v1.content else {
+        panic!("expected video");
+    };
+    assert!(clip.timing.speed_curve.is_some());
+    assert!(clip.timing.remainder.is_none());
+    assert_eq!(s.undo_depth(None), 1);
+
+    // One undo restores the exact initial JSON (including fractional sourceFrameOffset 4/5).
+    s.undo(None).expect("single undo restores entire timeline");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
 }

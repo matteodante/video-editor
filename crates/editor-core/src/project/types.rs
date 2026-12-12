@@ -295,6 +295,8 @@ pub(crate) struct Track {
     /// Pan, output, sends and automation; read on root tracks only (a nested composition plays through
     /// the root track that holds it).
     pub routing: Routing,
+    /// Per-track parametric EQ settings (serialized as `audioEq`).
+    pub audio_eq: Option<AudioEqSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -346,13 +348,45 @@ pub struct AdjustmentLayer {
     pub metadata: Option<MetadataValue>,
 }
 
-#[derive(Clone)]
-pub(super) enum Item {
+#[derive(Debug, Clone)]
+pub(crate) enum Item {
     Image(Box<Layer>),
     Mask(MaskLayer),
     Controller(Controller),
     Adjustment(AdjustmentLayer),
     Audio(AudioItem),
+}
+
+impl Item {
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Self::Image(l) => &l.id,
+            Self::Mask(m) => &m.id,
+            Self::Controller(c) => &c.id,
+            Self::Adjustment(a) => &a.id,
+            Self::Audio(a) => &a.id,
+        }
+    }
+
+    pub(crate) fn track_id(&self) -> &str {
+        match self {
+            Self::Image(l) => &l.track_id,
+            Self::Mask(m) => &m.track_id,
+            Self::Controller(c) => &c.track_id,
+            Self::Adjustment(a) => &a.track_id,
+            Self::Audio(a) => &a.track_id,
+        }
+    }
+
+    pub(crate) fn span(&self) -> (i64, i64) {
+        match self {
+            Self::Image(l) => (l.from, l.from + l.duration_in_frames),
+            Self::Mask(m) => (m.from, m.from + m.duration_in_frames),
+            Self::Controller(c) => (c.from, c.from + c.duration_in_frames),
+            Self::Adjustment(a) => (a.from, a.from + a.duration_in_frames),
+            Self::Audio(a) => (a.from, a.from + a.duration_in_frames),
+        }
+    }
 }
 
 #[derive(Default)]

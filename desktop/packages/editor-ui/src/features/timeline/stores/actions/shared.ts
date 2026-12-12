@@ -1,11 +1,17 @@
-import type { SessionDelta } from '@editor/host-bridge'
+import type {
+  EditorCommand,
+  NewTransitionSpec,
+  SessionDelta,
+  TransitionPropertyValueCommand,
+} from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition, TransitionBreakage } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { createLogger } from '@/shared/logging/logger'
 import { withPerfMeasure } from '@/shared/logging/perf-marks'
 import { emitDomainEvent } from '@/shared/utils/domain-events'
-import { useSessionStore } from '../session-store'
+import { useSessionStore, type SubmitTypedCommandOptions } from '../session-store'
+import { uiKeyframesToCanonical21 } from '../session-projection'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
@@ -23,6 +29,104 @@ export function execute<T>(type: string, action: () => T, payload?: Record<strin
   return withPerfMeasure(`tl.action.${type}`, () =>
     useSessionStore.getState().execute({ type, payload }, action),
   )
+}
+
+export function submitTyped<T = void>(
+  type: string,
+  command: EditorCommand | readonly EditorCommand[],
+  options?: SubmitTypedCommandOptions<T> & { payload?: Record<string, unknown> },
+): T {
+  const { payload, ...rest } = options ?? {}
+  return withPerfMeasure(`tl.action.${type}`, () =>
+    useSessionStore.getState().submitTypedCommand<T>(command, { type, payload }, rest),
+  )
+}
+
+export function recordUi<T>(
+  type: string,
+  action: () => T,
+  payload?: Record<string, unknown>,
+  undoRedo?: { undo: () => void; redo: () => void },
+): T {
+  return withPerfMeasure(`tl.action.${type}`, () =>
+    useSessionStore.getState().recordUiHistory({ type, payload }, action, undoRedo),
+  )
+}
+
+export function serializeTracksForSession(tracks: readonly TimelineTrack[]): string {
+  return JSON.stringify(tracks.map((track) => ({ ...track, items: [] })))
+}
+
+export function serializeItemsForSession(items: readonly TimelineItem[]): string {
+  return JSON.stringify(items)
+}
+
+export function serializeItemKeyframesForSession(kf: ItemKeyframes): string {
+  return JSON.stringify(uiKeyframesToCanonical21([kf])[0])
+}
+
+export function serializeCompositionForSession(comp: SubComposition): string {
+  return JSON.stringify({
+    ...comp,
+    tracks: comp.tracks.map((track) => ({ ...track, items: [] })),
+    keyframes: comp.keyframes?.length ? uiKeyframesToCanonical21(comp.keyframes) : [],
+  })
+}
+
+export function parseHexRgbForSession(hex: string | undefined): [number, number, number] | undefined {
+  if (!hex) return undefined
+  const trimmed = hex.trim()
+  const full = /^#([0-9a-f]{6})$/i.exec(trimmed)
+  if (full) {
+    const value = Number.parseInt(full[1]!, 16)
+    return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]
+  }
+  const short = /^#([0-9a-f]{3})$/i.exec(trimmed)
+  if (short) {
+    const digits = short[1]!
+    return [
+      Number.parseInt(digits[0]! + digits[0]!, 16),
+      Number.parseInt(digits[1]! + digits[1]!, 16),
+      Number.parseInt(digits[2]! + digits[2]!, 16),
+    ]
+  }
+  return undefined
+}
+
+export function toSessionTransitionProperties(
+  properties: Record<string, unknown> | undefined,
+): Record<string, TransitionPropertyValueCommand> | undefined {
+  if (!properties) return undefined
+  const out: Record<string, TransitionPropertyValueCommand> = {}
+  for (const [key, val] of Object.entries(properties)) {
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      out[key] = val
+    } else if (
+      Array.isArray(val) &&
+      val.every((entry) => entry === null || (typeof entry === 'number' && Number.isFinite(entry)))
+    ) {
+      out[key] = val as (number | null)[]
+    }
+  }
+  return out
+}
+
+export function transitionToNewSpec(transition: Transition): NewTransitionSpec {
+  const bezier = transition.bezierPoints
+  const props = toSessionTransitionProperties(transition.properties)
+  return {
+    id: transition.id,
+    trackId: transition.trackId,
+    leftClipId: transition.leftClipId,
+    rightClipId: transition.rightClipId,
+    presentation: transition.presentation,
+    durationInFrames: transition.durationInFrames,
+    timing: transition.timing,
+    ...(transition.direction !== undefined ? { direction: transition.direction } : {}),
+    alignment: transition.alignment ?? 0.5,
+    ...(bezier ? { bezierPoints: [bezier.x1, bezier.y1, bezier.x2, bezier.y2] } : {}),
+    ...(props && Object.keys(props).length > 0 ? { properties: props } : {}),
+  }
 }
 
 export function applyTransitionRepairs(

@@ -164,6 +164,8 @@ export interface NewLayerSpec {
   readonly payload: NewLayerKind
 }
 
+export type TransitionPropertyValueCommand = number | readonly (number | null)[]
+
 export interface NewTransitionSpec {
   readonly id: string
   readonly trackId: string
@@ -174,6 +176,23 @@ export interface NewTransitionSpec {
   readonly timing?: string | null
   readonly direction?: string | null
   readonly alignment?: number | null
+  readonly bezierPoints?: readonly [number, number, number, number] | null
+  readonly properties?: Readonly<Record<string, TransitionPropertyValueCommand>> | null
+}
+
+export interface MoveItemTargetCommand {
+  readonly item_id: string
+  readonly new_from: number
+  readonly new_track_id?: string | null
+}
+
+export interface DuplicateItemSpecCommand {
+  readonly source_id: string
+  readonly new_id: string
+  readonly new_from: number
+  readonly new_track_id: string
+  readonly new_linked_group_id?: string | null
+  readonly new_origin_id?: string | null
 }
 
 /**
@@ -475,7 +494,32 @@ export type EditorCommand =
       readonly width: number
       readonly height: number
     }
-  | { readonly op: 'deleteComposition'; readonly id: string }
+  | {
+      readonly op: 'deleteComposition'
+      readonly id: string
+      readonly composition_id?: string | null
+    }
+  | {
+      readonly op: 'updateComposition'
+      readonly id: string
+      readonly composition_id?: string | null
+      readonly fps?: number | null
+      readonly duration_in_frames?: number | null
+      readonly width?: number | null
+      readonly height?: number | null
+      readonly background?: readonly [number, number, number] | null
+    }
+  | {
+      readonly op: 'upsertComposition'
+      readonly composition_json: string
+      readonly composition_id?: string | null
+    }
+  | {
+      readonly op: 'setAudioBusState'
+      readonly composition_id?: string | null
+      readonly master_bus_db?: number | null
+      readonly bus_audio_eq_json?: string | null
+    }
   | {
       readonly op: 'setTimeRemap'
       readonly composition_id?: string | null
@@ -915,6 +959,7 @@ export type EditorCommand =
   | {
       readonly op: 'batch'
       readonly composition_id?: string | null
+      readonly cross_scope?: boolean
       readonly commands: readonly EditorCommand[]
     }
   | {
@@ -966,6 +1011,55 @@ export type EditorCommand =
       readonly frame: number
       readonly sync_locked_track_ids?: readonly string[]
       readonly locked_track_ids?: readonly string[]
+    }
+  | {
+      readonly op: 'setTracks'
+      readonly composition_id?: string | null
+      readonly tracks_json: string
+      readonly prune_orphans?: boolean
+    }
+  | {
+      readonly op: 'upsertItems'
+      readonly composition_id?: string | null
+      readonly items_json: string
+      readonly repair_transitions?: boolean
+    }
+  | {
+      readonly op: 'removeItems'
+      readonly composition_id?: string | null
+      readonly item_ids: readonly string[]
+      readonly repair_transitions?: boolean
+    }
+  | {
+      readonly op: 'moveItems'
+      readonly composition_id?: string | null
+      readonly moves: readonly MoveItemTargetCommand[]
+      readonly repair_transitions?: boolean
+    }
+  | {
+      readonly op: 'duplicateItems'
+      readonly composition_id?: string | null
+      readonly copies: readonly DuplicateItemSpecCommand[]
+      readonly copy_transitions?: boolean
+      readonly copy_keyframes?: boolean
+    }
+  | {
+      readonly op: 'updateTransition'
+      readonly composition_id?: string | null
+      readonly transition_id: string
+      readonly duration_in_frames?: number | null
+      readonly presentation?: string | null
+      readonly direction?: string | null
+      readonly timing?: string | null
+      readonly alignment?: number | null
+      readonly bezier_points?: readonly [number, number, number, number] | null
+      readonly properties?: Readonly<Record<string, TransitionPropertyValueCommand>> | null
+    }
+  | {
+      readonly op: 'setItemKeyframes'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly keyframes_json?: string | null
     }
 
 export type RateStretchRippleModeCommand = 'always' | 'growthOnly' | 'overlapOnly' | 'none'
@@ -1097,6 +1191,16 @@ export const EDITOR_COMMAND_OPS = [
   'setSpeedCurve',
   'rippleDeleteItems',
   'closeGap',
+  'setTracks',
+  'upsertItems',
+  'removeItems',
+  'moveItems',
+  'duplicateItems',
+  'updateTransition',
+  'updateComposition',
+  'upsertComposition',
+  'setAudioBusState',
+  'setItemKeyframes',
 ] as const satisfies readonly EditorCommandOp[]
 
 type AssertExactCommandOps<T extends never> = T

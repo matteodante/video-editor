@@ -1,4 +1,6 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type { AudioItem, TimelineItem, TimelineTrack, CompositionItem } from '@/types/timeline'
+import { repairTransitions } from '../../utils/transition-auto-repair'
 import {
   createClassicTrack,
   findNearestTrackByKind,
@@ -15,7 +17,7 @@ import { useKeyframesStore } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useCompositionsStore, type SubComposition } from '../compositions-store'
 import { useSequencesStore } from '../sequences-store'
-import { useSessionStore } from '../session-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
@@ -39,10 +41,16 @@ import {
 import {
   applyTransitionRepairs,
   computeCompositionDuration,
-  execute,
   getCurrentTimelineSnapshot,
   getEffectiveCompositions,
   getRootTimelineSnapshot,
+  recordUi,
+  serializeCompositionForSession,
+  serializeItemKeyframesForSession,
+  serializeItemsForSession,
+  serializeTracksForSession,
+  submitTyped,
+  transitionToNewSpec,
   type TimelineSnapshotLike,
 } from './shared'
 
@@ -213,73 +221,82 @@ export function getCompoundClipDeletionImpact(
   }
 }
 
+function applyCompoundClipName(compositionId: string, nextName: string): void {
+  useCompositionsStore.getState().updateComposition(compositionId, { name: nextName })
+
+  const currentSnapshot = getCurrentTimelineSnapshot()
+  const renamedCurrentItems = renameCompositionReferences(
+    currentSnapshot.items,
+    compositionId,
+    nextName,
+  )
+  if (renamedCurrentItems !== currentSnapshot.items) {
+    useItemsStore.getState().setItems(renamedCurrentItems)
+  }
+
+  const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const nextCompositions = useCompositionsStore.getState().compositions.map((entry) => {
+    if (entry.id === compositionId) {
+      return entry
+    }
+
+    const sourceItems = entry.id === activeCompositionId ? renamedCurrentItems : entry.items
+    const renamedItems = renameCompositionReferences(sourceItems, compositionId, nextName)
+    return renamedItems === sourceItems
+      ? entry
+      : {
+          ...entry,
+          items: renamedItems,
+        }
+  })
+  useCompositionsStore.getState().setCompositions(nextCompositions)
+
+  useCompositionNavigationStore.setState((state) => ({
+    breadcrumbs: state.breadcrumbs.map((breadcrumb) =>
+      breadcrumb.compositionId === compositionId
+        ? { ...breadcrumb, label: nextName }
+        : breadcrumb,
+    ),
+    stashStack: state.stashStack.map((stash) => ({
+      ...stash,
+      items: renameCompositionReferences(stash.items, compositionId, nextName),
+    })),
+    mainHolder: state.mainHolder
+      ? {
+          ...state.mainHolder,
+          items: renameCompositionReferences(
+            state.mainHolder.items,
+            compositionId,
+            nextName,
+          ),
+        }
+      : null,
+  }))
+
+  useTimelineSettingsStore.getState().markDirty()
+}
+
 export function renameCompoundClip(compositionId: string, nextName: string): boolean {
   const trimmedName = nextName.trim()
   if (!compositionId || !trimmedName) return false
 
-  return execute(
+  const composition = useCompositionsStore.getState().getComposition(compositionId)
+  if (!composition || composition.name === trimmedName) {
+    return false
+  }
+  const previousName = composition.name
+
+  return recordUi(
     'RENAME_COMPOUND_CLIP',
     () => {
-      const composition = useCompositionsStore.getState().getComposition(compositionId)
-      if (!composition || composition.name === trimmedName) {
-        return false
-      }
-
-      useCompositionsStore.getState().updateComposition(compositionId, { name: trimmedName })
-
-      const currentSnapshot = getCurrentTimelineSnapshot()
-      const renamedCurrentItems = renameCompositionReferences(
-        currentSnapshot.items,
-        compositionId,
-        trimmedName,
-      )
-      if (renamedCurrentItems !== currentSnapshot.items) {
-        useItemsStore.getState().setItems(renamedCurrentItems)
-      }
-
-      const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
-      const nextCompositions = useCompositionsStore.getState().compositions.map((entry) => {
-        if (entry.id === compositionId) {
-          return entry
-        }
-
-        const sourceItems = entry.id === activeCompositionId ? renamedCurrentItems : entry.items
-        const renamedItems = renameCompositionReferences(sourceItems, compositionId, trimmedName)
-        return renamedItems === sourceItems
-          ? entry
-          : {
-              ...entry,
-              items: renamedItems,
-            }
-      })
-      useCompositionsStore.getState().setCompositions(nextCompositions)
-
-      useCompositionNavigationStore.setState((state) => ({
-        breadcrumbs: state.breadcrumbs.map((breadcrumb) =>
-          breadcrumb.compositionId === compositionId
-            ? { ...breadcrumb, label: trimmedName }
-            : breadcrumb,
-        ),
-        stashStack: state.stashStack.map((stash) => ({
-          ...stash,
-          items: renameCompositionReferences(stash.items, compositionId, trimmedName),
-        })),
-        mainHolder: state.mainHolder
-          ? {
-              ...state.mainHolder,
-              items: renameCompositionReferences(
-                state.mainHolder.items,
-                compositionId,
-                trimmedName,
-              ),
-            }
-          : null,
-      }))
-
-      useTimelineSettingsStore.getState().markDirty()
+      applyCompoundClipName(compositionId, trimmedName)
       return true
     },
     { compositionId, nextName: trimmedName },
+    {
+      undo: () => applyCompoundClipName(compositionId, previousName),
+      redo: () => applyCompoundClipName(compositionId, trimmedName),
+    },
   )
 }
 
@@ -851,21 +868,10 @@ function getPreCompLinkedGroupId(plan: PreCompWrapperPlan): string | undefined {
   return plan.hasVisualWrapper && plan.hasOwnedAudio ? crypto.randomUUID() : undefined
 }
 
-function addAndSelectPreCompWrappers(
-  visualWrapper: CompositionItem | null,
-  audioWrapper: AudioItem | null,
-): TimelineItem | null {
-  const wrappers = [visualWrapper, audioWrapper].filter(
-    (wrapper): wrapper is CompositionItem | AudioItem => wrapper !== null,
-  )
-  for (const wrapper of wrappers) useItemsStore.getState()._addItem(wrapper)
-  if (wrappers.length > 0) {
-    useSelectionStore.getState().selectItems(wrappers.map((wrapper) => wrapper.id))
-  }
-  return wrappers[0] ?? null
-}
-
-function insertPreCompWrappers(built: BuiltPreComp, plan: PreCompWrapperPlan): TimelineItem | null {
+function buildPreCompWrappers(
+  built: BuiltPreComp,
+  plan: PreCompWrapperPlan,
+): Array<CompositionItem | AudioItem> {
   const linkedGroupId = getPreCompLinkedGroupId(plan)
   const visualWrapper = createVisualPreCompWrapper(
     built,
@@ -879,26 +885,9 @@ function insertPreCompWrappers(built: BuiltPreComp, plan: PreCompWrapperPlan): T
     plan.audioTargetTrackId,
     linkedGroupId,
   )
-  return addAndSelectPreCompWrappers(visualWrapper, audioWrapper)
-}
-
-function performCreatePreComp(
-  name: string | undefined,
-  itemIds: string[] | undefined,
-  options: CreatePreCompOptions,
-): TimelineItem | null {
-  const context = getCreatePreCompContext(itemIds)
-  if (!context) return null
-  const built = buildPreComp(context, name, options)
-  useCompositionsStore.getState().addComposition(built.composition)
-  const wrapperPlan = buildPreCompWrapperPlan(context, built)
-  removePreCompSourceItems(context, built)
-  if (wrapperPlan.tracks !== context.tracks) {
-    useItemsStore.getState().setTracks(wrapperPlan.tracks)
-  }
-  const wrapper = insertPreCompWrappers(built, wrapperPlan)
-  useTimelineSettingsStore.getState().markDirty()
-  return wrapper
+  return [visualWrapper, audioWrapper].filter(
+    (wrapper): wrapper is CompositionItem | AudioItem => wrapper !== null,
+  )
 }
 
 export function createPreComp(
@@ -906,9 +895,57 @@ export function createPreComp(
   itemIds?: string[],
   options: CreatePreCompOptions = {},
 ): TimelineItem | null {
-  const created = execute('CREATE_PRE_COMP', () => performCreatePreComp(name, itemIds, options), {
-    name,
-    editorKind: options.editorKind,
+  const context = getCreatePreCompContext(itemIds)
+  if (!context) return null
+
+  const built = buildPreComp(context, name, options)
+  const wrapperPlan = buildPreCompWrapperPlan(context, built)
+  const wrappers = buildPreCompWrappers(built, wrapperPlan)
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = [
+    {
+      op: 'upsertComposition',
+      composition_json: serializeCompositionForSession(built.composition),
+    },
+    {
+      op: 'removeItems',
+      composition_id: compId,
+      item_ids: context.selectedIds,
+      repair_transitions: false,
+    },
+  ]
+  if (wrapperPlan.tracks !== context.tracks) {
+    commands.push({
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(wrapperPlan.tracks),
+    })
+  }
+  if (wrappers.length > 0) {
+    commands.push({
+      op: 'upsertItems',
+      composition_id: compId,
+      items_json: serializeItemsForSession(wrappers),
+      repair_transitions: false,
+    })
+  }
+
+  const created = submitTyped<TimelineItem | null>('CREATE_PRE_COMP', commands, {
+    crossScope: true,
+    payload: { name, editorKind: options.editorKind },
+    optimisticApply: () => {
+      useCompositionsStore.getState().addComposition(built.composition)
+      removePreCompSourceItems(context, built)
+      if (wrapperPlan.tracks !== context.tracks) {
+        useItemsStore.getState().setTracks(wrapperPlan.tracks)
+      }
+      for (const wrapper of wrappers) useItemsStore.getState()._addItem(wrapper)
+      if (wrappers.length > 0) {
+        useSelectionStore.getState().selectItems(wrappers.map((wrapper) => wrapper.id))
+      }
+      useTimelineSettingsStore.getState().markDirty()
+      return wrappers[0] ?? null
+    },
   })
 
   if (options.openAfterCreate && created?.compositionId) {
@@ -926,236 +963,357 @@ export function createMotionClip(name?: string, itemIds?: string[]): TimelineIte
 }
 
 export function dissolvePreComp(compositionItemId: string): boolean {
-  return execute(
-    'DISSOLVE_PRE_COMP',
-    () => {
-      const { items } = useItemsStore.getState()
-      const wrapperItem = items.find(
-        (item) =>
-          item.id === compositionItemId &&
-          (item.type === 'composition' || isCompositionAudioItem(item)),
-      )
-      if (!wrapperItem) return false
+  const { items, tracks } = useItemsStore.getState()
+  const wrapperItem = items.find(
+    (item) =>
+      item.id === compositionItemId &&
+      (item.type === 'composition' || isCompositionAudioItem(item)),
+  )
+  if (!wrapperItem) return false
 
-      const compositionId = wrapperItem.compositionId
-      if (!compositionId) return false
-      const isAudioWrapper = isCompositionAudioItem(wrapperItem)
+  const compositionId = wrapperItem.compositionId
+  if (!compositionId) return false
+  const isAudioWrapper = isCompositionAudioItem(wrapperItem)
 
-      const visualWrapper =
-        wrapperItem.type === 'composition'
-          ? wrapperItem
-          : isAudioWrapper
-            ? getLinkedCompositionVisualCompanion(items, wrapperItem)
-            : null
-      const audioWrapper =
-        wrapperItem.type === 'composition'
-          ? getLinkedCompositionAudioCompanion(items, wrapperItem)
-          : isAudioWrapper
-            ? wrapperItem
-            : null
+  const visualWrapper =
+    wrapperItem.type === 'composition'
+      ? wrapperItem
+      : isAudioWrapper
+        ? getLinkedCompositionVisualCompanion(items, wrapperItem)
+        : null
+  const audioWrapper =
+    wrapperItem.type === 'composition'
+      ? getLinkedCompositionAudioCompanion(items, wrapperItem)
+      : isAudioWrapper
+        ? wrapperItem
+        : null
 
-      const subComp = useCompositionsStore.getState().getComposition(compositionId)
-      if (!subComp) return false
+  const subComp = useCompositionsStore.getState().getComposition(compositionId)
+  if (!subComp) return false
 
-      const { tracks } = useItemsStore.getState()
-      const wrapperIds = [visualWrapper?.id, audioWrapper?.id].filter((id): id is string => !!id)
-      const wrapperWindowAnchor = visualWrapper ?? audioWrapper
-      if (!wrapperWindowAnchor) return false
-      const compFrom = wrapperWindowAnchor.from
-      const timelineFps = useTimelineSettingsStore.getState().fps
+  const wrapperIds = [visualWrapper?.id, audioWrapper?.id].filter((id): id is string => !!id)
+  const wrapperWindowAnchor = visualWrapper ?? audioWrapper
+  if (!wrapperWindowAnchor) return false
+  const compFrom = wrapperWindowAnchor.from
+  const timelineFps = useTimelineSettingsStore.getState().fps
 
-      let nextTracks = tracks
+  let nextTracks = tracks
 
-      const resolveAnchorTrackId = (
-        wrapperTrackId: string | null,
-        fallbackTrackId: string | null,
-        kind: TrackKind,
-        direction: 'above' | 'below',
-      ): string | null => {
-        if (wrapperTrackId) return wrapperTrackId
-        if (!fallbackTrackId) return null
+  const resolveAnchorTrackId = (
+    wrapperTrackId: string | null,
+    fallbackTrackId: string | null,
+    kind: TrackKind,
+    direction: 'above' | 'below',
+  ): string | null => {
+    if (wrapperTrackId) return wrapperTrackId
+    if (!fallbackTrackId) return null
 
-        const fallbackTrack = nextTracks.find((track) => track.id === fallbackTrackId) ?? null
-        if (!fallbackTrack) return null
+    const fallbackTrack = nextTracks.find((track) => track.id === fallbackTrackId) ?? null
+    if (!fallbackTrack) return null
 
-        const nearestTrack = findNearestTrackByKind({
-          tracks: nextTracks,
-          targetTrack: fallbackTrack,
-          kind,
-          direction,
-        })
-        if (nearestTrack) return nearestTrack.id
+    const nearestTrack = findNearestTrackByKind({
+      tracks: nextTracks,
+      targetTrack: fallbackTrack,
+      kind,
+      direction,
+    })
+    if (nearestTrack) return nearestTrack.id
 
-        const createdTrack = createClassicTrack({
-          tracks: nextTracks,
-          kind,
-          order: getAdjacentTrackOrder(nextTracks, fallbackTrack, direction),
-          height: fallbackTrack.height ?? DEFAULT_TRACK_HEIGHT,
-        })
-        nextTracks = [...nextTracks, createdTrack]
-        return createdTrack.id
-      }
+    const createdTrack = createClassicTrack({
+      tracks: nextTracks,
+      kind,
+      order: getAdjacentTrackOrder(nextTracks, fallbackTrack, direction),
+      height: fallbackTrack.height ?? DEFAULT_TRACK_HEIGHT,
+    })
+    nextTracks = [...nextTracks, createdTrack]
+    return createdTrack.id
+  }
 
-      const sortedSubTracks = [...subComp.tracks].sort(
-        (left, right) => (left.order ?? 0) - (right.order ?? 0),
-      )
-      const visualSubTracks = sortedSubTracks.filter((track) => {
-        const trackItems = subComp.items.filter((item) => item.trackId === track.id)
-        return getTrackKindForSelectedItems(track, trackItems) === 'video'
-      })
-      const audioSubTracks = sortedSubTracks.filter((track) => {
-        const trackItems = subComp.items.filter((item) => item.trackId === track.id)
-        return getTrackKindForSelectedItems(track, trackItems) === 'audio'
-      })
+  const sortedSubTracks = [...subComp.tracks].sort(
+    (left, right) => (left.order ?? 0) - (right.order ?? 0),
+  )
+  const visualSubTracks = sortedSubTracks.filter((track) => {
+    const trackItems = subComp.items.filter((item) => item.trackId === track.id)
+    return getTrackKindForSelectedItems(track, trackItems) === 'video'
+  })
+  const audioSubTracks = sortedSubTracks.filter((track) => {
+    const trackItems = subComp.items.filter((item) => item.trackId === track.id)
+    return getTrackKindForSelectedItems(track, trackItems) === 'audio'
+  })
 
-      const visualAnchorTrackId = resolveAnchorTrackId(
-        visualWrapper?.trackId ?? null,
-        audioWrapper?.trackId ?? null,
-        'video',
-        'above',
-      )
-      const audioAnchorTrackId = resolveAnchorTrackId(
-        audioWrapper?.trackId ?? null,
-        visualWrapper?.trackId ?? null,
-        'audio',
-        'below',
-      )
+  const visualAnchorTrackId = resolveAnchorTrackId(
+    visualWrapper?.trackId ?? null,
+    audioWrapper?.trackId ?? null,
+    'video',
+    'above',
+  )
+  const audioAnchorTrackId = resolveAnchorTrackId(
+    audioWrapper?.trackId ?? null,
+    visualWrapper?.trackId ?? null,
+    'audio',
+    'below',
+  )
 
-      const trackIdMapping = new Map<string, string>()
-      const newTracks: TimelineTrack[] = []
-      const currentItems = items.filter((item) => !wrapperIds.includes(item.id))
+  const trackIdMapping = new Map<string, string>()
+  const newTracks: TimelineTrack[] = []
+  const currentItems = items.filter((item) => !wrapperIds.includes(item.id))
 
-      mapRestoredTrackGroup({
-        subTracks: visualSubTracks,
-        subItems: subComp.items,
-        anchorTrackId: visualAnchorTrackId,
-        kind: 'video',
-        compFrom,
-        existingTracks: nextTracks,
-        currentItems,
-        trackIdMapping,
-        newTracks,
-      })
-      mapRestoredTrackGroup({
-        subTracks: audioSubTracks,
-        subItems: subComp.items,
-        anchorTrackId: audioAnchorTrackId,
-        kind: 'audio',
-        compFrom,
-        existingTracks: nextTracks,
-        currentItems,
-        trackIdMapping,
-        newTracks,
-      })
+  mapRestoredTrackGroup({
+    subTracks: visualSubTracks,
+    subItems: subComp.items,
+    anchorTrackId: visualAnchorTrackId,
+    kind: 'video',
+    compFrom,
+    existingTracks: nextTracks,
+    currentItems,
+    trackIdMapping,
+    newTracks,
+  })
+  mapRestoredTrackGroup({
+    subTracks: audioSubTracks,
+    subItems: subComp.items,
+    anchorTrackId: audioAnchorTrackId,
+    kind: 'audio',
+    compFrom,
+    existingTracks: nextTracks,
+    currentItems,
+    trackIdMapping,
+    newTracks,
+  })
 
-      if (newTracks.length > 0) {
-        nextTracks = [...nextTracks, ...newTracks]
+  if (newTracks.length > 0) {
+    nextTracks = [...nextTracks, ...newTracks]
+  }
+  const tracksChanged = nextTracks !== tracks
+
+  const itemIdMapping = new Map<string, string>()
+  const restoredItems: TimelineItem[] = subComp.items.flatMap((item) => {
+    const mappedItem = mapSubCompItemToWrapperWindow({
+      subItem: item,
+      wrapper: wrapperWindowAnchor,
+      timelineFps,
+      subCompFps: subComp.fps,
+    })
+    if (!mappedItem) return []
+
+    const newId = crypto.randomUUID()
+    itemIdMapping.set(item.id, newId)
+    return [
+      {
+        ...mappedItem,
+        id: newId,
+        trackId:
+          trackIdMapping.get(item.trackId) ??
+          visualAnchorTrackId ??
+          audioAnchorTrackId ??
+          item.trackId,
+      },
+    ]
+  })
+
+  const subTransitions = subComp.transitions ?? []
+  const candidateRestoredTransitions = subTransitions.flatMap((t) => {
+    const leftClipId = itemIdMapping.get(t.leftClipId)
+    const rightClipId = itemIdMapping.get(t.rightClipId)
+    if (!leftClipId || !rightClipId) return []
+
+    return [
+      {
+        ...t,
+        id: crypto.randomUUID(),
+        leftClipId,
+        rightClipId,
+        trackId: trackIdMapping.get(t.trackId) ?? t.trackId,
+      },
+    ]
+  })
+  const repairedSubTransitions =
+    candidateRestoredTransitions.length > 0
+      ? (() => {
+          const { valid, repaired } = repairTransitions(
+            restoredItems.map((item) => item.id),
+            [...currentItems, ...restoredItems],
+            candidateRestoredTransitions,
+            undefined,
+            timelineFps,
+          )
+          return [...valid, ...repaired.map((r) => r.repaired)]
+        })()
+      : []
+
+  const subKeyframes = subComp.keyframes ?? []
+  const restoredKeyframes = subKeyframes.flatMap((kf) => {
+    const mappedId = itemIdMapping.get(kf.itemId)
+    if (!mappedId) return []
+    return [{ ...kf, itemId: mappedId }]
+  })
+
+  const shouldDeleteComp =
+    getCompoundClipDeletionImpact([compositionId]).totalReferenceCount <= wrapperIds.length
+
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = []
+  if (tracksChanged) {
+    commands.push({
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(nextTracks),
+    })
+  }
+  if (wrapperIds.length > 0) {
+    commands.push({
+      op: 'removeItems',
+      composition_id: compId,
+      item_ids: wrapperIds,
+      repair_transitions: true,
+    })
+  }
+  if (restoredItems.length > 0) {
+    commands.push({
+      op: 'upsertItems',
+      composition_id: compId,
+      items_json: serializeItemsForSession(restoredItems),
+      repair_transitions: false,
+    })
+  }
+  for (const transition of repairedSubTransitions) {
+    commands.push({
+      op: 'addTransition',
+      composition_id: compId,
+      transition: transitionToNewSpec(transition),
+    })
+  }
+  for (const kf of restoredKeyframes) {
+    commands.push({
+      op: 'setItemKeyframes',
+      composition_id: compId,
+      item_id: kf.itemId,
+      keyframes_json: serializeItemKeyframesForSession(kf),
+    })
+  }
+  if (shouldDeleteComp) {
+    commands.push({
+      op: 'deleteComposition',
+      id: compositionId,
+    })
+  }
+
+  return submitTyped<boolean>('DISSOLVE_PRE_COMP', commands, {
+    crossScope: shouldDeleteComp,
+    payload: { compositionItemId },
+    optimisticApply: () => {
+      if (tracksChanged) {
         useItemsStore.getState().setTracks(nextTracks)
       }
-
-      const itemIdMapping = new Map<string, string>()
-      const restoredItems: TimelineItem[] = subComp.items.flatMap((item) => {
-        const mappedItem = mapSubCompItemToWrapperWindow({
-          subItem: item,
-          wrapper: wrapperWindowAnchor,
-          timelineFps,
-          subCompFps: subComp.fps,
-        })
-        if (!mappedItem) return []
-
-        const newId = crypto.randomUUID()
-        itemIdMapping.set(item.id, newId)
-        return [
-          {
-            ...mappedItem,
-            id: newId,
-            trackId:
-              trackIdMapping.get(item.trackId) ??
-              visualAnchorTrackId ??
-              audioAnchorTrackId ??
-              item.trackId,
-          },
-        ]
-      })
-
       if (wrapperIds.length > 0) {
         useItemsStore.getState()._removeItems(wrapperIds)
       }
-
       if (restoredItems.length > 0) {
         useItemsStore.getState()._addItems(restoredItems)
       }
-
       applyTransitionRepairs(wrapperIds, new Set(wrapperIds))
 
-      const subTransitions = subComp.transitions ?? []
-      if (subTransitions.length > 0) {
+      if (repairedSubTransitions.length > 0) {
         const currentTransitions = useTransitionsStore.getState().transitions
-        const restoredTransitions = subTransitions.flatMap((t) => {
-          const leftClipId = itemIdMapping.get(t.leftClipId)
-          const rightClipId = itemIdMapping.get(t.rightClipId)
-          if (!leftClipId || !rightClipId) return []
-
-          return [
-            {
-              ...t,
-              id: crypto.randomUUID(),
-              leftClipId,
-              rightClipId,
-              trackId: trackIdMapping.get(t.trackId) ?? t.trackId,
-            },
-          ]
-        })
         useTransitionsStore
           .getState()
-          .setTransitions([...currentTransitions, ...restoredTransitions])
-        if (restoredTransitions.length > 0) {
-          applyTransitionRepairs(restoredItems.map((item) => item.id))
-        }
+          .setTransitions([...currentTransitions, ...repairedSubTransitions])
       }
 
-      const subKeyframes = subComp.keyframes ?? []
-      if (subKeyframes.length > 0) {
+      if (restoredKeyframes.length > 0) {
         const currentKeyframes = useKeyframesStore.getState().keyframes
-        const restoredKeyframes = subKeyframes.map((kf) => ({
-          ...kf,
-          itemId: itemIdMapping.get(kf.itemId) ?? kf.itemId,
-        }))
         useKeyframesStore.getState().setKeyframes([...currentKeyframes, ...restoredKeyframes])
       }
 
-      if (getCompoundClipDeletionImpact([compositionId]).totalReferenceCount === 0) {
+      if (shouldDeleteComp) {
         useCompositionsStore.getState().removeComposition(compositionId)
       }
 
       useSelectionStore.getState().selectItems(restoredItems.map((i) => i.id))
-
       useTimelineSettingsStore.getState().markDirty()
       return true
     },
-    { compositionItemId },
-  )
+  })
 }
 
 export function deleteCompoundClips(compositionIds: string[]): boolean {
   const targetIds = Array.from(new Set(compositionIds.filter(Boolean)))
   if (targetIds.length === 0) return false
 
-  return execute(
-    'DELETE_COMPOUND_CLIPS',
-    () => {
-      const targetIdSet = new Set(targetIds)
-      const navState = useCompositionNavigationStore.getState()
-      const deletesOpenComposition = navState.breadcrumbs.some(
-        (breadcrumb) =>
-          breadcrumb.compositionId !== null && targetIdSet.has(breadcrumb.compositionId),
-      )
+  const targetIdSet = new Set(targetIds)
+  const navState = useCompositionNavigationStore.getState()
+  const deletesOpenComposition = navState.breadcrumbs.some(
+    (breadcrumb) =>
+      breadcrumb.compositionId !== null && targetIdSet.has(breadcrumb.compositionId),
+  )
 
-      if (deletesOpenComposition) {
-        useCompositionNavigationStore.getState().resetToRoot()
+  if (deletesOpenComposition) {
+    useCompositionNavigationStore.getState().resetToRoot()
+  }
+
+  const currentSnapshot = getCurrentTimelineSnapshot()
+  const rootSnapshot = getRootTimelineSnapshot(currentSnapshot)
+  const effectiveComps = getEffectiveCompositions(currentSnapshot)
+
+  const commands: EditorCommand[] = []
+  const sanitizedRoot = sanitizeTimelineSnapshot(rootSnapshot, targetIdSet)
+  if (sanitizedRoot.removedItemIds.length > 0) {
+    commands.push({
+      op: 'removeItems',
+      item_ids: sanitizedRoot.removedItemIds,
+      repair_transitions: false,
+    })
+  }
+  const existingCompIds = new Set(effectiveComps.map((c) => c.id))
+  const compById = new Map(effectiveComps.map((c) => [c.id, c] as const))
+  for (const comp of effectiveComps) {
+    const sanitizedComp = sanitizeTimelineSnapshot(comp, targetIdSet)
+    if (sanitizedComp.removedItemIds.length > 0) {
+      commands.push({
+        op: 'removeItems',
+        composition_id: comp.id,
+        item_ids: sanitizedComp.removedItemIds,
+        repair_transitions: false,
+      })
+      if (!targetIdSet.has(comp.id)) {
+        const nextDuration = computeCompositionDuration(sanitizedComp.items, comp.durationInFrames)
+        if (nextDuration !== comp.durationInFrames) {
+          commands.push({
+            op: 'updateComposition',
+            id: comp.id,
+            duration_in_frames: nextDuration,
+          })
+        }
       }
+    }
+  }
+  // Delete parent compositions before any child compositions they reference.
+  const orderedDeletes: string[] = []
+  const visited = new Set<string>()
+  const visitDelete = (compId: string) => {
+    if (visited.has(compId) || !existingCompIds.has(compId)) return
+    visited.add(compId)
+    const comp = compById.get(compId)
+    if (comp) {
+      for (const refId of getDirectReferencedCompositionIds(comp.items)) {
+        if (targetIdSet.has(refId)) visitDelete(refId)
+      }
+    }
+    orderedDeletes.push(compId)
+  }
+  for (const deletedId of targetIds) visitDelete(deletedId)
+  orderedDeletes.reverse()
+  for (const deletedId of orderedDeletes) {
+    commands.push({
+      op: 'deleteComposition',
+      id: deletedId,
+    })
+  }
 
-      const currentSnapshot = getCurrentTimelineSnapshot()
+  return submitTyped<boolean>('DELETE_COMPOUND_CLIPS', commands, {
+    crossScope: true,
+    payload: { compositionIds: targetIds },
+    optimisticApply: () => {
       const sanitizedCurrent = sanitizeTimelineSnapshot(currentSnapshot, targetIdSet)
       if (sanitizedCurrent.removedItemIds.length > 0) {
         useItemsStore.getState().setItems(sanitizedCurrent.items)
@@ -1237,8 +1395,7 @@ export function deleteCompoundClips(compositionIds: string[]): boolean {
       useTimelineSettingsStore.getState().markDirty()
       return true
     },
-    { compositionIds: targetIds },
-  )
+  })
 }
 
 function nextSequenceName(): string {
@@ -1291,15 +1448,22 @@ export function createSequence(name?: string): string {
     ...(backgroundColor && { backgroundColor }),
   }
 
-  execute(
+  submitTyped(
     'CREATE_SEQUENCE',
-    () => {
-      useCompositionsStore.getState().addComposition(sequence)
-      useSequencesStore.getState().addTopLevelSequence(id)
+    {
+      op: 'upsertComposition',
+      composition_id: getActiveSessionCompositionId(),
+      composition_json: serializeCompositionForSession(sequence),
     },
-    { sequenceId: id },
+    {
+      payload: { sequenceId: id },
+      optimisticApply: () => {
+        useCompositionsStore.getState().addComposition(sequence)
+        useSequencesStore.getState().addTopLevelSequence(id)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
-  useTimelineSettingsStore.getState().markDirty()
   useCompositionNavigationStore.getState().switchToSequence(id)
   return id
 }
@@ -1406,14 +1570,21 @@ export function createCompositeComposition(
     ...(backgroundColor && { backgroundColor }),
   }
 
-  execute(
+  submitTyped(
     'CREATE_COMPOSITE_COMPOSITION',
-    () => {
-      useCompositionsStore.getState().addComposition(composition)
+    {
+      op: 'upsertComposition',
+      composition_id: getActiveSessionCompositionId(),
+      composition_json: serializeCompositionForSession(composition),
     },
-    { compositionId: id, editorKind: composition.editorKind },
+    {
+      payload: { compositionId: id, editorKind: composition.editorKind },
+      optimisticApply: () => {
+        useCompositionsStore.getState().addComposition(composition)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
-  useTimelineSettingsStore.getState().markDirty()
   openCompositeCompositionInMotionWorkspace(id)
   return id
 }
@@ -1589,79 +1760,94 @@ export function insertCompositionIntoMain(compositionId: string): TimelineItem |
   }
 
   const compositionById = compositionsState.compositionById
-  const inserted = execute(
-    'INSERT_COMPOSITION_INTO_MAIN',
-    () => {
-      const itemsState = useItemsStore.getState()
-      const tracks = itemsState.tracks
-      const items = itemsState.items
-      const from = Math.max(0, Math.round(usePlaybackStore.getState().currentFrame))
-      const durationInFrames = Math.max(1, composition.durationInFrames)
-      const hasOverlap = (trackId: string) =>
-        items.some(
-          (item) =>
-            item.trackId === trackId &&
-            item.from < from + durationInFrames &&
-            item.from + item.durationInFrames > from,
-        )
+  const itemsState = useItemsStore.getState()
+  const tracks = itemsState.tracks
+  const items = itemsState.items
+  const from = Math.max(0, Math.round(usePlaybackStore.getState().currentFrame))
+  const durationInFrames = Math.max(1, composition.durationInFrames)
+  const hasOverlap = (trackId: string) =>
+    items.some(
+      (item) =>
+        item.trackId === trackId &&
+        item.from < from + durationInFrames &&
+        item.from + item.durationInFrames > from,
+    )
 
-      let nextTracks = tracks
-      const videoTracks = nextTracks
-        .filter((track) => getTrackKind(track) === 'video' && !track.isGroup && !track.locked)
-        .sort((left, right) => right.order - left.order)
-      let targetVideoTrack = videoTracks.find((track) => !hasOverlap(track.id))
-      if (!targetVideoTrack) {
-        const minVideoOrder = nextTracks
-          .filter((track) => getTrackKind(track) === 'video')
-          .reduce((min, track) => Math.min(min, track.order), 0)
-        targetVideoTrack = createClassicTrack({
-          tracks: nextTracks,
-          kind: 'video',
-          order: minVideoOrder - 1,
-        })
-        nextTracks = [targetVideoTrack, ...nextTracks]
-      }
+  let nextTracks = tracks
+  const videoTracks = nextTracks
+    .filter((track) => getTrackKind(track) === 'video' && !track.isGroup && !track.locked)
+    .sort((left, right) => right.order - left.order)
+  let targetVideoTrack = videoTracks.find((track) => !hasOverlap(track.id))
+  if (!targetVideoTrack) {
+    const minVideoOrder = nextTracks
+      .filter((track) => getTrackKind(track) === 'video')
+      .reduce((min, track) => Math.min(min, track.order), 0)
+    targetVideoTrack = createClassicTrack({
+      tracks: nextTracks,
+      kind: 'video',
+      order: minVideoOrder - 1,
+    })
+    nextTracks = [targetVideoTrack, ...nextTracks]
+  }
 
-      const placements: Parameters<typeof buildDroppedCompositionTimelineItems>[0]['placements'] = [
-        {
-          trackId: targetVideoTrack.id,
-          from,
-          durationInFrames,
-          mediaType: 'video',
-        },
-      ]
+  const placements: Parameters<typeof buildDroppedCompositionTimelineItems>[0]['placements'] = [
+    {
+      trackId: targetVideoTrack.id,
+      from,
+      durationInFrames,
+      mediaType: 'video',
+    },
+  ]
 
-      if (compositionHasOwnedAudio({ composition, compositionById })) {
-        const audioTracks = nextTracks
-          .filter((track) => getTrackKind(track) === 'audio' && !track.isGroup && !track.locked)
-          .sort((left, right) => left.order - right.order)
-        let targetAudioTrack = audioTracks.find((track) => !hasOverlap(track.id))
-        if (!targetAudioTrack) {
-          const maxAudioOrder = nextTracks
-            .filter((track) => getTrackKind(track) === 'audio')
-            .reduce((max, track) => Math.max(max, track.order), 0)
-          targetAudioTrack = createClassicTrack({
-            tracks: nextTracks,
-            kind: 'audio',
-            order: maxAudioOrder + 1,
-          })
-          nextTracks = [...nextTracks, targetAudioTrack]
-        }
-        placements.push({
-          trackId: targetAudioTrack.id,
-          from,
-          durationInFrames,
-          mediaType: 'audio',
-        })
-      }
-
-      const createdItems = buildDroppedCompositionTimelineItems({
-        compositionId,
-        composition,
-        label: composition.name,
-        placements,
+  if (compositionHasOwnedAudio({ composition, compositionById })) {
+    const audioTracks = nextTracks
+      .filter((track) => getTrackKind(track) === 'audio' && !track.isGroup && !track.locked)
+      .sort((left, right) => left.order - right.order)
+    let targetAudioTrack = audioTracks.find((track) => !hasOverlap(track.id))
+    if (!targetAudioTrack) {
+      const maxAudioOrder = nextTracks
+        .filter((track) => getTrackKind(track) === 'audio')
+        .reduce((max, track) => Math.max(max, track.order), 0)
+      targetAudioTrack = createClassicTrack({
+        tracks: nextTracks,
+        kind: 'audio',
+        order: maxAudioOrder + 1,
       })
+      nextTracks = [...nextTracks, targetAudioTrack]
+    }
+    placements.push({
+      trackId: targetAudioTrack.id,
+      from,
+      durationInFrames,
+      mediaType: 'audio',
+    })
+  }
 
+  const createdItems = buildDroppedCompositionTimelineItems({
+    compositionId,
+    composition,
+    label: composition.name,
+    placements,
+  })
+
+  const commands: EditorCommand[] = []
+  if (nextTracks !== tracks) {
+    commands.push({
+      op: 'setTracks',
+      tracks_json: serializeTracksForSession(nextTracks),
+    })
+  }
+  if (createdItems.length > 0) {
+    commands.push({
+      op: 'upsertItems',
+      items_json: serializeItemsForSession(createdItems),
+      repair_transitions: false,
+    })
+  }
+
+  const inserted = submitTyped<TimelineItem | null>('INSERT_COMPOSITION_INTO_MAIN', commands, {
+    payload: { compositionId },
+    optimisticApply: () => {
       if (nextTracks !== tracks) {
         useItemsStore.getState().setTracks(nextTracks)
       }
@@ -1669,12 +1855,9 @@ export function insertCompositionIntoMain(compositionId: string): TimelineItem |
         useItemsStore.getState()._addItem(item)
       }
       useTimelineSettingsStore.getState().markDirty()
-      return (
-        createdItems.find((item) => item.type === 'composition') ?? createdItems[0] ?? null
-      )
+      return createdItems.find((item) => item.type === 'composition') ?? createdItems[0] ?? null
     },
-    { compositionId },
-  )
+  })
 
   if (prevWorkspace === 'motion' && prevActiveId) {
     useCompositionNavigationStore.getState().switchToSequence(prevActiveId)

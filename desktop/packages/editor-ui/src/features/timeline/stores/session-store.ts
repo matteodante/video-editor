@@ -83,10 +83,14 @@ export interface SessionHistoryEntry {
   uiOnly?: {
     before: UiMarkerInOutSnapshot
     after: UiMarkerInOutSnapshot
+    undo?: () => void
+    redo?: () => void
   }
   uiCompanion?: {
     before: UiMarkerInOutSnapshot
     after: UiMarkerInOutSnapshot
+    undo?: () => void
+    redo?: () => void
   }
 }
 
@@ -138,11 +142,39 @@ interface SessionStoreState {
   displayMeta: UiDisplayMeta | null
 }
 
+export interface SubmitTypedCommandOptions<T> {
+  crossScope?: boolean
+  seed?: DisplayMetaSeed
+  media?: Record<string, string>
+  optimisticApply?: () => T
+  afterCommitUi?: () => void
+  onRefusal?: (error: unknown) => void
+}
+
 interface SessionStoreActions {
   markSessionOpened: (doc: CanonicalProjectDoc, revision: number) => void
   onSessionDelta: (delta: SessionDelta) => void
   onSessionRecovered: (event: SessionRecoveredEvent) => void
   execute: <T>(command: TimelineCommand, action: () => T) => T
+  /**
+   * Records a UI-only metadata edit (markers, in/out points, or UI display labels) without
+   * mutating the Rust session.
+   */
+  recordUiHistory: <T>(
+    command: TimelineCommand,
+    action: () => T,
+    undoRedo?: { undo: () => void; redo: () => void },
+  ) => T
+  /**
+   * Dispatches one or more typed Rust `EditorCommand`s (or accumulates them into the open
+   * transaction so it commits as a single `Command::Batch`), running an optional synchronous
+   * optimistic UI projection and rolling back on engine refusal.
+   */
+  submitTypedCommand: <T = void>(
+    command: EditorCommand | readonly EditorCommand[],
+    meta: TimelineCommand,
+    options?: SubmitTypedCommandOptions<T>,
+  ) => T
   /**
    * Applies one session command as one undo step and re-projects the session JSON. A command the
    * session rejects removes its history entry again and rejects the returned promise.
@@ -154,6 +186,9 @@ interface SessionStoreActions {
     baseRevision?: number,
     seed?: DisplayMetaSeed,
     afterCommitUi?: () => void,
+    uiCompanionBefore?: UiMarkerInOutSnapshot,
+    uiCompanionUndoRedo?: { undo: () => void; redo: () => void },
+    hasOptimisticMutation?: boolean,
   ) => Promise<SessionDelta | null>
   beginTransaction: () => void
   commitTransaction: (command: TimelineCommand) => { committed: boolean; commands: TimelineCommand[] }
@@ -201,6 +236,62 @@ let transactionStartDoc: CanonicalProjectDoc | null = null
 let transactionStartMeta: UiDisplayMeta | null = null
 let transactionStartUi: UiMarkerInOutSnapshot | null = null
 let transactionRecordedCommands: TimelineCommand[] = []
+let transactionTypedCommands: EditorCommand[] = []
+let transactionTypedCrossScope = false
+let transactionTypedSeed: DisplayMetaSeed = {}
+let transactionTypedMedia: Record<string, string> = {}
+let transactionTypedAfterUi: Array<() => void> = []
+let transactionUiUndoRedo: Array<{ undo: () => void; redo: () => void }> = []
+let transactionHasLegacyExecute = false
+
+function resetTransactionBuffers(): void {
+  transactionStartDoc = null
+  transactionStartMeta = null
+  transactionStartUi = null
+  transactionRecordedCommands = []
+  transactionTypedCommands = []
+  transactionTypedCrossScope = false
+  transactionTypedSeed = {}
+  transactionTypedMedia = {}
+  transactionTypedAfterUi = []
+  transactionUiUndoRedo = []
+  transactionHasLegacyExecute = false
+}
+
+function packTypedCommand(
+  list: readonly EditorCommand[],
+  activeComp: string | undefined,
+  explicitCrossScope: boolean,
+): EditorCommand {
+  const hasForeignScope = list.some((cmd) => {
+    const cmdComp = (cmd as { composition_id?: string | null }).composition_id ?? undefined
+    return cmdComp !== activeComp
+  })
+  if (list.length === 1 && !hasForeignScope) {
+    return list[0]!
+  }
+  return {
+    op: 'batch',
+    composition_id: activeComp,
+    ...(explicitCrossScope || hasForeignScope ? { cross_scope: true } : {}),
+    commands: [...list],
+  }
+}
+
+function composeUiUndoRedo(
+  pairs: readonly { undo: () => void; redo: () => void }[],
+): { undo: () => void; redo: () => void } | undefined {
+  if (pairs.length === 0) return undefined
+  const copy = [...pairs]
+  return {
+    undo: () => {
+      for (let i = copy.length - 1; i >= 0; i -= 1) copy[i]!.undo()
+    },
+    redo: () => {
+      for (const pair of copy) pair.redo()
+    },
+  }
+}
 let subscribedRecoveryBridge: SessionBridge | null = null
 let unsubRecoveryBridge: (() => void) | null = null
 /** Bridge tasks queued or running; the task that brings it back to 0 drains the queue. */
@@ -313,6 +404,137 @@ function scopeTrackIds(doc: CanonicalProjectDoc, composition?: string): Set<stri
 function scopeItemIds(doc: CanonicalProjectDoc, composition?: string): Set<string> {
   const items = scopeRecords(doc, 'items', composition)
   return new Set(items.map((item) => String(item.id)))
+}
+
+/**
+ * Returns true if `command` targets an item id that does not exist in `acceptedDoc` (and is not
+ * created earlier within the same batch). Used when a preceding queued edit was refused by Rust so
+ * dependent edits (e.g., dragging a clip whose paste was refused) are dropped cleanly instead of
+ * failing a second time on the bridge.
+ */
+function commandReferencesMissingTarget(
+  command: EditorCommand,
+  acceptedDoc: CanonicalProjectDoc,
+  defaultCompId: string | undefined,
+  createdByScope: Map<string, Set<string>> = new Map(),
+): boolean {
+  const cmdRecord = command as unknown as Record<string, unknown>
+  const cmdComp =
+    typeof cmdRecord.composition_id === 'string'
+      ? cmdRecord.composition_id
+      : cmdRecord.composition_id === null
+        ? undefined
+        : defaultCompId
+  const scopeKey = cmdComp ?? ROOT_HISTORY_CONTEXT
+
+  const hasItem = (id: string): boolean =>
+    Boolean(createdByScope.get(scopeKey)?.has(id)) || scopeItemIds(acceptedDoc, cmdComp).has(id)
+
+  const recordCreated = (id: string) => {
+    let set = createdByScope.get(scopeKey)
+    if (!set) {
+      set = new Set()
+      createdByScope.set(scopeKey, set)
+    }
+    set.add(id)
+  }
+
+  switch (command.op) {
+    case 'batch':
+      for (const sub of command.commands) {
+        if (commandReferencesMissingTarget(sub, acceptedDoc, cmdComp, createdByScope)) {
+          return true
+        }
+      }
+      return false
+    case 'upsertItems': {
+      try {
+        const parsed = JSON.parse(command.items_json) as Array<{ id?: unknown }>
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item?.id === 'string') recordCreated(item.id)
+          }
+        }
+      } catch {
+        // Let Rust validate malformed payloads.
+      }
+      return false
+    }
+    case 'moveItem':
+    case 'removeItem':
+    case 'setItemKeyframes':
+    case 'setTransform':
+    case 'setCrop':
+    case 'addEffect':
+    case 'removeEffect':
+    case 'updateEffectParam':
+    case 'setEffectEnabled':
+    case 'reorderEffects':
+    case 'addLayerStyle':
+    case 'removeLayerStyle':
+    case 'setTimeRemap':
+    case 'setMotionBlur':
+    case 'setSpeedCurve':
+    case 'rateStretch':
+    case 'insertFreezeFrame':
+    case 'setKeyframe':
+    case 'removeKeyframe':
+    case 'clearKeyframeLane':
+    case 'setPropertyLink':
+    case 'setPropertyExpression':
+    case 'setTransform3d':
+    case 'setBlendMode':
+    case 'trimItem':
+    case 'splitClip': {
+      const id = cmdRecord.item_id
+      return typeof id === 'string' && !hasItem(id)
+    }
+    case 'addTransition': {
+      const spec = command.transition
+      return !hasItem(spec.leftClipId) || !hasItem(spec.rightClipId)
+    }
+    case 'updateTransition':
+    case 'removeTransition': {
+      const trId = cmdRecord.transition_id ?? cmdRecord.id
+      if (typeof trId !== 'string') return false
+      const transitions = scopeRecords(acceptedDoc, 'transitions', cmdComp)
+      return !transitions.some((t) => String(t.id) === trId)
+    }
+    case 'moveItems':
+      return command.moves.some((m) => !hasItem(m.item_id))
+    case 'removeItems':
+    case 'rippleDeleteItems':
+      return command.item_ids.some((id) => !hasItem(id))
+    case 'splitItems': {
+      for (const cut of command.cuts) {
+        if (!hasItem(cut.itemId)) return true
+      }
+      for (const cut of command.cuts) {
+        if (typeof cut.newItemId === 'string') recordCreated(cut.newItemId)
+      }
+      return false
+    }
+    case 'duplicateItems': {
+      for (const copy of command.copies) {
+        if (!hasItem(copy.source_id)) return true
+      }
+      for (const copy of command.copies) {
+        if (typeof copy.new_id === 'string') recordCreated(copy.new_id)
+      }
+      return false
+    }
+    case 'joinItems':
+      return command.groups.some((group) => group.some((id) => !hasItem(id)))
+    case 'edgeTrim':
+    case 'rippleTrim':
+    case 'slipTrim':
+    case 'slideTrim': {
+      const id = cmdRecord.item_id
+      return typeof id === 'string' && !hasItem(id)
+    }
+    default:
+      return false
+  }
 }
 
 /**
@@ -605,11 +827,15 @@ async function reprojectStaleSession(): Promise<void> {
   try {
     let json: string
     let rev: number | null = lastAcceptedRevision
+    let undoDepth: number | null = null
+    let redoDepth: number | null = null
     if (bridge.snapshot) {
       const compId = activeCompositionArg(useSessionStore.getState().activeContextKey)
       const snap = await bridge.snapshot(compId)
       json = snap.projectJson
       rev = snap.revision
+      undoDepth = snap.undoDepth
+      redoDepth = snap.redoDepth
     } else {
       json = await bridge.projectJson()
       if (typeof bridge.revision === 'function') {
@@ -626,10 +852,35 @@ async function reprojectStaleSession(): Promise<void> {
     projectionStale = false
     lastAcceptedDoc = projected
     if (rev !== null) lastAcceptedRevision = rev
-    useSessionStore.setState({
-      ...(lastAcceptedRevision !== null ? { revision: lastAcceptedRevision } : {}),
-      lastCommittedDoc: projected,
-      displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+    useSessionStore.setState((state) => {
+      const undoEntries =
+        undoDepth !== null
+          ? syncEntriesToEngineDepth(state.undoEntries, undoDepth)
+          : state.undoEntries
+      const redoEntries =
+        redoDepth !== null
+          ? syncEntriesToEngineDepth(state.redoEntries, redoDepth)
+          : state.redoEntries
+      const topUndo = undoEntries[undoEntries.length - 1]
+      const topRedo = redoEntries[redoEntries.length - 1]
+      return {
+        ...(lastAcceptedRevision !== null ? { revision: lastAcceptedRevision } : {}),
+        lastCommittedDoc: projected,
+        displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+        ...(undoDepth !== null || redoDepth !== null
+          ? {
+              undoEntries,
+              redoEntries,
+              undoDepth: undoEntries.length,
+              redoDepth: redoEntries.length,
+              canUndo: undoEntries.length > 0,
+              canRedo: redoEntries.length > 0,
+              lastCommandType: topUndo?.command.type ?? null,
+              undoLabel: topUndo ? formatTimelineCommandLabel(topUndo.command) : null,
+              redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+            }
+          : {}),
+      }
     })
   } catch (err) {
     console.error('[useSessionStore] re-projection failed:', err)
@@ -1282,6 +1533,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     execute: <T>(command: TimelineCommand, action: () => T): T => {
       const state = get()
       if (state.transactionDepth > 0) {
+        transactionHasLegacyExecute = true
         transactionRecordedCommands.push(command)
         return action()
       }
@@ -1292,7 +1544,256 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       return result
     },
 
-    dispatchCommand: async (command, meta, media, baseRevision, seed, afterCommitUi) => {
+    recordUiHistory: <T>(
+      command: TimelineCommand,
+      action: () => T,
+      undoRedo?: { undo: () => void; redo: () => void },
+    ): T => {
+      const state = get()
+      if (state.transactionDepth > 0) {
+        transactionRecordedCommands.push(command)
+        if (undoRedo) transactionUiUndoRedo.push(undoRedo)
+        return action()
+      }
+      const beforeUi = captureMarkerInOutSnapshot()
+      const result = action()
+      const afterUi = captureMarkerInOutSnapshot()
+      const nextMeta = mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta())
+      if (undoRedo || !sameMarkerInOut(beforeUi, afterUi)) {
+        pushHistoryEntry({
+          command,
+          timestamp: Date.now(),
+          uiOnly: {
+            before: beforeUi,
+            after: afterUi,
+            ...(undoRedo ? { undo: undoRedo.undo, redo: undoRedo.redo } : {}),
+          },
+        })
+      }
+      set({ displayMeta: nextMeta })
+      return result
+    },
+
+    submitTypedCommand: <T = void>(
+      command: EditorCommand | readonly EditorCommand[],
+      meta: TimelineCommand,
+      options?: SubmitTypedCommandOptions<T>,
+    ): T => {
+      const list = Array.isArray(command) ? [...command] : [command]
+      const state = get()
+      if (state.transactionDepth > 0) {
+        transactionRecordedCommands.push(meta)
+        transactionTypedCommands.push(...list)
+        if (options?.crossScope) transactionTypedCrossScope = true
+        if (options?.seed) {
+          transactionTypedSeed = {
+            tracksById: { ...transactionTypedSeed.tracksById, ...options.seed.tracksById },
+            itemsById: { ...transactionTypedSeed.itemsById, ...options.seed.itemsById },
+          }
+        }
+        if (options?.media) {
+          transactionTypedMedia = { ...transactionTypedMedia, ...options.media }
+        }
+        if (options?.afterCommitUi) {
+          transactionTypedAfterUi.push(options.afterCommitUi)
+        }
+        return (options?.optimisticApply ? options.optimisticApply() : undefined) as T
+      }
+
+      const beforeUi = captureMarkerInOutSnapshot()
+      const result = (options?.optimisticApply ? options.optimisticApply() : undefined) as T
+      const afterUi = captureMarkerInOutSnapshot()
+      const uiChanged = !sameMarkerInOut(beforeUi, afterUi)
+
+      const capturedMeta = captureUiDisplayMeta()
+      const mergedMeta = mergeDisplayMeta(get().displayMeta, capturedMeta)
+      const nextMeta = options?.seed ? seedDisplayMeta(mergedMeta, options.seed) : mergedMeta
+      const optimisticDoc = buildCanonicalProjectSnapshot()
+      set({
+        displayMeta: nextMeta,
+        ...(optimisticDoc ? { lastCommittedDoc: optimisticDoc } : {}),
+      })
+
+      if (list.length === 0) {
+        if (uiChanged) {
+          pushHistoryEntry({
+            command: meta,
+            timestamp: Date.now(),
+            uiOnly: { before: beforeUi, after: afterUi },
+          })
+        }
+        return result
+      }
+
+      const activeComp = activeCompositionArg(get().activeContextKey)
+      const finalCmd = packTypedCommand(list, activeComp, Boolean(options?.crossScope))
+
+      const resolvedMedia =
+        options?.media ??
+        (() => {
+          const snap = buildCanonicalProjectSnapshot()
+          return snap?.media && Object.keys(snap.media).length > 0 ? snap.media : undefined
+        })()
+
+      const afterCommitUi =
+        options?.afterCommitUi || uiChanged
+          ? () => {
+              if (uiChanged) applyMarkerInOutSnapshot(afterUi)
+              options?.afterCommitUi?.()
+            }
+          : undefined
+
+      const handleRefusal = (err: unknown) => {
+        if (
+          !isTransportSessionError(err) &&
+          !isRevisionConflictError(err) &&
+          !isPostCommitSessionError(err)
+        ) {
+          projectionStale = true
+          reprojectWhenSettled()
+          if (options?.onRefusal) {
+            options.onRefusal(err)
+          } else {
+            notifyRefusedChange(err)
+          }
+        }
+      }
+
+      const bridge = getSessionBridge()
+      if (bridge && !get().sessionOpen) {
+        const afterDoc = buildCanonicalProjectSnapshot()
+        const cmdEpoch = ++mutationEpoch
+        const clearedRedo = get().redoEntries
+        const entry = pushLabelEntry(meta)
+        const leftRedo = get().redoEntries
+        set({
+          ...(afterDoc ? { lastCommittedDoc: afterDoc } : {}),
+          revision: get().revision + 1,
+        })
+        const ticket = ++editsWithoutSession
+        const queuedGen = sessionGeneration
+        const queuedAtRefusalEpoch = refusalEpoch
+        void enqueueBridgeTask(async () => {
+          if (queuedGen !== sessionGeneration) return
+          if (!get().sessionOpen) {
+            if (refusedOpen && afterDoc && ticket === editsWithoutSession) {
+              await reopenRefusedSession(bridge, afterDoc)
+            }
+            return
+          }
+          if (
+            queuedAtRefusalEpoch !== refusalEpoch &&
+            lastAcceptedDoc &&
+            commandReferencesMissingTarget(
+              finalCmd,
+              lastAcceptedDoc,
+              activeCompositionArg(get().activeContextKey),
+            )
+          ) {
+            dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+            projectionStale = true
+            return
+          }
+          pendingDirectCommands += 1
+          try {
+            const startRecoveryEpoch = recoveryEpoch
+            let delta: SessionDelta
+            try {
+              delta = await bridge.applyCommand(
+                finalCmd,
+                lastAcceptedRevision ?? undefined,
+                resolvedMedia,
+              )
+            } catch (err) {
+              if (queuedGen !== sessionGeneration) return
+              const classified = classifySessionError(err)
+              if (recoveryEpoch !== startRecoveryEpoch) {
+                dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+                projectionStale = true
+                handleRefusal(classified)
+                return
+              }
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+                return
+              }
+              refusalEpoch += 1
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              if (isRevisionConflictError(classified)) {
+                rebaseEpoch += 1
+                await tryResyncSessionFromEngine(bridge, { syncDepth: true })
+              } else {
+                projectionStale = true
+                handleRefusal(classified)
+              }
+              return
+            }
+            if (queuedGen !== sessionGeneration) return
+            rebaseEpoch += 1
+            lastAcceptedRevision = delta.revision
+            if (mutationEpoch === cmdEpoch && recoveryEpoch === startRecoveryEpoch) {
+              const json = await bridge.projectJson()
+              const currentMeta = get().displayMeta
+              const projected = projectSessionOrThrow(json, currentMeta)
+              if (afterCommitUi) {
+                const before = uiChanged ? beforeUi : captureMarkerInOutSnapshot()
+                afterCommitUi()
+                entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+              }
+              projectionStale = false
+              lastAcceptedDoc = projected
+              set({
+                revision: delta.revision,
+                lastCommittedDoc: projected,
+                displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+              })
+            } else {
+              if (options?.afterCommitUi) {
+                const before = uiChanged ? beforeUi : captureMarkerInOutSnapshot()
+                options.afterCommitUi()
+                entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+              } else if (uiChanged) {
+                entry.uiCompanion = { before: beforeUi, after: afterUi }
+              }
+              projectionStale = true
+              lastAcceptedDoc = null
+              set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+            }
+          } finally {
+            pendingDirectCommands = Math.max(0, pendingDirectCommands - 1)
+          }
+        })
+        return result
+      }
+
+      void get()
+        .dispatchCommand(
+          finalCmd,
+          meta,
+          resolvedMedia,
+          undefined,
+          options?.seed,
+          afterCommitUi,
+          uiChanged ? beforeUi : undefined,
+          undefined,
+          Boolean(options?.optimisticApply),
+        )
+        .catch(handleRefusal)
+
+      return result
+    },
+
+    dispatchCommand: async (
+      command,
+      meta,
+      media,
+      baseRevision,
+      seed,
+      afterCommitUi,
+      uiCompanionBefore,
+      uiCompanionUndoRedo,
+      hasOptimisticMutation = false,
+    ) => {
       const bridge = getSessionBridge()
       const entryMeta = meta ?? { type: command.op.toUpperCase() }
       const cmdEpoch = ++mutationEpoch
@@ -1301,19 +1802,37 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const leftRedo = get().redoEntries
       if (seed) set((state) => ({ displayMeta: seedDisplayMeta(state.displayMeta, seed) }))
       if (!bridge) {
-        if (afterCommitUi) {
-          const before = captureMarkerInOutSnapshot()
-          afterCommitUi()
-          entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+        if (afterCommitUi || uiCompanionUndoRedo) {
+          const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
+          afterCommitUi?.()
+          entry.uiCompanion = {
+            before,
+            after: captureMarkerInOutSnapshot(),
+            ...(uiCompanionUndoRedo ?? {}),
+          }
         }
         set((state) => ({ revision: state.revision + 1 }))
         return null
       }
       const queuedGen = sessionGeneration
+      const queuedAtRefusalEpoch = refusalEpoch
       pendingDirectCommands += 1
       return enqueueBridgeTask(async () => {
         try {
           if (queuedGen !== sessionGeneration) return null
+          if (
+            queuedAtRefusalEpoch !== refusalEpoch &&
+            lastAcceptedDoc &&
+            commandReferencesMissingTarget(
+              command,
+              lastAcceptedDoc,
+              activeCompositionArg(get().activeContextKey),
+            )
+          ) {
+            dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+            projectionStale = true
+            return null
+          }
           const startRecoveryEpoch = recoveryEpoch
           let delta: SessionDelta
           try {
@@ -1331,10 +1850,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               await tryResyncSessionFromEngine(bridge)
               throw classified
             }
+            refusalEpoch += 1
             dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
             if (isRevisionConflictError(classified)) {
               rebaseEpoch += 1
               await tryResyncSessionFromEngine(bridge, { syncDepth: true })
+            } else if (hasOptimisticMutation) {
+              projectionStale = true
             }
             throw classified
           }
@@ -1358,10 +1880,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             } else {
               set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
             }
-            if (afterCommitUi) {
-              const before = captureMarkerInOutSnapshot()
-              afterCommitUi()
-              entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+            if (afterCommitUi || uiCompanionUndoRedo) {
+              const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
+              afterCommitUi?.()
+              entry.uiCompanion = {
+                before,
+                after: captureMarkerInOutSnapshot(),
+                ...(uiCompanionUndoRedo ?? {}),
+              }
               set((state) => ({
                 displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
               }))
@@ -1401,10 +1927,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             try {
               const currentMeta = get().displayMeta
               const projected = projectSessionOrThrow(json, currentMeta)
-              if (afterCommitUi) {
-                const before = captureMarkerInOutSnapshot()
-                afterCommitUi()
-                entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+              if (afterCommitUi || uiCompanionUndoRedo) {
+                const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
+                afterCommitUi?.()
+                entry.uiCompanion = {
+                  before,
+                  after: captureMarkerInOutSnapshot(),
+                  ...(uiCompanionUndoRedo ?? {}),
+                }
               }
               projectionStale = false
               lastAcceptedDoc = projected
@@ -1420,10 +1950,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               throw markPostCommitError(projErr)
             }
           } else {
-            if (afterCommitUi) {
-              const before = captureMarkerInOutSnapshot()
-              afterCommitUi()
-              entry.uiCompanion = { before, after: captureMarkerInOutSnapshot() }
+            if (afterCommitUi || uiCompanionUndoRedo) {
+              const before = uiCompanionBefore ?? captureMarkerInOutSnapshot()
+              afterCommitUi?.()
+              entry.uiCompanion = {
+                before,
+                after: captureMarkerInOutSnapshot(),
+                ...(uiCompanionUndoRedo ?? {}),
+              }
               set((state) => ({
                 displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
               }))
@@ -1447,10 +1981,10 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     beginTransaction: () => {
       const current = get().transactionDepth
       if (current === 0) {
+        resetTransactionBuffers()
         transactionStartDoc = get().lastCommittedDoc ?? buildCanonicalProjectSnapshot()
         transactionStartMeta = captureUiDisplayMeta()
         transactionStartUi = captureMarkerInOutSnapshot()
-        transactionRecordedCommands = []
       }
       set({ transactionDepth: current + 1 })
     },
@@ -1464,10 +1998,219 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const beforeDoc = transactionStartDoc
       const beforeUi = transactionStartUi ?? undefined
       const commands = [...transactionRecordedCommands]
-      transactionStartDoc = null
-      transactionStartMeta = null
-      transactionStartUi = null
-      transactionRecordedCommands = []
+      const typedCommands = [...transactionTypedCommands]
+      const crossScope = transactionTypedCrossScope
+      const seed = transactionTypedSeed
+      const media = transactionTypedMedia
+      const afterUis = [...transactionTypedAfterUi]
+      const uiUndoRedoPairs = [...transactionUiUndoRedo]
+      const hasLegacy = transactionHasLegacyExecute
+      resetTransactionBuffers()
+
+      const composedUiUndoRedo = composeUiUndoRedo(uiUndoRedoPairs)
+
+      if (!hasLegacy && typedCommands.length > 0) {
+        const afterUi = captureMarkerInOutSnapshot()
+        const uiChanged = beforeUi !== undefined && !sameMarkerInOut(beforeUi, afterUi)
+        const hasSeed =
+          Object.keys(seed.tracksById ?? {}).length > 0 ||
+          Object.keys(seed.itemsById ?? {}).length > 0
+        const hasMedia = Object.keys(media).length > 0
+        const combinedAfterUi =
+          afterUis.length > 0 || uiChanged
+            ? () => {
+                if (uiChanged) applyMarkerInOutSnapshot(afterUi)
+                for (const fn of afterUis) fn()
+              }
+            : undefined
+        const mergedMeta = mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta())
+        const optimisticDoc = buildCanonicalProjectSnapshot()
+        set({
+          displayMeta: hasSeed ? seedDisplayMeta(mergedMeta, seed) : mergedMeta,
+          ...(optimisticDoc ? { lastCommittedDoc: optimisticDoc } : {}),
+        })
+        const activeComp = activeCompositionArg(get().activeContextKey)
+        const finalCmd = packTypedCommand(typedCommands, activeComp, crossScope)
+        const resolvedMedia =
+          hasMedia
+            ? media
+            : (() => {
+                const snap = buildCanonicalProjectSnapshot()
+                return snap?.media && Object.keys(snap.media).length > 0 ? snap.media : undefined
+              })()
+        const handleTxRefusal = (err: unknown) => {
+          if (
+            !isTransportSessionError(err) &&
+            !isRevisionConflictError(err) &&
+            !isPostCommitSessionError(err)
+          ) {
+            projectionStale = true
+            reprojectWhenSettled()
+            notifyRefusedChange(err)
+          }
+        }
+        const bridge = getSessionBridge()
+        if (bridge && !get().sessionOpen) {
+          const afterDoc = buildCanonicalProjectSnapshot()
+          const cmdEpoch = ++mutationEpoch
+          const clearedRedo = get().redoEntries
+          const entry = pushLabelEntry(command)
+          const leftRedo = get().redoEntries
+          set({
+            ...(afterDoc ? { lastCommittedDoc: afterDoc } : {}),
+            revision: get().revision + 1,
+          })
+          const ticket = ++editsWithoutSession
+          const queuedGen = sessionGeneration
+          const queuedAtRefusalEpoch = refusalEpoch
+          void enqueueBridgeTask(async () => {
+            if (queuedGen !== sessionGeneration) return
+            if (!get().sessionOpen) {
+              if (refusedOpen && afterDoc && ticket === editsWithoutSession) {
+                await reopenRefusedSession(bridge, afterDoc)
+              }
+              return
+            }
+            if (
+              queuedAtRefusalEpoch !== refusalEpoch &&
+              lastAcceptedDoc &&
+              commandReferencesMissingTarget(
+                finalCmd,
+                lastAcceptedDoc,
+                activeCompositionArg(get().activeContextKey),
+              )
+            ) {
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              projectionStale = true
+              return
+            }
+            pendingDirectCommands += 1
+            try {
+              const startRecoveryEpoch = recoveryEpoch
+              let delta: SessionDelta
+              try {
+                delta = await bridge.applyCommand(
+                  finalCmd,
+                  lastAcceptedRevision ?? undefined,
+                  resolvedMedia,
+                )
+              } catch (err) {
+                if (queuedGen !== sessionGeneration) return
+                const classified = classifySessionError(err)
+                if (recoveryEpoch !== startRecoveryEpoch) {
+                  dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+                  projectionStale = true
+                  handleTxRefusal(classified)
+                  return
+                }
+                if (isTransportSessionError(classified)) {
+                  await tryResyncSessionFromEngine(bridge)
+                  return
+                }
+                refusalEpoch += 1
+                dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+                if (isRevisionConflictError(classified)) {
+                  rebaseEpoch += 1
+                  await tryResyncSessionFromEngine(bridge, { syncDepth: true })
+                } else {
+                  projectionStale = true
+                  handleTxRefusal(classified)
+                }
+                return
+              }
+              if (queuedGen !== sessionGeneration) return
+              rebaseEpoch += 1
+              lastAcceptedRevision = delta.revision
+              if (mutationEpoch === cmdEpoch && recoveryEpoch === startRecoveryEpoch) {
+                const json = await bridge.projectJson()
+                const currentMeta = get().displayMeta
+                const projected = projectSessionOrThrow(json, currentMeta)
+                if (combinedAfterUi || composedUiUndoRedo) {
+                  const before = uiChanged && beforeUi ? beforeUi : captureMarkerInOutSnapshot()
+                  combinedAfterUi?.()
+                  entry.uiCompanion = {
+                    before,
+                    after: captureMarkerInOutSnapshot(),
+                    ...(composedUiUndoRedo ?? {}),
+                  }
+                }
+                projectionStale = false
+                lastAcceptedDoc = projected
+                set({
+                  revision: delta.revision,
+                  lastCommittedDoc: projected,
+                  displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+                })
+              } else {
+                if (afterUis.length > 0 || composedUiUndoRedo || uiChanged) {
+                  const before = uiChanged && beforeUi ? beforeUi : captureMarkerInOutSnapshot()
+                  for (const fn of afterUis) fn()
+                  entry.uiCompanion = {
+                    before,
+                    after: uiChanged ? afterUi : captureMarkerInOutSnapshot(),
+                    ...(composedUiUndoRedo ?? {}),
+                  }
+                }
+                projectionStale = true
+                lastAcceptedDoc = null
+                set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+              }
+            } finally {
+              pendingDirectCommands = Math.max(0, pendingDirectCommands - 1)
+            }
+          })
+          reprojectWhenSettled()
+          return { committed: true, commands }
+        }
+        void get()
+          .dispatchCommand(
+            finalCmd,
+            command,
+            resolvedMedia,
+            undefined,
+            hasSeed ? seed : undefined,
+            combinedAfterUi,
+            uiChanged ? beforeUi : undefined,
+            composedUiUndoRedo,
+            true,
+          )
+          .catch(handleTxRefusal)
+        reprojectWhenSettled()
+        return { committed: true, commands }
+      }
+
+      if (!hasLegacy && typedCommands.length === 0 && beforeUi) {
+        const afterUi = captureMarkerInOutSnapshot()
+        const markersChanged = !sameMarkerInOut(beforeUi, afterUi)
+        if (markersChanged || composedUiUndoRedo) {
+          pushHistoryEntry({
+            command,
+            timestamp: Date.now(),
+            uiOnly: {
+              before: beforeUi,
+              after: afterUi,
+              ...(composedUiUndoRedo
+                ? {
+                    undo: () => {
+                      if (markersChanged) applyMarkerInOutSnapshot(beforeUi)
+                      composedUiUndoRedo.undo()
+                    },
+                    redo: () => {
+                      if (markersChanged) applyMarkerInOutSnapshot(afterUi)
+                      composedUiUndoRedo.redo()
+                    },
+                  }
+                : {}),
+            },
+          })
+          set({ displayMeta: mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta()) })
+          reprojectWhenSettled()
+          return { committed: true, commands }
+        }
+        reprojectWhenSettled()
+        return { committed: false, commands }
+      }
+
       const committed = commitDocDiff(command, beforeDoc, beforeUi)
       reprojectWhenSettled()
       return { committed, commands }
@@ -1479,10 +2222,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (nextDepth === 0) {
         const startDoc = transactionStartDoc
         const startMeta = transactionStartMeta
-        transactionStartDoc = null
-        transactionStartMeta = null
-        transactionStartUi = null
-        transactionRecordedCommands = []
+        const uiUndoRedoPairs = [...transactionUiUndoRedo]
+        resetTransactionBuffers()
+        for (let i = uiUndoRedoPairs.length - 1; i >= 0; i -= 1) {
+          uiUndoRedoPairs[i]!.undo()
+        }
         if (startDoc) {
           projectSessionJsonToStores(JSON.stringify(startDoc), startMeta ?? get().displayMeta)
         }
@@ -1494,10 +2238,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const nextDepth = Math.max(0, get().transactionDepth - 1)
       set({ transactionDepth: nextDepth })
       if (nextDepth === 0) {
-        transactionStartDoc = null
-        transactionStartMeta = null
-        transactionStartUi = null
-        transactionRecordedCommands = []
+        resetTransactionBuffers()
         reprojectWhenSettled()
       }
     },
@@ -1541,7 +2282,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       emitUiSound('select')
 
       if (popped.uiOnly) {
-        applyMarkerInOutSnapshot(popped.uiOnly.before)
+        if (popped.uiOnly.undo) {
+          popped.uiOnly.undo()
+        } else {
+          applyMarkerInOutSnapshot(popped.uiOnly.before)
+        }
         set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
         return
       }
@@ -1606,6 +2351,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             if (mutationEpoch !== myEpoch) {
               if (popped.uiCompanion) {
                 applyMarkerInOutSnapshot(popped.uiCompanion.before)
+                popped.uiCompanion.undo?.()
                 set((cur) => ({
                   displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()),
                 }))
@@ -1632,6 +2378,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               const projected = projectSessionOrThrow(json, currentMeta)
               if (popped.uiCompanion) {
                 applyMarkerInOutSnapshot(popped.uiCompanion.before)
+                popped.uiCompanion.undo?.()
               }
               projectionStale = false
               lastAcceptedDoc = projected
@@ -1651,6 +2398,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         })
       } else if (popped.uiCompanion) {
         applyMarkerInOutSnapshot(popped.uiCompanion.before)
+        popped.uiCompanion.undo?.()
         set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
       }
     },
@@ -1694,7 +2442,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       emitUiSound('select')
 
       if (popped.uiOnly) {
-        applyMarkerInOutSnapshot(popped.uiOnly.after)
+        if (popped.uiOnly.redo) {
+          popped.uiOnly.redo()
+        } else {
+          applyMarkerInOutSnapshot(popped.uiOnly.after)
+        }
         set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
         return
       }
@@ -1758,6 +2510,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             if (mutationEpoch !== myEpoch) {
               if (popped.uiCompanion) {
                 applyMarkerInOutSnapshot(popped.uiCompanion.after)
+                popped.uiCompanion.redo?.()
                 set((cur) => ({
                   displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()),
                 }))
@@ -1784,6 +2537,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               const projected = projectSessionOrThrow(json, currentMeta)
               if (popped.uiCompanion) {
                 applyMarkerInOutSnapshot(popped.uiCompanion.after)
+                popped.uiCompanion.redo?.()
               }
               projectionStale = false
               lastAcceptedDoc = projected
@@ -1803,6 +2557,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         })
       } else if (popped.uiCompanion) {
         applyMarkerInOutSnapshot(popped.uiCompanion.after)
+        popped.uiCompanion.redo?.()
         set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
       }
     },
@@ -2038,10 +2793,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           await bridge.closeSession!()
         })
       }
-      transactionStartDoc = null
-      transactionStartMeta = null
-      transactionStartUi = null
-      transactionRecordedCommands = []
+      resetTransactionBuffers()
       projectionStale = false
       refusedOpen = null
       editsWithoutSession = 0
@@ -2126,10 +2878,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     },
 
     clearHistory: () => {
-      transactionStartDoc = null
-      transactionStartMeta = null
-      transactionStartUi = null
-      transactionRecordedCommands = []
+      resetTransactionBuffers()
       set({
         undoEntries: [],
         redoEntries: [],

@@ -1601,6 +1601,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
 
     expect(delta?.revision).toBe(3)
     expect(useSessionStore.getState().revision).toBe(3)
+    expect(useSessionStore.getState().undoDepth).toBe(1)
     expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(42)
   })
 })

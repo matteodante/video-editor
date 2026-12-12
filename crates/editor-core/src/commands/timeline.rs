@@ -56,6 +56,7 @@ pub(super) fn exec(
                 locked: false,
                 sync_locked: true,
                 routing: Default::default(),
+                audio_eq: None,
             });
             delta.changes.push(ChangeKind::Tracks);
             delta.affected_item_ids.push(id.clone());
@@ -97,6 +98,7 @@ pub(super) fn exec(
                     locked: removed.locked,
                     sync_locked: removed.sync_locked,
                     routing: removed.routing,
+                    audio_eq: removed.audio_eq,
                 },
             })
         }
@@ -141,6 +143,7 @@ pub(super) fn exec(
                 locked: tr.locked,
                 sync_locked: tr.sync_locked,
                 routing: tr.routing.clone(),
+                audio_eq: tr.audio_eq.clone(),
             };
             if let Some(o) = order {
                 tr.order = *o;
@@ -642,6 +645,7 @@ pub(super) fn apply_inverse(
                     locked: track.locked,
                     sync_locked: track.sync_locked,
                     routing: track.routing.clone(),
+                    audio_eq: track.audio_eq.clone(),
                 },
             );
             Ok(make_delta(
@@ -1260,7 +1264,7 @@ type RemovedResult = (
     (i64, i64),
 );
 
-fn remove_item_with_attachments(
+pub(super) fn remove_item_with_attachments(
     tl: &mut Timeline,
     item_id: &str,
 ) -> Result<RemovedResult, SessionError> {
@@ -1308,7 +1312,7 @@ fn remove_item_with_attachments(
     Ok((snapshot, old_kf, old_trans, removed_span))
 }
 
-fn restore_snapshot_item(tl: &mut Timeline, item: RemovedItemSnapshot) -> String {
+pub(super) fn restore_snapshot_item(tl: &mut Timeline, item: RemovedItemSnapshot) -> String {
     match item {
         RemovedItemSnapshot::Layer(idx, l) => {
             let id = l.id.clone();
@@ -1364,7 +1368,7 @@ fn item_track_and_span(tl: &Timeline, item_id: &str) -> Result<(String, i64, i64
     })
 }
 
-fn set_item_pos(
+pub(super) fn set_item_pos(
     tl: &mut Timeline,
     item_id: &str,
     new_from: i64,
@@ -1897,6 +1901,66 @@ fn set_raw_transform(
     })
 }
 
+pub(super) fn parse_transition_timing(
+    timing: Option<&str>,
+    bezier: Option<crate::keyframes::Bezier>,
+) -> Result<Timing, SessionError> {
+    match timing {
+        None | Some("linear") | Some("spring") => Ok(Timing::Linear),
+        Some("ease-in") => Ok(Timing::EaseIn),
+        Some("ease-out") => Ok(Timing::EaseOut),
+        Some("ease-in-out") => Ok(Timing::EaseInOut),
+        Some("cubic-bezier") => Ok(Timing::CubicBezier(bezier)),
+        Some(other) => Err(SessionError::Invalid {
+            reason: format!("unknown transition timing `{other}`"),
+        }),
+    }
+}
+
+pub(super) fn parse_transition_direction(
+    direction: Option<&str>,
+    presentation: &str,
+) -> Result<u32, SessionError> {
+    match direction {
+        None => Ok(if presentation == "edgeWipe" { 2 } else { 0 }),
+        Some("from-left") => Ok(0),
+        Some("from-right") => Ok(1),
+        Some("from-top") => Ok(2),
+        Some("from-bottom") => Ok(3),
+        Some(other) => Err(SessionError::Invalid {
+            reason: format!("unknown transition direction `{other}`"),
+        }),
+    }
+}
+
+pub(super) fn parse_transition_properties(
+    raw_props: &BTreeMap<String, TransitionPropertySpec>,
+) -> Result<BTreeMap<String, TransitionProperty>, SessionError> {
+    let mut properties = BTreeMap::new();
+    for (key, val) in raw_props {
+        let prop = match val {
+            TransitionPropertySpec::Number(n) => {
+                if !n.is_finite() {
+                    return Err(SessionError::Invalid {
+                        reason: format!("transition property `{key}` must be finite"),
+                    });
+                }
+                TransitionProperty::Number(*n)
+            }
+            TransitionPropertySpec::List(list) => {
+                if list.iter().flatten().any(|n| !n.is_finite()) {
+                    return Err(SessionError::Invalid {
+                        reason: format!("transition property `{key}` list must be finite"),
+                    });
+                }
+                TransitionProperty::List(list.clone())
+            }
+        };
+        properties.insert(key.clone(), prop);
+    }
+    Ok(properties)
+}
+
 fn build_transition(spec: &NewTransitionSpec) -> Result<Transition, SessionError> {
     if !is_supported_transition(&spec.presentation) {
         return Err(SessionError::Invalid {
@@ -1908,53 +1972,23 @@ fn build_transition(spec: &NewTransitionSpec) -> Result<Transition, SessionError
             reason: "transition duration must be positive".into(),
         });
     }
-    let timing = match spec.timing.as_deref() {
-        None | Some("linear") => Timing::Linear,
-        Some("ease-in") => Timing::EaseIn,
-        Some("ease-out") => Timing::EaseOut,
-        Some("ease-in-out") => Timing::EaseInOut,
-        Some("cubic-bezier") => Timing::CubicBezier(None),
-        Some(other) => {
-            return Err(SessionError::Invalid {
-                reason: format!("unknown transition timing `{other}`"),
-            });
+    let bezier = match spec.bezier_points {
+        None => None,
+        Some([x1, y1, x2, y2]) => {
+            if !x1.is_finite() || !y1.is_finite() || !x2.is_finite() || !y2.is_finite() {
+                return Err(SessionError::Invalid {
+                    reason: "transition bezierPoints must be finite".into(),
+                });
+            }
+            Some(crate::keyframes::Bezier { x1, y1, x2, y2 })
         }
     };
-    let direction = match spec.direction.as_deref() {
-        None | Some("from-left") => 0,
-        Some("from-right") => 1,
-        Some("from-top") => 2,
-        Some("from-bottom") => 3,
-        Some(other) => {
-            return Err(SessionError::Invalid {
-                reason: format!("unknown transition direction `{other}`"),
-            });
-        }
+    let timing = parse_transition_timing(spec.timing.as_deref(), bezier)?;
+    let direction = parse_transition_direction(spec.direction.as_deref(), &spec.presentation)?;
+    let properties = match &spec.properties {
+        Some(raw_props) => parse_transition_properties(raw_props)?,
+        None => BTreeMap::new(),
     };
-    let mut properties = BTreeMap::new();
-    if let Some(raw_props) = &spec.properties {
-        for (key, val) in raw_props.iter() {
-            let prop = match val {
-                TransitionPropertySpec::Number(n) => {
-                    if !n.is_finite() {
-                        return Err(SessionError::Invalid {
-                            reason: format!("transition property `{key}` must be finite"),
-                        });
-                    }
-                    TransitionProperty::Number(*n)
-                }
-                TransitionPropertySpec::List(list) => {
-                    if list.iter().flatten().any(|n| !n.is_finite()) {
-                        return Err(SessionError::Invalid {
-                            reason: format!("transition property `{key}` list must be finite"),
-                        });
-                    }
-                    TransitionProperty::List(list.clone())
-                }
-            };
-            properties.insert(key.clone(), prop);
-        }
-    }
     Ok(Transition {
         id: spec.id.clone(),
         presentation: spec.presentation.clone(),
@@ -2395,6 +2429,7 @@ mod tests {
                     duration_in_frames: 20.0,
                     direction: None,
                     alignment: Some(0.5),
+                    bezier_points: None,
                     properties: None,
                 },
             },

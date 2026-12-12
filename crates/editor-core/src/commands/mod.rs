@@ -25,6 +25,7 @@ pub mod multicam;
 pub mod nle_trim;
 pub mod scene3d;
 pub mod scene3d_lights;
+pub mod structure;
 pub mod templates;
 pub mod text;
 pub mod timeline;
@@ -748,6 +749,76 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         params: "{ trackId, frame, syncLockedTrackIds?, lockedTrackIds?, compositionId? }",
         mutates_timeline: true,
     },
+    CommandMeta {
+        name: "setTracks",
+        domain: "track",
+        description: "Replace the timeline track list while preserving engine-owned mixer routing, optionally pruning orphaned items",
+        params: "{ tracksJson: string, pruneOrphans?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "upsertItems",
+        domain: "timeline",
+        description: "Insert or update one or more schema 2.1 items with optional transition repair and engine-owned field preservation",
+        params: "{ itemsJson: string, repairTransitions?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeItems",
+        domain: "timeline",
+        description: "Remove one or more items and their attached transitions, keyframes, extrusions, and shadow removal metadata",
+        params: "{ itemIds: string[], repairTransitions?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "moveItems",
+        domain: "timeline",
+        description: "Move multiple items to new start frames or tracks, retargeting paired transitions and repairing overlaps",
+        params: "{ moves: [{ itemId, newFrom, newTrackId? }], repairTransitions?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "duplicateItems",
+        domain: "timeline",
+        description: "Duplicate one or more items with fresh IDs, optional internal transition copies, and remapped keyframes/parenting",
+        params: "{ copies: [{ sourceId, newId, newFrom, newTrackId, newLinkedGroupId?, newOriginId? }], copyTransitions?, copyKeyframes?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "updateTransition",
+        domain: "timeline",
+        description: "Update duration, presentation, direction, timing, alignment, bezier points, or shader properties on a transition",
+        params: "{ transitionId, durationInFrames?, presentation?, direction?, timing?, alignment?, bezierPoints?, properties?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "updateComposition",
+        domain: "composition",
+        description: "Update fps, durationInFrames, width, height, or background color on a nested composition",
+        params: "{ id, fps?, durationInFrames?, width?, height?, background?: [r,g,b] | null, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "upsertComposition",
+        domain: "composition",
+        description: "Insert or replace a schema 2.1 nested composition while preserving engine-owned controls and routing",
+        params: "{ compositionJson: string, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setAudioBusState",
+        domain: "mixer",
+        description: "Update root masterBusDb and/or root or composition busAudioEq settings",
+        params: "{ masterBusDb?, busAudioEqJson?: string | null, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setItemKeyframes",
+        domain: "keyframes",
+        description: "Replace or clear an item's canonical 2.1 keyframes, links, and expressions while preserving expression controls",
+        params: "{ itemId, keyframesJson?: string | null, compositionId? }",
+        mutates_timeline: false,
+    },
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -887,7 +958,37 @@ pub struct NewTransitionSpec {
     pub direction: Option<String>,
     pub alignment: Option<f64>,
     #[serde(default)]
+    pub bezier_points: Option<[f64; 4]>,
+    #[serde(default)]
     pub properties: Option<Box<BTreeMap<String, TransitionPropertySpec>>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveItemTarget {
+    #[serde(alias = "item_id")]
+    pub item_id: String,
+    #[serde(alias = "new_from")]
+    pub new_from: i64,
+    #[serde(default, alias = "new_track_id")]
+    pub new_track_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateItemSpec {
+    #[serde(alias = "source_id")]
+    pub source_id: String,
+    #[serde(alias = "new_id")]
+    pub new_id: String,
+    #[serde(alias = "new_from")]
+    pub new_from: i64,
+    #[serde(alias = "new_track_id")]
+    pub new_track_id: String,
+    #[serde(default, alias = "new_linked_group_id")]
+    pub new_linked_group_id: Option<String>,
+    #[serde(default, alias = "new_origin_id")]
+    pub new_origin_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1134,6 +1235,115 @@ pub enum Command {
     },
     DeleteComposition {
         id: String,
+        #[serde(default)]
+        composition_id: Option<String>,
+    },
+    UpdateComposition {
+        id: String,
+        #[serde(default)]
+        composition_id: Option<String>,
+        #[serde(default)]
+        fps: Option<f64>,
+        #[serde(default)]
+        duration_in_frames: Option<i64>,
+        #[serde(default)]
+        width: Option<f64>,
+        #[serde(default)]
+        height: Option<f64>,
+        #[serde(
+            default,
+            deserialize_with = "double_option_of",
+            skip_serializing_if = "Option::is_none"
+        )]
+        background: Option<Option<[u8; 3]>>,
+    },
+    UpsertComposition {
+        composition_json: String,
+        #[serde(default)]
+        composition_id: Option<String>,
+    },
+    SetAudioBusState {
+        #[serde(default)]
+        composition_id: Option<String>,
+        #[serde(default)]
+        master_bus_db: Option<f64>,
+        #[serde(
+            default,
+            deserialize_with = "double_option_of",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bus_audio_eq_json: Option<Option<String>>,
+    },
+    SetTracks {
+        #[serde(default)]
+        composition_id: Option<String>,
+        tracks_json: String,
+        #[serde(default)]
+        prune_orphans: bool,
+    },
+    UpsertItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        items_json: String,
+        #[serde(default)]
+        repair_transitions: bool,
+    },
+    RemoveItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_ids: Vec<String>,
+        #[serde(default)]
+        repair_transitions: bool,
+    },
+    MoveItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        moves: Vec<MoveItemTarget>,
+        #[serde(default)]
+        repair_transitions: bool,
+    },
+    DuplicateItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        copies: Vec<DuplicateItemSpec>,
+        #[serde(default = "default_true")]
+        copy_transitions: bool,
+        #[serde(default = "default_true")]
+        copy_keyframes: bool,
+    },
+    UpdateTransition {
+        #[serde(default)]
+        composition_id: Option<String>,
+        transition_id: String,
+        #[serde(default)]
+        duration_in_frames: Option<f64>,
+        #[serde(default)]
+        presentation: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "double_option_of",
+            skip_serializing_if = "Option::is_none"
+        )]
+        direction: Option<Option<String>>,
+        #[serde(default)]
+        timing: Option<String>,
+        #[serde(default)]
+        alignment: Option<f64>,
+        #[serde(
+            default,
+            deserialize_with = "double_option_of",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bezier_points: Option<Option<[f64; 4]>>,
+        #[serde(default)]
+        properties: Option<Box<BTreeMap<String, TransitionPropertySpec>>>,
+    },
+    SetItemKeyframes {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        #[serde(default)]
+        keyframes_json: Option<String>,
     },
     SetTimeRemap {
         #[serde(default)]
@@ -1499,6 +1709,8 @@ pub enum Command {
     Batch {
         #[serde(default)]
         composition_id: Option<String>,
+        #[serde(default)]
+        cross_scope: bool,
         commands: Vec<Command>,
     },
     ApplyPointTrack {
@@ -1768,6 +1980,16 @@ impl Command {
             Self::RemoveLayerStyle { .. } => "removeLayerStyle",
             Self::CreateComposition { .. } => "createComposition",
             Self::DeleteComposition { .. } => "deleteComposition",
+            Self::UpdateComposition { .. } => "updateComposition",
+            Self::UpsertComposition { .. } => "upsertComposition",
+            Self::SetAudioBusState { .. } => "setAudioBusState",
+            Self::SetTracks { .. } => "setTracks",
+            Self::UpsertItems { .. } => "upsertItems",
+            Self::RemoveItems { .. } => "removeItems",
+            Self::MoveItems { .. } => "moveItems",
+            Self::DuplicateItems { .. } => "duplicateItems",
+            Self::UpdateTransition { .. } => "updateTransition",
+            Self::SetItemKeyframes { .. } => "setItemKeyframes",
             Self::SetTimeRemap { .. } => "setTimeRemap",
             Self::SetProjectMetadata { .. } => "setProjectMetadata",
             Self::SetMediaPath { .. } => "setMediaPath",
@@ -1870,7 +2092,18 @@ impl Command {
             | Self::SetMaskBooleanMode { composition_id, .. }
             | Self::AddLayerStyle { composition_id, .. }
             | Self::RemoveLayerStyle { composition_id, .. } => composition_id.as_deref(),
-            Self::CreateComposition { .. } | Self::DeleteComposition { .. } => None,
+            Self::CreateComposition { .. } => None,
+            Self::DeleteComposition { composition_id, .. }
+            | Self::UpdateComposition { composition_id, .. }
+            | Self::UpsertComposition { composition_id, .. }
+            | Self::SetAudioBusState { composition_id, .. }
+            | Self::SetTracks { composition_id, .. }
+            | Self::UpsertItems { composition_id, .. }
+            | Self::RemoveItems { composition_id, .. }
+            | Self::MoveItems { composition_id, .. }
+            | Self::DuplicateItems { composition_id, .. }
+            | Self::UpdateTransition { composition_id, .. }
+            | Self::SetItemKeyframes { composition_id, .. } => composition_id.as_deref(),
             Self::ApplyJsonPatch { composition_id, .. }
             | Self::SetTimeRemap { composition_id, .. } => composition_id.as_deref(),
             Self::SetProjectMetadata { .. }
@@ -2164,7 +2397,36 @@ pub(crate) enum InverseOp {
     },
     RestoreComposition {
         id: String,
+        scope_composition_id: Option<String>,
         comp: Composition,
+    },
+    RestoreCompositionMeta {
+        id: String,
+        composition_id: Option<String>,
+        fps: f64,
+        duration_in_frames: i64,
+        width: f64,
+        height: f64,
+        background: Option<[u8; 3]>,
+    },
+    RestoreUpsertedComposition {
+        id: String,
+        composition_id: Option<String>,
+        old: Option<Composition>,
+    },
+    RestoreAudioBusState {
+        composition_id: Option<String>,
+        old_master_bus_db: Option<f64>,
+        old_bus_audio_eq: Option<Option<crate::audio_dsp::AudioEqSettings>>,
+    },
+    RestoreTracksAndOrphans(Box<structure::TracksAndOrphansUndo>),
+    RestoreUpsertedItems(Box<structure::UpsertedItemsUndo>),
+    RestoreRemovedItems(Box<structure::RemovedItemsUndo>),
+    RestoreMovedItems(Box<structure::MovedItemsUndo>),
+    RemoveDuplicatedItems(Box<structure::DuplicatedItemsUndo>),
+    RestoreUpdatedTransition {
+        composition_id: Option<String>,
+        transition: Transition,
     },
     RestoreTimeRemap {
         composition_id: Option<String>,
@@ -2255,6 +2517,7 @@ pub(crate) struct TrackSnapshot {
     pub locked: bool,
     pub sync_locked: bool,
     pub routing: crate::audio::mixer::Routing,
+    pub audio_eq: Option<crate::audio_dsp::AudioEqSettings>,
 }
 
 #[derive(Clone, Debug)]
@@ -2329,6 +2592,7 @@ fn execute_with_depth(
     let inv = match cmd {
         Command::Batch {
             composition_id,
+            cross_scope,
             commands,
         } => {
             if depth >= MAX_BATCH_DEPTH {
@@ -2341,7 +2605,9 @@ fn execute_with_depth(
                     reason: "batch requires at least one command".into(),
                 });
             }
-            check_batch_scope(composition_id.as_deref(), commands, depth + 1)?;
+            if !*cross_scope {
+                check_batch_scope(composition_id.as_deref(), commands, depth + 1)?;
+            }
             let project_snapshot = project.clone();
             let mut steps: Vec<(InverseOp, String)> = Vec::with_capacity(commands.len());
             for sub in commands {
@@ -2393,9 +2659,16 @@ fn execute_with_depth(
         | Command::SetMotionBlur { .. }
         | Command::AddTransition { .. }
         | Command::RemoveTransition { .. } => timeline::exec(project, cmd, &mut delta)?,
+        Command::SetTracks { .. }
+        | Command::UpsertItems { .. }
+        | Command::RemoveItems { .. }
+        | Command::MoveItems { .. }
+        | Command::DuplicateItems { .. }
+        | Command::UpdateTransition { .. } => structure::exec(project, cmd, &mut delta)?,
         Command::SetKeyframe { .. }
         | Command::RemoveKeyframe { .. }
         | Command::ClearKeyframeLane { .. }
+        | Command::SetItemKeyframes { .. }
         | Command::SetPropertyLink { .. }
         | Command::RemovePropertyLink { .. }
         | Command::SetPropertyExpression { .. }
@@ -2411,6 +2684,9 @@ fn execute_with_depth(
         | Command::RemoveLayerStyle { .. } => effects::exec(project, cmd, &mut delta)?,
         Command::CreateComposition { .. }
         | Command::DeleteComposition { .. }
+        | Command::UpdateComposition { .. }
+        | Command::UpsertComposition { .. }
+        | Command::SetAudioBusState { .. }
         | Command::SetTimeRemap { .. }
         | Command::SetProjectMetadata { .. }
         | Command::SetMediaPath { .. }
@@ -2587,6 +2863,17 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("rippleMode", "ripple_mode"),
         ("itemIds", "item_ids"),
         ("linkedSelection", "linked_selection"),
+        ("tracksJson", "tracks_json"),
+        ("pruneOrphans", "prune_orphans"),
+        ("itemsJson", "items_json"),
+        ("repairTransitions", "repair_transitions"),
+        ("copyTransitions", "copy_transitions"),
+        ("copyKeyframes", "copy_keyframes"),
+        ("bezierPoints", "bezier_points"),
+        ("compositionJson", "composition_json"),
+        ("busAudioEqJson", "bus_audio_eq_json"),
+        ("keyframesJson", "keyframes_json"),
+        ("crossScope", "cross_scope"),
     ];
     FIELD_ALIASES
 }
@@ -2633,8 +2920,19 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreLayerStyles { .. } => {
             effects::apply_inverse(project, inv, delta_command)
         }
+        InverseOp::RestoreTracksAndOrphans(_)
+        | InverseOp::RestoreUpsertedItems(_)
+        | InverseOp::RestoreRemovedItems(_)
+        | InverseOp::RestoreMovedItems(_)
+        | InverseOp::RemoveDuplicatedItems(_)
+        | InverseOp::RestoreUpdatedTransition { .. } => {
+            structure::apply_inverse(project, inv, delta_command)
+        }
         InverseOp::RemoveComposition { .. }
         | InverseOp::RestoreComposition { .. }
+        | InverseOp::RestoreCompositionMeta { .. }
+        | InverseOp::RestoreUpsertedComposition { .. }
+        | InverseOp::RestoreAudioBusState { .. }
         | InverseOp::RestoreTimeRemap { .. }
         | InverseOp::RestoreProjectMetadata { .. }
         | InverseOp::RestoreMediaPath { .. }
@@ -2677,6 +2975,7 @@ pub(crate) fn apply_inverse(
                 transition_breakages: Vec::new(),
                 split_origins: Vec::new(),
             };
+            let mut step_ids: Vec<Vec<String>> = Vec::with_capacity(steps.len());
             for (sub_inv, sub_name) in steps.iter().rev() {
                 let sub_delta = match apply_inverse(project, sub_inv, sub_name) {
                     Ok(d) => d,
@@ -2690,14 +2989,15 @@ pub(crate) fn apply_inverse(
                         delta.changes.push(kind);
                     }
                 }
-                for id in sub_delta.affected_item_ids {
-                    if !delta.affected_item_ids.contains(&id) {
-                        delta.affected_item_ids.push(id);
-                    }
-                }
+                step_ids.push(sub_delta.affected_item_ids);
                 delta
                     .affected_frame_ranges
                     .extend(sub_delta.affected_frame_ranges);
+            }
+            for id in step_ids.into_iter().rev().flatten() {
+                if !delta.affected_item_ids.contains(&id) {
+                    delta.affected_item_ids.push(id);
+                }
             }
             Ok(delta)
         }

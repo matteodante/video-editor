@@ -12,6 +12,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '@/shared/logging/logger'
 import {
+  getActiveSessionCompositionId,
   markDirty,
   useItemsStore,
   selectAudioGraphItems,
@@ -735,10 +736,21 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       return
     }
 
-    useSessionStore.getState().execute({ type: 'UPDATE_TRACK_VOLUME', payload: { id: trackId } }, () => {
-      itemsState.setTracks(nextTracks)
-      markDirty()
-    })
+    useSessionStore.getState().submitTypedCommand(
+      {
+        op: 'setTracks',
+        composition_id: getActiveSessionCompositionId(),
+        tracks_json: JSON.stringify(nextTracks.map((t) => ({ ...t, items: [] }))),
+        prune_orphans: false,
+      },
+      { type: 'UPDATE_TRACK_VOLUME', payload: { id: trackId } },
+      {
+        optimisticApply: () => {
+          itemsState.setTracks(nextTracks)
+          markDirty()
+        },
+      },
+    )
     setTrackSnapshotVersion((version) => version + 1)
   }, [])
 
@@ -751,14 +763,25 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     const nextTracks = currentTracks.map((track) =>
       track.id === trackId ? { ...track, audioEq: nextTrackEq } : track,
     )
-    useSessionStore.getState().execute({ type: 'UPDATE_TRACK_EQ', payload: { id: trackId } }, () => {
-      itemsState.setTracks(nextTracks)
-      const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
-      if (trackItemIds.length > 0) {
-        useGizmoStore.getState().clearPreviewForItems(trackItemIds)
-      }
-      markDirty()
-    })
+    useSessionStore.getState().submitTypedCommand(
+      {
+        op: 'setTracks',
+        composition_id: getActiveSessionCompositionId(),
+        tracks_json: JSON.stringify(nextTracks.map((t) => ({ ...t, items: [] }))),
+        prune_orphans: false,
+      },
+      { type: 'UPDATE_TRACK_EQ', payload: { id: trackId } },
+      {
+        optimisticApply: () => {
+          itemsState.setTracks(nextTracks)
+          const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
+          if (trackItemIds.length > 0) {
+            useGizmoStore.getState().clearPreviewForItems(trackItemIds)
+          }
+          markDirty()
+        },
+      },
+    )
     setTrackSnapshotVersion((version) => version + 1)
   }, [])
 
@@ -769,15 +792,23 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     const nextTracks = currentTracks.map((track) =>
       track.id === trackId ? { ...track, audioEq: { ...(track.audioEq ?? {}), enabled } } : track,
     )
-    useSessionStore.getState().execute(
+    useSessionStore.getState().submitTypedCommand(
+      {
+        op: 'setTracks',
+        composition_id: getActiveSessionCompositionId(),
+        tracks_json: JSON.stringify(nextTracks.map((t) => ({ ...t, items: [] }))),
+        prune_orphans: false,
+      },
       { type: 'UPDATE_TRACK_EQ_ENABLED', payload: { id: trackId } },
-      () => {
-        itemsState.setTracks(nextTracks)
-        const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
-        if (trackItemIds.length > 0) {
-          useGizmoStore.getState().clearPreviewForItems(trackItemIds)
-        }
-        markDirty()
+      {
+        optimisticApply: () => {
+          itemsState.setTracks(nextTracks)
+          const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
+          if (trackItemIds.length > 0) {
+            useGizmoStore.getState().clearPreviewForItems(trackItemIds)
+          }
+          markDirty()
+        },
       },
     )
     setTrackSnapshotVersion((version) => version + 1)
@@ -785,23 +816,45 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
 
   const handleBusEqChange = useCallback(
     (patch: AudioEqPatch) => {
-      useSessionStore.getState().execute({ type: 'UPDATE_BUS_EQ', payload: {} }, () => {
-        const eqPatch = getSparseAudioEqSettings(patch)
-        const current = usePlaybackStore.getState().busAudioEq
-        setBusAudioEq({ ...current, ...eqPatch, midGainDb: 0 })
-        markDirty()
-      })
+      const eqPatch = getSparseAudioEqSettings(patch)
+      const current = usePlaybackStore.getState().busAudioEq
+      const nextEq = { ...current, ...eqPatch, midGainDb: 0 }
+      useSessionStore.getState().submitTypedCommand(
+        {
+          op: 'setAudioBusState',
+          composition_id: getActiveSessionCompositionId(),
+          bus_audio_eq_json: JSON.stringify(nextEq),
+        },
+        { type: 'UPDATE_BUS_EQ', payload: {} },
+        {
+          optimisticApply: () => {
+            setBusAudioEq(nextEq)
+            markDirty()
+          },
+        },
+      )
     },
     [setBusAudioEq],
   )
 
   const handleBusEqEnabledChange = useCallback(
     (enabled: boolean) => {
-      useSessionStore.getState().execute({ type: 'UPDATE_BUS_EQ_ENABLED', payload: {} }, () => {
-        const current = usePlaybackStore.getState().busAudioEq
-        setBusAudioEq({ ...(current ?? {}), enabled })
-        markDirty()
-      })
+      const current = usePlaybackStore.getState().busAudioEq
+      const nextEq = { ...(current ?? {}), enabled }
+      useSessionStore.getState().submitTypedCommand(
+        {
+          op: 'setAudioBusState',
+          composition_id: getActiveSessionCompositionId(),
+          bus_audio_eq_json: JSON.stringify(nextEq),
+        },
+        { type: 'UPDATE_BUS_EQ_ENABLED', payload: {} },
+        {
+          optimisticApply: () => {
+            setBusAudioEq(nextEq)
+            markDirty()
+          },
+        },
+      )
     },
     [setBusAudioEq],
   )
@@ -879,14 +932,26 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       const currentTracks = itemsState.tracks
       const track = currentTracks.find((t) => t.id === trackId)
       if (!track) return
+      const nextMuted = !track.muted
       const nextTracks = currentTracks.map((t) =>
-        t.id === trackId ? { ...t, muted: !t.muted } : t,
+        t.id === trackId ? { ...t, muted: nextMuted } : t,
       )
-      useSessionStore.getState().execute({ type: 'UPDATE_TRACK_MUTE', payload: { id: trackId } }, () => {
-        itemsState.setTracks(nextTracks)
-        applyMuteSoloLiveGains()
-        markDirty()
-      })
+      useSessionStore.getState().submitTypedCommand(
+        {
+          op: 'updateTrack',
+          composition_id: getActiveSessionCompositionId(),
+          id: trackId,
+          muted: nextMuted,
+        },
+        { type: 'UPDATE_TRACK_MUTE', payload: { id: trackId } },
+        {
+          optimisticApply: () => {
+            itemsState.setTracks(nextTracks)
+            applyMuteSoloLiveGains()
+            markDirty()
+          },
+        },
+      )
       setTrackSnapshotVersion((version) => version + 1)
     },
     [applyMuteSoloLiveGains],
@@ -898,14 +963,26 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       const currentTracks = itemsState.tracks
       const track = currentTracks.find((t) => t.id === trackId)
       if (!track) return
+      const nextSolo = !track.solo
       const nextTracks = currentTracks.map((t) =>
-        t.id === trackId ? { ...t, solo: !t.solo } : t,
+        t.id === trackId ? { ...t, solo: nextSolo } : t,
       )
-      useSessionStore.getState().execute({ type: 'UPDATE_TRACK_SOLO', payload: { id: trackId } }, () => {
-        itemsState.setTracks(nextTracks)
-        applyMuteSoloLiveGains()
-        markDirty()
-      })
+      useSessionStore.getState().submitTypedCommand(
+        {
+          op: 'updateTrack',
+          composition_id: getActiveSessionCompositionId(),
+          id: trackId,
+          solo: nextSolo,
+        },
+        { type: 'UPDATE_TRACK_SOLO', payload: { id: trackId } },
+        {
+          optimisticApply: () => {
+            itemsState.setTracks(nextTracks)
+            applyMuteSoloLiveGains()
+            markDirty()
+          },
+        },
+      )
       setTrackSnapshotVersion((version) => version + 1)
     },
     [applyMuteSoloLiveGains],
@@ -953,10 +1030,20 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
 
   const handleMasterVolumeChange = useCallback(
     (db: number) => {
-      useSessionStore.getState().execute({ type: 'SET_MASTER_BUS_DB', payload: { db } }, () => {
-        setMasterBusDb(db)
-        markDirty()
-      })
+      useSessionStore.getState().submitTypedCommand(
+        {
+          op: 'setAudioBusState',
+          composition_id: getActiveSessionCompositionId(),
+          master_bus_db: db,
+        },
+        { type: 'SET_MASTER_BUS_DB', payload: { db } },
+        {
+          optimisticApply: () => {
+            setMasterBusDb(db)
+            markDirty()
+          },
+        },
+      )
     },
     [setMasterBusDb],
   )

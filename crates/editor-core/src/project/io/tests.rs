@@ -1967,6 +1967,7 @@ fn transition_properties_round_trip_and_add_transition_spec() {
                     timing: Some("ease-in-out".into()),
                     direction: None,
                     alignment: Some(0.5),
+                    bezier_points: None,
                     properties: Some(Box::new(props)),
                 },
             },
@@ -2125,7 +2126,13 @@ fn create_and_delete_composition_undo_on_root_and_refuse_referenced_delete() {
         .expect("add comp layer");
     assert!(
         session
-            .apply(Command::DeleteComposition { id: "c1".into() }, None)
+            .apply(
+                Command::DeleteComposition {
+                    id: "c1".into(),
+                    composition_id: None,
+                },
+                None,
+            )
             .is_err(),
         "DeleteComposition must refuse while referenced"
     );
@@ -2141,7 +2148,13 @@ fn create_and_delete_composition_undo_on_root_and_refuse_referenced_delete() {
         )
         .expect("remove ref");
     session
-        .apply(Command::DeleteComposition { id: "c1".into() }, None)
+        .apply(
+            Command::DeleteComposition {
+                id: "c1".into(),
+                composition_id: None,
+            },
+            None,
+        )
         .expect("delete unreferenced comp");
     assert!(!session.project().compositions.contains_key("c1"));
     session.undo(None).expect("undo delete on root");

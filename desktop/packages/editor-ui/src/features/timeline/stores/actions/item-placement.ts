@@ -25,11 +25,14 @@ function findNextAvailableSpaceOnTrack(
   return nextFrom
 }
 
-export function placeItemsWithoutTimelineOverlap(items: TimelineItem[]): TimelineItem[] {
+export function placeItemsWithoutTimelineOverlap(
+  items: TimelineItem[],
+  existingItems: readonly TimelineItem[] = useItemsStore.getState().items,
+): TimelineItem[] {
   const occupiedRangesByTrack = new Map<string, CollisionRect[]>()
   const placedItems: TimelineItem[] = []
 
-  for (const item of useItemsStore.getState().items) {
+  for (const item of existingItems) {
     const trackItems = occupiedRangesByTrack.get(item.trackId)
     if (trackItems) {
       trackItems.push(item)

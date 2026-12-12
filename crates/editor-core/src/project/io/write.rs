@@ -439,6 +439,11 @@ fn timeline_to_value(
                     m.insert("syncLock".into(), Value::Bool(false));
                 }
                 routing_into(m, &t.routing);
+                if let Some(eq) = &t.audio_eq {
+                    let mut eqm = Map::new();
+                    insert_eq_fields(&mut eqm, eq, "");
+                    m.insert("audioEq".into(), Value::Object(eqm));
+                }
             }
             track
         })

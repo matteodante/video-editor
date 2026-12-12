@@ -1,3 +1,4 @@
+import type { DuplicateItemSpecCommand, EditorCommand } from '@editor/host-bridge'
 import type { ControllerItem, TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import type {
   CanvasSettings,
@@ -30,11 +31,17 @@ import { emitUiSound } from '@/shared/ui/ui-sound'
 import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
 import { notifyRefusedChange } from '../session-refusal'
 import {
-  execute,
   applyTransitionRepairs,
   reportSessionTransitionBreakages,
+  serializeItemsForSession,
+  serializeTracksForSession,
+  submitTyped,
   warnIfOverlapping,
 } from './shared'
+import { isCompositionWrapperItem, wouldCreateCompositionCycle } from '../../utils/composition-graph'
+import { getActiveCompositionId } from '../composition-navigation-active'
+import { useCompositionsStore } from '../compositions-store'
+import { normalizeFrameFields, normalizeItemUpdates, roundFrame } from '../items-store-normalize'
 import { buildLinkedLeftShiftUpdates, expandIdsWithLinkedItems } from './linked-edit'
 import {
   canLinkSelection,
@@ -65,7 +72,7 @@ function isLinkedSelectionEnabled(): boolean {
 function pruneLayerGroupsAfterItemRemoval(): void {
   const store = useItemsStore.getState()
   const nextTracks = pruneEmptyLayerGroupHierarchy(store.tracks, store.items)
-  if (nextTracks !== store.tracks) {
+  if (nextTracks.length !== store.tracks.length) {
     store.setTracks(nextTracks)
   }
 }
@@ -205,16 +212,33 @@ function commitTransformParentUpdates(
   parentItemId: string | undefined,
 ): boolean {
   if (updates.size === 0) return false
-  return execute(
+  const store = useItemsStore.getState()
+  const updatedItems: TimelineItem[] = []
+  for (const [childItemId, transformParent] of updates) {
+    const existing = store.itemById[childItemId]
+    if (existing) {
+      updatedItems.push({ ...existing, transformParent } as TimelineItem)
+    }
+  }
+  if (updatedItems.length === 0) return false
+  return submitTyped(
     updates.size === 1 ? 'SET_TRANSFORM_PARENT' : 'SET_TRANSFORM_PARENTS',
-    () => {
-      for (const [childItemId, transformParent] of updates) {
-        useItemsStore.getState()._updateItem(childItemId, { transformParent })
-      }
-      useTimelineSettingsStore.getState().markDirty()
-      return true
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession(updatedItems),
+      repair_transitions: false,
     },
-    { childItemIds: [...updates.keys()], parentItemId: parentItemId ?? null },
+    {
+      payload: { childItemIds: [...updates.keys()], parentItemId: parentItemId ?? null },
+      optimisticApply: () => {
+        for (const [childItemId, transformParent] of updates) {
+          useItemsStore.getState()._updateItem(childItemId, { transformParent })
+        }
+        useTimelineSettingsStore.getState().markDirty()
+        return true
+      },
+    },
   )
 }
 
@@ -408,27 +432,52 @@ export function createNullParentForItems(params: {
   const updates = collectTransformParentUpdates(childItemIds, context)
   if (!updates || updates.size !== childItemIds.length) return null
 
-  return execute(
+  const nextTracks = [
+    ...itemsStore.tracks.map((candidate) =>
+      (candidate.parentTrackId ?? null) === (track.parentTrackId ?? null) &&
+      candidate.order >= track.order
+        ? { ...candidate, order: candidate.order + 1 }
+        : candidate,
+    ),
+    track,
+  ]
+  const upsertedItems: TimelineItem[] = [normalizeFrameFields(parent)]
+  for (const [childItemId, transformParent] of updates) {
+    const child = itemsStore.itemById[childItemId]
+    if (child) {
+      upsertedItems.push({ ...child, transformParent } as TimelineItem)
+    }
+  }
+  const compId = getActiveSessionCompositionId()
+  return submitTyped(
     'CREATE_NULL_PARENT',
-    () => {
-      const store = useItemsStore.getState()
-      store.setTracks([
-        ...store.tracks.map((candidate) =>
-          (candidate.parentTrackId ?? null) === (track.parentTrackId ?? null) &&
-          candidate.order >= track.order
-            ? { ...candidate, order: candidate.order + 1 }
-            : candidate,
-        ),
-        track,
-      ])
-      store._addItem(parent)
-      for (const [childItemId, transformParent] of updates) {
-        store._updateItem(childItemId, { transformParent })
-      }
-      useTimelineSettingsStore.getState().markDirty()
-      return parent
+    [
+      {
+        op: 'setTracks',
+        composition_id: compId,
+        tracks_json: serializeTracksForSession(nextTracks),
+        prune_orphans: false,
+      },
+      {
+        op: 'upsertItems',
+        composition_id: compId,
+        items_json: serializeItemsForSession(upsertedItems),
+        repair_transitions: false,
+      },
+    ],
+    {
+      payload: { parentItemId: parent.id, childItemIds, trackId: track.id },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        store.setTracks(nextTracks)
+        store._addItem(parent)
+        for (const [childItemId, transformParent] of updates) {
+          store._updateItem(childItemId, { transformParent })
+        }
+        useTimelineSettingsStore.getState().markDirty()
+        return parent
+      },
     },
-    { parentItemId: parent.id, childItemIds, trackId: track.id },
   )
 }
 
@@ -619,28 +668,47 @@ function copyKeyframesForDuplicatedItems(itemIds: string[], newItems: TimelineIt
 export function addItem(item: TimelineItem): void {
   const [placedItem] = placeItemsWithoutTimelineOverlap([item])
   if (!placedItem) return
+  const normalized = normalizeFrameFields(placedItem)
 
-  execute(
+  submitTyped(
     'ADD_ITEM',
-    () => {
-      useItemsStore.getState()._addItem(placedItem)
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession([normalized]),
+      repair_transitions: false,
     },
-    { itemId: placedItem.id, type: placedItem.type },
+    {
+      payload: { itemId: normalized.id, type: normalized.type },
+      optimisticApply: () => {
+        useItemsStore.getState()._addItem(normalized)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
 export function addItems(items: TimelineItem[]): void {
   if (items.length === 0) return
-  const placedItems = placeItemsWithoutTimelineOverlap(items)
+  const placedItems = placeItemsWithoutTimelineOverlap(items).map((item) =>
+    normalizeFrameFields(item),
+  )
 
-  execute(
+  submitTyped(
     'ADD_ITEMS',
-    () => {
-      useItemsStore.getState()._addItems(placedItems)
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession(placedItems),
+      repair_transitions: false,
     },
-    { count: placedItems.length },
+    {
+      payload: { count: placedItems.length },
+      optimisticApply: () => {
+        useItemsStore.getState()._addItems(placedItems)
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
@@ -661,45 +729,98 @@ export function addItemWithLinkedAudio(video: VideoItem): void {
     tracks: itemsState.tracks,
     itemsByTrackId,
   })
+  const nextTracks = newTrack ? [...itemsState.tracks, newTrack] : null
+  const normalizedItems = [normalizeFrameFields(updatedVideo), normalizeFrameFields(audioItem)]
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = []
+  if (nextTracks) {
+    commands.push({
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(nextTracks),
+      prune_orphans: false,
+    })
+  }
+  commands.push({
+    op: 'upsertItems',
+    composition_id: compId,
+    items_json: serializeItemsForSession(normalizedItems),
+    repair_transitions: false,
+  })
 
-  execute(
-    'ADD_ITEM_WITH_LINKED_AUDIO',
-    () => {
+  submitTyped('ADD_ITEM_WITH_LINKED_AUDIO', commands, {
+    payload: { itemId: updatedVideo.id, audioId: audioItem.id, trackCreated: !!newTrack },
+    optimisticApply: () => {
       const store = useItemsStore.getState()
-      if (newTrack) {
-        store.setTracks([...store.tracks, newTrack])
+      if (nextTracks) {
+        store.setTracks(nextTracks)
       }
-      store._addItems([updatedVideo, audioItem])
+      store._addItems(normalizedItems)
       useTimelineSettingsStore.getState().markDirty()
     },
-    { itemId: updatedVideo.id, audioId: audioItem.id, trackCreated: !!newTrack },
-  )
+  })
 }
 
 export function addItemOnNewTrack(item: TimelineItem, tracks: TimelineTrack[]): void {
-  execute(
+  const normalized = normalizeFrameFields(item)
+  const compId = getActiveSessionCompositionId()
+  submitTyped(
     'ADD_ITEM_ON_NEW_TRACK',
-    () => {
-      const store = useItemsStore.getState()
-      store.setTracks(tracks)
-      store._addItem(item)
-      useTimelineSettingsStore.getState().markDirty()
+    [
+      {
+        op: 'setTracks',
+        composition_id: compId,
+        tracks_json: serializeTracksForSession(tracks),
+        prune_orphans: false,
+      },
+      {
+        op: 'upsertItems',
+        composition_id: compId,
+        items_json: serializeItemsForSession([normalized]),
+        repair_transitions: false,
+      },
+    ],
+    {
+      payload: { itemId: normalized.id, type: normalized.type, trackId: normalized.trackId },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        store.setTracks(tracks)
+        store._addItem(normalized)
+        useTimelineSettingsStore.getState().markDirty()
+      },
     },
-    { itemId: item.id, type: item.type, trackId: item.trackId },
   )
 }
 
 export function addItemsOnNewTracks(items: TimelineItem[], tracks: TimelineTrack[]): void {
   if (items.length === 0) return
-  execute(
+  const normalized = items.map((item) => normalizeFrameFields(item))
+  const compId = getActiveSessionCompositionId()
+  submitTyped(
     'ADD_ITEMS_ON_NEW_TRACKS',
-    () => {
-      const store = useItemsStore.getState()
-      store.setTracks(tracks)
-      store._addItems(items)
-      useTimelineSettingsStore.getState().markDirty()
+    [
+      {
+        op: 'setTracks',
+        composition_id: compId,
+        tracks_json: serializeTracksForSession(tracks),
+        prune_orphans: false,
+      },
+      {
+        op: 'upsertItems',
+        composition_id: compId,
+        items_json: serializeItemsForSession(normalized),
+        repair_transitions: false,
+      },
+    ],
+    {
+      payload: { count: normalized.length, trackCount: tracks.length },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        store.setTracks(tracks)
+        store._addItems(normalized)
+        useTimelineSettingsStore.getState().markDirty()
+      },
     },
-    { count: items.length, trackCount: tracks.length },
   )
 }
 
@@ -716,12 +837,75 @@ export function commitTimelineItems({
   tracks,
   patches = [],
 }: TimelineItemsCommit): void {
-  const removedIds = removeIds.filter((id) => useItemsStore.getState().itemById[id] !== undefined)
+  const initialStore = useItemsStore.getState()
+  const removedIds = removeIds.filter((id) => initialStore.itemById[id] !== undefined)
   if (items.length === 0 && removedIds.length === 0 && !tracks && patches.length === 0) return
 
-  execute(
-    'COMMIT_TIMELINE_ITEMS',
-    () => {
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = []
+  if (removedIds.length > 0) {
+    commands.push({
+      op: 'removeItems',
+      composition_id: compId,
+      item_ids: removedIds,
+      repair_transitions: false,
+    })
+  }
+  if (tracks) {
+    commands.push({
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(tracks),
+      prune_orphans: false,
+    })
+  }
+  const removedSet = new Set(removedIds)
+  const patchedById = new Map<string, TimelineItem>()
+  for (const patch of patches) {
+    if (removedSet.has(patch.id)) continue
+    const base = patchedById.get(patch.id) ?? initialStore.itemById[patch.id]
+    if (!base) continue
+    patchedById.set(
+      patch.id,
+      normalizeFrameFields({
+        ...base,
+        ...normalizeItemUpdates(patch.updates, base.type === 'audio'),
+      } as TimelineItem),
+    )
+  }
+  const patchedItems = Array.from(patchedById.values())
+  if (patchedItems.length > 0) {
+    commands.push({
+      op: 'upsertItems',
+      composition_id: compId,
+      items_json: serializeItemsForSession(patchedItems),
+      repair_transitions: false,
+    })
+  }
+  let placedItems: TimelineItem[] = []
+  if (items.length > 0) {
+    // Compute placement against the post-remove/post-patch timeline state.
+    const existingAfter = initialStore.items
+      .filter((it) => !removedSet.has(it.id))
+      .map((it) => patchedItems.find((p) => p.id === it.id) ?? it)
+    placedItems = placeItemsWithoutTimelineOverlap([...items], existingAfter).map((item) =>
+      normalizeFrameFields(item),
+    )
+    commands.push({
+      op: 'upsertItems',
+      composition_id: compId,
+      items_json: serializeItemsForSession(placedItems),
+      repair_transitions: false,
+    })
+  }
+
+  submitTyped('COMMIT_TIMELINE_ITEMS', commands, {
+    payload: {
+      count: items.length,
+      removed: removedIds.length,
+      ...(tracks ? { trackCount: tracks.length } : {}),
+    },
+    optimisticApply: () => {
       const store = useItemsStore.getState()
       if (tracks) {
         store.setTracks([...tracks])
@@ -734,34 +918,42 @@ export function commitTimelineItems({
       for (const patch of patches) {
         store._updateItem(patch.id, patch.updates)
       }
-      if (items.length > 0) {
-        store._addItems(placeItemsWithoutTimelineOverlap([...items]))
+      if (placedItems.length > 0) {
+        store._addItems(placedItems)
       }
       useTimelineSettingsStore.getState().markDirty()
     },
-    {
-      count: items.length,
-      removed: removedIds.length,
-      ...(tracks ? { trackCount: tracks.length } : {}),
-    },
-  )
+  })
 }
 
 export function updateItem(id: string, updates: Partial<TimelineItem>): void {
-  execute(
+  const existing = useItemsStore.getState().itemById[id]
+  if (!existing) return
+  const normalizedUpdates = normalizeItemUpdates(updates, existing.type === 'audio')
+  const nextItem = normalizeFrameFields({ ...existing, ...normalizedUpdates } as TimelineItem)
+  const positionChanged =
+    'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
+
+  submitTyped(
     'UPDATE_ITEM',
-    () => {
-      useItemsStore.getState()._updateItem(id, updates)
-
-      const positionChanged =
-        'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
-      if (positionChanged) {
-        applyTransitionRepairs([id])
-      }
-
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession([nextItem]),
+      repair_transitions: positionChanged,
     },
-    { id, updates },
+    {
+      payload: { id, updates },
+      optimisticApply: () => {
+        useItemsStore.getState()._updateItem(id, updates)
+
+        if (positionChanged) {
+          applyTransitionRepairs([id])
+        }
+
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
@@ -788,20 +980,37 @@ export function unlinkItems(ids: string[]): void {
     }
   }
 
-  execute(
+  const nextItems: TimelineItem[] = linkedItems.map(
+    (item) =>
+      ({
+        ...item,
+        linkedGroupId: item.id,
+        ...(videoIdsWithAudioCompanion.has(item.id) && { embeddedAudioMuted: true }),
+      }) as TimelineItem,
+  )
+
+  submitTyped(
     'UNLINK_ITEMS',
-    () => {
-      const store = useItemsStore.getState()
-      for (const item of linkedItems) {
-        store._updateItem(item.id, {
-          linkedGroupId: item.id,
-          ...(videoIdsWithAudioCompanion.has(item.id) && { embeddedAudioMuted: true }),
-        })
-      }
-      useSelectionStore.getState().selectItems(linkedItems.map((item) => item.id))
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession(nextItems),
+      repair_transitions: false,
     },
-    { ids: linkedItems.map((item) => item.id) },
+    {
+      payload: { ids: linkedItems.map((item) => item.id) },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        for (const item of linkedItems) {
+          store._updateItem(item.id, {
+            linkedGroupId: item.id,
+            ...(videoIdsWithAudioCompanion.has(item.id) && { embeddedAudioMuted: true }),
+          })
+        }
+        useSelectionStore.getState().selectItems(linkedItems.map((item) => item.id))
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
@@ -817,20 +1026,37 @@ export function linkItems(ids: string[]): boolean {
   }
 
   const linkedGroupId = crypto.randomUUID()
-  execute(
+  const nextItems: TimelineItem[] = selectedItems.map(
+    (item) =>
+      ({
+        ...item,
+        linkedGroupId,
+        ...(item.type === 'video' && { embeddedAudioMuted: undefined }),
+      }) as TimelineItem,
+  )
+
+  submitTyped(
     'LINK_ITEMS',
-    () => {
-      const store = useItemsStore.getState()
-      for (const item of selectedItems) {
-        store._updateItem(item.id, {
-          linkedGroupId,
-          ...(item.type === 'video' && { embeddedAudioMuted: undefined }),
-        })
-      }
-      useSelectionStore.getState().selectItems(selectedItems.map((item) => item.id))
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession(nextItems),
+      repair_transitions: false,
     },
-    { ids: selectedItems.map((item) => item.id) },
+    {
+      payload: { ids: selectedItems.map((item) => item.id) },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        for (const item of selectedItems) {
+          store._updateItem(item.id, {
+            linkedGroupId,
+            ...(item.type === 'video' && { embeddedAudioMuted: undefined }),
+          })
+        }
+        useSelectionStore.getState().selectItems(selectedItems.map((item) => item.id))
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 
   return true
@@ -892,32 +1118,46 @@ export function reverseItems(ids: string[]): void {
     }
   }
 
-  execute(
+  const nextReversedItems: TimelineItem[] = reversibleItems.map(
+    (item) =>
+      ({
+        ...item,
+        isReversed: shouldReverse ? true : undefined,
+        sourceFrameOffset: undefined,
+        ...(!shouldReverse && {
+          reverseConformSrc: undefined,
+          reverseConformPath: undefined,
+          reverseConformKey: undefined,
+          reverseConformPreviewSrc: undefined,
+          reverseConformPreviewPath: undefined,
+          reverseConformPreviewKey: undefined,
+          reverseConformPreviewUsesProxy: undefined,
+          reverseConformPreviewIsSourceLevel: undefined,
+          reverseConformPreviewSourceDuration: undefined,
+          reverseConformPreviewFps: undefined,
+          reverseConformStatus: undefined,
+        }),
+      }) as TimelineItem,
+  )
+
+  submitTyped(
     'REVERSE_ITEMS',
-    () => {
-      const store = useItemsStore.getState()
-      for (const item of reversibleItems) {
-        store._updateItem(item.id, {
-          isReversed: shouldReverse ? true : undefined,
-          sourceFrameOffset: undefined,
-          ...(!shouldReverse && {
-            reverseConformSrc: undefined,
-            reverseConformPath: undefined,
-            reverseConformKey: undefined,
-            reverseConformPreviewSrc: undefined,
-            reverseConformPreviewPath: undefined,
-            reverseConformPreviewKey: undefined,
-            reverseConformPreviewUsesProxy: undefined,
-            reverseConformPreviewIsSourceLevel: undefined,
-            reverseConformPreviewSourceDuration: undefined,
-            reverseConformPreviewFps: undefined,
-            reverseConformStatus: undefined,
-          }),
-        } as Partial<TimelineItem>)
-      }
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession(nextReversedItems),
+      repair_transitions: false,
     },
-    { ids: reversibleItems.map((item) => item.id), reversed: shouldReverse },
+    {
+      payload: { ids: reversibleItems.map((item) => item.id), reversed: shouldReverse },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        for (const next of nextReversedItems) {
+          store._updateItem(next.id, next)
+        }
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
@@ -928,54 +1168,88 @@ export function commitPreparedReverseItems(
   if (items.length === 0) return
   if (refuseReversingCleanedClips(items)) return
   const resultByItemId = new Map(results.map((result) => [result.itemId, result]))
+  const nextItems: TimelineItem[] = items.map((item) => {
+    const result = resultByItemId.get(item.id)
+    return {
+      ...item,
+      isReversed: true,
+      sourceFrameOffset: undefined,
+      ...(item.type === 'video' &&
+        result && {
+          ...(result.quality === 'full'
+            ? {
+                reverseConformSrc: result.src,
+                reverseConformPath: result.path,
+                reverseConformKey: result.key,
+              }
+            : {
+                reverseConformPreviewSrc: result.src,
+                reverseConformPreviewPath: result.path,
+                reverseConformPreviewKey: result.key,
+                reverseConformPreviewUsesProxy: result.usesProxy,
+                reverseConformPreviewIsSourceLevel: result.isSourceLevel,
+                reverseConformPreviewSourceDuration: result.sourceDuration,
+                reverseConformPreviewFps: result.conformFps,
+              }),
+          reverseConformStatus: 'ready',
+        }),
+    } as TimelineItem
+  })
 
-  execute(
+  submitTyped(
     'REVERSE_ITEMS',
-    () => {
-      const store = useItemsStore.getState()
-      for (const item of items) {
-        const result = resultByItemId.get(item.id)
-        store._updateItem(item.id, {
-          isReversed: true,
-          sourceFrameOffset: undefined,
-          ...(item.type === 'video' &&
-            result && {
-              ...(result.quality === 'full'
-                ? {
-                    reverseConformSrc: result.src,
-                    reverseConformPath: result.path,
-                    reverseConformKey: result.key,
-                  }
-                : {
-                    reverseConformPreviewSrc: result.src,
-                    reverseConformPreviewPath: result.path,
-                    reverseConformPreviewKey: result.key,
-                    reverseConformPreviewUsesProxy: result.usesProxy,
-                    reverseConformPreviewIsSourceLevel: result.isSourceLevel,
-                    reverseConformPreviewSourceDuration: result.sourceDuration,
-                    reverseConformPreviewFps: result.conformFps,
-                  }),
-              reverseConformStatus: 'ready',
-            }),
-        } as Partial<TimelineItem>)
-      }
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'upsertItems',
+      composition_id: getActiveSessionCompositionId(),
+      items_json: serializeItemsForSession(nextItems),
+      repair_transitions: false,
     },
-    { ids: items.map((item) => item.id), reversed: true, conformed: results.length },
+    {
+      payload: { ids: items.map((item) => item.id), reversed: true, conformed: results.length },
+      optimisticApply: () => {
+        const store = useItemsStore.getState()
+        for (const next of nextItems) {
+          store._updateItem(next.id, next)
+        }
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
 export function removeItems(ids: string[]): void {
+  const initialStore = useItemsStore.getState()
   const expandedIds = expandIdsWithLinkedItems(
-    useItemsStore.getState().items,
+    initialStore.items,
     ids,
     isLinkedSelectionEnabled(),
   )
   if (expandedIds.length === 0) return
 
-  execute(
-    'REMOVE_ITEMS',
-    () => {
+  const expandedSet = new Set(expandedIds)
+  const remainingItems = initialStore.items.filter((item) => !expandedSet.has(item.id))
+  const prunedTracks = pruneEmptyLayerGroupHierarchy(initialStore.tracks, remainingItems)
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = [
+    {
+      op: 'removeItems',
+      composition_id: compId,
+      item_ids: expandedIds,
+      repair_transitions: false,
+    },
+  ]
+  if (prunedTracks.length !== initialStore.tracks.length) {
+    commands.push({
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(prunedTracks),
+      prune_orphans: false,
+    })
+  }
+
+  submitTyped('REMOVE_ITEMS', commands, {
+    payload: { ids: expandedIds },
+    optimisticApply: () => {
       useItemsStore.getState()._removeItems(expandedIds)
 
       useTransitionsStore.getState()._removeTransitionsForItems(expandedIds)
@@ -986,8 +1260,7 @@ export function removeItems(ids: string[]): void {
 
       useTimelineSettingsStore.getState().markDirty()
     },
-    { ids: expandedIds },
-  )
+  })
 
   emitUiSound('delete')
 }
@@ -998,10 +1271,17 @@ export async function rippleDeleteItems(
 ): Promise<void> {
   const { items, tracks } = useItemsStore.getState()
   const linkedSelectionEnabled = isLinkedSelectionEnabled()
-  const expandedIds = expandIdsWithLinkedItems(items, ids, linkedSelectionEnabled)
+  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
+  const lockedTrackSet = new Set(lockedTrackIds)
+  const requestedIds = new Set(ids)
+  const itemById = new Map(items.map((item) => [item.id, item]))
+  const expandedIds = expandIdsWithLinkedItems(items, ids, linkedSelectionEnabled).filter((id) => {
+    if (requestedIds.has(id)) return true
+    const item = itemById.get(id)
+    return item !== undefined && !lockedTrackSet.has(item.trackId)
+  })
   if (expandedIds.length === 0) return
 
-  const lockedTrackIds = tracks.filter((track) => track.locked).map((track) => track.id)
   const syncLockedTrackIds = tracks
     .filter((track) => !track.locked && isTrackSyncLockEnabled(track))
     .map((track) => track.id)
@@ -1106,14 +1386,22 @@ export function closeAllGapsOnTrack(trackId: string): void {
   const updates = buildLinkedLeftShiftUpdates(items, baseShiftByItemId, isLinkedSelectionEnabled())
   if (updates.length === 0) return
 
-  execute(
+  submitTyped(
     'CLOSE_ALL_GAPS',
-    () => {
-      useItemsStore.getState()._moveItems(updates)
-      applyTransitionRepairs(updates.map((update) => update.id))
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'moveItems',
+      composition_id: getActiveSessionCompositionId(),
+      moves: updates.map((u) => ({ item_id: u.id, new_from: Math.max(0, roundFrame(u.from)) })),
+      repair_transitions: true,
     },
-    { trackId },
+    {
+      payload: { trackId },
+      optimisticApply: () => {
+        useItemsStore.getState()._moveItems(updates)
+        applyTransitionRepairs(updates.map((update) => update.id))
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
@@ -1129,70 +1417,121 @@ export function trackPushItems(anchorId: string, delta: number): void {
   const updates: Array<{ id: string; from: number }> = []
   for (const ti of items) {
     if (ti.from >= cutFrame) {
-      updates.push({ id: ti.id, from: Math.max(0, ti.from + delta) })
+      updates.push({ id: ti.id, from: Math.max(0, roundFrame(ti.from + delta)) })
     }
   }
 
   if (updates.length === 0) return
 
-  execute(
+  submitTyped(
     'TRACK_PUSH',
-    () => {
-      useItemsStore.getState()._moveItems(updates)
-      applyTransitionRepairs(updates.map((u) => u.id))
-      useTimelineSettingsStore.getState().markDirty()
+    {
+      op: 'moveItems',
+      composition_id: getActiveSessionCompositionId(),
+      moves: updates.map((u) => ({ item_id: u.id, new_from: u.from })),
+      repair_transitions: true,
     },
-    { anchorId, delta },
+    {
+      payload: { anchorId, delta },
+      optimisticApply: () => {
+        useItemsStore.getState()._moveItems(updates)
+        applyTransitionRepairs(updates.map((u) => u.id))
+        useTimelineSettingsStore.getState().markDirty()
+      },
+    },
   )
 }
 
 export function moveItem(id: string, newFrom: number, newTrackId?: string): void {
-  execute(
+  if (!useItemsStore.getState().itemById[id]) return
+  const clampedFrom = Math.max(0, roundFrame(newFrom))
+
+  submitTyped(
     'MOVE_ITEM',
-    () => {
-      useItemsStore.getState()._moveItem(id, newFrom, newTrackId)
-
-      applyTransitionRepairs([id])
-
-      useTimelineSettingsStore.getState().markDirty()
-      warnIfOverlapping('MOVE_ITEM')
+    {
+      op: 'moveItems',
+      composition_id: getActiveSessionCompositionId(),
+      moves: [
+        {
+          item_id: id,
+          new_from: clampedFrom,
+          ...(newTrackId !== undefined ? { new_track_id: newTrackId } : {}),
+        },
+      ],
+      repair_transitions: true,
     },
-    { id, newFrom, newTrackId },
+    {
+      payload: { id, newFrom: clampedFrom, newTrackId },
+      optimisticApply: () => {
+        useItemsStore.getState()._moveItem(id, clampedFrom, newTrackId)
+
+        applyTransitionRepairs([id])
+
+        useTimelineSettingsStore.getState().markDirty()
+        warnIfOverlapping('MOVE_ITEM')
+      },
+    },
   )
 }
 
 export function moveItems(updates: Array<{ id: string; from: number; trackId?: string }>): void {
-  execute(
+  const itemById = useItemsStore.getState().itemById
+  const dedupedById = new Map<string, { id: string; from: number; trackId?: string }>()
+  for (const u of updates) {
+    if (itemById[u.id] === undefined) continue
+    const prev = dedupedById.get(u.id)
+    dedupedById.set(u.id, {
+      id: u.id,
+      from: Math.max(0, roundFrame(u.from)),
+      trackId: u.trackId ?? prev?.trackId,
+    })
+  }
+  const validUpdates = Array.from(dedupedById.values())
+  if (validUpdates.length === 0) return
+
+  submitTyped(
     'MOVE_ITEMS',
-    () => {
-      useItemsStore.getState()._moveItems(updates)
-
-      const movedItemIds = new Set(updates.map((u) => u.id))
-      const items = useItemsStore.getState().items
-      const transitions = useTransitionsStore.getState().transitions
-
-      const updatedTransitions = transitions.map((t) => {
-        const leftMoved = movedItemIds.has(t.leftClipId)
-        const rightMoved = movedItemIds.has(t.rightClipId)
-
-        if (leftMoved && rightMoved) {
-          const leftClip = items.find((i) => i.id === t.leftClipId)
-          const rightClip = items.find((i) => i.id === t.rightClipId)
-
-          if (leftClip && rightClip && leftClip.trackId === rightClip.trackId) {
-            return { ...t, trackId: leftClip.trackId }
-          }
-        }
-        return t
-      })
-
-      useTransitionsStore.getState().setTransitions(updatedTransitions)
-      applyTransitionRepairs(updates.map((u) => u.id))
-
-      useTimelineSettingsStore.getState().markDirty()
-      warnIfOverlapping('MOVE_ITEMS')
+    {
+      op: 'moveItems',
+      composition_id: getActiveSessionCompositionId(),
+      moves: validUpdates.map((u) => ({
+        item_id: u.id,
+        new_from: u.from,
+        ...(u.trackId !== undefined ? { new_track_id: u.trackId } : {}),
+      })),
+      repair_transitions: true,
     },
-    { count: updates.length },
+    {
+      payload: { count: validUpdates.length },
+      optimisticApply: () => {
+        useItemsStore.getState()._moveItems(validUpdates)
+
+        const movedItemIds = new Set(validUpdates.map((u) => u.id))
+        const items = useItemsStore.getState().items
+        const transitions = useTransitionsStore.getState().transitions
+
+        const updatedTransitions = transitions.map((t) => {
+          const leftMoved = movedItemIds.has(t.leftClipId)
+          const rightMoved = movedItemIds.has(t.rightClipId)
+
+          if (leftMoved && rightMoved) {
+            const leftClip = items.find((i) => i.id === t.leftClipId)
+            const rightClip = items.find((i) => i.id === t.rightClipId)
+
+            if (leftClip && rightClip && leftClip.trackId === rightClip.trackId) {
+              return { ...t, trackId: leftClip.trackId }
+            }
+          }
+          return t
+        })
+
+        useTransitionsStore.getState().setTransitions(updatedTransitions)
+        applyTransitionRepairs(validUpdates.map((u) => u.id))
+
+        useTimelineSettingsStore.getState().markDirty()
+        warnIfOverlapping('MOVE_ITEMS')
+      },
+    },
   )
 }
 
@@ -1200,13 +1539,47 @@ export function moveItemsWithTrackChanges(
   tracks: TimelineTrack[],
   updates: Array<{ id: string; from: number; trackId?: string }>,
 ): void {
-  execute(
-    'MOVE_ITEMS_WITH_TRACKS',
-    () => {
-      useItemsStore.getState().setTracks(tracks)
-      useItemsStore.getState()._moveItems(updates)
+  const itemById = useItemsStore.getState().itemById
+  const dedupedById = new Map<string, { id: string; from: number; trackId?: string }>()
+  for (const u of updates) {
+    if (itemById[u.id] === undefined) continue
+    const prev = dedupedById.get(u.id)
+    dedupedById.set(u.id, {
+      id: u.id,
+      from: Math.max(0, roundFrame(u.from)),
+      trackId: u.trackId ?? prev?.trackId,
+    })
+  }
+  const validUpdates = Array.from(dedupedById.values())
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = [
+    {
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(tracks),
+      prune_orphans: false,
+    },
+  ]
+  if (validUpdates.length > 0) {
+    commands.push({
+      op: 'moveItems',
+      composition_id: compId,
+      moves: validUpdates.map((u) => ({
+        item_id: u.id,
+        new_from: u.from,
+        ...(u.trackId !== undefined ? { new_track_id: u.trackId } : {}),
+      })),
+      repair_transitions: true,
+    })
+  }
 
-      const movedItemIds = new Set(updates.map((u) => u.id))
+  submitTyped('MOVE_ITEMS_WITH_TRACKS', commands, {
+    payload: { count: validUpdates.length, trackCount: tracks.length },
+    optimisticApply: () => {
+      useItemsStore.getState().setTracks(tracks)
+      useItemsStore.getState()._moveItems(validUpdates)
+
+      const movedItemIds = new Set(validUpdates.map((u) => u.id))
       const items = useItemsStore.getState().items
       const transitions = useTransitionsStore.getState().transitions
 
@@ -1226,28 +1599,120 @@ export function moveItemsWithTrackChanges(
       })
 
       useTransitionsStore.getState().setTransitions(updatedTransitions)
-      applyTransitionRepairs(updates.map((u) => u.id))
+      applyTransitionRepairs(validUpdates.map((u) => u.id))
       useTimelineSettingsStore.getState().markDirty()
       warnIfOverlapping('MOVE_ITEMS_WITH_TRACKS')
     },
-    { count: updates.length, trackCount: tracks.length },
-  )
+  })
+}
+
+function planDuplicateItems(
+  itemIds: string[],
+  positions: Array<{ from: number; trackId: string }>,
+): {
+  sourceIds: string[]
+  newItems: TimelineItem[]
+  copies: DuplicateItemSpecCommand[]
+} {
+  const itemsState = useItemsStore.getState()
+  const activeCompositionId = getActiveCompositionId()
+  const compositionById = useCompositionsStore.getState().compositionById
+  const linkedGroupMap = new Map<string, string>()
+  const duplicatedItemIdByOriginalId = new Map<string, string>()
+  const sourceIds: string[] = []
+  const rawNewItems: TimelineItem[] = []
+  const copies: DuplicateItemSpecCommand[] = []
+
+  for (let i = 0; i < itemIds.length; i += 1) {
+    const original = itemsState.itemById[itemIds[i]!]
+    const position = positions[i]
+    if (!original || !position) continue
+    if (
+      activeCompositionId !== null &&
+      isCompositionWrapperItem(original) &&
+      wouldCreateCompositionCycle({
+        parentCompositionId: activeCompositionId,
+        insertedCompositionId: original.compositionId,
+        compositionById,
+      })
+    ) {
+      continue
+    }
+
+    const newId = crypto.randomUUID()
+    const newOriginId = crypto.randomUUID()
+    const newFrom = Math.max(0, roundFrame(position.from))
+    const newLinkedGroupId = original.linkedGroupId
+      ? (linkedGroupMap.get(original.linkedGroupId) ??
+        linkedGroupMap
+          .set(original.linkedGroupId, crypto.randomUUID())
+          .get(original.linkedGroupId))
+      : undefined
+
+    const duplicate = normalizeFrameFields({
+      ...original,
+      id: newId,
+      from: newFrom,
+      trackId: position.trackId,
+      originId: newOriginId,
+      linkedGroupId: newLinkedGroupId,
+    } as TimelineItem)
+
+    sourceIds.push(original.id)
+    rawNewItems.push(duplicate)
+    duplicatedItemIdByOriginalId.set(original.id, newId)
+    copies.push({
+      source_id: original.id,
+      new_id: newId,
+      new_from: newFrom,
+      new_track_id: position.trackId,
+      ...(newLinkedGroupId !== undefined ? { new_linked_group_id: newLinkedGroupId } : {}),
+      new_origin_id: newOriginId,
+    })
+  }
+
+  const newItems = rawNewItems.map((item) => {
+    const originalParentId = item.transformParent?.parentItemId
+    const duplicatedParentId = originalParentId
+      ? duplicatedItemIdByOriginalId.get(originalParentId)
+      : undefined
+    return duplicatedParentId
+      ? ({
+          ...item,
+          transformParent: { ...item.transformParent, parentItemId: duplicatedParentId },
+        } as TimelineItem)
+      : item
+  })
+
+  return { sourceIds, newItems, copies }
 }
 
 export function duplicateItems(
   itemIds: string[],
   positions: Array<{ from: number; trackId: string }>,
 ): TimelineItem[] {
-  const result = execute(
+  const { sourceIds, newItems, copies } = planDuplicateItems(itemIds, positions)
+  if (copies.length === 0) return []
+
+  const result = submitTyped(
     'DUPLICATE_ITEMS',
-    () => {
-      const newItems = useItemsStore.getState()._duplicateItems(itemIds, positions)
-      copyInternalTransitionsForDuplicatedItems(itemIds, newItems)
-      copyKeyframesForDuplicatedItems(itemIds, newItems)
-      useTimelineSettingsStore.getState().markDirty()
-      return newItems
+    {
+      op: 'duplicateItems',
+      composition_id: getActiveSessionCompositionId(),
+      copies,
+      copy_transitions: true,
+      copy_keyframes: true,
     },
-    { itemIds, count: positions.length },
+    {
+      payload: { itemIds: sourceIds, count: copies.length },
+      optimisticApply: () => {
+        useItemsStore.getState()._addItems(newItems)
+        copyInternalTransitionsForDuplicatedItems(sourceIds, newItems)
+        copyKeyframesForDuplicatedItems(sourceIds, newItems)
+        useTimelineSettingsStore.getState().markDirty()
+        return newItems
+      },
+    },
   )
   emitUiSound('confirm')
   return result
@@ -1258,18 +1723,39 @@ export function duplicateItemsWithTrackChanges(
   itemIds: string[],
   positions: Array<{ from: number; trackId: string }>,
 ): TimelineItem[] {
-  return execute(
-    'DUPLICATE_ITEMS_WITH_TRACKS',
-    () => {
+  const { sourceIds, newItems, copies } = planDuplicateItems(itemIds, positions)
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = [
+    {
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(tracks),
+      prune_orphans: false,
+    },
+  ]
+  if (copies.length > 0) {
+    commands.push({
+      op: 'duplicateItems',
+      composition_id: compId,
+      copies,
+      copy_transitions: true,
+      copy_keyframes: true,
+    })
+  }
+
+  return submitTyped('DUPLICATE_ITEMS_WITH_TRACKS', commands, {
+    payload: { itemIds: sourceIds, count: copies.length, trackCount: tracks.length },
+    optimisticApply: () => {
       useItemsStore.getState().setTracks(tracks)
-      const newItems = useItemsStore.getState()._duplicateItems(itemIds, positions)
-      copyInternalTransitionsForDuplicatedItems(itemIds, newItems)
-      copyKeyframesForDuplicatedItems(itemIds, newItems)
+      if (newItems.length > 0) {
+        useItemsStore.getState()._addItems(newItems)
+        copyInternalTransitionsForDuplicatedItems(sourceIds, newItems)
+        copyKeyframesForDuplicatedItems(sourceIds, newItems)
+      }
       useTimelineSettingsStore.getState().markDirty()
       return newItems
     },
-    { itemIds, count: positions.length, trackCount: tracks.length },
-  )
+  })
 }
 
 export * from './item-edit-actions'

@@ -174,5 +174,7 @@ export function applySmoothEditTimeline(
   } catch (error) {
     return Promise.reject(error)
   }
-  return smoothEditTimeline(options)
+  return asyncTransaction('CLIPS_SMOOTH_EDIT_TIMELINE', TIMELINE_METHOD, () =>
+    smoothEditTimeline(options),
+  ).then(({ value }) => value)
 }

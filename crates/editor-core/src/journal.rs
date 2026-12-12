@@ -55,7 +55,7 @@ pub enum JournalAction {
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum JournalRecord {
     Header(JournalHeader),
-    Entry(JournalEntry),
+    Entry(Box<JournalEntry>),
     Undo(JournalHistoryStep),
     Redo(JournalHistoryStep),
     Snapshot(JournalSnapshot),
@@ -94,11 +94,11 @@ pub fn encode_entry(
     base_revision: Option<u64>,
     command: Command,
 ) -> Result<String, SessionError> {
-    frame_line(&JournalRecord::Entry(JournalEntry {
+    frame_line(&JournalRecord::Entry(Box::new(JournalEntry {
         seq,
         base_revision,
         command,
-    }))
+    })))
 }
 
 pub fn encode_undo(seq: u64, composition_id: Option<&str>) -> Result<String, SessionError> {
@@ -172,8 +172,8 @@ pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
         let is_last = idx + 1 == raw_tail.len();
         match parse_checked_line(line) {
             Ok(JournalRecord::Entry(entry)) => {
-                records.push(JournalAction::Entry(Box::new(entry.clone())));
-                entries.push(entry);
+                records.push(JournalAction::Entry(entry.clone()));
+                entries.push(*entry);
             }
             Ok(JournalRecord::Undo(step)) => records.push(JournalAction::Undo(step)),
             Ok(JournalRecord::Redo(step)) => records.push(JournalAction::Redo(step)),

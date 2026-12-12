@@ -3,21 +3,17 @@ import { useTransitionsStore } from '../transitions-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useMarkersStore } from '../markers-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useSessionStore } from '../session-store'
-import { execute } from './shared'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import { submitTyped } from './shared'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 
 export function toggleSnap(): void {
-  execute('TOGGLE_SNAP', () => {
-    useTimelineSettingsStore.getState().toggleSnap()
-  })
+  useTimelineSettingsStore.getState().toggleSnap()
   emitUiSound(useTimelineSettingsStore.getState().snapEnabled ? 'toggleOn' : 'toggleOff')
 }
 
 export function toggleAudioSkimming(): void {
-  execute('TOGGLE_AUDIO_SKIMMING', () => {
-    useTimelineSettingsStore.getState().toggleAudioSkimming()
-  })
+  useTimelineSettingsStore.getState().toggleAudioSkimming()
   emitUiSound(useTimelineSettingsStore.getState().audioSkimmingEnabled ? 'toggleOn' : 'toggleOff')
 }
 
@@ -26,15 +22,26 @@ export function setScrollPosition(position: number): void {
 }
 
 export function clearTimeline(): void {
-  execute('CLEAR_TIMELINE', () => {
-    useItemsStore.getState().setItems([])
-    useItemsStore.getState().setTracks([])
-    useTransitionsStore.getState().setTransitions([])
-    useKeyframesStore.getState().setKeyframes([])
-    useMarkersStore.getState().setMarkers([])
-    useMarkersStore.getState().clearInOutPoints()
-    useTimelineSettingsStore.getState().markClean()
-  })
+  submitTyped(
+    'CLEAR_TIMELINE',
+    {
+      op: 'setTracks',
+      composition_id: getActiveSessionCompositionId(),
+      tracks_json: '[]',
+      prune_orphans: true,
+    },
+    {
+      optimisticApply: () => {
+        useItemsStore.getState().setItems([])
+        useItemsStore.getState().setTracks([])
+        useTransitionsStore.getState().setTransitions([])
+        useKeyframesStore.getState().setKeyframes([])
+        useMarkersStore.getState().setMarkers([])
+        useMarkersStore.getState().clearInOutPoints()
+        useTimelineSettingsStore.getState().markClean()
+      },
+    },
+  )
 
   useSessionStore.getState().clearHistory()
 }

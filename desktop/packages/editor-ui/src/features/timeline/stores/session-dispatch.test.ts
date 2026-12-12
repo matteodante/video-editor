@@ -1,12 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorCommand, HostBridge, SessionBridge, SessionDelta } from '@editor/host-bridge'
 import type { AudioItem } from '@/types/timeline'
-import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import {
+  installTestSessionBridge,
+  makeTimelineAudioItem,
+  makeTimelineTrack,
+  makeTimelineVideoItem,
+} from '../test-helpers'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useItemsStore } from './items-store'
 import { useMarkersStore } from './markers-store'
+import { useCompositionsStore } from './compositions-store'
+import { useTransitionsStore } from './transitions-store'
 import { useSessionStore } from './session-store'
+import {
+  buildCanonicalProjectSnapshot,
+  captureUiDisplayMeta,
+  projectSessionJsonToStores,
+} from './session-projection'
 import { seedSplitRightHalves } from './display-meta-seed'
+import { setTracks } from './actions/track-actions'
+import { addItem, duplicateItems, moveItem, removeItems, updateItem } from './actions/item-actions'
+import { addTransition, removeTransition, updateTransition } from './actions/transition-actions'
+import { addMarker, setInPoint } from './actions/marker-actions'
+import {
+  createPreComp,
+  createSequence,
+  deleteCompoundClips,
+  dissolvePreComp,
+  renameCompoundClip,
+} from './actions/composition-actions'
 
 const delta = (revision: number, command: string): SessionDelta => ({
   revision,
@@ -338,5 +361,294 @@ describe('projection after commands that resolve late', () => {
     useSessionStore.getState().rollbackTransaction()
     await useSessionStore.getState().flush()
     expect(useItemsStore.getState().itemById['c1']).toMatchObject({ from: 0, durationInFrames: 60 })
+  })
+})
+
+describe('Wave 2 structural actions emit typed Rust commands', () => {
+  async function openSpySession() {
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+      makeTimelineTrack({ id: 'a1', name: 'A1', kind: 'audio', order: 1 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 60,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 60,
+        sourceDuration: 300,
+        sourceFps: 30,
+      }),
+      makeTimelineVideoItem({
+        id: 'c2',
+        trackId: 'v1',
+        from: 60,
+        durationInFrames: 60,
+        mediaId: 'm1',
+        sourceStart: 60,
+        sourceEnd: 120,
+        sourceDuration: 300,
+        sourceFps: 30,
+      }),
+    ])
+    useTransitionsStore.getState().setTransitions([])
+    useCompositionsStore.getState().setCompositions([])
+    useMarkersStore.getState().setMarkers([])
+    installTestSessionBridge()
+    useSessionStore.getState().resetSession()
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-w2', buildCanonicalProjectSnapshot()!, '/journal-w2', {})
+    const bridge = window.editorHost!.session!
+    const sent: EditorCommand[] = []
+    const origApply = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, base, media) => {
+      sent.push(typeof cmd === 'string' ? (JSON.parse(cmd) as EditorCommand) : cmd)
+      return origApply(cmd, base, media)
+    })
+    return { sent }
+  }
+
+  it('dispatches typed commands for tracks, items, transitions, compositions, and UI-only markers/renames with zero applyJsonPatch', async () => {
+    const { sent } = await openSpySession()
+
+    setTracks([
+      ...useItemsStore.getState().tracks,
+      makeTimelineTrack({ id: 'v2', name: 'V2', kind: 'video', order: -1 }),
+    ])
+    addItem(
+      makeTimelineVideoItem({
+        id: 'c3',
+        trackId: 'v2',
+        from: 0,
+        durationInFrames: 30,
+        mediaId: 'm1',
+      }),
+    )
+    updateItem('c3', { volume: -6 })
+    moveItem('c3', 15)
+    const dups = duplicateItems(['c3'], [{ from: 90, trackId: 'v2' }])
+    expect(dups).toHaveLength(1)
+    addTransition('c1', 'c2', 'crossfade', 10)
+    const transitionId = useTransitionsStore.getState().transitions[0]!.id
+    updateTransition(transitionId, { durationInFrames: 14 })
+    removeTransition(transitionId)
+    removeItems([dups[0]!.id])
+
+    const seqId = createSequence('Scene B')
+    expect(renameCompoundClip(seqId, 'Scene B Renamed')).toBe(true)
+    await useSessionStore.getState().undo()
+    expect(useCompositionsStore.getState().getComposition(seqId)?.name).toBe('Scene B')
+    await useSessionStore.getState().redo()
+    expect(useCompositionsStore.getState().getComposition(seqId)?.name).toBe('Scene B Renamed')
+    deleteCompoundClips([seqId])
+
+    addMarker(25, '#ff0000', 'Beat')
+    setInPoint(10)
+
+    await useSessionStore.getState().flush()
+
+    const ops = sent.map((c) => c.op)
+    expect(ops).not.toContain('applyJsonPatch')
+    expect(ops).toEqual(
+      expect.arrayContaining([
+        'setTracks',
+        'upsertItems',
+        'moveItems',
+        'duplicateItems',
+        'addTransition',
+        'updateTransition',
+        'removeTransition',
+        'removeItems',
+        'upsertComposition',
+        'deleteComposition',
+      ]),
+    )
+  })
+
+  it('batches createPreComp, dissolvePreComp, and multi-action transactions into single typed batches', async () => {
+    const { sent } = await openSpySession()
+
+    const wrapper = createPreComp('Nested', ['c1'])
+    expect(wrapper?.compositionId).toBeTruthy()
+    await useSessionStore.getState().flush()
+    expect(sent.at(-1)?.op).toBe('batch')
+
+    expect(dissolvePreComp(wrapper!.id)).toBe(true)
+    await useSessionStore.getState().flush()
+    expect(sent.at(-1)?.op).toBe('batch')
+
+    const beforeTx = sent.length
+    useSessionStore.getState().beginTransaction()
+    moveItem('c2', 120)
+    setTracks(
+      useItemsStore
+        .getState()
+        .tracks.map((track) => (track.id === 'v1' ? { ...track, volume: -3 } : track)),
+    )
+    useSessionStore.getState().commitTransaction({ type: 'BATCH_STRUCTURAL' })
+    await useSessionStore.getState().flush()
+
+    expect(sent.slice(beforeTx)).toHaveLength(1)
+    expect(sent[beforeTx]).toMatchObject({
+      op: 'batch',
+      commands: [
+        { op: 'moveItems', moves: [{ item_id: 'c2', new_from: 120 }] },
+        { op: 'setTracks' },
+      ],
+    })
+    expect(sent.every((c) => c.op !== 'applyJsonPatch')).toBe(true)
+  })
+
+  it('preserves track group/color and reverseConform metadata across real Rust-like projection and cleans on un-reverse', () => {
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({
+        id: 'grp-1',
+        name: 'Group 1',
+        kind: 'video',
+        order: 0,
+        color: '#ffaa00',
+        isGroup: true,
+        isCollapsed: true,
+      }),
+      makeTimelineTrack({
+        id: 'v1',
+        name: 'V1',
+        kind: 'video',
+        order: 1,
+        parentTrackId: 'grp-1',
+      }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 30,
+        isReversed: true,
+        reverseConformStatus: 'ready',
+        reverseConformPath: '/cache/rev.mp4',
+        reverseConformLocalStart: 12,
+      }),
+    ])
+    const meta = captureUiDisplayMeta()
+    // Simulate Rust Session.to_json() which strips color/isGroup/isCollapsed/parentTrackId/reverseConform*.
+    projectSessionJsonToStores(
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 256, height: 144, fps: 30 },
+        timeline: {
+          tracks: [
+            { id: 'grp-1', order: 0, visible: true, muted: false, solo: false, volume: 0 },
+            { id: 'v1', order: 1, visible: true, muted: false, solo: false, volume: 0 },
+          ],
+          items: [{ id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 30, mediaId: 'm1', isReversed: true }],
+          transitions: [],
+          keyframes: [],
+        },
+      }),
+      meta,
+    )
+    const tracks = useItemsStore.getState().tracks
+    expect(tracks.find((t) => t.id === 'grp-1')).toMatchObject({
+      color: '#ffaa00',
+      isGroup: true,
+      isCollapsed: true,
+    })
+    expect(tracks.find((t) => t.id === 'v1')).toMatchObject({ parentTrackId: 'grp-1' })
+    expect(useItemsStore.getState().itemById['c1']).toMatchObject({
+      reverseConformStatus: 'ready',
+      reverseConformPath: '/cache/rev.mp4',
+      reverseConformLocalStart: 12,
+    })
+  })
+
+  it('wraps single cross-scope commands in a batch matching active context, preserves UI undo inside transactions, and orders parent-before-child compound deletes', async () => {
+    const { sent } = await openSpySession()
+
+    // Single command targeting foreign scope must wrap in batch(cross_scope: true) on active scope.
+    const beforeForeign = sent.length
+    useSessionStore.getState().submitTypedCommand(
+      { op: 'removeItems', composition_id: 'other-comp', item_ids: ['x1'], repair_transitions: false },
+      { type: 'REMOVE_ITEMS' },
+    )
+    await useSessionStore.getState().flush()
+    expect(sent[beforeForeign]).toMatchObject({
+      op: 'batch',
+      composition_id: undefined,
+      cross_scope: true,
+      commands: [{ op: 'removeItems', composition_id: 'other-comp', item_ids: ['x1'] }],
+    })
+
+    // Pure UI rename inside a transaction commits and supports undo/redo and rollback.
+    const seqId = createSequence('Alpha')
+    await useSessionStore.getState().flush()
+    useSessionStore.getState().beginTransaction()
+    renameCompoundClip(seqId, 'Beta')
+    const txRes = useSessionStore.getState().commitTransaction({ type: 'TX_RENAME' })
+    expect(txRes.committed).toBe(true)
+    expect(useCompositionsStore.getState().getComposition(seqId)?.name).toBe('Beta')
+    await useSessionStore.getState().undo()
+    expect(useCompositionsStore.getState().getComposition(seqId)?.name).toBe('Alpha')
+    await useSessionStore.getState().redo()
+    expect(useCompositionsStore.getState().getComposition(seqId)?.name).toBe('Beta')
+
+    // deleteCompoundClips([childId, parentId]) deletes parent before child.
+    const childId = 'comp-child'
+    const parentId = 'comp-parent'
+    useCompositionsStore.getState().setCompositions([
+      {
+        id: childId,
+        name: 'Child',
+        editorKind: 'sequence',
+        fps: 30,
+        width: 256,
+        height: 144,
+        durationInFrames: 30,
+        tracks: [makeTimelineTrack({ id: 'ct1', name: 'V1', kind: 'video', order: 0 })],
+        items: [],
+        transitions: [],
+        keyframes: [],
+      },
+      {
+        id: parentId,
+        name: 'Parent',
+        editorKind: 'sequence',
+        fps: 30,
+        width: 256,
+        height: 144,
+        durationInFrames: 30,
+        tracks: [makeTimelineTrack({ id: 'pt1', name: 'V1', kind: 'video', order: 0 })],
+        items: [
+          {
+            id: 'ref-child',
+            type: 'composition',
+            compositionId: childId,
+            trackId: 'pt1',
+            from: 0,
+            durationInFrames: 30,
+            label: 'Child',
+            compositionWidth: 256,
+            compositionHeight: 144,
+          },
+        ],
+        transitions: [],
+        keyframes: [],
+      },
+    ])
+    const beforeDel = sent.length
+    deleteCompoundClips([childId, parentId])
+    await useSessionStore.getState().flush()
+    const delCmd = sent[beforeDel]
+    expect(delCmd?.op).toBe('batch')
+    if (delCmd?.op === 'batch') {
+      const deleteIds = delCmd.commands
+        .filter((c): c is Extract<EditorCommand, { op: 'deleteComposition' }> => c.op === 'deleteComposition')
+        .map((c) => c.id)
+      expect(deleteIds).toEqual([parentId, childId])
+    }
   })
 })

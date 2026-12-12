@@ -747,6 +747,7 @@ fn map_clip_channels(
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         });
         added_tracks.push(track_id);
     }

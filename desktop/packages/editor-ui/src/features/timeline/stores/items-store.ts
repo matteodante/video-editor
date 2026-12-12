@@ -3,12 +3,9 @@ import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { TransformProperties } from '@/types/transform'
 import type { VisualEffect, ItemEffect } from '@/types/effects'
 export type { RateStretchOptions } from '@/studio/speed'
-import { isCompositionWrapperItem, wouldCreateCompositionCycle } from '../utils/composition-graph'
 import { normalizeClassicTrackNames } from '../utils/classic-tracks'
 import { pruneEmptyLayerGroups } from '../utils/group-utils'
 import { resolveTrackHeight } from '../utils/track-heights'
-import { getActiveCompositionId } from './composition-navigation-active'
-import { useCompositionsStore } from './compositions-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useMarkersStore } from './markers-store'
 import { getEffectiveTimelineMaxFrame, sanitizeInOutPoints } from '../utils/in-out-points'
@@ -49,10 +46,6 @@ interface ItemsActions {
 
   _moveItem: (id: string, newFrom: number, newTrackId?: string) => void
   _moveItems: (updates: Array<{ id: string; from: number; trackId?: string }>) => void
-  _duplicateItems: (
-    itemIds: string[],
-    positions: Array<{ from: number; trackId: string }>,
-  ) => TimelineItem[]
 
   _updateItemTransform: (id: string, transform: Partial<TransformProperties>) => void
   _resetItemTransform: (id: string) => void
@@ -91,7 +84,7 @@ function updateVisualItemEffects(
   return withItemIndexes(nextItems, state)
 }
 
-export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => ({
+export const useItemsStore = create<ItemsState & ItemsActions>()((set) => ({
   items: [],
   itemsByTrackId: {},
   itemById: {},
@@ -187,69 +180,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       })
       return withItemIndexes(nextItems, state)
     }),
-
-  _duplicateItems: (itemIds, positions) => {
-    const state = get()
-    const itemsMap = new Map(state.items.map((i) => [i.id, i]))
-    const newItems: TimelineItem[] = []
-    const activeCompositionId = getActiveCompositionId()
-    const compositionById = useCompositionsStore.getState().compositionById
-    const linkedGroupMap = new Map<string, string>()
-    const duplicatedItemIdByOriginalId = new Map<string, string>()
-
-    for (let i = 0; i < itemIds.length; i++) {
-      const original = itemsMap.get(itemIds[i]!)
-      const position = positions[i]!
-      if (!original || !position) continue
-      if (
-        activeCompositionId !== null &&
-        isCompositionWrapperItem(original) &&
-        wouldCreateCompositionCycle({
-          parentCompositionId: activeCompositionId,
-          insertedCompositionId: original.compositionId,
-          compositionById,
-        })
-      ) {
-        continue
-      }
-
-      const duplicate = {
-        ...original,
-        id: crypto.randomUUID(),
-        from: roundFrame(position.from),
-        trackId: position.trackId,
-        originId: crypto.randomUUID(),
-        linkedGroupId: original.linkedGroupId
-          ? (linkedGroupMap.get(original.linkedGroupId) ??
-            linkedGroupMap
-              .set(original.linkedGroupId, crypto.randomUUID())
-              .get(original.linkedGroupId))
-          : undefined,
-      } as TimelineItem
-
-      newItems.push(normalizeFrameFields(duplicate))
-      duplicatedItemIdByOriginalId.set(original.id, duplicate.id)
-    }
-
-    const remappedItems = newItems.map((item) => {
-      const originalParentId = item.transformParent?.parentItemId
-      const duplicatedParentId = originalParentId
-        ? duplicatedItemIdByOriginalId.get(originalParentId)
-        : undefined
-      return duplicatedParentId
-        ? ({
-            ...item,
-            transformParent: { ...item.transformParent, parentItemId: duplicatedParentId },
-          } as TimelineItem)
-        : item
-    })
-
-    set((state) => {
-      const nextItems = [...state.items, ...remappedItems]
-      return withItemIndexes(nextItems, state)
-    })
-    return remappedItems
-  },
 
   _updateItemTransform: (id, transform) =>
     set((state) => {

@@ -835,6 +835,7 @@ fn convert_composition(
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         });
 
         let effective_in = if ae_layer.in_point.is_finite() {
@@ -1438,6 +1439,7 @@ fn convert_composition(
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         });
     }
 

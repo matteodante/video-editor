@@ -19,13 +19,19 @@ pub use keyframes::{
 };
 #[cfg(test)]
 pub(crate) use patch::PatchTargets;
-pub(crate) use patch::{ShadowRemovalDiff, ShadowRemovalMap, patch_targets};
+pub(crate) use patch::{
+    ShadowRemovalDiff, ShadowRemovalMap, keep_engine_owned_composition,
+    keep_engine_owned_item_against_timeline, keep_engine_owned_track, patch_targets,
+};
 pub use patch::{
     apply_compat_json_patch, document_revision, merge_non_engine_metadata,
     merge_non_engine_metadata_overlay, saved_project_json,
 };
 pub use properties::parse_binding_json;
 pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
+pub(crate) use read::{
+    parse_audio_eq_json, parse_composition_json, parse_items_json, parse_tracks_json,
+};
 pub use templates::{TEMPLATE_PACKAGE_FORMAT, parse_template_package, template_package_to_json};
 pub use text_shape::parse_text_motion_json;
 pub use write::serialize_project;

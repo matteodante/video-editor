@@ -1461,10 +1461,17 @@ pub(super) fn plan_set_speed_curve<'a>(
         let mut draft = Draft::load(tl, tracks, ctx, ids);
         for id in &video_target_ids {
             if let Ok(AnyItem::Layer(l)) = draft.item_mut(id)
-                && let Content::Video { clip, .. } = &mut l.content
+                && let Content::Video {
+                    clip,
+                    embedded_audio,
+                    ..
+                } = &mut l.content
             {
+                let start_floor = clip.timing.source_start.unwrap_or(0.0).floor().max(0.0);
                 clip.timing.speed_curve = None;
                 clip.timing.remainder = None;
+                clip.span_source_start = start_floor;
+                embedded_audio.source_start_exact = start_floor;
             }
         }
         return Ok(draft);

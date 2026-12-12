@@ -79,10 +79,27 @@ function installRefusingSession(): RefusingSession {
     applyCommand: async (command, baseRevision, media) => {
       if (!open) throw new Error(NO_SESSION)
       const cmd = typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command
-      // The reader runs on every patch: one that would leave a reversed video item is refused.
-      const patched = cmd.op === 'applyJsonPatch' ? (JSON.parse(cmd.patch_json) as { ops: Array<{ value?: { id?: string; type?: string; isReversed?: boolean } }> }) : null
-      const reversed = patched?.ops.find((op) => op.value?.type === 'video' && op.value.isReversed)
-      if (reversed) throw new Error(APPLY_REFUSAL.replace('clip-b', String(reversed.value!.id)))
+      // The reader runs on every mutation: one that would leave a reversed video item is refused.
+      const findReversedInCommand = (c: EditorCommand): { id?: string } | undefined => {
+        if (c.op === 'applyJsonPatch') {
+          const patched = JSON.parse(c.patch_json) as { ops: Array<{ value?: { id?: string; type?: string; isReversed?: boolean } }> }
+          const hit = patched.ops.find((op) => op.value?.type === 'video' && op.value.isReversed)
+          return hit?.value
+        }
+        if (c.op === 'upsertItems') {
+          const list = JSON.parse(c.items_json) as Array<{ id?: string; type?: string; isReversed?: boolean }>
+          return list.find((item) => item.type === 'video' && item.isReversed)
+        }
+        if (c.op === 'batch') {
+          for (const sub of c.commands) {
+            const hit = findReversedInCommand(sub)
+            if (hit) return hit
+          }
+        }
+        return undefined
+      }
+      const reversed = findReversedInCommand(cmd)
+      if (reversed) throw new Error(APPLY_REFUSAL.replace('clip-b', String(reversed.id)))
       state.applied.push(cmd)
       return base.applyCommand(command, baseRevision, media)
     },

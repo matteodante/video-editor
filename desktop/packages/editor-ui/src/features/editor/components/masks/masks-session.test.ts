@@ -69,12 +69,32 @@ async function commandsOf(sent: EditorCommand[], step: () => void): Promise<Edit
   return sent.slice(before)
 }
 
+function findUpserted(
+  command: EditorCommand | undefined,
+  id: string,
+): Record<string, unknown> | undefined {
+  if (!command) return undefined
+  if (command.op === 'applyJsonPatch') {
+    const ops = (JSON.parse(command.patch_json) as { ops: PatchOp[] }).ops
+    return ops.find((o) => o.op === 'upsert' && o.in === 'items' && o.value?.id === id)?.value
+  }
+  if (command.op === 'upsertItems') {
+    const items = JSON.parse(command.items_json) as Array<Record<string, unknown>>
+    return items.find((item) => item.id === id)
+  }
+  if (command.op === 'batch') {
+    for (let i = command.commands.length - 1; i >= 0; i -= 1) {
+      const found = findUpserted(command.commands[i], id)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
 function upserted(command: EditorCommand | undefined, id: string): Record<string, unknown> {
-  if (command?.op !== 'applyJsonPatch') throw new Error(`expected applyJsonPatch, got ${command?.op}`)
-  const ops = (JSON.parse(command.patch_json) as { ops: PatchOp[] }).ops
-  const op = ops.find((o) => o.op === 'upsert' && o.in === 'items' && o.value?.id === id)
-  if (!op?.value) throw new Error(`no upsert of ${id}`)
-  return op.value
+  const found = findUpserted(command, id)
+  if (!found) throw new Error(`no upsert of ${id} in ${command?.op}`)
+  return found
 }
 
 const item = <T extends TimelineItem>(id: string) => useItemsStore.getState().itemById[id] as T

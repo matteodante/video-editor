@@ -1,3 +1,4 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
@@ -9,10 +10,11 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { getLinkedItems } from '../../utils/linked-items'
 import {
   applyTransitionRepairs,
-  execute,
   getCurrentTimelineSnapshot,
   getEffectiveCompositions,
   getRootTimelineSnapshot,
+  serializeItemsForSession,
+  submitTyped,
   type TimelineSnapshotLike,
 } from './shared'
 
@@ -151,195 +153,259 @@ export function removeProjectItems(itemIds: string[]): boolean {
   const targetIds = Array.from(new Set(itemIds.filter(Boolean)))
   if (targetIds.length === 0) return false
 
-  return execute(
+  const targetIdSet = new Set(targetIds)
+  const currentSnapshot = getCurrentTimelineSnapshot()
+  const rootSnapshot = getRootTimelineSnapshot(currentSnapshot)
+  const effectiveCompositions = getEffectiveCompositions(currentSnapshot)
+  const commands: EditorCommand[] = []
+
+  const rootMatches = rootSnapshot.items
+    .filter((item) => targetIdSet.has(item.id))
+    .map((item) => item.id)
+  if (rootMatches.length > 0) {
+    commands.push({
+      op: 'removeItems',
+      composition_id: null,
+      item_ids: rootMatches,
+      repair_transitions: false,
+    })
+  }
+  for (const comp of effectiveCompositions) {
+    const matches = comp.items
+      .filter((item) => targetIdSet.has(item.id))
+      .map((item) => item.id)
+    if (matches.length > 0) {
+      commands.push({
+        op: 'removeItems',
+        composition_id: comp.id,
+        item_ids: matches,
+        repair_transitions: false,
+      })
+    }
+  }
+  if (commands.length === 0) return false
+
+  return submitTyped(
     'REMOVE_PROJECT_ITEMS',
-    () => {
-      const targetIdSet = new Set(targetIds)
-      const currentSnapshot = getCurrentTimelineSnapshot()
-      const sanitizedCurrent = sanitizeSnapshotByItemIds(currentSnapshot, targetIdSet)
-      let removedAny = sanitizedCurrent.removedItemIds.length > 0
+    commands,
+    {
+      crossScope: true,
+      payload: { itemIds: targetIds },
+      optimisticApply: () => {
+        const sanitizedCurrent = sanitizeSnapshotByItemIds(currentSnapshot, targetIdSet)
+        let removedAny = sanitizedCurrent.removedItemIds.length > 0
 
-      if (sanitizedCurrent.removedItemIds.length > 0) {
-        useItemsStore.getState().setItems(sanitizedCurrent.items)
-        useTransitionsStore.getState().setTransitions(sanitizedCurrent.transitions)
-        useKeyframesStore.getState().setKeyframes(sanitizedCurrent.keyframes)
-      }
-
-      const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
-      const nextCompositions = useCompositionsStore.getState().compositions.map((composition) => {
-        if (composition.id === activeCompositionId && sanitizedCurrent.removedItemIds.length > 0) {
-          return {
-            ...composition,
-            items: sanitizedCurrent.items,
-            tracks: sanitizedCurrent.tracks,
-            transitions: sanitizedCurrent.transitions,
-            keyframes: sanitizedCurrent.keyframes,
-          }
+        if (sanitizedCurrent.removedItemIds.length > 0) {
+          useItemsStore.getState().setItems(sanitizedCurrent.items)
+          useTransitionsStore.getState().setTransitions(sanitizedCurrent.transitions)
+          useKeyframesStore.getState().setKeyframes(sanitizedCurrent.keyframes)
         }
 
-        const baseSnapshot: TimelineSnapshotLike =
-          composition.id === activeCompositionId
-            ? {
-                items: sanitizedCurrent.items,
-                tracks: sanitizedCurrent.tracks,
-                transitions: sanitizedCurrent.transitions,
-                keyframes: sanitizedCurrent.keyframes,
-              }
-            : {
-                items: composition.items,
-                tracks: composition.tracks,
-                transitions: composition.transitions,
-                keyframes: composition.keyframes,
-              }
-
-        const sanitizedComposition = sanitizeSnapshotByItemIds(baseSnapshot, targetIdSet)
-        if (sanitizedComposition.removedItemIds.length > 0) {
-          removedAny = true
-        }
-
-        return sanitizedComposition.removedItemIds.length === 0
-          ? composition
-          : {
+        const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
+        const nextCompositions = useCompositionsStore.getState().compositions.map((composition) => {
+          if (composition.id === activeCompositionId && sanitizedCurrent.removedItemIds.length > 0) {
+            return {
               ...composition,
-              items: sanitizedComposition.items,
-              tracks: sanitizedComposition.tracks,
-              transitions: sanitizedComposition.transitions,
-              keyframes: sanitizedComposition.keyframes,
+              items: sanitizedCurrent.items,
+              tracks: sanitizedCurrent.tracks,
+              transitions: sanitizedCurrent.transitions,
+              keyframes: sanitizedCurrent.keyframes,
             }
-      })
+          }
 
-      const latestNavState = useCompositionNavigationStore.getState()
-      const nextStashStack = latestNavState.stashStack.map((stash) => {
-        const sanitizedStash = sanitizeSnapshotByItemIds(stash, targetIdSet)
-        if (sanitizedStash.removedItemIds.length > 0) {
-          removedAny = true
-        }
+          const baseSnapshot: TimelineSnapshotLike =
+            composition.id === activeCompositionId
+              ? {
+                  items: sanitizedCurrent.items,
+                  tracks: sanitizedCurrent.tracks,
+                  transitions: sanitizedCurrent.transitions,
+                  keyframes: sanitizedCurrent.keyframes,
+                }
+              : {
+                  items: composition.items,
+                  tracks: composition.tracks,
+                  transitions: composition.transitions,
+                  keyframes: composition.keyframes,
+                }
 
-        return sanitizedStash.removedItemIds.length === 0
-          ? stash
-          : {
-              ...stash,
-              items: sanitizedStash.items,
-              transitions: sanitizedStash.transitions,
-              keyframes: sanitizedStash.keyframes,
+          const sanitizedComposition = sanitizeSnapshotByItemIds(baseSnapshot, targetIdSet)
+          if (sanitizedComposition.removedItemIds.length > 0) {
+            removedAny = true
+          }
+
+          return sanitizedComposition.removedItemIds.length === 0
+            ? composition
+            : {
+                ...composition,
+                items: sanitizedComposition.items,
+                tracks: sanitizedComposition.tracks,
+                transitions: sanitizedComposition.transitions,
+                keyframes: sanitizedComposition.keyframes,
+              }
+        })
+
+        const latestNavState = useCompositionNavigationStore.getState()
+        const nextStashStack = latestNavState.stashStack.map((stash) => {
+          const sanitizedStash = sanitizeSnapshotByItemIds(stash, targetIdSet)
+          if (sanitizedStash.removedItemIds.length > 0) {
+            removedAny = true
+          }
+
+          return sanitizedStash.removedItemIds.length === 0
+            ? stash
+            : {
+                ...stash,
+                items: sanitizedStash.items,
+                transitions: sanitizedStash.transitions,
+                keyframes: sanitizedStash.keyframes,
+              }
+        })
+
+        const mainHolder = latestNavState.mainHolder
+        let nextMainHolder = mainHolder
+        if (mainHolder) {
+          const sanitizedMain = sanitizeSnapshotByItemIds(mainHolder, targetIdSet)
+          if (sanitizedMain.removedItemIds.length > 0) {
+            removedAny = true
+            nextMainHolder = {
+              ...mainHolder,
+              items: sanitizedMain.items,
+              transitions: sanitizedMain.transitions,
+              keyframes: sanitizedMain.keyframes,
             }
-      })
-
-      const mainHolder = latestNavState.mainHolder
-      let nextMainHolder = mainHolder
-      if (mainHolder) {
-        const sanitizedMain = sanitizeSnapshotByItemIds(mainHolder, targetIdSet)
-        if (sanitizedMain.removedItemIds.length > 0) {
-          removedAny = true
-          nextMainHolder = {
-            ...mainHolder,
-            items: sanitizedMain.items,
-            transitions: sanitizedMain.transitions,
-            keyframes: sanitizedMain.keyframes,
           }
         }
-      }
 
-      if (removedAny) {
-        useCompositionsStore.getState().setCompositions(nextCompositions)
-        useCompositionNavigationStore.setState((state) => ({
-          ...state,
-          stashStack: nextStashStack,
-          mainHolder: nextMainHolder,
-        }))
-        useSelectionStore.getState().clearSelection()
-        useTimelineSettingsStore.getState().markDirty()
-      }
+        if (removedAny) {
+          useCompositionsStore.getState().setCompositions(nextCompositions)
+          useCompositionNavigationStore.setState((state) => ({
+            ...state,
+            stashStack: nextStashStack,
+            mainHolder: nextMainHolder,
+          }))
+          useSelectionStore.getState().clearSelection()
+          useTimelineSettingsStore.getState().markDirty()
+        }
 
-      return removedAny
+        return removedAny
+      },
     },
-    { itemIds: targetIds },
   )
 }
 
 export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>): boolean {
   if (!itemId) return false
 
-  return execute(
+  const currentSnapshot = getCurrentTimelineSnapshot()
+  const rootSnapshot = getRootTimelineSnapshot(currentSnapshot)
+  const effectiveCompositions = getEffectiveCompositions(currentSnapshot)
+  const positionChanged =
+    'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
+  const commands: EditorCommand[] = []
+
+  const rootTarget = rootSnapshot.items.find((item) => item.id === itemId)
+  if (rootTarget) {
+    commands.push({
+      op: 'upsertItems',
+      composition_id: null,
+      items_json: serializeItemsForSession([{ ...rootTarget, ...updates } as TimelineItem]),
+      repair_transitions: positionChanged,
+    })
+  }
+  for (const comp of effectiveCompositions) {
+    const compTarget = comp.items.find((item) => item.id === itemId)
+    if (compTarget) {
+      commands.push({
+        op: 'upsertItems',
+        composition_id: comp.id,
+        items_json: serializeItemsForSession([{ ...compTarget, ...updates } as TimelineItem]),
+        repair_transitions: positionChanged,
+      })
+    }
+  }
+  if (commands.length === 0) return false
+
+  return submitTyped(
     'UPDATE_PROJECT_ITEM',
-    () => {
-      const currentSnapshot = getCurrentTimelineSnapshot()
-      const updatedCurrent = applyItemUpdates(currentSnapshot.items, itemId, updates)
-      let changed = updatedCurrent.changed
+    commands,
+    {
+      crossScope: true,
+      payload: { itemId, updates },
+      optimisticApply: () => {
+        const updatedCurrent = applyItemUpdates(currentSnapshot.items, itemId, updates)
+        let changed = updatedCurrent.changed
 
-      if (updatedCurrent.changed) {
-        useItemsStore.getState().setItems(updatedCurrent.items)
-      }
+        if (updatedCurrent.changed) {
+          useItemsStore.getState().setItems(updatedCurrent.items)
+        }
 
-      const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
-      const nextCompositions = useCompositionsStore.getState().compositions.map((composition) => {
-        if (composition.id === activeCompositionId && updatedCurrent.changed) {
-          return {
-            ...composition,
-            items: updatedCurrent.items,
+        const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
+        const nextCompositions = useCompositionsStore.getState().compositions.map((composition) => {
+          if (composition.id === activeCompositionId && updatedCurrent.changed) {
+            return {
+              ...composition,
+              items: updatedCurrent.items,
+            }
+          }
+
+          const sourceItems =
+            composition.id === activeCompositionId ? updatedCurrent.items : composition.items
+          const nextItems = applyItemUpdates(sourceItems, itemId, updates)
+          if (nextItems.changed) {
+            changed = true
+          }
+
+          return nextItems.changed
+            ? {
+                ...composition,
+                items: nextItems.items,
+              }
+            : composition
+        })
+
+        const latestNavState = useCompositionNavigationStore.getState()
+        const nextStashStack = latestNavState.stashStack.map((stash) => {
+          const nextItems = applyItemUpdates(stash.items, itemId, updates)
+          if (nextItems.changed) {
+            changed = true
+          }
+
+          return nextItems.changed
+            ? {
+                ...stash,
+                items: nextItems.items,
+              }
+            : stash
+        })
+
+        const mainHolder = latestNavState.mainHolder
+        let nextMainHolder = mainHolder
+        if (mainHolder) {
+          const nextItems = applyItemUpdates(mainHolder.items, itemId, updates)
+          if (nextItems.changed) {
+            changed = true
+            nextMainHolder = { ...mainHolder, items: nextItems.items }
           }
         }
 
-        const sourceItems =
-          composition.id === activeCompositionId ? updatedCurrent.items : composition.items
-        const nextItems = applyItemUpdates(sourceItems, itemId, updates)
-        if (nextItems.changed) {
-          changed = true
+        if (!changed) {
+          return false
         }
 
-        return nextItems.changed
-          ? {
-              ...composition,
-              items: nextItems.items,
-            }
-          : composition
-      })
+        useCompositionsStore.getState().setCompositions(nextCompositions)
+        useCompositionNavigationStore.setState((state) => ({
+          ...state,
+          stashStack: nextStashStack,
+          mainHolder: nextMainHolder,
+        }))
 
-      const latestNavState = useCompositionNavigationStore.getState()
-      const nextStashStack = latestNavState.stashStack.map((stash) => {
-        const nextItems = applyItemUpdates(stash.items, itemId, updates)
-        if (nextItems.changed) {
-          changed = true
+        if (positionChanged && updatedCurrent.changed) {
+          applyTransitionRepairs([itemId])
         }
 
-        return nextItems.changed
-          ? {
-              ...stash,
-              items: nextItems.items,
-            }
-          : stash
-      })
-
-      const mainHolder = latestNavState.mainHolder
-      let nextMainHolder = mainHolder
-      if (mainHolder) {
-        const nextItems = applyItemUpdates(mainHolder.items, itemId, updates)
-        if (nextItems.changed) {
-          changed = true
-          nextMainHolder = { ...mainHolder, items: nextItems.items }
-        }
-      }
-
-      if (!changed) {
-        return false
-      }
-
-      useCompositionsStore.getState().setCompositions(nextCompositions)
-      useCompositionNavigationStore.setState((state) => ({
-        ...state,
-        stashStack: nextStashStack,
-        mainHolder: nextMainHolder,
-      }))
-
-      const positionChanged =
-        'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
-      if (positionChanged && updatedCurrent.changed) {
-        applyTransitionRepairs([itemId])
-      }
-
-      useTimelineSettingsStore.getState().markDirty()
-      return true
+        useTimelineSettingsStore.getState().markDirty()
+        return true
+      },
     },
-    { itemId, updates },
   )
 }

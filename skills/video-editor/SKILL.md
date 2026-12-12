@@ -23,7 +23,7 @@ Use this skill when installing Video Editor, connecting its local MCP server, in
 3. **Bundled native CLI paths** (for direct `editor` CLI invocation if needed):
    - **macOS:** `/Applications/Video Editor.app/Contents/Resources/app/bin/editor`
    - **Windows:** `%LOCALAPPDATA%\Programs\Video Editor\resources\app\bin\editor.exe`
-4. **Verify:** restart the AI client so it loads the `video-editor` MCP server, call `catalog` (expect 8 tools, 99 commands, 12 `cliSubcommands`, and 67 effects), and optionally call `probe` on a local media file.
+4. **Verify:** restart the AI client so it loads the `video-editor` MCP server, call `catalog` (expect 8 tools, 109 commands, 12 `cliSubcommands`, and 67 effects), and optionally call `probe` on a local media file.
 
 ## Available MCP Tools
 

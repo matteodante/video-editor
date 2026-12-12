@@ -74,6 +74,11 @@ const TRACK_KEYS: &[&str] = &[
     "automation",
     "dsp",
     "plugins",
+    "audioEq",
+    "color",
+    "isGroup",
+    "isCollapsed",
+    "parentTrackId",
 ];
 
 const COMPOSITION_KEYS: &[&str] = &[
@@ -299,6 +304,10 @@ fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectErro
         locked: flag(map, "locked", &what)?.unwrap_or(false),
         sync_locked: flag(map, "syncLock", &what)?.unwrap_or(true),
         routing: routing(map, &what, warnings)?,
+        audio_eq: map
+            .get("audioEq")
+            .filter(|v| !v.is_null())
+            .and_then(audio_eq_from_value),
         id,
     })
 }
@@ -830,4 +839,84 @@ fn parse_light_3d(value: &Value, warnings: &mut Vec<String>) -> Result<Light3D, 
         .map(ToOwned::to_owned);
     light.enabled = flag(map, "enabled", &what)?.unwrap_or(true);
     Ok(light)
+}
+
+pub(crate) struct ParsedItemsPayload {
+    pub items: Vec<Item>,
+    pub extrusions: BTreeMap<String, super::super::types::ExtrusionSettings>,
+}
+
+pub(crate) fn parse_tracks_json(tracks_json: &str) -> Result<Vec<Track>, ProjectError> {
+    let val: Value =
+        serde_json::from_str(tracks_json).map_err(|e| refuse(format!("tracks JSON: {e}")))?;
+    let list = val
+        .as_array()
+        .ok_or_else(|| refuse("tracksJson must be a JSON array"))?;
+    let mut warnings = Vec::new();
+    let mut tracks = Vec::with_capacity(list.len());
+    let mut seen = std::collections::HashSet::with_capacity(list.len());
+    for entry in list {
+        let parsed = track(entry, &mut warnings)?;
+        if parsed.id.is_empty() {
+            return Err(refuse("track id must not be empty"));
+        }
+        if !parsed.order.is_finite() || !parsed.volume.is_finite() {
+            return Err(refuse(format!(
+                "track `{}` has non-finite order or volume",
+                parsed.id
+            )));
+        }
+        if !seen.insert(parsed.id.clone()) {
+            return Err(refuse(format!("duplicate track id `{}`", parsed.id)));
+        }
+        tracks.push(parsed);
+    }
+    Ok(tracks)
+}
+
+pub(crate) fn parse_items_json(items_json: &str) -> Result<ParsedItemsPayload, ProjectError> {
+    let val: Value =
+        serde_json::from_str(items_json).map_err(|e| refuse(format!("items JSON: {e}")))?;
+    let list = val
+        .as_array()
+        .ok_or_else(|| refuse("itemsJson must be a JSON array"))?;
+    let mut warnings = Vec::new();
+    let mut items = Vec::with_capacity(list.len());
+    let mut extrusions = BTreeMap::new();
+    let mut seen = std::collections::HashSet::with_capacity(list.len());
+    for entry in list {
+        let parsed = item(entry, false, &mut warnings)?;
+        let id = parsed.id().to_owned();
+        if id.is_empty() {
+            return Err(refuse("item id must not be empty"));
+        }
+        if !seen.insert(id.clone()) {
+            return Err(refuse(format!("duplicate item id `{id}` in upsertItems")));
+        }
+        if let Item::Image(l) = &parsed
+            && let Some(obj) = entry.as_object()
+            && let Some(ext) = parse_extrusion(obj, &format!("item `{}`", l.id), &mut warnings)?
+        {
+            extrusions.insert(l.id.clone(), ext);
+        }
+        items.push(parsed);
+    }
+    Ok(ParsedItemsPayload { items, extrusions })
+}
+
+pub(crate) fn parse_composition_json(
+    composition_json: &str,
+) -> Result<(String, Composition), ProjectError> {
+    let val: Value = serde_json::from_str(composition_json)
+        .map_err(|e| refuse(format!("composition JSON: {e}")))?;
+    let mut warnings = Vec::new();
+    composition(&val, &mut warnings)
+}
+
+pub(crate) fn parse_audio_eq_json(
+    eq_json: &str,
+) -> Result<crate::audio_dsp::AudioEqSettings, ProjectError> {
+    let val: Value =
+        serde_json::from_str(eq_json).map_err(|e| refuse(format!("audio EQ JSON: {e}")))?;
+    audio_eq_from_value(&val).ok_or_else(|| refuse("busAudioEq must be a JSON object"))
 }

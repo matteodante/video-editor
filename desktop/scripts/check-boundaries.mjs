@@ -62,6 +62,7 @@ const LEGACY_SYNC_EDITORIAL_MUTATORS = new Set([
   '_rateStretchItem',
   '_rippleDeleteItems',
   '_closeGapAtPosition',
+  '_duplicateItems',
   'rateStretchItemWithoutHistory',
   'propagateRemovedIntervalsToSyncLockedTracks',
 ])

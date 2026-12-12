@@ -209,6 +209,7 @@ fn build_multicam_composition(
             locked: false,
             sync_locked: true,
             routing: Default::default(),
+            audio_eq: None,
         });
         let source_start = angle
             .source_start_frames
@@ -690,6 +691,7 @@ fn exec_flatten(
                                 locked: false,
                                 sync_locked: true,
                                 routing: Default::default(),
+                                audio_eq: None,
                             });
                             delta.changes.push(ChangeKind::Tracks);
                         }

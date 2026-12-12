@@ -207,22 +207,37 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
   const markersState = useMarkersStore.getState()
 
   const tracksById: Record<string, Partial<TimelineTrack>> = {}
-  for (const t of itemsState.tracks) {
-    tracksById[t.id] = {
+  const recordTrack = (t: TimelineTrack) => {
+    const partial: Partial<TimelineTrack> = {
       name: t.name,
       kind: t.kind,
       height: t.height,
     }
+    if (t.color !== undefined) partial.color = t.color
+    if (t.isGroup !== undefined) partial.isGroup = t.isGroup
+    if (t.isCollapsed !== undefined) partial.isCollapsed = t.isCollapsed
+    if (t.parentTrackId !== undefined) partial.parentTrackId = t.parentTrackId
+    tracksById[t.id] = partial
   }
+  for (const t of itemsState.tracks) recordTrack(t)
   for (const c of compositionsState.compositions) {
-    for (const t of c.tracks) {
-      tracksById[t.id] = {
-        name: t.name,
-        kind: t.kind,
-        height: t.height,
-      }
-    }
+    for (const t of c.tracks) recordTrack(t)
   }
+
+  const REVERSE_CONFORM_KEYS = [
+    'reverseConformSrc',
+    'reverseConformPath',
+    'reverseConformKey',
+    'reverseConformPreviewSrc',
+    'reverseConformPreviewPath',
+    'reverseConformPreviewKey',
+    'reverseConformPreviewUsesProxy',
+    'reverseConformPreviewIsSourceLevel',
+    'reverseConformPreviewSourceDuration',
+    'reverseConformPreviewFps',
+    'reverseConformStatus',
+    'reverseConformLocalStart',
+  ] as const
 
   const itemsById: Record<string, Partial<TimelineItem>> = {}
   const recordItem = (item: TimelineItem) => {
@@ -232,6 +247,10 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     if ('thumbnailUrl' in item && item.thumbnailUrl) partial.thumbnailUrl = item.thumbnailUrl
     if ('transcriptCaptions' in item && item.transcriptCaptions) {
       partial.transcriptCaptions = item.transcriptCaptions
+    }
+    const rawItem = item as unknown as Record<string, unknown>
+    for (const key of REVERSE_CONFORM_KEYS) {
+      if (rawItem[key] !== undefined) partial[key] = rawItem[key]
     }
     // The session does not model an audio item's media length; edits write new audio items and
     // right halves without it.
@@ -334,6 +353,10 @@ export function projectSessionJsonToStores(
       name: meta?.name ?? track.name ?? track.id,
       kind: meta?.kind ?? track.kind ?? 'video',
       height: meta?.height ?? track.height ?? 72,
+      ...(meta?.color !== undefined ? { color: meta.color } : {}),
+      ...(meta?.isGroup !== undefined ? { isGroup: meta.isGroup } : {}),
+      ...(meta?.isCollapsed !== undefined ? { isCollapsed: meta.isCollapsed } : {}),
+      ...(meta?.parentTrackId !== undefined ? { parentTrackId: meta.parentTrackId } : {}),
       locked: track.locked ?? false,
       syncLock: track.syncLock ?? true,
       items: [],

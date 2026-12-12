@@ -19,6 +19,7 @@ import {
   canAddTransition,
   getMaxTransitionDurationForHandles,
 } from '@/features/timeline/utils/transition-utils'
+import { toRate } from '@/studio/time'
 import { findBeatFrames } from '@/studio/beats/mark'
 import { toSpeedKeyCommands } from '@/studio/speed/actions'
 import { averageSpeed } from '@/studio/speed/curve'
@@ -57,6 +58,7 @@ interface SimItem {
   trackId: string
   duration: number
   sourceStart: number
+  sourceStartOffset: number
   sourceEnd: number
   sourceDuration: number | undefined
   sourceFps: number
@@ -258,17 +260,27 @@ export async function applySmoothPlan(
     const existing = simById.get(item.id)
     if (existing) return existing
     const srcStart = item.sourceStart ?? 0
+    const srcStartOffset =
+      !item.isReversed &&
+      item.sourceFrameOffset &&
+      item.sourceFrameOffset.den > 0
+        ? item.sourceFrameOffset.num / item.sourceFrameOffset.den
+        : 0
     const srcFps = item.sourceFps ?? fps
     const srcEnd =
       item.sourceEnd !== undefined
         ? item.sourceEnd
-        : srcStart + timelineToSourceFrames(item.durationInFrames, item.speed ?? 1, fps, srcFps)
+        : srcStart +
+          Math.floor(
+            srcStartOffset + timelineToSourceFrames(item.durationInFrames, item.speed ?? 1, fps, srcFps),
+          )
     const entry: SimItem = {
       item,
       from: item.from,
       trackId: item.trackId,
       duration: item.durationInFrames,
       sourceStart: srcStart,
+      sourceStartOffset: srcStartOffset,
       sourceEnd: srcEnd,
       sourceDuration: item.sourceDuration,
       sourceFps: srcFps,
@@ -363,6 +375,7 @@ export async function applySmoothPlan(
         locked_track_ids: lockedTrackList,
       })
       sim.hasSpeedCurve = false
+      sim.sourceStartOffset = 0
     }
 
     if (Math.abs(sim.speed - 1) > 1e-9) {
@@ -381,7 +394,7 @@ export async function applySmoothPlan(
             keep_speed_curve: false,
           },
         ],
-        ripple_mode: 'growthOnly',
+        ripple_mode: 'none',
         locked_track_ids: lockedTrackList,
       })
       sim.speed = 1
@@ -390,13 +403,15 @@ export async function applySmoothPlan(
     }
 
     // Refine start length before curve so smoothEditLength hits shot.durationInFrames.
+    const srcRate = toRate(sim.sourceFps)
+    const projRate = toRate(fps)
     const maxStartDuration =
       sim.sourceDuration !== undefined
         ? Math.max(
             1,
             Math.floor(
               sourceToTimelineFrames(
-                Math.max(1, sim.sourceDuration - sim.sourceStart),
+                Math.max(1, sim.sourceDuration - (sim.sourceStart + sim.sourceStartOffset)),
                 1,
                 sim.sourceFps,
                 fps,
@@ -409,10 +424,14 @@ export async function applySmoothPlan(
     let chosenSourceSpan = Math.max(1, sim.sourceEnd - sim.sourceStart)
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const clampedStart = Math.max(1, Math.min(start, maxStartDuration))
-      const nextSourceSpan = Math.max(
-        1,
-        timelineToSourceFrames(clampedStart, 1, fps, sim.sourceFps),
+      const rawEnd = Math.floor(
+        sim.sourceStart +
+          sim.sourceStartOffset +
+          (clampedStart * srcRate.num * projRate.den) / (srcRate.den * projRate.num),
       )
+      const clampedEnd =
+        sim.sourceDuration !== undefined ? Math.min(sim.sourceDuration, rawEnd) : rawEnd
+      const nextSourceSpan = Math.max(1, clampedEnd - sim.sourceStart)
       chosenStart = clampedStart
       chosenSourceSpan = nextSourceSpan
       const got = smoothEditLength(clampedStart, nextSourceSpan, sim.sourceFps, fps)
@@ -468,9 +487,12 @@ export async function applySmoothPlan(
         motion_blur: motionBlurPatch,
       },
     )
+    const curveAvgSpeed = averageSpeed(rawCurve)
     sim.duration = expectedLength
+    sim.speed = curveAvgSpeed
     sim.hasSpeedCurve = true
-    syncCompanionsDuration(expectedLength)
+    sim.sourceStartOffset = 0
+    syncCompanionsDuration(expectedLength, curveAvgSpeed)
 
     const over = sim.duration - shot.durationInFrames
     if (over > 0) {

@@ -128,7 +128,7 @@ impl Session {
         let comp_key = cmd.composition_id().map(str::to_owned);
         let (undo_op, mut delta) = execute(&mut self.project, &cmd)?;
         let old_shadow_removals =
-            if !self.shadow_removals.is_empty() || command_has_json_patch(&cmd) {
+            if !self.shadow_removals.is_empty() || command_can_add_shadow_removals(&cmd) {
                 let before = self.shadow_removals.clone();
                 update_shadow_removals(&mut self.shadow_removals, &cmd, &undo_op, &self.project);
                 self.shadow_removals.diff_to_revert(&before)
@@ -138,6 +138,9 @@ impl Session {
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
+        let mut touched_scopes = Vec::new();
+        let mut deleted_comp_ids = Vec::new();
+        collect_command_scopes(&cmd, &undo_op, &mut touched_scopes, &mut deleted_comp_ids);
         let pair = InversePair {
             undo: undo_op,
             cmd_replay: cmd,
@@ -151,6 +154,16 @@ impl Session {
             stack.drain(..excess);
         }
         self.redo_stacks.remove(&comp_key);
+        for scope in touched_scopes {
+            self.redo_stacks.remove(&scope);
+        }
+        for deleted_id in deleted_comp_ids {
+            let key = Some(deleted_id);
+            if key != comp_key {
+                self.undo_stacks.remove(&key);
+            }
+            self.redo_stacks.remove(&key);
+        }
         Ok(delta)
     }
 
@@ -192,19 +205,20 @@ impl Session {
                 return Err(err);
             }
         };
-        let old_shadow_removals =
-            if !self.shadow_removals.is_empty() || command_has_json_patch(&pair.cmd_replay) {
-                let before = self.shadow_removals.clone();
-                update_shadow_removals(
-                    &mut self.shadow_removals,
-                    &pair.cmd_replay,
-                    &undo_op,
-                    &self.project,
-                );
-                self.shadow_removals.diff_to_revert(&before)
-            } else {
-                ShadowRemovalDiff::default()
-            };
+        let old_shadow_removals = if !self.shadow_removals.is_empty()
+            || command_can_add_shadow_removals(&pair.cmd_replay)
+        {
+            let before = self.shadow_removals.clone();
+            update_shadow_removals(
+                &mut self.shadow_removals,
+                &pair.cmd_replay,
+                &undo_op,
+                &self.project,
+            );
+            self.shadow_removals.diff_to_revert(&before)
+        } else {
+            ShadowRemovalDiff::default()
+        };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -224,10 +238,12 @@ impl Session {
     }
 }
 
-fn command_has_json_patch(cmd: &Command) -> bool {
+fn command_can_add_shadow_removals(cmd: &Command) -> bool {
     match cmd {
-        Command::ApplyJsonPatch { .. } => true,
-        Command::Batch { commands, .. } => commands.iter().any(command_has_json_patch),
+        Command::ApplyJsonPatch { .. }
+        | Command::UpsertItems { .. }
+        | Command::UpsertComposition { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_can_add_shadow_removals),
         _ => false,
     }
 }
@@ -257,6 +273,23 @@ fn apply_shadow_removals_step(
     }
     match cmd {
         Command::ApplyJsonPatch { patch_json, .. } => map.update_from_patch(patch_json),
+        Command::UpsertItems {
+            composition_id,
+            items_json,
+            ..
+        } => map.update_from_items_json(composition_id.as_deref(), items_json),
+        Command::UpsertComposition {
+            composition_json, ..
+        } => map.update_from_composition_json(composition_json),
+        Command::DuplicateItems {
+            composition_id,
+            copies,
+            ..
+        } => {
+            for copy in copies {
+                map.clone_for_split(composition_id.as_deref(), &copy.source_id, &copy.new_id);
+            }
+        }
         Command::DeleteSourceRanges { composition_id, .. } => {
             map.inherit_by_origin(composition_id.as_deref(), project);
         }
@@ -278,6 +311,41 @@ fn apply_shadow_removals_step(
             }
             if !undo.join_merges.is_empty() {
                 map.merge_for_join(composition_id.as_deref(), &undo.join_merges);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_command_scopes(
+    cmd: &Command,
+    undo: &InverseOp,
+    touched: &mut Vec<Option<String>>,
+    deleted: &mut Vec<String>,
+) {
+    touched.push(cmd.composition_id().map(str::to_owned));
+    match cmd {
+        Command::Batch { commands, .. } => {
+            if let InverseOp::RestoreBatch { steps, .. } = undo {
+                for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
+                    collect_command_scopes(sub_cmd, sub_undo, touched, deleted);
+                }
+            } else {
+                for sub_cmd in commands {
+                    collect_command_scopes(sub_cmd, undo, touched, deleted);
+                }
+            }
+        }
+        Command::UpdateComposition { id, .. } => {
+            touched.push(Some(id.clone()));
+        }
+        Command::DeleteComposition { id, .. } => {
+            touched.push(Some(id.clone()));
+            deleted.push(id.clone());
+        }
+        Command::UpsertComposition { .. } => {
+            if let InverseOp::RestoreUpsertedComposition { id, .. } = undo {
+                touched.push(Some(id.clone()));
             }
         }
         _ => {}

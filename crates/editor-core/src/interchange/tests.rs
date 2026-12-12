@@ -34,6 +34,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "track-v2".to_owned(),
@@ -45,6 +46,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "track-a1".to_owned(),
@@ -56,6 +58,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "track-a2".to_owned(),
@@ -67,6 +70,7 @@ fn sample_multitrack_project() -> (Project, InterchangeOptions) {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
     ];
 
@@ -839,6 +843,7 @@ fn interchange_500_clip_perf() {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "v2".to_owned(),
@@ -850,6 +855,7 @@ fn interchange_500_clip_perf() {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "a1".to_owned(),
@@ -861,6 +867,7 @@ fn interchange_500_clip_perf() {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "a2".to_owned(),
@@ -872,6 +879,7 @@ fn interchange_500_clip_perf() {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
     ];
 
@@ -1435,6 +1443,7 @@ fn data32_overlapping_clips_advance_export_cursor_monotonically_across_formats()
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "track-a1".to_owned(),
@@ -1446,6 +1455,7 @@ fn data32_overlapping_clips_advance_export_cursor_monotonically_across_formats()
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
     ];
     project.timeline.last_end = 150;
@@ -1679,6 +1689,7 @@ fn data34_cross_fps_clips_preserve_source_timing_in_fcpxml_edl_and_aaf() {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
         Track {
             id: "track-a1".to_owned(),
@@ -1690,6 +1701,7 @@ fn data34_cross_fps_clips_preserve_source_timing_in_fcpxml_edl_and_aaf() {
             locked: false,
             sync_locked: true,
             routing: Routing::default(),
+            audio_eq: None,
         },
     ];
     project.timeline.last_end = 30;

@@ -2,11 +2,11 @@ import type { ProjectMarker } from '@/types/timeline'
 import { useMarkersStore } from '../markers-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { getActiveInOutMaxFrame } from '../in-out-bound'
-import { execute } from './shared'
+import { recordUi } from './shared'
 import { sanitizeInOutPoints } from '../../utils/in-out-points'
 
 export function addMarker(frame: number, color?: string, label?: string): void {
-  execute(
+  recordUi(
     'ADD_MARKER',
     () => {
       useMarkersStore.getState().addMarker(frame, color, label)
@@ -17,7 +17,7 @@ export function addMarker(frame: number, color?: string, label?: string): void {
 }
 
 export function updateMarker(id: string, updates: Partial<Omit<ProjectMarker, 'id'>>): void {
-  execute(
+  recordUi(
     'UPDATE_MARKER',
     () => {
       useMarkersStore.getState().updateMarker(id, updates)
@@ -28,7 +28,7 @@ export function updateMarker(id: string, updates: Partial<Omit<ProjectMarker, 'i
 }
 
 export function removeMarker(id: string): void {
-  execute(
+  recordUi(
     'REMOVE_MARKER',
     () => {
       useMarkersStore.getState().removeMarker(id)
@@ -39,7 +39,7 @@ export function removeMarker(id: string): void {
 }
 
 export function clearAllMarkers(): void {
-  execute('CLEAR_MARKERS', () => {
+  recordUi('CLEAR_MARKERS', () => {
     useMarkersStore.getState().clearAllMarkers()
     useTimelineSettingsStore.getState().markDirty()
   })
@@ -50,7 +50,7 @@ export function clearAllMarkers(): void {
  * with the timeline end and recorded as an automatic mark.
  */
 export function setInPoint(frame: number): void {
-  execute(
+  recordUi(
     'SET_IN_POINT',
     () => {
       const { outPoint, autoMark } = useMarkersStore.getState()
@@ -77,7 +77,7 @@ export function setInPoint(frame: number): void {
  * with frame 0 and recorded as an automatic mark.
  */
 export function setOutPoint(frame: number): void {
-  execute(
+  recordUi(
     'SET_OUT_POINT',
     () => {
       const { inPoint, autoMark } = useMarkersStore.getState()
@@ -100,7 +100,7 @@ export function setOutPoint(frame: number): void {
 }
 
 export function clearInOutPoints(): void {
-  execute('CLEAR_IN_OUT_POINTS', () => {
+  recordUi('CLEAR_IN_OUT_POINTS', () => {
     useMarkersStore.getState().clearInOutPoints()
     useTimelineSettingsStore.getState().markDirty()
   })

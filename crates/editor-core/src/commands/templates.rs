@@ -179,6 +179,7 @@ pub(super) fn exec(
             delta.changes.push(ChangeKind::Composition);
             Ok(InverseOp::RestoreComposition {
                 id: composition_id.clone(),
+                scope_composition_id: Some(composition_id.clone()),
                 comp: old,
             })
         }
