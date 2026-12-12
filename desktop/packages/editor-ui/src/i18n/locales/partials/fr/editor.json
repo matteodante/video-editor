@@ -1083,7 +1083,13 @@
       "title": "Récupérer les modifications non enregistrées ?",
       "description": "{{count}} modification(s) non enregistrée(s) trouvée(s) dans le journal de la session précédente. Les récupérer ou les ignorer et ouvrir le dernier projet enregistré ?",
       "recover": "Récupérer",
-      "discard": "Ignorer"
+      "discard": "Ignorer",
+      "divergentTitle": "Modifications non enregistrées conservées avant une mise à jour externe",
+      "divergentDescription": "{{count}} modification(s) non enregistrée(s) depuis la révision {{baseRevision}} ont été conservées avant le passage du projet à la révision {{diskRevision}} sur le disque. Enregistrez-les dans une copie séparée ou supprimez la sauvegarde.",
+      "divergentSaveCopy": "Enregistrer une copie récupérée",
+      "divergentCopySuffix": "Récupéré",
+      "divergentSaved": "Modifications récupérées enregistrées sous \"{{name}}\"",
+      "divergentSaveFailed": "Impossible d’enregistrer la copie récupérée"
     },
     "externalSync": {
       "conflictTitle": "Projet mis à jour sur le disque",

@@ -1,7 +1,7 @@
 use editor_core::commands::{Command, SessionDelta, SessionError};
-use editor_core::journal::decode_journal;
+use editor_core::journal::{decode_journal, recover_journal};
 use editor_core::project::Project;
-use editor_engine::api::EngineApi;
+use editor_engine::api::{EngineApi, find_divergent_journal_backup};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -217,9 +217,21 @@ pub struct JournalRecoveryInfo {
     pub entry_count: u32,
     pub ignored_truncated_tail: bool,
     pub error: Option<String>,
+    pub divergent_backup_path: Option<String>,
+    pub divergent_base_revision: Option<u32>,
+    pub divergent_entry_count: Option<u32>,
 }
 
 pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo, String> {
+    let divergent = find_divergent_journal_backup(journal_path);
+    let (divergent_backup_path, divergent_base_revision, divergent_entry_count) = match divergent {
+        Some((path, base_rev, count)) => (
+            Some(path.to_string_lossy().into_owned()),
+            Some(u32::try_from(base_rev).unwrap_or(u32::MAX)),
+            Some(u32::try_from(count).unwrap_or(u32::MAX)),
+        ),
+        None => (None, None, None),
+    };
     if !journal_path.exists() {
         return Ok(JournalRecoveryInfo {
             exists: false,
@@ -228,6 +240,9 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
             entry_count: 0,
             ignored_truncated_tail: false,
             error: None,
+            divergent_backup_path,
+            divergent_base_revision,
+            divergent_entry_count,
         });
     }
     let text = match std::fs::read_to_string(journal_path) {
@@ -240,6 +255,9 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
                 entry_count: 0,
                 ignored_truncated_tail: false,
                 error: Some(format!("read journal {}: {e}", journal_path.display())),
+                divergent_backup_path,
+                divergent_base_revision,
+                divergent_entry_count,
             });
         }
     };
@@ -251,6 +269,9 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
             entry_count: u32::try_from(decoded.records.len()).unwrap_or(u32::MAX),
             ignored_truncated_tail: decoded.ignored_truncated_tail,
             error: None,
+            divergent_backup_path,
+            divergent_base_revision,
+            divergent_entry_count,
         }),
         Err(e) => Ok(JournalRecoveryInfo {
             exists: true,
@@ -259,8 +280,19 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
             entry_count: 0,
             ignored_truncated_tail: false,
             error: Some(e.to_string()),
+            divergent_backup_path,
+            divergent_base_revision,
+            divergent_entry_count,
         }),
     }
+}
+
+/// Replays a journal file into canonical schema 2.1 project JSON without mutating any live session.
+pub fn recover_journal_snapshot(journal_path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(journal_path)
+        .map_err(|e| format!("read journal {}: {e}", journal_path.display()))?;
+    let session = recover_journal(&text).map_err(|e| e.to_string())?;
+    session.to_json().map_err(|e| e.to_string())
 }
 
 pub fn discard_journal_file(journal_path: &Path) -> Result<bool, String> {
@@ -406,6 +438,20 @@ mod tests {
         let undo_check = check_journal_recovery(&jpath).expect("undo check");
         assert!(undo_check.recoverable);
         assert_eq!(undo_check.entry_count, 2);
+
+        // Divergent conflict backup beside journal is surfaced by check_journal_recovery and
+        // can be replayed statelessly via recover_journal_snapshot.
+        let conflict_path = tmp.join("session.conflict-r1.journal");
+        std::fs::write(&conflict_path, format!("{header}{entry}")).expect("write conflict");
+        let with_backup = check_journal_recovery(&jpath).expect("check with backup");
+        assert_eq!(
+            with_backup.divergent_backup_path.as_deref(),
+            Some(conflict_path.to_string_lossy().as_ref())
+        );
+        assert_eq!(with_backup.divergent_base_revision, Some(1));
+        assert_eq!(with_backup.divergent_entry_count, Some(1));
+        let snap = recover_journal_snapshot(&conflict_path).expect("recover snapshot");
+        assert!(snap.contains(r#""isGuide":true"#));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

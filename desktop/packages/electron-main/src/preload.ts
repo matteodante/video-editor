@@ -235,6 +235,7 @@ import {
   SESSION_QUERY_EXPRESSION_CHANNEL,
   SESSION_RECOVERED_EVENT_CHANNEL,
   SESSION_RECOVER_JOURNAL_CHANNEL,
+  SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL,
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
   SESSION_SAVE_PROJECT_CHANNEL,
@@ -657,6 +658,10 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(SESSION_CHECK_JOURNAL_CHANNEL, journalPath) as Promise<JournalStatus>,
       recoverJournal: (journalPath: string, media?: Record<string, string>) =>
         (ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_CHANNEL, journalPath, media) as Promise<number>).catch((err) => {
+          throw classifySessionError(err)
+        }),
+      recoverJournalSnapshot: (journalPath: string) =>
+        (ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL, journalPath) as Promise<string>).catch((err) => {
           throw classifySessionError(err)
         }),
       discardJournal: (journalPath: string) =>

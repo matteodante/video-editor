@@ -881,4 +881,141 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(sent.length).toBe(beforeSent)
     expect(useSessionStore.getState().undoDepth).toBe(beforeDepth)
   })
+
+  it('applies addEffect via setItemEffects without clobbering an in-flight split and freezes baseRevision for stale upsertItems', async () => {
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        sourceDuration: 300,
+        sourceFps: 30,
+      }),
+    ])
+    useTransitionsStore.getState().setTransitions([])
+    useCompositionsStore.getState().setCompositions([])
+    useMarkersStore.getState().setMarkers([])
+    installTestSessionBridge()
+    useSessionStore.getState().resetSession()
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-split-fx', buildCanonicalProjectSnapshot()!, '/journal-split-fx', {})
+    const bridge = window.editorHost!.session!
+    const rawApply = bridge.applyCommand.bind(bridge)
+
+    let releaseSplit: (() => void) | null = null
+    let currentRev = 1
+    const seenBaseRevs: Array<{ op: string; baseRevision: number | undefined }> = []
+    bridge.applyCommand = vi.fn(async (cmd, baseRevision, media) => {
+      const typed = (typeof cmd === 'string' ? JSON.parse(cmd) : cmd) as EditorCommand
+      seenBaseRevs.push({ op: typed.op, baseRevision })
+      if (baseRevision !== undefined && baseRevision !== currentRev) {
+        throw new Error(`revision conflict: expected ${baseRevision}, found ${currentRev}`)
+      }
+      if (typed.op === 'splitItems') {
+        await new Promise<void>((resolve) => {
+          releaseSplit = resolve
+        })
+        // Simulate Rust splitting c1 (duration 100) into c1 (0..50) and c1-right (50..100).
+        const splitDoc = JSON.parse(await bridge.projectJson()) as {
+          timeline: { items: Array<Record<string, unknown>> }
+        }
+        const left = splitDoc.timeline.items.find((i) => i.id === 'c1')!
+        left.durationInFrames = 50
+        splitDoc.timeline.items.push({
+          ...left,
+          id: 'c1-right',
+          from: 50,
+          durationInFrames: 50,
+        })
+        const delta = await rawApply(
+          {
+            op: 'upsertItems',
+            items_json: JSON.stringify(splitDoc.timeline.items),
+            repair_transitions: false,
+          },
+          baseRevision,
+          media,
+        )
+        currentRev = delta.revision
+        return delta
+      }
+      const delta = await rawApply(typed, baseRevision, media)
+      currentRev = delta.revision
+      return delta
+    })
+
+    // 1. Start non-optimistic split of 100-frame clip at frame 50.
+    const splitPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        { op: 'splitItems', cuts: [{ itemId: 'c1', frame: 50, newItemId: 'c1-right' }] },
+        { type: 'SPLIT_ITEM' },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+      )
+
+    for (let i = 0; i < 20 && !releaseSplit; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseSplit).not.toBeNull()
+
+    // 2. While split is in flight (UI still sees 100f c1), addEffect must send setItemEffects (not upsertItems).
+    addEffect('c1', { type: 'gpu-effect', gpuEffectType: 'gpu-brightness', params: { amount: 0.25 } })
+
+    // 3. Also queue a stale upsertItems carrying the pre-split 100f clip; its baseRevision must be
+    // frozen to the pre-split revision (1) so Rust rejects it instead of overlapping c1 over c1-right.
+    const staleClip = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
+    const staleUpsertPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        {
+          op: 'upsertItems',
+          items_json: JSON.stringify([staleClip]),
+          repair_transitions: false,
+        },
+        { type: 'UPDATE_ITEM' },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      )
+      .catch((err: unknown) => err)
+
+    releaseSplit!()
+    await splitPromise
+    const staleErr = await staleUpsertPromise
+    await useSessionStore.getState().flush()
+
+    const effectEntry = seenBaseRevs.find((entry) => entry.op === 'setItemEffects')
+    expect(effectEntry).toBeDefined()
+    expect(seenBaseRevs.filter((entry) => entry.op === 'upsertItems')).toEqual([
+      { op: 'upsertItems', baseRevision: 1 },
+    ])
+    expect(staleErr).toBeInstanceOf(Error)
+    expect((staleErr as Error).name).toBe('RevisionConflictError')
+
+    // Final projected timeline: left clip stays 50f WITH the brightness effect, right clip stays 50f, zero overlap.
+    const leftAfter = useItemsStore.getState().itemById['c1']
+    const rightAfter = useItemsStore.getState().itemById['c1-right']
+    expect(leftAfter?.durationInFrames).toBe(50)
+    expect(leftAfter?.effects).toHaveLength(1)
+    expect(rightAfter?.from).toBe(50)
+    expect(rightAfter?.durationInFrames).toBe(50)
+  })
 })

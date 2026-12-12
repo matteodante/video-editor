@@ -1610,6 +1610,7 @@ export async function reloadTimelineFromExternalProject(
     }
   }
   usePlaybackStore.getState().setPreviewFrame(null)
+  await useSessionStore.getState().flush()
 
   useProjectStore.setState((state) => ({
     currentProject: state.currentProject?.id === projectId ? project : state.currentProject,

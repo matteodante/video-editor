@@ -97,6 +97,32 @@ describe('captionItemCues', () => {
       { start: 2.3, end: 2.5, text: 'Split line' },
     ])
   })
+
+  it('keeps distinct overlapping or multi-track identical cues separate while still coalescing split fragments', () => {
+    const multiTracks = [
+      makeTimelineTrack({ id: 't1', name: 'C1', kind: 'video', order: 0 }),
+      makeTimelineTrack({ id: 't2', name: 'C2', kind: 'video', order: 1 }),
+    ]
+    const items = [
+      subtitle('a', 0, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }], 't1'),
+      subtitle('b', 15, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }], 't2'),
+    ]
+    expect(captionItemCues(items, multiTracks, 30)).toEqual([
+      { start: 0, end: 1.0, text: 'Yes' },
+      { start: 0.5, end: 1.5, text: 'Yes' },
+    ])
+
+    // Split cue across t1 still coalesces even when t2 carries an overlapping cue in the middle.
+    const interleaved = [
+      subtitle('s1', 0, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Hold' }], 't1'),
+      subtitle('other', 15, 30, [{ id: 'x1', startSeconds: 0, endSeconds: 1.0, text: 'Other' }], 't2'),
+      subtitle('s2', 30, 30, [{ id: 'c1', startSeconds: 0, endSeconds: 1.0, text: 'Hold' }], 't1'),
+    ]
+    expect(captionItemCues(interleaved, multiTracks, 30)).toEqual([
+      { start: 0, end: 2.0, text: 'Hold' },
+      { start: 0.5, end: 1.5, text: 'Other' },
+    ])
+  })
 })
 
 describe('buildImportedCaptions', () => {

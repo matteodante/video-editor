@@ -1083,7 +1083,13 @@
       "title": "¿Recuperar ediciones sin guardar?",
       "description": "Se encontraron {{count}} ediciones sin guardar en el registro de la sesión anterior. ¿Recuperarlas o descartarlas y abrir el último proyecto guardado?",
       "recover": "Recuperar",
-      "discard": "Descartar"
+      "discard": "Descartar",
+      "divergentTitle": "Cambios sin guardar conservados antes de una actualización externa",
+      "divergentDescription": "Se conservaron {{count}} cambio(s) sin guardar de la revisión {{baseRevision}} antes de que el proyecto avanzara a la revisión {{diskRevision}} en disco. Guárdalos como una copia separada o descarta el respaldo.",
+      "divergentSaveCopy": "Guardar copia recuperada",
+      "divergentCopySuffix": "Recuperado",
+      "divergentSaved": "Cambios recuperados guardados en \"{{name}}\"",
+      "divergentSaveFailed": "No se pudo guardar la copia recuperada"
     },
     "externalSync": {
       "conflictTitle": "Proyecto actualizado en disco",

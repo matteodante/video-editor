@@ -1,6 +1,7 @@
 import type { CompositionInputProps } from '@/types/export'
 import type { SubtitleCue } from '@editor/host-bridge'
 import type { SubtitleSegmentItem, TextItem, TimelineItem } from '@/types/timeline'
+import { coalesceSplitSubtitleCues, type SubtitleCueFragment } from '@/shared/utils/subtitles'
 
 function isSubtitleItem(item: TimelineItem): item is SubtitleSegmentItem {
   return item.type === 'subtitle'
@@ -19,7 +20,7 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
   const durationSeconds =
     composition.durationInFrames !== undefined ? composition.durationInFrames / fps : Infinity
 
-  const cues: SubtitleCue[] = []
+  const fragments: SubtitleCueFragment[] = []
 
   for (const track of composition.tracks) {
     if (track.visible === false) continue
@@ -29,6 +30,7 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
       const itemEndSeconds = (item.from + item.durationInFrames) / fps
 
       if (isSubtitleItem(item)) {
+        const origin = item.originId?.trim() ?? ''
         for (const cue of item.cues) {
           const startSeconds = Math.max(0, itemStartSeconds + cue.startSeconds)
           const endSeconds = Math.min(
@@ -39,29 +41,36 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
 
           if (endSeconds <= startSeconds || cue.text.trim().length === 0) continue
 
-          cues.push({ start: startSeconds, end: endSeconds, text: cue.text })
+          const cueId = cue.id?.trim()
+          fragments.push({
+            start: startSeconds,
+            end: endSeconds,
+            text: cue.text,
+            trackId: track.id,
+            itemId: item.id,
+            itemStart: itemStartSeconds,
+            itemEnd: itemEndSeconds,
+            mergeKey: cueId ? `sub:${origin}:${cueId}` : null,
+          })
         }
       } else if (isCaptionTextItem(item)) {
         const startSeconds = Math.max(0, itemStartSeconds)
         const endSeconds = Math.min(durationSeconds, itemEndSeconds)
         if (endSeconds <= startSeconds || item.text.trim().length === 0) continue
-        cues.push({ start: startSeconds, end: endSeconds, text: item.text })
+        const origin = item.originId?.trim()
+        fragments.push({
+          start: startSeconds,
+          end: endSeconds,
+          text: item.text,
+          trackId: track.id,
+          itemId: item.id,
+          itemStart: itemStartSeconds,
+          itemEnd: itemEndSeconds,
+          mergeKey: origin ? `txt:${origin}` : null,
+        })
       }
     }
   }
 
-  cues.sort((a, b) => a.start - b.start || a.end - b.end)
-
-  // Cutting a clip splits any subtitle cue spanning the cut across touching pieces; merge those
-  // seamless fragments back into one cue while keeping intentional repeats separated by a gap.
-  const merged: SubtitleCue[] = []
-  for (const cue of cues) {
-    const prev = merged[merged.length - 1]
-    if (prev && cue.start <= prev.end + 0.005 && prev.text.trim() === cue.text.trim()) {
-      merged[merged.length - 1] = { ...prev, end: Math.max(prev.end, cue.end) }
-    } else {
-      merged.push(cue)
-    }
-  }
-  return merged
+  return coalesceSplitSubtitleCues(fragments)
 }

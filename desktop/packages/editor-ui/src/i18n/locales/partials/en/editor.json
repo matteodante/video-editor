@@ -1083,7 +1083,13 @@
       "title": "Recover unsaved edits?",
       "description": "Found {{count}} unsaved edit(s) from the previous session journal. Recover them or discard and open the last saved project?",
       "recover": "Recover edits",
-      "discard": "Discard"
+      "discard": "Discard",
+      "divergentTitle": "Preserved unsaved edits from before an external update",
+      "divergentDescription": "Saved {{count}} unsaved edit(s) from revision {{baseRevision}} before this project advanced to revision {{diskRevision}} on disk. Save them as a separate copy or discard the backup.",
+      "divergentSaveCopy": "Save recovered copy",
+      "divergentCopySuffix": "Recovered",
+      "divergentSaved": "Saved recovered edits to \"{{name}}\"",
+      "divergentSaveFailed": "Failed to save recovered copy"
     },
     "externalSync": {
       "conflictTitle": "Project updated on disk",

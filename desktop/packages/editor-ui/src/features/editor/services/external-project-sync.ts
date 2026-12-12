@@ -19,6 +19,7 @@ import {
   useGizmoStore,
   useMaskEditorStore,
 } from '@/features/editor/deps/preview'
+import { createRecoveredProjectCopy, useProjectStore } from '@/features/editor/deps/projects'
 
 const logger = createLogger('ExternalProjectSync')
 
@@ -163,7 +164,13 @@ export function isEditorBusyForExternalSync(projectId: string): boolean {
   if (isLocalProjectSaveInFlight(projectId)) return true
   if (useTimelineSettingsStore.getState().isTimelineLoading) return true
   const session = useSessionStore.getState()
-  if (session.pendingRecovery !== null || session.transactionDepth > 0) return true
+  if (
+    session.pendingRecovery !== null ||
+    session.transactionDepth > 0 ||
+    session.hasPendingBridgeTasks
+  ) {
+    return true
+  }
   if (useSelectionStore.getState().dragState?.isDragging) return true
   const gizmo = useGizmoStore.getState()
   if (gizmo.activeGizmo !== null || gizmo.preview !== null) return true
@@ -448,6 +455,24 @@ export async function keepLocalEditsAndSave(
     }
     throw error
   }
+}
+
+export async function saveDivergentJournalAsCopy(
+  projectId: string,
+  suffixLabel = 'Recovered',
+): Promise<Project | null> {
+  const session = useSessionStore.getState()
+  if (!session.divergentJournal || session.divergentJournal.projectId !== projectId) {
+    return null
+  }
+  const extracted = await session.extractDivergentJournalSnapshot()
+  if (!extracted) return null
+  const copy = await createRecoveredProjectCopy(projectId, extracted.projectJson, suffixLabel)
+  useProjectStore.setState((state) => ({
+    projects: [copy, ...state.projects.filter((p) => p.id !== copy.id)],
+  }))
+  await useSessionStore.getState().discardDivergentJournal()
+  return copy
 }
 
 export function useExternalProjectSync(projectId: string): void {

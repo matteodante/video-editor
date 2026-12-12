@@ -52,6 +52,9 @@ interface NativeJournalStatus {
   entryCount: number
   ignoredTruncatedTail: boolean
   error?: string | null
+  divergentBackupPath?: string | null
+  divergentBaseRevision?: number | null
+  divergentEntryCount?: number | null
 }
 
 interface NativePlaybackInfo {
@@ -209,6 +212,7 @@ interface EngineAddon {
   openProject(description: Record<string, unknown>): NativePlayback
   openMediaViewer?(description: NativeMediaViewerDescription): NativePlayback
   checkJournal?(journalPath: string): NativeJournalStatus
+  recoverJournalSnapshot?(journalPath: string): string
   discardJournal?(journalPath: string): boolean
   engineCounts(): { threads: number; decoders: number; leases: number }
   nativeAbort(): void
@@ -1094,6 +1098,14 @@ port.on('message', async (event: Electron.MessageEvent) => {
         }
         const status = addon.checkJournal(String(msg.journalPath ?? ''))
         reply({ type: 'checkJournalResult', status })
+        break
+      }
+      case 'recoverJournalSnapshot': {
+        if (typeof addon.recoverJournalSnapshot !== 'function') {
+          throw new Error('recoverJournalSnapshot is not supported by this native addon')
+        }
+        const projectJson = addon.recoverJournalSnapshot(String(msg.journalPath ?? ''))
+        reply({ type: 'recoverJournalSnapshotResult', projectJson })
         break
       }
       case 'recoverJournal': {

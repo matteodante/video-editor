@@ -109,6 +109,16 @@ export interface PendingJournalRecovery {
   media?: Record<string, string>
 }
 
+export interface DivergentJournalRecovery {
+  projectId: string
+  backupPath: string
+  baseRevision: number
+  diskRevision: number
+  entryCount: number
+  dismissed: boolean
+  media?: Record<string, string>
+}
+
 interface ContextHistoryLabels {
   undoEntries: SessionHistoryEntry[]
   redoEntries: SessionHistoryEntry[]
@@ -128,7 +138,9 @@ interface SessionStoreState {
   undoEntries: SessionHistoryEntry[]
   redoEntries: SessionHistoryEntry[]
   pendingRecovery: PendingJournalRecovery | null
+  divergentJournal: DivergentJournalRecovery | null
   activeJournalPath: string | null
+  hasPendingBridgeTasks: boolean
   sessionOpen: boolean
   /**
    * The engine's own reason for refusing to open the project, or null. While it is set there is
@@ -213,6 +225,9 @@ interface SessionStoreActions {
   ) => Promise<JournalStatus | null>
   recoverPendingJournal: () => Promise<number | null>
   discardPendingJournal: () => Promise<void>
+  extractDivergentJournalSnapshot: () => Promise<{ projectJson: string; backupPath: string } | null>
+  discardDivergentJournal: () => Promise<void>
+  dismissDivergentJournal: () => void
   resetSession: () => void
   setActiveContext: (compositionId: string | null) => void
   removeContext: (compositionId: string) => void
@@ -289,6 +304,8 @@ let subscribedRecoveryBridge: SessionBridge | null = null
 let unsubRecoveryBridge: (() => void) | null = null
 /** Bridge tasks queued or running; the task that brings it back to 0 drains the queue. */
 let pendingBridgeTasks = 0
+/** Non-optimistic (Rust-authoritative) commands queued or running whose projection has not yet landed. */
+let pendingAuthoritativeCommands = 0
 /**
  * True while the stores may lag the session: a command was applied but skipped its projection
  * because a newer mutation had started. The task that drains the bridge queue re-projects.
@@ -389,6 +406,7 @@ function commandReferencesMissingTarget(
     case 'moveItem':
     case 'removeItem':
     case 'setItemKeyframes':
+    case 'setItemEffects':
     case 'setTransform':
     case 'setCrop':
     case 'addEffect':
@@ -593,6 +611,25 @@ export function getActiveSessionCompositionId(): string | undefined {
   return activeCompositionArg(useSessionStore.getState().activeContextKey)
 }
 
+function commandContainsUpsertItems(command: EditorCommand): boolean {
+  if (command.op === 'upsertItems') return true
+  if (command.op === 'batch') return command.commands.some(commandContainsUpsertItems)
+  return false
+}
+
+function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
+  const lastSlash = Math.max(journalPath.lastIndexOf('/'), journalPath.lastIndexOf('\\'))
+  const dir = lastSlash >= 0 ? journalPath.slice(0, lastSlash + 1) : ''
+  const fileName = lastSlash >= 0 ? journalPath.slice(lastSlash + 1) : journalPath
+  const lastDot = fileName.lastIndexOf('.')
+  if (lastDot > 0) {
+    const stem = fileName.slice(0, lastDot)
+    const ext = fileName.slice(lastDot)
+    return `${dir}${stem}.conflict-r${baseRevision}${ext}`
+  }
+  return `${dir}${fileName}.conflict-r${baseRevision}`
+}
+
 /**
  * Runs `task` after every queued bridge task. The task that drains the queue re-projects the
  * session first when a command skipped its projection, so its promise and `flush()` settle on
@@ -600,12 +637,20 @@ export function getActiveSessionCompositionId(): string | undefined {
  */
 function enqueueBridgeTask<T>(task: () => Promise<T>): Promise<T> {
   pendingBridgeTasks += 1
+  if (pendingBridgeTasks === 1 && !useSessionStore.getState().hasPendingBridgeTasks) {
+    useSessionStore.setState({ hasPendingBridgeTasks: true })
+  }
   const run = async (): Promise<T> => {
     try {
       return await task()
     } finally {
       pendingBridgeTasks -= 1
-      if (pendingBridgeTasks === 0 && projectionStale) await reprojectStaleSession()
+      if (pendingBridgeTasks === 0) {
+        if (projectionStale) await reprojectStaleSession()
+        if (pendingBridgeTasks === 0 && useSessionStore.getState().hasPendingBridgeTasks) {
+          useSessionStore.setState({ hasPendingBridgeTasks: false })
+        }
+      }
     }
   }
   const next = dispatchChain.then(run, run)
@@ -979,7 +1024,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     undoEntries: [],
     redoEntries: [],
     pendingRecovery: null,
+    divergentJournal: null,
     activeJournalPath: null,
+    hasPendingBridgeTasks: false,
     sessionOpen: false,
     sessionRefusal: null,
     transactionDepth: 0,
@@ -1167,7 +1214,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const ticket = ++editsWithoutSession
         const queuedGen = sessionGeneration
         const queuedAtRefusalEpoch = refusalEpoch
+        const tracksAuthoritative = !options?.optimisticApply
+        const frozenBaseRevision =
+          pendingAuthoritativeCommands > 0 && commandContainsUpsertItems(finalCmd)
+            ? (lastAcceptedRevision ?? undefined)
+            : undefined
+        if (tracksAuthoritative) pendingAuthoritativeCommands += 1
         void enqueueBridgeTask(async () => {
+          try {
           if (queuedGen !== sessionGeneration) return
           if (!get().sessionOpen) {
             if (refusedOpen && afterDoc && ticket === editsWithoutSession) {
@@ -1193,7 +1247,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           try {
             delta = await bridge.applyCommand(
               finalCmd,
-              lastAcceptedRevision ?? undefined,
+              frozenBaseRevision ?? lastAcceptedRevision ?? undefined,
               resolvedMedia,
             )
           } catch (err) {
@@ -1276,6 +1330,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           } else {
             applyDeferredSubmitUi()
           }
+          } finally {
+            if (tracksAuthoritative) {
+              pendingAuthoritativeCommands = Math.max(0, pendingAuthoritativeCommands - 1)
+            }
+          }
         })
         return result
       }
@@ -1330,7 +1389,16 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
       const queuedGen = sessionGeneration
       const queuedAtRefusalEpoch = refusalEpoch
+      const tracksAuthoritative = !hasOptimisticMutation
+      const frozenBaseRevision =
+        baseRevision === undefined &&
+        pendingAuthoritativeCommands > 0 &&
+        commandContainsUpsertItems(command)
+          ? (lastAcceptedRevision ?? undefined)
+          : undefined
+      if (tracksAuthoritative) pendingAuthoritativeCommands += 1
       return enqueueBridgeTask(async () => {
+        try {
         if (queuedGen !== sessionGeneration) return null
         if (
           queuedAtRefusalEpoch !== refusalEpoch &&
@@ -1348,7 +1416,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const startRecoveryEpoch = recoveryEpoch
         let delta: SessionDelta
         try {
-          const effectiveBaseRevision = baseRevision ?? lastAcceptedRevision ?? undefined
+          const effectiveBaseRevision =
+            baseRevision ?? frozenBaseRevision ?? lastAcceptedRevision ?? undefined
           delta = await bridge.applyCommand(command, effectiveBaseRevision, media)
         } catch (err) {
           if (queuedGen !== sessionGeneration) return null
@@ -1508,6 +1577,11 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           }
         }
         return delta
+        } finally {
+          if (tracksAuthoritative) {
+            pendingAuthoritativeCommands = Math.max(0, pendingAuthoritativeCommands - 1)
+          }
+        }
       })
     },
 
@@ -2183,6 +2257,28 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           status.entryCount > 0 &&
           !journalIsStale,
       )
+      const divergentJournal: DivergentJournalRecovery | null =
+        journalIsStale && status && status.recoverable && status.entryCount > 0
+          ? {
+              projectId,
+              backupPath: deriveConflictJournalPath(journalPath, status.baseRevision),
+              baseRevision: status.baseRevision,
+              diskRevision: docRevision,
+              entryCount: status.entryCount,
+              dismissed: false,
+              media,
+            }
+          : !hasPending && status?.divergentBackupPath && (status.divergentEntryCount ?? 0) > 0
+            ? {
+                projectId,
+                backupPath: status.divergentBackupPath,
+                baseRevision: status.divergentBaseRevision ?? 0,
+                diskRevision: docRevision,
+                entryCount: status.divergentEntryCount ?? 0,
+                dismissed: false,
+                media,
+              }
+            : null
       refusedOpen = null
       projectionStale = false
       editsWithoutSession = 0
@@ -2190,6 +2286,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       set({
         activeJournalPath: journalPath,
         pendingRecovery: hasPending && status ? { projectId, journalPath, status, media } : null,
+        divergentJournal,
         sessionOpen: false,
         sessionRefusal: null,
         lastCommittedDoc: doc,
@@ -2348,6 +2445,98 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       })
     },
 
+    extractDivergentJournalSnapshot: async () => {
+      const divergent = get().divergentJournal
+      const bridge = getSessionBridge()
+      if (!divergent || !bridge) return null
+      const startGen = sessionGeneration
+      return enqueueBridgeTask(async () => {
+        if (startGen !== sessionGeneration) return null
+        const activeJournalPath = get().activeJournalPath
+        let backupPath = divergent.backupPath
+        if (activeJournalPath) {
+          try {
+            const latest = await bridge.checkJournal(activeJournalPath)
+            if (latest.divergentBackupPath) {
+              backupPath = latest.divergentBackupPath
+            }
+          } catch {
+            // Fall back to the recorded backupPath if checkJournal fails.
+          }
+        }
+        if (typeof bridge.recoverJournalSnapshot === 'function') {
+          const projectJson = await bridge.recoverJournalSnapshot(backupPath)
+          return { projectJson, backupPath }
+        }
+        // Fallback for mock bridges without stateless recoverJournalSnapshot:
+        // capture current live JSON, replay backup, then restore current live session.
+        const currentDoc = get().lastCommittedDoc
+        const currentJson = get().sessionOpen
+          ? await bridge.projectJson()
+          : currentDoc
+            ? JSON.stringify(currentDoc)
+            : null
+        const mergedMedia = {
+          ...(currentDoc?.media ?? {}),
+          ...(divergent.media ?? {}),
+        }
+        try {
+          await bridge.recoverJournal(
+            backupPath,
+            Object.keys(mergedMedia).length > 0 ? mergedMedia : undefined,
+          )
+          const projectJson = await bridge.projectJson()
+          return { projectJson, backupPath }
+        } finally {
+          if (startGen === sessionGeneration && currentJson && activeJournalPath) {
+            const rev = await bridge.openWithJournal(
+              currentJson,
+              activeJournalPath,
+              Object.keys(mergedMedia).length > 0 ? mergedMedia : undefined,
+            )
+            lastAcceptedRevision = rev
+          }
+        }
+      })
+    },
+
+    discardDivergentJournal: async () => {
+      const divergent = get().divergentJournal
+      const bridge = getSessionBridge()
+      if (!divergent || !bridge) {
+        set({ divergentJournal: null })
+        return
+      }
+      const startGen = sessionGeneration
+      await enqueueBridgeTask(async () => {
+        if (startGen !== sessionGeneration) return
+        const activeJournalPath = get().activeJournalPath
+        let backupPath = divergent.backupPath
+        if (activeJournalPath) {
+          try {
+            const latest = await bridge.checkJournal(activeJournalPath)
+            if (latest.divergentBackupPath) {
+              backupPath = latest.divergentBackupPath
+            }
+          } catch {
+            // Fall back to recorded backupPath.
+          }
+        }
+        await bridge.discardJournal(backupPath)
+        if (startGen === sessionGeneration) {
+          set({ divergentJournal: null })
+        }
+      })
+    },
+
+    dismissDivergentJournal: () => {
+      set((state) =>
+        state.divergentJournal
+          ? { divergentJournal: { ...state.divergentJournal, dismissed: true } }
+          : state,
+      )
+    },
+
     resetSession: () => {
       sessionGeneration += 1
       const bridge = getSessionBridge()
@@ -2358,6 +2547,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
       resetTransactionBuffers()
       projectionStale = false
+      pendingAuthoritativeCommands = 0
       refusedOpen = null
       editsWithoutSession = 0
       refusalEpoch = 0
@@ -2379,7 +2569,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         undoEntries: [],
         redoEntries: [],
         pendingRecovery: null,
+        divergentJournal: null,
         activeJournalPath: null,
+        hasPendingBridgeTasks: pendingBridgeTasks > 0,
         sessionOpen: false,
         sessionRefusal: null,
         transactionDepth: 0,

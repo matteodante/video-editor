@@ -50,6 +50,7 @@ import {
   SESSION_QUERY_EXPRESSION_CHANNEL,
   SESSION_RECOVERED_EVENT_CHANNEL,
   SESSION_RECOVER_JOURNAL_CHANNEL,
+  SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL,
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
   SESSION_SAVE_PROJECT_CHANNEL,
@@ -717,6 +718,11 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         return host.recoverJournal(safeJournalPath, media ? mergeMedia(media) : undefined)
       },
     )
+    ipcMain.handle(SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL, async (_e, journalPath: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
+      return host.recoverJournalSnapshot(safeJournalPath)
+    })
     ipcMain.handle(SESSION_DISCARD_JOURNAL_CHANNEL, async (_e, journalPath: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
       const safeJournalPath = await requireWorkspaceSessionPath(journalPath)

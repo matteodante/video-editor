@@ -1083,7 +1083,13 @@
       "title": "저장되지 않은 편집 내용을 복구할까요?",
       "description": "이전 세션 저널에서 저장되지 않은 편집 {{count}}건을 찾았습니다. 복구하거나 폐기하고 마지막으로 저장된 프로젝트를 열까요?",
       "recover": "복구",
-      "discard": "폐기"
+      "discard": "폐기",
+      "divergentTitle": "외부 업데이트 이전의 저장되지 않은 편집이 보존되었습니다",
+      "divergentDescription": "디스크의 프로젝트가 리비전 {{diskRevision}}(으)로 업데이트되기 전 리비전 {{baseRevision}}의 저장되지 않은 편집 {{count}}개가 보존되었습니다. 별도 사본으로 저장하거나 백업을 삭제하세요.",
+      "divergentSaveCopy": "복구 사본 저장",
+      "divergentCopySuffix": "복구됨",
+      "divergentSaved": "복구된 편집을 \"{{name}}\"(으)로 저장했습니다",
+      "divergentSaveFailed": "복구 사본 저장에 실패했습니다"
     },
     "externalSync": {
       "conflictTitle": "디스크에서 프로젝트가 업데이트됨",

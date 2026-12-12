@@ -28,12 +28,18 @@ const updateProjectMock = vi.fn(async (_id: string, updates: Partial<Project>) =
 })
 const updateProjectIndexOnlyMock = vi.fn(async () => undefined)
 const saveProjectThumbnailMock = vi.fn(async () => undefined)
+const createProjectMock = vi.fn(async (project: Project) => project)
+const getProjectMediaIdsMock = vi.fn(async () => ['m1'])
+const associateMediaWithProjectMock = vi.fn(async () => undefined)
 
 vi.mock('@/infrastructure/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/infrastructure/storage')>()
   return {
     ...actual,
     getProject: vi.fn(async () => JSON.parse(diskProjectJson) as Project),
+    createProject: (project: Project) => createProjectMock(project),
+    getProjectMediaIds: () => getProjectMediaIdsMock(),
+    associateMediaWithProject: () => associateMediaWithProjectMock(),
     updateProject: (id: string, updates: Partial<Project>) => updateProjectMock(id, updates),
     updateProjectIndexOnly: () => updateProjectIndexOnlyMock(),
     saveProjectThumbnail: () => saveProjectThumbnailMock(),
@@ -69,6 +75,7 @@ import {
   keepLocalEditsAndSave,
   readExternalProjectFromDisk,
   reloadExternalProjectNow,
+  saveDivergentJournalAsCopy,
   useExternalProjectSyncStore,
 } from './external-project-sync'
 import { ExternalProjectConflictBanner } from '../components/external-project-conflict-notice'
@@ -520,9 +527,143 @@ describe('external project sync', () => {
 
     expect(harness.checkJournalSpy).toHaveBeenCalledTimes(1)
     expect(useSessionStore.getState().pendingRecovery).toBeNull()
+    expect(useSessionStore.getState().divergentJournal).toMatchObject({
+      projectId: PROJECT_ID,
+      backupPath: `/tmp/ws/projects/${PROJECT_ID}/session.journal.conflict-r1.ndjson`,
+      baseRevision: 1,
+      diskRevision: 5,
+      entryCount: 3,
+      dismissed: false,
+    })
     expect(useSessionStore.getState().sessionOpen).toBe(true)
     expect(useSessionStore.getState().revision).toBe(5)
     expect(harness.openWithJournalSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers a preserved divergent journal into a standalone copy without disturbing the live session', async () => {
+    const harness = installMockHost(5)
+    const recoveredDoc = makeProject(1, [makeClip('clip-unsaved-local', 0, 45)])
+    const recoverSnapshotSpy = vi.fn(async () => JSON.stringify(recoveredDoc))
+    window.editorHost!.session!.recoverJournalSnapshot = recoverSnapshotSpy
+
+    const diskDoc = makeProject(5, [makeClip('clip-external-v5', 0, 90)])
+    diskProjectJson = JSON.stringify(diskDoc)
+    mockJournalStatus = {
+      exists: true,
+      recoverable: true,
+      baseRevision: 1,
+      entryCount: 2,
+      ignoredTruncatedTail: false,
+      divergentBackupPath: `/tmp/ws/projects/${PROJECT_ID}/session.journal.conflict-r1.ndjson`,
+      divergentBaseRevision: 1,
+      divergentEntryCount: 2,
+    }
+
+    await useSessionStore
+      .getState()
+      .openSessionForProject(
+        PROJECT_ID,
+        diskDoc as never,
+        `/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`,
+      )
+
+    createProjectMock.mockClear()
+    const copy = await saveDivergentJournalAsCopy(PROJECT_ID, 'Recovered')
+    expect(copy).not.toBeNull()
+    expect(copy?.id).not.toBe(PROJECT_ID)
+    expect(copy?.name).toContain('(Recovered)')
+    expect(copy?.timeline?.items.map((item) => item.id)).toEqual(['clip-unsaved-local'])
+    expect(recoverSnapshotSpy).toHaveBeenCalledWith(
+      `/tmp/ws/projects/${PROJECT_ID}/session.journal.conflict-r1.ndjson`,
+    )
+    expect(createProjectMock).toHaveBeenCalledTimes(1)
+    expect(useSessionStore.getState().divergentJournal).toBeNull()
+    expect(useSessionStore.getState().revision).toBe(5)
+    expect(harness.openWithJournalSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('defers external reload while a non-optimistic command is pending and transitions to conflict once it marks dirty', async () => {
+    const harness = installMockHost(1)
+    const baseProject = makeProject(1, [makeClip('clip-a', 0, 100)])
+    diskProjectJson = JSON.stringify(baseProject)
+    await useSessionStore
+      .getState()
+      .openSessionForProject(
+        PROJECT_ID,
+        baseProject as never,
+        `/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`,
+      )
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markClean()
+
+    let releaseCommand: (() => void) | null = null
+    const sessionBridge = window.editorHost!.session!
+    vi.spyOn(sessionBridge, 'applyCommand').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseCommand = resolve
+      })
+      return {
+        revision: 2,
+        command: 'splitItems',
+        compositionId: null,
+        changes: [],
+        affectedItemIds: ['clip-a'],
+        affectedFrameRanges: [],
+      }
+    })
+
+    const reloadSpy = vi.fn(async () => 2)
+    const controller = createExternalProjectSyncController(PROJECT_ID, {
+      reloadProject: reloadSpy,
+      sleep: async () => undefined,
+    })
+
+    // Non-optimistic split command is queued while isDirty is still false.
+    const pendingSplit = useSessionStore
+      .getState()
+      .dispatchCommand(
+        { op: 'splitItems', cuts: [{ itemId: 'clip-a', frame: 50, newItemId: 'clip-b' }] },
+        { type: 'SPLIT_ITEM' },
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          useTimelineSettingsStore.getState().markDirty()
+        },
+        undefined,
+        undefined,
+        false,
+      )
+    expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(true)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+
+    // External writer advances project.json to revision 2 while the split is still in flight.
+    diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-external', 0, 80)]))
+    await controller.triggerCheck()
+    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(useExternalProjectSyncStore.getState().status).toBe('deferred')
+
+    // Once the split commits and marks dirty, the deferred check must transition to conflict, not reload.
+    for (let i = 0; i < 20 && !releaseCommand; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseCommand).not.toBeNull()
+    releaseCommand!()
+    await pendingSplit
+    await useSessionStore.getState().flush()
+    for (let i = 0; i < 20 && useExternalProjectSyncStore.getState().status !== 'conflict'; i += 1) {
+      await Promise.resolve()
+    }
+
+    expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(false)
+    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 2,
+    })
+    expect(harness.openWithJournalSpy).toHaveBeenCalledTimes(1)
+    controller.dispose()
   })
 
   it('preserves active composition when it still exists after external reload', async () => {

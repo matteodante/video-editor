@@ -2344,6 +2344,11 @@ export class EngineHost {
     return res.status as JournalStatus
   }
 
+  async recoverJournalSnapshot(journalPath: string): Promise<string> {
+    const res = await this.request({ type: 'recoverJournalSnapshot', journalPath }, 15000)
+    return String(res.projectJson ?? '')
+  }
+
   async recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number> {
     this.sessionEpoch += 1
     const clonedMedia = media ? { ...media } : undefined

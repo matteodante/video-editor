@@ -476,6 +476,42 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
           else kfs.push(parsed)
         }
       }
+    } else if (cmd.op === 'setItemEffects') {
+      const list = (compKey === '__root__'
+        ? after.timeline.items
+        : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as
+        | Array<Record<string, unknown>>
+        | undefined
+      const target = list?.find((item) => item.id === cmd.item_id)
+      if (target) {
+        const parsed = JSON.parse(cmd.effects_json) as unknown[]
+        target.effects = parsed.length > 0 ? parsed : undefined
+      }
+    } else if (cmd.op === 'removeEffect') {
+      const list = (compKey === '__root__'
+        ? after.timeline.items
+        : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as
+        | Array<Record<string, unknown>>
+        | undefined
+      const target = list?.find((item) => item.id === cmd.item_id)
+      if (target) {
+        const prev = (target.effects as Array<{ id: string }> | undefined) ?? []
+        const next = prev.filter((e) => e.id !== cmd.effect_id)
+        target.effects = next.length > 0 ? next : undefined
+      }
+    } else if (cmd.op === 'setEffectEnabled') {
+      const list = (compKey === '__root__'
+        ? after.timeline.items
+        : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as
+        | Array<Record<string, unknown>>
+        | undefined
+      const target = list?.find((item) => item.id === cmd.item_id)
+      if (target) {
+        const prev = (target.effects as Array<{ id: string; enabled: boolean }> | undefined) ?? []
+        target.effects = prev.map((e) =>
+          e.id === cmd.effect_id ? { ...e, enabled: cmd.enabled } : e,
+        )
+      }
     } else if (cmd.op === 'setTransform') {
       const list = (compKey === '__root__'
         ? after.timeline.items

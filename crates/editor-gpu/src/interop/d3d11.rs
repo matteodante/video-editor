@@ -34,7 +34,7 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter, IDXGIDevice3,
     IDXGIResource1,
 };
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 use windows::core::Interface;
 
 fn err(what: impl std::fmt::Display) -> ImportError {
@@ -311,6 +311,33 @@ fn removed_reason(fence: &ID3D12Fence) -> Option<String> {
             .GetDeviceRemovedReason()
             .err()
             .map(|e| e.to_string())
+    }
+}
+
+fn wait_fence_dx12(fence: &ID3D12Fence, value: u64) -> Result<(), ImportError> {
+    if completed(fence)? >= value {
+        return Ok(());
+    }
+    // SAFETY: manual-reset Win32 event closed by `EventHandle::drop`; `SetEventOnCompletion` signals it
+    // when the DX12 fence reaches `value` or when the DX12 device is removed.
+    let event = EventHandle(
+        unsafe { CreateEventW(None, true, false, None) }
+            .map_err(|e| err(format!("CreateEventW: {e}")))?,
+    );
+    unsafe { fence.SetEventOnCompletion(value, event.0) }
+        .map_err(|e| err(format!("SetEventOnCompletion: {e}")))?;
+    loop {
+        let waited = unsafe { WaitForSingleObject(event.0, INFINITE) };
+        if waited == WAIT_OBJECT_0 {
+            if completed(fence)? >= value {
+                return Ok(());
+            }
+            continue;
+        }
+        return Err(err(format!(
+            "WaitForSingleObject(dx12 fence) failed ({})",
+            waited.0
+        )));
     }
 }
 
@@ -1329,42 +1356,61 @@ impl ExportRing {
 
 impl Drop for ExportRing {
     fn drop(&mut self) {
-        let unknown = self.untracked.take().or_else(|| {
+        let leak_all = |ring: &ExportRing, why: &str| {
+            eprintln!(
+                "[export] the export ring's textures are leaked, the GPU may still use them: {why}"
+            );
+            for slot in &ring.slots {
+                std::mem::forget((
+                    slot.luma.clone(),
+                    slot.chroma.clone(),
+                    slot.planar_12.clone(),
+                    slot.planar_11.clone(),
+                    slot.allocator.clone(),
+                    slot.list.clone(),
+                ));
+            }
+            std::mem::forget((
+                ring.copy_queue.clone(),
+                ring.rendered.clone(),
+                ring.copied.fence11.clone(),
+                ring.copied.fence12.clone(),
+                ring.d3d11_done.fence12.clone(),
+            ));
+        };
+
+        // Phase 1: Drain the DX12 copy queue independently of D3D11 status. If only D3D11 was lost
+        // while DX12 is still executing copies, wait for the DX12 fence (or DX12 device loss)
+        // before allowing DX12 resources to drop.
+        let dx12_unknown = self.untracked.take().or_else(|| {
             self.slots.iter().find_map(|slot| {
-                wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, slot.copied)
-                    .and_then(|()| {
-                        wait_fence_with_d3d11(&self.d3d11_done.fence12, &self.d3d11, slot.read)
-                    })
+                wait_fence_dx12(&self.copied.fence12, slot.copied)
                     .err()
                     .map(|e| e.to_string())
             })
         });
-        let Some(why) = unknown else { return };
-        if removed_reason(&self.copied.fence12).is_some()
-            || d3d11_removed_reason(&self.d3d11).is_some()
-        {
+        if let Some(why) = dx12_unknown {
+            if removed_reason(&self.copied.fence12).is_some() {
+                return;
+            }
+            leak_all(self, &why);
             return;
         }
-        eprintln!(
-            "[export] the export ring's textures are leaked, the GPU may still use them: {why}"
-        );
-        for slot in &self.slots {
-            std::mem::forget((
-                slot.luma.clone(),
-                slot.chroma.clone(),
-                slot.planar_12.clone(),
-                slot.planar_11.clone(),
-                slot.allocator.clone(),
-                slot.list.clone(),
-            ));
+
+        // Phase 2: All DX12 copies have finished; now drain D3D11 reads into the encoder.
+        let d3d11_unknown = self.slots.iter().find_map(|slot| {
+            wait_fence_with_d3d11(&self.d3d11_done.fence12, &self.d3d11, slot.read)
+                .err()
+                .map(|e| e.to_string())
+        });
+        if let Some(why) = d3d11_unknown {
+            if d3d11_removed_reason(&self.d3d11).is_some()
+                || removed_reason(&self.d3d11_done.fence12).is_some()
+            {
+                return;
+            }
+            leak_all(self, &why);
         }
-        std::mem::forget((
-            self.copy_queue.clone(),
-            self.rendered.clone(),
-            self.copied.fence11.clone(),
-            self.copied.fence12.clone(),
-            self.d3d11_done.fence12.clone(),
-        ));
     }
 }
 

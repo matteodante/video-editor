@@ -95,6 +95,9 @@ export interface JournalStatus {
   readonly entryCount: number
   readonly ignoredTruncatedTail: boolean
   readonly error?: string | null
+  readonly divergentBackupPath?: string | null
+  readonly divergentBaseRevision?: number | null
+  readonly divergentEntryCount?: number | null
 }
 
 export interface TransformPatch {
@@ -1061,6 +1064,12 @@ export type EditorCommand =
       readonly item_id: string
       readonly keyframes_json?: string | null
     }
+  | {
+      readonly op: 'setItemEffects'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly effects_json: string
+    }
 
 export type RateStretchRippleModeCommand = 'always' | 'growthOnly' | 'overlapOnly' | 'none'
 
@@ -1201,6 +1210,7 @@ export const EDITOR_COMMAND_OPS = [
   'upsertComposition',
   'setAudioBusState',
   'setItemKeyframes',
+  'setItemEffects',
 ] as const satisfies readonly EditorCommandOp[]
 
 type AssertExactCommandOps<T extends never> = T
@@ -1926,6 +1936,8 @@ export interface SessionBridge {
   ): Promise<number>
   checkJournal(journalPath: string): Promise<JournalStatus>
   recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number>
+  /** Replays a journal file into canonical schema 2.1 project JSON without mutating the live session. */
+  recoverJournalSnapshot?(journalPath: string): Promise<string>
   discardJournal(journalPath: string): Promise<boolean>
   closeSession?(): Promise<void>
   /** Compiles an After Effects expression without applying it: its syntax error, or `null`. */

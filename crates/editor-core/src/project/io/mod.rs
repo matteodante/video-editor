@@ -28,6 +28,7 @@ pub use patch::{
     merge_non_engine_metadata_overlay, saved_project_json,
 };
 pub use properties::parse_binding_json;
+pub(crate) use properties::parse_effects_json;
 pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
 pub(crate) use read::{
     parse_audio_eq_json, parse_composition_json, parse_items_json, parse_tracks_json,

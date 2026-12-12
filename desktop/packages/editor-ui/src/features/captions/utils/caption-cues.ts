@@ -5,6 +5,7 @@ import type {
   TimelineItem,
   TimelineTrack,
 } from '@/types/timeline'
+import { coalesceSplitSubtitleCues, type SubtitleCueFragment } from '@/shared/utils/subtitles'
 import {
   buildCaptionTrackAbove,
   buildSubtitleSegment,
@@ -24,9 +25,28 @@ export function captionItemCues(
   fps: number,
 ): SubtitleCue[] {
   const hidden = new Set(tracks.filter((track) => track.visible === false).map((track) => track.id))
-  const cues: SubtitleCue[] = []
-  const push = (start: number, end: number, text: string) => {
-    if (end > start && text.trim().length > 0) cues.push({ start, end, text })
+  const fragments: SubtitleCueFragment[] = []
+  const push = (
+    start: number,
+    end: number,
+    text: string,
+    item: TimelineItem,
+    itemStart: number,
+    itemEnd: number,
+    mergeKey: string | null,
+  ) => {
+    if (end > start && text.trim().length > 0) {
+      fragments.push({
+        start,
+        end,
+        text,
+        trackId: item.trackId,
+        itemId: item.id,
+        itemStart,
+        itemEnd,
+        mergeKey,
+      })
+    }
   }
 
   for (const item of items) {
@@ -34,36 +54,26 @@ export function captionItemCues(
     const itemStart = item.from / fps
     const itemEnd = (item.from + item.durationInFrames) / fps
     if (item.type === 'text' && item.textRole === 'caption') {
-      push(itemStart, itemEnd, item.text)
+      const origin = item.originId?.trim()
+      push(itemStart, itemEnd, item.text, item, itemStart, itemEnd, origin ? `txt:${origin}` : null)
     } else if (item.type === 'subtitle') {
+      const origin = item.originId?.trim() ?? ''
       for (const cue of item.cues) {
+        const cueId = cue.id?.trim()
         push(
           itemStart + Math.max(0, cue.startSeconds),
           Math.min(itemEnd, itemStart + cue.endSeconds),
           cue.text,
+          item,
+          itemStart,
+          itemEnd,
+          cueId ? `sub:${origin}:${cueId}` : null,
         )
       }
     }
   }
 
-  cues.sort((a, b) => a.start - b.start || a.end - b.end)
-
-  // Cutting a clip splits any subtitle cue spanning the cut across touching pieces; merge those
-  // seamless fragments back into one cue while keeping intentional repeats separated by a gap.
-  const merged: SubtitleCue[] = []
-  for (const cue of cues) {
-    const prev = merged[merged.length - 1]
-    if (
-      prev &&
-      cue.start <= prev.end + 0.005 &&
-      prev.text.trim() === cue.text.trim()
-    ) {
-      merged[merged.length - 1] = { ...prev, end: Math.max(prev.end, cue.end) }
-    } else {
-      merged.push(cue)
-    }
-  }
-  return merged
+  return coalesceSplitSubtitleCues(fragments)
 }
 
 function fileName(path: string): string {

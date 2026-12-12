@@ -271,13 +271,26 @@ describe('layer styles and time remap through the session', () => {
     })
     await useSessionStore.getState().flush()
 
-    const upserts = sent.map((command) => upsertedItem(command, 'comp-item'))
-    expect(upserts.length).toBeGreaterThanOrEqual(3)
+    const upserts = sent
+      .filter((command) => command.op === 'upsertItems')
+      .map((command) => upsertedItem(command, 'comp-item'))
+    expect(upserts.length).toBeGreaterThanOrEqual(2)
     for (const item of upserts) {
       expect(item.layerStyles).toEqual(styles)
       expect(item.timeRemap).toBe(2.25)
     }
     expect(upserts.at(-1)?.from).toBe(30)
+    const effectCmds = sent.filter((command) => command.op === 'setItemEffects')
+    expect(effectCmds).toHaveLength(2)
+    const finalItem = useItemsStore.getState().itemById['comp-item'] as CompositionItem | undefined
+    expect(finalItem?.from).toBe(30)
+    expect(finalItem?.layerStyles).toEqual(styles)
+    expect(finalItem?.timeRemap).toBe(2.25)
+    expect(finalItem?.effects?.[0]?.effect).toMatchObject({
+      type: 'gpu-effect',
+      gpuEffectType: 'gpu-brightness',
+      params: { amount: 0.4 },
+    })
   })
 
   it('scopes the typed style ops to the sub-composition that holds the item', async () => {

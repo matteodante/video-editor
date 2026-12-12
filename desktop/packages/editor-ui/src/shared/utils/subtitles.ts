@@ -5,6 +5,69 @@ export interface SubtitleCue {
   text: string
 }
 
+export interface SubtitleCueFragment {
+  readonly start: number
+  readonly end: number
+  readonly text: string
+  readonly trackId: string
+  readonly itemId: string
+  readonly itemStart: number
+  readonly itemEnd: number
+  /** Stable key identifying fragments from the same split cue, or null when non-coalesceable. */
+  readonly mergeKey: string | null
+}
+
+/**
+ * Sorts collected subtitle/caption fragments by timeline start and coalesces seamless split
+ * fragments belonging to the same original cue on the same track across touching split items.
+ * Distinct cues on different tracks, overlapping cues, or unrelated repeats stay separate.
+ */
+export function coalesceSplitSubtitleCues(
+  fragments: readonly SubtitleCueFragment[],
+): Array<{ start: number; end: number; text: string }> {
+  const sorted = [...fragments].sort(
+    (a, b) => a.start - b.start || a.end - b.end || a.trackId.localeCompare(b.trackId),
+  )
+  interface ActiveCue {
+    start: number
+    end: number
+    text: string
+    itemId: string
+    itemEnd: number
+  }
+  const merged: ActiveCue[] = []
+  const lastByKey = new Map<string, ActiveCue>()
+  const seamToleranceSeconds = 0.005
+
+  for (const frag of sorted) {
+    const key = frag.mergeKey !== null ? `${frag.trackId}\0${frag.mergeKey}` : null
+    const prev = key !== null ? lastByKey.get(key) : undefined
+    if (
+      prev &&
+      prev.itemId !== frag.itemId &&
+      Math.abs(frag.start - prev.end) <= seamToleranceSeconds &&
+      Math.abs(frag.itemStart - prev.itemEnd) <= seamToleranceSeconds &&
+      prev.text.trim() === frag.text.trim()
+    ) {
+      prev.end = Math.max(prev.end, frag.end)
+      prev.itemId = frag.itemId
+      prev.itemEnd = frag.itemEnd
+    } else {
+      const entry: ActiveCue = {
+        start: frag.start,
+        end: frag.end,
+        text: frag.text,
+        itemId: frag.itemId,
+        itemEnd: frag.itemEnd,
+      }
+      merged.push(entry)
+      if (key !== null) lastByKey.set(key, entry)
+    }
+  }
+
+  return merged.map(({ start, end, text }) => ({ start, end, text }))
+}
+
 /**
  * SRT text for a subtitle file an export writes where no engine runs (a browser download, an export shell that
  * takes the text); the desktop app writes it with the engine's writer.

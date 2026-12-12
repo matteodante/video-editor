@@ -1083,7 +1083,13 @@
       "title": "未保存の編集を復元しますか？",
       "description": "前回のセッションジャーナルから {{count}} 件の未保存の編集が見つかりました。復元するか、破棄して最後に保存したプロジェクトを開きますか？",
       "recover": "復元",
-      "discard": "破棄"
+      "discard": "破棄",
+      "divergentTitle": "外部更新前の未保存の編集を保持しました",
+      "divergentDescription": "ディスク上のプロジェクトがリビジョン {{diskRevision}} に更新される前の、リビジョン {{baseRevision}} からの未保存の編集 {{count}} 件を保持しています。別のコピーとして保存するか、バックアップを破棄してください。",
+      "divergentSaveCopy": "復元コピーを保存",
+      "divergentCopySuffix": "復元済み",
+      "divergentSaved": "復元した編集を「{{name}}」に保存しました",
+      "divergentSaveFailed": "復元コピーの保存に失敗しました"
     },
     "externalSync": {
       "conflictTitle": "ディスク上のプロジェクトが更新されました",

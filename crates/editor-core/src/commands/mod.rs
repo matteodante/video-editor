@@ -819,6 +819,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         params: "{ itemId, keyframesJson?: string | null, compositionId? }",
         mutates_timeline: false,
     },
+    CommandMeta {
+        name: "setItemEffects",
+        domain: "effects",
+        description: "Replace an item's canonical 2.1 GPU/warp/plugin effects list without mutating clip timing or geometry",
+        params: "{ itemId, effectsJson: string, compositionId? }",
+        mutates_timeline: false,
+    },
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1344,6 +1351,12 @@ pub enum Command {
         item_id: String,
         #[serde(default)]
         keyframes_json: Option<String>,
+    },
+    SetItemEffects {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        effects_json: String,
     },
     SetTimeRemap {
         #[serde(default)]
@@ -1990,6 +2003,7 @@ impl Command {
             Self::DuplicateItems { .. } => "duplicateItems",
             Self::UpdateTransition { .. } => "updateTransition",
             Self::SetItemKeyframes { .. } => "setItemKeyframes",
+            Self::SetItemEffects { .. } => "setItemEffects",
             Self::SetTimeRemap { .. } => "setTimeRemap",
             Self::SetProjectMetadata { .. } => "setProjectMetadata",
             Self::SetMediaPath { .. } => "setMediaPath",
@@ -2103,7 +2117,8 @@ impl Command {
             | Self::MoveItems { composition_id, .. }
             | Self::DuplicateItems { composition_id, .. }
             | Self::UpdateTransition { composition_id, .. }
-            | Self::SetItemKeyframes { composition_id, .. } => composition_id.as_deref(),
+            | Self::SetItemKeyframes { composition_id, .. }
+            | Self::SetItemEffects { composition_id, .. } => composition_id.as_deref(),
             Self::ApplyJsonPatch { composition_id, .. }
             | Self::SetTimeRemap { composition_id, .. } => composition_id.as_deref(),
             Self::SetProjectMetadata { .. }
@@ -2678,6 +2693,7 @@ fn execute_with_depth(
         | Command::UpdateEffectParam { .. }
         | Command::SetEffectEnabled { .. }
         | Command::ReorderEffects { .. }
+        | Command::SetItemEffects { .. }
         | Command::SetMaskExpansion { .. }
         | Command::SetMaskBooleanMode { .. }
         | Command::AddLayerStyle { .. }
@@ -2873,6 +2889,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("compositionJson", "composition_json"),
         ("busAudioEqJson", "bus_audio_eq_json"),
         ("keyframesJson", "keyframes_json"),
+        ("effectsJson", "effects_json"),
         ("crossScope", "cross_scope"),
     ];
     FIELD_ALIASES

@@ -1083,7 +1083,13 @@
       "title": "Kaydedilmemiş düzenlemeler kurtarılsın mı?",
       "description": "Önceki oturum günlüğünde kaydedilmemiş {{count}} düzenleme bulundu. Kurtarılsın mı yoksa atılıp son kaydedilen proje mi açılsın?",
       "recover": "Kurtar",
-      "discard": "At"
+      "discard": "At",
+      "divergentTitle": "Harici güncellemeden önceki kaydedilmemiş düzenlemeler korundu",
+      "divergentDescription": "Proje diskte {{diskRevision}} revizyonuna geçmeden önce {{baseRevision}} revizyonundan {{count}} kaydedilmemiş düzenleme korundu. Ayrı bir kopya olarak kaydedin veya yedeği silin.",
+      "divergentSaveCopy": "Kurtarılan kopyayı kaydet",
+      "divergentCopySuffix": "Kurtarıldı",
+      "divergentSaved": "Kurtarılan düzenlemeler \"{{name}}\" olarak kaydedildi",
+      "divergentSaveFailed": "Kurtarılan kopya kaydedilemedi"
     },
     "externalSync": {
       "conflictTitle": "Proje diskte güncellendi",

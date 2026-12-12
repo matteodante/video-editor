@@ -461,6 +461,14 @@ fn is_plugin_effect_kind(kind: &str) -> bool {
         || kind.strip_prefix("wasm.").is_some_and(|id| !id.is_empty())
 }
 
+pub(crate) fn parse_effects_json(json: &str, what: &str) -> Result<Vec<Effect>, ProjectError> {
+    let value: Value = serde_json::from_str(json)
+        .map_err(|e| refuse(format!("{what}'s `effects` is not JSON: {e}")))?;
+    let mut wrapper = Map::new();
+    wrapper.insert("effects".to_owned(), value);
+    effects(&wrapper, what, &mut Vec::new())
+}
+
 pub(super) fn effects(
     map: &Map<String, Value>,
     what: &str,

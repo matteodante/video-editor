@@ -149,6 +149,7 @@ impl EngineApi {
         let rev = session.revision();
         let canonical = session.to_json().map_err(|e| e.to_string())?;
         let header = encode_header(rev, canonical).map_err(|e| e.to_string())?;
+        preserve_divergent_journal(&path, rev)?;
         atomic_write(&path, header.as_bytes())?;
         Ok(Self {
             session,
@@ -990,6 +991,135 @@ pub fn acquire_project_lock(path: &Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
+fn conflict_journal_stem_ext(path: &Path) -> (String, String) {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("session.journal")
+        .to_owned();
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| format!(".{s}"))
+        .unwrap_or_default();
+    (stem, ext)
+}
+
+/// Preserves an existing journal containing unrecovered local edits before `open_with_journal`
+/// resets the active journal to a newer external revision (`new_revision > base_revision`).
+///
+/// The original journal bytes are copied atomically to a non-clobbering sibling
+/// `<stem>.conflict-r<base_revision>[-N]<ext>` file so unsaved edits survive an external update
+/// followed by a crash.
+pub fn preserve_divergent_journal(
+    path: &Path,
+    new_revision: u64,
+) -> Result<Option<PathBuf>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("read existing journal {}: {e}", path.display())),
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Ok(None);
+    };
+    let Ok(decoded) = decode_journal(text) else {
+        return Ok(None);
+    };
+    let has_unsaved = !decoded.records.is_empty() || decoded.ignored_truncated_tail;
+    if !has_unsaved
+        || decoded.header.base_revision == 0
+        || new_revision <= decoded.header.base_revision
+    {
+        return Ok(None);
+    }
+    let (stem, ext) = conflict_journal_stem_ext(path);
+    let base_rev = decoded.header.base_revision;
+    let mut backup_path = path.with_file_name(format!("{stem}.conflict-r{base_rev}{ext}"));
+    if backup_path.exists() {
+        if std::fs::read(&backup_path).ok().as_deref() == Some(bytes.as_slice()) {
+            return Ok(Some(backup_path));
+        }
+        let mut suffix = 2u32;
+        loop {
+            let candidate =
+                path.with_file_name(format!("{stem}.conflict-r{base_rev}-{suffix}{ext}"));
+            if !candidate.exists() {
+                backup_path = candidate;
+                break;
+            }
+            if std::fs::read(&candidate).ok().as_deref() == Some(bytes.as_slice()) {
+                return Ok(Some(candidate));
+            }
+            suffix = suffix.saturating_add(1);
+            if suffix > 9999 {
+                return Err(format!(
+                    "too many conflict journal backups beside {}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    atomic_write(&backup_path, &bytes)?;
+    Ok(Some(backup_path))
+}
+
+/// Finds the most recent recoverable conflict journal backup saved beside `path`.
+pub fn find_divergent_journal_backup(path: &Path) -> Option<(PathBuf, u64, usize)> {
+    let parent = path.parent()?;
+    let (stem, ext) = conflict_journal_stem_ext(path);
+    let prefix = format!("{stem}.conflict-r");
+    let entries = std::fs::read_dir(parent).ok()?;
+    let mut best: Option<(std::time::SystemTime, String, PathBuf, u64, usize)> = None;
+    for entry in entries.flatten() {
+        let candidate = entry.path();
+        let Some(name) = candidate.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix(&prefix) else {
+            continue;
+        };
+        let Some(mid) = rest.strip_suffix(&ext) else {
+            continue;
+        };
+        if !mid.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&candidate) else {
+            continue;
+        };
+        let Ok(decoded) = decode_journal(&text) else {
+            continue;
+        };
+        if decoded.records.is_empty() && !decoded.ignored_truncated_tail {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        let name_owned = name.to_owned();
+        let is_newer = match &best {
+            None => true,
+            Some((best_time, best_name, _, _, _)) => {
+                (modified, &name_owned) > (*best_time, best_name)
+            }
+        };
+        if is_newer {
+            best = Some((
+                modified,
+                name_owned,
+                candidate,
+                decoded.header.base_revision,
+                decoded.records.len(),
+            ));
+        }
+    }
+    best.map(|(_, _, p, rev, count)| (p, rev, count))
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -1541,5 +1671,103 @@ mod tests {
         assert_eq!(api.revision(), 1);
         assert_eq!(api.project().width, 1280);
         assert!(api.project().color_management.is_none());
+    }
+
+    #[test]
+    fn open_with_journal_preserves_divergent_journal_and_allows_recovery() {
+        let dir = std::env::temp_dir().join(format!(
+            "editor-engine-divergent-journal-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let jpath = dir.join("session.journal.ndjson");
+
+        let v1 = r##"{
+  "schemaVersion": "2.1",
+  "revision": 1,
+  "metadata": { "width": 1280, "height": 720, "fps": 30 },
+  "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }
+}"##;
+        let mut api = EngineApi::open_with_journal(v1, &jpath, HashMap::new()).expect("open v1");
+        api.apply(
+            Command::SetProjectMetadata {
+                width: Some(1920),
+                height: Some(1080),
+                fps: None,
+                background: None,
+                master_bus_db: None,
+                working_format: None,
+                color_management: None,
+            },
+            Some(1),
+        )
+        .expect("unsaved local edit");
+        drop(api);
+        let original_journal_bytes = std::fs::read(&jpath).expect("read original journal");
+
+        // External tool advances project.json on disk to revision 5 before restart.
+        let v5 = r##"{
+  "schemaVersion": "2.1",
+  "revision": 5,
+  "metadata": { "width": 3840, "height": 2160, "fps": 30 },
+  "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }
+}"##;
+        let reopened = EngineApi::open_with_journal(v5, &jpath, HashMap::new()).expect("open v5");
+        assert_eq!(reopened.revision(), 5);
+        assert_eq!(reopened.project().width, 3840);
+        drop(reopened);
+
+        let expected_backup = dir.join("session.journal.conflict-r1.ndjson");
+        assert!(expected_backup.exists(), "divergent backup must be written");
+        assert_eq!(
+            std::fs::read(&expected_backup).expect("read backup"),
+            original_journal_bytes
+        );
+
+        let found = find_divergent_journal_backup(&jpath).expect("backup discoverable");
+        assert_eq!(found.0, expected_backup);
+        assert_eq!(found.1, 1);
+        assert_eq!(found.2, 1);
+
+        let recovered =
+            EngineApi::recover_from_journal(&expected_backup, HashMap::new()).expect("recover");
+        assert_eq!(recovered.project().width, 1920);
+        assert_eq!(recovered.project().height, 1080);
+
+        // A second divergent journal at the same base revision must not clobber the first backup.
+        let mut api2 =
+            EngineApi::open_with_journal(v1, &jpath, HashMap::new()).expect("open v1 #2");
+        api2.apply(
+            Command::SetProjectMetadata {
+                width: Some(2560),
+                height: Some(1440),
+                fps: None,
+                background: None,
+                master_bus_db: None,
+                working_format: None,
+                color_management: None,
+            },
+            Some(1),
+        )
+        .expect("unsaved local edit #2");
+        drop(api2);
+        let _ = EngineApi::open_with_journal(v5, &jpath, HashMap::new()).expect("open v5 #2");
+        let second_backup = dir.join("session.journal.conflict-r1-2.ndjson");
+        assert!(
+            second_backup.exists(),
+            "second backup must get unique suffix"
+        );
+        let recovered2 =
+            EngineApi::recover_from_journal(&second_backup, HashMap::new()).expect("recover #2");
+        assert_eq!(recovered2.project().width, 2560);
+        let recovered1_still =
+            EngineApi::recover_from_journal(&expected_backup, HashMap::new()).expect("recover #1");
+        assert_eq!(recovered1_still.project().width, 1920);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

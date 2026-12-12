@@ -129,6 +129,47 @@ describe('export subtitles', () => {
     ])
   })
 
+  it('sidecar keeps overlapping identical cues on distinct tracks separate', () => {
+    const c = {
+      fps: 30,
+      durationInFrames: 120,
+      tracks: [
+        {
+          id: 'captions-1',
+          items: [
+            {
+              id: 'a',
+              type: 'subtitle',
+              trackId: 'captions-1',
+              from: 0,
+              durationInFrames: 30,
+              source: { type: 'subtitle-import', fileName: 'a.srt' },
+              cues: [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }],
+            },
+          ],
+        },
+        {
+          id: 'captions-2',
+          items: [
+            {
+              id: 'b',
+              type: 'subtitle',
+              trackId: 'captions-2',
+              from: 15,
+              durationInFrames: 30,
+              source: { type: 'subtitle-import', fileName: 'b.srt' },
+              cues: [{ id: 'cue-1', startSeconds: 0, endSeconds: 1.0, text: 'Yes' }],
+            },
+          ],
+        },
+      ],
+    } as unknown as CompositionInputProps
+    expect(prepareSubtitleExport('sidecar', c).sidecarCues).toEqual([
+      { start: 0, end: 1.0, text: 'Yes' },
+      { start: 0.5, end: 1.5, text: 'Yes' },
+    ])
+  })
+
   it('leaves subtitle and textRole=caption items out of a native payload, keeping plain text titles (#56)', () => {
     const transcript = { id: 's1', type: 'subtitle', source: { type: 'transcript', clipId: 'c1' } }
     const imported = { id: 's2', type: 'subtitle', source: { type: 'subtitle-import', fileName: 'a.srt' } }

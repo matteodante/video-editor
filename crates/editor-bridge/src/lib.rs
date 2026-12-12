@@ -34,7 +34,10 @@ pub use playback::*;
 pub use project_ops::*;
 pub use session::*;
 
-use bridge_ops::{check_journal_recovery, discard_journal_file};
+use bridge_ops::{
+    check_journal_recovery, discard_journal_file,
+    recover_journal_snapshot as recover_journal_snapshot_file,
+};
 use editor_engine::scene::ClipStageProvider;
 use editor_gpu::color::{ColorSpaceRegistry, InputColorSpace};
 use editor_gpu::device::Gpu;
@@ -208,6 +211,9 @@ pub struct JournalStatusJs {
     pub entry_count: u32,
     pub ignored_truncated_tail: bool,
     pub error: Option<String>,
+    pub divergent_backup_path: Option<String>,
+    pub divergent_base_revision: Option<u32>,
+    pub divergent_entry_count: Option<u32>,
 }
 
 pub(crate) fn reason(e: impl std::fmt::Display) -> Error {
@@ -253,7 +259,15 @@ pub fn check_journal(journal_path: String) -> Result<JournalStatusJs> {
         entry_count: status.entry_count,
         ignored_truncated_tail: status.ignored_truncated_tail,
         error: status.error,
+        divergent_backup_path: status.divergent_backup_path,
+        divergent_base_revision: status.divergent_base_revision,
+        divergent_entry_count: status.divergent_entry_count,
     })
+}
+
+#[napi]
+pub fn recover_journal_snapshot(journal_path: String) -> Result<String> {
+    recover_journal_snapshot_file(Path::new(&journal_path)).map_err(reason)
 }
 
 #[napi]

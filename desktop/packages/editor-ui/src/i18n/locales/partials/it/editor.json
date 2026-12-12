@@ -1083,7 +1083,13 @@
       "title": "Recuperare le modifiche non salvate?",
       "description": "Trovate {{count}} modifiche non salvate dal journal della sessione precedente. Recuperarle o scartarle e aprire l’ultimo progetto salvato?",
       "recover": "Recupera",
-      "discard": "Scarta"
+      "discard": "Scarta",
+      "divergentTitle": "Modifiche non salvate conservate prima di un aggiornamento esterno",
+      "divergentDescription": "Sono state conservate {{count}} modifiche non salvate dalla revisione {{baseRevision}} prima che il progetto passasse alla revisione {{diskRevision}} su disco. Salvale in una copia separata o elimina il backup.",
+      "divergentSaveCopy": "Salva copia recuperata",
+      "divergentCopySuffix": "Recuperato",
+      "divergentSaved": "Modifiche recuperate salvate in \"{{name}}\"",
+      "divergentSaveFailed": "Impossibile salvare la copia recuperata"
     },
     "externalSync": {
       "conflictTitle": "Progetto aggiornato su disco",

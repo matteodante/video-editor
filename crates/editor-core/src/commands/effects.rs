@@ -185,6 +185,40 @@ pub(super) fn exec(
                 old_effects,
             })
         }
+        Command::SetItemEffects {
+            composition_id,
+            item_id,
+            effects_json,
+        } => {
+            let next_effects =
+                crate::project::io::parse_effects_json(effects_json, &format!("item `{item_id}`"))
+                    .map_err(|e| SessionError::Invalid {
+                        reason: e.to_string(),
+                    })?;
+            let mut seen: HashSet<&str> = HashSet::with_capacity(next_effects.len());
+            for eff in &next_effects {
+                if eff.id.trim().is_empty() {
+                    return Err(SessionError::Invalid {
+                        reason: format!("effect on `{item_id}` has empty `id`"),
+                    });
+                }
+                if !seen.insert(eff.id.as_str()) {
+                    return Err(SessionError::Invalid {
+                        reason: format!("duplicate effect `{}` on `{item_id}`", eff.id),
+                    });
+                }
+            }
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let list = find_effects_mut(tl, item_id)?;
+            let old_effects = std::mem::replace(list, next_effects);
+            delta.changes.push(ChangeKind::Effects);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreEffects {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_effects,
+            })
+        }
         Command::SetMaskExpansion {
             composition_id,
             item_id,
@@ -649,5 +683,65 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn set_item_effects_replaces_effects_without_touching_geometry_and_undoes() {
+        let project_json = json!({
+            "schemaVersion": "2.1",
+            "id": "p-eff",
+            "name": "Effects",
+            "metadata": { "fps": 30, "width": 1280, "height": 720 },
+            "timeline": {
+                "tracks": [{ "id": "t1", "name": "V1", "order": 0, "visible": true, "solo": false, "muted": false, "volume": 0.0 }],
+                "items": [{
+                    "id": "clip-1",
+                    "type": "shape",
+                    "trackId": "t1",
+                    "from": 10,
+                    "durationInFrames": 50,
+                    "shapeType": "rectangle",
+                    "fillColor": "#ffffff"
+                }],
+                "transitions": [],
+                "keyframes": []
+            }
+        })
+        .to_string();
+        let mut session = Session::from_json(&project_json, 1).expect("session");
+
+        let effects_json = json!([{
+            "id": "fx-1",
+            "enabled": true,
+            "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-brightness",
+                "params": { "amount": 0.35 }
+            }
+        }])
+        .to_string();
+        let cmd: Command = serde_json::from_value(normalize_command_json(json!({
+            "op": "setItemEffects",
+            "itemId": "clip-1",
+            "effectsJson": effects_json
+        })))
+        .expect("parse setItemEffects");
+        session.apply(cmd, Some(1)).expect("apply setItemEffects");
+
+        let layer = &session.project().timeline.layers[0];
+        assert_eq!(layer.from, 10);
+        assert_eq!(layer.duration_in_frames, 50);
+        assert_eq!(layer.effects.len(), 1);
+        assert_eq!(layer.effects[0].id, "fx-1");
+        assert_eq!(layer.effects[0].kind, "gpu-brightness");
+        assert_eq!(
+            layer.effects[0].params.get("amount"),
+            Some(&Param::Number(0.35))
+        );
+
+        session.undo(None).expect("undo setItemEffects");
+        assert!(session.project().timeline.layers[0].effects.is_empty());
+        session.redo(None).expect("redo setItemEffects");
+        assert_eq!(session.project().timeline.layers[0].effects.len(), 1);
     }
 }

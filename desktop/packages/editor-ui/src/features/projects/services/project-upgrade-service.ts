@@ -90,3 +90,67 @@ export async function createProjectUpgradeBackup(
     return backup
   }
 }
+
+/**
+ * Creates a standalone copy project populated from recovered canonical schema 2.1 JSON (for
+ * example, from a preserved divergent crash-recovery journal) and copies media associations
+ * without mutating the source project.
+ */
+export async function createRecoveredProjectCopy(
+  sourceProjectId: string,
+  recoveredProjectJson: string,
+  suffixLabel = 'Recovered',
+): Promise<Project> {
+  const sourceProject = await getProject(sourceProjectId)
+  if (!sourceProject) {
+    throw new Error(`Project not found: ${sourceProjectId}`)
+  }
+  const parsed = JSON.parse(recoveredProjectJson) as Partial<Project> & {
+    schemaVersion?: string
+    media?: Record<string, string>
+  }
+
+  const copy = duplicateProject(sourceProject)
+  copy.name = `${sourceProject.name} (${suffixLabel})`
+  copy.thumbnailId = undefined
+  copy.revision = 1
+  if (typeof parsed.schemaVersion === 'string') {
+    copy.schemaVersion = parsed.schemaVersion
+  }
+  if (parsed.metadata && typeof parsed.metadata === 'object') {
+    copy.metadata = { ...copy.metadata, ...parsed.metadata }
+  }
+  if (parsed.timeline && typeof parsed.timeline === 'object') {
+    copy.timeline = { ...(copy.timeline ?? {}), ...parsed.timeline }
+  }
+
+  await createProject(copy)
+
+  const associatedMediaIds: string[] = []
+  try {
+    const mediaIds = await getProjectMediaIds(sourceProjectId)
+    for (const mediaId of mediaIds) {
+      await associateMediaWithProject(copy.id, mediaId)
+      associatedMediaIds.push(mediaId)
+    }
+  } catch (error) {
+    for (const mediaId of associatedMediaIds) {
+      try {
+        await removeMediaFromProject(copy.id, mediaId)
+      } catch (cleanupError) {
+        logger.warn(
+          `Failed to remove recovered copy media association ${mediaId} during rollback`,
+          cleanupError,
+        )
+      }
+    }
+    try {
+      await deleteProject(copy.id)
+    } catch (cleanupError) {
+      logger.warn(`Failed to roll back recovered copy project ${copy.id}`, cleanupError)
+    }
+    throw error
+  }
+
+  return copy
+}
