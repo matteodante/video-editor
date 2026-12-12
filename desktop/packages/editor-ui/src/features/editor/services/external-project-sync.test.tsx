@@ -739,6 +739,61 @@ describe('external project sync', () => {
     controller.dispose()
   })
 
+  it('aborts an in-flight automatic external reload when a keyframe drag transaction starts during async hydration', async () => {
+    installMockHost(1)
+    const baseProject = makeProject(1, [makeClip('clip-a', 0, 100)])
+    diskProjectJson = JSON.stringify(baseProject)
+    await useSessionStore
+      .getState()
+      .openSessionForProject(
+        PROJECT_ID,
+        baseProject as never,
+        `/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`,
+      )
+    useItemsStore.getState().setTracks([makeTrack()])
+    useItemsStore.getState().setItems([makeClip('clip-a', 0, 100)])
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markClean()
+
+    let releaseResolvePath: ((p: string) => void) | null = null
+    const origResolvePath = window.editorHost!.workspace!.resolvePath
+    window.editorHost!.workspace!.resolvePath = vi.fn(async (rel: string) => {
+      if (rel.endsWith('session.journal.ndjson')) {
+        return await new Promise<string>((resolve) => {
+          releaseResolvePath = resolve
+        })
+      }
+      return origResolvePath(rel)
+    })
+
+    const controller = createExternalProjectSyncController(PROJECT_ID, {
+      sleep: async () => undefined,
+    })
+
+    diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-external', 0, 80)]))
+    const checkPromise = controller.triggerCheck()
+    for (let i = 0; i < 20 && !releaseResolvePath; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseResolvePath).not.toBeNull()
+
+    // Start an interactive keyframe drag transaction (beginTransaction, isDirty still false).
+    useSessionStore.getState().beginTransaction()
+    useItemsStore.getState()._updateItem('clip-a', { from: 23 })
+
+    releaseResolvePath!(`/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`)
+    await checkPromise
+
+    // Reload must have aborted and deferred without overwriting the active transaction preview!
+    expect(useSessionStore.getState().transactionDepth).toBe(1)
+    expect(useItemsStore.getState().itemById['clip-a']?.from).toBe(23)
+    expect(useItemsStore.getState().itemById['clip-external']).toBeUndefined()
+    expect(useExternalProjectSyncStore.getState().status).toBe('deferred')
+
+    useSessionStore.getState().cancelTransaction()
+    controller.dispose()
+  })
+
   it('defers external reload while a non-optimistic command is pending and transitions to conflict once it marks dirty', async () => {
     const harness = installMockHost(1)
     const baseProject = makeProject(1, [makeClip('clip-a', 0, 100)])

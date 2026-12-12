@@ -308,6 +308,10 @@ let unsubRecoveryBridge: (() => void) | null = null
 let pendingBridgeTasks = 0
 /** Non-optimistic (Rust-authoritative) commands queued or running whose projection has not yet landed. */
 let pendingAuthoritativeCommands = 0
+/** Monotonic count of non-optimistic commands (`!hasOptimisticMutation`, `undo`, `redo`) applied in Rust. */
+let authoritativeAppliedSeq = 0
+/** Latest `authoritativeAppliedSeq` whose engine state has been projected into UI stores. */
+let projectedAuthoritativeSeq = 0
 /**
  * True while the stores may lag the session: a command was applied but skipped its projection
  * because a newer mutation had started. The task that drains the bridge queue re-projects.
@@ -621,20 +625,41 @@ function commandContainsUpsertItems(command: EditorCommand): boolean {
   return false
 }
 
-function frozenUpsertBaseRevision(
+interface UpsertProjectionGuard {
+  readonly queuedProjectedRev: number | null
+  readonly queuedAuthSeq: number
+}
+
+function captureUpsertProjectionGuard(
   command: EditorCommand,
   explicitBaseRevision?: number,
-): number | undefined {
+): UpsertProjectionGuard | null {
   if (explicitBaseRevision !== undefined || !commandContainsUpsertItems(command)) {
-    return undefined
+    return null
   }
-  const projectionLagging =
-    pendingAuthoritativeCommands > 0 ||
-    projectionStale ||
-    (lastProjectedRevision !== null &&
-      lastAcceptedRevision !== null &&
-      lastProjectedRevision !== lastAcceptedRevision)
-  return projectionLagging ? (lastProjectedRevision ?? lastAcceptedRevision ?? undefined) : undefined
+  const hasUnprojectedAuthoritative = projectedAuthoritativeSeq < authoritativeAppliedSeq
+  if (pendingAuthoritativeCommands === 0 && !hasUnprojectedAuthoritative) {
+    return null
+  }
+  return {
+    queuedProjectedRev: lastProjectedRevision,
+    queuedAuthSeq: authoritativeAppliedSeq,
+  }
+}
+
+function resolveBaseRevisionWithGuard(
+  explicitBaseRevision: number | undefined,
+  guard: UpsertProjectionGuard | null,
+): number | undefined {
+  if (explicitBaseRevision !== undefined) return explicitBaseRevision
+  if (
+    guard &&
+    (authoritativeAppliedSeq !== guard.queuedAuthSeq ||
+      projectedAuthoritativeSeq < authoritativeAppliedSeq)
+  ) {
+    return guard.queuedProjectedRev ?? lastProjectedRevision ?? 0
+  }
+  return lastAcceptedRevision ?? undefined
 }
 
 function deriveConflictJournalPath(journalPath: string, baseRevision: number): string {
@@ -697,6 +722,7 @@ async function reprojectStaleSession(): Promise<void> {
   if (!bridge || !settled()) return
   const epoch = mutationEpoch
   const gen = sessionGeneration
+  const seqBeforeFetch = authoritativeAppliedSeq
   try {
     let json: string
     let rev: number | null = lastAcceptedRevision
@@ -724,6 +750,7 @@ async function reprojectStaleSession(): Promise<void> {
     const projected = projectSessionOrThrow(json, currentMeta)
     projectionStale = false
     lastAcceptedDoc = projected
+    projectedAuthoritativeSeq = Math.max(projectedAuthoritativeSeq, seqBeforeFetch)
     if (rev !== null) {
       lastAcceptedRevision = rev
       lastProjectedRevision = rev
@@ -883,6 +910,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     options?: { syncDepth?: boolean },
   ): Promise<number | null> => {
     const startGen = sessionGeneration
+    const seqBeforeFetch = authoritativeAppliedSeq
     try {
       const compId = activeCompositionArg(get().activeContextKey)
       let revision: number
@@ -908,6 +936,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         projectionStale = false
         lastAcceptedDoc = projected
         lastProjectedRevision = revision
+        projectedAuthoritativeSeq = Math.max(projectedAuthoritativeSeq, seqBeforeFetch)
       } catch (projErr) {
         projectionStale = true
         lastAcceptedDoc = null
@@ -969,6 +998,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       lastAcceptedDoc = doc
       lastAcceptedRevision = rev
       lastProjectedRevision = rev
+      projectedAuthoritativeSeq = authoritativeAppliedSeq
       if (get().sessionRefusal !== null) set({ sessionRefusal: null })
       return rev
     } catch (err) {
@@ -1064,6 +1094,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       lastAcceptedDoc = doc
       lastAcceptedRevision = revision
       lastProjectedRevision = revision
+      projectedAuthoritativeSeq = authoritativeAppliedSeq
       set((state) => ({
         sessionOpen: true,
         sessionRefusal: null,
@@ -1088,6 +1119,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       lastAcceptedDoc = projected
       lastAcceptedRevision = event.revision
       lastProjectedRevision = event.revision
+      projectedAuthoritativeSeq = authoritativeAppliedSeq
       set((state) => {
         const undoEntries = syncEntriesToEngineDepth(state.undoEntries, event.undoDepth)
         const redoEntries = syncEntriesToEngineDepth(state.redoEntries, event.redoDepth)
@@ -1243,7 +1275,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const queuedGen = sessionGeneration
         const queuedAtRefusalEpoch = refusalEpoch
         const tracksAuthoritative = !options?.optimisticApply
-        const frozenBaseRevision = frozenUpsertBaseRevision(finalCmd)
+        const upsertGuard = captureUpsertProjectionGuard(finalCmd)
         if (tracksAuthoritative) pendingAuthoritativeCommands += 1
         void enqueueBridgeTask(async () => {
           try {
@@ -1272,7 +1304,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           try {
             delta = await bridge.applyCommand(
               finalCmd,
-              frozenBaseRevision ?? lastAcceptedRevision ?? undefined,
+              resolveBaseRevisionWithGuard(undefined, upsertGuard),
               resolvedMedia,
             )
           } catch (err) {
@@ -1300,6 +1332,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           }
           if (queuedGen !== sessionGeneration) return
           lastAcceptedRevision = delta.revision
+          if (tracksAuthoritative) authoritativeAppliedSeq += 1
+          const seqAfterApply = authoritativeAppliedSeq
           const applyDeferredSubmitUi = () => {
             if (options?.afterCommitUi) {
               const before = uiChanged ? beforeUi : captureMarkerInOutSnapshot()
@@ -1345,6 +1379,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               projectionStale = false
               lastAcceptedDoc = projected
               lastProjectedRevision = delta.revision
+              projectedAuthoritativeSeq = Math.max(projectedAuthoritativeSeq, seqAfterApply)
               set({
                 revision: delta.revision,
                 lastCommittedDoc: projected,
@@ -1416,7 +1451,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const queuedGen = sessionGeneration
       const queuedAtRefusalEpoch = refusalEpoch
       const tracksAuthoritative = !hasOptimisticMutation
-      const frozenBaseRevision = frozenUpsertBaseRevision(command, baseRevision)
+      const upsertGuard = captureUpsertProjectionGuard(command, baseRevision)
       if (tracksAuthoritative) pendingAuthoritativeCommands += 1
       return enqueueBridgeTask(async () => {
         try {
@@ -1437,8 +1472,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const startRecoveryEpoch = recoveryEpoch
         let delta: SessionDelta
         try {
-          const effectiveBaseRevision =
-            baseRevision ?? frozenBaseRevision ?? lastAcceptedRevision ?? undefined
+          const effectiveBaseRevision = resolveBaseRevisionWithGuard(baseRevision, upsertGuard)
           delta = await bridge.applyCommand(command, effectiveBaseRevision, media)
         } catch (err) {
           if (queuedGen !== sessionGeneration) return null
@@ -1464,6 +1498,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         if (queuedGen !== sessionGeneration) return null
         if (recoveryEpoch !== startRecoveryEpoch) {
           lastAcceptedRevision = delta.revision
+          if (tracksAuthoritative) authoritativeAppliedSeq += 1
           lastAcceptedDoc = null
           projectionStale = true
           if (delta.splitOrigins && delta.splitOrigins.length > 0) {
@@ -1495,6 +1530,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           return delta
         }
         lastAcceptedRevision = delta.revision
+        if (tracksAuthoritative) authoritativeAppliedSeq += 1
+        const seqAfterApply = authoritativeAppliedSeq
         if (delta.splitOrigins && delta.splitOrigins.length > 0) {
           const autoSeed = {
             itemsById: seedSplitCuts(
@@ -1565,6 +1602,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             projectionStale = false
             lastAcceptedDoc = projected
             lastProjectedRevision = delta.revision
+            projectedAuthoritativeSeq = Math.max(projectedAuthoritativeSeq, seqAfterApply)
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -1610,6 +1648,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     beginTransaction: () => {
       const current = get().transactionDepth
       if (current === 0) {
+        mutationEpoch += 1
         resetTransactionBuffers()
         transactionStartDoc = get().lastCommittedDoc ?? buildCanonicalProjectSnapshot()
         transactionStartMeta = captureUiDisplayMeta()
@@ -1690,7 +1729,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           const ticket = ++editsWithoutSession
           const queuedGen = sessionGeneration
           const queuedAtRefusalEpoch = refusalEpoch
-          const frozenBaseRevision = frozenUpsertBaseRevision(finalCmd)
+          const upsertGuard = captureUpsertProjectionGuard(finalCmd)
           void enqueueBridgeTask(async () => {
             if (queuedGen !== sessionGeneration) return
             if (!get().sessionOpen) {
@@ -1717,7 +1756,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             try {
               delta = await bridge.applyCommand(
                 finalCmd,
-                frozenBaseRevision ?? lastAcceptedRevision ?? undefined,
+                resolveBaseRevisionWithGuard(undefined, upsertGuard),
                 resolvedMedia,
               )
             } catch (err) {
@@ -1796,6 +1835,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
                 projectionStale = false
                 lastAcceptedDoc = projected
                 lastProjectedRevision = delta.revision
+                projectedAuthoritativeSeq = authoritativeAppliedSeq
                 set({
                   revision: delta.revision,
                   lastCommittedDoc: projected,
@@ -1991,6 +2031,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           }
           if (queuedGen !== sessionGeneration) return
           lastAcceptedRevision = delta.revision
+          authoritativeAppliedSeq += 1
+          const seqAfterUndo = authoritativeAppliedSeq
           set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
           if (mutationEpoch !== myEpoch || get().transactionDepth > 0) {
             if (popped.uiCompanion) {
@@ -2041,6 +2083,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             projectionStale = false
             lastAcceptedDoc = projected
             lastProjectedRevision = delta.revision
+            projectedAuthoritativeSeq = Math.max(projectedAuthoritativeSeq, seqAfterUndo)
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -2164,6 +2207,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           }
           if (queuedGen !== sessionGeneration) return
           lastAcceptedRevision = delta.revision
+          authoritativeAppliedSeq += 1
+          const seqAfterRedo = authoritativeAppliedSeq
           set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
           if (mutationEpoch !== myEpoch || get().transactionDepth > 0) {
             if (popped.uiCompanion) {
@@ -2214,6 +2259,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             projectionStale = false
             lastAcceptedDoc = projected
             lastProjectedRevision = delta.revision
+            projectedAuthoritativeSeq = Math.max(projectedAuthoritativeSeq, seqAfterRedo)
             set({
               revision: delta.revision,
               lastCommittedDoc: projected,
@@ -2429,6 +2475,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         lastAcceptedDoc = projected
         lastAcceptedRevision = recoveredRevision
         lastProjectedRevision = recoveredRevision
+        projectedAuthoritativeSeq = authoritativeAppliedSeq
         invalidateSessionEvaluations()
         useTimelineSettingsStore.getState().markDirty()
         set((state) => {
@@ -2611,6 +2658,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       resetTransactionBuffers()
       projectionStale = false
       pendingAuthoritativeCommands = 0
+      projectedAuthoritativeSeq = authoritativeAppliedSeq
       refusedOpen = null
       editsWithoutSession = 0
       refusalEpoch = 0

@@ -1252,10 +1252,20 @@ export class ExternalReloadAbortedError extends Error {
   }
 }
 
-export async function hydrateTimelineStoresFromProject(
+interface PreparedTimelineHydration {
+  project: Project
+  hasTracks: boolean
+  mediaLifecycle: ReturnType<typeof getEditorExtensions>['mediaLifecycle']
+  sortedTracks: Array<ProjectTimeline['tracks'][number]>
+  sanitizedInOutPoints: { inPoint: number | null; outPoint: number | null }
+  hydratedItems: TimelineItem[]
+  hydratedCompositions: SubComposition[]
+}
+
+async function prepareTimelineHydration(
   project: Project,
   options?: { shouldAbort?: () => boolean },
-): Promise<boolean> {
+): Promise<PreparedTimelineHydration | null> {
   const hasTracks = Boolean(project.timeline && project.timeline.tracks?.length > 0)
   const mediaLifecycle = getEditorExtensions().mediaLifecycle
   const withDefaultLabel = (items: TimelineItem[]): TimelineItem[] =>
@@ -1265,7 +1275,7 @@ export async function hydrateTimelineStoresFromProject(
     }))
 
   // Phase A: perform all async hydration before mutating any store so an aborted external reload
-  // never leaves partial state or wipes an edit that started during hydration.
+  // never leaves partial state or wipes an edit or drag that started during hydration.
   let sortedTracks: Array<ProjectTimeline['tracks'][number]> = []
   let sanitizedInOutPoints: { inPoint: number | null; outPoint: number | null } = {
     inPoint: null,
@@ -1304,11 +1314,11 @@ export async function hydrateTimelineStoresFromProject(
     const reverseHydrated = await reverseConformService.hydrateItems(
       withDefaultLabel((t.items || []) as TimelineItem[]),
     )
-    if (options?.shouldAbort?.()) return false
+    if (options?.shouldAbort?.()) return null
     hydratedItems = mediaLifecycle?.hydrateTimelineItems
       ? await mediaLifecycle.hydrateTimelineItems(reverseHydrated)
       : reverseHydrated
-    if (options?.shouldAbort?.()) return false
+    if (options?.shouldAbort?.()) return null
 
     if (t.compositions && t.compositions.length > 0) {
       hydratedCompositions = await Promise.all(
@@ -1353,11 +1363,32 @@ export async function hydrateTimelineStoresFromProject(
           }
         }),
       )
-      if (options?.shouldAbort?.()) return false
+      if (options?.shouldAbort?.()) return null
     }
   }
 
-  if (options?.shouldAbort?.()) return false
+  if (options?.shouldAbort?.()) return null
+  return {
+    project,
+    hasTracks,
+    mediaLifecycle,
+    sortedTracks,
+    sanitizedInOutPoints,
+    hydratedItems,
+    hydratedCompositions,
+  }
+}
+
+function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): void {
+  const {
+    project,
+    hasTracks,
+    mediaLifecycle,
+    sortedTracks,
+    sanitizedInOutPoints,
+    hydratedItems,
+    hydratedCompositions,
+  } = prepared
 
   // Phase B: synchronous atomic store commit (zero awaits).
   useCompositionNavigationStore.getState().resetToRoot()
@@ -1446,6 +1477,15 @@ export async function hydrateTimelineStoresFromProject(
   )
 
   useSessionStore.getState().clearHistory()
+}
+
+export async function hydrateTimelineStoresFromProject(
+  project: Project,
+  options?: { shouldAbort?: () => boolean },
+): Promise<boolean> {
+  const prepared = await prepareTimelineHydration(project, options)
+  if (!prepared || options?.shouldAbort?.()) return false
+  commitPreparedTimelineHydration(prepared)
   return true
 }
 
@@ -1635,11 +1675,17 @@ export async function reloadTimelineFromExternalProject(
   try {
     await useSessionStore.getState().flush()
     const startMutationEpoch = getSessionMutationEpoch()
-    const hasLocalEdit = () =>
-      Boolean(options?.abortIfLocalEdited) &&
-      (getSessionMutationEpoch() !== startMutationEpoch ||
+    const hasLocalEdit = () => {
+      if (!options?.abortIfLocalEdited) return false
+      const session = useSessionStore.getState()
+      return (
+        getSessionMutationEpoch() !== startMutationEpoch ||
         useTimelineSettingsStore.getState().isDirty ||
-        useSessionStore.getState().hasPendingBridgeTasks)
+        session.hasPendingBridgeTasks ||
+        session.transactionDepth > 0 ||
+        Boolean(useSelectionStore.getState().dragState?.isDragging)
+      )
+    }
 
     if (hasLocalEdit()) {
       throw new ExternalReloadAbortedError()
@@ -1656,6 +1702,15 @@ export async function reloadTimelineFromExternalProject(
       throw new ExternalReloadAbortedError()
     }
 
+    const prepared = await prepareTimelineHydration(project, {
+      shouldAbort: hasLocalEdit,
+    })
+    if (!prepared || hasLocalEdit()) {
+      throw new ExternalReloadAbortedError()
+    }
+
+    // Everything from here through invoking `openSessionForProject` (which bumps `sessionGeneration`
+    // before its first await) runs in a single synchronous turn with zero microtask gaps.
     const playbackBefore = usePlaybackStore.getState()
     const wasPlaying = playbackBefore.isPlaying
     const prevFrame = playbackBefore.currentFrame
@@ -1664,15 +1719,8 @@ export async function reloadTimelineFromExternalProject(
     const prevBreadcrumbs = [...useCompositionNavigationStore.getState().breadcrumbs]
     const prevSelectedItemIds = [...useSelectionStore.getState().selectedItemIds]
 
-    const hydrated = await hydrateTimelineStoresFromProject(project, {
-      shouldAbort: hasLocalEdit,
-    })
-    if (!hydrated) {
-      throw new ExternalReloadAbortedError()
-    }
+    commitPreparedTimelineHydration(prepared)
 
-    // Everything from here through starting `openSessionForProject` runs synchronously (zero awaits),
-    // so no local edit can interleave between hydrating stores and opening the new session revision.
     if (wasPlaying) {
       playbackBefore.pause()
       if (!usePreviewBridgeStore.getState().requestRedraw) {

@@ -11,6 +11,7 @@ import { useProjectStore } from '@/features/timeline/deps/projects'
 import { useItemsStore } from './items-store'
 import { useMarkersStore } from './markers-store'
 import { useCompositionsStore } from './compositions-store'
+import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useTransitionsStore } from './transitions-store'
 import { isTimelineProjectionStale, useSessionStore } from './session-store'
 import {
@@ -105,6 +106,7 @@ function installBridge(applyCommand: SessionBridge['applyCommand'], items: unkno
 }
 
 beforeEach(() => {
+  useCompositionNavigationStore.getState().resetToRoot()
   useSessionStore.getState().resetSession()
   useProjectStore.getState().setCurrentProject({
     id: 'proj-dispatch',
@@ -1156,6 +1158,173 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect((staleErr as Error).name).toBe('RevisionConflictError')
 
     // Zero overlap: left stays [0, 50], right stays [50, 100].
+    expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
+    expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
+    expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)
+  })
+
+  it('allows consecutive optimistic upsertItems (12 -> 25 during projectJson) without false revision conflicts', async () => {
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        sourceDuration: 300,
+        sourceFps: 30,
+      }),
+    ])
+    useTransitionsStore.getState().setTransitions([])
+    useCompositionsStore.getState().setCompositions([])
+    useMarkersStore.getState().setMarkers([])
+    installTestSessionBridge()
+    useSessionStore.getState().resetSession()
+    await useSessionStore
+      .getState()
+      .openSessionForProject('proj-opt-seq', buildCanonicalProjectSnapshot()!, '/journal-opt-seq', {})
+    const bridge = window.editorHost!.session!
+    const rawApply = bridge.applyCommand.bind(bridge)
+    const rawProjectJson = bridge.projectJson.bind(bridge)
+
+    let currentRev = 1
+    let holdFirstProjectJson = false
+    let releaseFirstProjectJson: ((json: string) => void) | null = null
+    bridge.applyCommand = vi.fn(async (cmd, baseRevision, media) => {
+      if (baseRevision !== undefined && baseRevision !== currentRev) {
+        throw new Error(`revision conflict: expected ${baseRevision}, found ${currentRev}`)
+      }
+      const delta = await rawApply(cmd, baseRevision, media)
+      currentRev = delta.revision
+      return delta
+    })
+    bridge.projectJson = vi.fn(async () => {
+      const json = await rawProjectJson()
+      if (holdFirstProjectJson) {
+        holdFirstProjectJson = false
+        return await new Promise<string>((resolve) => {
+          releaseFirstProjectJson = resolve
+        })
+      }
+      return json
+    })
+
+    const styleId = addLayerStyle('c1', 'dropShadow')!
+    await useSessionStore.getState().flush()
+    // Re-arm hold for the first updateLayerStyle's projectJson().
+    holdFirstProjectJson = true
+
+    updateLayerStyle('c1', styleId, { distance: 18 })
+    for (let i = 0; i < 20 && !releaseFirstProjectJson; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseFirstProjectJson).not.toBeNull()
+
+    // Second consecutive optimistic edit while the first's projectJson() is still in flight.
+    updateLayerStyle('c1', styleId, { distance: 25 })
+    releaseFirstProjectJson!(await rawProjectJson())
+    await useSessionStore.getState().flush()
+
+    const finalStyle = useItemsStore.getState().itemById['c1']?.layerStyles?.find((s) => s.id === styleId)
+    expect(finalStyle?.distance).toBe(25)
+  })
+
+  it('rejects stale upsertItems queued behind a split while openWithJournal() is still in flight', async () => {
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        sourceDuration: 300,
+        sourceFps: 30,
+      }),
+    ])
+    useTransitionsStore.getState().setTransitions([])
+    useCompositionsStore.getState().setCompositions([])
+    useMarkersStore.getState().setMarkers([])
+    installTestSessionBridge()
+    useSessionStore.getState().resetSession()
+    const bridge = window.editorHost!.session!
+    const rawOpen = bridge.openWithJournal.bind(bridge)
+    const rawApply = bridge.applyCommand.bind(bridge)
+    const rawProjectJson = bridge.projectJson.bind(bridge)
+
+    let releaseOpen: (() => void) | null = null
+    let currentRev = 1
+    bridge.openWithJournal = vi.fn(async (json, jpath, media) => {
+      await new Promise<void>((resolve) => {
+        releaseOpen = resolve
+      })
+      currentRev = await rawOpen(json, jpath, media)
+      return currentRev
+    })
+    bridge.applyCommand = vi.fn(async (cmd, baseRevision, media) => {
+      const typed = (typeof cmd === 'string' ? JSON.parse(cmd) : cmd) as EditorCommand
+      if (baseRevision !== undefined && baseRevision !== currentRev) {
+        throw new Error(`revision conflict: expected ${baseRevision}, found ${currentRev}`)
+      }
+      if (typed.op === 'splitItems') {
+        const splitDoc = JSON.parse(await rawProjectJson()) as {
+          timeline: { items: Array<Record<string, unknown>> }
+        }
+        const left = splitDoc.timeline.items.find((i) => i.id === 'c1')!
+        left.durationInFrames = 50
+        splitDoc.timeline.items.push({ ...left, id: 'c1-right', from: 50, durationInFrames: 50 })
+        const delta = await rawApply(
+          {
+            op: 'upsertItems',
+            items_json: JSON.stringify(splitDoc.timeline.items),
+            repair_transitions: false,
+          },
+          baseRevision,
+          media,
+        )
+        currentRev = delta.revision
+        return delta
+      }
+      const delta = await rawApply(typed, baseRevision, media)
+      currentRev = delta.revision
+      return delta
+    })
+
+    // Start opening session (openWithJournal is suspended; lastProjectedRevision is still null).
+    const openPromise = useSessionStore
+      .getState()
+      .openSessionForProject('proj-open-race', buildCanonicalProjectSnapshot()!, '/journal-open-race', {})
+    for (let i = 0; i < 20 && !releaseOpen; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseOpen).not.toBeNull()
+
+    // Queue split (non-optimistic) and then stale upsertItems (100f) BEFORE openWithJournal resolves.
+    useSessionStore.getState().submitTypedCommand(
+      { op: 'splitItems', cuts: [{ itemId: 'c1', frame: 50, newItemId: 'c1-right' }] },
+      { type: 'SPLIT_ITEM' },
+    )
+    const staleClip = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
+    useSessionStore.getState().submitTypedCommand(
+      { op: 'upsertItems', items_json: JSON.stringify([staleClip]), repair_transitions: false },
+      { type: 'UPDATE_LAYER_STYLE' },
+      { optimisticApply: () => undefined },
+    )
+
+    releaseOpen!()
+    await openPromise
+    await useSessionStore.getState().flush()
+
+    // Stale upsertItems must have been rejected instead of overwriting c1 back to 100f.
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)
