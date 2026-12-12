@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import {
   classifySessionError,
+  isRevisionConflictError,
   isTransportSessionError,
   ProjectionError,
   type EditorCommand,
@@ -191,6 +192,8 @@ let rebaseEpoch = 0
 let pendingDirectCommands = 0
 /** Last canonical doc accepted by the engine (in TS snapshot shape) for rebasing queued edits after a refusal or direct command. */
 let lastAcceptedDoc: CanonicalProjectDoc | null = null
+/** Last authoritative revision confirmed by Rust `Session`, sent as `baseRevision` on outgoing commands. */
+let lastAcceptedRevision: number | null = null
 
 type KeyedRecord = { id?: string; itemId?: string; [field: string]: unknown }
 
@@ -570,6 +573,7 @@ async function reprojectStaleSession(): Promise<void> {
     projectionStale = false
     lastAcceptedDoc = projected
     useSessionStore.setState({
+      ...(lastAcceptedRevision !== null ? { revision: lastAcceptedRevision } : {}),
       lastCommittedDoc: projected,
       displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
     })
@@ -696,6 +700,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         lastAcceptedDoc = null
         console.error('[useSessionStore] projection failed during resync:', projErr)
       }
+      lastAcceptedRevision = revision
       set((state) => {
         const undoEntries =
           undoDepth !== null ? trimEntriesToEngineDepth(state.undoEntries, undoDepth) : state.undoEntries
@@ -748,6 +753,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const rev = await bridge.openWithJournal(JSON.stringify(doc), journalPath, media)
       refusedOpen = null
       lastAcceptedDoc = doc
+      lastAcceptedRevision = rev
       if (get().sessionRefusal !== null) set({ sessionRefusal: null })
       return rev
     } catch (err) {
@@ -761,6 +767,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         throw classified
       }
       refusedOpen = { journalPath, media }
+      lastAcceptedRevision = null
       set({ sessionOpen: false, sessionRefusal: sessionRefusalReason(classified) })
       throw classified
     }
@@ -879,7 +886,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         }
         let commandToSend = typedCmd
         let appliedAfterDoc = afterDoc
-        const needsRebase =
+        let needsRebase =
           queuedAtRefusalEpoch !== refusalEpoch ||
           queuedAtRebaseEpoch !== rebaseEpoch ||
           hadPendingDirect
@@ -922,23 +929,76 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         }
         let delta: SessionDelta
         try {
-          delta = await bridge.applyCommand(commandToSend, undefined, media)
+          delta = await bridge.applyCommand(commandToSend, lastAcceptedRevision ?? undefined, media)
         } catch (err) {
-          const classified = classifySessionError(err)
+          let classified = classifySessionError(err)
           if (isTransportSessionError(classified)) {
             await tryResyncSessionFromEngine(bridge)
             return
           }
-          // Genuine engine refusal: record the refusal epoch so edits queued behind this one
-          // cannot partially re-apply refused items, drop its undo step, and tell the user.
-          refusalEpoch += 1
-          lastAcceptedDoc ??= baseDoc
-          dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-          projectionStale = true
-          notifyRefusedChange(classified)
-          return
+          if (isRevisionConflictError(classified)) {
+            // Rust moved ahead (e.g. an external edit or recovery): fetch the authoritative doc,
+            // rebase disjoint changes once, and retry with the fresh revision.
+            try {
+              let freshJson: string
+              let freshRev: number | null = classified.actual ?? null
+              if (bridge.snapshot) {
+                const snap = await bridge.snapshot(activeComp ?? undefined)
+                freshJson = snap.projectJson
+                freshRev = snap.revision
+              } else {
+                freshJson = await bridge.projectJson()
+                if (typeof bridge.revision === 'function') {
+                  freshRev = await bridge.revision()
+                }
+              }
+              const freshDoc = JSON.parse(freshJson) as CanonicalProjectDoc
+              lastAcceptedDoc = freshDoc
+              if (freshRev !== null) lastAcceptedRevision = freshRev
+              rebaseEpoch += 1
+              needsRebase = true
+              const rebased = rebaseQueuedEdit(baseDoc, afterDoc, freshDoc, command, activeComp, false)
+              if (!rebased) {
+                refusalEpoch += 1
+                dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+                projectionStale = true
+                if (lastAcceptedRevision !== null) set({ revision: lastAcceptedRevision })
+                notifyRefusedChange(classified)
+                return
+              }
+              commandToSend = rebased.command
+              appliedAfterDoc = rebased.afterDoc
+              delta = await bridge.applyCommand(
+                commandToSend,
+                lastAcceptedRevision ?? undefined,
+                media,
+              )
+            } catch (retryErr) {
+              classified = classifySessionError(retryErr)
+              if (isTransportSessionError(classified)) {
+                await tryResyncSessionFromEngine(bridge)
+                return
+              }
+              refusalEpoch += 1
+              lastAcceptedDoc ??= baseDoc
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              projectionStale = true
+              notifyRefusedChange(classified)
+              return
+            }
+          } else {
+            // Genuine engine refusal: record the refusal epoch so edits queued behind this one
+            // cannot partially re-apply refused items, drop its undo step, and tell the user.
+            refusalEpoch += 1
+            lastAcceptedDoc ??= baseDoc
+            dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+            projectionStale = true
+            notifyRefusedChange(classified)
+            return
+          }
         }
         lastAcceptedDoc = appliedAfterDoc
+        lastAcceptedRevision = delta.revision
         set({ revision: delta.revision })
         if (needsRebase) {
           projectionStale = true
@@ -1007,6 +1067,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     markSessionOpened: (doc, revision) => {
       refusedOpen = null
       lastAcceptedDoc = doc
+      lastAcceptedRevision = revision
       set((state) => ({
         sessionOpen: true,
         sessionRefusal: null,
@@ -1027,6 +1088,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const projected = projectSessionOrThrow(event.projectJson, currentMeta)
       projectionStale = false
       lastAcceptedDoc = projected
+      lastAcceptedRevision = event.revision
       set((state) => {
         const undoEntries = syncEntriesToEngineDepth(state.undoEntries, event.undoDepth)
         const redoEntries = syncEntriesToEngineDepth(state.redoEntries, event.redoDepth)
@@ -1082,7 +1144,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         try {
           let delta: SessionDelta
           try {
-            delta = await bridge.applyCommand(command, baseRevision, media)
+            const effectiveBaseRevision = baseRevision ?? lastAcceptedRevision ?? undefined
+            delta = await bridge.applyCommand(command, effectiveBaseRevision, media)
           } catch (err) {
             const classified = classifySessionError(err)
             if (isTransportSessionError(classified)) {
@@ -1090,9 +1153,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               throw classified
             }
             dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+            if (isRevisionConflictError(classified)) {
+              rebaseEpoch += 1
+              await tryResyncSessionFromEngine(bridge)
+            }
             throw classified
           }
           rebaseEpoch += 1
+          lastAcceptedRevision = delta.revision
           set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
           if (mutationEpoch === cmdEpoch) {
             let json: string
@@ -1288,6 +1356,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               throw classified
             }
             rebaseEpoch += 1
+            lastAcceptedRevision = delta.revision
             set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
             if (mutationEpoch !== myEpoch) {
               projectionStale = true
@@ -1418,6 +1487,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
               throw classified
             }
             rebaseEpoch += 1
+            lastAcceptedRevision = delta.revision
             set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
             if (mutationEpoch !== myEpoch) {
               projectionStale = true
@@ -1465,6 +1535,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       return enqueueBridgeTask(async () => {
         if (!get().sessionOpen) return null
         const rev = await bridge.saveProject(destination, uiMetadataJson)
+        lastAcceptedRevision = rev
         set({ revision: rev })
         return rev
       })
@@ -1479,6 +1550,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       ensureRecoveryListener(bridge)
       const currentMeta = captureUiDisplayMeta()
       if (!bridge) {
+        lastAcceptedRevision = null
         invalidateSessionEvaluations()
         set({
           activeJournalPath: journalPath,
@@ -1493,6 +1565,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const status = await bridge.checkJournal(journalPath)
       const hasPending = status.exists && status.recoverable && status.entryCount > 0
       refusedOpen = null
+      lastAcceptedRevision = null
       invalidateSessionEvaluations()
       set({
         activeJournalPath: journalPath,
@@ -1521,6 +1594,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     checkJournalForProject: async (projectId, journalPath, media) => {
       const bridge = getSessionBridge()
       if (!bridge) {
+        lastAcceptedRevision = null
         invalidateSessionEvaluations()
         set({ activeJournalPath: journalPath, pendingRecovery: null })
         return null
@@ -1540,6 +1614,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             journalPath,
             media ?? doc.media,
           )
+          lastAcceptedRevision = rev
           set({ revision: rev })
         })
       }
@@ -1578,6 +1653,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const projected = projectSessionOrThrow(json, currentMeta)
         projectionStale = false
         lastAcceptedDoc = projected
+        lastAcceptedRevision = recoveredRevision
         invalidateSessionEvaluations()
         set((state) => {
           const undoEntries = syncEntriesToEngineDepth(state.undoEntries, recoveredUndoDepth)
@@ -1641,6 +1717,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       rebaseEpoch = 0
       pendingDirectCommands = 0
       lastAcceptedDoc = null
+      lastAcceptedRevision = null
       invalidateSessionEvaluations()
       set({
         revision: 0,

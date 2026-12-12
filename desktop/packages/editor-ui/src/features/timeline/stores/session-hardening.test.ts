@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  classifySessionError,
+  isRevisionConflictError,
+  RevisionConflictError,
+  type SessionBridge,
+} from '@editor/host-bridge'
 import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
 import {
   buildTypedCommandFromDiff,
@@ -971,5 +977,160 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     useSessionStore.getState().rollbackTransaction()
     expect(useSessionStore.getState().transactionDepth).toBe(0)
     await expect(settleTimelineSnapshot()).resolves.toBeUndefined()
+  })
+
+  it('classifies Rust and IPC revision conflicts into typed RevisionConflictError', () => {
+    const coreErr = classifySessionError(new Error('revision conflict: expected 4, actual 7'))
+    expect(coreErr).toBeInstanceOf(RevisionConflictError)
+    expect(isRevisionConflictError(coreErr)).toBe(true)
+    if (isRevisionConflictError(coreErr)) {
+      expect(coreErr.expected).toBe(4)
+      expect(coreErr.actual).toBe(7)
+    }
+
+    const engineIpcErr = classifySessionError(
+      new Error(
+        `Error invoking remote method 'editor:session:applyCommand': Error: revision conflict: expected 2, found 5 ({"code":"revisionConflict","expected":2,"actual":5})`,
+      ),
+    )
+    expect(isRevisionConflictError(engineIpcErr)).toBe(true)
+    if (isRevisionConflictError(engineIpcErr)) {
+      expect(engineIpcErr.expected).toBe(2)
+      expect(engineIpcErr.actual).toBe(5)
+    }
+  })
+
+  it('sends lastAcceptedRevision as baseRevision on commitDocDiff and rebases disjoint external conflicts', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
+      makeTimelineVideoItem({ id: 'clip-2', trackId: 'track-1', from: 60, durationInFrames: 30 }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const receivedBaseRevisions: Array<number | undefined> = []
+    const originalApply = bridge.applyCommand.bind(bridge)
+    let engineRev = 1
+    let injectConflict = false
+    let externalDocJson: string | null = null
+
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, baseRevision, media) => {
+      receivedBaseRevisions.push(baseRevision)
+      if (injectConflict && baseRevision !== engineRev) {
+        throw new Error(`revision conflict: expected ${baseRevision}, actual ${engineRev}`)
+      }
+      const delta = await originalApply(command, baseRevision, media)
+      if (externalDocJson) {
+        // Mirror Rust having applied the rebased edit onto the external doc.
+        const merged = JSON.parse(externalDocJson) as {
+          timeline: { items: Array<Record<string, unknown>> }
+        }
+        const live = JSON.parse(await originalProjectJson()) as {
+          timeline: { items: Array<Record<string, unknown>> }
+        }
+        const liveClip1 = live.timeline.items.find((i) => i.id === 'clip-1')
+        const mergedClip1 = merged.timeline.items.find((i) => i.id === 'clip-1')
+        if (liveClip1 && mergedClip1) mergedClip1.from = liveClip1.from
+        externalDocJson = JSON.stringify(merged)
+      }
+      engineRev = delta.revision
+      return delta
+    })
+    const originalProjectJson = bridge.projectJson.bind(bridge)
+    vi.spyOn(bridge, 'projectJson').mockImplementation(async () => {
+      if (externalDocJson) return externalDocJson
+      return originalProjectJson()
+    })
+    vi.spyOn(bridge, 'snapshot').mockImplementation(async () => ({
+      revision: engineRev,
+      projectJson: externalDocJson ?? (await originalProjectJson()),
+      undoDepth: 1,
+      redoDepth: 0,
+    }))
+
+    // Consecutive local edits pass authoritative baseRevision (1, then 2).
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-1', { from: 10 })
+    })
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-1', { from: 20 })
+    })
+    await useSessionStore.getState().flush()
+    expect(receivedBaseRevisions).toEqual([1, 2])
+    expect(engineRev).toBe(3)
+
+    // External actor mutates clip-2 and bumps engineRev from 3 -> 5.
+    const externalDoc = JSON.parse(await originalProjectJson()) as {
+      timeline: { items: Array<Record<string, unknown>> }
+    }
+    const extClip2 = externalDoc.timeline.items.find((i) => i.id === 'clip-2')!
+    extClip2.from = 120
+    externalDocJson = JSON.stringify(externalDoc)
+    engineRev = 5
+    injectConflict = true
+
+    // Local user edits disjoint clip-1 -> first attempt hits conflict (expected 3, actual 5),
+    // fetches fresh snapshot, rebases clip-1 onto external doc, retries with baseRevision 5, succeeds!
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-1', { from: 25 })
+    })
+    await useSessionStore.getState().flush()
+
+    expect(receivedBaseRevisions).toEqual([1, 2, 3, 5])
+    expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(25)
+    expect(useItemsStore.getState().itemById['clip-2']?.from).toBe(120)
+
+    // Now test conflicting edit on clip-2 where external actor also moved clip-2 (rev 6 -> 8).
+    externalDoc.timeline.items.find((i) => i.id === 'clip-2')!.from = 200
+    externalDocJson = JSON.stringify(externalDoc)
+    engineRev = 8
+
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-2', { from: 90 })
+    })
+    await useSessionStore.getState().flush()
+
+    // Conflicting edit is dropped and UI re-projects Rust's authoritative clip-2 (from: 200).
+    expect(useItemsStore.getState().itemById['clip-2']?.from).toBe(200)
+    expect(useSessionStore.getState().revision).toBe(8)
+  })
+
+  it('sends lastAcceptedRevision on dispatchCommand by default and resyncs UI on RevisionConflictError', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session! as SessionBridge
+    const receivedBase: Array<number | undefined> = []
+
+    const authoritativeDoc = JSON.parse(await bridge.projectJson()) as {
+      timeline: { items: Array<Record<string, unknown>> }
+    }
+    authoritativeDoc.timeline.items[0]!.from = 77
+    const authoritativeJson = JSON.stringify(authoritativeDoc)
+
+    vi.spyOn(bridge, 'applyCommand').mockImplementationOnce(async (_cmd, baseRevision) => {
+      receivedBase.push(baseRevision)
+      throw new Error(`revision conflict: expected ${baseRevision}, actual 9`)
+    })
+    vi.spyOn(bridge, 'snapshot').mockResolvedValueOnce({
+      revision: 9,
+      projectJson: authoritativeJson,
+      undoDepth: 2,
+      redoDepth: 0,
+    })
+
+    await expect(
+      useSessionStore.getState().dispatchCommand(
+        { op: 'moveItem', item_id: 'clip-1', new_from: 15 },
+        { type: 'MOVE_ITEM' },
+      ),
+    ).rejects.toBeInstanceOf(RevisionConflictError)
+
+    expect(receivedBase).toEqual([1])
+    expect(useSessionStore.getState().revision).toBe(9)
+    expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(77)
+    expect(useSessionStore.getState().undoEntries).toHaveLength(0)
   })
 })

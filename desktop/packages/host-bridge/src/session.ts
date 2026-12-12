@@ -1493,6 +1493,7 @@ export interface SessionSnapshot {
 
 export type SessionErrorKind =
   | 'engine_refusal'
+  | 'revision_conflict'
   | 'projection'
   | 'transport_timeout'
   | 'worker_exited'
@@ -1504,9 +1505,15 @@ export type SessionErrorKind =
 export function stripSessionErrorPrefix(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
   return raw
-    .replace(/^(?:(?:EngineRefusalError|TransportTimeoutError|WorkerExitedError|ProjectionError|Error):\s*)+/, '')
+    .replace(
+      /^(?:(?:EngineRefusalError|RevisionConflictError|TransportTimeoutError|WorkerExitedError|ProjectionError|Error):\s*)+/,
+      '',
+    )
     .replace(/^Error invoking remote method '[^']*':\s*/, '')
-    .replace(/^(?:(?:EngineRefusalError|TransportTimeoutError|WorkerExitedError|ProjectionError|Error):\s*)+/, '')
+    .replace(
+      /^(?:(?:EngineRefusalError|RevisionConflictError|TransportTimeoutError|WorkerExitedError|ProjectionError|Error):\s*)+/,
+      '',
+    )
     .trim()
 }
 
@@ -1517,6 +1524,20 @@ export class EngineRefusalError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'EngineRefusalError'
+  }
+}
+
+/** Optimistic concurrency rejection: Rust Session revision advanced past `expected`. */
+export class RevisionConflictError extends Error {
+  readonly kind = 'revision_conflict' as const
+  readonly expected?: number
+  readonly actual?: number
+
+  constructor(message: string, options?: ErrorOptions & { expected?: number; actual?: number }) {
+    super(message, options)
+    this.name = 'RevisionConflictError'
+    this.expected = options?.expected
+    this.actual = options?.actual
   }
 }
 
@@ -1558,6 +1579,7 @@ export class WorkerExitedError extends Error {
 
 export type SessionError =
   | EngineRefusalError
+  | RevisionConflictError
   | ProjectionError
   | TransportTimeoutError
   | WorkerExitedError
@@ -1568,6 +1590,12 @@ export function isTransportSessionError(
   return error instanceof TransportTimeoutError || error instanceof WorkerExitedError
 }
 
+export function isRevisionConflictError(error: unknown): error is RevisionConflictError {
+  return error instanceof RevisionConflictError
+}
+
+const REVISION_CONFLICT_RE = /revision conflict:\s*expected\s+(\d+),\s*(?:actual|found)\s+(\d+)/i
+
 /**
  * Classifies an error from a session bridge call (including errors stringified across Electron IPC)
  * into a typed `SessionError` subclass.
@@ -1575,6 +1603,7 @@ export function isTransportSessionError(
 export function classifySessionError(error: unknown): SessionError {
   if (
     error instanceof EngineRefusalError ||
+    error instanceof RevisionConflictError ||
     error instanceof ProjectionError ||
     error instanceof TransportTimeoutError ||
     error instanceof WorkerExitedError
@@ -1599,6 +1628,12 @@ export function classifySessionError(error: unknown): SessionError {
   }
   if (/^ProjectionError:\s*/.test(afterIpc)) {
     return new ProjectionError(clean, options)
+  }
+  const conflictMatch = REVISION_CONFLICT_RE.exec(clean)
+  if (/^RevisionConflictError:\s*/.test(afterIpc) || conflictMatch !== null) {
+    const expected = conflictMatch ? Number(conflictMatch[1]) : undefined
+    const actual = conflictMatch ? Number(conflictMatch[2]) : undefined
+    return new RevisionConflictError(clean, { ...options, expected, actual })
   }
   return new EngineRefusalError(clean, options)
 }
