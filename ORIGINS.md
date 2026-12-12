@@ -231,6 +231,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/effects/components/layer-styles/` | `v2` | Layer Styles section: add menu of absent kinds, per-style switch, remove, colour, position and keyframable number rows, with render and locale specs |
 | `desktop/packages/editor-ui/src/shared/utils/native-transcript.ts` | `v2` | stored transcripts as the engine reads them, engine pauses, and the transcription error kinds |
 | `desktop/packages/editor-ui/src/shared/utils/native-transcript.test.ts` | `v2` | Vitest specs for the transcript conversion and error kinds |
+| `desktop/packages/editor-ui/src/shared/utils/matroska-subtitles.test.ts` | `v2` | Vitest specs for Matroska unknown-size EBML streaming subtitle extraction |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-prompts.ts` | `v2` | store of the model download and over-budget prompts a transcription job awaits |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-prompt-host.tsx` | `v2` | the model download prompt (opt-in download, byte progress, cancel, checksum failures) and the over-budget prompt |
 | `desktop/packages/editor-ui/src/features/media-library/transcription/transcription-messages.ts` | `v2` | user-facing messages for transcription failures |

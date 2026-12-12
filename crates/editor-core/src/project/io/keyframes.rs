@@ -585,18 +585,25 @@ pub(super) fn parse_keyframe(
     };
     let spatial = match ko.get("spatial").filter(|v| !v.is_null()) {
         Some(s) => {
-            let s = kf_object(s, what)?;
-            kf_warn_unknown(
-                s,
-                &["inTangent", "outTangent", "continuous"],
-                what,
-                warnings,
-            );
-            Some(Spatial {
-                in_tangent: kf_pair(s.get("inTangent"), what)?,
-                out_tangent: kf_pair(s.get("outTangent"), what)?,
-                continuous: s.get("continuous").and_then(Value::as_bool),
-            })
+            if !matches!(kind, PropertyKind::Vec2 | PropertyKind::Vec3) {
+                warnings.push(format!(
+                    "{what}: ignoring spatial tangents on non-vector property ({kind:?})"
+                ));
+                None
+            } else {
+                let s = kf_object(s, what)?;
+                kf_warn_unknown(
+                    s,
+                    &["inTangent", "outTangent", "continuous"],
+                    what,
+                    warnings,
+                );
+                Some(Spatial {
+                    in_tangent: kf_pair(s.get("inTangent"), what)?,
+                    out_tangent: kf_pair(s.get("outTangent"), what)?,
+                    continuous: s.get("continuous").and_then(Value::as_bool),
+                })
+            }
         }
         None => None,
     };
@@ -877,7 +884,9 @@ pub(super) fn keyframe_to_value(k: &UnifiedKeyframe) -> Value {
         }
         m.insert("temporalEase".into(), Value::Object(te));
     }
-    if let Some(sp) = &k.spatial {
+    if let Some(sp) = &k.spatial
+        && matches!(k.value, PropertyValue::Vec2(_) | PropertyValue::Vec3(_))
+    {
         let mut sm = Map::new();
         if let Some(it) = sp.in_tangent {
             sm.insert("inTangent".into(), json!([it[0], it[1]]));

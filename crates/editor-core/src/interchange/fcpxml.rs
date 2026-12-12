@@ -733,11 +733,15 @@ pub fn export_fcpxml(
                         ..
                     } => {
                         let sr = to_rate(sanitize_fps(clip.source_fps.unwrap_or(fps)));
+                        let sp = clip
+                            .timing
+                            .speed
+                            .filter(|s| s.is_finite() && *s > 0.0)
+                            .unwrap_or(1.0);
                         let ss = RationalSec::from_frames(
                             clip.span_source_start.round().max(0.0) as i64,
                             sr,
                         );
-                        let sp = clip.timing.speed.unwrap_or(1.0);
                         if clip.timing.speed_curve.is_some() {
                             warnings.push(InterchangeWarning::warning(
                                 "speed_ramp_approximated",
@@ -860,10 +864,17 @@ pub fn export_fcpxml(
     }
 
     let find_anchor = |anchors: &[SpineAnchor], frame: i64| -> usize {
-        anchors
+        if let Some(idx) = anchors
             .iter()
             .position(|a| frame >= a.tl_start && frame < a.tl_end)
-            .unwrap_or(0)
+        {
+            return idx;
+        }
+        if frame < anchors.first().map_or(0, |a| a.tl_start) {
+            0
+        } else {
+            anchors.len().saturating_sub(1)
+        }
     };
 
     // Attach secondary video tracks (lane = +1, +2, ...)
@@ -906,7 +917,10 @@ pub fn export_fcpxml(
                             media_ref_map.get(media_id).cloned().unwrap_or_default(),
                             sr,
                             ss,
-                            clip.timing.speed.unwrap_or(1.0),
+                            clip.timing
+                                .speed
+                                .filter(|s| s.is_finite() && *s > 0.0)
+                                .unwrap_or(1.0),
                             embedded_audio.volume,
                             embedded_audio.fade_in.0,
                             embedded_audio.fade_out.0,
@@ -1000,7 +1014,11 @@ pub fn export_fcpxml(
                 src_start,
                 src_rate,
                 proj_rate,
-                item.speed,
+                if item.speed.is_finite() && item.speed > 0.0 {
+                    item.speed
+                } else {
+                    1.0
+                },
                 item.volume,
                 item.fade_in.0,
                 item.fade_out.0,

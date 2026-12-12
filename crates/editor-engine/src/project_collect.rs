@@ -189,6 +189,34 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
     strip_windows_verbatim_prefix(base)
 }
 
+fn is_windows_reserved_stem(stem: &str) -> bool {
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
     let raw = path
         .file_name()
@@ -197,17 +225,27 @@ fn sanitize_filename(path: &Path, fallback_stem: &str) -> String {
         .trim();
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
-        if ch == '/' || ch == '\\' || ch == '\0' || ch == ':' || ch.is_control() {
+        if matches!(
+            ch,
+            '/' | '\\' | '\0' | ':' | '<' | '>' | '"' | '|' | '?' | '*'
+        ) || ch.is_control()
+        {
             out.push('_');
         } else {
             out.push(ch);
         }
     }
-    let trimmed = out.trim_matches('.');
-    if trimmed.is_empty() {
-        fallback_stem.to_owned()
+    // Windows silently strips trailing dots and spaces, which causes invalid paths or collisions.
+    let trimmed = out.trim_end_matches(['.', ' ']);
+    if trimmed.trim_matches('.').is_empty() {
+        return fallback_stem.to_owned();
+    }
+    let clean = trimmed.to_owned();
+    let first_stem = clean.split('.').next().unwrap_or("");
+    if is_windows_reserved_stem(first_stem) {
+        format!("_{clean}")
     } else {
-        out
+        clean
     }
 }
 
@@ -341,13 +379,47 @@ fn atomic_write_text(path: &Path, text: &str) -> Result<(), String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("create dir `{}`: {e}", parent.display()))?;
     }
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
-    fs::write(&tmp, text.as_bytes()).map_err(|e| format!("write temp `{}`: {e}", tmp.display()))?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
+    let seq = crate::proxy::next_tmp_seq();
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("project");
+    let tmp = path.with_file_name(format!("{file_name}.tmp.{}.{seq}", std::process::id()));
+    let write_res = (|| -> Result<(), String> {
+        let mut f =
+            fs::File::create(&tmp).map_err(|e| format!("create temp `{}`: {e}", tmp.display()))?;
+        f.write_all(text.as_bytes())
+            .map_err(|e| format!("write temp `{}`: {e}", tmp.display()))?;
+        f.sync_all()
+            .map_err(|e| format!("sync temp `{}`: {e}", tmp.display()))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
     }
-    fs::rename(&tmp, path)
-        .map_err(|e| format!("rename `{}` -> `{}`: {e}", tmp.display(), path.display()))
+    let max_attempts: usize = if cfg!(windows) { 6 } else { 1 };
+    for attempt in 0..max_attempts {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                let transient = cfg!(windows)
+                    && (err.kind() == std::io::ErrorKind::PermissionDenied
+                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)));
+                if transient && attempt + 1 < max_attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1)));
+                    continue;
+                }
+                let _ = fs::remove_file(&tmp);
+                return Err(format!(
+                    "rename `{}` -> `{}`: {err}",
+                    tmp.display(),
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Resolves every relative path stored in a collected `Project::media` map against `collected_dir`.
@@ -1365,5 +1437,24 @@ mod tests {
         assert!(parsed.media.contains_key("m-oob"));
 
         let _ = fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn sanitize_filename_handles_windows_forbidden_chars_trailing_dots_and_reserved_names() {
+        assert_eq!(
+            sanitize_filename(Path::new(r#"bad<name>:"|?*.mp4"#), "clip"),
+            "bad_name______.mp4"
+        );
+        assert_eq!(
+            sanitize_filename(Path::new("trailing...   "), "clip"),
+            "trailing"
+        );
+        assert_eq!(sanitize_filename(Path::new("CON.mp4"), "clip"), "_CON.mp4");
+        assert_eq!(sanitize_filename(Path::new("nul"), "clip"), "_nul");
+        assert_eq!(
+            sanitize_filename(Path::new("com9.wav"), "clip"),
+            "_com9.wav"
+        );
+        assert_eq!(sanitize_filename(Path::new("..."), "fallback"), "fallback");
     }
 }

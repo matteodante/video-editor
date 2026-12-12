@@ -1567,7 +1567,11 @@ pub fn export_aaf(
                             fps,
                         )
                         .max(0),
-                        speed: embedded_audio.speed,
+                        speed: if embedded_audio.speed.is_finite() && embedded_audio.speed > 0.0 {
+                            embedded_audio.speed
+                        } else {
+                            1.0
+                        },
                         volume_db: embedded_audio.volume,
                         fade_in_sec: embedded_audio.fade_in.0,
                         fade_out_sec: embedded_audio.fade_out.0,

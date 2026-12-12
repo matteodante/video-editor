@@ -94,14 +94,17 @@ pub(crate) enum Scene3dUndo {
     RemoveAddedCamera {
         composition_id: Option<String>,
         camera_id: String,
+        old_last_end: i64,
     },
     RestoreCamera {
         composition_id: Option<String>,
         camera: Box<Camera3D>,
+        old_last_end: i64,
     },
     RemoveAddedNull3d {
         composition_id: Option<String>,
         item_id: String,
+        old_last_end: i64,
     },
 }
 
@@ -262,11 +265,19 @@ pub(super) fn exec(
                 })?,
             };
             let tl = timeline_mut(project, composition_id.as_deref())?;
-            if tl.cameras.iter().any(|c| c.id == *id) {
+            if super::timeline::has_item_id(tl, id) {
                 return Err(SessionError::Invalid {
-                    reason: format!("camera `{id}` already exists"),
+                    reason: format!("item `{id}` already exists"),
                 });
             }
+            if let Some(tid) = track_id
+                && !tl.tracks.iter().any(|t| t.id == *tid)
+            {
+                return Err(SessionError::NotFound {
+                    what: format!("track `{tid}`"),
+                });
+            }
+            let old_last_end = tl.last_end;
             let track = track_id
                 .clone()
                 .or_else(|| tl.tracks.first().map(|t| t.id.clone()))
@@ -310,6 +321,7 @@ pub(super) fn exec(
                 Scene3dUndo::RemoveAddedCamera {
                     composition_id: composition_id.clone(),
                     camera_id: id.clone(),
+                    old_last_end,
                 },
             )))
         }
@@ -331,6 +343,7 @@ pub(super) fn exec(
                 check_vec3_finite(v, "rotation")?;
             }
             let tl = timeline_mut(project, composition_id.as_deref())?;
+            let old_last_end = tl.last_end;
             let cam = tl
                 .cameras
                 .iter_mut()
@@ -423,6 +436,7 @@ pub(super) fn exec(
             }
             *cam = next;
             let span = (cam.from, cam.from + cam.duration_in_frames);
+            super::timeline::recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Transforms);
             delta.affected_item_ids.push(camera_id.clone());
             delta.affected_frame_ranges.push(span);
@@ -430,6 +444,7 @@ pub(super) fn exec(
                 Scene3dUndo::RestoreCamera {
                     composition_id: composition_id.clone(),
                     camera: Box::new(old_camera),
+                    old_last_end,
                 },
             )))
         }
@@ -468,11 +483,12 @@ pub(super) fn exec(
                     what: format!("track `{track_id}`"),
                 });
             }
-            if tl.layers.iter().any(|l| l.id == *id) {
+            if super::timeline::has_item_id(tl, id) {
                 return Err(SessionError::Invalid {
                     reason: format!("item `{id}` already exists"),
                 });
             }
+            let old_last_end = tl.last_end;
             let mut t3 = Transform3D {
                 is_3d: true,
                 ..Transform3D::default()
@@ -527,6 +543,7 @@ pub(super) fn exec(
                 Scene3dUndo::RemoveAddedNull3d {
                     composition_id: composition_id.clone(),
                     item_id: id.clone(),
+                    old_last_end,
                 },
             )))
         }
@@ -621,9 +638,12 @@ pub(super) fn apply_inverse(
         Scene3dUndo::RemoveAddedCamera {
             composition_id,
             camera_id,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.cameras.retain(|c| c.id != *camera_id);
+            tl.keyframes.remove(camera_id);
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
@@ -638,6 +658,7 @@ pub(super) fn apply_inverse(
         Scene3dUndo::RestoreCamera {
             composition_id,
             camera,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             if let Some(existing) = tl.cameras.iter_mut().find(|c| c.id == camera.id) {
@@ -645,6 +666,7 @@ pub(super) fn apply_inverse(
             } else {
                 tl.cameras.push((**camera).clone());
             }
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
@@ -659,9 +681,13 @@ pub(super) fn apply_inverse(
         Scene3dUndo::RemoveAddedNull3d {
             composition_id,
             item_id,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.layers.retain(|l| l.id != *item_id);
+            tl.keyframes.remove(item_id);
+            tl.extrusions.remove(item_id);
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),

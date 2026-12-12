@@ -997,24 +997,53 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
     }
+    let seq = crate::proxy::next_tmp_seq();
     let tmp_name = format!(
-        "{}.tmp.{}",
+        "{}.tmp.{}.{seq}",
         path.file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("project"),
-        std::process::id()
+        std::process::id(),
     );
     let tmp_path = path.with_file_name(tmp_name);
-    {
+    let write_res = (|| -> Result<(), String> {
         let mut file = std::fs::File::create(&tmp_path)
             .map_err(|e| format!("create temp file {}: {e}", tmp_path.display()))?;
         file.write_all(bytes)
             .map_err(|e| format!("write temp file {}: {e}", tmp_path.display()))?;
         file.sync_all()
             .map_err(|e| format!("sync temp file {}: {e}", tmp_path.display()))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
     }
-    std::fs::rename(&tmp_path, path)
-        .map_err(|e| format!("rename {} -> {}: {e}", tmp_path.display(), path.display()))
+    // Never remove `path` before renaming: on Windows `std::fs::rename` replaces existing files
+    // atomically, and transient sharing/permission errors from AV or file watchers are resolved
+    // by retrying without leaving `path` delete-pending or lost.
+    let max_attempts: usize = if cfg!(windows) { 6 } else { 1 };
+    for attempt in 0..max_attempts {
+        match std::fs::rename(&tmp_path, path) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                let transient = cfg!(windows)
+                    && (err.kind() == std::io::ErrorKind::PermissionDenied
+                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)));
+                if transient && attempt + 1 < max_attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1)));
+                    continue;
+                }
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(format!(
+                    "rename {} -> {}: {err}",
+                    tmp_path.display(),
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn append_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {

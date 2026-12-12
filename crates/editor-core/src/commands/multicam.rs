@@ -50,15 +50,17 @@ fn recompute_last_end(tl: &mut Timeline) {
     for a in &tl.audio {
         last = last.max(a.from.saturating_add(a.duration_in_frames));
     }
+    for c in &tl.cameras {
+        last = last.max(c.from.saturating_add(c.duration_in_frames));
+    }
+    for l in &tl.lights {
+        last = last.max(l.from.saturating_add(l.duration_in_frames));
+    }
     tl.last_end = last;
 }
 
 fn has_item_id(tl: &Timeline, id: &str) -> bool {
-    tl.layers.iter().any(|l| l.id == id)
-        || tl.masks.iter().any(|m| m.id == id)
-        || tl.controllers.iter().any(|c| c.id == id)
-        || tl.adjustments.iter().any(|a| a.id == id)
-        || tl.audio.iter().any(|a| a.id == id)
+    super::timeline::has_item_id(tl, id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -406,10 +408,21 @@ fn exec_create(
     if !replace_item_ids.is_empty() {
         tl.layers
             .retain(|l| !replace_item_ids.iter().any(|id| id == &l.id));
+        tl.masks
+            .retain(|m| !replace_item_ids.iter().any(|id| id == &m.id));
+        tl.controllers
+            .retain(|c| !replace_item_ids.iter().any(|id| id == &c.id));
+        tl.adjustments
+            .retain(|a| !replace_item_ids.iter().any(|id| id == &a.id));
         tl.audio
             .retain(|a| !replace_item_ids.iter().any(|id| id == &a.id));
+        tl.cameras
+            .retain(|c| !replace_item_ids.iter().any(|id| id == &c.id));
+        tl.lights
+            .retain(|l| !replace_item_ids.iter().any(|id| id == &l.id));
         for id in replace_item_ids {
             tl.keyframes.remove(id);
+            tl.extrusions.remove(id);
         }
         tl.transitions.retain(|t| {
             !replace_item_ids
@@ -458,7 +471,7 @@ fn exec_create(
         linked_group_id: None,
         origin_id: None,
     });
-    recompute_last_end(tl);
+    super::timeline::recompute_timeline_derived(tl);
 
     delta.changes.push(ChangeKind::Composition);
     delta.changes.push(ChangeKind::Items);
@@ -606,8 +619,36 @@ fn exec_flatten(
         });
     }
 
-    // Remove the multicam composition layer itself.
+    // Validate all generated flattened item IDs before mutating the timeline.
+    let mut planned_ids = Vec::with_capacity(segments.len() * 2 + 1);
+    for (idx, seg) in segments.iter().enumerate() {
+        planned_ids.push(format!("{prefix}-flat-v{idx}"));
+        if matches!(seq.audio_mode, MulticamAudioMode::FollowVideo)
+            && audio_track_id.is_some()
+            && seq.angles[seg.angle_index].audio_enabled
+        {
+            planned_ids.push(format!("{prefix}-flat-a{idx}"));
+        }
+    }
+    if let MulticamAudioMode::LockedAngle { angle_index } = seq.audio_mode
+        && seq.angles[angle_index].audio_enabled
+    {
+        planned_ids.push(format!("{prefix}-flat-a-locked"));
+    }
+    for cand in &planned_ids {
+        if cand != item_id && has_item_id(tl, cand) {
+            return Err(SessionError::Invalid {
+                reason: format!("flattened item id `{cand}` collides with an existing item"),
+            });
+        }
+    }
+
+    // Remove the multicam composition layer itself and its associated keyframes/transitions/extrusions.
     tl.layers.retain(|l| l.id != item_id);
+    tl.keyframes.remove(item_id);
+    tl.extrusions.remove(item_id);
+    tl.transitions
+        .retain(|t| t.left_clip_id != item_id && t.right_clip_id != item_id);
 
     let mut created_ids = Vec::with_capacity(segments.len() + 1);
     let separate_audio = audio_track_id.is_some();
@@ -716,22 +757,25 @@ fn exec_flatten(
             }
         }
     }
-    recompute_last_end(tl);
+    super::timeline::recompute_timeline_derived(tl);
 
     // Drop the backing multicam composition if no remaining layer references it.
     let mut removed_compositions = Vec::new();
     if let Some(cid) = backing_comp_id {
-        let still_referenced = project
-            .timeline
-            .layers
-            .iter()
-            .any(|l| matches!(&l.content, Content::Composition { id, .. } if id == &cid))
-            || project.compositions.iter().any(|(other_id, c)| {
-                other_id != &cid
-                    && c.timeline.layers.iter().any(
-                        |l| matches!(&l.content, Content::Composition { id, .. } if id == &cid),
-                    )
-            });
+        let refs_comp = |tl: &Timeline| {
+            tl.layers
+                .iter()
+                .any(|l| matches!(&l.content, Content::Composition { id, .. } if id == &cid))
+                || tl
+                    .audio
+                    .iter()
+                    .any(|a| a.composition_id.as_deref() == Some(cid.as_str()))
+        };
+        let still_referenced = refs_comp(&project.timeline)
+            || project
+                .compositions
+                .iter()
+                .any(|(other_id, c)| other_id != &cid && refs_comp(&c.timeline));
         if !still_referenced && let Some(comp) = project.compositions.remove(&cid) {
             removed_compositions.push((cid, Some(comp)));
             delta.changes.push(ChangeKind::Composition);

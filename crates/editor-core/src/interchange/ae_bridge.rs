@@ -18,8 +18,7 @@ use crate::interchange::{
     MAX_INTERCHANGE_INPUT_BYTES, TimelineMarker, file_url_to_path, sanitize_fps,
 };
 use crate::keyframes::{
-    Bezier, Easing, EasingConfig, ItemKeyframes, KeyframeLane, Spatial, TemporalHandle,
-    UnifiedKeyframe,
+    Bezier, Easing, EasingConfig, ItemKeyframes, KeyframeLane, TemporalHandle, UnifiedKeyframe,
 };
 use crate::project::WorkingFormat;
 use crate::project::types::{
@@ -295,10 +294,6 @@ struct AeKeyframe {
     in_ease: Vec<AeEase>,
     #[serde(default)]
     out_ease: Vec<AeEase>,
-    #[serde(default)]
-    in_spatial_tangent: Option<Vec<f64>>,
-    #[serde(default)]
-    out_spatial_tangent: Option<Vec<f64>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1300,24 +1295,37 @@ fn convert_composition(
             let shape = if vertices.len() >= 3 {
                 MaskShapeKind::Path(vertices)
             } else {
+                if ae_mask.path.is_some() {
+                    report.warnings.push(InterchangeWarning::warning(
+                        "mask_path_fallback",
+                        Some(track_id.clone()),
+                        Some(mask_id.clone()),
+                        format!(
+                            "AE mask `{mask_id}` has fewer than 3 valid vertices; falling back to rectangle mask"
+                        ),
+                    ));
+                }
                 MaskShapeKind::Rectangle
             };
             let opacity = ae_mask
                 .opacity
                 .as_ref()
                 .and_then(|p| value_as_f64(p.value.as_ref()))
+                .filter(|v| v.is_finite())
                 .map(|v| (v / 100.0).clamp(0.0, 1.0))
                 .unwrap_or(1.0);
             let feather = ae_mask
                 .feather
                 .as_ref()
                 .and_then(|p| value_as_first_f64(p.value.as_ref()))
+                .filter(|v| v.is_finite())
                 .map(|v| v.max(0.0))
                 .unwrap_or(0.0);
             let expansion = ae_mask
                 .expansion
                 .as_ref()
                 .and_then(|p| value_as_f64(p.value.as_ref()))
+                .filter(|v| v.is_finite())
                 .unwrap_or(0.0);
 
             let mut mask_kf = ItemKeyframes::default();
@@ -2406,33 +2414,39 @@ fn convert_property_keyframes(
     }
     let scale = scale_factor.unwrap_or(1.0);
     let add = offset.unwrap_or(0.0);
-    let mut keys = Vec::with_capacity(prop.keyframes.len().min(MAX_KEYFRAMES_PER_PROP));
-    for kf in prop.keyframes.iter().take(MAX_KEYFRAMES_PER_PROP) {
-        let frame = (kf.time * fps) - (layer_from_frame as f64);
-        if !frame.is_finite() {
-            continue;
-        }
-        let Some(raw_val) = value_as_first_f64(Some(&kf.value)) else {
-            continue;
-        };
-        let val = raw_val * scale + add;
-        let (easing, config, ease_in, ease_out) = convert_keyframe_easing(kf);
+    let mut valid: Vec<(f64, f64, &AeKeyframe)> = prop
+        .keyframes
+        .iter()
+        .take(MAX_KEYFRAMES_PER_PROP)
+        .filter_map(|kf| {
+            let frame = (kf.time * fps) - (layer_from_frame as f64);
+            if !frame.is_finite() {
+                return None;
+            }
+            let raw_val = value_as_first_f64(Some(&kf.value))?;
+            Some((frame, raw_val * scale + add, kf))
+        })
+        .collect();
+    if valid.is_empty() {
+        return None;
+    }
+    valid.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut keys = Vec::with_capacity(valid.len());
+    for (idx, (frame, val, kf)) in valid.iter().enumerate() {
+        let next_kf = valid.get(idx + 1).map(|entry| entry.2);
+        let (easing, config, ease_in, ease_out) = convert_keyframe_easing(kf, next_kf);
         keys.push(UnifiedKeyframe {
             id: None,
-            frame,
-            value: PropertyValue::Scalar(val),
+            frame: *frame,
+            value: PropertyValue::Scalar(*val),
             easing,
             config,
             ease_in,
             ease_out,
-            spatial: convert_spatial(kf),
+            spatial: None,
             source: None,
         });
     }
-    if keys.is_empty() {
-        return None;
-    }
-    keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
     Some(KeyframeLane {
         property,
         keyframes: keys,
@@ -2451,37 +2465,44 @@ fn convert_vector_component_keyframes(
     if prop.keyframes.is_empty() {
         return None;
     }
-    let mut keys = Vec::with_capacity(prop.keyframes.len().min(MAX_KEYFRAMES_PER_PROP));
-    for kf in prop.keyframes.iter().take(MAX_KEYFRAMES_PER_PROP) {
-        let frame = (kf.time * fps) - (layer_from_frame as f64);
-        if !frame.is_finite() {
-            continue;
-        }
-        let val = match &kf.value {
-            Value::Array(arr) => arr.get(component).and_then(Value::as_f64),
-            Value::Number(n) if component == 0 => n.as_f64(),
-            _ => None,
-        };
-        let Some(v) = val.filter(|x| x.is_finite()) else {
-            continue;
-        };
-        let (easing, config, ease_in, ease_out) = convert_keyframe_easing(kf);
+    let mut valid: Vec<(f64, f64, &AeKeyframe)> = prop
+        .keyframes
+        .iter()
+        .take(MAX_KEYFRAMES_PER_PROP)
+        .filter_map(|kf| {
+            let frame = (kf.time * fps) - (layer_from_frame as f64);
+            if !frame.is_finite() {
+                return None;
+            }
+            let val = match &kf.value {
+                Value::Array(arr) => arr.get(component).and_then(Value::as_f64),
+                Value::Number(n) if component == 0 => n.as_f64(),
+                _ => None,
+            }
+            .filter(|x| x.is_finite())?;
+            Some((frame, val * scale + offset, kf))
+        })
+        .collect();
+    if valid.is_empty() {
+        return None;
+    }
+    valid.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut keys = Vec::with_capacity(valid.len());
+    for (idx, (frame, val, kf)) in valid.iter().enumerate() {
+        let next_kf = valid.get(idx + 1).map(|entry| entry.2);
+        let (easing, config, ease_in, ease_out) = convert_keyframe_easing(kf, next_kf);
         keys.push(UnifiedKeyframe {
             id: None,
-            frame,
-            value: PropertyValue::Scalar(v * scale + offset),
+            frame: *frame,
+            value: PropertyValue::Scalar(*val),
             easing,
             config,
             ease_in,
             ease_out,
-            spatial: convert_spatial(kf),
+            spatial: None,
             source: None,
         });
     }
-    if keys.is_empty() {
-        return None;
-    }
-    keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
     Some(KeyframeLane {
         property,
         keyframes: keys,
@@ -2490,6 +2511,7 @@ fn convert_vector_component_keyframes(
 
 fn convert_keyframe_easing(
     kf: &AeKeyframe,
+    next_kf: Option<&AeKeyframe>,
 ) -> (
     Easing,
     Option<EasingConfig>,
@@ -2514,15 +2536,27 @@ fn convert_keyframe_easing(
     if kf.out_type.eq_ignore_ascii_case("hold") {
         return (Easing::Hold, None, ease_in, ease_out);
     }
-    if kf.out_type.eq_ignore_ascii_case("bezier") || kf.in_type.eq_ignore_ascii_case("bezier") {
+    let segment_is_bezier = match next_kf {
+        Some(next) => {
+            kf.out_type.eq_ignore_ascii_case("bezier")
+                || next.in_type.eq_ignore_ascii_case("bezier")
+        }
+        None => {
+            kf.out_type.eq_ignore_ascii_case("bezier") || kf.in_type.eq_ignore_ascii_case("bezier")
+        }
+    };
+    if segment_is_bezier {
         let out_inf = kf
             .out_ease
             .first()
+            .filter(|e| e.influence.is_finite())
             .map(|e| (e.influence / 100.0).clamp(0.01, 0.99))
             .unwrap_or(0.33);
-        let in_inf = kf
+        let in_source = next_kf.unwrap_or(kf);
+        let in_inf = in_source
             .in_ease
             .first()
+            .filter(|e| e.influence.is_finite())
             .map(|e| (e.influence / 100.0).clamp(0.01, 0.99))
             .unwrap_or(0.33);
         let bezier = Bezier {
@@ -2543,24 +2577,6 @@ fn convert_keyframe_easing(
         );
     }
     (Easing::Linear, None, ease_in, ease_out)
-}
-
-fn convert_spatial(kf: &AeKeyframe) -> Option<Spatial> {
-    let in_t = kf.in_spatial_tangent.as_deref().and_then(|v| {
-        (v.len() >= 2 && v[0].is_finite() && v[1].is_finite()).then_some([v[0], v[1]])
-    });
-    let out_t = kf.out_spatial_tangent.as_deref().and_then(|v| {
-        (v.len() >= 2 && v[0].is_finite() && v[1].is_finite()).then_some([v[0], v[1]])
-    });
-    if in_t.is_none() && out_t.is_none() {
-        None
-    } else {
-        Some(Spatial {
-            in_tangent: in_t,
-            out_tangent: out_t,
-            continuous: None,
-        })
-    }
 }
 
 fn import_property_expression(

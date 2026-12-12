@@ -36,23 +36,24 @@ pub struct SubtitleSegment {
 }
 
 pub fn find_active_cue(cues: &[SubtitleCue], seconds: f64) -> Option<&SubtitleCue> {
-    if cues.is_empty() {
+    if cues.is_empty() || !seconds.is_finite() {
         return None;
     }
-    let mut lo = 0isize;
-    let mut hi = cues.len() as isize - 1;
-    while lo <= hi {
-        let mid = ((lo + hi) >> 1) as usize;
-        let cue = &cues[mid];
-        if seconds < cue.start_seconds {
-            hi = mid as isize - 1;
-        } else if seconds >= cue.end_seconds {
-            lo = mid as isize + 1;
-        } else {
-            return Some(cue);
-        }
+    // Scan backward so overlapping multi-speaker cues (where a longer cue encloses a shorter one)
+    // always return the latest-starting active cue, even if the slice is unsorted.
+    if cues
+        .windows(2)
+        .all(|w| w[0].start_seconds <= w[1].start_seconds)
+    {
+        let upper = cues.partition_point(|c| c.start_seconds <= seconds);
+        return cues[..upper]
+            .iter()
+            .rev()
+            .find(|c| seconds >= c.start_seconds && seconds < c.end_seconds);
     }
-    None
+    cues.iter()
+        .rev()
+        .find(|c| seconds >= c.start_seconds && seconds < c.end_seconds)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,31 +64,45 @@ struct CueFormat {
     color: Option<[u8; 3]>,
 }
 
+fn parse_css_named_color(raw: &str) -> Option<[u8; 3]> {
+    let s = raw.trim().trim_matches(|c| c == '"' || c == '\'');
+    match s.to_ascii_lowercase().as_str() {
+        "white" => Some([255, 255, 255]),
+        "black" => Some([0, 0, 0]),
+        "red" => Some([255, 0, 0]),
+        "green" => Some([0, 128, 0]),
+        "blue" => Some([0, 0, 255]),
+        "yellow" => Some([255, 255, 0]),
+        "cyan" | "aqua" => Some([0, 255, 255]),
+        "magenta" | "fuchsia" => Some([255, 0, 255]),
+        _ => None,
+    }
+}
+
 fn parse_css_hex(raw: &str) -> Option<[u8; 3]> {
     let s = raw.trim().trim_matches(|c| c == '"' || c == '\'');
     let hex = s.strip_prefix('#').unwrap_or(s);
-    match hex.len() {
-        6 => Some([
-            u8::from_str_radix(&hex[0..2], 16).ok()?,
-            u8::from_str_radix(&hex[2..4], 16).ok()?,
-            u8::from_str_radix(&hex[4..6], 16).ok()?,
-        ]),
-        3 => {
-            let d = |i: usize| u8::from_str_radix(&hex[i..i + 1], 16).ok().map(|v| v * 17);
-            Some([d(0)?, d(1)?, d(2)?])
+    if hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if hex.len() == 6
+            && let (Ok(r), Ok(g), Ok(b)) = (
+                u8::from_str_radix(&hex[0..2], 16),
+                u8::from_str_radix(&hex[2..4], 16),
+                u8::from_str_radix(&hex[4..6], 16),
+            )
+        {
+            return Some([r, g, b]);
         }
-        _ => match s.to_ascii_lowercase().as_str() {
-            "white" => Some([255, 255, 255]),
-            "black" => Some([0, 0, 0]),
-            "red" => Some([255, 0, 0]),
-            "green" => Some([0, 128, 0]),
-            "blue" => Some([0, 0, 255]),
-            "yellow" => Some([255, 255, 0]),
-            "cyan" | "aqua" => Some([0, 255, 255]),
-            "magenta" | "fuchsia" => Some([255, 0, 255]),
-            _ => None,
-        },
+        if hex.len() == 3
+            && let (Ok(r), Ok(g), Ok(b)) = (
+                u8::from_str_radix(&hex[0..1], 16),
+                u8::from_str_radix(&hex[1..2], 16),
+                u8::from_str_radix(&hex[2..3], 16),
+            )
+        {
+            return Some([r * 17, g * 17, b * 17]);
+        }
     }
+    parse_css_named_color(s)
 }
 
 fn ass_alignment(n: char) -> Option<(HAlign, VAlign)> {
@@ -170,9 +185,34 @@ pub fn resolve_subtitle_text(
 
 type ParsedCueRuns = (Vec<(String, CueFormat)>, String, Option<(HAlign, VAlign)>);
 
+fn is_vtt_timestamp_tag(inner: &str) -> bool {
+    let mut parts = inner.split(':');
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let Some(second) = parts.next() else {
+        return false;
+    };
+    let third = parts.next();
+    if parts.next().is_some() {
+        return false;
+    }
+    let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let secs_ms = |s: &str| {
+        let Some((sec, frac)) = s.split_once('.') else {
+            return false;
+        };
+        all_digits(sec) && sec.len() == 2 && all_digits(frac) && (1..=3).contains(&frac.len())
+    };
+    match third {
+        Some(sec) => all_digits(first) && all_digits(second) && second.len() == 2 && secs_ms(sec),
+        None => all_digits(first) && first.len() == 2 && secs_ms(second),
+    }
+}
+
 fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
     let bytes = raw.as_bytes();
-    let mut stack = vec![CueFormat::default()];
+    let mut stack: Vec<(String, CueFormat)> = vec![(String::new(), CueFormat::default())];
     let mut runs: Vec<(String, CueFormat)> = Vec::new();
     let mut plain = String::new();
     let mut alignment = None;
@@ -204,11 +244,12 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
                 flush(
                     text_start,
                     i,
-                    stack.last().copied().unwrap_or_default(),
+                    stack.last().map(|(_, f)| *f).unwrap_or_default(),
                     &mut runs,
                     &mut plain,
                 );
-                if tag.len() == 6
+                if tag.is_ascii()
+                    && tag.len() == 6
                     && tag[0..4].eq_ignore_ascii_case("{\\an")
                     && let Some(ch) = tag.chars().nth(4)
                     && let Some(al) = ass_alignment(ch)
@@ -224,7 +265,19 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
         {
             let end = i + rel_end + 1;
             let inner = raw[i + 1..end - 1].trim();
-            let (is_close, name, rest) = if let Some(after) = inner.strip_prefix('/') {
+            if is_vtt_timestamp_tag(inner) {
+                flush(
+                    text_start,
+                    i,
+                    stack.last().map(|(_, f)| *f).unwrap_or_default(),
+                    &mut runs,
+                    &mut plain,
+                );
+                i = end;
+                text_start = end;
+                continue;
+            }
+            let (is_close, raw_name, rest) = if let Some(after) = inner.strip_prefix('/') {
                 let name = after.split_whitespace().next().unwrap_or("");
                 (true, name, "")
             } else {
@@ -233,28 +286,43 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
                 let rest = parts.next().unwrap_or("");
                 (false, name, rest)
             };
+            // WebVTT tags allow `.class` suffixes (e.g. `<c.yellow>`, `<v.loud Speaker>`).
+            let (base_name, class_suffix) = match raw_name.split_once('.') {
+                Some((base, classes)) => (base, Some(classes)),
+                None => (raw_name, None),
+            };
+            let lower_name = base_name.to_ascii_lowercase();
             let known = matches!(
-                name.to_ascii_lowercase().as_str(),
+                lower_name.as_str(),
                 "i" | "b" | "u" | "font" | "c" | "v" | "ruby" | "rt" | "lang"
             );
             if known {
                 flush(
                     text_start,
                     i,
-                    stack.last().copied().unwrap_or_default(),
+                    stack.last().map(|(_, f)| *f).unwrap_or_default(),
                     &mut runs,
                     &mut plain,
                 );
                 if is_close {
-                    if stack.len() > 1 {
-                        stack.pop();
+                    if let Some(pos) = stack[1..].iter().rposition(|(tag, _)| tag == &lower_name) {
+                        stack.truncate(pos + 1);
                     }
                 } else {
-                    let mut next = stack.last().copied().unwrap_or_default();
-                    match name.to_ascii_lowercase().as_str() {
+                    let mut next = stack.last().map(|(_, f)| *f).unwrap_or_default();
+                    match lower_name.as_str() {
                         "i" => next.italic = true,
                         "b" => next.bold = true,
                         "u" => next.underline = true,
+                        "c" => {
+                            if let Some(classes) = class_suffix {
+                                for cls in classes.split('.') {
+                                    if let Some(rgb) = parse_css_named_color(cls) {
+                                        next.color = Some(rgb);
+                                    }
+                                }
+                            }
+                        }
                         "font" => {
                             let lower = rest.to_ascii_lowercase();
                             if let Some(pos) = lower.find("color=") {
@@ -278,7 +346,7 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
                         }
                         _ => {}
                     }
-                    stack.push(next);
+                    stack.push((lower_name, next));
                 }
                 i = end;
                 text_start = end;
@@ -290,7 +358,7 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
     flush(
         text_start,
         bytes.len(),
-        stack.last().copied().unwrap_or_default(),
+        stack.last().map(|(_, f)| *f).unwrap_or_default(),
         &mut runs,
         &mut plain,
     );
@@ -368,5 +436,93 @@ mod tests {
             "exact 30000/1001 time at frame 3000 is 100.1s (< 100.10005s)"
         );
         assert!(resolve_subtitle_text(&seg, 3001, 0, 29.97).is_some());
+    }
+
+    #[test]
+    fn find_active_cue_handles_overlapping_multi_speaker_cues() {
+        let cues = vec![
+            SubtitleCue {
+                start_seconds: 0.0,
+                end_seconds: 10.0,
+                text: "Speaker A long".into(),
+            },
+            SubtitleCue {
+                start_seconds: 2.0,
+                end_seconds: 4.0,
+                text: "Speaker B interjection".into(),
+            },
+            SubtitleCue {
+                start_seconds: 12.0,
+                end_seconds: 15.0,
+                text: "Speaker C later".into(),
+            },
+        ];
+        assert_eq!(find_active_cue(&cues, 1.0).unwrap().text, "Speaker A long");
+        assert_eq!(
+            find_active_cue(&cues, 3.0).unwrap().text,
+            "Speaker B interjection"
+        );
+        // After Speaker B ends at 4.0s, Speaker A [0.0, 10.0) is still active at 6.0s!
+        assert_eq!(find_active_cue(&cues, 6.0).unwrap().text, "Speaker A long");
+        assert!(find_active_cue(&cues, 10.5).is_none());
+        assert_eq!(
+            find_active_cue(&cues, 13.0).unwrap().text,
+            "Speaker C later"
+        );
+    }
+
+    #[test]
+    fn parses_vtt_class_voice_and_timestamp_markup_cleanly() {
+        let seg = SubtitleSegment {
+            cues: vec![SubtitleCue {
+                start_seconds: 0.0,
+                end_seconds: 5.0,
+                text: "<v.loud Alice>Hi <c.yellow>there</c> <00:00:01.250><b>world</b></v>".into(),
+            }],
+            font_family: "Inter".to_owned(),
+            font_size: 40.0,
+            font_weight: 400,
+            italic: false,
+            underline: false,
+            color: [255, 255, 255],
+            background: None,
+            background_radius: 0.0,
+            align: HAlign::Center,
+            vertical: VAlign::Bottom,
+            line_height: 1.2,
+            letter_spacing: 0.0,
+            padding: 8.0,
+            stroke: None,
+            shadow: None,
+        };
+        let style = resolve_subtitle_text(&seg, 30, 0, 30.0).expect("active");
+        assert_eq!(style.text, "Hi there world");
+        assert!(
+            style
+                .spans
+                .iter()
+                .any(|s| s.text == "there" && s.color == [255, 255, 0])
+        );
+        assert!(
+            style
+                .spans
+                .iter()
+                .any(|s| s.text == "world" && s.font.weight == 700)
+        );
+
+        let utf8_seg = SubtitleSegment {
+            cues: vec![SubtitleCue {
+                start_seconds: 0.0,
+                end_seconds: 5.0,
+                text: r#"{\€}<c.schön.add>Hallo</c> <font color="éa">Welt</font>"#.into(),
+            }],
+            ..seg
+        };
+        let utf8_style = resolve_subtitle_text(&utf8_seg, 30, 0, 30.0).expect("utf8 active");
+        assert_eq!(utf8_style.text, "Hallo Welt");
+        assert!(
+            utf8_style.spans.iter().all(|s| s.color == [255, 255, 255]),
+            "non-color class names must keep default color"
+        );
     }
 }

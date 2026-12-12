@@ -192,6 +192,37 @@ impl Sampler {
     }
 }
 
+/// Suppresses text tokens in `logits[..ts_begin]` when the combined timestamp probability exceeds
+/// the highest single text-token probability, using shifted log-sum-exp to avoid f32 underflow.
+fn suppress_text_if_timestamps_dominate(logits: &mut [f32], ts_begin: usize) {
+    let ninf = f32::NEG_INFINITY;
+    let max = logits.iter().copied().fold(ninf, f32::max);
+    if !max.is_finite() || ts_begin >= logits.len() {
+        return;
+    }
+    let log_sum_exp = |range: &[f32]| -> f32 {
+        let m = range.iter().copied().fold(ninf, f32::max);
+        if !m.is_finite() {
+            return ninf;
+        }
+        let s: f32 = range.iter().map(|&l| (l - m).exp()).sum();
+        m + s.ln()
+    };
+    let log_total = log_sum_exp(logits);
+    let ts_logprob = log_sum_exp(&logits[ts_begin..]) - log_total;
+    let max_text = logits[..ts_begin].iter().copied().fold(ninf, f32::max);
+    let max_text_logprob = if max_text.is_finite() {
+        max_text - log_total
+    } else {
+        ninf
+    };
+    if ts_logprob > max_text_logprob {
+        for l in logits.iter_mut().take(ts_begin) {
+            *l = ninf;
+        }
+    }
+}
+
 /// Log of the softmax of `logits` at `index`.
 fn log_softmax_at(logits: &[f32], index: usize) -> f32 {
     let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
@@ -623,20 +654,7 @@ impl Whisper {
                 *l = ninf;
             }
         }
-        // If timestamps together are likelier than any text token, emit a timestamp.
-        let max = logits.iter().copied().fold(ninf, f32::max);
-        if max.is_finite() {
-            let sum_exp = |range: &[f32]| range.iter().map(|&l| (l - max).exp()).sum::<f32>();
-            let total = sum_exp(logits);
-            let ts_logprob = (sum_exp(&logits[ts_begin..]) / total).ln();
-            let max_text = logits[..ts_begin].iter().copied().fold(ninf, f32::max);
-            let max_text_logprob = (max_text - max).exp().ln() - total.ln();
-            if ts_logprob > max_text_logprob {
-                for l in logits.iter_mut().take(ts_begin) {
-                    *l = ninf;
-                }
-            }
-        }
+        suppress_text_if_timestamps_dominate(logits, ts_begin);
     }
 
     /// Words of a run of text tokens: whitespace splits space-delimited scripts, while CJK characters
@@ -1258,5 +1276,24 @@ mod tests {
             temps_tried, 1,
             "cancelled fallback must not execute remaining temperatures"
         );
+    }
+
+    #[test]
+    fn timestamp_logprob_comparison_does_not_underflow_on_extreme_logit_spread() {
+        let ninf = f32::NEG_INFINITY;
+        let ts_begin = 4usize;
+
+        // Text dominates by >120 logit units over timestamps: shifted log-sum-exp keeps text intact.
+        let mut text_dominant = [20.0_f32, -100.0, ninf, ninf, -110.0, -110.0];
+        suppress_text_if_timestamps_dominate(&mut text_dominant, ts_begin);
+        assert_eq!(text_dominant[0], 20.0);
+        assert_eq!(text_dominant[1], -100.0);
+
+        // Timestamps dominate by >120 logit units over best text: old `(max_text - max).exp().ln()`
+        // underflowed to -inf; shifted log-sum-exp cleanly suppresses text tokens.
+        let mut ts_dominant = [-100.0_f32, ninf, ninf, ninf, 20.0, -110.0];
+        suppress_text_if_timestamps_dominate(&mut ts_dominant, ts_begin);
+        assert!(ts_dominant[..ts_begin].iter().all(|&l| l == ninf));
+        assert_eq!(ts_dominant[4], 20.0);
     }
 }

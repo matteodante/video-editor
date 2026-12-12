@@ -416,6 +416,7 @@ pub struct AudioMixer {
     closes_offloaded: u64,
     bus_eq: Option<(AudioEqSettings, EqProcessor)>,
     master_loudness: LoudnessMeter,
+    ramp_enabled: bool,
     ramp_pos: u32,
     last_end_sample: Option<u64>,
     mixed_samples: u64,
@@ -621,6 +622,7 @@ impl AudioMixer {
             closes_offloaded: 0,
             bus_eq: None,
             master_loudness: LoudnessMeter::stereo(true),
+            ramp_enabled: true,
             ramp_pos: 0,
             last_end_sample: None,
             mixed_samples: 0,
@@ -674,6 +676,7 @@ impl AudioMixer {
             closes_offloaded: 0,
             bus_eq: None,
             master_loudness: LoudnessMeter::stereo(true),
+            ramp_enabled: true,
             ramp_pos: 0,
             last_end_sample: None,
             mixed_samples: 0,
@@ -1179,8 +1182,15 @@ impl AudioMixer {
         }
     }
 
+    /// Enables or disables the 5 ms (240-sample) playback start/seek ramp-in.
+    /// Offline exports disable it so frame-0 audio stays sample-exact without attenuation.
+    pub fn set_start_ramp_enabled(&mut self, enabled: bool) {
+        self.ramp_enabled = enabled;
+        self.ramp_pos = if enabled { 0 } else { RAMP_SAMPLES };
+    }
+
     pub fn arm_ramp(&mut self) {
-        self.ramp_pos = 0;
+        self.ramp_pos = if self.ramp_enabled { 0 } else { RAMP_SAMPLES };
     }
 
     /// The strips' meters after the last `mix_block`, aligned with the plan's strips.
@@ -2677,6 +2687,117 @@ mod tests {
         assert_eq!(order.len(), 2);
         assert_eq!(eff, vec![Some(1), None]);
         assert_eq!(order, vec![1, 0]);
+
+        let _ = fs::remove_file(&wav_path);
+    }
+
+    #[test]
+    fn offline_export_disables_frame_zero_start_ramp() {
+        use editor_core::audio::Fade;
+        use editor_core::audio::mixer::StripKind;
+        use editor_core::audio_dsp::ChannelStripDsp;
+        use editor_core::time::Rate;
+        use std::fs;
+
+        let wav_path =
+            std::env::temp_dir().join(format!("editor-mixer-noramp-{}.wav", std::process::id()));
+        let sr = AUDIO_MIX_RATE;
+        let frames_total = sr as usize / 2;
+        let data_bytes = (frames_total * 2 * 2) as u32;
+        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&sr.to_le_bytes());
+        wav.extend_from_slice(&(sr * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_bytes.to_le_bytes());
+        let sample = (0.5_f32 * 32767.0).round() as i16;
+        for _ in 0..frames_total {
+            wav.extend_from_slice(&sample.to_le_bytes());
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
+        fs::write(&wav_path, &wav).expect("write dc wav");
+
+        let plan = AudioPlan {
+            fps: 30.0,
+            rate: Rate::new(30, 1),
+            duration_in_frames: 15,
+            master_db: 0.0,
+            bus_audio_eq: None,
+            clips: vec![AudioClip {
+                id: "c1".into(),
+                track_id: "a1".into(),
+                media_id: "m1".into(),
+                from: 0,
+                duration_in_frames: 15,
+                source_start: 0,
+                source_start_exact: 0.0,
+                source_rate: Rate::new(30, 1),
+                volume_db: 0.0,
+                volume_keyframes: Vec::new(),
+                fade_in: Fade {
+                    frames: 0,
+                    curve: 0.0,
+                    curve_x: 0.52,
+                },
+                fade_out: Fade {
+                    frames: 0,
+                    curve: 0.0,
+                    curve_x: 0.52,
+                },
+                muted: false,
+                speed: 1.0,
+                is_reversed: false,
+                pitch_semitones: 0.0,
+                eq: None,
+                ducking: None,
+                strip: 0,
+                channel_map: None,
+            }],
+            transitions: Vec::new(),
+            strips: vec![MixStrip {
+                id: "a1".into(),
+                kind: StripKind::Track,
+                volume_db: 0.0,
+                pan: 0.0,
+                muted: false,
+                output: None,
+                sends: Vec::new(),
+                volume_lane: Vec::new(),
+                pan_lane: Vec::new(),
+                dsp: ChannelStripDsp::default(),
+                sidechain_source: None,
+                plugins: Vec::new(),
+            }],
+        };
+        let files = HashMap::from([("m1".into(), wav_path.clone())]);
+
+        let mut live_mixer = AudioMixer::new(Arc::new(plan.clone()), files.clone());
+        let mut live_out = vec![0.0_f32; 16 * 2];
+        live_mixer.mix_block(0, &mut live_out, 1.0, false);
+        assert!(
+            live_out[0] < 0.05,
+            "live playback mixer should ramp in from near-zero at sample 0, got {}",
+            live_out[0]
+        );
+
+        let mut export_mixer = AudioMixer::new(Arc::new(plan), files);
+        export_mixer.set_start_ramp_enabled(false);
+        export_mixer.seek(0);
+        let mut export_out = vec![0.0_f32; 16 * 2];
+        export_mixer.mix_block(0, &mut export_out, 1.0, false);
+        assert!(
+            (export_out[0] - 0.5).abs() < 0.01,
+            "offline export mixer must not attenuate sample 0, got {}",
+            export_out[0]
+        );
 
         let _ = fs::remove_file(&wav_path);
     }

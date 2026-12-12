@@ -5,7 +5,7 @@
 //! exact SMPTE ST 12-1 non-drop and drop-frame timecodes, `M2` speed changes,
 //! `* FROM CLIP NAME:`, `* SOURCE FILE:`, `* COMMENT:`, and `* LOC:` markers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::project::types::{Content, Project};
@@ -195,6 +195,7 @@ pub fn export_edl(
     }
 
     let mut reel_by_media: HashMap<String, String> = HashMap::new();
+    let mut used_reels: HashSet<String> = HashSet::new();
     let mut next_reel = 1usize;
     let mut reel_for = |media_id: &str, path: Option<&str>| -> String {
         if let Some(r) = reel_by_media.get(media_id) {
@@ -204,8 +205,22 @@ pub fn export_edl(
             .map(basename_of)
             .map(|b| b.split('.').next().unwrap_or(&b).to_owned())
             .unwrap_or_else(|| media_id.to_owned());
-        let reel = sanitize_reel_name(&stem, next_reel);
+        let base = sanitize_reel_name(&stem, next_reel);
         next_reel += 1;
+        let reel = if used_reels.insert(base.clone()) {
+            base
+        } else {
+            let mut suffix = 2usize;
+            loop {
+                let s = format!("{suffix}");
+                let keep = 8usize.saturating_sub(s.len());
+                let cand = format!("{}{}", &base[..base.len().min(keep)], s);
+                if used_reels.insert(cand.clone()) {
+                    break cand;
+                }
+                suffix += 1;
+            }
+        };
         reel_by_media.insert(media_id.to_owned(), reel.clone());
         reel
     };
@@ -236,7 +251,11 @@ pub fn export_edl(
                     let src_fps = sanitize_fps(clip.source_fps.unwrap_or(fps));
                     let s_in =
                         rational_to_frames(clip.span_source_start.max(0.0), src_fps, fps).max(0);
-                    let sp = clip.timing.speed.unwrap_or(1.0);
+                    let sp = clip
+                        .timing
+                        .speed
+                        .filter(|s| s.is_finite() && *s > 0.0)
+                        .unwrap_or(1.0);
                     (
                         media_id.as_str(),
                         s_in,
@@ -629,9 +648,22 @@ pub fn import_edl(
             if let Some(raw_rate) = tokens.get(2).and_then(|s| s.parse::<f64>().ok())
                 && let Some(last) = events.last_mut()
             {
-                let ratio = raw_rate / fps;
-                last.speed =
-                    clamp_speed_with_warning(ratio, None, last.clip_name.as_deref(), &mut warnings);
+                if raw_rate.is_finite() && raw_rate > 0.0 {
+                    let ratio = raw_rate / fps;
+                    last.speed = clamp_speed_with_warning(
+                        ratio,
+                        None,
+                        last.clip_name.as_deref(),
+                        &mut warnings,
+                    );
+                } else {
+                    warnings.push(InterchangeWarning::warning(
+                        "invalid_speed_rate",
+                        None,
+                        last.clip_name.clone(),
+                        format!("ignored non-positive/non-finite EDL M2 speed `{raw_rate}`"),
+                    ));
+                }
             }
             continue;
         }

@@ -725,44 +725,120 @@ pub(crate) fn warn_unrepresented_project_features(
                 ),
             ));
         }
-        if let Content::Video {
-            look,
-            stabilization,
-            motion_blur,
-            ..
-        } = &layer.content
-        {
-            if let Some(lk) = look {
-                warnings.push(InterchangeWarning::info(
-                    "unsupported_effect",
-                    Some(layer.track_id.clone()),
-                    Some(layer.id.clone()),
-                    format!(
-                        "{format} export omits color look `{}` on clip `{}`",
-                        lk.id, layer.id
-                    ),
-                ));
+        if !layer.motion_layers.is_empty() || !layer.motion_modifiers.is_empty() {
+            warnings.push(InterchangeWarning::info(
+                "unsupported_effect",
+                Some(layer.track_id.clone()),
+                Some(layer.id.clone()),
+                format!(
+                    "{format} export omits procedural motion layers/modifiers on clip `{}`",
+                    layer.id
+                ),
+            ));
+        }
+        match &layer.content {
+            Content::Video {
+                look,
+                stabilization,
+                motion_blur,
+                ..
+            } => {
+                if let Some(lk) = look {
+                    warnings.push(InterchangeWarning::info(
+                        "unsupported_effect",
+                        Some(layer.track_id.clone()),
+                        Some(layer.id.clone()),
+                        format!(
+                            "{format} export omits color look `{}` on clip `{}`",
+                            lk.id, layer.id
+                        ),
+                    ));
+                }
+                if stabilization.as_ref().is_some_and(|s| s.enabled) {
+                    warnings.push(InterchangeWarning::info(
+                        "unsupported_effect",
+                        Some(layer.track_id.clone()),
+                        Some(layer.id.clone()),
+                        format!(
+                            "{format} export omits stabilization metadata on clip `{}`",
+                            layer.id
+                        ),
+                    ));
+                }
+                if motion_blur.is_some() {
+                    warnings.push(InterchangeWarning::info(
+                        "unsupported_effect",
+                        Some(layer.track_id.clone()),
+                        Some(layer.id.clone()),
+                        format!("{format} export omits motion blur on clip `{}`", layer.id),
+                    ));
+                }
             }
-            if stabilization.as_ref().is_some_and(|s| s.enabled) {
-                warnings.push(InterchangeWarning::info(
-                    "unsupported_effect",
+            Content::Image { .. } => {}
+            other => {
+                let kind_name = match other {
+                    Content::Text(_) => "text",
+                    Content::Shape(_) => "shape",
+                    Content::Lottie { .. } => "lottie",
+                    Content::Subtitle(_) => "subtitle",
+                    Content::Composition { .. } => "nested composition",
+                    Content::GltfModel(_) => "3D model",
+                    Content::Null => "null",
+                    Content::Video { .. } | Content::Image { .. } => unreachable!(),
+                };
+                warnings.push(InterchangeWarning::warning(
+                    "unsupported_layer_kind",
                     Some(layer.track_id.clone()),
                     Some(layer.id.clone()),
-                    format!(
-                        "{format} export omits stabilization metadata on clip `{}`",
-                        layer.id
-                    ),
-                ));
-            }
-            if motion_blur.is_some() {
-                warnings.push(InterchangeWarning::info(
-                    "unsupported_effect",
-                    Some(layer.track_id.clone()),
-                    Some(layer.id.clone()),
-                    format!("{format} export omits motion blur on clip `{}`", layer.id),
+                    format!("{format} export omits {kind_name} layer `{}`", layer.id),
                 ));
             }
         }
+    }
+    if !project.timeline.masks.is_empty() {
+        warnings.push(InterchangeWarning::info(
+            "unsupported_feature",
+            None,
+            None,
+            format!(
+                "{format} export omits {} mask layer(s)",
+                project.timeline.masks.len()
+            ),
+        ));
+    }
+    if !project.timeline.adjustments.is_empty() {
+        warnings.push(InterchangeWarning::info(
+            "unsupported_feature",
+            None,
+            None,
+            format!(
+                "{format} export omits {} adjustment layer(s)",
+                project.timeline.adjustments.len()
+            ),
+        ));
+    }
+    if !project.timeline.cameras.is_empty() || !project.timeline.lights.is_empty() {
+        warnings.push(InterchangeWarning::info(
+            "unsupported_feature",
+            None,
+            None,
+            format!(
+                "{format} export omits 3D scene items ({} camera(s), {} light(s))",
+                project.timeline.cameras.len(),
+                project.timeline.lights.len()
+            ),
+        ));
+    }
+    if !project.timeline.extrusions.is_empty() {
+        warnings.push(InterchangeWarning::info(
+            "unsupported_feature",
+            None,
+            None,
+            format!(
+                "{format} export omits {} 3D extrusion(s)",
+                project.timeline.extrusions.len()
+            ),
+        ));
     }
     for audio in &project.timeline.audio {
         if audio.eq.as_ref().is_some_and(|e| e.enabled) {

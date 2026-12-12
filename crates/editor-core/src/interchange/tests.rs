@@ -1859,3 +1859,184 @@ fn data39_fcpxml_export_preserves_secondary_video_mute_and_warns_non_primary_tra
         "secondary video clip mute must survive FCPXML round-trip"
     );
 }
+
+#[test]
+fn wave4_interchange_polish_warnings_edl_reels_ae_easing_and_overlap_trim() {
+    // 1. DATA-60: warn_unrepresented_project_features reports text/masks/3D.
+    let mut proj = Project::parse(
+        r#"{
+            "schemaVersion": "2.1",
+            "id": "p-w4",
+            "name": "W4",
+            "metadata": {"width": 1280, "height": 720, "fps": 30},
+            "media": {
+                "m1": "/tmp/long_prefix_take_alpha.mp4",
+                "m2": "/tmp/long_prefix_take_beta.mp4"
+            },
+            "timeline": {
+                "tracks": [
+                    {"id": "v1", "kind": "video", "visible": true, "order": 0},
+                    {"id": "a1", "kind": "audio", "visible": true, "order": 1}
+                ],
+                "items": [
+                    {"id": "c1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "embeddedAudioMuted": true},
+                    {"id": "c2", "type": "video", "trackId": "v1", "from": 40, "durationInFrames": 50, "mediaId": "m2", "sourceStart": 0, "sourceEnd": 50, "sourceFps": 30, "embeddedAudioMuted": true},
+                    {"id": "t1", "type": "text", "trackId": "v1", "from": 0, "durationInFrames": 30, "text": "Title"},
+                    {"id": "au1", "type": "audio", "trackId": "a1", "from": 0, "durationInFrames": 60, "mediaId": "m1", "sourceStart": 0, "sourceFps": 30},
+                    {"id": "au2", "type": "audio", "trackId": "a1", "from": 40, "durationInFrames": 50, "mediaId": "m2", "sourceStart": 0, "sourceFps": 30}
+                ],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }"#,
+    )
+    .expect("parse");
+    proj.timeline
+        .cameras
+        .push(crate::project::Camera3D::with_defaults(
+            "cam-1", "v1", 0, 30, 1280.0,
+        ));
+
+    let edl_out = edl::export_edl(&proj, &InterchangeOptions::default()).expect("edl");
+    assert!(
+        edl_out
+            .warnings
+            .iter()
+            .any(|w| w.code == "unsupported_layer_kind"),
+        "expected text layer warning: {:?}",
+        edl_out.warnings
+    );
+    assert!(
+        edl_out
+            .warnings
+            .iter()
+            .any(|w| w.code == "unsupported_feature"),
+        "expected 3D camera warning: {:?}",
+        edl_out.warnings
+    );
+    // DATA-61: distinct media with identical 8-char prefix must get distinct EDL reel names.
+    assert!(
+        edl_out.value.contains("LONG_PRE") && edl_out.value.contains("LONG_PR2"),
+        "expected deduplicated reel names in EDL:\n{}",
+        edl_out.value
+    );
+
+    // DATA-64: FCPXML preserves overlapping clips monotonically (DATA-32) AND attaches secondary/audio
+    // clips past the primary spine end to the last anchor (not anchor 0) with sanitized speeds.
+    let mut fcp_proj = proj.clone();
+    fcp_proj
+        .timeline
+        .audio
+        .push(crate::project::types::AudioItem {
+            id: "au-late".into(),
+            track_id: "a1".into(),
+            media_id: "m1".into(),
+            composition_id: None,
+            from: 200,
+            duration_in_frames: 30,
+            source_start: 0,
+            source_start_exact: 0.0,
+            source_fps: Some(30.0),
+            volume: 0.0,
+            fade_in: (0.0, 0.0, 0.52),
+            fade_out: (0.0, 0.0, 0.52),
+            speed: -2.0, // invalid negative speed must sanitize to 1.0 instead of broken timeMap
+            is_reversed: false,
+            pitch_semitones: 0.0,
+            eq: None,
+            ducking: None,
+            metadata: None,
+            channel_map: None,
+            linked_group_id: None,
+            origin_id: None,
+        });
+    let fcp_out = fcpxml::export_fcpxml(&fcp_proj, &InterchangeOptions::default()).expect("fcpxml");
+    assert!(
+        fcp_out
+            .warnings
+            .iter()
+            .any(|w| w.code == "overlapping_clips"),
+        "expected overlapping_clips warning in FCPXML"
+    );
+    let fcp_in = fcpxml::import_fcpxml(&fcp_out.value, &InterchangeOptions::default()).expect("in");
+    assert_eq!(fcp_in.value.project.timeline.layers.len(), 2);
+    let late_audio = fcp_in
+        .value
+        .project
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == "au-late")
+        .expect("late audio round-tripped");
+    assert_eq!(late_audio.from, 200);
+    assert!((late_audio.speed - 1.0).abs() < 1e-6);
+
+    // DATA-65: AAF exports embedded audio with non-positive/NaN speed sanitized cleanly.
+    let aaf_out = aaf::export_aaf(&proj, &InterchangeOptions::default()).expect("aaf");
+    assert!(
+        aaf_out
+            .warnings
+            .iter()
+            .any(|w| w.code == "overlapping_clips"),
+        "expected overlapping_clips warning in AAF"
+    );
+    let aaf_in = aaf::import_aaf(&aaf_out.value, &InterchangeOptions::default()).expect("aaf in");
+    assert_eq!(aaf_in.value.project.timeline.audio.len(), 2);
+
+    // DATA-62: AE easing sorts valid keyframes before pairing kf[i].out_ease with kf[i+1].in_ease
+    // and emits mask fallback warning.
+    let ae_json = r#"{
+        "aeBridgeVersion": "1.0",
+        "compositions": [{
+            "id": "comp-1", "name": "AE", "width": 1280, "height": 720, "fps": 30, "duration": 2.0,
+            "layers": [{
+                "name": "Solid", "kind": "solid", "inPoint": 0, "outPoint": 2.0,
+                "source": {"solidColor": [1, 0, 0], "width": 1280, "height": 720},
+                "transform": {
+                    "opacity": {
+                        "value": 100,
+                        "keyframes": [
+                            {"time": 1.0, "value": 100, "inType": "bezier", "outType": "linear", "inEase": [{"speed": 0, "influence": 80}]},
+                            {"time": 0.0, "value": 0, "inType": "linear", "outType": "bezier", "outEase": [{"speed": 0, "influence": 20}]}
+                        ]
+                    }
+                },
+                "masks": [{"mode": "add", "path": {"vertices": [[0, 0], [10, 10]]}}]
+            }]
+        }]
+    }"#;
+    let ae_res =
+        ae_bridge::import_ae_bridge(ae_json, &InterchangeOptions::default()).expect("ae import");
+    assert!(
+        ae_res
+            .warnings
+            .iter()
+            .any(|w| w.code == "mask_path_fallback"),
+        "expected mask fallback warning: {:?}",
+        ae_res.warnings
+    );
+    let kfs = ae_res
+        .value
+        .project
+        .timeline
+        .keyframes
+        .values()
+        .next()
+        .expect("keyframes");
+    let op_lane = kfs
+        .lanes
+        .iter()
+        .find(|l| l.property == editor_types::property::PropertyId::Opacity)
+        .expect("opacity lane");
+    let bez = op_lane.keyframes[0]
+        .config
+        .and_then(|c| c.bezier)
+        .expect("cubic bezier on kf 0");
+    assert!((bez.x1 - 0.20).abs() < 1e-6);
+    assert!(
+        (bez.x2 - 0.20).abs() < 1e-6,
+        "x2 must use kf[1].inEase (1 - 0.80 = 0.20), got {}",
+        bez.x2
+    );
+}

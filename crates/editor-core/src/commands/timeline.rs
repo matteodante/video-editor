@@ -561,6 +561,24 @@ pub(super) fn exec(
             transition,
         } => {
             let parsed = build_transition(transition)?;
+            if parsed.id.trim().is_empty() {
+                return Err(SessionError::Invalid {
+                    reason: "transition `id` must be non-empty".into(),
+                });
+            }
+            if parsed.left_clip_id.trim().is_empty() || parsed.right_clip_id.trim().is_empty() {
+                return Err(SessionError::Invalid {
+                    reason: "transition `leftClipId` and `rightClipId` must be non-empty".into(),
+                });
+            }
+            if parsed.left_clip_id == parsed.right_clip_id {
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "transition `{}` cannot connect clip `{}` to itself",
+                        parsed.id, parsed.left_clip_id
+                    ),
+                });
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
             if tl.transitions.iter().any(|t| t.id == parsed.id) {
                 return Err(SessionError::Invalid {
@@ -570,6 +588,34 @@ pub(super) fn exec(
             if !tl.tracks.iter().any(|t| t.id == parsed.track_id) {
                 return Err(SessionError::NotFound {
                     what: format!("track `{}`", parsed.track_id),
+                });
+            }
+            let clip_track = |clip_id: &str| -> Option<&str> {
+                tl.layers
+                    .iter()
+                    .find(|l| l.id == clip_id)
+                    .map(|l| l.track_id.as_str())
+                    .or_else(|| {
+                        tl.audio
+                            .iter()
+                            .find(|a| a.id == clip_id)
+                            .map(|a| a.track_id.as_str())
+                    })
+            };
+            let left_track =
+                clip_track(&parsed.left_clip_id).ok_or_else(|| SessionError::NotFound {
+                    what: format!("left clip `{}`", parsed.left_clip_id),
+                })?;
+            let right_track =
+                clip_track(&parsed.right_clip_id).ok_or_else(|| SessionError::NotFound {
+                    what: format!("right clip `{}`", parsed.right_clip_id),
+                })?;
+            if left_track != parsed.track_id || right_track != parsed.track_id {
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "transition `{}` track `{}` does not match clips `{}` (`{left_track}`) and `{}` (`{right_track}`)",
+                        parsed.id, parsed.track_id, parsed.left_clip_id, parsed.right_clip_id
+                    ),
                 });
             }
             let tid = parsed.id.clone();
@@ -2019,6 +2065,12 @@ pub(crate) fn recompute_timeline_derived(tl: &mut Timeline) {
     }
     for a in &tl.audio {
         end = end.max(a.from + a.duration_in_frames);
+    }
+    for c in &tl.cameras {
+        end = end.max(c.from + c.duration_in_frames);
+    }
+    for l in &tl.lights {
+        end = end.max(l.from + l.duration_in_frames);
     }
     tl.last_end = end;
     tl.windows = resolve_windows(&tl.transitions, &|id| {

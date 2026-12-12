@@ -489,9 +489,16 @@ async function writeSidecarFile(targetPath: string, content: string, overwrite: 
       }
     }
   }
-  const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(tmp, content, 'utf8')
-  await fs.rename(tmp, dest)
+  const tmp = `${dest}.${process.pid}.${Date.now()}.${++sidecarPersistSeq}.tmp`
+  try {
+    await fs.writeFile(tmp, content, 'utf8')
+    await fs.rename(tmp, dest)
+  } catch (err) {
+    try {
+      await fs.unlink(tmp)
+    } catch {}
+    throw err
+  }
 }
 
 function flushCompletedSidecars(snapshot: Record<string, unknown>): void {

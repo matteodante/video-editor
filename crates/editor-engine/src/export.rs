@@ -888,7 +888,9 @@ pub fn export_project_with_alpha_hooks(
 
         let mut audio_mixer = if options.audio_codec != ExportAudioCodec::None {
             let plan = Arc::new(project.audio().map_err(|e| e.0)?);
-            Some(AudioMixer::new(plan, audio_files))
+            let mut mixer = AudioMixer::new(plan, audio_files);
+            mixer.set_start_ramp_enabled(false);
+            Some(mixer)
         } else {
             None
         };
@@ -1483,7 +1485,9 @@ fn export_rgba_pipeline(
 
     let mut audio_mixer = if options.audio_codec != ExportAudioCodec::None {
         let plan = Arc::new(project.audio().map_err(|e| e.0)?);
-        Some(AudioMixer::new(plan, audio_files))
+        let mut mixer = AudioMixer::new(plan, audio_files);
+        mixer.set_start_ramp_enabled(false);
+        Some(mixer)
     } else {
         None
     };

@@ -2852,3 +2852,324 @@ fn wave3_roundtrips_keyframe_ids_sources_spatial_continuous_and_motion_metadata(
     assert_eq!(lanes[1]["keyframes"][0]["id"], "vk-uuid-1");
     assert_eq!(lanes[1]["keyframes"][0]["spatial"]["continuous"], true);
 }
+
+#[test]
+fn wave4_p2_hardening_spatial_text_kf_transitions_3d_and_multicam() {
+    use crate::commands::{Command, CommandPropertyValue, NewTransitionSpec};
+    use crate::multicam::{MulticamAngle, MulticamAudioMode, MulticamSyncMethod};
+    use crate::session::Session;
+
+    // 1. DATA-50: spatial tangents on scalar properties warn & are stripped; Vec2 keeps them.
+    let raw_spatial = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-w4-p2",
+        "name": "W4P2",
+        "metadata": {"width": 1280, "height": 720, "fps": 30},
+        "media": {"m0": "clip.png"},
+        "timeline": {
+            "tracks": [{"id": "track-0", "kind": "video", "visible": true, "order": 0}],
+            "items": [
+                {"id":"v1","type":"image","trackId":"track-0","from":0,"durationInFrames":60,"mediaId":"m0"},
+                {"id":"v2","type":"image","trackId":"track-0","from":60,"durationInFrames":60,"mediaId":"m0"}
+            ],
+            "transitions": [],
+            "keyframes": [{
+                "itemId":"v1",
+                "lanes":[
+                    {"property":"opacity","keyframes":[{"frame":0,"value":0.5,"easing":"linear","spatial":{"inTangent":[1,2],"outTangent":[3,4]}}]},
+                    {"property":"position","keyframes":[{"frame":0,"value":[10,20],"easing":"linear","spatial":{"inTangent":[-5,0],"outTangent":[5,0]}}]}
+                ]
+            }],
+            "compositions": []
+        }
+    }"##;
+    let parsed_report = Project::parse_for_render(raw_spatial).expect("parse spatial");
+    assert!(
+        parsed_report
+            .warnings
+            .iter()
+            .any(|w| w.contains("ignoring spatial tangents")),
+        "expected warning for scalar spatial tangents: {:?}",
+        parsed_report.warnings
+    );
+    let kfs = parsed_report
+        .timeline
+        .keyframes
+        .get("v1")
+        .expect("v1 keyframes");
+    assert!(kfs.lanes[0].keyframes[0].spatial.is_none());
+    assert!(kfs.lanes[1].keyframes[0].spatial.is_some());
+
+    // 2. DATA-56: SetKeyframe on PropertyKind::Text (`sourceText`) succeeds and stores Text value.
+    let mut s = Session::from_json(raw_spatial, 1).expect("session");
+    s.apply(
+        Command::SetKeyframe {
+            composition_id: None,
+            item_id: "v1".into(),
+            property: "sourceText".into(),
+            frame: 5.0,
+            value: CommandPropertyValue::Text("Hello World".into()),
+            easing: "hold".into(),
+        },
+        None,
+    )
+    .expect("DATA-56: sourceText keyframe must succeed");
+    let st_lane = s
+        .project()
+        .timeline
+        .keyframes
+        .get("v1")
+        .unwrap()
+        .lanes
+        .iter()
+        .find(|l| l.property == editor_types::property::PropertyId::SourceText)
+        .expect("sourceText lane");
+    assert_eq!(
+        st_lane.keyframes[0].value,
+        editor_types::property::PropertyValue::Text("Hello World".into())
+    );
+
+    // 3. DATA-57: AddTransition rejects self-transitions, missing clips, and track mismatches.
+    let mut tr_spec = NewTransitionSpec {
+        id: "tr-bad".into(),
+        track_id: "track-0".into(),
+        left_clip_id: "v1".into(),
+        right_clip_id: "v1".into(),
+        presentation: "fade".into(),
+        duration_in_frames: 10.0,
+        timing: None,
+        direction: None,
+        alignment: None,
+        bezier_points: None,
+        properties: None,
+    };
+    assert!(
+        s.apply(
+            Command::AddTransition {
+                composition_id: None,
+                transition: tr_spec.clone(),
+            },
+            None,
+        )
+        .is_err(),
+        "self transition must fail"
+    );
+    tr_spec.right_clip_id = "missing-clip".into();
+    assert!(
+        s.apply(
+            Command::AddTransition {
+                composition_id: None,
+                transition: tr_spec.clone(),
+            },
+            None,
+        )
+        .is_err(),
+        "missing clip transition must fail"
+    );
+    s.apply(
+        Command::AddTrack {
+            composition_id: None,
+            id: "track-1".into(),
+            order: 1.0,
+            visible: true,
+            solo: false,
+            muted: false,
+            volume: 0.0,
+        },
+        None,
+    )
+    .expect("add track-1");
+    tr_spec.track_id = "track-1".into();
+    tr_spec.right_clip_id = "v2".into();
+    assert!(
+        s.apply(
+            Command::AddTransition {
+                composition_id: None,
+                transition: tr_spec,
+            },
+            None,
+        )
+        .is_err(),
+        "mismatched track_id transition must fail"
+    );
+
+    // 4. DATA-54 & DATA-55: cross-namespace 3D ID collisions & RemoveLight3d keyframe cleanup + undo.
+    assert!(
+        s.apply(
+            Command::AddCamera {
+                composition_id: None,
+                id: "v1".into(),
+                name: None,
+                track_id: None,
+                from: 0,
+                duration_in_frames: 30,
+                mode: None,
+                position: None,
+                point_of_interest: None,
+                focal_length_mm: None,
+                dof: None,
+            },
+            None,
+        )
+        .is_err(),
+        "camera colliding with existing layer id must fail"
+    );
+    s.apply(
+        Command::AddLight3d {
+            composition_id: None,
+            id: "light-1".into(),
+            name: None,
+            track_id: Some("track-0".into()),
+            from: 0,
+            duration_in_frames: 30,
+            kind: Some("point".into()),
+            patch: None,
+        },
+        None,
+    )
+    .expect("add light");
+    assert!(
+        s.apply(
+            Command::AddNull3d {
+                composition_id: None,
+                id: "light-1".into(),
+                track_id: "track-0".into(),
+                from: 0,
+                duration_in_frames: 30,
+                position: None,
+                rotation: None,
+                scale: None,
+            },
+            None,
+        )
+        .is_err(),
+        "null colliding with existing light id must fail"
+    );
+    s.apply(
+        Command::SetKeyframe {
+            composition_id: None,
+            item_id: "light-1".into(),
+            property: "opacity".into(),
+            frame: 0.0,
+            value: CommandPropertyValue::Scalar(1.0),
+            easing: "linear".into(),
+        },
+        None,
+    )
+    .expect("keyframe on light");
+    s.apply(
+        Command::RemoveLight3d {
+            composition_id: None,
+            light_id: "light-1".into(),
+        },
+        None,
+    )
+    .expect("remove light");
+    assert!(
+        !s.project().timeline.keyframes.contains_key("light-1"),
+        "removing light must clean up its keyframes"
+    );
+    s.undo(None).expect("undo remove light");
+    assert!(
+        s.project().timeline.keyframes.contains_key("light-1"),
+        "undoing remove light must restore its keyframes"
+    );
+
+    // 5. DATA-54 & DATA-55: FlattenMulticam rejects colliding output IDs and cleans up clip keyframes.
+    s.apply(
+        Command::CreateMulticamSequence {
+            composition_id: None,
+            sequence_id: "mc-seq".into(),
+            item_id: "mc-clip".into(),
+            track_id: "track-1".into(),
+            name: "MC".into(),
+            from: 0,
+            duration_in_frames: 60,
+            angles: vec![
+                MulticamAngle {
+                    angle_index: 0,
+                    label: "Cam 1".into(),
+                    media_id: "m0".into(),
+                    sync_offset_frames: 0,
+                    source_start_frames: 0,
+                    source_fps: Some(30.0),
+                    source_duration_frames: Some(120),
+                    audio_enabled: true,
+                    confidence: None,
+                },
+                MulticamAngle {
+                    angle_index: 1,
+                    label: "Cam 2".into(),
+                    media_id: "m0".into(),
+                    sync_offset_frames: 0,
+                    source_start_frames: 0,
+                    source_fps: Some(30.0),
+                    source_duration_frames: Some(120),
+                    audio_enabled: true,
+                    confidence: None,
+                },
+            ],
+            audio_mode: MulticamAudioMode::FollowVideo,
+            sync_method: MulticamSyncMethod::Manual,
+            active_angle: 0,
+            replace_item_ids: vec![],
+        },
+        None,
+    )
+    .expect("create multicam");
+    s.apply(
+        Command::SetKeyframe {
+            composition_id: None,
+            item_id: "mc-clip".into(),
+            property: "opacity".into(),
+            frame: 0.0,
+            value: CommandPropertyValue::Scalar(0.8),
+            easing: "linear".into(),
+        },
+        None,
+    )
+    .expect("mc keyframe");
+    s.apply(
+        Command::AddNull3d {
+            composition_id: None,
+            id: "dup-flat-v0".into(),
+            track_id: "track-1".into(),
+            from: 60,
+            duration_in_frames: 10,
+            position: None,
+            rotation: None,
+            scale: None,
+        },
+        None,
+    )
+    .expect("colliding item");
+    assert!(
+        s.apply(
+            Command::FlattenMulticam {
+                composition_id: None,
+                item_id: "mc-clip".into(),
+                video_track_id: None,
+                audio_track_id: None,
+                id_prefix: Some("dup".into()),
+            },
+            None,
+        )
+        .is_err(),
+        "flatten colliding with existing id must fail"
+    );
+    s.apply(
+        Command::FlattenMulticam {
+            composition_id: None,
+            item_id: "mc-clip".into(),
+            video_track_id: None,
+            audio_track_id: None,
+            id_prefix: Some("clean".into()),
+        },
+        None,
+    )
+    .expect("flatten clean");
+    assert!(
+        !s.project().timeline.keyframes.contains_key("mc-clip"),
+        "flattening multicam must remove stale keyframes of replaced multicam clip"
+    );
+}

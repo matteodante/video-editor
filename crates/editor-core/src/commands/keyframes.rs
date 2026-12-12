@@ -5,7 +5,7 @@ use super::{
 use crate::graph::{Expression, Link};
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
 use crate::project::Project;
-use editor_types::property::PropertyValue;
+use editor_types::property::{PropertyKind, PropertyValue};
 
 pub(super) fn exec(
     project: &mut Project,
@@ -28,7 +28,7 @@ pub(super) fn exec(
             }
             let prop_id = parse_property_id(property)?;
             let easing_val = parse_easing(easing)?;
-            let val = to_property_value(value)?;
+            let val = to_property_value(value, prop_id.kind())?;
             if val.kind() != prop_id.kind() {
                 return Err(SessionError::Invalid {
                     reason: format!(
@@ -369,7 +369,10 @@ pub(super) fn parse_easing(name: &str) -> Result<Easing, SessionError> {
     }
 }
 
-fn to_property_value(v: &CommandPropertyValue) -> Result<PropertyValue, SessionError> {
+fn to_property_value(
+    v: &CommandPropertyValue,
+    expected: PropertyKind,
+) -> Result<PropertyValue, SessionError> {
     match v {
         CommandPropertyValue::Scalar(x) => {
             if !x.is_finite() {
@@ -396,7 +399,10 @@ fn to_property_value(v: &CommandPropertyValue) -> Result<PropertyValue, SessionE
             Ok(PropertyValue::Vec3([*x, *y, *z]))
         }
         CommandPropertyValue::Bool(b) => Ok(PropertyValue::Bool(*b)),
-        CommandPropertyValue::Text(s) => Ok(PropertyValue::Enum(s.clone())),
+        CommandPropertyValue::Text(s) => match expected {
+            PropertyKind::Text => Ok(PropertyValue::Text(s.clone())),
+            _ => Ok(PropertyValue::Enum(s.clone())),
+        },
     }
 }
 

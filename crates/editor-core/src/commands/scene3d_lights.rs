@@ -2,6 +2,7 @@
 //! (`addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`).
 
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use crate::keyframes::ItemKeyframes;
 use crate::project::{
     AutoOrientMode, Content, ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings,
     GltfModelRef, Layer, Light3D, Light3DKind, LightFalloff, Project, Transform3D,
@@ -99,15 +100,19 @@ pub(crate) enum Scene3dLightsUndo {
     RemoveAddedLight {
         composition_id: Option<String>,
         light_id: String,
+        old_last_end: i64,
     },
     RestoreLight {
         composition_id: Option<String>,
         light: Box<Light3D>,
+        old_last_end: i64,
     },
     ReinsertLight {
         composition_id: Option<String>,
         index: usize,
         light: Box<Light3D>,
+        old_keyframes: Option<ItemKeyframes>,
+        old_last_end: i64,
     },
     RestoreExtrusion {
         composition_id: Option<String>,
@@ -117,6 +122,7 @@ pub(crate) enum Scene3dLightsUndo {
     RemoveAddedGltfModel {
         composition_id: Option<String>,
         item_id: String,
+        old_last_end: i64,
     },
 }
 
@@ -332,11 +338,19 @@ pub(super) fn exec(
                 })?,
             };
             let tl = timeline_mut(project, composition_id.as_deref())?;
-            if tl.lights.iter().any(|l| l.id == *id) {
+            if super::timeline::has_item_id(tl, id) {
                 return Err(SessionError::Invalid {
-                    reason: format!("light `{id}` already exists"),
+                    reason: format!("item `{id}` already exists"),
                 });
             }
+            if let Some(tid) = track_id
+                && !tl.tracks.iter().any(|t| t.id == *tid)
+            {
+                return Err(SessionError::NotFound {
+                    what: format!("track `{tid}`"),
+                });
+            }
+            let old_last_end = tl.last_end;
             let track = track_id
                 .clone()
                 .or_else(|| tl.tracks.first().map(|t| t.id.clone()))
@@ -360,6 +374,7 @@ pub(super) fn exec(
                 Scene3dLightsUndo::RemoveAddedLight {
                     composition_id: composition_id.clone(),
                     light_id: id.clone(),
+                    old_last_end,
                 },
             )))
         }
@@ -369,6 +384,7 @@ pub(super) fn exec(
             patch,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
+            let old_last_end = tl.last_end;
             let light = tl
                 .lights
                 .iter_mut()
@@ -379,6 +395,7 @@ pub(super) fn exec(
             let old_light = light.clone();
             apply_light_patch(light, patch)?;
             let span = (light.from, light.from + light.duration_in_frames);
+            super::timeline::recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Transforms);
             delta.affected_item_ids.push(light_id.clone());
             delta.affected_frame_ranges.push(span);
@@ -386,6 +403,7 @@ pub(super) fn exec(
                 Scene3dLightsUndo::RestoreLight {
                     composition_id: composition_id.clone(),
                     light: Box::new(old_light),
+                    old_last_end,
                 },
             )))
         }
@@ -401,7 +419,10 @@ pub(super) fn exec(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("light `{light_id}`"),
                 })?;
+            let old_last_end = tl.last_end;
             let removed = tl.lights.remove(index);
+            let old_keyframes = tl.keyframes.remove(light_id);
+            super::timeline::recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Items);
             delta.affected_item_ids.push(light_id.clone());
             delta
@@ -412,6 +433,8 @@ pub(super) fn exec(
                     composition_id: composition_id.clone(),
                     index,
                     light: Box::new(removed),
+                    old_keyframes,
+                    old_last_end,
                 },
             )))
         }
@@ -547,11 +570,12 @@ pub(super) fn exec(
                     what: format!("track `{track_id}`"),
                 });
             }
-            if tl.layers.iter().any(|l| l.id == *id) {
+            if super::timeline::has_item_id(tl, id) {
                 return Err(SessionError::Invalid {
                     reason: format!("item `{id}` already exists"),
                 });
             }
+            let old_last_end = tl.last_end;
             let mut model = GltfModelRef::with_defaults(media_id.clone());
             model.scale = model_scale;
             model.ibl_intensity = ibl;
@@ -612,6 +636,7 @@ pub(super) fn exec(
                 Scene3dLightsUndo::RemoveAddedGltfModel {
                     composition_id: composition_id.clone(),
                     item_id: id.clone(),
+                    old_last_end,
                 },
             )))
         }
@@ -635,9 +660,12 @@ pub(super) fn apply_inverse(
         Scene3dLightsUndo::RemoveAddedLight {
             composition_id,
             light_id,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.lights.retain(|l| l.id != *light_id);
+            tl.keyframes.remove(light_id);
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
@@ -652,6 +680,7 @@ pub(super) fn apply_inverse(
         Scene3dLightsUndo::RestoreLight {
             composition_id,
             light,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             if let Some(existing) = tl.lights.iter_mut().find(|l| l.id == light.id) {
@@ -659,6 +688,7 @@ pub(super) fn apply_inverse(
             } else {
                 tl.lights.push((**light).clone());
             }
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
@@ -674,16 +704,23 @@ pub(super) fn apply_inverse(
             composition_id,
             index,
             light,
+            old_keyframes,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let pos = (*index).min(tl.lights.len());
+            let light_id = light.id.clone();
             tl.lights.insert(pos, (**light).clone());
+            if let Some(kf) = old_keyframes {
+                tl.keyframes.insert(light_id.clone(), kf.clone());
+            }
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
                 composition_id: composition_id.clone(),
                 changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![light.id.clone()],
+                affected_item_ids: vec![light_id],
                 affected_frame_ranges: vec![(light.from, light.from + light.duration_in_frames)],
                 transition_breakages: Vec::new(),
                 split_origins: Vec::new(),
@@ -725,9 +762,13 @@ pub(super) fn apply_inverse(
         Scene3dLightsUndo::RemoveAddedGltfModel {
             composition_id,
             item_id,
+            old_last_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.layers.retain(|l| l.id != *item_id);
+            tl.keyframes.remove(item_id);
+            tl.extrusions.remove(item_id);
+            tl.last_end = *old_last_end;
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),

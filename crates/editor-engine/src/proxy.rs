@@ -13,8 +13,12 @@ mod platform;
 
 static NEXT_PROXY_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+pub(crate) fn next_tmp_seq() -> u64 {
+    NEXT_PROXY_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
 fn temp_proxy_path(out: &Path) -> PathBuf {
-    let seq = NEXT_PROXY_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let seq = next_tmp_seq();
     out.with_extension(format!("tmp-{}-{seq}.mp4", std::process::id()))
 }
 

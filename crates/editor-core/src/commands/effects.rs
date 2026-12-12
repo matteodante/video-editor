@@ -4,7 +4,7 @@ use super::{
 use crate::effects::{Effect, Param};
 use crate::project::{LayerStyle, MaskBooleanMode, Project};
 use editor_types::layer::LayerStyleKind;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 fn effect_param_from_value(param: &str, value: &EffectParamValue) -> Result<Param, SessionError> {
     match value {
@@ -34,6 +34,16 @@ pub(super) fn exec(
             kind,
             params,
         } => {
+            if effect_id.trim().is_empty() {
+                return Err(SessionError::Invalid {
+                    reason: "effect `effectId` must be non-empty".into(),
+                });
+            }
+            if kind.trim().is_empty() {
+                return Err(SessionError::Invalid {
+                    reason: "effect `kind` must be non-empty".into(),
+                });
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             if list.iter().any(|e| e.id == *effect_id) {
@@ -140,6 +150,14 @@ pub(super) fn exec(
             item_id,
             order,
         } => {
+            let mut seen: HashSet<&str> = HashSet::with_capacity(order.len());
+            for id in order {
+                if !seen.insert(id.as_str()) {
+                    return Err(SessionError::Invalid {
+                        reason: format!("duplicate effect `{id}` in reorder list"),
+                    });
+                }
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             let old_effects = list.clone();
@@ -589,5 +607,47 @@ mod tests {
             params: BTreeMap::from([("amount".into(), EffectParamValue::Number(f64::INFINITY))]),
         };
         assert!(session.apply(inf_add, None).is_err());
+
+        // DATA-53: empty effect_id/kind and duplicate IDs in ReorderEffects must be rejected.
+        assert!(
+            session
+                .apply(
+                    Command::AddEffect {
+                        composition_id: None,
+                        item_id: "clip-1".into(),
+                        effect_id: "  ".into(),
+                        kind: "gpu-brightness".into(),
+                        params: BTreeMap::new(),
+                    },
+                    None,
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .apply(
+                    Command::AddEffect {
+                        composition_id: None,
+                        item_id: "clip-1".into(),
+                        effect_id: "fx-empty-kind".into(),
+                        kind: "".into(),
+                        params: BTreeMap::new(),
+                    },
+                    None,
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .apply(
+                    Command::ReorderEffects {
+                        composition_id: None,
+                        item_id: "clip-1".into(),
+                        order: vec!["fx-ofx-1".into(), "fx-ofx-1".into()],
+                    },
+                    None,
+                )
+                .is_err()
+        );
     }
 }

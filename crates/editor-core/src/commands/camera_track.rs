@@ -357,9 +357,22 @@ pub(super) fn exec(
 
     let tl = timeline_mut(project, composition_id.as_deref())?;
 
-    // Validate spawn target before mutating timeline.
+    // Validate camera and spawn target IDs before mutating timeline.
+    let existing_is_camera = tl.cameras.iter().any(|c| c.id == *camera_id);
+    if !existing_is_camera && super::timeline::has_item_id(tl, camera_id) {
+        return Err(SessionError::Invalid {
+            reason: format!("item `{camera_id}` already exists as a non-camera item"),
+        });
+    }
+    if let Some(tid) = track_id
+        && !tl.tracks.iter().any(|t| t.id == *tid)
+    {
+        return Err(SessionError::NotFound {
+            what: format!("track `{tid}`"),
+        });
+    }
     let resolved_spawn_track = if let Some(spec) = spawn_target {
-        if tl.layers.iter().any(|l| l.id == spec.id) {
+        if spec.id == *camera_id || super::timeline::has_item_id(tl, &spec.id) {
             return Err(SessionError::Invalid {
                 reason: format!("spawn target item `{}` already exists", spec.id),
             });
@@ -494,7 +507,7 @@ pub(super) fn exec(
     }
 
     let end_frame = *from + *duration_in_frames;
-    tl.last_end = tl.last_end.max(end_frame);
+    super::timeline::recompute_timeline_derived(tl);
 
     delta.changes.push(ChangeKind::Items);
     delta.changes.push(ChangeKind::Transforms);
