@@ -33,7 +33,8 @@ pub mod transcript;
 
 pub use camera_track::{GroundPlaneSpawnKind, GroundPlaneSpawnSpec, SolvedCameraKeyframe};
 pub use nle_trim::{
-    EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair, SplitGroups, TrimEdge,
+    AttachedCaption, EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair,
+    SplitCut, SplitGroups, TrimEdge,
 };
 pub use scene3d::{Camera3dPatch, CameraDofPatch, Transform3dPatch};
 pub use scene3d_lights::{ExtrusionMaterialSpec, ExtrusionSettingsSpec, Light3dPatch};
@@ -528,6 +529,20 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         domain: "timeline",
         description: "Move a clip between its neighbours, which absorb the move",
         params: "{ itemId, delta, linkedItemIds?, lockedTrackIds?, mediaDurations?, originIds?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "splitItems",
+        domain: "timeline",
+        description: "Atomically split one or more clips at one or more timeline frames with linked-group relinking and transition repair",
+        params: "{ cuts: [{ itemId, frame, newItemId? }], lockedTrackIds?, splitGroupIds?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "edgeTrim",
+        domain: "timeline",
+        description: "Trim a clip edge and its synchronized linked partners in place without rippling, clamping to media and neighbours",
+        params: "{ itemId, edge: \"start\"|\"end\", delta, linkedItemIds?, lockedTrackIds?, breakTransitionIds?, attachedCaptions?: [{ captionId, clipId }], mediaDurations?, compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -1314,6 +1329,34 @@ pub enum Command {
         #[serde(default)]
         origin_ids: BTreeMap<String, String>,
     },
+    SplitItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        cuts: Vec<SplitCut>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        /// See [`SplitGroups`].
+        #[serde(default)]
+        split_group_ids: SplitGroups,
+    },
+    EdgeTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        edge: TrimEdge,
+        delta: i64,
+        /// `None` derives linked partners from `linked_group_id`; `Some([])` trims strictly solo.
+        #[serde(default)]
+        linked_item_ids: Option<Vec<String>>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        break_transition_ids: Vec<String>,
+        #[serde(default)]
+        attached_captions: Vec<AttachedCaption>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
     ApplyPointTrack {
         #[serde(default)]
         composition_id: Option<String>,
@@ -1615,6 +1658,8 @@ impl Command {
             Self::RollTrim { .. } => "rollTrim",
             Self::SlipTrim { .. } => "slipTrim",
             Self::SlideTrim { .. } => "slideTrim",
+            Self::SplitItems { .. } => "splitItems",
+            Self::EdgeTrim { .. } => "edgeTrim",
             Self::ApplyPointTrack { .. } => "applyPointTrack",
             Self::ApplyPlanarTrack { .. } => "applyPlanarTrack",
             Self::ApplyMaskTrack { .. } => "applyMaskTrack",
@@ -1709,6 +1754,8 @@ impl Command {
             | Self::RollTrim { composition_id, .. }
             | Self::SlipTrim { composition_id, .. }
             | Self::SlideTrim { composition_id, .. }
+            | Self::SplitItems { composition_id, .. }
+            | Self::EdgeTrim { composition_id, .. }
             | Self::ApplyPointTrack { composition_id, .. }
             | Self::ApplyPlanarTrack { composition_id, .. }
             | Self::ApplyMaskTrack { composition_id, .. }
@@ -2159,7 +2206,9 @@ pub(crate) fn execute(
         | Command::RippleTrim { .. }
         | Command::RollTrim { .. }
         | Command::SlipTrim { .. }
-        | Command::SlideTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
+        | Command::SlideTrim { .. }
+        | Command::SplitItems { .. }
+        | Command::EdgeTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
         Command::ApplyPointTrack { .. }
         | Command::ApplyPlanarTrack { .. }
         | Command::ApplyMaskTrack { .. } => track::exec(project, cmd, &mut delta)?,
@@ -2249,6 +2298,8 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("linkedEdits", "linked_edits"),
         ("mediaDurations", "media_durations"),
         ("originIds", "origin_ids"),
+        ("breakTransitionIds", "break_transition_ids"),
+        ("attachedCaptions", "attached_captions"),
         ("timelineFrames", "timeline_frames"),
         ("rectOrigin", "rect_origin"),
         ("rectSize", "rect_size"),

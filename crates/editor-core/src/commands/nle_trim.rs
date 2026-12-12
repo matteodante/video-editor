@@ -223,6 +223,28 @@ pub struct RollPair {
     pub right_item_id: String,
 }
 
+/// One cut in a [`Command::SplitItems`] batch: splits `item_id` at timeline `frame`,
+/// optionally naming the right half `new_item_id`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitCut {
+    #[serde(alias = "item_id")]
+    pub item_id: String,
+    pub frame: i64,
+    #[serde(default, alias = "new_item_id")]
+    pub new_item_id: Option<String>,
+}
+
+/// A caption text item clipped to the bounds of `clip_id` when [`Command::EdgeTrim`] shrinks it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachedCaption {
+    #[serde(alias = "caption_id")]
+    pub caption_id: String,
+    #[serde(alias = "clip_id")]
+    pub clip_id: String,
+}
+
 fn invalid(reason: impl Into<String>) -> SessionError {
     SessionError::Invalid {
         reason: reason.into(),
@@ -1095,6 +1117,60 @@ impl AnyItem {
         }
     }
 
+    fn ensure_origin(&mut self) -> Option<String> {
+        match self {
+            Self::Layer(l) => {
+                let origin = l.origin_id.clone().unwrap_or_else(|| l.id.clone());
+                l.origin_id = Some(origin.clone());
+                Some(origin)
+            }
+            Self::Audio(a) => {
+                let origin = a.origin_id.clone().unwrap_or_else(|| a.id.clone());
+                a.origin_id = Some(origin.clone());
+                Some(origin)
+            }
+            _ => None,
+        }
+    }
+
+    fn set_origin(&mut self, origin: Option<String>) {
+        match self {
+            Self::Layer(l) => l.origin_id = origin,
+            Self::Audio(a) => a.origin_id = origin,
+            _ => {}
+        }
+    }
+
+    fn clear_fade_in(&mut self) {
+        match self {
+            Self::Layer(l) => {
+                l.fade_in_seconds = 0.0;
+                if let Content::Video { embedded_audio, .. } = &mut l.content
+                    && embedded_audio.fade_in.0 > 0.0
+                {
+                    embedded_audio.fade_in = NO_FADE;
+                }
+            }
+            Self::Audio(a) if a.fade_in.0 > 0.0 => a.fade_in = NO_FADE,
+            _ => {}
+        }
+    }
+
+    fn clear_fade_out(&mut self) {
+        match self {
+            Self::Layer(l) => {
+                l.fade_out_seconds = 0.0;
+                if let Content::Video { embedded_audio, .. } = &mut l.content
+                    && embedded_audio.fade_out.0 > 0.0
+                {
+                    embedded_audio.fade_out = NO_FADE;
+                }
+            }
+            Self::Audio(a) if a.fade_out.0 > 0.0 => a.fade_out = NO_FADE,
+            _ => {}
+        }
+    }
+
     /// Advances the source window by `advance` timeline frames (negative reveals
     /// earlier media) and sets the length to `frames`, keeping `from`. A composition
     /// clip advances into its composition; subtitle cues follow the cut edges. Items
@@ -1555,6 +1631,7 @@ struct Draft<'a> {
     entries: Vec<Entry>,
     tracks: BTreeSet<String>,
     new_tracks: Vec<Track>,
+    remove_transitions: HashSet<String>,
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
 }
@@ -1597,6 +1674,7 @@ impl<'a> Draft<'a> {
             entries,
             tracks,
             new_tracks: Vec::new(),
+            remove_transitions: HashSet::new(),
             ctx,
             ids,
         }
@@ -1631,25 +1709,47 @@ impl<'a> Draft<'a> {
         self.retime(index, advance, frames)
     }
 
-    /// Splits the entry at `index` at timeline `frame`; the right half follows it and
-    /// carries the keyframes of the item it was cut from.
-    fn split_at(&mut self, index: usize, frame: i64) -> Result<(), SessionError> {
+    /// Splits the entry at `index` at timeline `frame`, naming the right half `explicit_right_id`
+    /// when supplied; the right half follows it and carries the keyframes of the item it was cut from.
+    fn split_at_with_id(
+        &mut self,
+        index: usize,
+        frame: i64,
+        explicit_right_id: Option<&str>,
+    ) -> Result<String, SessionError> {
+        let origin = self.entries[index].item.ensure_origin();
         let left = &self.entries[index];
         let (from, end) = (left.item.start(), left.item.end());
         let left_id = left.item.id().to_owned();
+        let right_id = match explicit_right_id {
+            Some(id) => {
+                self.ids.reserve(id)?;
+                id.to_owned()
+            }
+            None => self.ids.split_id(&left_id)?,
+        };
         let mut right = Entry {
             item: left.item.clone(),
             origin: Origin::SplitFrom(left_id.clone()),
             piece_of: left.piece_of.clone(),
             shift: left.shift,
         };
-        right.item.set_id(self.ids.split_id(&left_id)?);
+        right.item.set_id(right_id.clone());
+        right.item.set_origin(origin);
+        right.item.clear_fade_in();
         right.item.retime(frame - from, end - frame, self.ctx)?;
         right.shift += frame - from;
         right.item.set_start(frame);
+        self.entries[index].item.clear_fade_out();
         self.retime(index, 0, frame - from)?;
         self.entries.insert(index + 1, right);
-        Ok(())
+        Ok(right_id)
+    }
+
+    /// Splits the entry at `index` at timeline `frame`; the right half follows it and
+    /// carries the keyframes of the item it was cut from.
+    fn split_at(&mut self, index: usize, frame: i64) -> Result<(), SessionError> {
+        self.split_at_with_id(index, frame, None).map(|_| ())
     }
 
     /// Splits every item on `track` that spans `frame`.
@@ -1759,15 +1859,32 @@ impl<'a> Draft<'a> {
                 }
             }
         }
-        let mut halves: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut halves: BTreeMap<(String, i64), Vec<usize>> = BTreeMap::new();
+        let mut cuts_per_group: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
         for (index, entry) in self.entries.iter().enumerate() {
             if let (Origin::SplitFrom(_), Some(group)) = (&entry.origin, entry.item.link()) {
-                halves.entry(group.to_owned()).or_default().push(index);
+                let start = entry.item.start();
+                halves
+                    .entry((group.to_owned(), start))
+                    .or_default()
+                    .push(index);
+                cuts_per_group
+                    .entry(group.to_owned())
+                    .or_default()
+                    .insert(start);
             }
         }
-        for (group, indices) in halves {
+        for ((group, start), indices) in halves {
+            let single_cut = cuts_per_group
+                .get(&group)
+                .is_some_and(|frames| frames.len() == 1);
             let next = match requested {
-                Some(map) => map.get(&group).cloned(),
+                Some(map) => {
+                    let keyed = format!("{group}@{start}");
+                    map.get(&keyed)
+                        .or_else(|| single_cut.then(|| map.get(&group)).flatten())
+                        .cloned()
+                }
                 None if indices.len() > 1 => Some(free_name(&group, &mut taken)),
                 None => None,
             };
@@ -2434,6 +2551,258 @@ fn fresh_audio(id: &str, track: &str, src: &EditSource, resolved: &ResolvedEdit)
         origin_id: None,
         metadata: None,
     })
+}
+
+fn is_in_transition_overlap(
+    tl: &Timeline,
+    item_id: &str,
+    relative_frame: i64,
+    item_duration: i64,
+) -> bool {
+    tl.transitions.iter().any(|t| {
+        let safe_dur = (t.duration_in_frames.floor() as i64).max(1);
+        let align = t.alignment.unwrap_or(0.5).clamp(0.0, 1.0);
+        let left_portion = (safe_dur as f64 * align).floor() as i64;
+        let right_portion = safe_dur - left_portion;
+        (t.left_clip_id == item_id && relative_frame >= item_duration - left_portion)
+            || (t.right_clip_id == item_id && relative_frame < right_portion)
+    })
+}
+
+struct SplitItemsRequest<'a> {
+    cuts: &'a [SplitCut],
+    locked: &'a [String],
+    split_groups: Option<&'a BTreeMap<String, String>>,
+}
+
+fn plan_split_items<'a>(
+    tl: &Timeline,
+    req: &SplitItemsRequest<'_>,
+    ctx: Ctx<'a>,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    if req.cuts.is_empty() {
+        return Err(invalid("splitItems requires at least one cut"));
+    }
+    let mut tracks: BTreeSet<String> = BTreeSet::new();
+    let mut cuts_by_item: BTreeMap<&str, Vec<(i64, Option<&str>)>> = BTreeMap::new();
+    for cut in req.cuts {
+        if cut.frame < 0 || cut.frame > FRAME_LIMIT {
+            return Err(invalid(format!(
+                "split frame {} is out of range",
+                cut.frame
+            )));
+        }
+        let (_, track, from, end) =
+            item_meta(tl, &cut.item_id).ok_or_else(|| not_found(format!("item `{}`", cut.item_id)))?;
+        if req.locked.iter().any(|l| l == track) {
+            return Err(invalid(format!("track `{track}` is locked")));
+        }
+        if cut.frame <= from || cut.frame >= end {
+            return Err(invalid(format!(
+                "split frame {} is outside item `{}` ({from}, {end})",
+                cut.frame, cut.item_id
+            )));
+        }
+        if is_in_transition_overlap(tl, &cut.item_id, cut.frame - from, end - from) {
+            return Err(invalid(format!(
+                "cannot split item `{}` inside a transition zone",
+                cut.item_id
+            )));
+        }
+        tracks.insert(track.to_owned());
+        cuts_by_item
+            .entry(cut.item_id.as_str())
+            .or_default()
+            .push((cut.frame, cut.new_item_id.as_deref()));
+    }
+    let mut draft = Draft::load(tl, tracks, ctx, ids);
+    let mut left_cut_count_by_group: HashMap<String, usize> = HashMap::new();
+    let mut left_cut_ids_by_group: HashMap<String, Vec<String>> = HashMap::new();
+    for (item_id, mut cuts) in cuts_by_item {
+        cuts.sort_by_key(|a| std::cmp::Reverse(a.0));
+        for pair in cuts.windows(2) {
+            if pair[0].0 == pair[1].0 {
+                return Err(invalid(format!(
+                    "duplicate split frame {} on item `{item_id}`",
+                    pair[0].0
+                )));
+            }
+        }
+        if let Some(group) = draft.item(item_id)?.link().map(str::to_owned) {
+            *left_cut_count_by_group.entry(group.clone()).or_insert(0) += 1;
+            left_cut_ids_by_group
+                .entry(group)
+                .or_default()
+                .push(item_id.to_owned());
+        }
+        for (frame, new_item_id) in cuts {
+            let index = draft.position(item_id)?;
+            draft.split_at_with_id(index, frame, new_item_id)?;
+        }
+    }
+    draft.relink_split_halves(tl, req.split_groups)?;
+    // If only one item from a linked group was split (e.g. linked selection off), unlink that lone
+    // left half from its untouched partner so left and right halves behave identically.
+    for (group, count) in left_cut_count_by_group {
+        if count == 1
+            && let Some(item_ids) = left_cut_ids_by_group.get(&group)
+        {
+            for id in item_ids {
+                draft.item_mut(id)?.set_link(None);
+            }
+        }
+    }
+    Ok(draft)
+}
+
+struct EdgeTrimRequest<'a> {
+    item_id: &'a str,
+    edge: TrimEdge,
+    delta: i64,
+    linked: &'a [String],
+    locked: &'a [String],
+    break_transitions: &'a [String],
+    attached_captions: &'a [AttachedCaption],
+    media: &'a BTreeMap<String, f64>,
+}
+
+fn plan_edge_trim<'a>(
+    tl: &Timeline,
+    req: &EdgeTrimRequest<'_>,
+    ctx: Ctx<'a>,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    check_delta(req.delta, "edgeTrim")?;
+    check_media(req.media)?;
+    let members = member_ids(req.item_id, req.linked);
+    let member_tracks = member_tracks(tl, &members, req.locked, false)?;
+    let mut tracks: BTreeSet<String> = member_tracks.iter().cloned().collect();
+    for cap in req.attached_captions {
+        if let Some((_, track, _, _)) = item_meta(tl, &cap.caption_id)
+            && !req.locked.iter().any(|l| l == track)
+        {
+            tracks.insert(track.to_owned());
+        }
+    }
+    let mut draft = Draft::load(tl, tracks, ctx, ids);
+    let break_set: HashSet<String> = req.break_transitions.iter().cloned().collect();
+    let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
+    for id in &members {
+        let item = draft.item(id)?;
+        let frames = item.frames();
+        let start = item.start();
+        let end = item.end();
+        let track = item.track();
+        let transition_linked: HashSet<&str> = tl
+            .transitions
+            .iter()
+            .filter(|t| !break_set.contains(&t.id))
+            .filter_map(|t| {
+                if t.left_clip_id == *id {
+                    Some(t.right_clip_id.as_str())
+                } else if t.right_clip_id == *id {
+                    Some(t.left_clip_id.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        match req.edge {
+            TrimEdge::Start => {
+                hi = hi.min(frames - 1);
+                lo = lo.max(-start);
+                if let Some(room) = item.head_room(ctx, req.media)? {
+                    lo = lo.max(-room.max(0));
+                }
+                for other in &draft.entries {
+                    let o = &other.item;
+                    if o.id() == *id || o.track() != track || transition_linked.contains(o.id()) {
+                        continue;
+                    }
+                    if o.end() <= start {
+                        lo = lo.max(o.end() - start);
+                    }
+                }
+            }
+            TrimEdge::End => {
+                lo = lo.max(1 - frames);
+                if let Some(max_f) = item.max_frames(ctx, req.media)? {
+                    hi = hi.min((max_f - frames).max(0));
+                }
+                for other in &draft.entries {
+                    let o = &other.item;
+                    if o.id() == *id || o.track() != track || transition_linked.contains(o.id()) {
+                        continue;
+                    }
+                    if o.start() >= end {
+                        hi = hi.min(o.start() - end);
+                    }
+                }
+            }
+        }
+    }
+    let applied = if break_set.is_empty() {
+        clamp_delta(req.delta, lo, hi, "edgeTrim")?
+    } else if req.delta < 0 {
+        req.delta.max(lo).min(0)
+    } else {
+        req.delta.min(hi).max(0)
+    };
+    if applied != 0 {
+        for id in &members {
+            let item = draft.item(id)?;
+            let (old_from, old_frames) = (item.start(), item.frames());
+            match req.edge {
+                TrimEdge::Start => {
+                    draft.retime_id(id, applied, old_frames - applied)?;
+                    draft.item_mut(id)?.set_start(old_from + applied);
+                }
+                TrimEdge::End => {
+                    draft.retime_id(id, 0, old_frames + applied)?;
+                }
+            }
+        }
+        let did_shrink = match req.edge {
+            TrimEdge::Start => applied > 0,
+            TrimEdge::End => applied < 0,
+        };
+        if did_shrink && !req.attached_captions.is_empty() {
+            let member_set: HashSet<&str> = members.iter().map(String::as_str).collect();
+            let mut removed_captions: HashSet<String> = HashSet::new();
+            for cap in req.attached_captions {
+                if !member_set.contains(cap.clip_id.as_str())
+                    || removed_captions.contains(&cap.caption_id)
+                {
+                    continue;
+                }
+                let Ok(clip) = draft.item(&cap.clip_id) else {
+                    continue;
+                };
+                let (clip_start, clip_end) = (clip.start(), clip.end());
+                let Ok(cap_index) = draft.position(&cap.caption_id) else {
+                    continue;
+                };
+                let (cap_start, cap_end) = (
+                    draft.entries[cap_index].item.start(),
+                    draft.entries[cap_index].item.end(),
+                );
+                let next_start = cap_start.max(clip_start);
+                let next_end = cap_end.min(clip_end);
+                if next_end <= next_start {
+                    draft.entries.remove(cap_index);
+                    removed_captions.insert(cap.caption_id.clone());
+                } else if next_start != cap_start || next_end != cap_end {
+                    let advance = next_start - cap_start;
+                    let next_frames = next_end - next_start;
+                    draft.retime(cap_index, advance, next_frames)?;
+                    draft.entries[cap_index].item.set_start(next_start);
+                }
+            }
+        }
+    }
+    draft.remove_transitions = break_set;
+    Ok(draft)
 }
 
 // ---------------------------------------------------------------------------
@@ -3608,13 +3977,20 @@ fn source_to_timeline_frames(frames: f64, speed: f64, source_fps: f64, timeline_
 /// `sourceEnd` (else `sourceDuration`) and `sourceDuration`, at its `speed` (a ramp's average)
 /// and `sourceFps` (else the timeline rate).
 fn transition_handle(l: &Layer, head: bool, ctx: Ctx<'_>) -> f64 {
-    let (start, end, length, source_fps, speed) = match &l.content {
+    let (start, end, length, source_fps, speed, reversed) = match &l.content {
         Content::Video { clip, .. } => (
             clip.timing.source_start.unwrap_or(0.0),
-            clip.timing.source_end,
+            if clip.timing.reversed {
+                clip.timing.source_end.map(|end| {
+                    crate::timeline::position::exact_reversed_source_end(end, clip.timing.remainder)
+                })
+            } else {
+                clip.timing.source_end
+            },
             clip.source_duration,
             clip.source_fps,
             clip.timing.speed.unwrap_or(1.0),
+            clip.timing.reversed,
         ),
         Content::Composition {
             id,
@@ -3635,11 +4011,11 @@ fn transition_handle(l: &Layer, head: bool, ctx: Ctx<'_>) -> f64 {
             )
             .trunc();
             let end = (speed.is_finite() && *speed > 0.0).then_some(*source_start as f64 + reach);
-            (*source_start as f64, end, length, *source_fps, *speed)
+            (*source_start as f64, end, length, *source_fps, *speed, false)
         }
         _ => return f64::INFINITY,
     };
-    let frames = if head {
+    let frames = if head ^ reversed {
         start
     } else {
         let length = length.unwrap_or(0.0);
@@ -3820,6 +4196,7 @@ fn repair_transitions(
     tl: &mut Timeline,
     tails: &HashMap<String, String>,
     changed: &HashSet<&str>,
+    force_drop: &HashSet<String>,
     ctx: Ctx<'_>,
 ) -> (Option<Vec<Transition>>, Vec<TransitionBreakage>) {
     let mut breakages = Vec::new();
@@ -3866,6 +4243,15 @@ fn repair_transitions(
         tl.transitions
             .iter()
             .filter_map(|t| {
+                if force_drop.contains(&t.id) {
+                    breakages.push(TransitionBreakage {
+                        transition_id: t.id.clone(),
+                        reason: TransitionBreakageReason::NotAdjacent,
+                        message: "Transition removed: clips no longer meet at the cut".into(),
+                        affected_clip_ids: vec![t.left_clip_id.clone(), t.right_clip_id.clone()],
+                    });
+                    return None;
+                }
                 let mut t = t.clone();
                 if let Some(tail) = tails.get(&t.left_clip_id) {
                     t.left_clip_id.clone_from(tail);
@@ -3937,7 +4323,8 @@ pub(super) fn repair_cut_transitions(
     };
     let tl = timeline_mut(project, composition_id)?;
     tl.transitions = before;
-    let (_, breakages) = repair_transitions(tl, tails, changed, ctx);
+    let no_force = HashSet::new();
+    let (_, breakages) = repair_transitions(tl, tails, changed, &no_force, ctx);
     Ok(breakages)
 }
 
@@ -4023,7 +4410,8 @@ fn commit(tl: &mut Timeline, draft: Draft<'_>, ctx: Ctx<'_>) -> (NleUndo, Vec<Tr
         }
     }
     let changed: HashSet<&str> = undo.report.item_ids.iter().map(String::as_str).collect();
-    let (transitions, breakages) = repair_transitions(tl, &tails, &changed, ctx);
+    let (transitions, breakages) =
+        repair_transitions(tl, &tails, &changed, &draft.remove_transitions, ctx);
     undo.transitions = transitions;
     (undo, breakages)
 }
@@ -4165,6 +4553,63 @@ pub(super) fn exec(
                     media: media_durations,
                 },
                 &origins,
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SplitItems {
+            cuts,
+            locked_track_ids,
+            split_group_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            plan_split_items(
+                tl,
+                &SplitItemsRequest {
+                    cuts,
+                    locked: &locked,
+                    split_groups: split_group_ids.as_ref(),
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::EdgeTrim {
+            item_id,
+            edge,
+            delta: frames,
+            linked_item_ids,
+            locked_track_ids,
+            break_transition_ids,
+            attached_captions,
+            media_durations,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = match linked_item_ids {
+                Some(explicit) => explicit
+                    .iter()
+                    .filter(|id| {
+                        item_meta(tl, id)
+                            .is_some_and(|(_, track, _, _)| !locked.iter().any(|l| l == track))
+                    })
+                    .cloned()
+                    .collect(),
+                None => effective_linked_items(tl, item_id, &[], &locked, true),
+            };
+            plan_edge_trim(
+                tl,
+                &EdgeTrimRequest {
+                    item_id,
+                    edge: *edge,
+                    delta: *frames,
+                    linked: &linked,
+                    locked: &locked,
+                    break_transitions: break_transition_ids,
+                    attached_captions,
+                    media: media_durations,
+                },
                 ctx,
                 IdAlloc::new(tl, &no_splits),
             )?

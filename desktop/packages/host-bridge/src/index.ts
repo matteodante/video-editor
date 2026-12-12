@@ -14,6 +14,7 @@ export {
 } from './session'
 export type {
   AnimatorPropertiesSpecCommand,
+  AttachedCaptionCommand,
   AudioPluginFormatName,
   AudioPluginSlotCommand,
   AutomationLaneName,
@@ -76,6 +77,7 @@ export type {
   SessionRecoveredEvent,
   SessionSnapshot,
   SolvedCameraKeyframeCommand,
+  SplitCutCommand,
   TemplateControlValue,
   TextAnimatorSpecCommand,
   TextPathSpecCommand,

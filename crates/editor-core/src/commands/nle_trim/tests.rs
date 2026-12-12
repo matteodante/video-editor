@@ -3837,3 +3837,265 @@ fn ripple_roll_slip_and_slide_preserve_reversed_24fps_video_frames_and_undo() {
         assert_eq!(source_at(&slide_s, "s-r", f), slide_full[f as usize]);
     }
 }
+
+#[test]
+fn split_items_and_edge_trim_multi_edit_replay_preserves_phase_links_captions_and_undo() {
+    let linked_v = r#"{"id":"v1","type":"video","trackId":"v1","from":0,"durationInFrames":90,"mediaId":"m1","sourceStart":0,"sourceEnd":72,"sourceFps":24,"sourceDuration":200,"speed":1,"embeddedAudioMuted":true,"linkedGroupId":"g1","fadeIn":0.5,"fadeOut":0.5}"#;
+    let linked_a = r#"{"id":"a1","type":"audio","trackId":"a1","from":0,"durationInFrames":90,"mediaId":"m1","sourceStart":0,"sourceFps":24,"speed":1,"linkedGroupId":"g1","audioFadeIn":0.5,"audioFadeOut":0.5}"#;
+    let neighbour_v = r#"{"id":"v2","type":"video","trackId":"v1","from":100,"durationInFrames":40,"mediaId":"m1","sourceStart":80,"sourceEnd":112,"sourceFps":24,"sourceDuration":200,"speed":1,"embeddedAudioMuted":true}"#;
+    let caption = r#"{"id":"cap1","type":"text","trackId":"v2","from":0,"durationInFrames":90,"text":"hello"}"#;
+    let mut s = session(&[
+        linked_v.into(),
+        linked_a.into(),
+        neighbour_v.into(),
+        caption.into(),
+    ]);
+    let initial_json = s.to_json().expect("initial");
+    let full_v: Vec<i64> = (0..90).map(|f| source_at(&s, "v1", f)).collect();
+    fn audio_item<'a>(s: &'a Session, id: &str) -> &'a AudioItem {
+        s.project()
+            .timeline
+            .audio
+            .iter()
+            .find(|a| a.id == id)
+            .expect("audio item")
+    }
+
+    // 1. Multi-frame linked SplitItems at frames 11 and 41 in one atomic undo step:
+    //    - interior piece loses both fades, outer pieces keep outer fades
+    //    - each cut frame creates a distinct linked group for its [video, audio] pair
+    //    - 24-in-30 fractional phase matches original clip at every single frame.
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![
+                crate::commands::SplitCut {
+                    item_id: "v1".into(),
+                    frame: 11,
+                    new_item_id: Some("v1-m".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "v1".into(),
+                    frame: 41,
+                    new_item_id: Some("v1-r".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "a1".into(),
+                    frame: 11,
+                    new_item_id: Some("a1-m".into()),
+                },
+                crate::commands::SplitCut {
+                    item_id: "a1".into(),
+                    frame: 41,
+                    new_item_id: Some("a1-r".into()),
+                },
+            ],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![
+            at("v1", 0, 11),
+            at("v1-m", 11, 41),
+            at("v1-r", 41, 90),
+            at("v2", 100, 140),
+        ]
+    );
+    assert_eq!(layer(&s, "v1").fade_in_seconds, 0.5);
+    assert_eq!(layer(&s, "v1").fade_out_seconds, 0.0);
+    assert_eq!(layer(&s, "v1-m").fade_in_seconds, 0.0);
+    assert_eq!(layer(&s, "v1-m").fade_out_seconds, 0.0);
+    assert_eq!(layer(&s, "v1-r").fade_in_seconds, 0.0);
+    assert_eq!(layer(&s, "v1-r").fade_out_seconds, 0.5);
+
+    let g_left = layer(&s, "v1").linked_group_id.clone();
+    let g_mid = layer(&s, "v1-m").linked_group_id.clone();
+    let g_right = layer(&s, "v1-r").linked_group_id.clone();
+    assert_eq!(g_left.as_deref(), Some("g1"));
+    assert_eq!(audio_item(&s, "a1").linked_group_id, g_left);
+    assert!(g_mid.is_some() && g_mid != g_left);
+    assert_eq!(audio_item(&s, "a1-m").linked_group_id, g_mid);
+    assert!(g_right.is_some() && g_right != g_left && g_right != g_mid);
+    assert_eq!(audio_item(&s, "a1-r").linked_group_id, g_right);
+
+    for f in 0..11 {
+        assert_eq!(source_at(&s, "v1", f), full_v[f as usize]);
+    }
+    for f in 11..41 {
+        assert_eq!(source_at(&s, "v1-m", f), full_v[f as usize]);
+    }
+    for f in 41..90 {
+        assert_eq!(source_at(&s, "v1-r", f), full_v[f as usize]);
+    }
+    assert!((audio_item(&s, "a1-m").source_start_exact - 11.0 * 0.8).abs() < 1e-9);
+    assert!((audio_item(&s, "a1-r").source_start_exact - 41.0 * 0.8).abs() < 1e-9);
+
+    // 2. EdgeTrim end of v1-r by +25 frames clamps to neighbour v2 at frame 100 (+10 applied),
+    //    keeping linked audio a1-r in lockstep (+10 applied).
+    let mut media_durations = BTreeMap::new();
+    media_durations.insert("m1".into(), 200.0);
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "v1-r".into(),
+            edge: TrimEdge::End,
+            delta: 25,
+            linked_item_ids: None,
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![],
+            media_durations: media_durations.clone(),
+        },
+    );
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![
+            at("v1", 0, 11),
+            at("v1-m", 11, 41),
+            at("v1-r", 41, 100),
+            at("v2", 100, 140),
+        ]
+    );
+    assert_eq!(
+        spans(&s, "a1"),
+        vec![at("a1", 0, 11), at("a1-m", 11, 41), at("a1-r", 41, 100)]
+    );
+
+    // 3. EdgeTrim start of v1-m with attached caption shrinks both v1-m, a1-m, and clamps cap1;
+    //    exact fractional source phase stays locked on both video and audio.
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "v1-m".into(),
+            edge: TrimEdge::Start,
+            delta: 5,
+            linked_item_ids: None,
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![crate::commands::AttachedCaption {
+                caption_id: "cap1".into(),
+                clip_id: "v1-m".into(),
+            }],
+            media_durations: media_durations.clone(),
+        },
+    );
+    assert_eq!(layer(&s, "v1-m").from, 16);
+    assert_eq!(layer(&s, "v1-m").duration_in_frames, 25);
+    assert_eq!(audio_item(&s, "a1-m").from, 16);
+    assert_eq!(audio_item(&s, "a1-m").duration_in_frames, 25);
+    assert!((audio_item(&s, "a1-m").source_start_exact - 16.0 * 0.8).abs() < 1e-9);
+    assert_eq!(layer(&s, "cap1").from, 16);
+    assert_eq!(layer(&s, "cap1").duration_in_frames, 25);
+
+    // 4. Solo EdgeTrim (`linked_item_ids: Some([])`) trims ONLY v1-r, leaving a1-r untouched.
+    run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "v1-r".into(),
+            edge: TrimEdge::End,
+            delta: -10,
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec![],
+            attached_captions: vec![],
+            media_durations,
+        },
+    );
+    assert_eq!(layer(&s, "v1-r").duration_in_frames, 49);
+    assert_eq!(audio_item(&s, "a1-r").duration_in_frames, 59);
+
+    // 5. Lone-item SplitItems on v1-m unlinks BOTH v1-m and its right half from untouched a1-m.
+    run(
+        &mut s,
+        Command::SplitItems {
+            composition_id: None,
+            cuts: vec![crate::commands::SplitCut {
+                item_id: "v1-m".into(),
+                frame: 28,
+                new_item_id: Some("v1-m2".into()),
+            }],
+            locked_track_ids: vec![],
+            split_group_ids: None,
+        },
+    );
+    assert_eq!(layer(&s, "v1-m").linked_group_id, None);
+    assert_eq!(layer(&s, "v1-m2").linked_group_id, None);
+
+    // Full deterministic undo/redo round-trip restores byte-identical JSON.
+    let final_json = s.to_json().expect("final");
+    for _ in 0..5 {
+        s.undo(None).expect("undo");
+    }
+    assert_eq!(s.to_json().expect("after full undo"), initial_json);
+    for _ in 0..5 {
+        s.redo(None).expect("redo");
+    }
+    assert_eq!(s.to_json().expect("after full redo"), final_json);
+}
+
+#[test]
+fn split_items_refuses_transition_zone_and_edge_trim_breaks_explicit_transitions() {
+    let mut s = Session::from_json(
+        &crossfaded(
+            &[
+                video("a", "v1", 0, 60, 0, 30.0, 200),
+                video("b", "v1", 60, 60, 60, 30.0, 200),
+            ],
+            20,
+            Some(0.5),
+            FPS,
+        ),
+        1,
+    )
+    .expect("parse");
+    let initial_json = s.to_json().expect("initial");
+
+    // Splitting inside the 20-frame centered crossfade (frames 50..60 on `a`) is refused.
+    let err = s
+        .apply(
+            Command::SplitItems {
+                composition_id: None,
+                cuts: vec![crate::commands::SplitCut {
+                    item_id: "a".into(),
+                    frame: 55,
+                    new_item_id: Some("a-r".into()),
+                }],
+                locked_track_ids: vec![],
+                split_group_ids: None,
+            },
+            None,
+        )
+        .expect_err("split inside transition zone must fail");
+    assert!(
+        err.to_string().contains("transition zone"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(s.to_json().expect("unchanged"), initial_json);
+
+    // EdgeTrim with explicit break_transition_ids removes transition `t` and reports breakage.
+    let delta = run(
+        &mut s,
+        Command::EdgeTrim {
+            composition_id: None,
+            item_id: "a".into(),
+            edge: TrimEdge::End,
+            delta: -5,
+            linked_item_ids: Some(vec![]),
+            locked_track_ids: vec![],
+            break_transition_ids: vec!["t".into()],
+            attached_captions: vec![],
+            media_durations: BTreeMap::new(),
+        },
+    );
+    assert!(s.project().timeline.transitions.is_empty());
+    assert_eq!(delta.transition_breakages.len(), 1);
+    assert_eq!(delta.transition_breakages[0].transition_id, "t");
+    s.undo(None).expect("undo");
+    assert_eq!(s.to_json().expect("restored"), initial_json);
+}

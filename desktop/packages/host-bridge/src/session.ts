@@ -635,6 +635,25 @@ export type EditorCommand =
       readonly origin_ids?: Readonly<Record<string, string>>
     }
   | {
+      readonly op: 'splitItems'
+      readonly composition_id?: string | null
+      readonly cuts: readonly SplitCutCommand[]
+      readonly locked_track_ids?: readonly string[]
+      readonly split_group_ids?: SplitGroupIds | null
+    }
+  | {
+      readonly op: 'edgeTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly edge: 'start' | 'end'
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly break_transition_ids?: readonly string[]
+      readonly attached_captions?: readonly AttachedCaptionCommand[]
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
       readonly op: 'setStripDsp'
       readonly strip_id: string
       readonly dsp: ChannelStripDspCommand
@@ -947,6 +966,8 @@ export const EDITOR_COMMAND_OPS = [
   'rollTrim',
   'slipTrim',
   'slideTrim',
+  'splitItems',
+  'edgeTrim',
   'applyPointTrack',
   'applyPlanarTrack',
   'applyMaskTrack',
@@ -1475,6 +1496,17 @@ export interface ChannelTargetCommand {
   readonly channels: readonly number[]
   readonly trackId: string
   readonly newItemId?: string
+}
+
+export interface SplitCutCommand {
+  readonly itemId: string
+  readonly frame: number
+  readonly newItemId?: string
+}
+
+export interface AttachedCaptionCommand {
+  readonly captionId: string
+  readonly clipId: string
 }
 
 export interface SessionRecoveredEvent {

@@ -29,6 +29,14 @@ fn commands_read_their_documented_json_and_round_trip() {
         r#"{"op": "slideTrim", "item_id": "clip-4", "delta": 10, "locked_track_ids": ["v3"]}"#,
         r#"{"op": "slideTrim", "itemId": "clip-4", "delta": -6, "linkedItemIds": ["clip-4a"],
             "originIds": {"clip-3": "take-1", "clip-4": "take-1", "clip-5": "take-1"}}"#,
+        r#"{"op": "splitItems", "cuts": [{"itemId": "clip-1", "frame": 30, "newItemId": "clip-1-r"},
+            {"itemId": "clip-1a", "frame": 30, "newItemId": "clip-1a-r"}],
+            "lockedTrackIds": ["v3"], "splitGroupIds": {"g1": "g2"}}"#,
+        r#"{"op": "edgeTrim", "itemId": "clip-1", "edge": "start", "delta": 12,
+            "linkedItemIds": ["clip-1a"], "lockedTrackIds": ["v3"],
+            "breakTransitionIds": ["tr-1"],
+            "attachedCaptions": [{"captionId": "cap-1", "clipId": "clip-1"}],
+            "mediaDurations": {"m1": 4800}}"#,
     ];
     let mut names = Vec::new();
     for text in documented {
@@ -50,7 +58,9 @@ fn commands_read_their_documented_json_and_round_trip() {
             "rollTrim",
             "slipTrim",
             "slideTrim",
-            "slideTrim"
+            "slideTrim",
+            "splitItems",
+            "edgeTrim"
         ]
     );
     for name in names {
