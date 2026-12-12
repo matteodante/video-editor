@@ -71,7 +71,7 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
             ? 'border-primary bg-primary/20 shadow-[0_0_0_1px_color-mix(in_oklab,var(--primary)_45%,transparent)]'
             : muted
               ? 'border-zinc-600/60 bg-zinc-500/20 opacity-70 hover:opacity-100'
-              : 'border-sky-500/70 bg-sky-500/45 hover:border-sky-300'
+              : 'border-timeline-io-handle/40 bg-timeline-video hover:border-primary'
           return (
             <button
               key={`${clip.id}-mini`}

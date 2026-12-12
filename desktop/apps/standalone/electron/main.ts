@@ -3,6 +3,8 @@ import { launchDesktopShell } from '@editor/electron-main/app-shell'
 
 launchDesktopShell({
   appTitle: 'Video Editor',
+  backgroundColor: '#191916',
+  developmentIcon: path.join(__dirname, '..', 'assets/app-icon.ico'),
   scheme: 'editor',
   uiDir: path.join(__dirname, 'ui'),
   preloadPath: path.join(__dirname, 'preload.cjs'),

@@ -10,7 +10,6 @@ import {
   startPreviewAudioConform,
   startPreviewAudioStartupWarm,
 } from '@/features/timeline/deps/composition-runtime'
-import { WAVEFORM_FILL_COLOR, WAVEFORM_STROKE_COLOR } from '../../constants'
 import { createLogger } from '@/shared/logging/logger'
 import { computeWaveformRenderWindow } from './render-window'
 import { computeWaveformAmplitude } from './amplitude'
@@ -313,10 +312,11 @@ export const ClipWaveform = memo(function ClipWaveform({
       }
       ctx.closePath()
 
-      ctx.fillStyle = WAVEFORM_FILL_COLOR
+      const ink = getComputedStyle(document.documentElement).getPropertyValue('--waveform').trim()
+      ctx.fillStyle = `color-mix(in srgb, ${ink} 65%, transparent)`
       ctx.fill()
 
-      ctx.strokeStyle = WAVEFORM_STROKE_COLOR
+      ctx.strokeStyle = ink
       ctx.lineWidth = 0.75
       ctx.stroke()
     },

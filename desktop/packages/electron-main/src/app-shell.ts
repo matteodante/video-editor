@@ -104,6 +104,8 @@ import {
 
 export interface DesktopShellOptions {
   readonly appTitle: string
+  readonly backgroundColor?: string
+  readonly developmentIcon?: string
   readonly scheme: string
   readonly uiDir: string
   readonly preloadPath: string
@@ -330,7 +332,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
     const winIcon =
       process.platform === 'win32'
-        ? path.join(app.getAppPath(), 'app-icon.ico')
+        ? !app.isPackaged && options.developmentIcon
+          ? options.developmentIcon
+          : path.join(app.getAppPath(), 'app-icon.ico')
         : null
     const display = screen.getPrimaryDisplay()
     const win = new BrowserWindow({
@@ -338,7 +342,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       y: display.bounds.y + 40,
       width: Math.min(1600, display.workAreaSize.width),
       height: Math.min(1000, display.workAreaSize.height),
-      backgroundColor: '#111111',
+      backgroundColor: options.backgroundColor ?? '#191916',
       title: options.appTitle,
       ...(winIcon && existsSync(winIcon) ? { icon: winIcon } : {}),
       webPreferences: {

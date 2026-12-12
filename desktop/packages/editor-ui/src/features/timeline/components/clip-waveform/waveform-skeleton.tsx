@@ -22,7 +22,7 @@ export const WaveformSkeleton = memo(function WaveformSkeleton({
         backgroundImage: `linear-gradient(
           90deg,
           transparent 0%,
-          rgba(158, 107, 214, 0.1) 50%,
+          color-mix(in srgb, var(--waveform) 15%, transparent) 50%,
           transparent 100%
         )`,
         backgroundSize: '120px 100%',

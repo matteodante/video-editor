@@ -175,6 +175,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-types/` | `v2` | |
 | `crates/editor-types/src/blend.rs` | `freecut` | `studio/src/types/blend-modes.ts` (the names and their indices) |
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
+| `desktop/apps/standalone/src/fonts/` | `v2` | Space Grotesk UI subset, SIL OFL 1.1 in the same folder |
 | `desktop/packages/electron-main/src/viewer-ipc.ts` | `v2` | IPC channels and handlers for the keyed media viewers (`source`, `trim-in`, `trim-out`) |
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
@@ -624,7 +625,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/docs/pages/30-interchange-collect.ts` | `v2` | in-app documentation page for 2.1.0 editorial interchange and Collect Project Files |
 | `desktop/packages/editor-ui/src/features/docs/pages/31-plugins.ts` | `v2` | in-app documentation page for 2.1.0 OpenFX 1.5, WASM, and CLAP/VST3/AU runtime plugins |
 | `docs/USER_GUIDE.md` | `v2` | standalone 2.1 desktop user guide |
-| `docs/index.html` | `v2` | standalone minimal GitHub Pages landing page for Video Editor |
+| `docs/index.html` | `v2` | interactive GitHub Pages timeline and playback controls |
+| `docs/cut.js` | `v2` | demo transport, scrubbing and workspace viewer |
+| `docs/cut.css` | `v2` | responsive timeline and typography |
+| `docs/media/` | `v2` | VE artwork, editor captures, demo film, frame strip and waveform derived from the film. Anton and Space Grotesk under the OFL in `fonts/` |
 | `desktop/packages/editor-ui/src/features/editor/components/ux-panels-regression.test.tsx` | `v2` | Vitest regression specs for clip inspector sections, toolbar dialogs, and VFX panels |
 | `desktop/packages/editor-ui/src/features/effects/components/ofx-effects-host.tsx` | `v2` | OpenFX effect parameter inspector host in the Effects panel |
 | `desktop/packages/editor-ui/src/features/effects/deps/projects-contract.ts` | `v2` | effects feature dependency contract for current project store access |

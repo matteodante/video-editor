@@ -595,7 +595,7 @@ export const TransitionItem = memo(function TransitionItem({
             'absolute inset-y-0 overflow-visible rounded-sm pointer-events-none',
             isSelected && 'ring-2 ring-inset ring-orange-400',
             dragPreviewMatches && 'ring-2 ring-inset ring-amber-300',
-            isResizing && 'ring-2 ring-inset ring-purple-400',
+            isResizing && 'ring-2 ring-inset ring-primary',
           )}
           style={
             {

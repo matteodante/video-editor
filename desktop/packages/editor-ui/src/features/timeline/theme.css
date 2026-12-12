@@ -1,33 +1,29 @@
+:root {
+  --waveform: #95d3bf;
+}
+
 @theme {
-  --color-timeline-baseclip: oklch(0.42 0 0);
-  --color-timeline-video: oklch(0.32 0.02 250);
-  --color-timeline-audio: oklch(0.22 0 0);
-  --color-timeline-motion-segment: oklch(0.36 0 0);
-  --color-timeline-image: oklch(0.52 0.06 250);
-  --color-timeline-text: oklch(0.45 0 0);
-  --color-timeline-shape: oklch(0.56 0 0);
+  --color-timeline-baseclip: #46463f;
+  --color-timeline-video: #344453;
+  --color-timeline-audio: #203d35;
+  --color-timeline-motion-segment: #48443c;
+  --color-timeline-image: #6899b0;
+  --color-timeline-text: #af9367;
+  --color-timeline-shape: #b98571;
 
   --color-timeline-playhead: var(--primary);
-
-  --color-timeline-in: oklch(0.65 0.18 142);
-  --color-timeline-out: oklch(0.61 0.22 29);
-  --color-timeline-io-handle: oklch(
-    0.74 0.16 248
-  );
-  --color-timeline-io-range-fill: oklch(0.64 0.14 248 / 0.5);
-  --color-timeline-io-range-border: oklch(
-    0.78 0.13 248 / 0.85
-  );
-  --color-timeline-io-range-glow: oklch(
-    0.74 0.16 248 / 0.32
-  );
-
-  --color-timeline-marker: oklch(0.65 0.2 250);
-
+  --color-timeline-in: #95d3bf;
+  --color-timeline-out: #f5877a;
+  --color-timeline-io-handle: #bad6ff;
+  --color-timeline-io-range-fill: color-mix(in srgb, var(--color-timeline-io-handle) 35%, transparent);
+  --color-timeline-io-range-border: color-mix(in srgb, var(--color-timeline-io-handle) 85%, transparent);
+  --color-timeline-io-range-glow: color-mix(in srgb, var(--color-timeline-io-handle) 24%, transparent);
+  --color-timeline-marker: #88b9ee;
   --color-timeline-snap: var(--primary);
   --color-timeline-join: color-mix(in oklab, var(--primary) 85%, white);
 
-  --color-video-preview-background: oklch(0.1914 0 58);
+  /* Keep the grading surround achromatic in every shell. */
+  --color-video-preview-background: #101010;
 }
 
 .cursor-scissors {
@@ -60,14 +56,14 @@
 
 .cursor-ripple-left {
   cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 4v16'/%3E%3Cpath d='m13 7-6 5 6 5z' fill='%23fbbf24' stroke='none'/%3E%3Cpath d='M4 6v12' opacity='0.65'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23ffb28e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 4v16'/%3E%3Cpath d='m13 7-6 5 6 5z' fill='%23ffb28e' stroke='none'/%3E%3Cpath d='M4 6v12' opacity='0.65'/%3E%3C/svg%3E")
       18 12,
     ew-resize !important;
 }
 
 .cursor-ripple-right {
   cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4v16'/%3E%3Cpath d='m11 7 6 5-6 5z' fill='%23fbbf24' stroke='none'/%3E%3Cpath d='M20 6v12' opacity='0.65'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23ffb28e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4v16'/%3E%3Cpath d='m11 7 6 5-6 5z' fill='%23ffb28e' stroke='none'/%3E%3Cpath d='M20 6v12' opacity='0.65'/%3E%3C/svg%3E")
       6 12,
     ew-resize !important;
 }
@@ -112,7 +108,7 @@ body.timeline-cursor-trim-right * {
 body.timeline-cursor-ripple-left,
 body.timeline-cursor-ripple-left * {
   cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 4v16'/%3E%3Cpath d='m13 7-6 5 6 5z' fill='%23fbbf24' stroke='none'/%3E%3Cpath d='M4 6v12' opacity='0.65'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23ffb28e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 4v16'/%3E%3Cpath d='m13 7-6 5 6 5z' fill='%23ffb28e' stroke='none'/%3E%3Cpath d='M4 6v12' opacity='0.65'/%3E%3C/svg%3E")
       18 12,
     ew-resize !important;
 }
@@ -120,7 +116,7 @@ body.timeline-cursor-ripple-left * {
 body.timeline-cursor-ripple-right,
 body.timeline-cursor-ripple-right * {
   cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4v16'/%3E%3Cpath d='m11 7 6 5-6 5z' fill='%23fbbf24' stroke='none'/%3E%3Cpath d='M20 6v12' opacity='0.65'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23ffb28e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4v16'/%3E%3Cpath d='m11 7 6 5-6 5z' fill='%23ffb28e' stroke='none'/%3E%3Cpath d='M20 6v12' opacity='0.65'/%3E%3C/svg%3E")
       6 12,
     ew-resize !important;
 }
@@ -220,49 +216,21 @@ body.timeline-external-media-drag [data-transition-id] * {
   width: 0;
 }
 
-.bg-waveform-gradient {
-  background: linear-gradient(
-    to bottom,
-    oklch(0.2 0 0) 0%,
-    oklch(0.28 0 0) 50%,
-    oklch(0.2 0 0) 100%
-  );
+.bg-waveform-gradient,
+.bg-audio-gradient {
+  background: color-mix(in srgb, var(--color-timeline-audio) 72%, var(--timeline-bg));
 }
 
 .bg-image-gradient {
-  background: linear-gradient(
-    to bottom,
-    oklch(0.2 0.02 250) 0%,
-    oklch(0.28 0.02 250) 50%,
-    oklch(0.2 0.02 250) 100%
-  );
-}
-
-.bg-audio-gradient {
-  background: linear-gradient(
-    to bottom,
-    oklch(0.2 0.02 302) 0%,
-    oklch(0.28 0.02 302) 50%,
-    oklch(0.2 0.02 302) 100%
-  );
+  background: color-mix(in srgb, var(--color-timeline-image) 25%, var(--timeline-bg));
 }
 
 .bg-text-gradient {
-  background: linear-gradient(
-    to bottom,
-    oklch(0.2 0.02 290) 0%,
-    oklch(0.28 0.02 290) 50%,
-    oklch(0.2 0.02 290) 100%
-  );
+  background: color-mix(in srgb, var(--color-timeline-text) 25%, var(--timeline-bg));
 }
 
 .bg-shape-gradient {
-  background: linear-gradient(
-    to bottom,
-    oklch(0.2 0.02 45) 0%,
-    oklch(0.28 0.02 45) 50%,
-    oklch(0.2 0.02 45) 100%
-  );
+  background: color-mix(in srgb, var(--color-timeline-shape) 25%, var(--timeline-bg));
 }
 
 .timeline-item {

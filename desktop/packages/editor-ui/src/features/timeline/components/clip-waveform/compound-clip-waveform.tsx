@@ -7,7 +7,6 @@ import { createLogger } from '@/shared/logging/logger'
 import type { SubComposition } from '../../stores/compositions-store'
 import { useCompositionsStore } from '../../stores/compositions-store'
 import { waveformCache, type CachedWaveform } from '../../services/waveform-cache'
-import { WAVEFORM_FILL_COLOR, WAVEFORM_STROKE_COLOR } from '../../constants'
 import { getCompositionOwnedAudioSources } from '../../utils/composition-clip-summary'
 import { mixCompoundClipWaveformPeaks } from '../../utils/compound-clip-waveform'
 import { computeWaveformRenderWindow } from './render-window'
@@ -270,9 +269,10 @@ export const CompoundClipWaveform = memo(function CompoundClipWaveform({
         ctx.lineTo(x, centerY + amplitudes[x]!)
       }
       ctx.closePath()
-      ctx.fillStyle = WAVEFORM_FILL_COLOR
+      const ink = getComputedStyle(document.documentElement).getPropertyValue('--waveform').trim()
+      ctx.fillStyle = `color-mix(in srgb, ${ink} 65%, transparent)`
       ctx.fill()
-      ctx.strokeStyle = WAVEFORM_STROKE_COLOR
+      ctx.strokeStyle = ink
       ctx.lineWidth = 0.75
       ctx.stroke()
     },

@@ -66,6 +66,3 @@ export function computeWheelZoomStep(currentZoom: number, deltaY: number): numbe
 }
 
 export const SLIP_SLIDE_TOOLS_ENABLED = false
-
-export const WAVEFORM_FILL_COLOR = 'rgba(158, 107, 214, 0.5)'
-export const WAVEFORM_STROKE_COLOR = 'rgba(158, 107, 214, 0.8)'

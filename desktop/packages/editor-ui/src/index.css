@@ -20,49 +20,50 @@ body.canvas-translate-cursor-not-allowed * {
 
 @layer base {
   :root {
-    --background: oklch(0.11 0 0);
-    --foreground: oklch(0.95 0 0);
+    --background: #191916;
+    --foreground: #f6f3e7;
 
-    --card: oklch(0.145 0 0);
-    --card-foreground: oklch(0.93 0 0);
+    --card: #22221f;
+    --card-foreground: #f6f3e7;
 
-    --popover: oklch(0.135 0 0);
-    --popover-foreground: oklch(0.93 0 0);
+    --popover: #252520;
+    --popover-foreground: #f6f3e7;
 
-    --primary: oklch(0.96 0 0);
-    --primary-foreground: oklch(0.1 0 0);
+    --primary: #ffb28e;
+    --primary-foreground: #191916;
 
-    --secondary: oklch(0.19 0 0);
-    --secondary-foreground: oklch(0.88 0 0);
+    --secondary: #32322d;
+    --secondary-foreground: #ece9df;
 
-    --muted: oklch(0.18 0 0);
-    --muted-foreground: oklch(0.6 0 0);
+    --muted: #2b2b26;
+    --muted-foreground: #b7b6aa;
 
-    --accent: oklch(0.22 0 0);
-    --accent-foreground: oklch(0.96 0 0);
+    --accent: #3b3932;
+    --accent-foreground: #fff9ea;
 
     --destructive: oklch(0.58 0.22 25);
     --destructive-foreground: oklch(0.98 0 0);
 
-    --border: oklch(0.22 0 0);
-    --input: oklch(0.21 0 0);
-    --ring: oklch(0.96 0 0);
+    --border: #41413a;
+    --input: #383832;
+    --ring: #ffb28e;
 
-    --panel-bg: oklch(0.145 0 0);
-    --panel-header: oklch(0.115 0 0);
-    --timeline-bg: oklch(0.095 0 0);
+    --panel-bg: #22221f;
+    --panel-header: #1d1d19;
+    --timeline-bg: #121210;
 
-    --sidebar: oklch(0.135 0 0);
-    --sidebar-foreground: oklch(0.93 0 0);
-    --sidebar-primary: oklch(0.96 0 0);
-    --sidebar-primary-foreground: oklch(0.1 0 0);
-    --sidebar-accent: oklch(0.2 0 0);
-    --sidebar-accent-foreground: oklch(0.93 0 0);
-    --sidebar-border: oklch(0.22 0 0);
-    --sidebar-ring: oklch(0.96 0 0);
+    --sidebar: #1c1c19;
+    --sidebar-foreground: #f6f3e7;
+    --sidebar-primary: #ffb28e;
+    --sidebar-primary-foreground: #191916;
+    --sidebar-accent: #37362f;
+    --sidebar-accent-foreground: #f6f3e7;
+    --sidebar-border: #41413a;
+    --sidebar-ring: #ffb28e;
 
     --radius: 0.5rem;
     --font-sans:
+      var(--interface-face, 'Space Grotesk'),
       'IBM Plex Sans',
       'Hiragino Sans',
       'Apple SD Gothic Neo',
@@ -86,11 +87,6 @@ body.canvas-translate-cursor-not-allowed * {
 
   :focus:not(:focus-visible) {
     outline: none;
-  }
-
-  *:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
 
   body {
@@ -156,27 +152,33 @@ body.canvas-translate-cursor-not-allowed * {
   }
 
   ::-webkit-scrollbar-track {
-    background: oklch(0.15 0 0);
+    background: var(--background);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: oklch(0.3 0 0);
+    background: color-mix(in srgb, var(--muted-foreground) 45%, var(--background));
     border-radius: 6px;
-    border: 2px solid oklch(0.15 0 0);
+    border: 2px solid var(--background);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: oklch(0.35 0 0);
+    background: var(--muted-foreground);
   }
 
   ::-webkit-scrollbar-corner {
-    background: oklch(0.15 0 0);
+    background: var(--background);
   }
 
   [data-dopesheet-scroll-viewport]::-webkit-scrollbar {
     width: 0;
     height: 0;
   }
+}
+
+/* Keep keyboard focus visible even on toolbar controls that reset outlines. */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 @theme inline {

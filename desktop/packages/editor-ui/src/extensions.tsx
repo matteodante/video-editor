@@ -6,9 +6,10 @@ function DefaultLogo({ variant = 'full', size = 'md', className = '' }: LogoProp
   const heightClass = size === 'sm' ? 'h-5 text-sm' : size === 'lg' ? 'h-8 text-xl' : 'h-6 text-base'
   return (
     <span className={`inline-flex items-center gap-2 font-semibold tracking-tight select-none ${heightClass} ${className}`}>
-      <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-primary text-[11px] font-bold text-primary-foreground">
-        VE
-      </span>
+      <svg viewBox="0 0 96 96" className="h-full w-auto shrink-0" role="img" aria-label="Video Editor">
+        <rect width="96" height="96" rx="15" className="fill-primary" />
+        <path className="fill-primary-foreground" d="M10 19h15l8 34 14-34h16L38 77H24zm59 0h17v13H63zM59 41h27v13H53zM49 63h37v14H43z" />
+      </svg>
       {variant === 'full' && <span>Video Editor</span>}
     </span>
   )
