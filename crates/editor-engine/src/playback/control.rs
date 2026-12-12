@@ -13,9 +13,7 @@ use crate::render_graph::Scene3dViewOptions;
 use crate::render_graph::multicam::MulticamGridLayout;
 use crate::reverse_audio::{ReverseAudio, is_reverse_speed};
 use crate::schedule::{Request, Span};
-use editor_core::audio::AudioPlan;
 use editor_core::project::Project;
-use editor_core::time::Rate;
 use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::device::Gpu;
 use editor_gpu::scopes::ScopeConfig;
@@ -26,20 +24,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
-
-/// The plan of a project without audio: reverse play still needs its frame rate and length for the playhead.
-fn silent_plan(project: &Project) -> AudioPlan {
-    AudioPlan {
-        fps: project.fps,
-        rate: editor_core::time::to_rate(project.fps),
-        duration_in_frames: project.length_in_frames(),
-        master_db: 0.0,
-        bus_audio_eq: None,
-        clips: Vec::new(),
-        transitions: Vec::new(),
-        strips: Vec::new(),
-    }
-}
 
 impl<P: FramePresenter> Drop for Playback<P> {
     fn drop(&mut self) {
@@ -304,15 +288,19 @@ where
                 crate::kits::working_format_for(&gpu.device, setup.project.working_format);
             provider.prewarm_gpu_stages(&gpu.device, working::texture_format(working), PICTURE);
         }
-        let plan = setup.project.audio().ok().map(Arc::new);
-        let audio = plan.clone().map(|plan| match sink {
-            AudioSink::Device => AudioOutput::spawn(plan, setup.files.clone()),
-            AudioSink::Headless => AudioOutput::spawn_headless(plan, setup.files.clone()),
-        });
-        let audio_doc = (
-            plan.unwrap_or_else(|| Arc::new(silent_plan(&setup.project))),
-            setup.files.clone(),
+        let plan = Arc::new(
+            setup
+                .project
+                .audio()
+                .map_err(|e| EngineError(format!("audio plan: {e}")))?,
         );
+        let audio = Some(match sink {
+            AudioSink::Device => AudioOutput::spawn(Arc::clone(&plan), setup.files.clone()),
+            AudioSink::Headless => {
+                AudioOutput::spawn_headless(Arc::clone(&plan), setup.files.clone())
+            }
+        });
+        let audio_doc = (plan, setup.files.clone());
         let ram_cache = (presenter.format() == wgpu::TextureFormat::Bgra8Unorm).then(|| {
             let mut cache = PreviewRamCache::new(budget.ram_cache_bytes);
             cache.configure(
@@ -841,12 +829,15 @@ where
         files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
         let project = project.into_render();
+        let audio_plan = Arc::new(
+            project
+                .audio()
+                .map_err(|e| EngineError(format!("audio plan: {e}")))?,
+        );
         let len = project.length_in_frames();
         if len > 0 {
             self.frames.store(len as usize, Ordering::Relaxed);
         }
-        let audio_plan = project.audio();
-        let silent = audio_plan.is_err().then(|| silent_plan(&project));
         self.requests
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -857,54 +848,31 @@ where
                 files.clone(),
             ))
             .map_err(|_| EngineError("the playback has stopped".into()))?;
-        let doc_plan = match (&audio_plan, silent) {
-            (Ok(plan), _) => Arc::new(plan.clone()),
-            (Err(_), Some(silent)) => Arc::new(silent),
-            (Err(_), None) => Arc::new(AudioPlan {
-                fps: 30.0,
-                rate: Rate::new(30, 1),
-                duration_in_frames: 0,
-                master_db: 0.0,
-                bus_audio_eq: None,
-                clips: Vec::new(),
-                transitions: Vec::new(),
-                strips: Vec::new(),
-            }),
-        };
         {
             let mut doc = self.audio_doc.lock().unwrap_or_else(|e| e.into_inner());
             if doc.is_some() {
-                *doc = Some((Arc::clone(&doc_plan), files.clone()));
+                *doc = Some((Arc::clone(&audio_plan), files.clone()));
                 if let Some(reverse) = self
                     .reverse_audio
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .as_ref()
                 {
-                    reverse.update(doc_plan, files.clone());
+                    reverse.update(Arc::clone(&audio_plan), files.clone());
                 }
             }
         }
         let mut audio_guard = self.audio.lock().unwrap_or_else(|e| e.into_inner());
-        match audio_plan {
-            Ok(plan) => {
-                if let Some(audio) = audio_guard.as_ref() {
-                    audio.update(Arc::new(plan), files);
-                } else {
-                    let spawned = match self.sink {
-                        AudioSink::Device => AudioOutput::spawn(Arc::new(plan), files),
-                        AudioSink::Headless => AudioOutput::spawn_headless(Arc::new(plan), files),
-                    };
-                    let (vol, muted) = *self.monitor.lock().unwrap_or_else(|e| e.into_inner());
-                    spawned.set_monitor(vol, muted);
-                    *audio_guard = Some(spawned);
-                }
-            }
-            Err(_) => {
-                if let Some(audio) = audio_guard.as_ref() {
-                    audio.pause();
-                }
-            }
+        if let Some(audio) = audio_guard.as_ref() {
+            audio.update(audio_plan, files);
+        } else {
+            let spawned = match self.sink {
+                AudioSink::Device => AudioOutput::spawn(audio_plan, files),
+                AudioSink::Headless => AudioOutput::spawn_headless(audio_plan, files),
+            };
+            let (vol, muted) = *self.monitor.lock().unwrap_or_else(|e| e.into_inner());
+            spawned.set_monitor(vol, muted);
+            *audio_guard = Some(spawned);
         }
         Ok(())
     }

@@ -693,3 +693,68 @@ fn ram_preview_completes_contiguously_without_dropped_readbacks() {
         playback.clear_ram_cache();
     }
 }
+
+#[test]
+fn audio_plan_error_surfaces_on_spawn_and_update() {
+    let gpu = Gpu::new(false).expect("gpu");
+    let json = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-audio-err",
+        "name": "p-audio-err",
+        "metadata": { "width": 16, "height": 16, "fps": 30, "backgroundColor": "#102030" },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "muted": false, "solo": false, "items": [] }],
+            "items": [{
+                "id": "txt0", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                "type": "text", "text": "AUDIO ERR", "color": "#ffff00", "fontSize": 8,
+                "fontFamily": "Inter", "fontWeight": "bold"
+            }]
+        }
+    }"##;
+    let valid_project = Project::parse(json).expect("parse project");
+    let mut bad_project = valid_project.clone();
+    bad_project.fps = 0.0;
+
+    let spawn_err = Playback::spawn_project(
+        gpu.clone(),
+        ProjectSetup {
+            project: bad_project.clone(),
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: Some((16, 16)),
+            stage_provider: None,
+            disk_cache: None,
+        },
+        BgraDummyPresenter::new(&gpu, 16),
+        |_| {},
+    )
+    .err()
+    .expect("spawn_project must reject invalid audio plan instead of falling back to silence");
+    assert!(
+        spawn_err.to_string().contains("audio plan"),
+        "unexpected spawn error: {spawn_err}"
+    );
+
+    let playback = Playback::spawn_project(
+        gpu.clone(),
+        ProjectSetup {
+            project: valid_project,
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: Some((16, 16)),
+            stage_provider: None,
+            disk_cache: None,
+        },
+        BgraDummyPresenter::new(&gpu, 16),
+        |_| {},
+    )
+    .expect("spawn valid project");
+
+    let update_err = playback
+        .update(2, bad_project, HashMap::new())
+        .expect_err("update must reject invalid audio plan instead of silently muting");
+    assert!(
+        update_err.to_string().contains("audio plan"),
+        "unexpected update error: {update_err}"
+    );
+}
