@@ -84,6 +84,7 @@ export function resolveAnimatedCrop(
   itemKeyframes: ItemKeyframes | undefined,
   frame: number,
   dimensions: CropSourceDimensions,
+  globalFrame?: number,
 ): CropSettings | undefined {
   let resolvedCrop = normalizeCropSettings(crop)
 
@@ -95,6 +96,7 @@ export function resolveAnimatedCrop(
     const animatedValue = resolveKeyframedScalarValue(keyframes, frame, baseValue, {
       itemId: itemKeyframes?.itemId,
       property,
+      globalFrame: globalFrame ?? frame,
     })
     resolvedCrop = setCropPropertyValue(resolvedCrop, property, animatedValue, dimensions)
   }

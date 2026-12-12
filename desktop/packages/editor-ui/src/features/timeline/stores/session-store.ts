@@ -26,6 +26,7 @@ import {
   type UiDisplayMeta,
 } from './session-projection'
 import { notifyRefusedChange, sessionRefusalReason } from './session-refusal'
+import { invalidateSessionEvaluations } from '../deps/keyframes'
 
 export const ROOT_HISTORY_CONTEXT = '__root__'
 
@@ -1463,6 +1464,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       ensureRecoveryListener(bridge)
       const currentMeta = captureUiDisplayMeta()
       if (!bridge) {
+        invalidateSessionEvaluations()
         set({
           activeJournalPath: journalPath,
           pendingRecovery: null,
@@ -1476,6 +1478,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const status = await bridge.checkJournal(journalPath)
       const hasPending = status.exists && status.recoverable && status.entryCount > 0
       refusedOpen = null
+      invalidateSessionEvaluations()
       set({
         activeJournalPath: journalPath,
         pendingRecovery: hasPending ? { projectId, journalPath, status, media } : null,
@@ -1488,6 +1491,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         await enqueueBridgeTask(async () => {
           if (get().pendingRecovery) return
           const rev = await openSession(bridge, doc, journalPath, media ?? doc.media)
+          invalidateSessionEvaluations()
           set((state) => ({
             sessionOpen: true,
             revision: rev,
@@ -1502,6 +1506,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     checkJournalForProject: async (projectId, journalPath, media) => {
       const bridge = getSessionBridge()
       if (!bridge) {
+        invalidateSessionEvaluations()
         set({ activeJournalPath: journalPath, pendingRecovery: null })
         return null
       }
@@ -1558,6 +1563,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const projected = projectSessionOrThrow(json, currentMeta)
         projectionStale = false
         lastAcceptedDoc = projected
+        invalidateSessionEvaluations()
         set((state) => {
           const undoEntries = syncEntriesToEngineDepth(state.undoEntries, recoveredUndoDepth)
           const redoEntries = syncEntriesToEngineDepth(state.redoEntries, recoveredRedoDepth)
@@ -1595,6 +1601,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           const doc = get().lastCommittedDoc
           if (doc) {
             const rev = await openSession(bridge, doc, pending.journalPath, pending.media ?? doc.media)
+            invalidateSessionEvaluations()
             set({ sessionOpen: true, revision: rev })
           }
         })
@@ -1619,6 +1626,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       rebaseEpoch = 0
       pendingDirectCommands = 0
       lastAcceptedDoc = null
+      invalidateSessionEvaluations()
       set({
         revision: 0,
         canUndo: false,
@@ -1647,6 +1655,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const state = get()
       if (key === state.activeContextKey) return
       mutationEpoch += 1
+      invalidateSessionEvaluations()
       const incoming = state.historyByContext[key] ?? { undoEntries: [], redoEntries: [] }
       const { [key]: _ignored, ...others } = state.historyByContext
       const topUndo = incoming.undoEntries[incoming.undoEntries.length - 1]

@@ -15,11 +15,13 @@ import {
   useKeyframesStore,
 } from '@/features/editor/deps/timeline-store'
 import { resolveTransform, getSourceDimensions } from '@/features/editor/deps/composition-runtime'
+import type { EvaluatedItemAtFrame } from '@editor/host-bridge'
 import {
   getAutoKeyframeOperation as getAutoKeyframeOp,
   type AutoKeyframeOperation,
   resolveAnimatedTransform,
   KeyframeToggle,
+  useSessionEvaluatedItems,
 } from '@/features/editor/deps/keyframes'
 import { PropertySection, PropertyRow, NumberInput, SliderInput } from '../components'
 import { applyAutoKeyframedTransformChange } from './auto-keyframe-transform'
@@ -70,13 +72,14 @@ interface PositionAxisControlProps {
   onLiveChange: (value: number) => void
 }
 
-function resolveMixedPositionValue({
+export function resolveMixedPositionValue({
   axis,
   itemIds,
   canvas,
   currentFrame,
   itemsById,
   keyframesByItemId,
+  sessionEvaluatedById,
 }: {
   axis: PositionAxis
   itemIds: readonly string[]
@@ -84,10 +87,15 @@ function resolveMixedPositionValue({
   currentFrame: number
   itemsById: Readonly<Record<string, TimelineItem | undefined>>
   keyframesByItemId: Readonly<Record<string, ItemKeyframes | undefined>>
+  sessionEvaluatedById?: ReadonlyMap<string, EvaluatedItemAtFrame>
 }): MixedValue {
   const values = itemIds.flatMap((itemId) => {
     const item = itemsById[itemId]
     if (!item) return []
+    const evaluatedLocal = sessionEvaluatedById?.get(item.id)?.local
+    if (evaluatedLocal) {
+      return [evaluatedLocal[axis]]
+    }
     const baseResolved = resolveTransform(item, canvas, getSourceDimensions(item))
     const resolved = resolveAnimatedTransform(
       baseResolved,
@@ -116,6 +124,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
   onLiveChange,
 }: PositionAxisControlProps) {
   const currentFrame = useThrottledFrame()
+  const sessionEvaluatedById = useSessionEvaluatedItems(itemIds, currentFrame)
   const canonicalValueFromItems = useItemsStore(
     useCallback(
       (state) =>
@@ -126,8 +135,9 @@ const PositionAxisControl = memo(function PositionAxisControl({
           currentFrame,
           itemsById: state.itemById,
           keyframesByItemId: useKeyframesStore.getState().keyframesByItemId,
+          sessionEvaluatedById,
         }),
-      [axis, canvas, currentFrame, itemIds],
+      [axis, canvas, currentFrame, itemIds, sessionEvaluatedById],
     ),
   )
   const canonicalValueFromKeyframes = useKeyframesStore(
@@ -140,8 +150,9 @@ const PositionAxisControl = memo(function PositionAxisControl({
           currentFrame,
           itemsById: useItemsStore.getState().itemById,
           keyframesByItemId: state.keyframesByItemId,
+          sessionEvaluatedById,
         }),
-      [axis, canvas, currentFrame, itemIds],
+      [axis, canvas, currentFrame, itemIds, sessionEvaluatedById],
     ),
   )
   const selectedItemIdSet = useMemo(() => new Set(itemIds), [itemIds])
@@ -170,6 +181,7 @@ const PositionAxisControl = memo(function PositionAxisControl({
           currentFrame,
           itemsById: useItemsStore.getState().itemById,
           keyframesByItemId: useKeyframesStore.getState().keyframesByItemId,
+          sessionEvaluatedById,
         })
   const currentValueRef = useRef(0)
   currentValueRef.current = demixValue(canonicalValue, 0)
@@ -216,6 +228,7 @@ export const LayoutSection = memo(function LayoutSection({
   const currentFrame = useThrottledFrame()
 
   const keyframesByItemId = useKeyframesByItemId(itemIds)
+  const sessionEvaluatedById = useSessionEvaluatedItems(itemIds, currentFrame)
 
   const setTransformPreview = useGizmoStore((s) => s.setTransformPreview)
   const clearPreview = useGizmoStore((s) => s.clearPreview)
@@ -229,11 +242,29 @@ export const LayoutSection = memo(function LayoutSection({
   const resolvedTransformsByItem = useMemo(() => {
     const resolved = new Map<string, TransformValues>()
     for (const item of items) {
+      const evaluatedLocal = sessionEvaluatedById.get(item.id)?.local
+      if (evaluatedLocal) {
+        resolved.set(item.id, {
+          x: evaluatedLocal.x,
+          y: evaluatedLocal.y,
+          width: evaluatedLocal.width,
+          height: evaluatedLocal.height,
+          anchorX: evaluatedLocal.anchorX,
+          anchorY: evaluatedLocal.anchorY,
+          rotation: evaluatedLocal.rotation,
+        })
+        continue
+      }
       const sourceDimensions = getSourceDimensions(item)
       const baseResolved = resolveTransform(item, canvas, sourceDimensions)
       const itemKeyframes = keyframesByItemId.get(item.id) ?? undefined
       const transform = itemKeyframes
-        ? resolveAnimatedTransform(baseResolved, itemKeyframes, currentFrame - item.from)
+        ? resolveAnimatedTransform(baseResolved, itemKeyframes, currentFrame - item.from, {
+            globalFrame: currentFrame,
+            canvas,
+            getItem: (candidateId) => itemsById.get(candidateId),
+            getKeyframes: (candidateId) => keyframesByItemId.get(candidateId) ?? undefined,
+          })
         : baseResolved
 
       resolved.set(item.id, {
@@ -247,7 +278,7 @@ export const LayoutSection = memo(function LayoutSection({
       })
     }
     return resolved
-  }, [items, canvas, keyframesByItemId, currentFrame])
+  }, [items, itemsById, canvas, keyframesByItemId, currentFrame, sessionEvaluatedById])
 
   const { width, height, rotation } = useMemo(() => {
     if (items.length === 0) {

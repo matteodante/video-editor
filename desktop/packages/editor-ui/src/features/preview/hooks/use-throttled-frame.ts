@@ -7,10 +7,29 @@ interface UseThrottledFrameOptions {
   throttleMs?: number
 }
 
+export function resolvePausedFrame(
+  state: Pick<
+    ReturnType<typeof usePlaybackStore.getState>,
+    'currentFrame' | 'previewFrame' | 'currentFrameEpoch' | 'previewFrameEpoch'
+  >,
+  updateDuringScrub: boolean,
+): number {
+  if (
+    updateDuringScrub &&
+    state.previewFrame !== null &&
+    state.previewFrameEpoch >= state.currentFrameEpoch
+  ) {
+    return state.previewFrame
+  }
+  return state.currentFrame
+}
+
 export function useThrottledFrame(options: UseThrottledFrameOptions = {}) {
   const { updateDuringPlayback = false, updateDuringScrub = true, throttleMs = 100 } = options
 
-  const [frame, setFrame] = useState(() => usePlaybackStore.getState().currentFrame)
+  const [frame, setFrame] = useState(() =>
+    resolvePausedFrame(usePlaybackStore.getState(), updateDuringScrub),
+  )
 
   const lastUpdateTimeRef = useRef(0)
   useEffect(() => {
@@ -21,7 +40,7 @@ export function useThrottledFrame(options: UseThrottledFrameOptions = {}) {
       const currentFrame = state.currentFrame
 
       if (wasPlaying && !isPlaying) {
-        setFrame(currentFrame)
+        setFrame(resolvePausedFrame(state, updateDuringScrub))
         wasPlaying = isPlaying
         return
       }
@@ -32,7 +51,7 @@ export function useThrottledFrame(options: UseThrottledFrameOptions = {}) {
         if (!updateDuringScrub && state.previewFrame !== null) {
           return
         }
-        setFrame(currentFrame)
+        setFrame(resolvePausedFrame(state, updateDuringScrub))
         if (!updateDuringScrub && previousState.previewFrame !== null) {
           lastUpdateTimeRef.current = performance.now()
         }

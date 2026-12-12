@@ -825,6 +825,26 @@ fn signed_unit(v: f64) -> f64 {
     }
 }
 
+pub(crate) fn crop_property_pixels(
+    crop: Option<&CropSettings>,
+    property: &PropertyId,
+    dims: (f64, f64),
+) -> Option<f64> {
+    let resolved = normalize_crop(crop).unwrap_or_default();
+    let width = 1f64.max(dims.0);
+    let height = 1f64.max(dims.1);
+    let reference = 1f64.max(dims.0.min(dims.1));
+    let (ratio, dimension, signed) = match property {
+        PropertyId::CropLeft => (resolved.left, width, false),
+        PropertyId::CropRight => (resolved.right, width, false),
+        PropertyId::CropTop => (resolved.top, height, false),
+        PropertyId::CropBottom => (resolved.bottom, height, false),
+        PropertyId::CropSoftness => (resolved.softness, reference, true),
+        _ => return None,
+    };
+    Some(ratio_to_pixels(ratio, dimension, signed))
+}
+
 pub fn animated_crop(
     crop: Option<&CropSettings>,
     keyframes: Option<&ItemKeyframes>,

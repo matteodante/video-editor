@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import type { EvaluatedItemAtFrame, EvaluatedTransformSnapshot } from '@editor/host-bridge'
 import type { AnimatableProperty, ItemKeyframes, Keyframe } from '@/types/keyframe'
 import type { ResolvedTransform } from '@/types/transform'
@@ -13,11 +14,16 @@ export interface SessionScalarEvalContext {
   readonly compositionId?: string | null
 }
 
+const MAX_CACHE_ENTRIES = 1024
+const EMPTY_ENTRIES: readonly (EvaluatedItemAtFrame | null)[] = []
+
 interface SessionEvaluationCacheState {
   revision: number
+  generation: number
   byKey: Record<string, EvaluatedItemAtFrame>
-  setEvaluated: (key: string, value: EvaluatedItemAtFrame) => void
+  setEvaluated: (key: string, value: EvaluatedItemAtFrame, requestedProps?: readonly string[]) => void
   bumpRevision: (revision: number) => void
+  invalidate: () => void
   clear: () => void
 }
 
@@ -29,16 +35,79 @@ function cacheKey(
   return `${compositionId ?? ''}\u0000${itemId}\u0000${Math.round(frame * 1000) / 1000}`
 }
 
+const evaluatedPropsByKey = new Map<string, Set<string>>()
+const inFlightRequests = new Set<string>()
+
+function resetRequestTracking(): void {
+  evaluatedPropsByKey.clear()
+  inFlightRequests.clear()
+}
+
+function hasEvaluatedProps(key: string, props: readonly string[] | undefined): boolean {
+  const state = useSessionEvaluationStore.getState()
+  if (!state.byKey[key]) return false
+  if (!props || props.length === 0) return true
+  const evaluated = evaluatedPropsByKey.get(key)
+  if (!evaluated) return false
+  return props.every((prop) => evaluated.has(prop))
+}
+
 const useSessionEvaluationStore = create<SessionEvaluationCacheState>((set) => ({
   revision: 0,
+  generation: 0,
   byKey: {},
-  setEvaluated: (key, value) =>
+  setEvaluated: (key, value, requestedProps) =>
+    set((state) => {
+      const prev = state.byKey[key]
+      const merged: EvaluatedItemAtFrame = prev
+        ? {
+            world: value.world ?? prev.world,
+            local: value.local ?? prev.local,
+            properties: { ...prev.properties, ...value.properties },
+          }
+        : value
+      const next = { ...state.byKey, [key]: merged }
+      const keys = Object.keys(next)
+      if (keys.length > MAX_CACHE_ENTRIES) {
+        const evicted = keys[0]!
+        delete next[evicted]
+        evaluatedPropsByKey.delete(evicted)
+      }
+      if (requestedProps && requestedProps.length > 0) {
+        let seen = evaluatedPropsByKey.get(key)
+        if (!seen) {
+          seen = new Set<string>()
+          evaluatedPropsByKey.set(key, seen)
+        }
+        for (const prop of requestedProps) {
+          seen.add(prop)
+        }
+      }
+      return { byKey: next }
+    }),
+  bumpRevision: (revision) => {
+    resetRequestTracking()
     set((state) => ({
-      byKey: { ...state.byKey, [key]: value },
-    })),
-  bumpRevision: (revision) =>
-    set((state) => (state.revision === revision ? state : { revision, byKey: {} })),
-  clear: () => set({ revision: 0, byKey: {} }),
+      revision,
+      generation: state.generation + 1,
+      byKey: {},
+    }))
+  },
+  invalidate: () => {
+    resetRequestTracking()
+    set((state) => ({
+      generation: state.generation + 1,
+      byKey: {},
+    }))
+  },
+  clear: () => {
+    resetRequestTracking()
+    set((state) => ({
+      revision: 0,
+      generation: state.generation + 1,
+      byKey: {},
+    }))
+  },
 }))
 
 let subscribedSession: object | null = null
@@ -60,6 +129,37 @@ function ensureSessionRevisionSubscription(): void {
   unsubscribeSession = session.onDelta((delta) => {
     useSessionEvaluationStore.getState().bumpRevision(delta.revision)
   })
+}
+
+function requestItemEvaluation(
+  session: NonNullable<ReturnType<typeof getHostBridge>>['session'],
+  compositionId: string | null | undefined,
+  itemId: string,
+  frame: number,
+  props: readonly string[] | undefined,
+  propListKey: string,
+  reqGeneration: number,
+): void {
+  if (!session?.evaluateItemAtFrame) return
+  const key = cacheKey(compositionId, itemId, frame)
+  if (hasEvaluatedProps(key, props)) return
+  const flightKey = `${reqGeneration}\u0000${key}\u0000${propListKey}`
+  if (inFlightRequests.has(flightKey)) return
+  inFlightRequests.add(flightKey)
+  void session
+    .evaluateItemAtFrame(itemId, frame, props ? [...props] : undefined, compositionId)
+    .then(
+      (evaluated) => {
+        inFlightRequests.delete(flightKey)
+        if (!evaluated) return
+        const current = useSessionEvaluationStore.getState()
+        if (current.generation !== reqGeneration) return
+        current.setEvaluated(key, evaluated, props)
+      },
+      () => {
+        inFlightRequests.delete(flightKey)
+      },
+    )
 }
 
 function toResolvedTransform(snapshot: EvaluatedTransformSnapshot): ResolvedTransform {
@@ -177,45 +277,28 @@ export function useSessionEvaluatedItem(
   const session = getHostBridge()?.session
   const canEvaluate = Boolean(session?.evaluateItemAtFrame)
   const compositionId = getActiveCompositionId()
-  const revision = useSessionEvaluationStore((s) => s.revision)
+  const generation = useSessionEvaluationStore((s) => s.generation)
   const key = itemId ? cacheKey(compositionId, itemId, frame) : null
   const cached = useSessionEvaluationStore((s) => (key ? s.byKey[key] ?? null : null))
-  const [lastForItem, setLastForItem] = useState<{
-    target: string
-    value: EvaluatedItemAtFrame
-  } | null>(null)
   const propListKey = properties ? properties.join('\u0000') : ''
-  const target = itemId ? `${compositionId ?? ''}\u0000${itemId}` : ''
 
   useEffect(() => {
     ensureSessionRevisionSubscription()
   }, [session])
 
   useEffect(() => {
-    if (!canEvaluate || !itemId || !key || !session?.evaluateItemAtFrame) return
-    let active = true
+    if (!canEvaluate || !itemId || !session?.evaluateItemAtFrame) return
     const props = propListKey ? propListKey.split('\u0000') : undefined
-    void session.evaluateItemAtFrame(itemId, frame, props, compositionId).then(
-      (evaluated) => {
-        if (!active || !evaluated) return
-        useSessionEvaluationStore.getState().setEvaluated(key, evaluated)
-        setLastForItem({ target, value: evaluated })
-      },
-      () => {},
-    )
-    return () => {
-      active = false
-    }
-  }, [canEvaluate, compositionId, frame, itemId, key, propListKey, revision, session, target])
+    requestItemEvaluation(session, compositionId, itemId, frame, props, propListKey, generation)
+  }, [canEvaluate, compositionId, frame, generation, itemId, propListKey, session])
 
   if (!canEvaluate || !itemId) return null
-  if (cached) return cached
-  return lastForItem?.target === target ? lastForItem.value : null
+  return cached
 }
 
 /**
  * Queries the Rust Session for the authoritative evaluated transforms and properties of multiple
- * items at composition `frame`.
+ * items at composition `frame`. Subscribes only to the requested items' cache slots.
  */
 export function useSessionEvaluatedItems(
   itemIds: readonly string[],
@@ -225,10 +308,15 @@ export function useSessionEvaluatedItems(
   const session = getHostBridge()?.session
   const canEvaluate = Boolean(session?.evaluateItemAtFrame)
   const compositionId = getActiveCompositionId()
-  const revision = useSessionEvaluationStore((s) => s.revision)
-  const byKey = useSessionEvaluationStore((s) => s.byKey)
+  const generation = useSessionEvaluationStore((s) => s.generation)
   const idsKey = itemIds.join('\u0000')
   const propListKey = properties ? properties.join('\u0000') : ''
+  const entries = useSessionEvaluationStore(
+    useShallow((s) => {
+      if (!canEvaluate || itemIds.length === 0) return EMPTY_ENTRIES
+      return itemIds.map((itemId) => s.byKey[cacheKey(compositionId, itemId, frame)] ?? null)
+    }),
+  )
 
   useEffect(() => {
     ensureSessionRevisionSubscription()
@@ -236,33 +324,27 @@ export function useSessionEvaluatedItems(
 
   useEffect(() => {
     if (!canEvaluate || !idsKey || !session?.evaluateItemAtFrame) return
-    let active = true
     const ids = idsKey.split('\u0000')
     const props = propListKey ? propListKey.split('\u0000') : undefined
     for (const itemId of ids) {
-      const key = cacheKey(compositionId, itemId, frame)
-      void session.evaluateItemAtFrame(itemId, frame, props, compositionId).then(
-        (evaluated) => {
-          if (!active || !evaluated) return
-          useSessionEvaluationStore.getState().setEvaluated(key, evaluated)
-        },
-        () => {},
-      )
+      requestItemEvaluation(session, compositionId, itemId, frame, props, propListKey, generation)
     }
-    return () => {
-      active = false
-    }
-  }, [canEvaluate, compositionId, frame, idsKey, propListKey, revision, session])
+  }, [canEvaluate, compositionId, frame, generation, idsKey, propListKey, session])
 
   return useMemo(() => {
     const out = new Map<string, EvaluatedItemAtFrame>()
     if (!canEvaluate) return out
-    for (const itemId of itemIds) {
-      const entry = byKey[cacheKey(compositionId, itemId, frame)]
-      if (entry) out.set(itemId, entry)
+    for (let i = 0; i < itemIds.length; i++) {
+      const entry = entries[i]
+      if (entry) out.set(itemIds[i]!, entry)
     }
     return out
-  }, [byKey, canEvaluate, compositionId, frame, itemIds])
+  }, [canEvaluate, entries, itemIds])
+}
+
+/** Invalidates cached Rust Session evaluations (on session reopen, recovery, close, or context switch). */
+export function invalidateSessionEvaluations(): void {
+  useSessionEvaluationStore.getState().invalidate()
 }
 
 /** Test-only helper to pre-populate the authoritative Rust Session evaluation cache. */

@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { EvaluatedTransformSnapshot } from '@editor/host-bridge'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { resolveAnimatedTransform } from './animated-transform-resolver'
+import { resolveAnimatedCrop } from './animated-crop-resolver'
 import {
   clearSessionEvaluationCache,
   getCachedSessionEvaluatedScalar,
   getCachedSessionEvaluatedTransform,
   getPropertyKeyframes,
+  invalidateSessionEvaluations,
   resolveKeyframedScalarValue,
   seedSessionEvaluationCacheForTest,
 } from './session-evaluation'
@@ -124,5 +126,51 @@ describe('session-evaluation (#18)', () => {
     expect(resolveKeyframedScalarValue(kfs, 10, 7)).toBe(30)
     expect(resolveKeyframedScalarValue(kfs, 30, 7)).toBe(50)
     expect(resolveKeyframedScalarValue(kfs, 60, 7)).toBe(90)
+  })
+
+  it('merges disjoint property evaluations at the same frame and clears on invalidateSessionEvaluations', () => {
+    seedSessionEvaluationCacheForTest('clip-1', 25, {
+      world: baseTransform,
+      local: baseTransform,
+      properties: { cropLeft: 128 },
+    })
+    seedSessionEvaluationCacheForTest('clip-1', 25, {
+      world: baseTransform,
+      local: baseTransform,
+      properties: { framingX: 0.35 },
+    })
+
+    expect(getCachedSessionEvaluatedScalar('clip-1', 'cropLeft', 25)).toBe(128)
+    expect(getCachedSessionEvaluatedScalar('clip-1', 'framingX', 25)).toBe(0.35)
+
+    invalidateSessionEvaluations()
+    expect(getCachedSessionEvaluatedScalar('clip-1', 'cropLeft', 25)).toBeNull()
+    expect(getCachedSessionEvaluatedScalar('clip-1', 'framingX', 25)).toBeNull()
+  })
+
+  it('resolves animated crop against globalFrame for clips with nonzero start frame', () => {
+    const keyframes: ItemKeyframes = {
+      itemId: 'clip-offset',
+      properties: [
+        {
+          property: 'cropLeft',
+          keyframes: [
+            { id: 'k0', frame: 0, value: 0, easing: 'ease-in' },
+            { id: 'k1', frame: 20, value: 200, easing: 'linear' },
+          ],
+        },
+      ],
+    }
+
+    // Clip starts at global frame 100; relative frame 10 corresponds to global frame 110.
+    // Linear midpoint would be 100px, while ease-in evaluated by Rust at globalFrame=110 is 25px.
+    seedSessionEvaluationCacheForTest('clip-offset', 110, {
+      world: baseTransform,
+      local: baseTransform,
+      properties: { cropLeft: 25 },
+    })
+
+    const resolved = resolveAnimatedCrop(undefined, keyframes, 10, { width: 1000, height: 500 }, 110)
+    expect(resolved?.left).toBeCloseTo(0.025, 6)
   })
 })

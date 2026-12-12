@@ -26,6 +26,8 @@ import { RotoKeyerSection } from './properties-sidebar/clip-panel/roto-keyer-sec
 import { buildItemFieldPatchJson } from './properties-sidebar/clip-panel/item-patch'
 import { useScene3DViewportStore } from '@/features/editor/deps/preview'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
+import { resolveMixedPositionValue } from './properties-sidebar/clip-panel/layout-section'
+import { resolvePausedFrame } from '@/features/preview/hooks/use-throttled-frame'
 
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
@@ -435,5 +437,75 @@ describe('applyJsonPatch item helper (Rust apply_compat_json_patch envelope)', (
     const first = state.layerTransformsByItemId['unregistered-clip']
     const second = state.layerTransformsByItemId['unregistered-clip']
     expect(Object.is(first, second)).toBe(true)
+  })
+
+  it('uses Rust-evaluated local X/Y in resolveMixedPositionValue and respects scrub opt-out in resolvePausedFrame', () => {
+    const evaluatedById = new Map([
+      [
+        SAMPLE_SHAPE_ITEM.id,
+        {
+          world: {
+            x: 777,
+            y: -222,
+            width: 400,
+            height: 300,
+            anchorX: 200,
+            anchorY: 150,
+            rotation: 12,
+            opacity: 1,
+            cornerRadius: 0,
+          },
+          local: {
+            x: 321,
+            y: -145,
+            width: 400,
+            height: 300,
+            anchorX: 200,
+            anchorY: 150,
+            rotation: 12,
+            opacity: 1,
+            cornerRadius: 0,
+          },
+          properties: {},
+        },
+      ],
+    ])
+
+    expect(
+      resolveMixedPositionValue({
+        axis: 'x',
+        itemIds: [SAMPLE_SHAPE_ITEM.id],
+        canvas: CANVAS,
+        currentFrame: 15,
+        itemsById: { [SAMPLE_SHAPE_ITEM.id]: SAMPLE_SHAPE_ITEM },
+        keyframesByItemId: {},
+        sessionEvaluatedById: evaluatedById,
+      }),
+    ).toBe(321)
+
+    expect(
+      resolveMixedPositionValue({
+        axis: 'y',
+        itemIds: [SAMPLE_SHAPE_ITEM.id],
+        canvas: CANVAS,
+        currentFrame: 15,
+        itemsById: { [SAMPLE_SHAPE_ITEM.id]: SAMPLE_SHAPE_ITEM },
+        keyframesByItemId: {},
+        sessionEvaluatedById: evaluatedById,
+      }),
+    ).toBe(-145)
+
+    expect(
+      resolvePausedFrame(
+        { currentFrame: 10, previewFrame: 24, currentFrameEpoch: 1, previewFrameEpoch: 2 },
+        true,
+      ),
+    ).toBe(24)
+    expect(
+      resolvePausedFrame(
+        { currentFrame: 10, previewFrame: 24, currentFrameEpoch: 1, previewFrameEpoch: 2 },
+        false,
+      ),
+    ).toBe(10)
   })
 })

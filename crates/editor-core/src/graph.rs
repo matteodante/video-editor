@@ -1353,7 +1353,112 @@ fn layer_property(
             c.fps,
         ));
     }
-    let layer = items.scope()?.timeline.layer(id)?;
+    let scope = items.scope()?;
+    let layer = scope.timeline.layer(id)?;
+    match property {
+        PropertyId::CropLeft
+        | PropertyId::CropRight
+        | PropertyId::CropTop
+        | PropertyId::CropBottom
+        | PropertyId::CropSoftness => {
+            let dims = match &layer.content {
+                Content::Composition { id: comp_id, .. } => {
+                    scope.project.compositions.get(comp_id).map(|comp| {
+                        (
+                            f64::from(comp.width).max(1.0),
+                            f64::from(comp.height).max(1.0),
+                        )
+                    })
+                }
+                _ => None,
+            }
+            .unwrap_or_else(|| {
+                (
+                    layer
+                        .source_size
+                        .map(|s| s.0)
+                        .or(layer.transform.and_then(|t| t.width))
+                        .unwrap_or(scope.logical.0)
+                        .max(1.0),
+                    layer
+                        .source_size
+                        .map(|s| s.1)
+                        .or(layer.transform.and_then(|t| t.height))
+                        .unwrap_or(scope.logical.1)
+                        .max(1.0),
+                )
+            });
+            let base = crate::keyframes::crop_property_pixels(layer.crop.as_ref(), property, dims)?;
+            return Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(base),
+                relative,
+                c.fps,
+            ));
+        }
+        PropertyId::FramingX | PropertyId::FramingY => {
+            let Content::Video { stabilization, .. } = &layer.content else {
+                return None;
+            };
+            let base = match property {
+                PropertyId::FramingX => stabilization
+                    .as_deref()
+                    .and_then(|s| s.framing_x)
+                    .unwrap_or(0.0),
+                PropertyId::FramingY => stabilization
+                    .as_deref()
+                    .and_then(|s| s.framing_y)
+                    .unwrap_or(0.0),
+                _ => 0.0,
+            };
+            return Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(base),
+                relative,
+                c.fps,
+            ));
+        }
+        PropertyId::TimeRemap => {
+            let base = match &layer.content {
+                Content::Composition {
+                    id: comp_id,
+                    source_start,
+                    speed,
+                    source_fps,
+                    ..
+                } => {
+                    if let Some(t) = layer.time_remap {
+                        t
+                    } else if let Some(comp) = scope.project.compositions.get(comp_id)
+                        && comp.fps.is_finite()
+                        && comp.fps > 0.0
+                    {
+                        let natural = crate::compose::composition_frame(
+                            *source_start,
+                            relative.round() as i64,
+                            *speed,
+                            c.fps,
+                            source_fps.unwrap_or(comp.fps),
+                        );
+                        natural as f64 / comp.fps
+                    } else {
+                        0.0
+                    }
+                }
+                _ => layer.time_remap.unwrap_or(0.0),
+            };
+            return Some(keyed_value(
+                k,
+                property,
+                PropertyValue::Scalar(base),
+                relative,
+                c.fps,
+            ));
+        }
+        _ => {}
+    }
     match &layer.content {
         Content::Text(style) if crate::compose::is_text_property(property) => {
             let style = crate::compose::animated_text(style, k, relative).ok()?;

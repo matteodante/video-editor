@@ -4,7 +4,11 @@ import type { CropSettings } from '@/types/transform'
 import type { GizmoHandle, Transform, CoordinateParams } from '../types/gizmo'
 import { useGizmoStore } from '../stores/gizmo-store'
 import { useItemGizmoPreview } from '../stores/use-item-gizmo-preview'
-import { resolveAnimatedCrop, useAnimatedTransform } from '@/features/preview/deps/keyframes'
+import {
+  resolveAnimatedCrop,
+  useAnimatedTransform,
+  useSessionEvaluatedItem,
+} from '@/features/preview/deps/keyframes'
 import { useKeyframesStore } from '@/features/preview/deps/timeline-store'
 import { useEscapeCancel } from '../hooks/use-drag-interaction'
 import { GizmoHandles } from './gizmo-handles'
@@ -26,6 +30,14 @@ import { calculateMediaCropLayout, resolveCropSettings } from '@/shared/utils/me
 import { calculateCropFromDrag, type CropEdge } from '../utils/crop-gizmo'
 import { attachWindowAnchorInteraction } from '../utils/anchor-gizmo'
 import { prepareScaleStartTransform } from '../utils/transform-calculations'
+
+const CROP_EVAL_PROPERTIES = [
+  'cropLeft',
+  'cropRight',
+  'cropTop',
+  'cropBottom',
+  'cropSoftness',
+] as const
 
 interface TransformGizmoProps {
   item: TimelineItem
@@ -189,10 +201,24 @@ export function TransformGizmo({
     )
   }, [currentTransform.height, currentTransform.width, item])
 
+  const globalFrame = item.from + relativeFrame
+  const cropSessionEvaluated = useSessionEvaluatedItem(
+    sourceDimensions ? item.id : null,
+    globalFrame,
+    CROP_EVAL_PROPERTIES,
+  )
+
   const animatedCrop = useMemo(() => {
     if (!sourceDimensions) return undefined
-    return resolveAnimatedCrop(item.crop, itemKeyframes, relativeFrame, sourceDimensions)
-  }, [item.crop, itemKeyframes, relativeFrame, sourceDimensions])
+    void cropSessionEvaluated
+    return resolveAnimatedCrop(
+      item.crop,
+      itemKeyframes,
+      relativeFrame,
+      sourceDimensions,
+      globalFrame,
+    )
+  }, [cropSessionEvaluated, globalFrame, item.crop, itemKeyframes, relativeFrame, sourceDimensions])
 
   const currentCrop = itemPreview?.properties?.crop ?? animatedCrop
 

@@ -31,6 +31,7 @@ import {
   type AutoKeyframeOperation,
   KeyframeToggle,
   resolveAnimatedCrop,
+  useSessionEvaluatedItems,
 } from '@/features/editor/deps/keyframes'
 import { PropertySection, PropertyRow, SliderInput } from '../components'
 import { demixValue, getMixedValue } from '../utils'
@@ -45,6 +46,13 @@ const MIN_SPEED = 0.1
 const MAX_SPEED = 10.0
 const CROP_STEP = 1
 const CROP_TOLERANCE = 0.01
+const CROP_EVAL_PROPERTIES = [
+  'cropLeft',
+  'cropRight',
+  'cropTop',
+  'cropBottom',
+  'cropSoftness',
+] as const
 
 function snapCropPixels(value: number): number {
   return Number.isFinite(value) ? Math.round(value) : 0
@@ -129,6 +137,7 @@ function getResolvedCropState(
       itemKeyframes ?? undefined,
       currentFrame - item.from,
       dimensions,
+      currentFrame,
     ),
   }
 }
@@ -206,13 +215,20 @@ export function VideoSection({ items }: VideoSectionProps) {
     return map
   }, [cropItemIds, itemKeyframes])
 
+  const sessionEvaluatedById = useSessionEvaluatedItems(
+    cropItemIds,
+    currentFrame,
+    CROP_EVAL_PROPERTIES,
+  )
+
   const resolvedCropStatesByItem = useMemo(() => {
+    void sessionEvaluatedById
     const map = new Map<string, ResolvedCropState>()
     for (const item of cropItems) {
       map.set(item.id, getResolvedCropState(item, currentFrame, keyframesByItemId.get(item.id)))
     }
     return map
-  }, [cropItems, currentFrame, keyframesByItemId])
+  }, [cropItems, currentFrame, keyframesByItemId, sessionEvaluatedById])
 
   const speed = getMixedValue(videoItems, (item) => item.speed, 1)
   const openSpeedCurvePanel = useSpeedCurvePanelStore((s) => s.open)

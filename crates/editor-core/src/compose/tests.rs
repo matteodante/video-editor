@@ -745,3 +745,157 @@ fn video_and_composition_fades_scale_opacity_and_pin_layers() {
         .unwrap();
     assert!((pinned_half.placement.opacity - 0.4).abs() < 1e-6);
 }
+
+#[test]
+fn graph_property_value_matches_renderer_for_crop_framing_and_time_remap() {
+    use editor_types::property::{PropertyId, PropertyValue};
+
+    let p = Project::parse(
+        r##"{
+          "schemaVersion": "2.1",
+          "metadata": { "width": 320, "height": 180, "fps": 30 },
+          "timeline": {
+            "tracks": [{ "id": "t", "kind": "video", "order": 0, "items": [] }],
+            "items": [
+              {
+                "id": "v",
+                "trackId": "t",
+                "from": 10,
+                "durationInFrames": 40,
+                "type": "video",
+                "mediaId": "m",
+                "sourceWidth": 640,
+                "sourceHeight": 360,
+                "crop": { "left": 0.0, "right": 0.25, "top": 0.1 },
+                "stabilization": {
+                  "enabled": true,
+                  "framingX": 0.1,
+                  "framingY": -0.25
+                }
+              },
+              {
+                "id": "c",
+                "trackId": "t",
+                "from": 5,
+                "durationInFrames": 30,
+                "type": "composition",
+                "compositionId": "sub",
+                "compositionWidth": 320,
+                "compositionHeight": 180,
+                "sourceStart": 0,
+                "speed": 1.0
+              },
+              {
+                "id": "c2",
+                "trackId": "t",
+                "from": 0,
+                "durationInFrames": 30,
+                "type": "composition",
+                "compositionId": "sub",
+                "compositionWidth": 320,
+                "compositionHeight": 180,
+                "sourceStart": 15,
+                "speed": 1.0
+              }
+            ],
+            "transitions": [],
+            "keyframes": [
+              {
+                "itemId": "v",
+                "lanes": [
+                  {
+                    "property": "cropLeft",
+                    "keyframes": [
+                      { "id": "cl0", "frame": 0, "value": 0, "easing": "ease-in" },
+                      { "id": "cl1", "frame": 20, "value": 160, "easing": "linear" }
+                    ]
+                  },
+                  {
+                    "property": "framingX",
+                    "keyframes": [
+                      { "id": "fx0", "frame": 0, "value": -0.5, "easing": "ease-in-out" },
+                      { "id": "fx1", "frame": 20, "value": 0.5, "easing": "linear" }
+                    ]
+                  }
+                ]
+              },
+              {
+                "itemId": "c",
+                "lanes": [
+                  {
+                    "property": "timeRemap",
+                    "keyframes": [
+                      { "id": "tr0", "frame": 0, "value": 0.0, "easing": "ease-in" },
+                      { "id": "tr1", "frame": 20, "value": 2.0, "easing": "linear" }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "compositions": [
+              {
+                "id": "sub",
+                "name": "Sub",
+                "width": 320,
+                "height": 180,
+                "fps": 30,
+                "durationInFrames": 90,
+                "tracks": [],
+                "items": []
+              }
+            ]
+          }
+        }"##,
+    )
+    .expect("project");
+
+    let scene = Scene::root(&p);
+    let video = p.timeline.layer("v").expect("video layer");
+    let comp_layer = p.timeline.layer("c").expect("comp layer");
+    let sub = p.compositions.get("sub").expect("sub comp");
+
+    let scalar = |id: &str, prop: PropertyId, frame: f64| match graph::property_value(
+        &scene, id, &prop, frame, p.fps,
+    )
+    .expect("property value")
+    {
+        PropertyValue::Scalar(v) => v,
+        other => panic!("expected scalar for {prop:?}, got {other:?}"),
+    };
+
+    // Keyframed CropLeft at global frame 20 (relative 10) must match layer_placement's cropped viewport edge.
+    let eval_crop_left = scalar("v", PropertyId::CropLeft, 20.0);
+    let placed = layer_placement(&scene, video, (640, 360), 20)
+        .expect("placement")
+        .expect("visible");
+    let rendered_left_ratio =
+        f64::from(placed.viewport[0] - placed.media[0]) / f64::from(placed.media[2]);
+    assert!((eval_crop_left / 640.0 - rendered_left_ratio).abs() < 1e-6);
+
+    // Static CropRight (0.25 of 640 = 160 px) and static CropTop (0.1 of 360 = 36 px) with no keyframes.
+    assert!((scalar("v", PropertyId::CropRight, 20.0) - 160.0).abs() < 1e-6);
+    assert!((scalar("v", PropertyId::CropTop, 20.0) - 36.0).abs() < 1e-6);
+
+    // Keyframed eased FramingX at relative frame 10 matches crate::keyframes::interpolate.
+    let expected_fx = crate::keyframes::interpolate(
+        p.timeline
+            .keyframes("v")
+            .unwrap()
+            .lane(&PropertyId::FramingX),
+        10.0,
+        0.1,
+    );
+    assert!((scalar("v", PropertyId::FramingX, 20.0) - expected_fx).abs() < 1e-6);
+
+    // Static FramingY (-0.25) with no keyframes.
+    assert!((scalar("v", PropertyId::FramingY, 20.0) - -0.25).abs() < 1e-6);
+
+    // Keyframed eased TimeRemap at global frame 15 (relative 10) matches precomp::nested_frame.
+    let eval_tr = scalar("c", PropertyId::TimeRemap, 15.0);
+    let nested =
+        crate::timeline::precomp::nested_frame(&scene, comp_layer, sub, 15).expect("nested frame");
+    assert_eq!((eval_tr * sub.fps).floor() as i64, nested);
+
+    // Unkeyframed composition TimeRemap falls back to natural nested time (sourceStart=15 + frame=15 = 30 -> 1.0s).
+    assert!((scalar("c2", PropertyId::TimeRemap, 15.0) - 1.0).abs() < 1e-6);
+}
