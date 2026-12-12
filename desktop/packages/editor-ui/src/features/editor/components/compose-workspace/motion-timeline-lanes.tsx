@@ -1,11 +1,16 @@
 import { LAYER_COLUMN_WIDTH } from './motion-timeline-primitives'
 import type { MotionTimeViewport } from './motion-time-viewport-controller'
-import { beginTextMotionEdit, commitTextMotionEdit, updateTextMotionLive } from '@/features/editor/deps/timeline-store'
+import {
+  beginTextMotionEdit,
+  cancelTextMotionEdit,
+  commitTextMotionEdit,
+  updateTextMotionLive,
+} from '@/features/editor/deps/timeline-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { TextMotionTimelineBand } from '@/shared/timeline/text-motion-timeline'
 import type { TextMotionSlot } from '@/types/text-motion'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 
 const PROCEDURAL_HATCH =
   'repeating-linear-gradient(45deg, rgba(56,189,248,0.55) 0 2px, transparent 2px 5px)'
@@ -88,6 +93,8 @@ export const TextMotionTimelineLanes = memo(function TextMotionTimelineLanes({
           durationFrames: drag.currentDurationFrames,
         })
         commitTextMotionEdit(drag.before, { slot: drag.slot, itemIds: [itemId] })
+      } else if (!commit && drag.before) {
+        cancelTextMotionEdit()
       }
       setPreviewDurationBySlot((previous) => {
         if (previous[drag.slot] === undefined) return previous
@@ -98,6 +105,15 @@ export const TextMotionTimelineLanes = memo(function TextMotionTimelineLanes({
     },
     [itemId],
   )
+
+  useEffect(() => {
+    return () => {
+      if (dragRef.current?.before) {
+        dragRef.current = null
+        cancelTextMotionEdit()
+      }
+    }
+  }, [])
 
   const endDurationDrag = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => finishDurationDrag(event, true),

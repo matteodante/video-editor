@@ -58,6 +58,7 @@ export {
   applyTextMotionEffect,
   updateTextMotionLive,
   beginTextMotionEdit,
+  cancelTextMotionEdit,
   commitTextMotionEdit,
   removeTextMotionEffect,
 } from '@/features/timeline/stores/actions/text-motion-actions'

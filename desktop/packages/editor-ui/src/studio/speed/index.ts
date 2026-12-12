@@ -54,6 +54,8 @@ export { splitReversedVideoTiming } from './edits'
 
 export { trimClipTiming } from './edits'
 
+export { trimReversedVideoTiming } from './edits'
+
 export { clampTrimExtension } from './edits'
 
 export { joinClipTiming } from './edits'

@@ -334,8 +334,16 @@ describe('presenterMain', () => {
     h.flushRaf(1070)
     expect(h.posted.filter((m) => m.type === 'presented').map((m) => m.revision)).toEqual([5, 6, 7, 8])
 
+    h.send({ type: 'playing', value: false })
+    h.send({ type: 'frame', n: 12, tick: 0, revision: 0, request: 2, picture: h.makePicture(15), arrivedAbs: 1100 })
+    expect(h.posted.filter((m) => m.type === 'presented').at(-1)).toMatchObject({
+      n: 12,
+      revision: 0,
+      request: 2,
+    })
+
     await h.gpuDone()
-    expect(h.closedPictures).toEqual([11, 10, 12, 13, 14])
+    expect(h.closedPictures).toEqual([11, 10, 12, 13, 14, 15])
   })
 
   it('closes only after the GPU has run the draws still sampling a picture', async () => {

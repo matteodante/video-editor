@@ -1,5 +1,11 @@
 import type { TimelineItem } from '@/types/timeline'
-import { clampTrimExtension, trimClipTiming, type ClipTimingUpdate } from '@/studio/speed'
+import { toRate } from '@/studio/time'
+import {
+  clampTrimExtension,
+  trimClipTiming,
+  trimReversedVideoTiming,
+  type ClipTimingUpdate,
+} from '@/studio/speed'
 import {
   getSourceProperties,
   getMaxTimelineDuration as calcMaxDuration,
@@ -205,9 +211,51 @@ export function calculateTrimSourceUpdate(
   )
   if (exact !== null) return exact
 
+  const reversedExact = trimReversedVideoTiming(
+    { ...item, sourceDuration: getEffectiveSourceDuration(item) },
+    handle,
+    clampedAmount,
+    timelineFps,
+  )
+  if (reversedExact !== null) return reversedExact
+
   const { sourceStart, sourceEnd, sourceFps, speed } = getSourceProperties(item)
   const sourceDuration = getEffectiveSourceDuration(item)
   const effectiveSourceFps = sourceFps ?? timelineFps
+
+  if (item.type === 'audio') {
+    const projRate = toRate(timelineFps)
+    const srcRate = toRate(effectiveSourceFps)
+    const rateRatio = (srcRate.num * projRate.den) / Math.max(1, srcRate.den * projRate.num)
+    const delta = clampedAmount * speed * rateRatio
+    if (handle === 'start') {
+      if (item.isReversed === true) {
+        const currentSourceEnd =
+          sourceEnd ?? sourceDuration ?? sourceStart + newDuration * speed * rateRatio
+        const nextSourceEnd = currentSourceEnd - delta
+        return {
+          sourceEnd: Math.max(
+            sourceStart + 1e-6,
+            sourceDuration !== undefined ? Math.min(sourceDuration, nextSourceEnd) : nextSourceEnd,
+          ),
+        }
+      }
+      return { sourceStart: Math.max(0, sourceStart + delta) }
+    }
+    if (item.isReversed === true) {
+      const currentSourceEnd =
+        sourceEnd ?? sourceDuration ?? sourceStart + newDuration * speed * rateRatio
+      return {
+        sourceStart: Math.min(Math.max(0, currentSourceEnd - 1e-6), Math.max(0, sourceStart - delta)),
+      }
+    }
+    const recomputedSourceEnd = sourceStart + newDuration * speed * rateRatio
+    const nextSourceEnd = item.sourceEnd !== undefined ? item.sourceEnd + delta : recomputedSourceEnd
+    const bounded = Math.max(sourceStart + 1e-6, nextSourceEnd)
+    return {
+      sourceEnd: sourceDuration !== undefined ? Math.min(bounded, sourceDuration) : bounded,
+    }
+  }
 
   if (handle === 'start') {
     const sourceFramesDelta = timelineToSourceFrames(

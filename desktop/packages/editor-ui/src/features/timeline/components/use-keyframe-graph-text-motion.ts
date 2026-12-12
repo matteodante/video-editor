@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { getTextMotionTimelineBands } from '@/shared/timeline/text-motion-timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import {
   beginTextMotionEdit,
+  cancelTextMotionEdit,
   commitTextMotionEdit,
   updateTextMotionLive,
 } from '../stores/actions/text-motion-actions'
@@ -48,7 +49,10 @@ export function useKeyframeGraphTextMotion({
     [selectedItemForEditor],
   )
   const handleTextMotionDurationCancel = useCallback(() => {
-    textMotionDragSnapshotRef.current = null
+    if (textMotionDragSnapshotRef.current !== null) {
+      textMotionDragSnapshotRef.current = null
+      cancelTextMotionEdit()
+    }
   }, [])
   const handleTextMotionOffsetDragStart = useCallback(() => {
     textMotionDragSnapshotRef.current = beginTextMotionEdit()
@@ -66,7 +70,19 @@ export function useKeyframeGraphTextMotion({
     [selectedItemForEditor],
   )
   const handleTextMotionOffsetCancel = useCallback(() => {
-    textMotionDragSnapshotRef.current = null
+    if (textMotionDragSnapshotRef.current !== null) {
+      textMotionDragSnapshotRef.current = null
+      cancelTextMotionEdit()
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (textMotionDragSnapshotRef.current !== null) {
+        textMotionDragSnapshotRef.current = null
+        cancelTextMotionEdit()
+      }
+    }
   }, [])
   const handleTextMotionBandClick = useCallback((_slot: TextMotionSlot) => {
     const editor = useEditorStore.getState()

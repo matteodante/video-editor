@@ -229,6 +229,70 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     expect(right.sourceFrameOffset).toEqual({ num: 1, den: 2 })
   })
 
+  it('keeps linked 24fps video and audio locked across repeated 1-frame trims in 30fps and preserves reversed trim remainder', () => {
+    const audioTrack: TimelineTrack = { ...makeTrack(), id: 'track-a1', name: 'A1', kind: 'audio' }
+    useItemsStore.getState().setTracks([makeTrack(), audioTrack])
+    const video = makeVideo({
+      id: 'v24',
+      from: 0,
+      durationInFrames: 60,
+      sourceStart: 0,
+      sourceEnd: 48,
+      sourceDuration: 120,
+      sourceFps: 24,
+      speed: 1,
+    })
+    const audio: AudioItem = {
+      id: 'a24',
+      type: 'audio',
+      trackId: 'track-a1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Clip 24fps Audio',
+      mediaId: 'media-1',
+      src: 'file:///clip.mp4',
+      sourceStart: 0,
+      sourceEnd: 48,
+      sourceDuration: 120,
+      sourceFps: 24,
+      speed: 1,
+    }
+    useItemsStore.getState().setItems([video, audio])
+
+    for (let i = 0; i < 10; i++) {
+      trimItemStart('v24', 1)
+      trimItemStart('a24', 1)
+    }
+
+    const vAfter = useItemsStore.getState().itemById['v24'] as VideoItem
+    const aAfter = useItemsStore.getState().itemById['a24'] as AudioItem
+    expect(vAfter.sourceStart).toBe(8)
+    expect(vAfter.sourceFrameOffset).toBeUndefined()
+    expect(aAfter.sourceStart).toBeCloseTo(8.0, 9)
+
+    const revClip = makeVideo({
+      id: 'rev-trim',
+      from: 0,
+      durationInFrames: 40,
+      sourceStart: 10,
+      sourceEnd: 30,
+      sourceDuration: 90,
+      sourceFps: 30,
+      speed: 0.5,
+      isReversed: true,
+    })
+    const fullRevFrames = Array.from({ length: 40 }, (_, i) => clipSourcePosition(revClip, i, 30).frame)
+    useItemsStore.getState().setItems([revClip])
+    trimItemStart('rev-trim', 1)
+    const revAfter = useItemsStore.getState().itemById['rev-trim'] as VideoItem
+    expect(revAfter.sourceFrameOffset).toEqual({ num: 1, den: 2 })
+    const trimmedRevFrames = Array.from(
+      { length: revAfter.durationInFrames },
+      (_, i) => clipSourcePosition(revAfter, i, 30).frame,
+    )
+    expect(trimmedRevFrames).toEqual(fullRevFrames.slice(1))
+  })
+
   it('shifts keyframes on normal trimItemStart so they stay pinned to absolute timeline frames', () => {
     useItemsStore.getState().setItems([makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })])
     useKeyframesStore.getState().setKeyframes([

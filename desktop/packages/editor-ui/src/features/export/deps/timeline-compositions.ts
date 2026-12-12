@@ -2,6 +2,7 @@ export {
   useCompositionsStore,
   type SubComposition,
   getActiveExportSequenceId,
+  getEffectiveCompositionsForExport,
   getExportableSequence,
   listExportableSequences,
   type ExportableSequence,

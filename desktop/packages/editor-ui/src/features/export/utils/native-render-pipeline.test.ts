@@ -19,6 +19,8 @@ import {
   useItemsStore,
 } from '@/features/export/deps/timeline'
 import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { getExportableSequence } from '@/features/timeline/stores/actions/export-snapshot'
 import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 
 function exportHost(): ExportJobRequest[] {
@@ -407,6 +409,138 @@ describe('runRender alpha delivery and professional codecs', () => {
       useCompositionsStore.getState().setCompositions(prevComps)
       usePlaybackStore.getState().setBusAudioEq(prevEq)
       useMixerStore.setState({ buses: prevBuses })
+    }
+  })
+
+  it('keeps root EQ/range from stashStack[0] and includes live nested comp edits when exporting while inside a nested composition', () => {
+    const prevProject = useProjectStore.getState().currentProject
+    const prevItems = useItemsStore.getState().items
+    const prevTracks = useItemsStore.getState().tracks
+    const prevComps = useCompositionsStore.getState().compositions
+    const prevEq = usePlaybackStore.getState().busAudioEq
+    const prevMarkers = useMarkersStore.getState().markers
+    const prevIn = useMarkersStore.getState().inPoint
+    const prevOut = useMarkersStore.getState().outPoint
+    try {
+      const track: TimelineTrack = {
+        id: 't1',
+        name: 'V1',
+        kind: 'video',
+        height: 72,
+        locked: false,
+        visible: true,
+        muted: false,
+        solo: false,
+        order: 0,
+        items: [],
+      }
+      const rootEq = { enabled: true, lowGainDb: -5 }
+      const nestedEq = { enabled: true, highGainDb: 7 }
+      useProjectStore.setState({
+        currentProject: {
+          id: 'proj-nested',
+          name: 'Nested Project',
+          description: '',
+          createdAt: 1,
+          updatedAt: 1,
+          duration: 120,
+          metadata: { width: 1920, height: 1080, fps: 30 },
+        },
+      })
+      useItemsStore.getState().setTracks([track])
+      useItemsStore.getState().setItems([
+        {
+          id: 'comp-ref',
+          type: 'composition',
+          trackId: 't1',
+          from: 0,
+          durationInFrames: 90,
+          label: 'Nested B',
+          compositionId: 'comp-b',
+          compositionWidth: 1920,
+          compositionHeight: 1080,
+        } as unknown as TimelineItem,
+      ])
+      usePlaybackStore.getState().setBusAudioEq(rootEq)
+      useMarkersStore.getState().setInPoint(10)
+      useMarkersStore.getState().setOutPoint(80)
+      useCompositionsStore.getState().setCompositions([
+        {
+          id: 'comp-b',
+          name: 'Nested B',
+          editorKind: 'composite-2d',
+          fps: 30,
+          width: 1920,
+          height: 1080,
+          durationInFrames: 90,
+          tracks: [{ ...track, id: 'tb1' }],
+          items: [
+            {
+              id: 'b-old',
+              type: 'shape',
+              trackId: 'tb1',
+              from: 0,
+              durationInFrames: 30,
+              label: 'Old',
+              shapeType: 'rectangle',
+              fillColor: '#111111',
+            } as unknown as TimelineItem,
+          ],
+          transitions: [],
+          keyframes: [],
+        },
+      ])
+
+      useCompositionNavigationStore.getState().resetToRoot()
+      useCompositionNavigationStore.getState().enterComposition('comp-b', 'Nested B')
+      usePlaybackStore.getState().setBusAudioEq(nestedEq)
+      useItemsStore.getState().setItems([
+        {
+          id: 'b-live-edit',
+          type: 'shape',
+          trackId: 'tb1',
+          from: 0,
+          durationInFrames: 45,
+          label: 'Live Edited',
+          shapeType: 'ellipse',
+          fillColor: '#22cc88',
+        } as unknown as TimelineItem,
+      ])
+
+      const rootSeq = getExportableSequence(null)
+      expect(rootSeq.busAudioEq).toEqual(rootEq)
+      expect(rootSeq.inPoint).toBe(10)
+      expect(rootSeq.outPoint).toBe(80)
+
+      const snapPayload = buildNativeProjectPayload({
+        snapshot: {
+          tracks: rootSeq.tracks,
+          items: rootSeq.items,
+          transitions: rootSeq.transitions,
+          keyframes: rootSeq.keyframes,
+          fps: rootSeq.fps,
+          width: rootSeq.width,
+          height: rootSeq.height,
+          busAudioEq: rootSeq.busAudioEq,
+          masterBusDb: rootSeq.masterBusDb,
+        },
+        omitSubtitles: false,
+      })
+      const parsed = JSON.parse(snapPayload.projectJson) as {
+        timeline: { compositions?: Array<{ id: string; items: Array<{ id: string }> }> }
+      }
+      const exportedB = parsed.timeline.compositions?.find((c) => c.id === 'comp-b')
+      expect(exportedB?.items.map((i) => i.id)).toEqual(['b-live-edit'])
+    } finally {
+      useCompositionNavigationStore.getState().resetToRoot()
+      useProjectStore.setState({ currentProject: prevProject })
+      useItemsStore.getState().setTracks(prevTracks)
+      useItemsStore.getState().setItems(prevItems)
+      useCompositionsStore.getState().setCompositions(prevComps)
+      usePlaybackStore.getState().setBusAudioEq(prevEq)
+      useMarkersStore.getState().setMarkers(prevMarkers)
+      useMarkersStore.getState().setInPoint(prevIn)
+      useMarkersStore.getState().setOutPoint(prevOut)
     }
   })
 })

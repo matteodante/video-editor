@@ -114,6 +114,10 @@ export function beginTextMotionEdit(): { active: true } {
   return { active: true }
 }
 
+export function cancelTextMotionEdit(): void {
+  useSessionStore.getState().rollbackTransaction()
+}
+
 export function commitTextMotionEdit(
   _before: { active: true },
   meta?: { slot?: TextMotionSlot; itemIds?: string[] },

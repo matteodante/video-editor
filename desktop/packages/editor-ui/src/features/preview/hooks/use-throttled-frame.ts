@@ -48,11 +48,19 @@ export function useThrottledFrame(options: UseThrottledFrameOptions = {}) {
       wasPlaying = isPlaying
 
       if (!isPlaying) {
-        if (!updateDuringScrub && state.previewFrame !== null) {
+        if (state.previewFrame !== null) {
+          if (!updateDuringScrub) {
+            return
+          }
+          const now = performance.now()
+          if (now - lastUpdateTimeRef.current >= throttleMs) {
+            setFrame(resolvePausedFrame(state, true))
+            lastUpdateTimeRef.current = now
+          }
           return
         }
-        setFrame(resolvePausedFrame(state, updateDuringScrub))
-        if (!updateDuringScrub && previousState.previewFrame !== null) {
+        setFrame(currentFrame)
+        if (previousState.previewFrame !== null) {
           lastUpdateTimeRef.current = performance.now()
         }
         return

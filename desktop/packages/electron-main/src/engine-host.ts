@@ -785,7 +785,8 @@ export class EngineHost {
             this.lastScopeConfig.intensity,
           )
         }
-        this.seek(this.lastSeekFrame, this.lastRequest || undefined)
+        const recoveryRequest = this.lastRequest > 0 ? this.lastRequest + 1 : undefined
+        this.seek(this.lastSeekFrame, recoveryRequest)
       }
       const recoveryMs = absNow() - started
       this.options.onRecovered?.({ pid: this.childPid, recoveryMs })

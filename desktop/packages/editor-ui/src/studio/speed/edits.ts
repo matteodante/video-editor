@@ -251,6 +251,57 @@ export function splitReversedVideoTiming(
   }
 }
 
+export function trimReversedVideoTiming(
+  clip: EditableClip,
+  handle: 'start' | 'end',
+  amount: number,
+  projectFps: number | Rate,
+): ClipTimingUpdate | null {
+  if (clip.type !== 'video' || clip.isReversed !== true || clip.compositionId !== undefined) {
+    return null
+  }
+  const deltaFrames = Math.round(amount)
+  const total = Math.round(clip.durationInFrames)
+  const baseStart = Math.floor(clip.sourceStart ?? 0)
+  const { sourceRate, projectRate } = clipRates(clip, projectFps)
+  const speed = exactSpeed(clip.speed ?? 1)
+  const origEnd = Math.floor(
+    clip.sourceEnd ??
+      clipSourceBase(clip) + floorScaledFrames(total, speed, sourceRate, projectRate),
+  )
+  const step = multiplyFractions(
+    multiplyFractions(speed, fraction(deltaFrames)),
+    rateRatio(sourceRate, projectRate),
+  )
+  if (handle === 'start') {
+    const offset = addFractions(remainderFraction(clip.sourceFrameOffset), step)
+    const whole = Number(floorFraction(offset))
+    const rest = fractionalPart(offset)
+    const nextEnd = origEnd - whole
+    if (clip.sourceDuration !== undefined && nextEnd >= clip.sourceDuration) {
+      return {
+        sourceEnd: Math.floor(clip.sourceDuration),
+        sourceFrameOffset: undefined,
+      }
+    }
+    if (nextEnd < baseStart + 1) {
+      return {
+        sourceEnd: baseStart + 1,
+        sourceFrameOffset: undefined,
+      }
+    }
+    return {
+      sourceEnd: nextEnd,
+      sourceFrameOffset: toSourceRemainder(rest),
+    }
+  }
+  const nextStart = Math.max(
+    0,
+    Math.min(origEnd - 1, Math.floor(baseStart - fractionToNumber(step))),
+  )
+  return { sourceStart: nextStart }
+}
+
 function speedFractionAt(clip: EditableClip, frame: number): ReturnType<typeof exactSpeed> {
   const curve = mappedSpeedCurve(clip)
   return curve === undefined ? exactSpeed(clip.speed ?? 1) : exactSpeedAt(curve, frame)

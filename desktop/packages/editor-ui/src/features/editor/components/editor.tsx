@@ -36,6 +36,8 @@ import {
 } from '@/features/editor/deps/timeline-hooks'
 import { initTransitionChainSubscription } from '@/features/editor/deps/timeline-subscriptions'
 import {
+  TimelineSessionUnsettledError,
+  TimelineTransactionActiveError,
   loadTimeline,
   saveTimeline,
   toggleSnap,
@@ -382,6 +384,35 @@ const TimelineDialogHost = memo(function TimelineDialogHost({
   )
 })
 
+export async function runProjectSave(
+  projectId: string,
+  options?: { fromAutoSave?: boolean },
+  save: (id: string) => Promise<void> = saveTimeline,
+): Promise<void> {
+  const fromAutoSave = options?.fromAutoSave === true
+  try {
+    await save(projectId)
+    logger.debug('Project saved successfully')
+    toast.success(i18n.t('editor.editor.projectSaved'))
+  } catch (error) {
+    if (error instanceof TimelineTransactionActiveError) {
+      if (!fromAutoSave) {
+        toast.error(error.message)
+      }
+      throw error
+    }
+    logger.error('Failed to save project:', error)
+    if (!fromAutoSave) {
+      toast.error(
+        error instanceof TimelineSessionUnsettledError
+          ? error.message
+          : i18n.t('editor.editor.projectSaveFailed'),
+      )
+    }
+    throw error
+  }
+}
+
 const AutoSaveController = memo(function AutoSaveController({
   onSave,
 }: {
@@ -675,25 +706,24 @@ export const LoadedEditor = memo(function LoadedEditor({
     }
   }, [isMaskEditingActive])
 
-  const handleSave = useCallback(async () => {
-    if (isSavingRef.current) {
-      return
-    }
+  const performSave = useCallback(
+    async (options?: { fromAutoSave?: boolean }) => {
+      if (isSavingRef.current) {
+        return
+      }
 
-    isSavingRef.current = true
+      isSavingRef.current = true
+      try {
+        await runProjectSave(projectId, options)
+      } finally {
+        isSavingRef.current = false
+      }
+    },
+    [projectId],
+  )
 
-    try {
-      await saveTimeline(projectId)
-      logger.debug('Project saved successfully')
-      toast.success(i18n.t('editor.editor.projectSaved'))
-    } catch (error) {
-      logger.error('Failed to save project:', error)
-      toast.error(i18n.t('editor.editor.projectSaveFailed'))
-      throw error
-    } finally {
-      isSavingRef.current = false
-    }
-  }, [projectId])
+  const handleSave = useCallback(() => performSave(), [performSave])
+  const handleAutoSave = useCallback(() => performSave({ fromAutoSave: true }), [performSave])
 
   const handleExport = useCallback(() => {
     usePlaybackStore.getState().pause()
@@ -771,7 +801,7 @@ export const LoadedEditor = memo(function LoadedEditor({
       role="application"
       aria-label={t('editor.editor.appLabel')}
     >
-      <AutoSaveController onSave={handleSave} />
+      <AutoSaveController onSave={handleAutoSave} />
       <TimelineShortcutsController />
 
       {/* Top Toolbar */}

@@ -5,6 +5,7 @@ export {
 export { getActiveCompositionId } from '@/features/timeline/stores/composition-navigation-active'
 export {
   getActiveExportSequenceId,
+  getEffectiveCompositionsForExport,
   getExportableSequence,
   listExportableSequences,
   type ExportableSequence,

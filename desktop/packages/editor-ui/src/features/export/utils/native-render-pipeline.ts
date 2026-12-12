@@ -26,6 +26,7 @@ import {
   useTimelineSettingsStore,
   useTransitionsStore,
 } from '../deps/timeline'
+import { getEffectiveCompositionsForExport } from '../deps/timeline-compositions'
 import { useProjectStore } from '../deps/projects'
 import { useMediaLibraryStore } from '../deps/media-library'
 import { materializeVirtualTranscriptCaptionsOnTimeline } from '../deps/caption-items'
@@ -161,7 +162,7 @@ export function buildNativeProjectPayload(range?: {
   let busAudioEq: AudioEqSettings | null
 
   if (snapshot) {
-    const storedComps = useCompositionsStore.getState().compositions
+    const storedComps = getEffectiveCompositionsForExport()
     const serializedComps = storedComps.map((comp) => ({
       ...comp,
       tracks: comp.tracks.map((track) => ({ ...track, items: [] })),

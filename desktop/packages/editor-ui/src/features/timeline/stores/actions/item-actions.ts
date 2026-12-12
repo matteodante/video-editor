@@ -893,6 +893,7 @@ export function reverseItems(ids: string[]): void {
       for (const item of reversibleItems) {
         store._updateItem(item.id, {
           isReversed: shouldReverse ? true : undefined,
+          sourceFrameOffset: undefined,
           ...(!shouldReverse && {
             reverseConformSrc: undefined,
             reverseConformPath: undefined,
@@ -930,6 +931,7 @@ export function commitPreparedReverseItems(
         const result = resultByItemId.get(item.id)
         store._updateItem(item.id, {
           isReversed: true,
+          sourceFrameOffset: undefined,
           ...(item.type === 'video' &&
             result && {
               ...(result.quality === 'full'

@@ -25,7 +25,13 @@ import { VfxTrackingWarpSection } from './properties-sidebar/clip-panel/vfx-trac
 import { RotoKeyerSection } from './properties-sidebar/clip-panel/roto-keyer-section'
 import { buildItemFieldPatchJson } from './properties-sidebar/clip-panel/item-patch'
 import { useScene3DViewportStore } from '@/features/editor/deps/preview'
-import { useSessionStore } from '@/features/editor/deps/timeline-store'
+import {
+  TimelineTransactionActiveError,
+  settleTimelineSnapshot,
+  useSessionStore,
+} from '@/features/editor/deps/timeline-store'
+import { toast } from 'sonner'
+import { runProjectSave } from './editor'
 import { resolveMixedPositionValue } from './properties-sidebar/clip-panel/layout-section'
 import { resolvePausedFrame } from '@/features/preview/hooks/use-throttled-frame'
 
@@ -509,5 +515,26 @@ describe('applyJsonPatch item helper (Rust apply_compat_json_patch envelope)', (
         false,
       ),
     ).toBe(10)
+  })
+
+  it('defers autosave silently while a transaction is active and shows localized message on manual save', async () => {
+    const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '' as never)
+    useSessionStore.getState().resetSession()
+    useSessionStore.getState().beginTransaction()
+    try {
+      await expect(
+        runProjectSave('proj-1', { fromAutoSave: true }, () => settleTimelineSnapshot()),
+      ).rejects.toBeInstanceOf(TimelineTransactionActiveError)
+      expect(errorToast).not.toHaveBeenCalled()
+
+      await expect(
+        runProjectSave('proj-1', undefined, () => settleTimelineSnapshot()),
+      ).rejects.toBeInstanceOf(TimelineTransactionActiveError)
+      expect(errorToast).toHaveBeenCalledTimes(1)
+      expect(errorToast).toHaveBeenCalledWith(expect.not.stringMatching(/^editor\.editor\.projectSaveFailed$/))
+    } finally {
+      useSessionStore.getState().rollbackTransaction()
+      errorToast.mockRestore()
+    }
   })
 })

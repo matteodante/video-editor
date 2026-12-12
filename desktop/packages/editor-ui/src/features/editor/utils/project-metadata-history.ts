@@ -49,9 +49,14 @@ export async function commitProjectMetadataChange({
   }
 
   useSessionStore.getState().beginTransaction()
-  const updatedProject = await updateProject(project.id, updates)
-  onApplied?.(updatedProject)
-  markDirty()
-  useSessionStore.getState().commitTransaction(command)
-  return updatedProject
+  try {
+    const updatedProject = await updateProject(project.id, updates)
+    onApplied?.(updatedProject)
+    markDirty()
+    useSessionStore.getState().commitTransaction(command)
+    return updatedProject
+  } catch (error) {
+    useSessionStore.getState().rollbackTransaction()
+    throw error
+  }
 }

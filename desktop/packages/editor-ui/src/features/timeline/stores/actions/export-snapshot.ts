@@ -5,7 +5,7 @@ import type { AudioEqSettings } from '@/types/audio'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { DEFAULT_FPS } from '@/shared/timeline/defaults'
 import { useMarkersStore } from '../markers-store'
-import { useCompositionsStore } from '../compositions-store'
+import { useCompositionsStore, type SubComposition } from '../compositions-store'
 import { useSequencesStore } from '../sequences-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useCompositionNavigationStore, getActiveTabId } from '../composition-navigation-store'
@@ -70,13 +70,47 @@ export function listExportableSequences(): Array<{ id: string | null; name: stri
   ]
 }
 
+export function getEffectiveCompositionsForExport(): SubComposition[] {
+  const current = getCurrentTimelineSnapshot()
+  const nav = useCompositionNavigationStore.getState()
+  const playback = usePlaybackStore.getState()
+  const markers = useMarkersStore.getState()
+  const activeCompositionId = nav.activeCompositionId
+
+  return getEffectiveCompositions(current).map((composition) => {
+    if (composition.id === activeCompositionId) {
+      const contentEnd = furthestItemEnd(current.items)
+      const durationInFrames =
+        composition.editorKind === 'composite-2d'
+          ? Math.max(1, composition.durationInFrames)
+          : contentEnd
+      return {
+        ...composition,
+        durationInFrames,
+        busAudioEq: playback.busAudioEq,
+        markers: markers.markers,
+        inPoint: markers.inPoint,
+        outPoint: markers.outPoint,
+      }
+    }
+    const stashed = nav.stashStack.find((entry) => entry.compositionId === composition.id)
+    if (!stashed) return composition
+    return {
+      ...composition,
+      busAudioEq: stashed.busAudioEq,
+      markers: stashed.markers,
+      inPoint: stashed.inPoint,
+      outPoint: stashed.outPoint,
+    }
+  })
+}
+
 export function getExportableSequence(sequenceId: string | null): ExportableSequence {
   const current = getCurrentTimelineSnapshot()
   const nav = useCompositionNavigationStore.getState()
   const activeTabId = getActiveTabId(nav.breadcrumbs)
   const playback = usePlaybackStore.getState()
   const markersState = useMarkersStore.getState()
-  const isActiveTab = sequenceId === activeTabId
   const holdsLiveRange = sequenceId === nav.activeCompositionId
 
   const range = (
@@ -107,7 +141,13 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     const root = getRootTimelineSnapshot(current)
     const metadata = useProjectStore.getState().currentProject?.metadata
     const settings = useTimelineSettingsStore.getState()
-    const busAudioEq = activeTabId === null ? playback.busAudioEq : nav.mainHolder?.busAudioEq
+    const heldRoot =
+      activeTabId !== null
+        ? nav.mainHolder
+        : nav.activeCompositionId !== null
+          ? nav.stashStack[0]
+          : null
+    const busAudioEq = heldRoot ? heldRoot.busAudioEq : playback.busAudioEq
     return {
       id: null,
       name: MAIN_LABEL,
@@ -125,7 +165,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
       ...(settings.rootCameras.length > 0 ? { cameras: settings.rootCameras } : {}),
       ...(settings.rootLights.length > 0 ? { lights: settings.rootLights } : {}),
       durationFrames: furthestItemEnd(root.items),
-      ...range(nav.mainHolder),
+      ...range(heldRoot),
     }
   }
 
@@ -133,6 +173,7 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
   if (!comp) {
     return getExportableSequence(null)
   }
+  const stashed = nav.stashStack.find((entry) => entry.compositionId === sequenceId)
   return {
     id: sequenceId,
     name: comp.name,
@@ -144,12 +185,12 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     width: comp.width,
     height: comp.height,
     backgroundColor: comp.backgroundColor,
-    busAudioEq: isActiveTab ? playback.busAudioEq : comp.busAudioEq,
+    busAudioEq: holdsLiveRange ? playback.busAudioEq : (stashed?.busAudioEq ?? comp.busAudioEq),
     masterBusDb: playback.masterBusDb,
     ...(audioBuses.length > 0 ? { audioBuses } : {}),
     ...(comp.cameras?.length ? { cameras: comp.cameras } : {}),
     ...(comp.lights?.length ? { lights: comp.lights } : {}),
     durationFrames: comp.durationInFrames || furthestItemEnd(comp.items),
-    ...range(comp),
+    ...range(stashed ?? comp),
   }
 }

@@ -233,6 +233,7 @@ describe('EngineHost', () => {
     expect(patch2Idx).toBeGreaterThan(openIdx)
     expect(patch3Idx).toBeGreaterThan(patch2Idx)
     expect(seekIdx).toBeGreaterThan(patch3Idx)
+    expect(recoveredChild.posted[seekIdx]?.request).toBe(6)
 
     await host.closeAndShutdown()
   })
