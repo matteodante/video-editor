@@ -59,6 +59,21 @@ pub fn clip_source_base(clip: &ClipTiming) -> i64 {
     clip.source_start.unwrap_or(0.0).floor().max(0.0) as i64
 }
 
+pub fn exact_video_source_start(source_start: f64, remainder: Option<Remainder>) -> f64 {
+    let clamped = source_start.max(0.0);
+    match remainder {
+        Some(r) if r.den > 0 => clamped.floor() + (r.num as f64) / (r.den as f64),
+        _ => clamped,
+    }
+}
+
+pub fn exact_reversed_source_end(source_end: f64, remainder: Option<Remainder>) -> f64 {
+    match remainder {
+        Some(r) if r.den > 0 => (source_end.floor() - (r.num as f64) / (r.den as f64)).max(0.0),
+        _ => source_end.max(0.0),
+    }
+}
+
 fn remainder_fraction(clip: &ClipTiming) -> Fraction {
     clip.remainder
         .map_or_else(Fraction::zero, |r| Fraction::new(r.num, r.den))
@@ -101,7 +116,9 @@ pub fn clip_source_position(
                 )
             }
         };
-        let frame = end - 1 - floor_scaled_frames(clip_frame, &speed, source, project);
+        let offset = remainder_fraction(clip).add(&advance_at(clip, clip_frame, source, project));
+        let step_back = offset.floor().to_i64().unwrap_or(0);
+        let frame = end - 1 - step_back;
         return ClipSourcePosition {
             frame,
             position: Fraction::integer(frame),

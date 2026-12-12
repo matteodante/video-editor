@@ -9,13 +9,14 @@ use crate::project::{
     AutoOrientMode, Content, EmbeddedAudio, Layer, Project, Timeline, Transform3D,
 };
 use crate::text::{HAlign, Span, TextStyle, VAlign};
-use crate::time::{fraction_to_f64, to_rate};
-use crate::timeline::position::{ClipTiming, clip_source_position};
+use crate::time::{Fraction, fraction_to_f64, to_rate};
+use crate::timeline::position::{ClipTiming, clip_source_base, clip_source_offset};
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformProperties};
 use crate::transitions::{
     Property as TransitionProperty, Timing, Transition, is_supported_transition, resolve_windows,
 };
+use num_traits::ToPrimitive;
 use std::collections::BTreeMap;
 
 pub(super) fn exec(
@@ -308,6 +309,26 @@ pub(super) fn exec(
                 });
             }
             let split_restore = split_item(tl, item_id, *split_frame, new_item_id, effective_fps)?;
+            if let Some(mut keys) = tl.keyframes.get(item_id).cloned() {
+                let shift = (*split_frame - split_restore.full_span.0) as f64;
+                for lane in &mut keys.lanes {
+                    for key in &mut lane.keyframes {
+                        key.frame -= shift;
+                    }
+                }
+                tl.keyframes.insert(new_item_id.clone(), keys);
+                delta.changes.push(ChangeKind::Keyframes);
+            }
+            let mut retargeted_transition_ids = Vec::new();
+            for t in &mut tl.transitions {
+                if t.left_clip_id == *item_id {
+                    t.left_clip_id = new_item_id.clone();
+                    retargeted_transition_ids.push(t.id.clone());
+                }
+            }
+            if !retargeted_transition_ids.is_empty() {
+                delta.changes.push(ChangeKind::Transitions);
+            }
             recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Items);
             delta.affected_item_ids.push(item_id.clone());
@@ -318,11 +339,11 @@ pub(super) fn exec(
                 left_item_id: item_id.clone(),
                 right_item_id: new_item_id.clone(),
                 old_duration: split_restore.old_duration,
-                old_timing_duration: split_restore.old_timing_duration,
-                old_source_start: split_restore.old_source_start,
-                old_source_end: split_restore.old_source_end,
+                old_clip: split_restore.old_clip,
+                old_audio_speed: split_restore.old_audio_speed,
                 old_embedded_audio_source_start: split_restore.old_embedded_audio_source_start,
                 old_origin_id: split_restore.old_origin_id,
+                retargeted_transition_ids,
             })
         }
         Command::RippleDelete {
@@ -656,11 +677,11 @@ pub(super) fn apply_inverse(
             left_item_id,
             right_item_id,
             old_duration,
-            old_timing_duration,
-            old_source_start,
-            old_source_end,
+            old_clip,
+            old_audio_speed,
             old_embedded_audio_source_start,
             old_origin_id,
+            retargeted_transition_ids,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let right_layer_fades = tl.layers.iter().find(|l| l.id == *right_item_id).map(|r| {
@@ -694,11 +715,12 @@ pub(super) fn apply_inverse(
                     ..
                 } = &mut left.content
                 {
-                    clip.duration_in_frames = *old_duration as f64;
-                    clip.timing.duration_in_frames = *old_timing_duration;
-                    clip.timing.source_start = *old_source_start;
-                    clip.span_source_start = old_source_start.unwrap_or(0.0);
-                    clip.timing.source_end = *old_source_end;
+                    if let Some(original) = old_clip {
+                        clip.clone_from(original);
+                    }
+                    if let Some(speed) = old_audio_speed {
+                        embedded_audio.speed = *speed;
+                    }
                     if let Some(ea_ss) = *old_embedded_audio_source_start {
                         embedded_audio.source_start_exact = ea_ss;
                     }
@@ -710,13 +732,28 @@ pub(super) fn apply_inverse(
                     left.fade_out = fade_out;
                 }
             }
+            let keyframes_changed = tl.keyframes.remove(right_item_id).is_some();
+            if !retargeted_transition_ids.is_empty() {
+                for t in &mut tl.transitions {
+                    if retargeted_transition_ids.iter().any(|id| id == &t.id) {
+                        t.left_clip_id = left_item_id.clone();
+                    }
+                }
+            }
             recompute_timeline_derived(tl);
-            Ok(make_delta(
+            let mut delta = make_delta(
                 delta_command,
                 composition_id.clone(),
                 ChangeKind::Items,
                 vec![left_item_id.clone(), right_item_id.clone()],
-            ))
+            );
+            if keyframes_changed {
+                delta.changes.push(ChangeKind::Keyframes);
+            }
+            if !retargeted_transition_ids.is_empty() {
+                delta.changes.push(ChangeKind::Transitions);
+            }
+            Ok(delta)
         }
         InverseOp::RestoreRippleDelete {
             composition_id,
@@ -1432,10 +1469,8 @@ const NO_AUDIO_FADE: (f64, f64, f64) = (0.0, 0.0, 0.52);
 
 struct SplitSpanRestore {
     old_duration: i64,
-    old_timing_duration: Option<f64>,
-    /// The left piece's source in/out points before the split (video clips).
-    old_source_start: Option<f64>,
-    old_source_end: Option<f64>,
+    old_clip: Option<Box<VideoClip>>,
+    old_audio_speed: Option<f64>,
     old_embedded_audio_source_start: Option<f64>,
     old_origin_id: Option<String>,
     full_span: (i64, i64),
@@ -1451,24 +1486,19 @@ fn split_item(
     if let Some(pos) = tl.layers.iter().position(|l| l.id == item_id) {
         let old_from = tl.layers[pos].from;
         let old_duration = tl.layers[pos].duration_in_frames;
-        let (
-            old_timing_duration,
-            old_source_start,
-            old_source_end,
-            old_embedded_audio_source_start,
-        ) = match &tl.layers[pos].content {
-            Content::Video {
-                clip,
-                embedded_audio,
-                ..
-            } => (
-                clip.timing.duration_in_frames,
-                clip.timing.source_start,
-                clip.timing.source_end,
-                Some(embedded_audio.source_start_exact),
-            ),
-            _ => (None, None, None, None),
-        };
+        let (old_clip, old_audio_speed, old_embedded_audio_source_start) =
+            match &tl.layers[pos].content {
+                Content::Video {
+                    clip,
+                    embedded_audio,
+                    ..
+                } => (
+                    Some(Box::new(clip.clone())),
+                    Some(embedded_audio.speed),
+                    Some(embedded_audio.source_start_exact),
+                ),
+                _ => (None, None, None),
+            };
         let old_end = old_from
             .checked_add(old_duration)
             .ok_or_else(|| SessionError::Invalid {
@@ -1487,7 +1517,8 @@ fn split_item(
         let origin = old_origin_id
             .clone()
             .unwrap_or_else(|| tl.layers[pos].id.clone());
-        let mut right = tl.layers[pos].clone();
+        let mut left = tl.layers[pos].clone();
+        let mut right = left.clone();
         right.id = new_item_id.to_owned();
         right.from = split_frame;
         right.duration_in_frames = right_dur;
@@ -1501,28 +1532,38 @@ fn split_item(
         } = &mut right.content
         {
             if clip.timing.reversed {
+                let project_rate = to_rate(project_fps);
                 let source_fps = clip.source_fps.unwrap_or(project_fps);
                 let speed = clip.timing.speed.unwrap_or(1.0);
                 let base_start = clip.timing.source_start.unwrap_or(0.0);
-                let total_src = crate::time::timeline_to_source_frames(
-                    old_duration as f64,
-                    speed,
-                    project_fps,
-                    source_fps,
-                );
-                let left_src = crate::time::timeline_to_source_frames(
-                    left_dur as f64,
-                    speed,
-                    project_fps,
-                    source_fps,
-                );
-                let rev_end = clip.timing.source_end.unwrap_or(base_start + total_src);
-                let split_src = (rev_end - left_src).max(0.0);
-                reversed_left_bounds = Some((split_src, rev_end));
+                let orig_end = match clip.timing.source_end {
+                    Some(end) => end.floor() as i64,
+                    None => {
+                        let base = clip_source_base(&clip.timing);
+                        let needed = crate::time::timeline_to_source_frames(
+                            old_duration as f64,
+                            speed,
+                            project_fps,
+                            source_fps,
+                        );
+                        base + needed.floor() as i64
+                    }
+                };
+                let delta = clip_source_offset(&clip.timing, left_dur, project_rate);
+                let whole = delta
+                    .floor()
+                    .to_i64()
+                    .ok_or_else(|| SessionError::Invalid {
+                        reason: format!("clip `{item_id}` reverse split offset overflows i64"),
+                    })?;
+                let rest = delta.sub(&Fraction::integer(whole));
+                let right_end = (orig_end - whole).max(0) as f64;
+                let left_start = (orig_end as f64 - fraction_to_f64(&delta)).max(0.0);
+                reversed_left_bounds = Some((left_start, orig_end as f64));
                 clip.timing.source_start = Some(base_start);
-                clip.timing.source_end = Some(split_src);
+                clip.timing.source_end = Some(right_end);
                 clip.timing.speed_curve = None;
-                clip.timing.remainder = None;
+                clip.timing.remainder = super::nle_trim::source_remainder(&rest)?;
                 clip.from = split_frame;
                 clip.span_from = split_frame;
                 clip.span_source_start = base_start;
@@ -1530,18 +1571,18 @@ fn split_item(
                 clip.timing.duration_in_frames = Some(right_dur as f64);
                 embedded_audio.source_start_exact = base_start;
             } else {
-                let next_src = fraction_to_f64(
-                    &clip_source_position(&clip.timing, left_dur, to_rate(project_fps)).position,
-                );
-                clip.timing.source_start = Some(next_src);
-                clip.timing.speed_curve = None;
-                clip.timing.remainder = None;
+                super::nle_trim::retime_video(
+                    clip,
+                    embedded_audio,
+                    item_id,
+                    to_rate(project_fps),
+                    old_duration,
+                    left_dur,
+                    right_dur,
+                )?;
+                clip.timing.source_end = old_clip.as_ref().and_then(|v| v.timing.source_end);
                 clip.from = split_frame;
                 clip.span_from = split_frame;
-                clip.span_source_start = next_src;
-                clip.duration_in_frames = right_dur as f64;
-                clip.timing.duration_in_frames = Some(right_dur as f64);
-                embedded_audio.source_start_exact = next_src;
             }
             if embedded_audio.fade_in.0 > 0.0 {
                 embedded_audio.fade_in = NO_AUDIO_FADE;
@@ -1573,44 +1614,43 @@ fn split_item(
                 cue.end_seconds -= split_seconds;
             }
         }
-        // The left piece's out point is where the right piece's source starts.
-        let right_source_start = match &right.content {
-            Content::Video { clip, .. } => clip.timing.source_start,
-            _ => None,
-        };
-        tl.layers[pos].duration_in_frames = left_dur;
-        tl.layers[pos].fade_out_seconds = 0.0;
-        tl.layers[pos].origin_id = Some(origin);
+        left.duration_in_frames = left_dur;
+        left.fade_out_seconds = 0.0;
+        left.origin_id = Some(origin);
         if let Content::Video {
             clip,
             embedded_audio,
             ..
-        } = &mut tl.layers[pos].content
+        } = &mut left.content
         {
-            clip.duration_in_frames = left_dur as f64;
-            clip.timing.duration_in_frames = Some(left_dur as f64);
             if let Some((left_start, left_end)) = reversed_left_bounds {
+                clip.duration_in_frames = left_dur as f64;
+                clip.timing.duration_in_frames = Some(left_dur as f64);
                 clip.timing.source_start = Some(left_start);
                 clip.span_source_start = left_start;
                 clip.timing.source_end = Some(left_end);
                 embedded_audio.source_start_exact = left_start;
-            } else if !clip.timing.reversed {
-                let capped_end = match (right_source_start, clip.source_duration) {
-                    (Some(end), Some(len)) if len.is_finite() && len >= 1.0 => Some(end.min(len)),
-                    (end, _) => end,
-                };
-                clip.timing.source_end = capped_end;
+            } else {
+                super::nle_trim::retime_video(
+                    clip,
+                    embedded_audio,
+                    item_id,
+                    to_rate(project_fps),
+                    old_duration,
+                    0,
+                    left_dur,
+                )?;
             }
             if embedded_audio.fade_out.0 > 0.0 {
                 embedded_audio.fade_out = NO_AUDIO_FADE;
             }
         }
+        tl.layers[pos] = left;
         tl.layers.insert(pos + 1, right);
         return Ok(SplitSpanRestore {
             old_duration,
-            old_timing_duration,
-            old_source_start,
-            old_source_end,
+            old_clip,
+            old_audio_speed,
             old_embedded_audio_source_start,
             old_origin_id,
             full_span: (old_from, old_end),
@@ -1660,9 +1700,8 @@ fn split_item(
         tl.audio.insert(pos + 1, right);
         return Ok(SplitSpanRestore {
             old_duration,
-            old_timing_duration: None,
-            old_source_start: None,
-            old_source_end: None,
+            old_clip: None,
+            old_audio_speed: None,
             old_embedded_audio_source_start: None,
             old_origin_id,
             full_span: (old_from, old_end),
@@ -1900,6 +1939,313 @@ mod tests {
             Content::Video { clip, .. } => (clip.timing.source_start, clip.timing.source_end),
             _ => panic!("expected video layer `{id}`"),
         }
+    }
+
+    #[test]
+    fn split_clip_preserves_forward_ramp_and_animation_without_zombie_keys() {
+        let doc = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 1280, "height": 720, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "v", "order": 0 }],
+                "items": [{
+                    "id": "left", "trackId": "v", "from": 5, "durationInFrames": 60,
+                    "type": "video", "mediaId": "m", "sourceWidth": 1280, "sourceHeight": 720,
+                    "sourceStart": 3, "sourceDuration": 300, "sourceFps": 24, "embeddedAudioMuted": true,
+                    "speedCurve": {"keys": [{"frame":0,"speed":0.5},{"frame":60,"speed":2}]}
+                }],
+                "transitions": [], "keyframes": [{"itemId":"left","lanes":[
+                    {"property":"opacity","keyframes":[
+                        {"id":"a","frame":0,"value":0,"easing":"ease-in"},
+                        {"id":"b","frame":30,"value":0.5,"easing":"linear"},
+                        {"id":"c","frame":59,"value":1,"easing":"linear"}
+                    ]}
+                ]}]
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).expect("open");
+        let before = s.to_json().expect("serialize");
+        let sample = |s: &Session| {
+            let mut frames = Vec::new();
+            let mut opacities = Vec::new();
+            for layer in &s.project().timeline.layers {
+                let Content::Video { clip, .. } = &layer.content else {
+                    panic!("video")
+                };
+                let lane = s
+                    .project()
+                    .timeline
+                    .keyframes(&layer.id)
+                    .map_or(&[][..], |k| {
+                        k.lane(&editor_types::property::PropertyId::Opacity)
+                    });
+                for i in 0..layer.duration_in_frames {
+                    frames.push(crate::timeline::video::source_frame(
+                        clip,
+                        layer.from + i,
+                        30.0,
+                    ));
+                    opacities.push(crate::keyframes::interpolate(lane, i as f64, 1.0));
+                }
+            }
+            (frames, opacities)
+        };
+        let (expected_frames, expected_opacities) = sample(&s);
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "left".into(),
+                split_frame: 22,
+                new_item_id: "right".into(),
+            },
+            None,
+        )
+        .expect("split");
+        let check = |s: &Session| {
+            let (frames, opacities) = sample(s);
+            assert_eq!(frames, expected_frames);
+            for (i, (got, want)) in opacities.iter().zip(&expected_opacities).enumerate() {
+                assert!(
+                    (got - want).abs() < 1e-9,
+                    "opacity mismatch at frame {i}: {got} vs {want}"
+                );
+            }
+            let left_k = s
+                .project()
+                .timeline
+                .keyframes
+                .get("left")
+                .expect("left keys");
+            assert_eq!(
+                left_k.lanes[0]
+                    .keyframes
+                    .iter()
+                    .map(|k| k.frame)
+                    .collect::<Vec<_>>(),
+                vec![0.0, 30.0, 59.0]
+            );
+            let right_k = s
+                .project()
+                .timeline
+                .keyframes
+                .get("right")
+                .expect("right keys");
+            assert_eq!(
+                right_k.lanes[0]
+                    .keyframes
+                    .iter()
+                    .map(|k| k.frame)
+                    .collect::<Vec<_>>(),
+                vec![-17.0, 13.0, 42.0]
+            );
+        };
+        check(&s);
+        check(&Session::from_json(&s.to_json().expect("save"), 2).expect("reopen"));
+        s.undo(None).expect("undo");
+        assert_eq!(s.to_json().expect("serialize"), before);
+        s.redo(None).expect("redo");
+        check(&s);
+    }
+
+    #[test]
+    fn split_clip_preserves_fractional_embedded_audio_origin_through_reload() {
+        let doc = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 256, "height": 144, "fps": 30 },
+            "media": { "m": "clip.mov" },
+            "timeline": {
+                "tracks": [{ "id": "v", "order": 0 }],
+                "items": [{
+                    "id": "a", "trackId": "v", "from": 0, "durationInFrames": 60,
+                    "type": "video", "mediaId": "m", "src": "clip.mov", "audioSrc": "embedded",
+                    "sourceWidth": 256, "sourceHeight": 144, "sourceStart": 0,
+                    "sourceDuration": 72, "sourceFps": 24, "embeddedAudioMuted": false
+                }],
+                "transitions": [], "keyframes": []
+            }
+        }"#;
+        for (cut, expected_start) in [(10, 8.0), (11, 8.8), (12, 9.6)] {
+            let mut s = Session::from_json(doc, 1).expect("open");
+            s.apply(
+                Command::SplitClip {
+                    composition_id: None,
+                    item_id: "a".into(),
+                    split_frame: cut,
+                    new_item_id: "r".into(),
+                },
+                None,
+            )
+            .expect("split");
+            let check = |s: &Session| {
+                let plan = s.project().audio().expect("audio plan");
+                let right = plan
+                    .clips
+                    .iter()
+                    .find(|c| c.id == "r")
+                    .expect("right audio");
+                assert!(
+                    (right.source_start_exact - expected_start).abs() < 1e-9,
+                    "cut {cut}: expected {expected_start}, got {}",
+                    right.source_start_exact
+                );
+            };
+            check(&s);
+            let reopened = Session::from_json(&s.to_json().expect("save"), 2).expect("reopen");
+            check(&reopened);
+        }
+    }
+
+    #[test]
+    fn split_clip_preserves_reversed_fractional_phase_and_audio_through_cuts_and_reload() {
+        let doc = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 256, "height": 144, "fps": 30 },
+            "media": { "m": "clip.mp4" },
+            "timeline": {
+                "tracks": [{ "id": "v", "order": 0 }],
+                "items": [{
+                    "id": "a", "trackId": "v", "from": 0, "durationInFrames": 40,
+                    "type": "video", "mediaId": "m", "src": "clip.mp4", "audioSrc": "embedded",
+                    "sourceWidth": 256, "sourceHeight": 144, "sourceStart": 10, "sourceEnd": 30,
+                    "sourceDuration": 90, "sourceFps": 30, "speed": 0.5, "isReversed": true,
+                    "embeddedAudioMuted": false
+                }],
+                "transitions": [], "keyframes": []
+            }
+        }"#;
+        let base = Session::from_json(doc, 1).expect("open");
+        let before_json = base.to_json().expect("serialize");
+        let sample_frames = |s: &Session| -> Vec<i64> {
+            let mut out = Vec::new();
+            for layer in &s.project().timeline.layers {
+                let Content::Video { clip, .. } = &layer.content else {
+                    panic!("video")
+                };
+                for i in 0..layer.duration_in_frames {
+                    out.push(crate::timeline::video::source_frame(
+                        clip,
+                        layer.from + i,
+                        30.0,
+                    ));
+                }
+            }
+            out
+        };
+        let expected_frames = sample_frames(&base);
+        // Every interior cut must produce the exact same sequence of 40 source frames.
+        for cut in 1..40 {
+            let mut s = Session::from_json(doc, 1).expect("open");
+            s.apply(
+                Command::SplitClip {
+                    composition_id: None,
+                    item_id: "a".into(),
+                    split_frame: cut,
+                    new_item_id: "r".into(),
+                },
+                None,
+            )
+            .expect("split");
+            assert_eq!(sample_frames(&s), expected_frames, "cut {cut}");
+            let reopened = Session::from_json(&s.to_json().expect("save"), 2).expect("reopen");
+            assert_eq!(
+                sample_frames(&reopened),
+                expected_frames,
+                "reopen cut {cut}"
+            );
+            let plan = reopened.project().audio().expect("audio plan");
+            let left_audio = plan.clips.iter().find(|c| c.id == "a").expect("left audio");
+            let right_audio = plan
+                .clips
+                .iter()
+                .find(|c| c.id == "r")
+                .expect("right audio");
+            let expected_left_start = 30.0 - (cut as f64) * 0.5;
+            assert!(
+                (left_audio.source_start_exact - expected_left_start).abs() < 1e-9,
+                "cut {cut} left audio: {}",
+                left_audio.source_start_exact
+            );
+            assert!(
+                (right_audio.source_start_exact - 10.0).abs() < 1e-9,
+                "cut {cut} right audio: {}",
+                right_audio.source_start_exact
+            );
+            s.undo(None).expect("undo");
+            assert_eq!(s.to_json().expect("undo json"), before_json);
+        }
+        // Repeated cuts on the right piece keep exact phase across chained remainders.
+        let mut chained = Session::from_json(doc, 1).expect("open");
+        chained
+            .apply(
+                Command::SplitClip {
+                    composition_id: None,
+                    item_id: "a".into(),
+                    split_frame: 11,
+                    new_item_id: "b".into(),
+                },
+                None,
+            )
+            .expect("first odd cut");
+        chained
+            .apply(
+                Command::SplitClip {
+                    composition_id: None,
+                    item_id: "b".into(),
+                    split_frame: 14,
+                    new_item_id: "c".into(),
+                },
+                None,
+            )
+            .expect("second cut");
+        assert_eq!(sample_frames(&chained), expected_frames);
+        let reopened = Session::from_json(&chained.to_json().expect("save"), 2).expect("reopen");
+        assert_eq!(sample_frames(&reopened), expected_frames);
+    }
+
+    #[test]
+    fn split_clip_retargets_outgoing_transition_with_exact_undo() {
+        let doc = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 256, "height": 144, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "v", "order": 0 }],
+                "items": [
+                    {
+                        "id": "a", "trackId": "v", "from": 0, "durationInFrames": 40,
+                        "type": "video", "mediaId": "m", "sourceWidth": 256, "sourceHeight": 144,
+                        "sourceStart": 10, "sourceDuration": 120, "sourceFps": 30, "embeddedAudioMuted": true
+                    },
+                    {
+                        "id": "b", "trackId": "v", "from": 34, "durationInFrames": 40,
+                        "type": "video", "mediaId": "m", "sourceWidth": 256, "sourceHeight": 144,
+                        "sourceStart": 42, "sourceDuration": 120, "sourceFps": 30, "embeddedAudioMuted": true
+                    }
+                ],
+                "transitions": [{
+                    "id": "t1", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                    "leftClipId": "a", "rightClipId": "b", "trackId": "v", "durationInFrames": 6
+                }],
+                "keyframes": []
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).expect("open");
+        let before = s.to_json().expect("serialize");
+        s.apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "a".into(),
+                split_frame: 11,
+                new_item_id: "r".into(),
+            },
+            None,
+        )
+        .expect("split");
+        assert_eq!(s.project().timeline.transitions[0].left_clip_id, "r");
+        assert_eq!(s.project().timeline.transitions[0].right_clip_id, "b");
+        s.undo(None).expect("undo");
+        assert_eq!(s.to_json().expect("after undo"), before);
+        s.redo(None).expect("redo");
+        assert_eq!(s.project().timeline.transitions[0].left_clip_id, "r");
     }
 
     #[test]

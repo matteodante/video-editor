@@ -1,4 +1,4 @@
-use crate::time::{Rate, exact_speed, floor_scaled_frames, timeline_to_source_frames, to_rate};
+use crate::time::{Rate, exact_speed, floor_scaled_frames, to_rate};
 use crate::timeline::position::{ClipTiming, clip_source_position};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,10 +21,8 @@ pub fn source_frame(clip: &VideoClip, frame: i64, fps: f64) -> i64 {
     let (source_rate, project_rate) = (to_rate(source_fps), to_rate(fps));
     let source_start = clip.span_source_start.floor().max(0.0) as i64;
     let advance = floor_scaled_frames(local, &exact_speed(speed), source_rate, project_rate);
-    let needed = timeline_to_source_frames(clip.duration_in_frames, speed, fps, source_fps);
-    let reverse_end = t.source_end.unwrap_or(source_start as f64 + needed).floor() as i64;
     let unclamped = if t.reversed {
-        reverse_end - 1 - advance
+        clip_source_position(t, local, project_rate).frame
     } else if clip_frame >= 0 {
         clip_source_position(t, clip_frame, project_rate).frame
     } else {

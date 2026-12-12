@@ -252,13 +252,17 @@ fn collect_timeline_audio(
                     let source_fps = embedded_audio.source_fps.unwrap_or(timeline_fps);
                     let audio_source_start_exact = if clip.timing.reversed {
                         if let Some(se) = clip.timing.source_end {
-                            let needed = crate::time::timeline_to_source_frames(
-                                layer.duration_in_frames as f64,
-                                embedded_audio.speed,
-                                timeline_fps,
-                                source_fps,
+                            let exact_end = crate::timeline::position::exact_reversed_source_end(
+                                se,
+                                clip.timing.remainder,
                             );
-                            (se - needed).max(0.0)
+                            let proj_rate = crate::time::to_rate(timeline_fps);
+                            let src_rate = crate::time::to_rate(source_fps);
+                            let rate_ratio = (src_rate.num as f64 * proj_rate.den as f64)
+                                / (src_rate.den as f64 * proj_rate.num as f64).max(1.0);
+                            let needed =
+                                layer.duration_in_frames as f64 * embedded_audio.speed * rate_ratio;
+                            (exact_end - needed).max(0.0)
                         } else {
                             embedded_audio.source_start_exact
                         }

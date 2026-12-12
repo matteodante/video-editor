@@ -749,7 +749,7 @@ fn video_window<'c>(
 
 /// A source frame offset in `[0, 1)` as the UI stores it (`toSourceRemainder`): terms that fit
 /// a double exactly, the nearest such fraction when they do not, and none for a whole frame.
-fn source_remainder(rest: &Fraction) -> Result<Option<Remainder>, SessionError> {
+pub(super) fn source_remainder(rest: &Fraction) -> Result<Option<Remainder>, SessionError> {
     let fitting = nearest_fraction_of(rest, MAX_SAFE_INTEGER);
     if fitting.num.is_zero() || fitting.num == fitting.den {
         return Ok(None);
@@ -760,10 +760,6 @@ fn source_remainder(rest: &Fraction) -> Result<Option<Remainder>, SessionError> 
     }
 }
 
-/// Stores an exact source start the way the UI does: the whole frame in
-/// `sourceStart` and the fraction in `sourceFrameOffset`. The embedded audio
-/// follows the reader's rule (`source_start_exact = sourceStart`), so the clip
-/// reads back unchanged after a save.
 fn write_video_start(
     clip: &mut VideoClip,
     audio: &mut EmbeddedAudio,
@@ -774,7 +770,8 @@ fn write_video_start(
     let base = base as f64;
     clip.timing.source_start = Some(base);
     clip.span_source_start = base;
-    audio.source_start_exact = base;
+    audio.source_start_exact =
+        crate::timeline::position::exact_video_source_start(base, clip.timing.remainder);
     Ok(())
 }
 
@@ -836,6 +833,53 @@ fn set_curve_source_end(clip: &mut VideoClip, project: Rate) -> Result<(), Sessi
         end = end.min(len);
     }
     clip.timing.source_end = Some(end as f64);
+    Ok(())
+}
+
+pub(super) fn retime_video(
+    clip: &mut VideoClip,
+    embedded_audio: &mut EmbeddedAudio,
+    id: &str,
+    rate: Rate,
+    old_frames: i64,
+    advance: i64,
+    frames: i64,
+) -> Result<(), SessionError> {
+    let end_moved = frames != old_frames - advance;
+    let window = video_window(clip, rate, id)?;
+    let start = window.start_after(advance);
+    let step = window.step_at(0);
+    let curve = match window.curve {
+        Some(_) if advance == 0 && !end_moved => None,
+        Some(curve) => Some(retimed_curve(curve, old_frames, advance, frames).ok_or_else(|| {
+            invalid(format!(
+                "clip `{id}` has a speed ramp longer than {MAX_RAMP_SEGMENT_FRAMES} frames, which an edit cannot cut"
+            ))
+        })?),
+        None => None,
+    };
+    let curved = window.curve.is_some();
+    if start.num.is_negative() {
+        return Err(invalid(format!(
+            "clip `{}` would start before source frame 0",
+            id
+        )));
+    }
+    if advance != 0 {
+        write_video_start(clip, embedded_audio, &start)?;
+    }
+    if !curved {
+        set_video_frames(clip, &start, &step, frames)?;
+    } else {
+        if let Some(curve) = curve {
+            set_video_curve(clip, embedded_audio, curve);
+        }
+        clip.duration_in_frames = frames as f64;
+        clip.timing.duration_in_frames = Some(frames as f64);
+        if end_moved {
+            set_curve_source_end(clip, rate)?;
+        }
+    }
     Ok(())
 }
 
@@ -1010,45 +1054,15 @@ impl AnyItem {
                         embedded_audio,
                         ..
                     } => {
-                        let window = video_window(clip, ctx.rate, &l.id)?;
-                        let start = window.start_after(advance);
-                        let step = window.step_at(0);
-                        let curve = match window.curve {
-                            Some(_) if advance == 0 && !end_moved => None,
-                            Some(curve) => Some(
-                                retimed_curve(curve, old_frames, advance, frames).ok_or_else(
-                                    || {
-                                        invalid(format!(
-                                            "clip `{}` has a speed ramp longer than {MAX_RAMP_SEGMENT_FRAMES} frames, which an edit cannot cut",
-                                            l.id
-                                        ))
-                                    },
-                                )?,
-                            ),
-                            None => None,
-                        };
-                        let curved = window.curve.is_some();
-                        if start.num.is_negative() {
-                            return Err(invalid(format!(
-                                "clip `{}` would start before source frame 0",
-                                l.id
-                            )));
-                        }
-                        if advance != 0 {
-                            write_video_start(clip, embedded_audio, &start)?;
-                        }
-                        if !curved {
-                            set_video_frames(clip, &start, &step, frames)?;
-                        } else {
-                            if let Some(curve) = curve {
-                                set_video_curve(clip, embedded_audio, curve);
-                            }
-                            clip.duration_in_frames = frames as f64;
-                            clip.timing.duration_in_frames = Some(frames as f64);
-                            if end_moved {
-                                set_curve_source_end(clip, ctx.rate)?;
-                            }
-                        }
+                        retime_video(
+                            clip,
+                            embedded_audio,
+                            &l.id,
+                            ctx.rate,
+                            old_frames,
+                            advance,
+                            frames,
+                        )?;
                     }
                     Content::Composition { .. } if advance != 0 => {
                         let moved = composition_frames(l, advance, ctx)?;

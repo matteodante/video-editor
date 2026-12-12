@@ -551,27 +551,6 @@ fn remap_shrunk_keyframes(
     changed
 }
 
-/// Clones `source_id`'s keyframes onto `right_id` with every keyframe shifted earlier by `shift_frames`
-/// (the split offset from `source_id`'s start), matching how `nle_trim` preserves curves across a split.
-fn carry_split_keyframes(
-    tl: &mut Timeline,
-    source_id: &str,
-    right_id: &str,
-    shift_frames: i64,
-) -> bool {
-    let Some(mut keyframes) = tl.keyframes.get(source_id).cloned() else {
-        return false;
-    };
-    let shift = shift_frames as f64;
-    for lane in &mut keyframes.lanes {
-        for key in &mut lane.keyframes {
-            key.frame -= shift;
-        }
-    }
-    tl.keyframes.insert(right_id.to_owned(), keyframes);
-    true
-}
-
 /// Cuts the frames `r0..r1` out of `track`: what lies inside goes, a clip across an edge is split there (with
 /// its keyframes carried and shifted onto the right piece), a mask, controller or adjustment layer across the
 /// span is shortened by the frames it shares with it (with its keyframes remapped cleanly), and everything
@@ -684,7 +663,7 @@ fn close_span(
                 },
             )?;
             let tl = timeline_mut(project, comp)?;
-            if carry_split_keyframes(tl, &piece, &right, r1 - from) {
+            if tl.keyframes.contains_key(&right) {
                 *keyframes_changed = true;
             }
             let origin = lineage

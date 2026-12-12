@@ -190,3 +190,137 @@ fn a_project_without_buses_mixes_as_it_did_before_the_bus_graph() {
         }
     }
 }
+
+fn write_impulse_wav(path: &Path, impulse_sample: usize, total_samples: usize) {
+    let data_bytes = (total_samples * 4) as u32;
+    let mut out = Vec::with_capacity(44 + data_bytes as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&RATE.to_le_bytes());
+    out.extend_from_slice(&(RATE * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for i in 0..total_samples {
+        let s: i16 = if i == impulse_sample { 26_214 } else { 0 };
+        out.extend_from_slice(&s.to_le_bytes());
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    fs::write(path, out).unwrap();
+}
+
+fn mix_impulse_index(
+    project: &Project,
+    files: &HashMap<String, PathBuf>,
+    total_samples: usize,
+) -> usize {
+    let plan = Arc::new(project.audio().expect("audio plan"));
+    let mut mixer = AudioMixer::new(plan, files.clone());
+    let mut best_sample = 0usize;
+    let mut best_amp = 0.0f32;
+    let mut cursor = 0usize;
+    let mut buf = vec![0.0f32; BLOCK_FRAMES * 2];
+    while cursor < total_samples {
+        mixer.mix_block(cursor as u64, &mut buf, 1.0, false);
+        let frames = BLOCK_FRAMES.min(total_samples - cursor);
+        for i in 0..frames {
+            let amp = buf[i * 2].abs();
+            if amp > best_amp {
+                best_amp = amp;
+                best_sample = cursor + i;
+            }
+        }
+        cursor += frames;
+    }
+    assert!(
+        best_amp > 0.2,
+        "missing impulse in mixed output: peak={best_amp}"
+    );
+    best_sample
+}
+
+#[test]
+fn fractional_split_preserves_embedded_and_linked_audio_impulse_sample() {
+    use editor_core::commands::Command;
+    use editor_core::session::Session;
+
+    let dir = std::env::temp_dir().join(format!("audio_split_impulse_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let wav_path = dir.join("impulse.wav");
+    write_impulse_wav(&wav_path, 48_000, 144_000);
+    let mut files = HashMap::new();
+    files.insert("m".to_string(), wav_path);
+
+    let embedded_doc = r#"{
+        "schemaVersion": "2.1", "id": "p", "name": "p",
+        "metadata": { "width": 256, "height": 144, "fps": 30 },
+        "media": { "m": "impulse.wav" },
+        "timeline": {
+            "tracks": [{ "id": "v", "order": 0 }],
+            "items": [{
+                "id": "a", "trackId": "v", "from": 0, "durationInFrames": 60,
+                "type": "video", "mediaId": "m", "src": "impulse.wav", "audioSrc": "embedded",
+                "sourceWidth": 256, "sourceHeight": 144, "sourceStart": 0,
+                "sourceDuration": 72, "sourceFps": 24, "embeddedAudioMuted": false
+            }],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    for cut in [0, 10, 11, 12] {
+        let mut s = Session::from_json(embedded_doc, 1).expect("open");
+        if cut > 0 {
+            s.apply(
+                Command::SplitClip {
+                    composition_id: None,
+                    item_id: "a".into(),
+                    split_frame: cut,
+                    new_item_id: "r".into(),
+                },
+                None,
+            )
+            .expect("split");
+        }
+        let saved = s.to_json().expect("save");
+        let reopened = Project::parse(&saved).expect("reopen");
+        let got = mix_impulse_index(&reopened, &files, 96_000);
+        assert!(
+            got.abs_diff(48_000) <= 1,
+            "embedded cut {cut}: impulse shifted to sample {got} (expected 48000)"
+        );
+    }
+
+    // Linked standalone audio item with fractional sourceStart (as the desktop UI split now writes).
+    let linked_doc = r#"{
+        "schemaVersion": "2.1", "id": "p", "name": "p",
+        "metadata": { "width": 256, "height": 144, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "a1", "order": 0, "kind": "audio" }],
+            "items": [
+                {
+                    "id": "al", "trackId": "a1", "from": 0, "durationInFrames": 11,
+                    "type": "audio", "mediaId": "m", "src": "impulse.wav",
+                    "sourceStart": 0, "sourceEnd": 8.8, "sourceDuration": 72, "sourceFps": 24
+                },
+                {
+                    "id": "ar", "trackId": "a1", "from": 11, "durationInFrames": 49,
+                    "type": "audio", "mediaId": "m", "src": "impulse.wav",
+                    "sourceStart": 8.8, "sourceEnd": 48, "sourceDuration": 72, "sourceFps": 24
+                }
+            ],
+            "transitions": [], "keyframes": []
+        }
+    }"#;
+    let linked = Project::parse(linked_doc).expect("linked audio");
+    let got_linked = mix_impulse_index(&linked, &files, 96_000);
+    assert!(
+        got_linked.abs_diff(48_000) <= 1,
+        "linked fractional split: impulse shifted to sample {got_linked} (expected 48000)"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

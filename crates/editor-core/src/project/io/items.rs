@@ -701,7 +701,10 @@ fn video_content(
         speed: clip.timing.speed.unwrap_or(1.0),
         is_reversed,
         pitch_semitones,
-        source_start_exact: span_source_start.max(0.0),
+        source_start_exact: crate::timeline::position::exact_video_source_start(
+            span_source_start,
+            remainder,
+        ),
         source_fps,
         eq: audio_eq_from_item_map(map),
         ducking: map
