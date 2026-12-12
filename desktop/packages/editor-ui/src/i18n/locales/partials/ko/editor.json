@@ -303,7 +303,9 @@
       "confirm": "백업 생성 후 업그레이드"
     },
     "autoSave": {
-      "failed": "자동 저장 실패"
+      "failed": "자동 저장 실패",
+      "finishCurrentEdit": "저장하거나 내보내기 전에 현재 편집을 완료하세요.",
+      "timelineOutOfSync": "타임라인이 엔진과 동기화 중입니다. 잠시 후 다시 시도하세요."
     },
     "whatsNew": {
       "title": "새로운 기능",

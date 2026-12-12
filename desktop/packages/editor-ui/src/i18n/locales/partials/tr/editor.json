@@ -303,7 +303,9 @@
       "confirm": "Yedek Oluştur ve Yükselt"
     },
     "autoSave": {
-      "failed": "Otomatik kaydetme başarısız"
+      "failed": "Otomatik kaydetme başarısız",
+      "finishCurrentEdit": "Kaydetmeden veya dışa aktarmadan önce geçerli düzenlemeyi tamamlayın.",
+      "timelineOutOfSync": "Zaman çizelgesi hâlâ motorla eşzamanlanıyor. Biraz sonra tekrar deneyin."
     },
     "whatsNew": {
       "title": "Yenilikler",

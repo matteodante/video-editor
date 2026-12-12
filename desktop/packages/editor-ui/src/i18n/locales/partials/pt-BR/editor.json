@@ -303,7 +303,9 @@
       "confirm": "Criar backup e atualizar"
     },
     "autoSave": {
-      "failed": "Falha ao salvar automaticamente"
+      "failed": "Falha ao salvar automaticamente",
+      "finishCurrentEdit": "Conclua a edição atual antes de salvar ou exportar.",
+      "timelineOutOfSync": "A linha do tempo ainda está sincronizando com o motor. Tente novamente em instantes."
     },
     "whatsNew": {
       "title": "Novidades",

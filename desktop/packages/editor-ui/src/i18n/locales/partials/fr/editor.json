@@ -303,7 +303,9 @@
       "confirm": "Sauvegarder et mettre à jour"
     },
     "autoSave": {
-      "failed": "Échec de l'enregistrement automatique"
+      "failed": "Échec de l'enregistrement automatique",
+      "finishCurrentEdit": "Terminez la modification en cours avant d'enregistrer ou d'exporter.",
+      "timelineOutOfSync": "La timeline est encore en cours de synchronisation avec le moteur. Réessayez dans un instant."
     },
     "whatsNew": {
       "title": "Nouveautés",

@@ -6,7 +6,11 @@ import {
   type ExportableSequence,
 } from '@/features/export/deps/timeline-compositions'
 import { useProjectStore } from '@/features/export/deps/projects'
-import { mapRequestedClientSettings, resolveClientSettings } from '../deps/renderer'
+import {
+  buildNativeProjectPayload,
+  mapRequestedClientSettings,
+  resolveClientSettings,
+} from '../deps/renderer'
 import { assessSmartCopyEligibility } from './smart-copy'
 import type { ClientExportSettings } from '../deps/renderer'
 import {
@@ -45,7 +49,10 @@ interface TimelineCapture {
   markers: ProjectMarker[]
 }
 
-function captureTimeline(sequence?: ExportableSequence): TimelineCapture {
+function captureTimeline(
+  sequence?: ExportableSequence,
+  omitSubtitles?: boolean,
+): TimelineCapture {
   const seq = sequence ?? getExportableSequence(getActiveExportSequenceId())
   const currentProject = useProjectStore.getState().currentProject
 
@@ -60,7 +67,20 @@ function captureTimeline(sequence?: ExportableSequence): TimelineCapture {
     backgroundColor: seq.backgroundColor,
     busAudioEq: seq.busAudioEq,
     masterBusDb: seq.masterBusDb,
+    ...(seq.audioBuses?.length ? { audioBuses: clone(seq.audioBuses) } : {}),
+    ...(seq.cameras?.length ? { cameras: clone(seq.cameras) } : {}),
+    ...(seq.lights?.length ? { lights: clone(seq.lights) } : {}),
     colorManaged: Boolean(currentProject?.metadata?.colorManagement),
+  }
+
+  if (omitSubtitles !== undefined && (currentProject || seq.id !== null)) {
+    snapshot.frozenNativePayload = {
+      omitSubtitles,
+      payload: buildNativeProjectPayload({
+        snapshot: seq.id === null ? undefined : snapshot,
+        omitSubtitles,
+      }),
+    }
   }
 
   const baseName = currentProject?.name ?? 'export'
@@ -173,7 +193,12 @@ export async function buildRenderJob({
   audioCodec,
   hdr,
 }: BuildRenderJobOptions): Promise<RenderJob> {
-  const cap = capture ?? captureTimeline(sequence)
+  const requestedForFreeze = mapRequestedClientSettings(
+    settings,
+    capture?.fps ?? sequence?.fps ?? getExportableSequence(getActiveExportSequenceId()).fps,
+  )
+  const omitSubtitles = requestedForFreeze.clientSettings.subtitleMode !== 'burn'
+  const cap = capture ?? captureTimeline(sequence, omitSubtitles)
   const requested = mapRequestedClientSettings(settings, cap.fps)
   const delivery: DeliveryJobOverrides = {
     ...(deliveryCodec ? { deliveryCodec } : {}),
@@ -255,7 +280,12 @@ export async function buildSegmentJobs(
   sequence?: ExportableSequence,
   delivery?: DeliveryJobOverrides,
 ): Promise<RenderJob[]> {
-  const capture = captureTimeline(sequence)
+  const omitSubtitles =
+    mapRequestedClientSettings(
+      settings,
+      sequence?.fps ?? getExportableSequence(getActiveExportSequenceId()).fps,
+    ).clientSettings.subtitleMode !== 'burn'
+  const capture = captureTimeline(sequence, omitSubtitles)
   const { clientSettings, exportMode } = delivery?.deliveryCodec
     ? mapRequestedClientSettings(settings, capture.fps)
     : await resolveClientSettings(settings, capture.fps)

@@ -7,7 +7,11 @@ import {
   type SessionPatchDocLike,
 } from './session-patch'
 import { useItemsStore } from './items-store'
-import { useSessionStore } from './session-store'
+import {
+  TimelineTransactionActiveError,
+  settleTimelineSnapshot,
+  useSessionStore,
+} from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import {
   buildCanonicalProjectSnapshot,
@@ -957,5 +961,15 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     }
     const clearCmd = buildTypedCommandFromDiff('UPDATE_TRANSFORM', before, afterClear, null)
     expect(clearCmd?.op).toBe('applyJsonPatch')
+  })
+
+  it('settleTimelineSnapshot throws TimelineTransactionActiveError while a transaction is open and resolves once rolled back', async () => {
+    useSessionStore.getState().resetSession()
+    useSessionStore.getState().beginTransaction()
+    await expect(settleTimelineSnapshot()).rejects.toBeInstanceOf(TimelineTransactionActiveError)
+
+    useSessionStore.getState().rollbackTransaction()
+    expect(useSessionStore.getState().transactionDepth).toBe(0)
+    await expect(settleTimelineSnapshot()).resolves.toBeUndefined()
   })
 })

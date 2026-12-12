@@ -32,17 +32,13 @@ import {
   writeBlobToDestination,
   type ExportDestination,
 } from '../deps/renderer'
+import { settleTimelineSnapshot } from '@/features/export/deps/timeline'
 import {
-  useItemsStore,
-  useKeyframesStore,
-  useMarkersStore,
-  useTimelineSettingsStore,
-  useTransitionsStore,
-} from '@/features/export/deps/timeline'
+  getActiveExportSequenceId,
+  getExportableSequence,
+} from '@/features/export/deps/timeline-compositions'
 import { useProjectStore } from '@/features/export/deps/projects'
-import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { resolveMediaUrls } from '@/features/export/deps/media-library'
-import { usePlaybackStore } from '@/shared/state/playback'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { getEditorExtensions } from '@/extensions'
 
@@ -63,6 +59,8 @@ export interface StartExportOptions {
   alphaMode?: ExportAlphaMode
   /** Optional audio codec override (`aac`, `pcm_s16le`, `pcm_s24le`, `opus`, `none`). */
   audioCodec?: string
+  /** Explicit sequence to export (`null` for Main Timeline; defaults to the active sequence tab). */
+  sequenceId?: string | null
 }
 
 export type ClientRenderStatus =
@@ -187,18 +185,26 @@ export function useClientRender(): UseClientRenderReturn {
 
         abortControllerRef.current = new AbortController()
 
-        const { tracks, items } = useItemsStore.getState()
-        const { transitions } = useTransitionsStore.getState()
-        const { keyframes } = useKeyframesStore.getState()
-        const { inPoint, outPoint } = useMarkersStore.getState()
-        const { fps } = useTimelineSettingsStore.getState()
+        await settleTimelineSnapshot()
 
+        const seq = getExportableSequence(
+          options?.sequenceId !== undefined ? options.sequenceId : getActiveExportSequenceId(),
+        )
+        const {
+          tracks,
+          items,
+          transitions,
+          keyframes,
+          inPoint,
+          outPoint,
+          fps,
+          busAudioEq,
+          masterBusDb,
+          backgroundColor,
+          width: projectWidth,
+          height: projectHeight,
+        } = seq
         const currentProject = useProjectStore.getState().currentProject
-        const busAudioEq = usePlaybackStore.getState().busAudioEq
-        const masterBusDb = usePlaybackStore.getState().masterBusDb
-        const backgroundColor = currentProject?.metadata?.backgroundColor
-        const projectWidth = currentProject?.metadata?.width ?? DEFAULT_PROJECT_WIDTH
-        const projectHeight = currentProject?.metadata?.height ?? DEFAULT_PROJECT_HEIGHT
 
         const requested = mapRequestedClientSettings(settings, fps)
         const { exportMode, renderWholeProject } = requested
@@ -269,6 +275,47 @@ export function useClientRender(): UseClientRenderReturn {
         let clientSettings = resolved.clientSettings
         if (codecFallback) event.set('codecFallback', codecFallback)
 
+        const composition = convertTimelineToComposition(
+          tracks,
+          items,
+          transitions,
+          fps,
+          projectWidth,
+          projectHeight,
+          effectiveInPoint,
+          effectiveOutPoint,
+          keyframes,
+          backgroundColor,
+          busAudioEq,
+          masterBusDb,
+        )
+        const subtitles = prepareSubtitleExport(clientSettings.subtitleMode, composition)
+        const nativePayload = buildNativeProjectPayload({
+          ...(seq.id !== null
+            ? {
+                snapshot: {
+                  tracks,
+                  items,
+                  transitions,
+                  keyframes,
+                  fps,
+                  width: projectWidth,
+                  height: projectHeight,
+                  backgroundColor,
+                  busAudioEq,
+                  masterBusDb,
+                  audioBuses: seq.audioBuses,
+                  cameras: seq.cameras,
+                  lights: seq.lights,
+                  colorManaged: Boolean(currentProject?.metadata?.colorManagement),
+                },
+              }
+            : {}),
+          inPoint: effectiveInPoint,
+          outPoint: effectiveOutPoint,
+          omitSubtitles: subtitles.omitFromVideo,
+        })
+
         let native: { format: NativeMasterFormat; path: string; bitrate: number } | undefined
         if (nativeFormat !== undefined) {
           const chosenNative = await chooseDestination(NATIVE_CONTAINERS[nativeFormat], true)
@@ -323,21 +370,6 @@ export function useClientRender(): UseClientRenderReturn {
           resolution: `${clientSettings.resolution.width}x${clientSettings.resolution.height}`,
         })
 
-        const composition = convertTimelineToComposition(
-          tracks,
-          items,
-          transitions,
-          fps,
-          projectWidth,
-          projectHeight,
-          effectiveInPoint,
-          effectiveOutPoint,
-          keyframes,
-          backgroundColor,
-          busAudioEq,
-          masterBusDb,
-        )
-
         const totalCompositionItems = composition.tracks.reduce(
           (sum, t) => sum + (t.items?.length ?? 0),
           0,
@@ -383,13 +415,6 @@ export function useClientRender(): UseClientRenderReturn {
           resolvedItems: totalResolvedItems,
           itemsWithSrc,
           itemsMissingSrc,
-        })
-
-        const subtitles = prepareSubtitleExport(clientSettings.subtitleMode, composition)
-        const nativePayload = buildNativeProjectPayload({
-          inPoint: effectiveInPoint,
-          outPoint: effectiveOutPoint,
-          omitSubtitles: subtitles.omitFromVideo,
         })
 
         const {

@@ -38,7 +38,7 @@ import { useMarkersStore } from './markers-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { getEditorExtensions } from '@/extensions'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { ROOT_HISTORY_CONTEXT, useSessionStore } from './session-store'
+import { ROOT_HISTORY_CONTEXT, settleTimelineSnapshot, useSessionStore } from './session-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -915,7 +915,7 @@ export async function saveTimeline(projectId: string): Promise<void> {
   try {
     // Drain any queued/in-flight session commands (dispatchCommand, undo, redo) before snapshotting
     // so saved UI metadata reflects the settled post-command store state.
-    await useSessionStore.getState().flush()
+    await settleTimelineSnapshot()
 
     const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
     const persistenceSnapshot = captureTimelinePersistenceSnapshot()

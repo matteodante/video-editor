@@ -7,7 +7,9 @@ import { DEFAULT_FPS } from '@/shared/timeline/defaults'
 import { useMarkersStore } from '../markers-store'
 import { useCompositionsStore } from '../compositions-store'
 import { useSequencesStore } from '../sequences-store'
+import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useCompositionNavigationStore, getActiveTabId } from '../composition-navigation-store'
+import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import {
@@ -29,6 +31,9 @@ export interface ExportableSequence {
   backgroundColor?: string
   busAudioEq?: AudioEqSettings
   masterBusDb: number
+  audioBuses?: unknown[]
+  cameras?: unknown[]
+  lights?: unknown[]
   durationFrames: number
   inPoint: number | null
   outPoint: number | null
@@ -96,9 +101,12 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
           outPoint: held?.outPoint ?? null,
         }
 
+  const audioBuses = useMixerStore.getState().buses
+
   if (sequenceId === null) {
     const root = getRootTimelineSnapshot(current)
     const metadata = useProjectStore.getState().currentProject?.metadata
+    const settings = useTimelineSettingsStore.getState()
     const busAudioEq = activeTabId === null ? playback.busAudioEq : nav.mainHolder?.busAudioEq
     return {
       id: null,
@@ -113,6 +121,9 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
       backgroundColor: metadata?.backgroundColor,
       busAudioEq,
       masterBusDb: playback.masterBusDb,
+      ...(audioBuses.length > 0 ? { audioBuses } : {}),
+      ...(settings.rootCameras.length > 0 ? { cameras: settings.rootCameras } : {}),
+      ...(settings.rootLights.length > 0 ? { lights: settings.rootLights } : {}),
       durationFrames: furthestItemEnd(root.items),
       ...range(nav.mainHolder),
     }
@@ -135,6 +146,9 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     backgroundColor: comp.backgroundColor,
     busAudioEq: isActiveTab ? playback.busAudioEq : comp.busAudioEq,
     masterBusDb: playback.masterBusDb,
+    ...(audioBuses.length > 0 ? { audioBuses } : {}),
+    ...(comp.cameras?.length ? { cameras: comp.cameras } : {}),
+    ...(comp.lights?.length ? { lights: comp.lights } : {}),
     durationFrames: comp.durationInFrames || furthestItemEnd(comp.items),
     ...range(comp),
   }

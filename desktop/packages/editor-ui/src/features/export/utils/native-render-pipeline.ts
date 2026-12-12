@@ -104,6 +104,11 @@ export async function resolveClientSettings(
   return { clientSettings, exportMode, renderWholeProject }
 }
 
+export interface FrozenNativePayload {
+  payload: NativeProjectPayload
+  omitSubtitles: boolean
+}
+
 export interface NativePayloadSnapshot {
   tracks: TimelineTrack[]
   items: TimelineItem[]
@@ -115,7 +120,11 @@ export interface NativePayloadSnapshot {
   backgroundColor?: string
   busAudioEq?: AudioEqSettings
   masterBusDb?: number
+  audioBuses?: unknown[]
+  cameras?: unknown[]
+  lights?: unknown[]
   colorManaged?: boolean
+  frozenNativePayload?: FrozenNativePayload
 }
 
 export function buildNativeProjectPayload(range?: {
@@ -126,11 +135,23 @@ export function buildNativeProjectPayload(range?: {
   /** Authoritative queued job snapshot; when provided, live timeline stores are never consulted. */
   snapshot?: NativePayloadSnapshot
 }): NativeProjectPayload {
+  const snapshot = range?.snapshot
+  if (
+    snapshot?.frozenNativePayload &&
+    Boolean(range?.omitSubtitles) === snapshot.frozenNativePayload.omitSubtitles
+  ) {
+    const { projectJson, mediaFiles } = snapshot.frozenNativePayload.payload
+    return {
+      projectJson,
+      mediaFiles: { ...mediaFiles },
+      ...(range?.inPoint != null ? { fromFrame: Math.max(0, Math.round(range.inPoint)) } : {}),
+      ...(range?.outPoint != null ? { toFrame: Math.max(0, Math.round(range.outPoint)) } : {}),
+    }
+  }
   const currentProject = useProjectStore.getState().currentProject
-  if (!currentProject && !range?.snapshot) {
+  if (!currentProject && !snapshot) {
     throw new Error('No active project to export')
   }
-  const snapshot = range?.snapshot
   let timeline: Record<string, unknown>
   let effectiveFps: number
   let effectiveWidth: number
@@ -153,6 +174,9 @@ export function buildNativeProjectPayload(range?: {
       ...(snapshot.keyframes.length > 0
         ? { keyframes: uiKeyframesToCanonical21(snapshot.keyframes) }
         : {}),
+      ...(snapshot.audioBuses?.length ? { audioBuses: snapshot.audioBuses } : {}),
+      ...(snapshot.cameras?.length ? { cameras: snapshot.cameras } : {}),
+      ...(snapshot.lights?.length ? { lights: snapshot.lights } : {}),
       ...(serializedComps.length > 0 ? { compositions: serializedComps } : {}),
     }
     effectiveFps = snapshot.fps
@@ -194,8 +218,9 @@ export function buildNativeProjectPayload(range?: {
     effectiveWidth = currentProject!.metadata.width
     effectiveHeight = currentProject!.metadata.height
     effectiveMetadata = { ...currentProject!.metadata }
-    masterBusDb = playback.masterBusDb
-    busAudioEq = playback.busAudioEq ?? null
+    masterBusDb =
+      typeof timeline.masterBusDb === 'number' ? timeline.masterBusDb : playback.masterBusDb
+    busAudioEq = (timeline.busAudioEq as AudioEqSettings | undefined) ?? null
   }
 
   if (range?.omitSubtitles) {

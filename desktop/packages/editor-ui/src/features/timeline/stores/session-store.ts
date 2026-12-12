@@ -27,6 +27,21 @@ import {
 } from './session-projection'
 import { notifyRefusedChange, sessionRefusalReason } from './session-refusal'
 import { invalidateSessionEvaluations } from '../deps/keyframes'
+import { i18n } from '@/i18n'
+
+export class TimelineTransactionActiveError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TimelineTransactionActiveError'
+  }
+}
+
+export class TimelineSessionUnsettledError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TimelineSessionUnsettledError'
+  }
+}
 
 export const ROOT_HISTORY_CONTEXT = '__root__'
 
@@ -1719,7 +1734,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       })
     },
 
-    flush: () => dispatchChain,
+    flush: async () => {
+      let pending: Promise<void>
+      do {
+        pending = dispatchChain
+        await pending
+      } while (dispatchChain !== pending)
+    },
 
     getLastCommandType: () => get().lastCommandType,
     getUndoLabel: () => get().undoLabel,
@@ -1735,3 +1756,33 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
 registerSessionContextSync((compositionId) => {
   useSessionStore.getState().setActiveContext(compositionId)
 })
+
+/**
+ * Waits for every queued session command and stale re-projection to settle before saving or
+ * exporting. Rejects with `TimelineTransactionActiveError` while an interactive transaction is
+ * open, or `TimelineSessionUnsettledError` if the engine projection could not be reconciled.
+ */
+export async function settleTimelineSnapshot(): Promise<void> {
+  const finishMessage = () =>
+    i18n.t('editor.autoSave.finishCurrentEdit', {
+      defaultValue: 'Finish the current edit before saving or exporting.',
+    })
+  const store = useSessionStore.getState()
+  if (store.transactionDepth > 0) {
+    throw new TimelineTransactionActiveError(finishMessage())
+  }
+  await store.flush()
+  if (useSessionStore.getState().transactionDepth > 0) {
+    throw new TimelineTransactionActiveError(finishMessage())
+  }
+  if (projectionStale) {
+    await reprojectStaleSession()
+  }
+  if (projectionStale) {
+    throw new TimelineSessionUnsettledError(
+      i18n.t('editor.autoSave.timelineOutOfSync', {
+        defaultValue: 'The timeline is still syncing with the engine. Try again in a moment.',
+      }),
+    )
+  }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Crop, RotateCcw, Video } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -361,6 +361,15 @@ export function VideoSection({ items }: VideoSectionProps) {
     },
     [applySpeedChangeWithoutHistory],
   )
+
+  useEffect(() => {
+    return () => {
+      if (speedDragActiveRef.current) {
+        speedDragActiveRef.current = false
+        useSessionStore.getState().rollbackTransaction()
+      }
+    }
+  }, [])
 
   const commitPreviewClear = useCallback(() => {
     queueMicrotask(() => clearPreview())

@@ -10,7 +10,16 @@ import {
 } from './native-render-pipeline'
 import { formatSubtitleCuesAsSrt, sidecarSrtPathForVideo } from './export-subtitles'
 import { getNativeRenderQueueBridge } from './native-render-queue-bridge'
+import { buildRenderJob } from './build-render-job'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import { useProjectStore } from '@/features/export/deps/projects'
+import { usePlaybackStore } from '@/shared/state/playback'
+import {
+  useCompositionsStore,
+  useItemsStore,
+} from '@/features/export/deps/timeline'
+import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
+import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
 
 function exportHost(): ExportJobRequest[] {
   const requests: ExportJobRequest[] = []
@@ -246,5 +255,158 @@ describe('runRender alpha delivery and professional codecs', () => {
       editorHost: { export: { renderQueue: fakeQueue } } as unknown as HostBridge,
     })
     expect(getNativeRenderQueueBridge()).toBe(fakeQueue)
+  })
+
+  it('preserves root busAudioEq (never leaking active sub-comp EQ), carries cameras/lights/buses on sub-comp snapshots, and freezes queued payloads against live store edits', async () => {
+    const prevProject = useProjectStore.getState().currentProject
+    const prevItems = useItemsStore.getState().items
+    const prevTracks = useItemsStore.getState().tracks
+    const prevComps = useCompositionsStore.getState().compositions
+    const prevEq = usePlaybackStore.getState().busAudioEq
+    const prevBuses = useMixerStore.getState().buses
+    try {
+      const rootTrack: TimelineTrack = {
+        id: 't-root',
+        name: 'V1',
+        kind: 'video',
+        height: 72,
+        locked: false,
+        visible: true,
+        muted: false,
+        solo: false,
+        order: 0,
+        items: [],
+      }
+      const rootClip = {
+        id: 'root-clip',
+        type: 'shape',
+        trackId: 't-root',
+        from: 0,
+        durationInFrames: 60,
+        label: 'Root',
+        shapeType: 'rectangle',
+        fillColor: '#ff0000',
+      } as unknown as TimelineItem
+      const subClip = {
+        id: 'sub-clip',
+        type: 'shape',
+        trackId: 't-sub',
+        from: 0,
+        durationInFrames: 45,
+        label: 'Sub',
+        shapeType: 'ellipse',
+        fillColor: '#00ff00',
+      } as unknown as TimelineItem
+
+      useProjectStore.setState({
+        currentProject: {
+          id: 'proj-eq',
+          name: 'EQ Project',
+          description: '',
+          createdAt: 1,
+          updatedAt: 1,
+          duration: 60,
+          metadata: { width: 1920, height: 1080, fps: 30 },
+        },
+      })
+      useItemsStore.getState().setTracks([rootTrack])
+      useItemsStore.getState().setItems([rootClip])
+      useMixerStore.setState({
+        buses: [{ id: 'bus-fx', name: 'FX Bus', volume: -2, pan: 0, muted: false, solo: false }],
+      })
+      const rootEq = { enabled: true, lowGainDb: -4 }
+      const subEq = { enabled: true, highGainDb: 9 }
+      usePlaybackStore.getState().setBusAudioEq(rootEq)
+
+      useCompositionsStore.getState().setCompositions([
+        {
+          id: 'seq-sub',
+          name: 'Seq Sub',
+          editorKind: 'sequence',
+          fps: 30,
+          width: 1280,
+          height: 720,
+          durationInFrames: 45,
+          tracks: [{ ...rootTrack, id: 't-sub' }],
+          items: [subClip],
+          transitions: [],
+          keyframes: [],
+          busAudioEq: subEq,
+          cameras: [{ id: 'cam-1', name: 'Main Cam' }],
+          lights: [{ id: 'light-1', name: 'Key Light' }],
+        },
+      ])
+
+      // Switch active tab to seq-sub and change live playback EQ to subEq.
+      useCompositionNavigationStore.getState().resetToRoot()
+      useCompositionNavigationStore.getState().enterComposition('seq-sub', 'Seq Sub')
+      usePlaybackStore.getState().setBusAudioEq(subEq)
+
+      // 1) Root export while viewing seq-sub must keep rootEq, NEVER subEq.
+      const rootPayload = buildNativeProjectPayload({ omitSubtitles: false })
+      const parsedRoot = JSON.parse(rootPayload.projectJson) as {
+        timeline: { busAudioEq?: { lowGainDb?: number; highGainDb?: number } }
+      }
+      expect(parsedRoot.timeline.busAudioEq).toEqual(rootEq)
+
+      // 2) Sub-composition queued job preserves cameras, lights, audioBuses AND survives live mutation.
+      const job = await buildRenderJob({
+        settings: HEVC_MP4,
+        deliveryCodec: 'h264',
+        sequence: {
+          id: 'seq-sub',
+          name: 'Seq Sub',
+          tracks: [{ ...rootTrack, id: 't-sub' }],
+          items: [subClip],
+          transitions: [],
+          keyframes: [],
+          fps: 30,
+          width: 1280,
+          height: 720,
+          busAudioEq: subEq,
+          masterBusDb: 0,
+          audioBuses: [{ id: 'bus-fx', name: 'FX Bus' }],
+          cameras: [{ id: 'cam-1', name: 'Main Cam' }],
+          lights: [{ id: 'light-1', name: 'Key Light' }],
+          durationFrames: 45,
+          inPoint: null,
+          outPoint: null,
+          markers: [],
+        },
+      })
+
+      // Mutate live stores AFTER building the queued job.
+      useItemsStore.getState().setItems([])
+      useCompositionsStore.getState().setCompositions([])
+
+      const frozenOut = buildNativeProjectPayload({
+        snapshot: job.snapshot,
+        inPoint: 5,
+        outPoint: 30,
+        omitSubtitles: false,
+      })
+      expect(frozenOut.fromFrame).toBe(5)
+      expect(frozenOut.toFrame).toBe(30)
+      const parsedSub = JSON.parse(frozenOut.projectJson) as {
+        timeline: {
+          items: Array<{ id: string }>
+          cameras?: Array<{ id: string }>
+          lights?: Array<{ id: string }>
+          audioBuses?: Array<{ id: string }>
+        }
+      }
+      expect(parsedSub.timeline.items.map((i) => i.id)).toEqual(['sub-clip'])
+      expect(parsedSub.timeline.cameras).toEqual([{ id: 'cam-1', name: 'Main Cam' }])
+      expect(parsedSub.timeline.lights).toEqual([{ id: 'light-1', name: 'Key Light' }])
+      expect(parsedSub.timeline.audioBuses).toEqual([{ id: 'bus-fx', name: 'FX Bus' }])
+    } finally {
+      useCompositionNavigationStore.getState().resetToRoot()
+      useProjectStore.setState({ currentProject: prevProject })
+      useItemsStore.getState().setTracks(prevTracks)
+      useItemsStore.getState().setItems(prevItems)
+      useCompositionsStore.getState().setCompositions(prevComps)
+      usePlaybackStore.getState().setBusAudioEq(prevEq)
+      useMixerStore.setState({ buses: prevBuses })
+    }
   })
 })

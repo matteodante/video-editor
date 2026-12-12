@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { useSettingsStore } from '@/features/editor/deps/settings'
+import { TimelineTransactionActiveError } from '@/features/editor/deps/timeline-store'
 import { createLogger } from '@/shared/logging/logger'
 import { i18n } from '@/i18n'
 
@@ -41,6 +42,10 @@ export function useAutoSave({ isDirty, onSave, enabled = true }: UseAutoSaveOpti
             await onSave()
             event.success()
           } catch (error) {
+            if (error instanceof TimelineTransactionActiveError) {
+              event.set('deferred', true)
+              return
+            }
             event.failure(error)
             toast.error(i18n.t('editor.autoSave.failed'))
           } finally {

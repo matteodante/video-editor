@@ -303,7 +303,9 @@
       "confirm": "Crear copia y actualizar"
     },
     "autoSave": {
-      "failed": "Error al guardar automáticamente"
+      "failed": "Error al guardar automáticamente",
+      "finishCurrentEdit": "Termina la edición actual antes de guardar o exportar.",
+      "timelineOutOfSync": "La línea de tiempo aún se está sincronizando con el motor. Inténtalo de nuevo en un momento."
     },
     "whatsNew": {
       "title": "Novedades",

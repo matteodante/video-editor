@@ -329,6 +329,8 @@ describe('i18n 10-locale completeness for new toolbar keys', () => {
       'export.settings.categoryMaster',
       'export.settings.categoryAlpha',
       'export.settings.categorySequence',
+      'editor.autoSave.finishCurrentEdit',
+      'editor.autoSave.timelineOutOfSync',
     ] as const
 
     for (const lang of SUPPORTED_LANGUAGE_CODES) {

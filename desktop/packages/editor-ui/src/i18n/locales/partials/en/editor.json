@@ -303,7 +303,9 @@
       "confirm": "Create Backup & Upgrade"
     },
     "autoSave": {
-      "failed": "Auto-save failed"
+      "failed": "Auto-save failed",
+      "finishCurrentEdit": "Finish the current edit before saving or exporting.",
+      "timelineOutOfSync": "The timeline is still syncing with the engine. Try again in a moment."
     },
     "whatsNew": {
       "title": "What's New",

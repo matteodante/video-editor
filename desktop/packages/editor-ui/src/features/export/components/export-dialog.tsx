@@ -25,6 +25,7 @@ import {
   listExportableSequences,
   type ExportableSequence,
 } from '@/features/export/deps/timeline-compositions'
+import { settleTimelineSnapshot } from '@/features/export/deps/timeline'
 import { useProjectStore } from '@/features/export/deps/projects'
 import { framesToSeconds } from '@/shared/utils/time-utils'
 import type { ExportPreflightResult } from '../utils/export-preflight'
@@ -475,6 +476,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     setView('progress')
     const options = {
       ...master.startOptions,
+      sequenceId: selectedSequenceId,
       ...(hdr ? { hdr } : {}),
       ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
       ...(effectiveAlphaMode !== 'none' ? { alphaMode: effectiveAlphaMode } : {}),
@@ -494,10 +496,11 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     build: (settings: ExtendedExportSettings) => Promise<RenderJob[]>,
   ) => {
     const extendedSettings = buildExtendedSettings()
-    revealQueue()
     try {
+      await settleTimelineSnapshot()
       const jobs = await build(extendedSettings)
       if (jobs.length === 0) return
+      revealQueue()
       const nativeBridge = getNativeRenderQueueBridge()
       const workspace = typeof window !== 'undefined' ? window.editorHost?.workspace : undefined
       if (nativeBridge && workspace) {
@@ -572,53 +575,55 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const captureSelection = () => getExportableSequence(selectedSequenceId)
 
   const handleAddCurrentRange = () => {
-    const seq = captureSelection()
-    void enqueueAndReveal(async (extendedSettings) => [
-      await buildRenderJob({
-        settings: extendedSettings,
-        ...getQueueRange(seq, renderWholeProject),
-        sequence: seq,
-        ...deliveryJobOverrides,
-      }),
-    ])
+    void enqueueAndReveal(async (extendedSettings) => {
+      const seq = captureSelection()
+      return [
+        await buildRenderJob({
+          settings: extendedSettings,
+          ...getQueueRange(seq, renderWholeProject),
+          sequence: seq,
+          ...deliveryJobOverrides,
+        }),
+      ]
+    })
   }
 
   const handleAddMarkerSegments = () => {
-    const seq = captureSelection()
-    const { start, end } = getSegmentWindow(seq, renderWholeProject)
-    const ranges = rangesFromMarkers(seq.markers, start, end)
-    if (ranges.length <= 1) {
-      toast.info(t('export.renderQueue.noMarkers'))
-      return
-    }
-    void enqueueAndReveal((extendedSettings) =>
-      buildSegmentJobs(
+    void enqueueAndReveal(async (extendedSettings) => {
+      const seq = captureSelection()
+      const { start, end } = getSegmentWindow(seq, renderWholeProject)
+      const ranges = rangesFromMarkers(seq.markers, start, end)
+      if (ranges.length <= 1) {
+        toast.info(t('export.renderQueue.noMarkers'))
+        return []
+      }
+      return buildSegmentJobs(
         extendedSettings,
         ranges,
         (i) => t('export.renderQueue.partLabel', { n: i + 1 }),
         seq,
         deliveryJobOverrides,
-      ),
-    )
+      )
+    })
   }
 
   const handleSplitChunks = (seconds: number) => {
-    const seq = captureSelection()
-    const { start, end } = getSegmentWindow(seq, renderWholeProject)
-    const ranges = rangesFromFixedDuration(start, end, Math.max(1, Math.round(seconds * seq.fps)))
-    if (ranges.length === 0) {
-      toast.info(t('export.renderQueue.nothingToRender'))
-      return
-    }
-    void enqueueAndReveal((extendedSettings) =>
-      buildSegmentJobs(
+    void enqueueAndReveal(async (extendedSettings) => {
+      const seq = captureSelection()
+      const { start, end } = getSegmentWindow(seq, renderWholeProject)
+      const ranges = rangesFromFixedDuration(start, end, Math.max(1, Math.round(seconds * seq.fps)))
+      if (ranges.length === 0) {
+        toast.info(t('export.renderQueue.nothingToRender'))
+        return []
+      }
+      return buildSegmentJobs(
         extendedSettings,
         ranges,
         (i) => t('export.renderQueue.partLabel', { n: i + 1 }),
         seq,
         deliveryJobOverrides,
-      ),
-    )
+      )
+    })
   }
 
   useEffect(() => {

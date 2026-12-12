@@ -303,7 +303,9 @@
       "confirm": "Sicherung erstellen & aktualisieren"
     },
     "autoSave": {
-      "failed": "Automatisches Speichern fehlgeschlagen"
+      "failed": "Automatisches Speichern fehlgeschlagen",
+      "finishCurrentEdit": "Beende die aktuelle Bearbeitung vor dem Speichern oder Exportieren.",
+      "timelineOutOfSync": "Die Timeline wird noch mit der Engine synchronisiert. Versuche es gleich noch einmal."
     },
     "whatsNew": {
       "title": "Neuigkeiten",

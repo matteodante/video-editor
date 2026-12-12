@@ -5,6 +5,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { AudioEqSettings } from '@/types/audio'
 import type { ClientExportSettings, RenderProgress } from '../deps/renderer'
 import type { ExportAlphaMode } from '../utils/alpha-delivery'
+import type { FrozenNativePayload } from '../utils/native-render-pipeline'
 import {
   getNativeRenderQueueBridge,
   type NativeRenderQueueJob,
@@ -26,7 +27,11 @@ export interface RenderJobSnapshot {
   backgroundColor?: string
   busAudioEq?: AudioEqSettings
   masterBusDb?: number
+  audioBuses?: unknown[]
+  cameras?: unknown[]
+  lights?: unknown[]
   colorManaged: boolean
+  frozenNativePayload?: FrozenNativePayload
 }
 
 export interface RenderJob {

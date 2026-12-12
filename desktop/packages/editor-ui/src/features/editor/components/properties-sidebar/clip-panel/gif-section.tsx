@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Image, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -78,6 +78,15 @@ export function GifSection({ items }: GifSectionProps) {
     },
     [applySpeedChangeWithoutHistory],
   )
+
+  useEffect(() => {
+    return () => {
+      if (speedDragActiveRef.current) {
+        speedDragActiveRef.current = false
+        useSessionStore.getState().rollbackTransaction()
+      }
+    }
+  }, [])
 
   const handleResetSpeed = useCallback(() => {
     const tolerance = 0.01
