@@ -16,7 +16,15 @@ import { useItemsStore } from '../../items-store'
 import { useSessionStore } from '../../session-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useTransitionsStore } from '../../transitions-store'
-import { rippleTrimItem, slideItem, slipItem } from './trim-actions'
+import {
+  rippleTrimItem,
+  slideItem,
+  slipItem,
+  trimItemBreakingTransition,
+  trimItemEnd,
+  trimItemStart,
+} from './trim-actions'
+import { splitAllItemsAtFrame, splitItem, splitItemAtFrames } from './split-actions'
 
 const sessionTracks = [
   { id: 'v1', order: 0, visible: true, muted: false, solo: false, volume: 0 },
@@ -232,5 +240,151 @@ describe('trim actions dispatch session commands', () => {
 
     expect(sent).toEqual([])
     expect(useSessionStore.getState().undoEntries).toEqual([])
+  })
+
+  it('dispatches trimItemStart, trimItemEnd, and trimItemBreakingTransition as authoritative Rust edgeTrim commands', async () => {
+    const cap: TextItem = {
+      id: 'cap-1',
+      type: 'text',
+      trackId: 'v2',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Caption',
+      text: 'Hello',
+      color: '#ffffff',
+      captionSource: { type: 'transcript', clipId: 'c1', mediaId: 'm1' },
+    }
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        durationInFrames: 90,
+        mediaId: 'm1',
+        sourceEnd: 90,
+        sourceDuration: 300,
+        linkedGroupId: 'g1',
+      }),
+      makeTimelineAudioItem({
+        id: 'c1a',
+        trackId: 'a1',
+        durationInFrames: 90,
+        mediaId: 'm1',
+        sourceEnd: 90,
+        sourceDuration: 300,
+        linkedGroupId: 'g1',
+      }),
+      cap,
+    ])
+    const sent = installBridge(() => ({
+      revision: 2,
+      items: [
+        { id: 'c1', type: 'video', trackId: 'v1', from: 10, durationInFrames: 80, mediaId: 'm1', sourceStart: 10, sourceEnd: 90, sourceFps: 30, sourceDuration: 300, speed: 1, linkedGroupId: 'g1' },
+        { id: 'c1a', type: 'audio', trackId: 'a1', from: 10, durationInFrames: 80, mediaId: 'm1', sourceStart: 10, sourceFps: 30, speed: 1, linkedGroupId: 'g1' },
+        { id: 'cap-1', type: 'text', trackId: 'v2', from: 10, durationInFrames: 80, text: 'Hello' },
+      ],
+      affected: ['c1', 'c1a', 'cap-1'],
+    }))
+
+    await trimItemStart('c1', 10)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      op: 'edgeTrim',
+      item_id: 'c1',
+      edge: 'start',
+      delta: 10,
+      linked_item_ids: ['c1a'],
+      attached_captions: [{ captionId: 'cap-1', clipId: 'c1' }],
+      media_durations: { m1: 300 },
+    })
+
+    await trimItemEnd('c1', -5, { itemIds: ['c1'] })
+    expect(sent[1]).toMatchObject({
+      op: 'edgeTrim',
+      item_id: 'c1',
+      edge: 'end',
+      delta: -5,
+      linked_item_ids: [],
+    })
+
+    await trimItemBreakingTransition('c1', 'end', -5, ['x1'], { itemIds: ['c1'] })
+    expect(sent[2]).toMatchObject({
+      op: 'edgeTrim',
+      item_id: 'c1',
+      edge: 'end',
+      delta: -5,
+      break_transition_ids: ['x1'],
+    })
+  })
+
+  it('dispatches splitItem, splitAllItemsAtFrame, and splitItemAtFrames as authoritative Rust splitItems commands with display seeds', async () => {
+    type SplitCmd = Extract<EditorCommand, { op: 'splitItems' }>
+    const sent = installBridge((command) => {
+      const cuts = (command as SplitCmd).cuts
+      const created = cuts.map((cut) => ({
+        id: cut.newItemId!,
+        type: cut.itemId === 'c1a' ? 'audio' : cut.itemId === 't1' ? 'text' : 'video',
+        trackId: cut.itemId === 'c1a' ? 'a1' : cut.itemId === 't1' ? 'v2' : 'v1',
+        from: cut.frame,
+        durationInFrames: 30,
+        ...(cut.itemId === 't1' ? { text: 't1' } : { mediaId: 'm1', sourceStart: cut.frame, sourceFps: 30, speed: 1 }),
+      }))
+      return {
+        revision: 2,
+        items: [
+          { id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 30, mediaId: 'm1', sourceStart: 0, sourceEnd: 30, sourceFps: 30, sourceDuration: 300, speed: 1, linkedGroupId: 'g1' },
+          { id: 'c1a', type: 'audio', trackId: 'a1', from: 0, durationInFrames: 30, mediaId: 'm1', sourceStart: 0, sourceFps: 30, speed: 1, linkedGroupId: 'g1' },
+          { id: 't1', type: 'text', trackId: 'v2', from: 0, durationInFrames: 30, text: 't1' },
+          ...created,
+        ],
+        affected: cuts.flatMap((c) => [c.itemId, c.newItemId!]),
+      }
+    })
+
+    const split = await splitItem('c1', 30)
+    expect(split).not.toBeNull()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      op: 'splitItems',
+      locked_track_ids: [],
+    })
+    const firstCuts = (sent[0] as SplitCmd).cuts
+    expect(firstCuts.map((c) => [c.itemId, c.frame])).toEqual([
+      ['c1', 30],
+      ['c1a', 30],
+    ])
+    // Display metadata seeded from left half survives Rust projection onto the right half.
+    expect(split?.rightItem.label).toBe('clip.mp4')
+
+    // Reset items and verify splitAllItemsAtFrame dispatches one atomic splitItems batch.
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'c1', trackId: 'v1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
+      makeTimelineAudioItem({ id: 'c1a', trackId: 'a1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
+      { id: 't1', type: 'text', trackId: 'v2', from: 0, durationInFrames: 100, label: 'Lower third', text: 't1' } as TextItem,
+    ])
+    const allCount = await splitAllItemsAtFrame(45)
+    expect(allCount).toBe(2)
+    expect(sent[1]?.op).toBe('splitItems')
+    const allCuts = (sent[1] as SplitCmd).cuts
+    expect(allCuts.map((c) => [c.itemId, c.frame])).toEqual([
+      ['c1', 45],
+      ['c1a', 45],
+      ['t1', 45],
+    ])
+
+    // Reset items and verify multi-frame splitItemAtFrames dispatches all cuts in one atomic command.
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'c1', trackId: 'v1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
+      makeTimelineAudioItem({ id: 'c1a', trackId: 'a1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
+    ])
+    const multiCount = await splitItemAtFrames('c1', [20, 60])
+    expect(multiCount).toBe(2)
+    expect(sent[2]?.op).toBe('splitItems')
+    const multiCuts = (sent[2] as SplitCmd).cuts
+    expect(multiCuts.map((c) => [c.itemId, c.frame])).toEqual([
+      ['c1', 60],
+      ['c1a', 60],
+      ['c1', 20],
+      ['c1a', 20],
+    ])
   })
 })

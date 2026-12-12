@@ -76,3 +76,26 @@ export function seedSplitRightHalves(
   }
   return seed
 }
+
+/**
+ * Display metadata for every right half created by `splitItems` (including multi-frame cuts of the
+ * same item). `linkedGroupId` and `originId` are owned by Rust `Session` and omitted here.
+ */
+export function seedSplitCuts(
+  items: readonly TimelineItem[],
+  cuts: readonly { readonly itemId: string; readonly newItemId: string }[],
+): Record<string, Partial<TimelineItem>> {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const seed: Record<string, Partial<TimelineItem>> = {}
+  for (const cut of cuts) {
+    const original = byId.get(cut.itemId)
+    if (!original) continue
+    const fields: Record<string, unknown> = {}
+    for (const key of CARRIED_SPLIT_FIELDS) {
+      const value = (original as Record<string, unknown>)[key]
+      if (value !== undefined) fields[key] = value
+    }
+    seed[cut.newItemId] = fields as Partial<TimelineItem>
+  }
+  return seed
+}

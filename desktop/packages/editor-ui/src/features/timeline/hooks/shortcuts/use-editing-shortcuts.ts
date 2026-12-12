@@ -342,7 +342,7 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     event.preventDefault()
     const { previewFrame, currentFrame } = usePlaybackStore.getState()
     const splitFrame = previewFrame ?? currentFrame
-    splitAllItemsAtFrame(splitFrame)
+    void splitAllItemsAtFrame(splitFrame)
   }, [])
 
   useHotkeys(

@@ -54,10 +54,11 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
       if (previewItemId) {
         const item = items.find((i) => i.id === previewItemId)
         if (item && splitFrame > item.from && splitFrame < item.from + item.durationInFrames) {
-          splitItem(item.id, splitFrame)
-          if (callbacks.onSplit) {
-            callbacks.onSplit()
-          }
+          void splitItem(item.id, splitFrame).then((res) => {
+            if (res && callbacks.onSplit) {
+              callbacks.onSplit()
+            }
+          })
         }
       }
     },

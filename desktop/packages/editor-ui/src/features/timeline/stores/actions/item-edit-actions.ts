@@ -12,14 +12,21 @@ export {
 } from './edit/range-removal-actions'
 export {
   trimItemStart,
+  trimItemStartSync,
   trimItemEnd,
+  trimItemEndSync,
   trimItemBreakingTransition,
   rippleTrimItem,
   rollingTrimItems,
   slipItem,
   slideItem,
 } from './edit/trim-actions'
-export { splitItem, splitAllItemsAtFrame, splitItemAtFrames } from './edit/split-actions'
+export {
+  splitItem,
+  splitItemSync,
+  splitAllItemsAtFrame,
+  splitItemAtFrames,
+} from './edit/split-actions'
 export { joinItems } from './edit/join-actions'
 export {
   rateStretchItemWithoutHistory,

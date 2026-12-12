@@ -58,7 +58,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     useSessionStore.getState().clearHistory()
   })
 
-  it('preserves scalar keyframes, vector keyframes, links, and expressions across splitItem', () => {
+  it('preserves scalar keyframes, vector keyframes, links, and expressions across splitItem', async () => {
     useItemsStore.getState().setItems([makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })])
     useKeyframesStore.getState().setKeyframes([
       {
@@ -102,7 +102,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
       },
     ])
 
-    const split = splitItem('vid-1', 30)
+    const split = await splitItem('vid-1', 30)
     expect(split).not.toBeNull()
     const leftId = split!.leftItem.id
     const rightId = split!.rightItem.id
@@ -129,7 +129,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     expect(rightEntry?.expressions).toHaveLength(1)
   })
 
-  it('preserves nonlinear and spatial segments across a cut and scales off-clip anchors on rate stretch', () => {
+  it('preserves nonlinear and spatial segments across a cut and scales off-clip anchors on rate stretch', async () => {
     useItemsStore.getState().setItems([makeVideo({ id: 'v', from: 10, durationInFrames: 50, sourceStart: 0, sourceEnd: 50 })])
     const keys = [
       { id: 'a', frame: 0, value: 0, easing: 'ease-in' as const },
@@ -148,7 +148,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
         ],
       },
     ])
-    const split = splitItem('v', 30)!
+    const split = (await splitItem('v', 30))!
     const rightId = split.rightItem.id
     const store = useKeyframesStore.getState()
     for (const [id, offset] of [['v', 0], [rightId, 20]] as const) {
@@ -172,7 +172,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     expect(leftAfterStretch.map((k) => k.frame)).toEqual([0, 100])
   })
 
-  it('preserves exact fractional sourceStart when splitting audio items across differing frame rates', () => {
+  it('preserves exact fractional sourceStart when splitting audio items across differing frame rates', async () => {
     const audioTrack: TimelineTrack = { ...makeTrack(), id: 'track-a1', name: 'A1', kind: 'audio', order: 1 }
     useItemsStore.getState().setTracks([makeTrack(), audioTrack])
     for (const [cut, expectedStart] of [
@@ -196,7 +196,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
         speed: 1,
       }
       useItemsStore.getState().setItems([audio])
-      const result = splitItem('aud-1', cut)!
+      const result = (await splitItem('aud-1', cut))!
       expect(result.leftItem.sourceEnd).toBeCloseTo(expectedStart, 9)
       expect(result.rightItem.sourceStart).toBeCloseTo(expectedStart, 9)
       // Must survive store normalization without integer rounding.
@@ -204,7 +204,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     }
   })
 
-  it('preserves every source frame when splitting a half-speed reversed video clip at an odd frame', () => {
+  it('preserves every source frame when splitting a half-speed reversed video clip at an odd frame', async () => {
     const clip = makeVideo({
       id: 'rev',
       from: 0,
@@ -218,7 +218,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     })
     const expected = Array.from({ length: 40 }, (_, i) => clipSourcePosition(clip, i, 30).frame)
     useItemsStore.getState().setItems([clip])
-    const split = splitItem('rev', 11)!
+    const split = (await splitItem('rev', 11))!
     const left = useItemsStore.getState().itemById[split.leftItem.id] as VideoItem
     const right = useItemsStore.getState().itemById[split.rightItem.id] as VideoItem
     const actual = [
@@ -229,7 +229,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     expect(right.sourceFrameOffset).toEqual({ num: 1, den: 2 })
   })
 
-  it('keeps linked 24fps video and audio locked across repeated 1-frame trims in 30fps and preserves reversed trim remainder', () => {
+  it('keeps linked 24fps video and audio locked across repeated 1-frame trims in 30fps and preserves reversed trim remainder', async () => {
     const audioTrack: TimelineTrack = { ...makeTrack(), id: 'track-a1', name: 'A1', kind: 'audio' }
     useItemsStore.getState().setTracks([makeTrack(), audioTrack])
     const video = makeVideo({
@@ -260,8 +260,8 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     useItemsStore.getState().setItems([video, audio])
 
     for (let i = 0; i < 10; i++) {
-      trimItemStart('v24', 1)
-      trimItemStart('a24', 1)
+      await trimItemStart('v24', 1)
+      await trimItemStart('a24', 1)
     }
 
     const vAfter = useItemsStore.getState().itemById['v24'] as VideoItem
@@ -283,7 +283,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     })
     const fullRevFrames = Array.from({ length: 40 }, (_, i) => clipSourcePosition(revClip, i, 30).frame)
     useItemsStore.getState().setItems([revClip])
-    trimItemStart('rev-trim', 1)
+    await trimItemStart('rev-trim', 1)
     const revAfter = useItemsStore.getState().itemById['rev-trim'] as VideoItem
     expect(revAfter.sourceFrameOffset).toEqual({ num: 1, den: 2 })
     const trimmedRevFrames = Array.from(
@@ -293,7 +293,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     expect(trimmedRevFrames).toEqual(fullRevFrames.slice(1))
   })
 
-  it('shifts keyframes on normal trimItemStart so they stay pinned to absolute timeline frames', () => {
+  it('shifts keyframes on normal trimItemStart so they stay pinned to absolute timeline frames', async () => {
     useItemsStore.getState().setItems([makeVideo({ id: 'vid-1', from: 0, durationInFrames: 60 })])
     useKeyframesStore.getState().setKeyframes([
       {
@@ -316,7 +316,7 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
       },
     ])
 
-    trimItemStart('vid-1', 15)
+    await trimItemStart('vid-1', 15)
 
     const item = useItemsStore.getState().itemById['vid-1']!
     expect(item.from).toBe(15)

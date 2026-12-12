@@ -92,12 +92,12 @@ export interface TimelineActions {
     itemIds: string[],
     positions: Array<{ from: number; trackId: string }>,
   ) => TimelineItem[]
-  trimItemStart: (id: string, trimAmount: number) => void
-  trimItemEnd: (id: string, trimAmount: number) => void
+  trimItemStart: (id: string, trimAmount: number) => Promise<void>
+  trimItemEnd: (id: string, trimAmount: number) => Promise<void>
   rollingTrimItems: (leftId: string, rightId: string, editPointDelta: number) => Promise<void>
   rippleTrimItem: (id: string, handle: 'start' | 'end', trimDelta: number) => Promise<void>
-  splitItem: (id: string, splitFrame: number) => void
-  splitItemAtFrames: (id: string, splitFrames: number[]) => number
+  splitItem: (id: string, splitFrame: number) => Promise<unknown>
+  splitItemAtFrames: (id: string, splitFrames: number[]) => Promise<number>
   cutSourceRanges: (
     itemIds: readonly string[],
     rangesByMediaId: SourceRangesByMediaId,

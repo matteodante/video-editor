@@ -7,7 +7,7 @@ import { useTransitionsStore } from '../../transitions-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
-import { refuseSessionEdit } from '../../session-refusal'
+import { notifyRefusedChange, refuseSessionEdit } from '../../session-refusal'
 import { useMediaLibraryStore } from '../../../deps/media-library-store'
 import { execute, applyTransitionRepairs, reportSessionTransitionBreakages } from '../shared'
 import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
@@ -16,6 +16,7 @@ import { clampToAdjacentItems, clampTrimAmount } from '../../../utils/trim-utils
 import { getTransitionLinkedIds } from '../../items-store-indexes'
 import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
 import {
+  buildEdgeTrimCommand,
   buildRippleTrimCommand,
   buildRollTrimCommand,
   buildSlideTrimCommand,
@@ -197,7 +198,64 @@ function applySynchronizedTrim(
   useTimelineSettingsStore.getState().markDirty()
 }
 
-export function trimItemStart(
+function canDispatchSessionCommand(): boolean {
+  const state = useSessionStore.getState()
+  return (
+    state.sessionOpen &&
+    state.transactionDepth === 0 &&
+    typeof window !== 'undefined' &&
+    Boolean(window.editorHost?.session)
+  )
+}
+
+async function dispatchEdgeTrim(
+  id: string,
+  handle: 'start' | 'end',
+  trimAmount: number,
+  options: SynchronizedTrimOptions & { breakTransitionIds?: readonly string[] },
+): Promise<void> {
+  const built = buildEdgeTrimCommand(readTrimCommandContext(), id, handle, trimAmount, {
+    forceLinked: options.forceLinked,
+    itemIds: options.itemIds,
+    breakTransitionIds: options.breakTransitionIds,
+  })
+  if (!built) return
+  const transitionsBefore = useTransitionsStore.getState().transitions
+  const commandType = handle === 'start' ? 'TRIM_ITEM_START' : 'TRIM_ITEM_END'
+  try {
+    const delta = await useSessionStore.getState().dispatchCommand(
+      built.command,
+      {
+        type: commandType,
+        payload: {
+          id,
+          handle,
+          trimAmount,
+          itemIds: options.itemIds,
+          ...(options.breakTransitionIds?.length
+            ? { removedTransitionCount: options.breakTransitionIds.length }
+            : {}),
+        },
+      },
+      undefined,
+      undefined,
+      built.seed,
+    )
+    if (!delta) return
+    useTimelineSettingsStore.getState().markDirty()
+    requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+  } catch (error) {
+    log.warn('edgeTrim refused', error)
+    notifyRefusedChange(error)
+  }
+}
+
+/**
+ * Synchronous store-level start trim reserved strictly for synchronous Studio SDK transactions.
+ * Interactive UI callers must use `trimItemStart` (authoritative Rust `edgeTrim`).
+ */
+export function trimItemStartSync(
   id: string,
   trimAmount: number,
   options: SynchronizedTrimOptions = {},
@@ -211,7 +269,11 @@ export function trimItemStart(
   )
 }
 
-export function trimItemEnd(
+/**
+ * Synchronous store-level end trim reserved strictly for synchronous Studio SDK transactions.
+ * Interactive UI callers must use `trimItemEnd` (authoritative Rust `edgeTrim`).
+ */
+export function trimItemEndSync(
   id: string,
   trimAmount: number,
   options: SynchronizedTrimOptions = {},
@@ -225,13 +287,44 @@ export function trimItemEnd(
   )
 }
 
-export function trimItemBreakingTransition(
+export async function trimItemStart(
+  id: string,
+  trimAmount: number,
+  options: SynchronizedTrimOptions = {},
+): Promise<void> {
+  if (canDispatchSessionCommand()) {
+    await dispatchEdgeTrim(id, 'start', trimAmount, options)
+    return
+  }
+  trimItemStartSync(id, trimAmount, options)
+}
+
+export async function trimItemEnd(
+  id: string,
+  trimAmount: number,
+  options: SynchronizedTrimOptions = {},
+): Promise<void> {
+  if (canDispatchSessionCommand()) {
+    await dispatchEdgeTrim(id, 'end', trimAmount, options)
+    return
+  }
+  trimItemEndSync(id, trimAmount, options)
+}
+
+export async function trimItemBreakingTransition(
   id: string,
   handle: 'start' | 'end',
   trimAmount: number,
   transitionIdsToRemove: string[],
   options: Pick<SynchronizedTrimOptions, 'itemIds'> = {},
-): void {
+): Promise<void> {
+  if (canDispatchSessionCommand()) {
+    await dispatchEdgeTrim(id, handle, trimAmount, {
+      ...options,
+      breakTransitionIds: transitionIdsToRemove,
+    })
+    return
+  }
   execute(
     handle === 'start' ? 'TRIM_ITEM_START' : 'TRIM_ITEM_END',
     () => {

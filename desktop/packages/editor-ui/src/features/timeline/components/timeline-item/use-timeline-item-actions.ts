@@ -412,7 +412,7 @@ export function useTimelineItemActions({
             return
           }
 
-          const splitCount = splitItemAtFrames(clipId, splitFrames)
+          const splitCount = await splitItemAtFrames(clipId, splitFrames)
 
           if (splitCount > 0) {
             toast.success(i18n.t('timeline.sceneDetection.splitAtScenes', { count: splitCount }))

@@ -48,9 +48,9 @@ import {
   rateStretchItem,
   removeItems,
   rippleDeleteItems,
-  splitItem,
-  trimItemEnd,
-  trimItemStart,
+  splitItemSync,
+  trimItemEndSync,
+  trimItemStartSync,
   updateItem,
 } from '@/features/timeline/stores/actions'
 import { isInTransitionOverlap } from '@/features/timeline/stores/actions/edit/shared'
@@ -1046,7 +1046,7 @@ export function createClipsApi(): ClipsApi {
       }
 
       return transaction('CLIPS_SPLIT', () => {
-        const result = splitItem(id, at)
+        const result = splitItemSync(id, at)
         if (!result) {
           throw studioError({
             code: 'CONFLICT',
@@ -1066,7 +1066,7 @@ export function createClipsApi(): ClipsApi {
       const amount = requireIntegerFrames(frames, 'frames', 'clips.trimStart')
       if (amount === 0) return
       transaction('CLIPS_TRIM_START', () => {
-        trimItemStart(id, amount)
+        trimItemStartSync(id, amount)
       })
     },
 
@@ -1075,7 +1075,7 @@ export function createClipsApi(): ClipsApi {
       const amount = requireIntegerFrames(frames, 'frames', 'clips.trimEnd')
       if (amount === 0) return
       transaction('CLIPS_TRIM_END', () => {
-        trimItemEnd(id, -amount)
+        trimItemEndSync(id, -amount)
       })
     },
 

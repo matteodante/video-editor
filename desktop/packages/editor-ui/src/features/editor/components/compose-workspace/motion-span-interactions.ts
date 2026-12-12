@@ -288,9 +288,9 @@ export function createMotionSpanTrimCommands(input: {
     trimRef.current = null
     if (!commit || trim.deltaFrames === 0) return
     if (trim.handle === 'start') {
-      trimItemStart(trim.itemId, trim.deltaFrames, { forceLinked: true })
+      void trimItemStart(trim.itemId, trim.deltaFrames, { forceLinked: true })
     } else {
-      trimItemEnd(trim.itemId, trim.deltaFrames, { forceLinked: true })
+      void trimItemEnd(trim.itemId, trim.deltaFrames, { forceLinked: true })
     }
   }
 

@@ -51,6 +51,15 @@ const isShellModule = (spec) =>
 
 const PLACEHOLDER_RE = /\b(?:TODO|FIXME|not implemented|placeholder)\b/i
 
+const LEGACY_SYNC_EDITORIAL_MUTATORS = new Set([
+  'splitItemSync',
+  'trimItemStartSync',
+  'trimItemEndSync',
+  '_splitItem',
+  '_trimItemStart',
+  '_trimItemEnd',
+])
+
 function scanSourceTokens(rel, source, onToken) {
   const variant = /\.(tsx|jsx)$/.test(rel) ? LanguageVariant.JSX : LanguageVariant.Standard
   const scanner = createScanner(true, variant, source)
@@ -306,6 +315,19 @@ export function problemsIn(rel, source) {
 
   if (inUiSrc && !isTestFile) {
     problems.push(...checkPlaceholderHandlers(rel, source, tokens))
+    const allowedLegacyEditorial =
+      rel.startsWith('packages/editor-ui/src/features/timeline/stores/') ||
+      rel.startsWith('packages/editor-ui/src/studio/')
+    if (!allowedLegacyEditorial) {
+      for (const t of tokens) {
+        if (t.kind === SyntaxKind.Identifier && LEGACY_SYNC_EDITORIAL_MUTATORS.has(t.value)) {
+          problems.push(
+            `${rel}: calls ${t.value}: interactive UI must dispatch authoritative Rust splitItems/edgeTrim commands`,
+          )
+          break
+        }
+      }
+    }
   }
 
   return problems
@@ -504,6 +526,11 @@ function selfTest() {
     ['packages/editor-ui/src/Panel.tsx', 'const v = interpolatePropertyValue(kfs, 10, 0)\n', 1],
     ['packages/editor-ui/src/Panel.tsx', 'function interpolateBetweenKeyframes(a, b, f) { return a }\n', 1],
     ['packages/editor-ui/src/Panel.tsx', "const note = 'interpolatePropertyValue keyframes/utils/interpolation'\n", 0],
+    // Authoritative Rust split/trim boundary guardrail
+    ['packages/editor-ui/src/features/timeline/hooks/use-foo.ts', "import { splitItemSync } from '../stores/actions'\nsplitItemSync('a', 10)\n", 1],
+    ['packages/editor-ui/src/features/timeline/hooks/use-foo.ts', 'store._trimItemStart(id, 5)\n', 1],
+    ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', "import { splitItemSync } from '@/features/timeline/stores/actions'\nsplitItemSync('a', 10)\n", 0],
+    ['packages/editor-ui/src/features/timeline/stores/actions/edit/split-actions.ts', 'store._splitItem(id, 10)\n', 0],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

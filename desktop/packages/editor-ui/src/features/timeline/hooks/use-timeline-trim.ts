@@ -886,21 +886,20 @@ function resolveBrokenTransitionIds(state: TrimState, itemId: string): string[] 
 }
 
 /**
- * Commits the drag. Ripple and roll go through the session and return the pending result, so the
- * caller keeps their previews up until the session's timeline replaces them.
+ * Commits the drag through the Rust session and returns the pending promise so the caller keeps
+ * its drag previews up until the session's projected timeline replaces them.
  */
 function commitTrimStateToStore(itemId: string, state: TrimState): Promise<void> | undefined {
   const deltaFrames = state.currentDelta
   if (deltaFrames === 0) return undefined
   if (state.destroyTransitionAtHandle && state.handle) {
-    trimItemBreakingTransition(
+    return trimItemBreakingTransition(
       itemId,
       state.handle,
       deltaFrames,
       resolveBrokenTransitionIds(state, itemId),
       { itemIds: state.trimmedItemIds },
     )
-    return undefined
   }
   if (state.isRippleEdit) {
     return rippleTrimItem(itemId, state.handle!, deltaFrames)
@@ -911,9 +910,10 @@ function commitTrimStateToStore(itemId: string, state: TrimState): Promise<void>
       : rollingTrimItems(state.neighborId, itemId, deltaFrames)
   }
   if (state.handle === 'start') {
-    trimSelectedItemStarts(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
-  } else if (state.handle === 'end') {
-    trimSelectedItemEnds(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
+    return trimSelectedItemStarts(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
+  }
+  if (state.handle === 'end') {
+    return trimSelectedItemEnds(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
   }
   return undefined
 }

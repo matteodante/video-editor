@@ -1,8 +1,9 @@
-import type { EditorCommand } from '@editor/host-bridge'
+import type { AttachedCaptionCommand, EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { DisplayMetaSeed } from '../../session-store'
 import { seedSplitRightHalves, splitLinkGroupIds } from '../../display-meta-seed'
 import { isTrackSyncLockEnabled } from '../../../utils/track-sync-lock'
+import { getAttachedCaptionItemIds } from '../../../utils/linked-items'
 import {
   getSynchronizedLinkedCounterpartPairForEdit,
   getSynchronizedLinkedItemsForEdit,
@@ -236,6 +237,77 @@ export function buildSlideTrimCommand(
       linked_item_ids: members.slice(1).map((item) => item.id),
       locked_track_ids: locked,
       media_durations: mediaDurations(ctx, [...members, ...neighbours]),
+    },
+  }
+}
+
+export interface EdgeTrimCommandOptions {
+  forceLinked?: boolean
+  itemIds?: readonly string[]
+  breakTransitionIds?: readonly string[]
+}
+
+/**
+ * `edgeTrim` for moving `edge` of `itemId` and its synchronized partners in place (no ripple).
+ * Passes explicit `linked_item_ids` (including `[]` for solo trims) and attached caption bindings
+ * so Rust owns clamping, source timing, keyframe shifting, caption clipping, and transition repair.
+ */
+export function buildEdgeTrimCommand(
+  ctx: TrimCommandContext,
+  itemId: string,
+  edge: 'start' | 'end',
+  delta: number,
+  options: EdgeTrimCommandOptions = {},
+): TrimCommand | null {
+  const frames = Math.round(delta)
+  const anchor = findItem(ctx.items, itemId)
+  const breakIds = options.breakTransitionIds ?? []
+  if ((frames === 0 && breakIds.length === 0) || !anchor) return null
+
+  const locked = lockedTrackIds(ctx.tracks)
+  const itemById = new Map(ctx.items.map((item) => [item.id, item]))
+  let partners: TimelineItem[]
+  if (options.itemIds !== undefined) {
+    const seen = new Set<string>([itemId])
+    partners = []
+    for (const id of options.itemIds) {
+      if (seen.has(id)) continue
+      const found = itemById.get(id)
+      if (!found || locked.includes(found.trackId)) continue
+      seen.add(id)
+      partners.push(found)
+    }
+  } else {
+    const linked = options.forceLinked === true || ctx.linkedSelectionEnabled
+    partners = getSynchronizedLinkedItemsForEdit(ctx.items, itemId, linked).filter(
+      (item) => item.id !== itemId && !locked.includes(item.trackId),
+    )
+  }
+
+  const members = [anchor, ...partners]
+  const didShrink = edge === 'start' ? frames > 0 : frames < 0
+  const attachedCaptions: AttachedCaptionCommand[] = []
+  if (didShrink) {
+    for (const member of members) {
+      if (member.type === 'text') continue
+      for (const captionId of getAttachedCaptionItemIds(ctx.items, member.id)) {
+        attachedCaptions.push({ captionId, clipId: member.id })
+      }
+    }
+  }
+
+  return {
+    command: {
+      op: 'edgeTrim',
+      composition_id: ctx.compositionId,
+      item_id: itemId,
+      edge,
+      delta: frames,
+      linked_item_ids: partners.map((item) => item.id),
+      locked_track_ids: locked,
+      ...(breakIds.length > 0 ? { break_transition_ids: [...breakIds] } : {}),
+      ...(attachedCaptions.length > 0 ? { attached_captions: attachedCaptions } : {}),
+      media_durations: mediaDurations(ctx, members),
     },
   }
 }

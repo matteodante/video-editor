@@ -5,7 +5,7 @@ import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-se
 import {
   moveItems,
   removeTransition,
-  trimItemEnd,
+  trimItemEndSync,
 } from '@/features/timeline/stores/actions'
 import { resetSpeedWithRipple } from '@/features/timeline/stores/actions/edit/rate-stretch-actions'
 import { getSynchronizedLinkedItemsForEdit } from '@/features/timeline/stores/actions/linked-edit'
@@ -148,7 +148,7 @@ function prepareClip(id: string, shotFrames: number): void {
   let start = startLengthFor(shotFrames, sourceRateOf(stored(id)), fps)
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const delta = start - stored(id).durationInFrames
-    if (delta !== 0) trimItemEnd(id, delta)
+    if (delta !== 0) trimItemEndSync(id, delta)
     const item = stored(id)
     const got = smoothEditLength(item.durationInFrames, sourceSpanOf(item), sourceRateOf(item), fps)
     if (got === shotFrames) return
@@ -197,7 +197,7 @@ function layShots(shots: SmoothPlan['shots'], track: string): void {
     prepareClip(shot.clipId, shot.durationInFrames)
     smoothEditClip(shot.clipId)
     const over = stored(shot.clipId).durationInFrames - shot.durationInFrames
-    if (over > 0) trimItemEnd(shot.clipId, -over)
+    if (over > 0) trimItemEndSync(shot.clipId, -over)
     moveGroup(shot.clipId, shot.from, track)
   }
 }

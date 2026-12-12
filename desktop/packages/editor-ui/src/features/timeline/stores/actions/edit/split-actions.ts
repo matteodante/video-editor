@@ -1,16 +1,42 @@
+import type { SplitCutCommand } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import { toast } from 'sonner'
 import { useItemsStore } from '../../items-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
+import { useTransitionsStore } from '../../transitions-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
+import { seedSplitCuts } from '../../display-meta-seed'
+import { notifyRefusedChange } from '../../session-refusal'
 import { useSelectionStore } from '@/shared/state/selection'
-import { execute, applyTransitionRepairs } from '../shared'
+import { execute, applyTransitionRepairs, reportSessionTransitionBreakages } from '../shared'
 import { getLinkedItemsForEdit } from '../linked-edit'
 import { getUniqueLinkedItemAnchorIds } from '../../../utils/linked-items'
 import { applySplitBookkeeping, type SplitResultEntry } from '../split-bookkeeping'
-import { isLinkedSelectionEnabled, isInTransitionOverlap } from './shared'
+import { isLinkedSelectionEnabled, isInTransitionOverlap, requestPostEditWarmForItems } from './shared'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 
-export function splitItem(
+function canDispatchSessionSplit(): boolean {
+  const state = useSessionStore.getState()
+  return (
+    state.sessionOpen &&
+    state.transactionDepth === 0 &&
+    typeof window !== 'undefined' &&
+    Boolean(window.editorHost?.session)
+  )
+}
+
+function lockedTrackIds(): string[] {
+  return useItemsStore
+    .getState()
+    .tracks.filter((track) => track.locked)
+    .map((track) => track.id)
+}
+
+/**
+ * Synchronous store-level split reserved strictly for synchronous Studio SDK transactions.
+ * Interactive UI callers must use `splitItem` (authoritative Rust `splitItems`).
+ */
+export function splitItemSync(
   id: string,
   splitFrame: number,
 ): { leftItem: TimelineItem; rightItem: TimelineItem } | null {
@@ -60,17 +86,153 @@ export function splitItem(
   return result
 }
 
-export function splitAllItemsAtFrame(splitFrame: number): number {
+export async function splitItem(
+  id: string,
+  splitFrame: number,
+): Promise<{ leftItem: TimelineItem; rightItem: TimelineItem } | null> {
+  if (!canDispatchSessionSplit()) {
+    return splitItemSync(id, splitFrame)
+  }
+
   const items = useItemsStore.getState().items
+  const itemsToSplit = getLinkedItemsForEdit(items, id, isLinkedSelectionEnabled())
+  if (itemsToSplit.length === 0) return null
+
+  const frame = Math.round(splitFrame)
+  for (const item of itemsToSplit) {
+    if (frame <= item.from || frame >= item.from + item.durationInFrames) {
+      return null
+    }
+    const relativeFrame = frame - item.from
+    if (isInTransitionOverlap(item.id, relativeFrame, item.durationInFrames)) {
+      toast.warning('Cannot split inside a transition zone')
+      emitUiSound('error')
+      return null
+    }
+  }
+
+  const plannedCuts: Array<{ itemId: string; frame: number; newItemId: string }> = itemsToSplit.map(
+    (item) => ({
+      itemId: item.id,
+      frame,
+      newItemId: crypto.randomUUID(),
+    }),
+  )
+  const anchorCut = plannedCuts.find((cut) => cut.itemId === id)
+  if (!anchorCut) return null
+
+  const transitionsBefore = useTransitionsStore.getState().transitions
+  try {
+    const delta = await useSessionStore.getState().dispatchCommand(
+      {
+        op: 'splitItems',
+        composition_id: getActiveSessionCompositionId(),
+        cuts: plannedCuts,
+        locked_track_ids: lockedTrackIds(),
+      },
+      { type: 'SPLIT_ITEM', payload: { id, splitFrame: frame } },
+      undefined,
+      undefined,
+      { itemsById: seedSplitCuts(items, plannedCuts) },
+    )
+    if (!delta) return null
+    useTimelineSettingsStore.getState().markDirty()
+    useSelectionStore.getState().selectItems(plannedCuts.map((cut) => cut.itemId))
+    requestPostEditWarmForItems(delta.affectedItemIds)
+    reportSessionTransitionBreakages(delta, transitionsBefore)
+    emitUiSound('confirm')
+    const itemById = useItemsStore.getState().itemById
+    const leftItem = itemById[anchorCut.itemId]
+    const rightItem = itemById[anchorCut.newItemId]
+    return leftItem && rightItem ? { leftItem, rightItem } : null
+  } catch (error) {
+    notifyRefusedChange(error)
+    emitUiSound('error')
+    return null
+  }
+}
+
+export async function splitAllItemsAtFrame(splitFrame: number): Promise<number> {
+  const items = useItemsStore.getState().items
+  const frame = Math.round(splitFrame)
   const overlappingItemIds = items
-    .filter((item) => splitFrame > item.from && splitFrame < item.from + item.durationInFrames)
+    .filter((item) => frame > item.from && frame < item.from + item.durationInFrames)
     .map((item) => item.id)
   const anchorIds = getUniqueLinkedItemAnchorIds(items, overlappingItemIds)
 
   if (anchorIds.length === 0) return 0
 
-  let splitCount = 0
+  if (canDispatchSessionSplit()) {
+    const locked = new Set(lockedTrackIds())
+    const plannedCuts: Array<{ itemId: string; frame: number; newItemId: string }> = []
+    const cutItemIds = new Set<string>()
+    let groupCount = 0
+    let lastGroupLeftIds: string[] = []
 
+    for (const anchorId of anchorIds) {
+      const itemsToSplit = getLinkedItemsForEdit(items, anchorId, isLinkedSelectionEnabled())
+      if (itemsToSplit.length === 0) continue
+
+      let blockedByTransition = false
+      const canSplitGroup = itemsToSplit.every((item) => {
+        if (cutItemIds.has(item.id) || locked.has(item.trackId)) return false
+        if (frame <= item.from || frame >= item.from + item.durationInFrames) return false
+        const relativeFrame = frame - item.from
+        if (isInTransitionOverlap(item.id, relativeFrame, item.durationInFrames)) {
+          blockedByTransition = true
+          return false
+        }
+        return true
+      })
+
+      if (!canSplitGroup) {
+        if (blockedByTransition) {
+          toast.warning('Cannot split inside a transition zone')
+          emitUiSound('error')
+        }
+        continue
+      }
+
+      lastGroupLeftIds = []
+      for (const item of itemsToSplit) {
+        cutItemIds.add(item.id)
+        lastGroupLeftIds.push(item.id)
+        plannedCuts.push({ itemId: item.id, frame, newItemId: crypto.randomUUID() })
+      }
+      groupCount += 1
+    }
+
+    if (plannedCuts.length === 0) return 0
+
+    const transitionsBefore = useTransitionsStore.getState().transitions
+    try {
+      const delta = await useSessionStore.getState().dispatchCommand(
+        {
+          op: 'splitItems',
+          composition_id: getActiveSessionCompositionId(),
+          cuts: plannedCuts,
+          locked_track_ids: Array.from(locked),
+        },
+        { type: 'SPLIT_ALL_ITEMS_AT_FRAME', payload: { ids: anchorIds, splitFrame: frame } },
+        undefined,
+        undefined,
+        { itemsById: seedSplitCuts(items, plannedCuts) },
+      )
+      if (!delta) return 0
+      useSelectionStore.getState().selectItems(lastGroupLeftIds)
+      useTimelineSettingsStore.getState().markDirty()
+      requestPostEditWarmForItems(delta.affectedItemIds)
+      reportSessionTransitionBreakages(delta, transitionsBefore)
+      emitUiSound('confirm')
+      return groupCount
+    } catch (error) {
+      notifyRefusedChange(error)
+      emitUiSound('error')
+      return 0
+    }
+  }
+
+  let splitCount = 0
   execute(
     'SPLIT_ALL_ITEMS_AT_FRAME',
     () => {
@@ -85,16 +247,14 @@ export function splitAllItemsAtFrame(splitFrame: number): number {
 
         let blockedByTransition = false
         const canSplitGroup = itemsToSplit.every((item) => {
-          if (splitFrame <= item.from || splitFrame >= item.from + item.durationInFrames) {
+          if (frame <= item.from || frame >= item.from + item.durationInFrames) {
             return false
           }
-
-          const relativeFrame = splitFrame - item.from
+          const relativeFrame = frame - item.from
           if (isInTransitionOverlap(item.id, relativeFrame, item.durationInFrames)) {
             blockedByTransition = true
             return false
           }
-
           return true
         })
 
@@ -110,7 +270,7 @@ export function splitAllItemsAtFrame(splitFrame: number): number {
           .map((item) => ({
             originalId: item.id,
             originalLinkedGroupId: item.linkedGroupId,
-            result: useItemsStore.getState()._splitItem(item.id, splitFrame),
+            result: useItemsStore.getState()._splitItem(item.id, frame),
           }))
           .filter((entry): entry is SplitResultEntry => entry.result !== null)
 
@@ -129,19 +289,69 @@ export function splitAllItemsAtFrame(splitFrame: number): number {
         useTimelineSettingsStore.getState().markDirty()
       }
     },
-    { ids: anchorIds, splitFrame },
+    { ids: anchorIds, splitFrame: frame },
   )
 
   if (splitCount > 0) emitUiSound('confirm')
   return splitCount
 }
 
-export function splitItemAtFrames(id: string, splitFrames: number[]): number {
+export async function splitItemAtFrames(id: string, splitFrames: number[]): Promise<number> {
   if (splitFrames.length === 0) return 0
 
-  const sorted = [...splitFrames].sort((a, b) => b - a)
-  let splitCount = 0
+  const sorted = Array.from(new Set(splitFrames.map((f) => Math.round(f)))).sort((a, b) => b - a)
 
+  if (canDispatchSessionSplit()) {
+    const items = useItemsStore.getState().items
+    const itemsToSplit = getLinkedItemsForEdit(items, id, isLinkedSelectionEnabled())
+    if (itemsToSplit.length === 0) return 0
+
+    const locked = new Set(lockedTrackIds())
+    if (itemsToSplit.some((item) => locked.has(item.trackId))) return 0
+
+    const plannedCuts: Array<{ itemId: string; frame: number; newItemId: string }> = []
+    let appliedFrames = 0
+    for (const frame of sorted) {
+      const canSplitFrame = itemsToSplit.every((item) => {
+        if (frame <= item.from || frame >= item.from + item.durationInFrames) return false
+        const relativeFrame = frame - item.from
+        return !isInTransitionOverlap(item.id, relativeFrame, item.durationInFrames)
+      })
+      if (!canSplitFrame) continue
+      for (const item of itemsToSplit) {
+        plannedCuts.push({ itemId: item.id, frame, newItemId: crypto.randomUUID() })
+      }
+      appliedFrames += 1
+    }
+
+    if (plannedCuts.length === 0) return 0
+
+    const transitionsBefore = useTransitionsStore.getState().transitions
+    try {
+      const delta = await useSessionStore.getState().dispatchCommand(
+        {
+          op: 'splitItems',
+          composition_id: getActiveSessionCompositionId(),
+          cuts: plannedCuts as SplitCutCommand[],
+          locked_track_ids: Array.from(locked),
+        },
+        { type: 'SPLIT_ITEM_MULTI', payload: { id, splitFrames: sorted } },
+        undefined,
+        undefined,
+        { itemsById: seedSplitCuts(items, plannedCuts) },
+      )
+      if (!delta) return 0
+      useTimelineSettingsStore.getState().markDirty()
+      requestPostEditWarmForItems(delta.affectedItemIds)
+      reportSessionTransitionBreakages(delta, transitionsBefore)
+      return appliedFrames
+    } catch (error) {
+      notifyRefusedChange(error)
+      return 0
+    }
+  }
+
+  let splitCount = 0
   execute(
     'SPLIT_ITEM_MULTI',
     () => {
@@ -165,21 +375,11 @@ export function splitItemAtFrames(id: string, splitFrames: number[]): number {
           ) {
             return false
           }
-
           const relativeFrame = frame - currentItem.from
           return !isInTransitionOverlap(currentItem.id, relativeFrame, currentItem.durationInFrames)
         })
 
-        if (!canSplitFrame) {
-          continue
-        }
-
-        const store = useItemsStore.getState()
-        const allSplittable = itemsToSplit.every((item) => {
-          const current = store.itemById[item.id]
-          return current && frame > current.from && frame < current.from + current.durationInFrames
-        })
-        if (!allSplittable) continue
+        if (!canSplitFrame) continue
 
         const frameSplitResults = itemsToSplit
           .map((item) => ({
@@ -189,12 +389,9 @@ export function splitItemAtFrames(id: string, splitFrames: number[]): number {
           }))
           .filter((entry): entry is SplitResultEntry => entry.result !== null)
 
-        if (frameSplitResults.length !== itemsToSplit.length) {
-          continue
-        }
+        if (frameSplitResults.length !== itemsToSplit.length) continue
 
         applySplitBookkeeping(frameSplitResults)
-
         splitCount++
 
         for (const entry of frameSplitResults) {
