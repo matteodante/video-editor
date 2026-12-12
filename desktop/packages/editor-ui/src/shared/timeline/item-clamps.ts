@@ -29,6 +29,11 @@ import { clampAudioPitchCents, clampAudioPitchSemitones } from '@/shared/utils/a
 import { normalizeCropSettings } from '@/shared/utils/media-crop'
 import type { CropSettings } from '@/types/transform'
 
+export function clampNonNegativeNumber(value: number, fallback = 0): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.max(0, value)
+}
+
 export function roundFrame(value: number, fallback = 0): number {
   if (!Number.isFinite(value)) return fallback
   return Math.max(0, Math.round(value))
@@ -189,8 +194,6 @@ function buildEqBandClamps(band: EqBandSpec): FieldClamp[] {
 const OPTIONAL_FIELD_CLAMPS: ReadonlyArray<FieldClamp> = [
   { key: 'trimStart', clamp: (v) => roundFrame(v as number) },
   { key: 'trimEnd', clamp: (v) => roundFrame(v as number) },
-  { key: 'sourceStart', clamp: (v) => roundFrame(v as number) },
-  { key: 'sourceEnd', clamp: (v) => roundFrame(v as number) },
   { key: 'sourceDuration', clamp: (v) => roundFrame(v as number) },
   { key: 'sourceFps', clamp: (v) => normalizeOptionalFps(v as number) },
   { key: 'crop', clamp: (v) => normalizeCropSettings(v as CropSettings) },
@@ -204,7 +207,18 @@ const OPTIONAL_FIELD_CLAMPS: ReadonlyArray<FieldClamp> = [
   ...EQ_BANDS.flatMap(buildEqBandClamps),
 ]
 
-export function applyOptionalClamps(target: Record<string, unknown>): void {
+export function applyOptionalClamps(
+  target: Record<string, unknown>,
+  options?: { preserveFractionalSource?: boolean },
+): void {
+  const fractionalSource = options?.preserveFractionalSource ?? target.type === 'audio'
+  const clampSource = fractionalSource ? clampNonNegativeNumber : roundFrame
+  if (target.sourceStart !== undefined) {
+    target.sourceStart = clampSource(target.sourceStart as number)
+  }
+  if (target.sourceEnd !== undefined) {
+    target.sourceEnd = clampSource(target.sourceEnd as number)
+  }
   for (const { key, clamp } of OPTIONAL_FIELD_CLAMPS) {
     const current = target[key]
     if (current === undefined) continue

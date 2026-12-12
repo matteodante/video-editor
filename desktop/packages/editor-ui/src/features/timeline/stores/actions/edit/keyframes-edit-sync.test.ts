@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { TimelineTrack, VideoItem } from '@/types/timeline'
+import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
+import { clipSourcePosition } from '@/studio/speed'
 import { useItemsStore } from '../../items-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTransitionsStore } from '../../transitions-store'
@@ -10,6 +11,7 @@ import { interpolateVectorPropertyValue } from '@/features/keyframes/utils/vecto
 import { splitItem } from './split-actions'
 import { trimItemStart } from './trim-actions'
 import { joinItems } from './join-actions'
+import { rateStretchItem } from './rate-stretch-actions'
 
 function makeTrack(): TimelineTrack {
   return {
@@ -125,6 +127,106 @@ describe('UI-3 split, start-trim, and join keyframe sync', () => {
     const rightEntry = useKeyframesStore.getState().getKeyframesForItem(rightId)
     expect(rightEntry?.propertyLinks).toHaveLength(1)
     expect(rightEntry?.expressions).toHaveLength(1)
+  })
+
+  it('preserves nonlinear and spatial segments across a cut and scales off-clip anchors on rate stretch', () => {
+    useItemsStore.getState().setItems([makeVideo({ id: 'v', from: 10, durationInFrames: 50, sourceStart: 0, sourceEnd: 50 })])
+    const keys = [
+      { id: 'a', frame: 0, value: 0, easing: 'ease-in' as const },
+      { id: 'b', frame: 50, value: 100, easing: 'linear' as const },
+    ]
+    const spatial = { inTangent: { x: 0, y: 1 }, outTangent: { x: 15, y: 25 } }
+    useKeyframesStore.getState().setKeyframes([
+      {
+        itemId: 'v',
+        properties: [{ property: 'timeRemap', keyframes: keys }],
+        vectorProperties: [
+          {
+            property: 'position',
+            keyframes: keys.map((k) => ({ ...k, easing: 'linear', spatial, value: { x: k.value, y: 0 } })),
+          },
+        ],
+      },
+    ])
+    const split = splitItem('v', 30)!
+    const rightId = split.rightItem.id
+    const store = useKeyframesStore.getState()
+    for (const [id, offset] of [['v', 0], [rightId, 20]] as const) {
+      const scalar = store.getAllKeyframesForProperty(id, 'timeRemap')
+      const vector = store.getVectorKeyframesForProperty(id, 'position')
+      expect(scalar.map((k) => k.frame + offset)).toEqual([0, 50])
+      expect(scalar[0]?.easing).toBe('ease-in')
+      expect(vector.map((k) => k.frame + offset)).toEqual([0, 50])
+      expect(vector[0]?.spatial).toEqual(spatial)
+    }
+
+    // Stretch right piece (30 frames -> 60 frames, 0.5x speed): off-clip anchor at -20 must scale to -40,
+    // not clamp to 0, and anchor at 30 must scale to 60.
+    rateStretchItem(rightId, 30, 60, 0.5)
+    const rightAfterStretch = useKeyframesStore.getState().getAllKeyframesForProperty(rightId, 'timeRemap')
+    expect(rightAfterStretch.map((k) => k.frame)).toEqual([-40, 60])
+
+    // Stretch left piece (20 frames -> 40 frames, 0.5x speed): off-clip anchor at 50 must scale to 100.
+    rateStretchItem('v', 10, 40, 0.5)
+    const leftAfterStretch = useKeyframesStore.getState().getAllKeyframesForProperty('v', 'timeRemap')
+    expect(leftAfterStretch.map((k) => k.frame)).toEqual([0, 100])
+  })
+
+  it('preserves exact fractional sourceStart when splitting audio items across differing frame rates', () => {
+    const audioTrack: TimelineTrack = { ...makeTrack(), id: 'track-a1', name: 'A1', kind: 'audio', order: 1 }
+    useItemsStore.getState().setTracks([makeTrack(), audioTrack])
+    for (const [cut, expectedStart] of [
+      [10, 8],
+      [11, 8.8],
+      [12, 9.6],
+    ] as const) {
+      const audio: AudioItem = {
+        id: 'aud-1',
+        type: 'audio',
+        trackId: 'track-a1',
+        from: 0,
+        durationInFrames: 60,
+        label: 'Audio',
+        mediaId: 'm1',
+        src: 'blob:audio',
+        sourceStart: 0,
+        sourceEnd: 48,
+        sourceDuration: 72,
+        sourceFps: 24,
+        speed: 1,
+      }
+      useItemsStore.getState().setItems([audio])
+      const result = splitItem('aud-1', cut)!
+      expect(result.leftItem.sourceEnd).toBeCloseTo(expectedStart, 9)
+      expect(result.rightItem.sourceStart).toBeCloseTo(expectedStart, 9)
+      // Must survive store normalization without integer rounding.
+      expect(useItemsStore.getState().itemById[result.rightItem.id]?.sourceStart).toBeCloseTo(expectedStart, 9)
+    }
+  })
+
+  it('preserves every source frame when splitting a half-speed reversed video clip at an odd frame', () => {
+    const clip = makeVideo({
+      id: 'rev',
+      from: 0,
+      durationInFrames: 40,
+      sourceStart: 10,
+      sourceEnd: 30,
+      sourceDuration: 90,
+      sourceFps: 30,
+      speed: 0.5,
+      isReversed: true,
+    })
+    const expected = Array.from({ length: 40 }, (_, i) => clipSourcePosition(clip, i, 30).frame)
+    useItemsStore.getState().setItems([clip])
+    const split = splitItem('rev', 11)!
+    const left = useItemsStore.getState().itemById[split.leftItem.id] as VideoItem
+    const right = useItemsStore.getState().itemById[split.rightItem.id] as VideoItem
+    const actual = [
+      ...Array.from({ length: left.durationInFrames }, (_, i) => clipSourcePosition(left, i, 30).frame),
+      ...Array.from({ length: right.durationInFrames }, (_, i) => clipSourcePosition(right, i, 30).frame),
+    ]
+    expect(actual).toEqual(expected)
+    expect(right.sourceFrameOffset).toEqual({ num: 1, den: 2 })
   })
 
   it('shifts keyframes on normal trimItemStart so they stay pinned to absolute timeline frames', () => {

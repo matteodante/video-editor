@@ -64,9 +64,7 @@ function rebaseKeyframesOnTrimmedItems(
     if (trimAmount === undefined || trimAmount === 0) return [entry]
 
     const shift = <TKeyframe extends { frame: number }>(items: TKeyframe[]): TKeyframe[] =>
-      items
-        .map((keyframe) => ({ ...keyframe, frame: keyframe.frame - trimAmount }))
-        .filter((keyframe) => keyframe.frame >= 0)
+      items.map((keyframe) => ({ ...keyframe, frame: keyframe.frame - trimAmount }))
 
     return [
       {

@@ -132,10 +132,7 @@ function normalizeSourceFrameOffsetField(item: TimelineItem): void {
     delete item.sourceFrameOffset
     return
   }
-  const mapped =
-    item.type === 'video' &&
-    item.isReversed !== true &&
-    item.compositionId === undefined
+  const mapped = item.type === 'video' && item.compositionId === undefined
   const remainder = mapped ? normalizeSourceRemainder(item.sourceFrameOffset) : undefined
   if (remainder === undefined) {
     delete item.sourceFrameOffset
@@ -160,7 +157,10 @@ export function normalizeFrameFields<T extends TimelineItem>(item: T): T {
   return result as T
 }
 
-export function normalizeItemUpdates(updates: Partial<TimelineItem>): Partial<TimelineItem> {
+export function normalizeItemUpdates(
+  updates: Partial<TimelineItem>,
+  preserveFractionalSource = false,
+): Partial<TimelineItem> {
   const normalized = { ...updates } as Record<string, unknown>
 
   if (normalized.from !== undefined) normalized.from = roundFrame(normalized.from as number)
@@ -168,7 +168,7 @@ export function normalizeItemUpdates(updates: Partial<TimelineItem>): Partial<Ti
     normalized.durationInFrames = roundDuration(normalized.durationInFrames as number)
   }
 
-  applyOptionalClamps(normalized)
+  applyOptionalClamps(normalized, { preserveFractionalSource })
 
   if (
     normalized.strokeEnabled === true &&

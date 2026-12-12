@@ -50,6 +50,8 @@ export { windowClipTiming } from './edits'
 
 export { splitClipTiming } from './edits'
 
+export { splitReversedVideoTiming } from './edits'
+
 export { trimClipTiming } from './edits'
 
 export { clampTrimExtension } from './edits'

@@ -7,8 +7,10 @@ import {
   joinClipTiming,
   retimedClip,
   splitClipTiming,
+  splitReversedVideoTiming,
   type RateStretchOptions,
 } from '@/studio/speed'
+import { toRate } from '@/studio/time'
 export type { RateStretchOptions } from '@/studio/speed'
 import {
   clampTrimAmount,
@@ -244,15 +246,15 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  _updateItem: (id, updates) => {
-    const normalizedUpdates = normalizeItemUpdates(updates)
-    return set((state) => {
+  _updateItem: (id, updates) =>
+    set((state) => {
       const nextItems = state.items.map((i) =>
-        i.id === id ? normalizeFrameFields({ ...i, ...normalizedUpdates } as typeof i) : i,
+        i.id === id
+          ? normalizeFrameFields({ ...i, ...normalizeItemUpdates(updates, i.type === 'audio') } as typeof i)
+          : i,
       )
       return withItemIndexes(nextItems, state)
-    })
-  },
+    }),
 
   _removeItems: (ids) =>
     set((state) => {
@@ -584,14 +586,33 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       )
 
       if (item.isReversed === true) {
-        const totalSourceFrames = boundaries.right.sourceEnd - sourceStart
-        const leftSourceFrames = boundaries.left.sourceEnd - sourceStart
-        const rightSourceFrames = totalSourceFrames - leftSourceFrames
-        const splitSourcePoint = sourceStart + rightSourceFrames
-        ;(leftItem as typeof item).sourceStart = splitSourcePoint
-        ;(leftItem as typeof item).sourceEnd = boundaries.right.sourceEnd
-        ;(rightItem as typeof item).sourceStart = sourceStart
-        ;(rightItem as typeof item).sourceEnd = splitSourcePoint
+        const reversedSplit = splitReversedVideoTiming(item, leftDuration, timelineFps)
+        if (reversedSplit !== null) {
+          Object.assign(leftItem, reversedSplit.left)
+          Object.assign(rightItem, reversedSplit.right)
+        } else if (item.type === 'audio') {
+          const projRate = toRate(timelineFps)
+          const srcRate = toRate(effectiveSourceFps)
+          const rateRatio =
+            (srcRate.num * projRate.den) / Math.max(1, srcRate.den * projRate.num)
+          const leftDelta = leftDuration * speed * rateRatio
+          const totalDelta = (leftDuration + rightDuration) * speed * rateRatio
+          const origEnd = item.sourceEnd ?? sourceStart + totalDelta
+          const splitSourcePoint = Math.max(0, origEnd - leftDelta)
+          ;(leftItem as typeof item).sourceStart = splitSourcePoint
+          ;(leftItem as typeof item).sourceEnd = origEnd
+          ;(rightItem as typeof item).sourceStart = sourceStart
+          ;(rightItem as typeof item).sourceEnd = splitSourcePoint
+        } else {
+          const totalSourceFrames = boundaries.right.sourceEnd - sourceStart
+          const leftSourceFrames = boundaries.left.sourceEnd - sourceStart
+          const rightSourceFrames = totalSourceFrames - leftSourceFrames
+          const splitSourcePoint = sourceStart + rightSourceFrames
+          ;(leftItem as typeof item).sourceStart = splitSourcePoint
+          ;(leftItem as typeof item).sourceEnd = boundaries.right.sourceEnd
+          ;(rightItem as typeof item).sourceStart = sourceStart
+          ;(rightItem as typeof item).sourceEnd = splitSourcePoint
+        }
 
         if (item.reverseConformPreviewIsSourceLevel === true) {
           leftItem.reverseConformLocalStart = undefined
@@ -601,6 +622,19 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
           leftItem.reverseConformLocalStart = parentConformOffset
           rightItem.reverseConformLocalStart = parentConformOffset + leftDuration
         }
+      } else if (item.type === 'audio') {
+        const projRate = toRate(timelineFps)
+        const srcRate = toRate(effectiveSourceFps)
+        const rateRatio =
+          (srcRate.num * projRate.den) / Math.max(1, srcRate.den * projRate.num)
+        const leftDelta = leftDuration * speed * rateRatio
+        const totalDelta = (leftDuration + rightDuration) * speed * rateRatio
+        const nextStart = Math.max(0, sourceStart + leftDelta)
+        const nextEnd = Math.max(nextStart, sourceStart + totalDelta)
+        ;(leftItem as typeof item).sourceStart = sourceStart
+        ;(leftItem as typeof item).sourceEnd = nextStart
+        ;(rightItem as typeof item).sourceStart = nextStart
+        ;(rightItem as typeof item).sourceEnd = item.sourceEnd ?? nextEnd
       } else {
         ;(leftItem as typeof item).sourceStart = sourceStart
         ;(leftItem as typeof item).sourceEnd = boundaries.left.sourceEnd
@@ -735,7 +769,10 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
         if (!transform && !updates) return item
 
         const updatedItem = updates
-          ? normalizeFrameFields({ ...item, ...normalizeItemUpdates(updates) } as typeof item)
+          ? normalizeFrameFields({
+              ...item,
+              ...normalizeItemUpdates(updates, item.type === 'audio'),
+            } as typeof item)
           : item
         if (!transform || !('transform' in item)) return updatedItem
 

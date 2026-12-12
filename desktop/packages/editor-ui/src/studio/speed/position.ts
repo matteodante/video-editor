@@ -101,7 +101,11 @@ export function clipSourcePosition(
         base +
           floorScaledFrames(Math.round(clip.durationInFrames ?? 0), speed, sourceRate, projectRate),
     )
-    const frame = end - 1 - floorScaledFrames(clipFrame, speed, sourceRate, projectRate)
+    const offset = addFractions(
+      remainderFraction(clip.sourceFrameOffset),
+      advanceAt(clip, clipFrame, sourceRate, projectRate),
+    )
+    const frame = end - 1 - Number(floorFraction(offset))
     return { frame, position: fraction(frame) }
   }
   const position = addFractions(fraction(base), clipSourceOffset(clip, clipFrame, projectFps))

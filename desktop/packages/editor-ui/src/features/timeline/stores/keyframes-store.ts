@@ -216,21 +216,28 @@ function hasStoredAnimation(itemKeyframes: ItemKeyframes): boolean {
 
 function scaleFrameKeyframes<T extends { id: string; frame: number }>(
   keyframes: T[],
-  scaleFactor: number,
-  maxFrame: number,
+  oldDuration: number,
+  newDuration: number,
 ): T[] {
+  const scaleFactor = newDuration / oldDuration
+  const oldMax = oldDuration - 1
+  const newMax = newDuration - 1
   const originalFrameById = new Map(keyframes.map((keyframe) => [keyframe.id, keyframe.frame]))
   const frameMap = new Map<number, T>()
 
   for (const keyframe of keyframes) {
+    const offClip = keyframe.frame < 0 || keyframe.frame > oldMax
+    const rawScaled = Math.round(keyframe.frame * scaleFactor)
+    const frame = offClip ? rawScaled : Math.min(newMax, Math.max(0, rawScaled))
     const scaled = {
       ...keyframe,
-      frame: Math.min(maxFrame, Math.max(0, Math.round(keyframe.frame * scaleFactor))),
+      frame,
     }
     const existing = frameMap.get(scaled.frame)
     if (
       !existing ||
-      (originalFrameById.get(scaled.id) ?? -1) > (originalFrameById.get(existing.id) ?? -1)
+      (originalFrameById.get(scaled.id) ?? -Infinity) >
+        (originalFrameById.get(existing.id) ?? -Infinity)
     ) {
       frameMap.set(scaled.frame, scaled)
     }
@@ -931,9 +938,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
   _scaleKeyframesForItem: (itemId, oldDuration, newDuration) => {
     if (oldDuration === newDuration || oldDuration <= 0 || newDuration <= 0) return
 
-    const scaleFactor = newDuration / oldDuration
-    const maxFrame = newDuration - 1
-
     set((state) => {
       const itemKeyframes = state.keyframes.find((k) => k.itemId === itemId)
       if (!itemKeyframes) return state
@@ -948,12 +952,12 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
               if (pk.keyframes.length === 0) return pk
               return {
                 ...pk,
-                keyframes: scaleFrameKeyframes(pk.keyframes, scaleFactor, maxFrame),
+                keyframes: scaleFrameKeyframes(pk.keyframes, oldDuration, newDuration),
               }
             }),
             vectorProperties: ik.vectorProperties?.map((property) => ({
               ...property,
-              keyframes: scaleFrameKeyframes(property.keyframes, scaleFactor, maxFrame),
+              keyframes: scaleFrameKeyframes(property.keyframes, oldDuration, newDuration),
             })),
           }
         }),
@@ -986,7 +990,10 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
           .map((k) => ({ ...k, id: crypto.randomUUID(), frame: k.frame - splitOffset }))
 
         if (!hasExactSplit) {
-          if (prev && next) {
+          if (prev && next && (prev.easing !== 'linear' || prev.easingConfig)) {
+            leftKfs.push({ ...next })
+            rightKfs.unshift({ ...prev, id: crypto.randomUUID(), frame: prev.frame - splitOffset })
+          } else if (prev && next) {
             const splitValue = resolveKeyframedScalarValue(sorted, splitOffset, prev.value)
             leftKfs.push({
               id: crypto.randomUUID(),
@@ -1047,7 +1054,24 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
           .map((k) => cloneVectorKeyframe(k, { id: crypto.randomUUID(), frame: k.frame - splitOffset }))
 
         if (!hasExactSplit) {
-          if (prev && next) {
+          if (
+            prev &&
+            next &&
+            (prev.easing !== 'linear' ||
+              prev.easingConfig ||
+              prev.spatial ||
+              next.spatial ||
+              prev.temporalEase ||
+              next.temporalEase)
+          ) {
+            leftKfs.push(cloneVectorKeyframe(next))
+            rightKfs.unshift(
+              cloneVectorKeyframe(prev, {
+                id: crypto.randomUUID(),
+                frame: prev.frame - splitOffset,
+              }),
+            )
+          } else if (prev && next) {
             const splitValue = interpolateVectorPropertyValue(
               prop.property,
               sorted,

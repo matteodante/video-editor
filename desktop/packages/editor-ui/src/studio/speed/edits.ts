@@ -2,6 +2,7 @@ import {
   addFractions,
   exactSpeed,
   floorFraction,
+  floorScaledFrames,
   fraction,
   fractionalPart,
   fractionToNumber,
@@ -211,6 +212,42 @@ export function splitClipTiming(
   return {
     left: windowTiming(clip, 0, left, projectFps),
     right: windowTiming(clip, left, total - left, projectFps),
+  }
+}
+
+export function splitReversedVideoTiming(
+  clip: EditableClip,
+  leftDuration: number,
+  projectFps: number | Rate,
+): SplitTiming | null {
+  if (clip.type !== 'video' || clip.isReversed !== true || clip.compositionId !== undefined) {
+    return null
+  }
+  const left = Math.round(leftDuration)
+  const total = Math.round(clip.durationInFrames)
+  const baseStart = clip.sourceStart ?? 0
+  const { sourceRate, projectRate } = clipRates(clip, projectFps)
+  const speed = exactSpeed(clip.speed ?? 1)
+  const origEnd = Math.floor(
+    clip.sourceEnd ??
+      clipSourceBase(clip) + floorScaledFrames(total, speed, sourceRate, projectRate),
+  )
+  const delta = clipSourceOffset(clip, left, projectFps)
+  const whole = Number(floorFraction(delta))
+  const rest = fractionalPart(delta)
+  const rightEnd = Math.max(0, origEnd - whole)
+  const leftStart = Math.max(0, Math.floor(origEnd - fractionToNumber(delta)))
+  return {
+    left: {
+      sourceStart: leftStart,
+      sourceEnd: origEnd,
+      sourceFrameOffset: clip.sourceFrameOffset,
+    },
+    right: {
+      sourceStart: baseStart,
+      sourceEnd: rightEnd,
+      sourceFrameOffset: toSourceRemainder(rest),
+    },
   }
 }
 
