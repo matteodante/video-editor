@@ -1084,6 +1084,16 @@
       "description": "Found {{count}} unsaved edit(s) from the previous session journal. Recover them or discard and open the last saved project?",
       "recover": "Recover edits",
       "discard": "Discard"
+    },
+    "externalSync": {
+      "conflictTitle": "Project updated on disk",
+      "conflictDescription": "Another tool updated this project on disk (revision {{revision}}) while you have unsaved edits. Auto-save is paused to avoid overwriting external changes.",
+      "reloadFromDisk": "Reload from disk",
+      "keepLocalAndSave": "Keep my edits & save",
+      "dismiss": "Dismiss external change notice",
+      "reloaded": "Reloaded latest changes from disk",
+      "reloadFailed": "Failed to reload project from disk",
+      "saveConflict": "Project was updated on disk. Reload from disk or confirm overwriting before saving."
     }
   }
 }

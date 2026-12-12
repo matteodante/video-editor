@@ -1702,7 +1702,11 @@ export interface SessionBridge {
   projectJson(): Promise<string>
   /** Canonical project JSON, revision and undo/redo depths for resync after a transport timeout or restart. */
   snapshot?(compositionId?: string): Promise<SessionSnapshot>
-  saveProject(destination: string, uiMetadataJson?: string): Promise<number>
+  saveProject(
+    destination: string,
+    uiMetadataJson?: string,
+    expectedBaseRevision?: number,
+  ): Promise<number>
   openWithJournal(
     projectJson: string,
     journalPath: string,

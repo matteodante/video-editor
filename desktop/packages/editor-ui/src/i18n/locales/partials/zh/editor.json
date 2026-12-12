@@ -1084,6 +1084,16 @@
       "description": "在上一次会话日志中发现 {{count}} 项未保存的编辑。要恢复这些编辑，还是放弃并打开上次保存的项目？",
       "recover": "恢复",
       "discard": "放弃"
+    },
+    "externalSync": {
+      "conflictTitle": "磁盘上的项目已更新",
+      "conflictDescription": "在您有未保存编辑时，其他工具已在磁盘上更新了此项目（版本 {{revision}}）。已暂停自动保存，以避免覆盖外部更改。",
+      "reloadFromDisk": "从磁盘重新加载",
+      "keepLocalAndSave": "保留我的编辑并保存",
+      "dismiss": "关闭外部更改提示",
+      "reloaded": "已从磁盘重新加载最新更改",
+      "reloadFailed": "从磁盘重新加载项目失败",
+      "saveConflict": "项目已在磁盘上更新。保存前请从磁盘重新加载或确认覆盖。"
     }
   }
 }

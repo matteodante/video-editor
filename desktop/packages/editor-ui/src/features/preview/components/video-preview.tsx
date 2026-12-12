@@ -1272,8 +1272,12 @@ const PreviewBase = memo(function PreviewBase({
       const refusalCleared = prevSessionRefusal !== null && s.sessionRefusal === null
       prevSessionOpen = s.sessionOpen
       prevSessionRefusal = s.sessionRefusal
-      if ((openedNow || refusalCleared) && !opened.current) {
-        session.schedule()
+      if (openedNow || refusalCleared) {
+        if (!opened.current) {
+          session.schedule()
+        } else if (refusalCleared) {
+          redraw.current?.()
+        }
       }
     })
     const unsubSessionDelta = host.session?.onDelta((delta) => {
@@ -1387,11 +1391,13 @@ const PreviewBase = memo(function PreviewBase({
       emit,
     })
     redraw.current = controller.redraw
+    usePreviewBridgeStore.getState().setRequestRedraw(controller.redraw)
     notePresentedRef.current = controller.notePresented
     syncInternalFrameRef.current = controller.syncInternalFrame
     const cleanup = controller.init()
     return () => {
       redraw.current = null
+      usePreviewBridgeStore.getState().setRequestRedraw(null)
       notePresentedRef.current = null
       syncInternalFrameRef.current = null
       cleanup()

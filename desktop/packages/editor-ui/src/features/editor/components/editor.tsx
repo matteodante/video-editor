@@ -27,6 +27,7 @@ import {
   useSilenceRemovalDialogStore,
 } from '@/features/editor/deps/timeline-ui'
 import { toast } from 'sonner'
+import { isRevisionConflictError } from '@editor/host-bridge'
 import { WorkspaceNotOwnedError } from '@/studio/agent/workspace-owner'
 import { useEditorHotkeys } from '@/features/editor/hooks/use-editor-hotkeys'
 import { useAutoSave } from '../hooks/use-auto-save'
@@ -86,6 +87,11 @@ import {
 import { IoDragReadout } from '@/shared/timeline/io-range'
 import { SessionRecoveryDialog } from './session-recovery-dialog'
 import { SessionRefusalNotice } from './session-refusal-notice'
+import { ExternalProjectConflictNotice } from './external-project-conflict-notice'
+import {
+  useExternalProjectSync,
+  useExternalProjectSyncStore,
+} from '../services/external-project-sync'
 import { importAudioMixerHost, useMixerStore } from '@/features/editor/deps/audio-mixer'
 import { useWorkspacesStore } from '@/features/workspaces'
 const logger = createLogger('Editor')
@@ -401,6 +407,17 @@ export async function runProjectSave(
       }
       throw error
     }
+    if (isRevisionConflictError(error)) {
+      const expected = error.expected ?? useSessionStore.getState().revision
+      const actual = error.actual ?? expected + 1
+      useExternalProjectSyncStore
+        .getState()
+        .reportSaveRevisionConflict(projectId, actual, expected)
+      if (!fromAutoSave) {
+        toast.error(i18n.t('editor.externalSync.saveConflict'))
+      }
+      throw error
+    }
     logger.error('Failed to save project:', error)
     if (!fromAutoSave) {
       toast.error(
@@ -414,12 +431,17 @@ export async function runProjectSave(
 }
 
 const AutoSaveController = memo(function AutoSaveController({
+  projectId,
   onSave,
 }: {
+  projectId: string
   onSave: () => Promise<void>
 }) {
   const isDirty = useTimelineSettingsStore((s) => s.isDirty)
-  useAutoSave({ isDirty, onSave })
+  const hasExternalConflict = useExternalProjectSyncStore(
+    (s) => s.status === 'conflict' && s.projectId === projectId,
+  )
+  useAutoSave({ isDirty, onSave, enabled: !hasExternalConflict })
   return null
 })
 
@@ -775,6 +797,7 @@ export const LoadedEditor = memo(function LoadedEditor({
     onExport: handleExport,
   })
 
+  useExternalProjectSync(projectId)
   useTransitionBreakageNotifications()
 
   const timelineDuration = 30
@@ -801,7 +824,7 @@ export const LoadedEditor = memo(function LoadedEditor({
       role="application"
       aria-label={t('editor.editor.appLabel')}
     >
-      <AutoSaveController onSave={handleAutoSave} />
+      <AutoSaveController projectId={projectId} onSave={handleAutoSave} />
       <TimelineShortcutsController />
 
       {/* Top Toolbar */}
@@ -819,6 +842,7 @@ export const LoadedEditor = memo(function LoadedEditor({
       </InteractionLockRegion>
 
       <SessionRefusalNotice />
+      <ExternalProjectConflictNotice projectId={projectId} />
 
       {/* Main Layout: Full-height sidebar + vertical split */}
       <div className="flex-1 flex overflow-hidden">

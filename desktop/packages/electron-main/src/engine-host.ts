@@ -2290,8 +2290,20 @@ export class EngineHost {
     return String(res.answer ?? 'null')
   }
 
-  async saveProject(destination: string, uiMetadataJson?: string): Promise<number> {
-    const res = await this.request({ type: 'saveProject', destination, uiMetadataJson }, 15000)
+  async saveProject(
+    destination: string,
+    uiMetadataJson?: string,
+    expectedBaseRevision?: number,
+  ): Promise<number> {
+    const res = await this.request(
+      {
+        type: 'saveProject',
+        destination,
+        uiMetadataJson,
+        ...(typeof expectedBaseRevision === 'number' ? { expectedBaseRevision } : {}),
+      },
+      15000,
+    )
     if (this.activeSession) {
       const updatedJson =
         typeof res.projectJson === 'string' && res.projectJson.length > 0

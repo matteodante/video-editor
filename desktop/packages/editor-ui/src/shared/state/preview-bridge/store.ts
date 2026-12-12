@@ -34,6 +34,7 @@ export const usePreviewBridgeStore = create<PreviewBridgeState & PreviewBridgeAc
   captureFrame: null,
   captureFrameImageData: null,
   captureCanvasSource: null,
+  requestRedraw: null,
   postEditWarmRequest: null,
 
   setDisplayedFrame: (frame) =>
@@ -45,6 +46,7 @@ export const usePreviewBridgeStore = create<PreviewBridgeState & PreviewBridgeAc
   setCaptureFrame: (fn) => set({ captureFrame: fn }),
   setCaptureFrameImageData: (fn) => set({ captureFrameImageData: fn }),
   setCaptureCanvasSource: (fn) => set({ captureCanvasSource: fn }),
+  setRequestRedraw: (fn) => set({ requestRedraw: fn }),
   requestPostEditWarm: (frame, itemIds, frames = []) =>
     set((state) => {
       const normalizedFrame = normalizeFrame(frame) ?? 0

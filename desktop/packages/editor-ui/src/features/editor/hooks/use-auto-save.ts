@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { isRevisionConflictError } from '@editor/host-bridge'
 import { toast } from 'sonner'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { TimelineTransactionActiveError } from '@/features/editor/deps/timeline-store'
@@ -44,6 +45,10 @@ export function useAutoSave({ isDirty, onSave, enabled = true }: UseAutoSaveOpti
           } catch (error) {
             if (error instanceof TimelineTransactionActiveError) {
               event.set('deferred', true)
+              return
+            }
+            if (isRevisionConflictError(error)) {
+              event.set('conflict', true)
               return
             }
             event.failure(error)

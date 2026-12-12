@@ -1084,6 +1084,16 @@
       "description": "{{count}} modification(s) non enregistrée(s) trouvée(s) dans le journal de la session précédente. Les récupérer ou les ignorer et ouvrir le dernier projet enregistré ?",
       "recover": "Récupérer",
       "discard": "Ignorer"
+    },
+    "externalSync": {
+      "conflictTitle": "Projet mis à jour sur le disque",
+      "conflictDescription": "Un autre outil a mis à jour ce projet sur le disque (révision {{revision}}) alors que vous avez des modifications non enregistrées. L’enregistrement automatique est en pause pour éviter d’écraser les modifications externes.",
+      "reloadFromDisk": "Recharger depuis le disque",
+      "keepLocalAndSave": "Conserver mes modifications et enregistrer",
+      "dismiss": "Fermer l’avis de modification externe",
+      "reloaded": "Dernières modifications rechargées depuis le disque",
+      "reloadFailed": "Impossible de recharger le projet depuis le disque",
+      "saveConflict": "Le projet a été mis à jour sur le disque. Rechargez-le ou confirmez l’écrasement avant d’enregistrer."
     }
   }
 }

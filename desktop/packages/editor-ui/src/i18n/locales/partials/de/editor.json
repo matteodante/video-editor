@@ -1084,6 +1084,16 @@
       "description": "{{count}} ungespeicherte Bearbeitung(en) aus dem Journal der vorherigen Sitzung gefunden. Wiederherstellen oder verwerfen und das zuletzt gespeicherte Projekt öffnen?",
       "recover": "Wiederherstellen",
       "discard": "Verwerfen"
+    },
+    "externalSync": {
+      "conflictTitle": "Projekt auf Datenträger aktualisiert",
+      "conflictDescription": "Ein anderes Werkzeug hat dieses Projekt auf dem Datenträger aktualisiert (Revision {{revision}}), während ungespeicherte Änderungen vorliegen. Automatisches Speichern ist pausiert, um externe Änderungen nicht zu überschreiben.",
+      "reloadFromDisk": "Von Datenträger neu laden",
+      "keepLocalAndSave": "Meine Änderungen behalten & speichern",
+      "dismiss": "Hinweis zu externen Änderungen schließen",
+      "reloaded": "Neueste Änderungen vom Datenträger neu geladen",
+      "reloadFailed": "Projekt konnte nicht vom Datenträger neu geladen werden",
+      "saveConflict": "Das Projekt wurde auf dem Datenträger aktualisiert. Vor dem Speichern neu laden oder Überschreiben bestätigen."
     }
   }
 }

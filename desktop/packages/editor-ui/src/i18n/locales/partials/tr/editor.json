@@ -1084,6 +1084,16 @@
       "description": "Önceki oturum günlüğünde kaydedilmemiş {{count}} düzenleme bulundu. Kurtarılsın mı yoksa atılıp son kaydedilen proje mi açılsın?",
       "recover": "Kurtar",
       "discard": "At"
+    },
+    "externalSync": {
+      "conflictTitle": "Proje diskte güncellendi",
+      "conflictDescription": "Kaydedilmemiş düzenlemeleriniz varken başka bir araç bu projeyi diskte güncelledi (revizyon {{revision}}). Dış değişikliklerin üzerine yazmamak için otomatik kaydetme duraklatıldı.",
+      "reloadFromDisk": "Diskten yeniden yükle",
+      "keepLocalAndSave": "Düzenlemelerimi koru ve kaydet",
+      "dismiss": "Dış değişiklik bildirimini kapat",
+      "reloaded": "En son değişiklikler diskten yeniden yüklendi",
+      "reloadFailed": "Proje diskten yeniden yüklenemedi",
+      "saveConflict": "Proje diskte güncellendi. Kaydetmeden önce diskten yeniden yükleyin veya üzerine yazmayı onaylayın."
     }
   }
 }
