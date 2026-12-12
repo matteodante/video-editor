@@ -312,6 +312,32 @@ describe('presenterMain', () => {
     expect(h.closedPictures).toEqual([4, 5])
   })
 
+  it('drops out-of-order older revisions in the same request while accepting monotonic playback updates', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 1 } })
+    await h.waitForReady()
+
+    h.send({ type: 'frame', n: 10, tick: 0, revision: 5, request: 1, picture: h.makePicture(10), arrivedAbs: 1000 })
+    h.send({ type: 'frame', n: 10, tick: 0, revision: 4, request: 1, picture: h.makePicture(11), arrivedAbs: 1010 })
+    h.send({ type: 'frame', n: 10, tick: 0, revision: 6, request: 1, picture: h.makePicture(12), arrivedAbs: 1020 })
+
+    expect(h.closedPictures).toContain(11)
+    expect(h.posted.filter((m) => m.type === 'presented')).toMatchObject([
+      { n: 10, revision: 5, request: 1 },
+      { n: 10, revision: 6, request: 1 },
+    ])
+
+    h.send({ type: 'playing', value: true })
+    h.send({ type: 'frame', n: 11, tick: 0, revision: 7, request: 1, picture: h.makePicture(13), arrivedAbs: 1030 })
+    h.send({ type: 'frame', n: 12, tick: 1, revision: 8, request: 1, picture: h.makePicture(14), arrivedAbs: 1060 })
+    h.flushRaf(1030)
+    h.flushRaf(1070)
+    expect(h.posted.filter((m) => m.type === 'presented').map((m) => m.revision)).toEqual([5, 6, 7, 8])
+
+    await h.gpuDone()
+    expect(h.closedPictures).toEqual([11, 10, 12, 13, 14])
+  })
+
   it('closes only after the GPU has run the draws still sampling a picture', async () => {
     const h = createMockPresenterHarness()
     h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })

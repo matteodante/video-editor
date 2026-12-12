@@ -160,6 +160,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
   const queue: Queued[] = []
   const drawing = new Set<VideoFrame>()
   let request = -1
+  let latestRevision = -1
   const early: ToPresenter[] = []
   let take: ((message: ToPresenter) => void) | null = null
 
@@ -607,11 +608,19 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     take = (message) => {
       if (message.type === 'frame') {
         const { picture } = message
-        if (closed || message.request < request) {
-          if (!closed && message.request < request) {
+        const staleRequest = message.request < request
+        const staleRevision = message.request === request && message.revision < latestRevision
+        if (closed || staleRequest || staleRevision) {
+          if (!closed && (staleRequest || staleRevision)) {
             staleFrameDrops += 1
             if (staleFrameDrops === 1) {
-              emitDiag('stale_frame_drop', { frameReq: message.request, currentReq: request, n: message.n })
+              emitDiag('stale_frame_drop', {
+                frameReq: message.request,
+                currentReq: request,
+                frameRev: message.revision,
+                currentRev: latestRevision,
+                n: message.n,
+              })
             }
           }
           picture.close()
@@ -621,6 +630,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
           const prevReq = request
           const droppedQueued = queue.length
           request = message.request
+          latestRevision = message.revision
           audioClock = null
           fallbehindStreak = 0
           lastPresentedFromCache = Boolean(message.fromCache)
@@ -634,6 +644,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
             n: message.n,
             playing,
           })
+        } else if (message.revision > latestRevision) {
+          latestRevision = message.revision
         }
         if (!playing) {
           if (!draw(picture)) return post({ type: 'skipped', n: message.n })

@@ -68,6 +68,7 @@ pub struct EnginePlayback {
     playback: Option<Playback<SharedTexturePresenter>>,
     api: Mutex<Option<EngineApi>>,
     preview_doc: Mutex<Option<PreviewDocumentState>>,
+    document_generation: Mutex<u64>,
     viewports: Mutex<ViewportSlotStore>,
     sink: Sink,
     scope_sink: ScopeSink,
@@ -229,7 +230,7 @@ pub fn open_viewport_for_session(
     if let Some(provider) = registered_stage_provider() {
         provider.set_cache_dir(opts.cache_dir.as_deref().map(PathBuf::from));
     }
-    let (projected, rev, session_media) = {
+    let (projected, session_media) = {
         let guard = session
             .api
             .lock()
@@ -241,13 +242,12 @@ pub fn open_viewport_for_session(
             .project()
             .project_for_viewport(opts.composition_id.as_deref())
             .map_err(|e| reason(e.0))?;
-        let rev = api.revision();
         let session_media: HashMap<String, String> = api
             .media_files()
             .iter()
             .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned()))
             .collect();
-        (projected, rev, session_media)
+        (projected, session_media)
     };
     let mut combined_media = session_media;
     if let Some(extra) = opts.media {
@@ -264,7 +264,7 @@ pub fn open_viewport_for_session(
     };
     let (files, pictures) = prepare_media_for_setup(&projected, Some(combined_media));
     let setup = ProjectSetup {
-        project: projected.clone(),
+        project: projected,
         files,
         pictures,
         size,
@@ -281,12 +281,6 @@ pub fn open_viewport_for_session(
         opts.hdr.unwrap_or(false),
     )
     .map_err(reason)?;
-    if rev > 1
-        && let Some(p) = &playback.playback
-    {
-        let merged = merge_media_paths(&projected, None);
-        let _ = p.update(rev, projected, merged);
-    }
     Ok(playback)
 }
 
@@ -464,6 +458,7 @@ impl EnginePlayback {
             playback: Some(playback),
             api: Mutex::new(None),
             preview_doc: Mutex::new(None),
+            document_generation: Mutex::new(0),
             viewports: Mutex::new(viewport_store),
             sink,
             scope_sink: Arc::default(),
@@ -602,6 +597,7 @@ impl EnginePlayback {
             playback: Some(playback),
             api: Mutex::new(initial_api),
             preview_doc: Mutex::new(None),
+            document_generation: Mutex::new(0),
             viewports: Mutex::new(viewport_store),
             sink,
             scope_sink,
@@ -664,6 +660,7 @@ impl EnginePlayback {
             playback: Some(playback),
             api: Mutex::new(None),
             preview_doc: Mutex::new(None),
+            document_generation: Mutex::new(0),
             viewports: Mutex::new(viewport_store),
             sink,
             scope_sink,
@@ -712,17 +709,27 @@ impl EnginePlayback {
         }
     }
 
+    fn push_document(&self, project: Project, files: HashMap<String, PathBuf>) -> Result<u64> {
+        let playback = self.live()?;
+        let mut generation = self
+            .document_generation
+            .lock()
+            .map_err(|_| Error::from_reason("document generation lock poisoned"))?;
+        let next = generation.saturating_add(1);
+        playback.update(next, project, files).map_err(reason)?;
+        *generation = next;
+        Ok(next)
+    }
+
     fn sync_playback_from_api(
         &self,
         api: &EngineApi,
         extra_media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        if let Some(playback) = &self.playback {
+        if self.playback.is_some() {
             let parsed = api.project().clone();
             let files = merge_media_paths(&parsed, extra_media);
-            playback
-                .update(api.revision(), parsed, files)
-                .map_err(reason)?;
+            self.push_document(parsed, files)?;
         }
         Ok(())
     }
@@ -941,7 +948,7 @@ impl EnginePlayback {
         composition_id: Option<String>,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let (projected, rev, session_media) = {
+        let (projected, session_media) = {
             let guard = session
                 .api
                 .lock()
@@ -958,18 +965,15 @@ impl EnginePlayback {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned()))
                 .collect();
-            (projected, api.revision(), session_media)
+            (projected, session_media)
         };
         let mut combined_media = session_media;
         if let Some(extra) = media {
             combined_media.extend(extra);
         }
         self.clear_preview_doc();
-        self.live()?;
-        if let Some(playback) = &self.playback {
-            let files = merge_media_paths(&projected, Some(combined_media));
-            playback.update(rev, projected, files).map_err(reason)?;
-        }
+        let files = merge_media_paths(&projected, Some(combined_media));
+        self.push_document(projected, files)?;
         Ok(())
     }
 
@@ -1029,13 +1033,8 @@ impl EnginePlayback {
         }
         let next = editor_core::commands::apply_compat_json_patch_preview(&state.project, &patch)
             .map_err(reason)?;
-        self.live()?;
-        if let Some(playback) = &self.playback {
-            let files = merge_media_paths(&next, media);
-            playback
-                .update(target_rev, next.clone(), files)
-                .map_err(reason)?;
-        }
+        let files = merge_media_paths(&next, media);
+        self.push_document(next.clone(), files)?;
         state.project = next;
         state.revision = target_rev;
         Ok(())
@@ -1061,12 +1060,7 @@ impl EnginePlayback {
         let target_rev = u64::from(revision);
         let parsed = Project::parse(&project).map_err(|e| reason(e.0))?;
         let files = merge_media_paths(&parsed, media.clone());
-        self.live()?;
-        if let Some(playback) = &self.playback {
-            playback
-                .update(target_rev, parsed.clone(), files)
-                .map_err(reason)?;
-        }
+        self.push_document(parsed.clone(), files)?;
         if let Ok(mut pguard) = self.preview_doc.lock() {
             *pguard = Some(PreviewDocumentState {
                 project: parsed.clone(),
@@ -1121,13 +1115,8 @@ impl EnginePlayback {
         }
         let next = editor_core::commands::apply_compat_json_patch_preview(&state.project, &patch)
             .map_err(reason)?;
-        self.live()?;
-        if let Some(playback) = &self.playback {
-            let files = merge_media_paths(&next, media);
-            playback
-                .update(target_rev, next.clone(), files)
-                .map_err(reason)?;
-        }
+        let files = merge_media_paths(&next, media);
+        self.push_document(next.clone(), files)?;
         state.project = next;
         state.revision = target_rev;
         Ok(())
@@ -1869,5 +1858,125 @@ mod view_tests {
             None
         );
         assert!(parse_multicam_view_layout(Some(r#"{"layout":"4x4"}"#)).is_err());
+    }
+
+    #[test]
+    fn preview_patch_and_session_sync_use_monotonic_document_generations() {
+        let project_json = serde_json::json!({
+            "schemaVersion": "2.1",
+            "revision": 15,
+            "metadata": { "width": 64, "height": 64, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t1", "name": "V1", "order": 0, "height": 48, "visible": true, "muted": false, "solo": false, "locked": false }],
+                "items": [{
+                    "id": "s1",
+                    "type": "shape",
+                    "trackId": "t1",
+                    "from": 0,
+                    "durationInFrames": 30,
+                    "shapeType": "rectangle",
+                    "fillColor": "#ff0000",
+                    "transform": { "x": 0, "y": 0, "width": 32, "height": 32, "rotation": 0, "opacity": 1 }
+                }],
+                "transitions": [],
+                "keyframes": []
+            },
+            "media": {}
+        })
+        .to_string();
+
+        let session = EngineSession::new();
+        let opened_rev = session.open(project_json, None).expect("open session");
+        assert_eq!(opened_rev, 15);
+
+        let mut playback = open_viewport_for_session(
+            &session,
+            ViewportOpenOptions {
+                ring: 2,
+                player_width: Some(64.0),
+                player_height: Some(64.0),
+                device_pixel_ratio: Some(1.0),
+                quality: Some(1.0),
+                cache_dir: None,
+                composition_id: None,
+                media: None,
+                hdr: Some(false),
+            },
+        )
+        .expect("open viewport");
+
+        let current_gen = |pb: &EnginePlayback| *pb.document_generation.lock().expect("gen lock");
+        assert_eq!(current_gen(&playback), 0);
+
+        playback
+            .sync_from_session(&session, None, None)
+            .expect("initial sync");
+        let mut seen = vec![current_gen(&playback)];
+
+        for patch_rev in 1..=3u32 {
+            let patch = serde_json::json!({
+                "ops": [{
+                    "op": "upsert",
+                    "in": "items",
+                    "value": {
+                        "id": "s1",
+                        "type": "shape",
+                        "trackId": "t1",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "shapeType": "rectangle",
+                        "fillColor": "#ff0000",
+                        "transform": { "x": patch_rev * 10, "y": 0, "width": 32, "height": 32, "rotation": 0, "opacity": 1 }
+                    }
+                }]
+            })
+            .to_string();
+            playback
+                .apply_preview_patch(Some(&session), patch, patch_rev, None, None)
+                .expect("preview patch during short drag");
+            seen.push(current_gen(&playback));
+        }
+
+        playback
+            .clear_preview_patch(&session, None, None)
+            .expect("clear after short drag");
+        seen.push(current_gen(&playback));
+
+        for patch_rev in 1..=20u32 {
+            let patch = serde_json::json!({
+                "ops": [{
+                    "op": "upsert",
+                    "in": "items",
+                    "value": {
+                        "id": "s1",
+                        "type": "shape",
+                        "trackId": "t1",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "shapeType": "rectangle",
+                        "fillColor": "#00ff00",
+                        "transform": { "x": patch_rev, "y": 0, "width": 32, "height": 32, "rotation": 0, "opacity": 1 }
+                    }
+                }]
+            })
+            .to_string();
+            playback
+                .apply_preview_patch(Some(&session), patch, patch_rev, None, None)
+                .expect("preview patch exceeding session revision");
+            seen.push(current_gen(&playback));
+        }
+
+        playback
+            .clear_preview_patch(&session, None, None)
+            .expect("clear after long drag");
+        seen.push(current_gen(&playback));
+
+        assert!(
+            seen.windows(2).all(|w| w[1] > w[0]),
+            "document generations must strictly increase across session sync and preview patch clears: {seen:?}"
+        );
+        assert_eq!(seen.len(), 26);
+
+        playback.close();
     }
 }
