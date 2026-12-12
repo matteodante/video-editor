@@ -27,6 +27,9 @@ use std::time::{Duration, Instant};
 
 impl<P: FramePresenter> Drop for Playback<P> {
     fn drop(&mut self) {
+        if let Some(provider) = self.stage_provider.take() {
+            provider.cancel_prewarm();
+        }
         let (dead, _) = mpsc::channel();
         drop(std::mem::replace(
             &mut self.requests.get_mut().unwrap_or_else(|e| e.into_inner()).1,
@@ -283,6 +286,7 @@ where
             .as_ref()
             .map(|cfg| gop_cache::new_shared_state(cfg.max_bytes));
         let producer_gop = gop_config.zip(gop_state.clone());
+        let stage_provider = setup.stage_provider.clone();
         if let Some(provider) = &setup.stage_provider {
             let working =
                 crate::kits::working_format_for(&gpu.device, setup.project.working_format);
@@ -350,6 +354,7 @@ where
         )?;
         playback.sink = sink;
         playback.gop_state = gop_state;
+        playback.stage_provider = stage_provider;
         *playback
             .audio_doc
             .get_mut()
@@ -537,6 +542,7 @@ where
                     audio_doc: Mutex::new(None),
                     reverse_audio: Mutex::new(None),
                     gop_state: None,
+                    stage_provider: None,
                 });
             }
             Ok(Err(e)) => e,

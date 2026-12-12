@@ -462,6 +462,7 @@ pub fn timeline_cues(
                 cue.end_seconds = cue.end_seconds.max(p.end);
             }
             _ => cues.push(SubtitleCue {
+                id: None,
                 start_seconds: p.start,
                 end_seconds: p.end,
                 text: text.to_owned(),

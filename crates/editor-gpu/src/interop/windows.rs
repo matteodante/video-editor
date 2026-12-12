@@ -40,6 +40,10 @@ pub(super) fn post_close_cleanup() {
     decommit_free_heap_pages();
 }
 
+pub(super) fn device_removed_reason(device: &wgpu::Device) -> Option<String> {
+    d3d11::device_removed_reason(device)
+}
+
 fn decommit_free_heap_pages() {
     use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
     use windows::Win32::System::SystemServices::{

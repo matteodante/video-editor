@@ -26,3 +26,7 @@ impl PlatformImporter {
 }
 
 pub(super) fn post_close_cleanup() {}
+
+pub(super) fn device_removed_reason(_device: &wgpu::Device) -> Option<String> {
+    None
+}

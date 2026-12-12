@@ -773,7 +773,7 @@ impl EngineApi {
                     if !pictures.contains_key(media_id)
                         && let Some(file) = resolved_media.get(media_id)
                     {
-                        let (rgba, size) = editor_media::picture::read_png(file)?;
+                        let (rgba, size) = editor_media::picture::read_picture(file)?;
                         pictures.insert(
                             media_id.clone(),
                             (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),

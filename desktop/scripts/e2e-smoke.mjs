@@ -88,6 +88,7 @@ export function assertBuiltArtifacts() {
 
 export function runtimeEnv(baseEnv) {
   const env = { ...baseEnv }
+  delete env.ELECTRON_RUN_AS_NODE
   if (process.platform === 'win32') {
     const ffmpegBin = findFirstExisting('vendor/ffmpeg/windows-x86_64/bin')
     const dxcDir = findFirstExisting('vendor/dxc/windows-x86_64')

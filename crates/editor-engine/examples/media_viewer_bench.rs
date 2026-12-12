@@ -311,18 +311,32 @@ fn main() {
     if sweeps_on {
         let a = open(&gpu, &trim_a);
         let b = open(&gpu, &trim_b);
-        let a0 = trim_a.frames / 2;
-        let b0 = trim_b.frames / 2;
-        for (backward, warm) in [
+        let span = SWEEP_TICKS + 8;
+        let configs = [
             (false, Warm::None),
             (true, Warm::None),
             (false, Warm::Completed),
             (true, Warm::Completed),
             (false, Warm::DuringSeeks),
             (true, Warm::DuringSeeks),
-        ] {
-            let offset = sweeps.len() * 400;
-            let s = sweep(&a, &b, a0 + offset, b0 + offset, backward, warm);
+        ];
+        let start_at = |frames: usize, idx: usize, backward: bool| -> usize {
+            let min_start = if backward { span } else { 0 };
+            let max_start = if backward {
+                frames.saturating_sub(1)
+            } else {
+                frames.saturating_sub(span + 1)
+            };
+            if max_start <= min_start {
+                return min_start.min(frames.saturating_sub(1));
+            }
+            let usable = max_start - min_start;
+            min_start + (usable * (idx + 1)) / (configs.len() + 1)
+        };
+        for (idx, (backward, warm)) in configs.into_iter().enumerate() {
+            let a0 = start_at(trim_a.frames, idx, backward);
+            let b0 = start_at(trim_b.frames, idx, backward);
+            let s = sweep(&a, &b, a0, b0, backward, warm);
             eprintln!("{s}");
             sweeps.push(s);
         }

@@ -33,6 +33,9 @@
  *        --max-idle-load=PCT (default 5) --idle-attempts=N (default 40): the idle gate before each timed run
  *        --working-format=float16|float32|both (default float16): the project working format of every workload; a
  *        float32 row is the workload's id with `-fp32`, and `both` runs each workload in float16, then in float32
+ *        --gpu-bound: add `gpu-stack-4k` (4K multi-pass GPU effect stack) to expose GPU bandwidth deltas between
+ *        working formats without being masked by hardware decode/encode
+ *        --only=id1,id2: run only matching workload ids (before the `-fp32` suffix)
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -436,6 +439,7 @@ function makeProject({
   speedCurve,
   motionBlur,
   stabilization,
+  extraEffects,
 }) {
   const sourceDurFrames = Math.max(frames * 2, Math.floor(videoInfo.duration * videoInfo.fps))
   const videoItem = {
@@ -493,6 +497,7 @@ function makeProject({
           params: { amount: 0.18 },
         },
       },
+      ...(extraEffects || []),
     ],
   }
 
@@ -762,6 +767,16 @@ async function main() {
   const x265Runs = parseIntArg('--x265-runs=', Math.min(runs, 3))
   const idleGate = idleGateFromArgs()
   const withStabilization = hasFlag('--with-stabilization')
+  const withGpuBound = hasFlag('--gpu-bound')
+  const onlyArg = argValue('--only=')
+  const onlyIds = onlyArg
+    ? new Set(
+        onlyArg
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+    : null
   const runBaseline = hasFlag('--ffmpeg-baseline')
   const keepTmp = hasFlag('--keep-tmp')
   const mediaArg = argValue('--media=')
@@ -859,6 +874,54 @@ async function main() {
       },
     ]
 
+    if (withGpuBound) {
+      workloads.push({
+        id: 'gpu-stack-4k',
+        title: '4K 10-bit GPU-bound effect stack (color wheels + 2x Gaussian blur + glow + vignette @ 59.94 fps)',
+        frames: 300,
+        project: makeProject({
+          id: 'bench-gpu-stack-4k',
+          width: 3840,
+          height: 2160,
+          frames: 300,
+          videoPath,
+          videoInfo,
+          audioPath,
+          audioDuration,
+          sourceStartFrame,
+          extraEffects: [
+            {
+              id: 'fx-blur-1',
+              enabled: true,
+              effect: {
+                type: 'gpu-effect',
+                gpuEffectType: 'gpu-gaussian-blur',
+                params: { radius: 14, samples: 12 },
+              },
+            },
+            {
+              id: 'fx-glow',
+              enabled: true,
+              effect: {
+                type: 'gpu-effect',
+                gpuEffectType: 'gpu-glow',
+                params: { amount: 0.45, radius: 18, threshold: 0.6 },
+              },
+            },
+            {
+              id: 'fx-blur-2',
+              enabled: true,
+              effect: {
+                type: 'gpu-effect',
+                gpuEffectType: 'gpu-gaussian-blur',
+                params: { radius: 10, samples: 10 },
+              },
+            },
+          ],
+        }),
+      })
+    }
+
     if (withStabilization) {
       const inputColor = argValue('--input-color=') || undefined
       workloads.push({
@@ -903,8 +966,11 @@ async function main() {
       })
     }
 
+    const selectedWorkloads = onlyIds ? workloads.filter((w) => onlyIds.has(w.id)) : workloads
+    assert(selectedWorkloads.length > 0, `No workloads matched --only=${onlyArg}`)
+
     // A float32 row is the same workload with the project's working format set to float32.
-    const rows = workloads.flatMap((w) =>
+    const rows = selectedWorkloads.flatMap((w) =>
       workingFormats.map((workingFormat) =>
         workingFormat === 'float16'
           ? { ...w, workingFormat }

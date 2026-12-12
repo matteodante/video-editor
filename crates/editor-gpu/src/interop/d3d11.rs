@@ -6,7 +6,9 @@ use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::sync::{Arc, Mutex};
 use wgpu_hal::api::Dx12;
-use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE, HMODULE};
+use windows::Win32::Foundation::{
+    CloseHandle, GENERIC_ALL, HANDLE, HMODULE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_1};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
@@ -32,6 +34,7 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter, IDXGIDevice3,
     IDXGIResource1,
 };
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::core::Interface;
 
 fn err(what: impl std::fmt::Display) -> ImportError {
@@ -53,6 +56,25 @@ pub fn device_removed_reason(device: &wgpu::Device) -> Option<String> {
     match unsafe { hal.raw_device().GetDeviceRemovedReason() } {
         Ok(()) => None,
         Err(e) => Some(format!("{e}")),
+    }
+}
+
+fn d3d11_removed_reason(d3d11: &ID3D11Device) -> Option<String> {
+    // SAFETY: only queries the D3D11 device's removed state.
+    match unsafe { d3d11.GetDeviceRemovedReason() } {
+        Ok(()) => None,
+        Err(e) => Some(format!("D3D11 device removed: {e}")),
+    }
+}
+
+struct EventHandle(HANDLE);
+
+impl Drop for EventHandle {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is an owned Win32 event handle created by `CreateEventW`.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
     }
 }
 
@@ -204,6 +226,7 @@ impl Drop for Lent {
 struct SharedFence {
     fence11: ID3D11Fence,
     fence12: ID3D12Fence,
+    d3d11: ID3D11Device,
     last: Mutex<u64>,
 }
 
@@ -220,11 +243,15 @@ impl SharedFence {
         Ok(Self {
             fence11,
             fence12,
+            d3d11: d3d11.clone(),
             last: Mutex::new(0),
         })
     }
 
     fn signal_on(&self, context: &ID3D11DeviceContext4) -> Result<u64, ImportError> {
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(err(why));
+        }
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         let value = *last + 1;
         // SAFETY: the immediate context of the multithread-protected device that opened the fence.
@@ -234,6 +261,9 @@ impl SharedFence {
                 .map_err(|e| err(format!("Signal: {e}")))?;
             context.Flush();
         }
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(err(why));
+        }
         *last = value;
         Ok(value)
     }
@@ -241,6 +271,7 @@ impl SharedFence {
     fn at(&self, value: u64) -> FenceWait {
         FenceWait {
             fence: self.fence12.clone(),
+            d3d11: self.d3d11.clone(),
             value,
         }
     }
@@ -248,15 +279,16 @@ impl SharedFence {
 
 pub struct FenceWait {
     fence: ID3D12Fence,
+    d3d11: ID3D11Device,
     value: u64,
 }
 
-// SAFETY: a free-threaded COM fence.
+// SAFETY: a free-threaded COM fence and multithread-protected D3D11 device.
 unsafe impl Send for FenceWait {}
 
 impl FenceWait {
     pub fn wait(&self) -> Result<(), ImportError> {
-        wait_fence(&self.fence, self.value)
+        wait_fence_with_d3d11(&self.fence, &self.d3d11, self.value)
     }
 }
 
@@ -282,15 +314,54 @@ fn removed_reason(fence: &ID3D12Fence) -> Option<String> {
     }
 }
 
-fn wait_fence(fence: &ID3D12Fence, value: u64) -> Result<(), ImportError> {
+fn wait_fence_with_d3d11(
+    fence: &ID3D12Fence,
+    d3d11: &ID3D11Device,
+    value: u64,
+) -> Result<(), ImportError> {
     if completed(fence)? >= value {
+        if let Some(why) = d3d11_removed_reason(d3d11) {
+            return Err(err(why));
+        }
         return Ok(());
     }
-    // SAFETY: a live fence; a null event makes SetEventOnCompletion return once the value is reached, which a removal
-    // also does (every fence passes), so the value is read again.
-    unsafe { fence.SetEventOnCompletion(value, HANDLE::default()) }
+    if let Some(why) = d3d11_removed_reason(d3d11) {
+        return Err(err(why));
+    }
+    // SAFETY: manual-reset Win32 event closed by `EventHandle::drop`; `SetEventOnCompletion` signals it on completion
+    // or D3D12 device removal, while the 50 ms wait polls D3D11-only removal so a dead D3D11 device never hangs.
+    let event = EventHandle(
+        unsafe { CreateEventW(None, true, false, None) }
+            .map_err(|e| err(format!("CreateEventW: {e}")))?,
+    );
+    unsafe { fence.SetEventOnCompletion(value, event.0) }
         .map_err(|e| err(format!("SetEventOnCompletion: {e}")))?;
-    completed(fence).map(|_| ())
+    loop {
+        let waited = unsafe { WaitForSingleObject(event.0, 50) };
+        if waited == WAIT_OBJECT_0 {
+            completed(fence)?;
+            if let Some(why) = d3d11_removed_reason(d3d11) {
+                return Err(err(why));
+            }
+            return Ok(());
+        }
+        if waited == WAIT_TIMEOUT {
+            if completed(fence)? >= value {
+                if let Some(why) = d3d11_removed_reason(d3d11) {
+                    return Err(err(why));
+                }
+                return Ok(());
+            }
+            if let Some(why) = d3d11_removed_reason(d3d11) {
+                return Err(err(why));
+            }
+            continue;
+        }
+        return Err(err(format!(
+            "WaitForSingleObject(fence) failed ({})",
+            waited.0
+        )));
+    }
 }
 
 fn fence_passed(fence: &ID3D12Fence, value: u64) -> Result<bool, ImportError> {
@@ -300,6 +371,7 @@ fn fence_passed(fence: &ID3D12Fence, value: u64) -> Result<bool, ImportError> {
 pub struct D3d11Bridge {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    queue_submit: Arc<Mutex<()>>,
     d3d12: ID3D12Device,
     d3d11: ID3D11Device,
     context: ID3D11DeviceContext4,
@@ -314,13 +386,17 @@ pub struct D3d11Bridge {
 unsafe fn decoder_device(
     dxgi: &IDXGIAdapter,
     d3d12: &ID3D12Device,
-) -> Result<(ID3D11Device, ID3D11DeviceContext4), ImportError> {
+) -> Result<(ID3D11Device, ID3D11DeviceContext4, Arc<Mutex<()>>), ImportError> {
     let mut cached = DECODER_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(made) = cached.as_mut()
         && made.d3d12 == *d3d12
     {
         made.bridges += 1;
-        return Ok((made.d3d11.clone(), made.context.clone()));
+        return Ok((
+            made.d3d11.clone(),
+            made.context.clone(),
+            Arc::clone(&made.queue_submit),
+        ));
     }
     // SAFETY: COM calls with valid arguments; every failure is returned.
     unsafe {
@@ -347,13 +423,15 @@ unsafe fn decoder_device(
             .cast::<ID3D11Multithread>()
             .map_err(|e| err(format!("ID3D11Multithread: {e}")))?
             .SetMultithreadProtected(true);
+        let queue_submit = Arc::new(Mutex::new(()));
         *cached = Some(DecoderDevice {
             d3d12: d3d12.clone(),
             d3d11: d3d11.clone(),
             context: context.clone(),
+            queue_submit: Arc::clone(&queue_submit),
             bridges: 1,
         });
-        Ok((d3d11, context))
+        Ok((d3d11, context, queue_submit))
     }
 }
 
@@ -412,6 +490,7 @@ struct DecoderDevice {
     d3d12: ID3D12Device,
     d3d11: ID3D11Device,
     context: ID3D11DeviceContext4,
+    queue_submit: Arc<Mutex<()>>,
     bridges: usize,
 }
 
@@ -491,7 +570,7 @@ impl D3d11Bridge {
                 .ok_or_else(|| err("the wgpu device is not DX12"))?
                 .raw_device()
                 .clone();
-            let (d3d11, context) = decoder_device(&dxgi, &d3d12)?;
+            let (d3d11, context, queue_submit) = decoder_device(&dxgi, &d3d12)?;
             let d3d11_done = match SharedFence::new(&d3d12, &d3d11) {
                 Ok(fence) => fence,
                 Err(e) => {
@@ -509,6 +588,7 @@ impl D3d11Bridge {
             Ok(Self {
                 device: device.clone(),
                 queue: queue.clone(),
+                queue_submit,
                 d3d12,
                 d3d11,
                 context,
@@ -637,33 +717,40 @@ impl D3d11Bridge {
             info.width.next_multiple_of(2),
             info.height.next_multiple_of(2),
         );
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(err(why));
+        }
         let slot = self.slot(info.format, size)?;
         // SAFETY: the immediate context of the multithread-protected device; the source slice and the shared texture
         // are both of this device; the box lies inside both. wgpu's queue waits on the D3D12 side of the fence D3D11
-        // signals after the copy.
-        unsafe {
-            self.context.CopySubresourceRegion(
-                &slot.d3d11,
-                0,
-                0,
-                0,
-                0,
-                &source,
-                index,
-                Some(&D3D11_BOX {
-                    left: 0,
-                    top: 0,
-                    front: 0,
-                    right: size.0,
-                    bottom: size.1,
-                    back: 1,
-                }),
-            );
-            let value = self.d3d11_done.signal_on(&self.context)?;
-            self.queue
-                .as_hal::<Dx12>()
-                .ok_or_else(|| err("the wgpu queue is not DX12"))?
-                .add_wait_fence(self.d3d11_done.fence12.clone(), value);
+        // signals after the copy. Holding `queue_submit` only around the copy/signal/wait-fence bind keeps the lock
+        // scoped to D3D12 queue ordering across bridges on the same device.
+        {
+            let _submit_guard = self.queue_submit.lock().unwrap_or_else(|e| e.into_inner());
+            unsafe {
+                self.context.CopySubresourceRegion(
+                    &slot.d3d11,
+                    0,
+                    0,
+                    0,
+                    0,
+                    &source,
+                    index,
+                    Some(&D3D11_BOX {
+                        left: 0,
+                        top: 0,
+                        front: 0,
+                        right: size.0,
+                        bottom: size.1,
+                        back: 1,
+                    }),
+                );
+                let value = self.d3d11_done.signal_on(&self.context)?;
+                self.queue
+                    .as_hal::<Dx12>()
+                    .ok_or_else(|| err("the wgpu queue is not DX12"))?
+                    .add_wait_fence(self.d3d11_done.fence12.clone(), value);
+            }
         }
         // The decoder's surface goes back now, not when wgpu has finished: the copy is recorded on the immediate context
         // FFmpeg's D3D11VA decodes on (it takes the device's own), and D3D11 orders the work of one context, so a decode
@@ -745,7 +832,10 @@ pub struct ExportRing {
     slots: Vec<ExportSlot>,
     next: usize,
     size: (u32, u32),
+    device: wgpu::Device,
     queue: wgpu::Queue,
+    queue_submit: Arc<Mutex<()>>,
+    d3d11: ID3D11Device,
     copy_queue: ID3D12CommandQueue,
     rendered: ID3D12Fence,
     rendered_last: u64,
@@ -992,7 +1082,10 @@ impl D3d11Bridge {
                 slots,
                 next: 0,
                 size,
+                device: self.device.clone(),
                 queue: self.queue.clone(),
+                queue_submit: self.queue_submit.clone(),
+                d3d11: self.d3d11.clone(),
                 copy_queue,
                 rendered: fence()?,
                 rendered_last: 0,
@@ -1011,8 +1104,11 @@ impl D3d11Bridge {
 impl ExportRing {
     pub fn begin(&mut self) -> Result<usize, ImportError> {
         self.tracked()?;
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(self.lose_track(why));
+        }
         let k = self.next;
-        wait_fence(&self.copied.fence12, self.slots[k].copied)?;
+        wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, self.slots[k].copied)?;
         self.next = (k + 1) % self.slots.len();
         Ok(k)
     }
@@ -1034,8 +1130,18 @@ impl ExportRing {
     }
 
     pub fn submit(&mut self, commands: wgpu::CommandBuffer) -> Result<Rendered, ImportError> {
+        self.tracked()?;
+        if let Some(why) = device_removed_reason(&self.device) {
+            return Err(self.lose_track(format!("the GPU device was removed: {why}")));
+        }
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(self.lose_track(why));
+        }
+        let submit_lock = Arc::clone(&self.queue_submit);
+        let _submit_guard = submit_lock.lock().unwrap_or_else(|e| e.into_inner());
         let value = self.rendered_last + 1;
         // SAFETY: the queue is wgpu's DX12 queue; the fence is the ring's, of the same device.
+        // Holding `queue_submit` binds the pending signal fence and raw `Signal` to this `submit` call.
         unsafe {
             self.queue
                 .as_hal::<Dx12>()
@@ -1044,18 +1150,23 @@ impl ExportRing {
         }
         self.queue.submit([commands]);
         // SAFETY: as above; the raw queue is free-threaded, and its signal follows the work submitted before it.
-        unsafe {
+        let submit_outcome = unsafe {
             let queue = self
                 .queue
                 .as_hal::<Dx12>()
                 .ok_or_else(|| err("the wgpu queue is not DX12"))?;
             if queue.remove_signal_fence(&self.submitted) {
-                return Err(err("the export frame's render was not submitted"));
+                Err("the export frame's render was not submitted".to_string())
+            } else {
+                queue
+                    .as_raw()
+                    .Signal(&self.rendered, value)
+                    .map_err(|e| format!("Signal(rendered): {e}"))
             }
-            queue
-                .as_raw()
-                .Signal(&self.rendered, value)
-                .map_err(|e| err(format!("Signal(rendered): {e}")))?;
+        };
+        drop(_submit_guard);
+        if let Err(reason) = submit_outcome {
+            return Err(self.lose_track(reason));
         }
         self.rendered_last = value;
         Ok(Rendered {
@@ -1070,7 +1181,7 @@ impl ExportRing {
             return Err(err("the frame was rendered for another export ring"));
         }
         let slot = &self.slots[k];
-        wait_fence(&self.copied.fence12, slot.copied)?;
+        wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, slot.copied)?;
         let location = |resource: &ID3D12Resource, subresource: u32| D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: the location borrows the resource for the call: the copied pointer sits in a ManuallyDrop, so the
             // reference count is left as it is
@@ -1134,11 +1245,14 @@ impl ExportRing {
     }
 
     pub fn is_copied(&self, copied: u64) -> Result<bool, ImportError> {
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(err(why));
+        }
         fence_passed(&self.copied.fence12, copied)
     }
 
     pub fn wait_copied(&self, copied: u64) -> Result<(), ImportError> {
-        wait_fence(&self.copied.fence12, copied)
+        wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, copied)
     }
 
     pub fn to_encoder<T: NativeSurface>(
@@ -1147,6 +1261,9 @@ impl ExportRing {
         target: &T,
     ) -> Result<FenceWait, ImportError> {
         self.tracked()?;
+        if let Some(why) = d3d11_removed_reason(&self.d3d11) {
+            return Err(self.lose_track(why));
+        }
         let data = target.raw() as *const *mut c_void;
         if data.is_null() {
             return Err(err("the target frame carries no D3D11 texture"));
@@ -1161,7 +1278,7 @@ impl ExportRing {
             )
         };
         let slot = &self.slots[k];
-        wait_fence(&self.copied.fence12, slot.copied)?;
+        wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, slot.copied)?;
         // SAFETY: the immediate context of the multithread-protected device; the wait is on a value the CPU saw pass,
         // so it never holds the context, and tells the driver D3D11's read follows the copy queue's write; the box
         // lies inside both textures.
@@ -1214,14 +1331,18 @@ impl Drop for ExportRing {
     fn drop(&mut self) {
         let unknown = self.untracked.take().or_else(|| {
             self.slots.iter().find_map(|slot| {
-                wait_fence(&self.copied.fence12, slot.copied)
-                    .and_then(|()| wait_fence(&self.d3d11_done.fence12, slot.read))
+                wait_fence_with_d3d11(&self.copied.fence12, &self.d3d11, slot.copied)
+                    .and_then(|()| {
+                        wait_fence_with_d3d11(&self.d3d11_done.fence12, &self.d3d11, slot.read)
+                    })
                     .err()
                     .map(|e| e.to_string())
             })
         });
         let Some(why) = unknown else { return };
-        if removed_reason(&self.copied.fence12).is_some() {
+        if removed_reason(&self.copied.fence12).is_some()
+            || d3d11_removed_reason(&self.d3d11).is_some()
+        {
             return;
         }
         eprintln!(
@@ -1628,7 +1749,12 @@ mod tests {
             fence.Signal(u64::MAX).expect("signalled");
             fence
         };
-        let answer = FenceWait { fence, value: 1 }.wait();
+        let answer = FenceWait {
+            fence,
+            d3d11: bridge.d3d11.clone(),
+            value: 1,
+        }
+        .wait();
         assert!(
             answer.is_err(),
             "a fence at u64::MAX was taken for the copy's completion"

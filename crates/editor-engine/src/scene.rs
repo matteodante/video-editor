@@ -356,6 +356,8 @@ pub trait ClipStageProvider: Send + Sync {
     }
 
     fn set_cache_dir(&self, _dir: Option<std::path::PathBuf>) {}
+
+    fn cancel_prewarm(&self) {}
 }
 
 pub struct VideoKit<'a> {

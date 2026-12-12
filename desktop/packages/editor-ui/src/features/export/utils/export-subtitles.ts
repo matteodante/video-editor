@@ -100,7 +100,7 @@ function hasTranscriptCaptionTrack(item: TimelineItem): boolean {
 
 function isLiveSubtitle(item: TimelineItem, reversedClipIds: Set<string>): boolean {
   if (item.type !== 'subtitle') return false
-  if (item.source.type !== 'transcript') return true
+  if (item.source?.type !== 'transcript') return true
 
   return !reversedClipIds.has(item.source.clipId)
 }

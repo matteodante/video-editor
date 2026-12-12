@@ -256,6 +256,7 @@ fn parse_timing(line_no: usize, line: &str) -> Result<(f64, f64), SubtitleParseE
 
 fn cue(start_seconds: f64, end_seconds: f64, lines: &[&str]) -> SubtitleCue {
     SubtitleCue {
+        id: None,
         start_seconds,
         end_seconds,
         text: lines.join("\n"),
@@ -354,6 +355,7 @@ fn parse_vtt_block(block: &[(usize, &str)]) -> Result<Option<SubtitleCue>, Subti
         .map(|(_, line)| vtt_unescape(line.trim_end()))
         .collect();
     Ok(Some(SubtitleCue {
+        id: None,
         start_seconds: start,
         end_seconds: end,
         text: lines.join("\n"),
@@ -471,6 +473,7 @@ fn parse_ass(text: &str) -> Result<Vec<SubtitleCue>, SubtitleParseError> {
             let start = time(format.start)?;
             let end = time(format.end)?.max(start);
             cues.push(SubtitleCue {
+                id: None,
                 start_seconds: start,
                 end_seconds: end,
                 text: ass_text_to_plain(values[format.text]),
@@ -652,6 +655,7 @@ mod tests {
 
     fn cue(start_seconds: f64, end_seconds: f64, text: &str) -> SubtitleCue {
         SubtitleCue {
+            id: None,
             start_seconds,
             end_seconds,
             text: text.to_owned(),

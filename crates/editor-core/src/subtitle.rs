@@ -9,6 +9,7 @@ pub use interchange::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubtitleCue {
+    pub id: Option<String>,
     pub start_seconds: f64,
     pub end_seconds: f64,
     pub text: String,
@@ -17,6 +18,8 @@ pub struct SubtitleCue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubtitleSegment {
     pub cues: Vec<SubtitleCue>,
+    pub source: Option<crate::project::MetadataValue>,
+    pub source_label: Option<String>,
     pub font_family: String,
     pub font_size: f64,
     pub font_weight: u16,
@@ -373,11 +376,14 @@ mod tests {
     fn parses_inline_markup_and_ass_alignment() {
         let seg = SubtitleSegment {
             cues: vec![SubtitleCue {
+                id: None,
                 start_seconds: 1.0,
                 end_seconds: 3.0,
                 text: r##"{\an8}Hello <b>bold</b> and <font color="#ff00aa"><i>pink</i></font>"##
                     .into(),
             }],
+            source: None,
+            source_label: None,
             font_family: "Inter".to_owned(),
             font_size: 48.0,
             font_weight: 400,
@@ -411,10 +417,13 @@ mod tests {
         // At 29.97 (30000/1001), frame 3000 is exactly 100.1s (whereas 3000 / 29.97 = 100.1001001s).
         let seg = SubtitleSegment {
             cues: vec![SubtitleCue {
+                id: None,
                 start_seconds: 100.10005,
                 end_seconds: 102.0,
                 text: "Later".into(),
             }],
+            source: None,
+            source_label: None,
             font_family: "Inter".to_owned(),
             font_size: 40.0,
             font_weight: 400,
@@ -442,16 +451,19 @@ mod tests {
     fn find_active_cue_handles_overlapping_multi_speaker_cues() {
         let cues = vec![
             SubtitleCue {
+                id: None,
                 start_seconds: 0.0,
                 end_seconds: 10.0,
                 text: "Speaker A long".into(),
             },
             SubtitleCue {
+                id: None,
                 start_seconds: 2.0,
                 end_seconds: 4.0,
                 text: "Speaker B interjection".into(),
             },
             SubtitleCue {
+                id: None,
                 start_seconds: 12.0,
                 end_seconds: 15.0,
                 text: "Speaker C later".into(),
@@ -475,10 +487,13 @@ mod tests {
     fn parses_vtt_class_voice_and_timestamp_markup_cleanly() {
         let seg = SubtitleSegment {
             cues: vec![SubtitleCue {
+                id: None,
                 start_seconds: 0.0,
                 end_seconds: 5.0,
                 text: "<v.loud Alice>Hi <c.yellow>there</c> <00:00:01.250><b>world</b></v>".into(),
             }],
+            source: None,
+            source_label: None,
             font_family: "Inter".to_owned(),
             font_size: 40.0,
             font_weight: 400,
@@ -512,6 +527,7 @@ mod tests {
 
         let utf8_seg = SubtitleSegment {
             cues: vec![SubtitleCue {
+                id: None,
                 start_seconds: 0.0,
                 end_seconds: 5.0,
                 text: r#"{\€}<c.schön.add>Hallo</c> <font color="éa">Welt</font>"#.into(),

@@ -357,6 +357,7 @@ async function launchApp({ runDir, label, isolatePrefixes, scrub, seed, helpers 
   for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true })
   seed?.(dirs)
   const env = { ...process.env, ...dirs }
+  delete env.ELECTRON_RUN_AS_NODE
   const lib = ffmpegLibDir()
   if (lib) {
     env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH ? `${lib}${path.delimiter}${env.DYLD_LIBRARY_PATH}` : lib

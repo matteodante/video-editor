@@ -81,6 +81,22 @@ describe('captionItemCues', () => {
 
     expect(captionItemCues(items, tracks, 30)).toEqual([])
   })
+
+  it('coalesces touching identical cues split across adjacent subtitle segments while keeping separated repeats', () => {
+    const items = [
+      subtitle('s1', 0, 30, [{ id: 'c1', startSeconds: 0.5, endSeconds: 1.0, text: 'Split line' }]),
+      subtitle('s2', 30, 15, [{ id: 'c1', startSeconds: 0, endSeconds: 0.5, text: 'Split line' }]),
+      subtitle('s3', 45, 30, [
+        { id: 'c1', startSeconds: 0, endSeconds: 0.4, text: 'Split line' },
+        { id: 'c2', startSeconds: 0.8, endSeconds: 1.0, text: 'Split line' },
+      ]),
+    ]
+
+    expect(captionItemCues(items, tracks, 30)).toEqual([
+      { start: 0.5, end: 1.9, text: 'Split line' },
+      { start: 2.3, end: 2.5, text: 'Split line' },
+    ])
+  })
 })
 
 describe('buildImportedCaptions', () => {

@@ -133,6 +133,10 @@ pub fn poll_and_trim_after_close(device: Option<wgpu::Device>) {
     platform::post_close_cleanup();
 }
 
+pub fn device_removed_reason(device: &wgpu::Device) -> Option<String> {
+    platform::device_removed_reason(device)
+}
+
 pub struct Planes {
     pub luma: Plane,
     pub chroma: Plane,

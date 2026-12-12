@@ -379,7 +379,7 @@ impl Maker for ProjectMaker<'_> {
                 if self.picture_paths.get(&id) == Some(&file) && self.pictures.contains_key(&id) {
                     continue;
                 }
-                if let Ok((rgba, dim)) = editor_media::picture::read_png(&file) {
+                if let Ok((rgba, dim)) = editor_media::picture::read_picture(&file) {
                     let pic = Picture::upload(self.device, self.queue, &rgba, dim);
                     self.pictures.insert(id.clone(), (pic, dim));
                     self.picture_paths.insert(id, file);

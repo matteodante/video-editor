@@ -193,7 +193,7 @@ class SubtitleSidecarService {
 
 function isSubtitleForClip(item: TimelineItem, clipIds: ReadonlySet<string>): boolean {
   if (item.type === 'subtitle') {
-    return item.source.type === 'embedded-subtitles' && clipIds.has(item.source.clipId)
+    return item.source?.type === 'embedded-subtitles' && clipIds.has(item.source.clipId)
   }
   if (item.type !== 'text') return false
   const source = item.captionSource

@@ -815,7 +815,7 @@ fn render(
                     let file = resolved_media.get(media_id).ok_or_else(|| {
                         format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
                     })?;
-                    let (rgba, size) = editor_media::picture::read_png(file)?;
+                    let (rgba, size) = editor_media::picture::read_picture(file)?;
                     pictures.insert(
                         media_id.clone(),
                         (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),

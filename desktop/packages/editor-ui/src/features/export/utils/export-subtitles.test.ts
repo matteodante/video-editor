@@ -90,6 +90,45 @@ describe('export subtitles', () => {
     expect(itemIds(c)).toEqual(['title'])
   })
 
+  it('sidecar coalesces touching identical cues split across adjacent subtitle segments', () => {
+    const c = {
+      fps: 30,
+      durationInFrames: 120,
+      tracks: [
+        {
+          id: 'captions',
+          items: [
+            {
+              id: 's1',
+              type: 'subtitle',
+              trackId: 'captions',
+              from: 0,
+              durationInFrames: 30,
+              source: { type: 'transcript', clipId: 'clip' },
+              cues: [{ id: 'c1', startSeconds: 0.5, endSeconds: 1.0, text: 'Split cue' }],
+            },
+            {
+              id: 's2',
+              type: 'subtitle',
+              trackId: 'captions',
+              from: 30,
+              durationInFrames: 30,
+              source: { type: 'transcript', clipId: 'clip' },
+              cues: [
+                { id: 'c1', startSeconds: 0, endSeconds: 0.5, text: 'Split cue' },
+                { id: 'c2', startSeconds: 0.8, endSeconds: 1.0, text: 'Split cue' },
+              ],
+            },
+          ],
+        },
+      ],
+    } as unknown as CompositionInputProps
+    expect(prepareSubtitleExport('sidecar', c).sidecarCues).toEqual([
+      { start: 0.5, end: 1.5, text: 'Split cue' },
+      { start: 1.8, end: 2.0, text: 'Split cue' },
+    ])
+  })
+
   it('leaves subtitle and textRole=caption items out of a native payload, keeping plain text titles (#56)', () => {
     const transcript = { id: 's1', type: 'subtitle', source: { type: 'transcript', clipId: 'c1' } }
     const imported = { id: 's2', type: 'subtitle', source: { type: 'subtitle-import', fileName: 'a.srt' } }

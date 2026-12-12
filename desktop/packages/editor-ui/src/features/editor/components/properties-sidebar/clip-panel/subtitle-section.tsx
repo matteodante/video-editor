@@ -338,11 +338,11 @@ const SingleSubtitleSegmentEditor = memo(function SingleSubtitleSegmentEditor({
   )
 
   const sourceLabel =
-    segment.source.type === 'embedded-subtitles'
+    segment.source?.type === 'embedded-subtitles'
       ? (segment.source.trackName ??
         segment.source.language ??
         i18n.t('editor.subtitleSection.trackLabel', { number: segment.source.trackNumber }))
-      : segment.source.type === 'subtitle-import'
+      : segment.source?.type === 'subtitle-import'
         ? segment.source.fileName
         : i18n.t('editor.subtitleSection.transcript')
 

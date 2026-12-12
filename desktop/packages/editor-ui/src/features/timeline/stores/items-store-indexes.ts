@@ -393,7 +393,7 @@ function buildReplaceableCaptionClipIds(
       continue
     }
 
-    if (item.type === 'subtitle' && item.source.type === 'transcript' && item.source.clipId) {
+    if (item.type === 'subtitle' && item.source?.type === 'transcript' && item.source.clipId) {
       ids.add(item.source.clipId)
       continue
     }

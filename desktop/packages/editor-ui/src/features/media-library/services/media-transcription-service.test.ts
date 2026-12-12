@@ -479,4 +479,51 @@ describe('runMediaTranscriptionJob through the native engine', () => {
     expect(invalidated).toBe(true)
     expect(changedIds).toContain('m1')
   })
+
+  it('breaks caption segments at sentence punctuation even on short utterances', async () => {
+    const job = runMediaTranscriptionJob('m1')
+    const call = await nextTranscribeCall(0)
+    call.resolve({
+      language: 'en',
+      segments: [
+        {
+          text: 'Recording. All recordings.',
+          start: 0,
+          end: 1.5,
+          words: [
+            { text: 'Recording.', start: 0.0, end: 0.4, confidence: 0.9 },
+            { text: 'All', start: 0.45, end: 0.7, confidence: 0.9 },
+            { text: 'recordings.', start: 0.7, end: 1.2, confidence: 0.9 },
+          ],
+        },
+      ],
+    })
+    await job
+    const saved = stored.get('m1')!
+    expect(saved.segments.map((s) => s.text)).toEqual(['Recording.', 'All recordings.'])
+  })
+
+  it('does not rebalance a single trailing word across a sentence boundary', async () => {
+    const job = runMediaTranscriptionJob('m1')
+    const call = await nextTranscribeCall(0)
+    call.resolve({
+      language: 'en',
+      segments: [
+        {
+          text: 'This is done. Thanks.',
+          start: 0,
+          end: 1.4,
+          words: [
+            { text: 'This', start: 0.0, end: 0.3, confidence: 0.9 },
+            { text: 'is', start: 0.3, end: 0.5, confidence: 0.9 },
+            { text: 'done.', start: 0.5, end: 0.9, confidence: 0.9 },
+            { text: 'Thanks.', start: 0.95, end: 1.4, confidence: 0.9 },
+          ],
+        },
+      ],
+    })
+    await job
+    const saved = stored.get('m1')!
+    expect(saved.segments.map((s) => s.text)).toEqual(['This is done.', 'Thanks.'])
+  })
 })

@@ -89,7 +89,6 @@ const logger = createLogger('MediaTranscriptionService')
 const MAX_TRANSCRIPT_CAPTION_CHARS = 42
 const MAX_TRANSCRIPT_CAPTION_WORDS = 8
 const MAX_TRANSCRIPT_CAPTION_SECONDS = 2.2
-const PREFERRED_TRANSCRIPT_CAPTION_SECONDS = 1.4
 const MIN_TRANSCRIPT_CAPTION_WORDS = 2
 const TRANSCRIPT_CAPTION_BREAK_GAP_SECONDS = 0.18
 const TRANSCRIPT_CAPTION_TIMING_VERSION = 4
@@ -270,7 +269,6 @@ function shouldBreakTranscriptCaption(
   if (!first || !previous) return false
 
   const nextText = joinTranscriptWords([...currentWords, nextWord].map((word) => word.text))
-  const currentDuration = previous.end - first.start
   const nextDuration = nextWord.end - first.start
   const gap = nextWord.start - previous.end
 
@@ -288,10 +286,7 @@ function shouldBreakTranscriptCaption(
   ) {
     return true
   }
-  if (
-    currentDuration >= PREFERRED_TRANSCRIPT_CAPTION_SECONDS &&
-    SENTENCE_END_PATTERN.test(previous.text)
-  ) {
+  if (SENTENCE_END_PATTERN.test(previous.text)) {
     return true
   }
 
@@ -351,7 +346,11 @@ function segmentTranscriptForCaptions(
 
   const trailingGroup = captionWordGroups.at(-1)
   const previousGroup = captionWordGroups.at(-2)
-  if (trailingGroup?.length === 1 && previousGroup) {
+  if (
+    trailingGroup?.length === 1 &&
+    previousGroup &&
+    !SENTENCE_END_PATTERN.test(previousGroup.at(-1)!.text)
+  ) {
     if (previousGroup.length >= 3) {
       const shortenedPreviousGroup = previousGroup.slice(0, -1)
       const rebalancedTrailingGroup = [previousGroup.at(-1)!, ...trailingGroup]

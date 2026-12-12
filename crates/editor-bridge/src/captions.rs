@@ -50,6 +50,7 @@ pub fn subtitles_write(cues: Vec<SubtitleCueJs>, format: String) -> Result<Strin
     let cues: Vec<SubtitleCue> = cues
         .into_iter()
         .map(|c| SubtitleCue {
+            id: None,
             start_seconds: c.start,
             end_seconds: c.end,
             text: c.text,

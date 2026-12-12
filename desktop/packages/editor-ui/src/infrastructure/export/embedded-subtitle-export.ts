@@ -51,5 +51,17 @@ export function buildSubtitleCues(composition: CompositionInputProps): SubtitleC
   }
 
   cues.sort((a, b) => a.start - b.start || a.end - b.end)
-  return cues
+
+  // Cutting a clip splits any subtitle cue spanning the cut across touching pieces; merge those
+  // seamless fragments back into one cue while keeping intentional repeats separated by a gap.
+  const merged: SubtitleCue[] = []
+  for (const cue of cues) {
+    const prev = merged[merged.length - 1]
+    if (prev && cue.start <= prev.end + 0.005 && prev.text.trim() === cue.text.trim()) {
+      merged[merged.length - 1] = { ...prev, end: Math.max(prev.end, cue.end) }
+    } else {
+      merged.push(cue)
+    }
+  }
+  return merged
 }

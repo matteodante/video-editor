@@ -3,8 +3,9 @@ use super::super::{
     types::{MaskShapeKind, MaskVertex, TriangleDirection},
 };
 use super::helpers::{
-    css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, number, object, parse_mask_vertices,
-    parse_vertex_list, path_vertices_to_value, required_number, string, warn_unknown_keys,
+    css_colour_alpha, flag, hex_colour, hex_rgb, hex_rgba, metadata_to_value, number, object,
+    parse_mask_vertices, parse_vertex_list, path_vertices_to_value, required_number, string,
+    to_metadata, warn_unknown_keys,
 };
 use crate::shape::{ShapeLinearGradient, ShapeStyle};
 use crate::subtitle::{SubtitleCue, SubtitleSegment};
@@ -1045,6 +1046,7 @@ pub(super) fn subtitle_segment(
     if let Some(list) = map.get("cues").and_then(Value::as_array) {
         for entry in list {
             let obj = object(entry, &format!("{what}'s cue"))?;
+            let id = obj.get("id").and_then(Value::as_str).map(str::to_owned);
             let start = required_number(obj, "startSeconds", what)?;
             let end = required_number(obj, "endSeconds", what)?;
             let text = obj
@@ -1053,14 +1055,22 @@ pub(super) fn subtitle_segment(
                 .unwrap_or_default()
                 .to_owned();
             cues.push(SubtitleCue {
+                id,
                 start_seconds: start,
                 end_seconds: end,
                 text,
             });
         }
     }
+    let source = map.get("source").filter(|v| !v.is_null()).map(to_metadata);
+    let source_label = map
+        .get("sourceLabel")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     Ok(SubtitleSegment {
         cues,
+        source,
+        source_label,
         font_family: family,
         font_size: base.font_size,
         font_weight: base.font_weight,
@@ -1422,17 +1432,26 @@ pub(super) fn write_subtitle_content(m: &mut Map<String, Value>, sub: &SubtitleS
             }),
         );
     }
+    if let Some(source) = &sub.source {
+        m.insert("source".into(), metadata_to_value(source));
+    }
+    if let Some(label) = &sub.source_label {
+        m.insert("sourceLabel".into(), Value::String(label.clone()));
+    }
     m.insert(
         "cues".into(),
         Value::Array(
             sub.cues
                 .iter()
                 .map(|c| {
-                    json!({
-                        "startSeconds": c.start_seconds,
-                        "endSeconds": c.end_seconds,
-                        "text": c.text,
-                    })
+                    let mut cue = Map::new();
+                    if let Some(id) = &c.id {
+                        cue.insert("id".into(), Value::String(id.clone()));
+                    }
+                    cue.insert("startSeconds".into(), json!(c.start_seconds));
+                    cue.insert("endSeconds".into(), json!(c.end_seconds));
+                    cue.insert("text".into(), Value::String(c.text.clone()));
+                    Value::Object(cue)
                 })
                 .collect(),
         ),

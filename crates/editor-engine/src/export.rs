@@ -638,6 +638,17 @@ pub fn export_project_with_hooks(
     )
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn check_gpu_device_lost(gpu: &Gpu) -> Result<(), String> {
+    if let Some(reason) = editor_gpu::interop::device_removed_reason(&gpu.device) {
+        return Err(format!("the GPU device was removed: {reason}"));
+    }
+    if Gpu::shared_lost() {
+        return Err("the GPU device was lost during export".into());
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_alpha_hooks(
     gpu: &Gpu,
@@ -876,7 +887,7 @@ pub fn export_project_with_alpha_hooks(
         let mut pictures = HashMap::new();
         for (id, file) in files {
             if editor_media::picture::is_picture(&file) {
-                let (rgba, dim) = editor_media::picture::read_png(&file)?;
+                let (rgba, dim) = editor_media::picture::read_picture(&file)?;
                 pictures.insert(
                     id,
                     (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
@@ -1196,6 +1207,17 @@ pub fn export_project_with_alpha_hooks(
                     "export cancelled".into(),
                 ));
             }
+            if let Err(e) = check_gpu_device_lost(gpu) {
+                return Err(abort_cleanup(
+                    videos,
+                    in_flight,
+                    ready_tx,
+                    recycle_rx,
+                    &enc_cancel,
+                    enc_thread,
+                    e,
+                ));
+            }
             while in_flight.len() >= platform::DEPTH {
                 if let Err(e) = flush_completed(
                     &mut pipeline,
@@ -1473,7 +1495,7 @@ fn export_rgba_pipeline(
     let mut pictures = HashMap::new();
     for (id, file) in files {
         if editor_media::picture::is_picture(&file) {
-            let (rgba, dim) = editor_media::picture::read_png(&file)?;
+            let (rgba, dim) = editor_media::picture::read_picture(&file)?;
             pictures.insert(
                 id,
                 (Picture::upload(&gpu.device, &gpu.queue, &rgba, dim), dim),
@@ -1708,6 +1730,10 @@ fn export_rgba_pipeline(
         if cancel.load(Ordering::Acquire) {
             videos.abandon();
             return Err(abort_sw(&mut enc_channel, "export cancelled".into()));
+        }
+        if let Err(e) = check_gpu_device_lost(gpu) {
+            videos.abandon();
+            return Err(abort_sw(&mut enc_channel, e));
         }
         compositor.pool().advance_frame();
         let mut commands = gpu.device.create_command_encoder(&Default::default());

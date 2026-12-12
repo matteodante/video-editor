@@ -128,6 +128,7 @@ function ffmpegLibDir() {
 
 function runtimeEnv(extra) {
   const env = { ...process.env, ...extra }
+  delete env.ELECTRON_RUN_AS_NODE
   const lib = ffmpegLibDir()
   if (lib) {
     env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH ? `${lib}${path.delimiter}${env.DYLD_LIBRARY_PATH}` : lib
@@ -847,7 +848,7 @@ async function run() {
       ],
       metadata: { width: 640, height: 360, fps: FPS },
       items: [
-        { ...videoItem('clip-r', 0, 30, 0, 'Clip R'), isReversed: true, motionBlur: { shutterDegrees: 180 } },
+        { ...videoItem('clip-r', 0, 30, 0, 'Clip R'), look: { id: 'bad-look', intensity: 'invalid' } },
         videoItem('clip-s', 30, 30, 20, 'Clip S'),
       ],
     })
@@ -1064,7 +1065,7 @@ async function switchProject(ctx, id) {
 }
 
 /**
- * The project with an unsupported clip combination (reversed + motionBlur), which the engine's project reader refuses:
+ * The project with an invalid item property (`look.intensity`), which the engine's project reader refuses:
  * the notice, the refused ripple and insert, deleting the clip from the notice, then a ripple that survives save and reopen.
  */
 async function refusedProject(ctx, refusedFile) {
@@ -1076,13 +1077,13 @@ async function refusedProject(ctx, refusedFile) {
   await switchProject(ctx, 'refused')
   const shown = await waitFor('refusal notice', notice, 15000).catch(() => null)
   await shot('refused-notice')
-  check('a refused project shows the notice with the reader\'s reason and the clip it names', shown && /isReversed/.test(shown.reason ?? '') && /Clip R/.test(shown.reason ?? ''), shown)
+  check('a refused project shows the notice with the reader\'s reason and the clip it names', shown && /look\.intensity/.test(shown.reason ?? '') && /Clip R/.test(shown.reason ?? ''), shown)
 
   // The UI may run in any locale: a refusal is the new toast that carries the reader's own (English) reason.
   const refusalToast = async (label, action) => {
     const before = new Set(await toasts(cdp))
     const result = await action()
-    const toast = await waitFor(label, async () => (await toasts(cdp)).find((t) => !before.has(t) && /isReversed.*`clip-r`/.test(t)), 5000).catch(() => null)
+    const toast = await waitFor(label, async () => (await toasts(cdp)).find((t) => !before.has(t) && /`clip-r`.*look\.intensity/.test(t)), 5000).catch(() => null)
     return { result, toast }
   }
   const { result: clipS, toast: rippleToast } = await refusalToast('ripple refusal toast', () => rippleEndDrag(cdp, 'clip-s', 30, -4))

@@ -241,6 +241,7 @@ pub struct Playback<P: FramePresenter> {
     audio_doc: Mutex<Option<AudioDoc>>,
     reverse_audio: Mutex<Option<ReverseAudio>>,
     gop_state: Option<gop_cache::SharedGopState>,
+    stage_provider: Option<Arc<dyn ClipStageProvider>>,
 }
 
 type AudioDoc = (Arc<AudioPlan>, HashMap<String, PathBuf>);

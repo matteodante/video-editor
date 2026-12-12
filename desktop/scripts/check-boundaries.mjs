@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -488,9 +488,11 @@ function sources(dir) {
   if (!existsSync(dir)) return []
   const out = []
   for (const name of readdirSync(dir)) {
-    if (['node_modules', 'out', 'target', 'vendor', 'dist'].includes(name)) continue
+    if (['.git', 'node_modules', 'out', 'target', 'vendor', 'dist'].includes(name)) continue
     const full = path.join(dir, name)
-    if (statSync(full).isDirectory()) out.push(...sources(full))
+    const st = lstatSync(full)
+    if (st.isSymbolicLink()) continue
+    if (st.isDirectory()) out.push(...sources(full))
     else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(name)) out.push(full)
   }
   return out

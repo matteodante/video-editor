@@ -63,7 +63,7 @@ pub fn render_project_frame(
                     let file = resolved_media.get(media_id).ok_or_else(|| {
                         reason(format!("the media `{media_id}` has no file path"))
                     })?;
-                    let (rgba, size) = editor_media::picture::read_png(file).map_err(reason)?;
+                    let (rgba, size) = editor_media::picture::read_picture(file).map_err(reason)?;
                     pictures.insert(
                         media_id.clone(),
                         (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),

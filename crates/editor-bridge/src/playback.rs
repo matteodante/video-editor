@@ -212,7 +212,7 @@ fn prepare_media_for_setup(
     let mut pictures: HashMap<String, PictureEntry> = HashMap::new();
     for (id, file) in merged {
         if editor_media::picture::is_picture(&file) {
-            if let Ok(decoded) = editor_media::picture::read_png(&file) {
+            if let Ok(decoded) = editor_media::picture::read_picture(&file) {
                 pictures.insert(id, decoded);
             }
         } else {
@@ -307,7 +307,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     for (id, file) in merged {
         let file = PathBuf::from(file);
         if editor_media::picture::is_picture(&file) {
-            if let Ok(decoded) = editor_media::picture::read_png(&file) {
+            if let Ok(decoded) = editor_media::picture::read_picture(&file) {
                 pictures.insert(id, decoded);
             }
         } else {

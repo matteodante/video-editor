@@ -1221,7 +1221,46 @@ fn reads_the_css_colours_caption_styles_write_and_writes_hex_back() {
     assert!(reread.layers_at(0).iter().any(
         |l| matches!(&l.content, Content::Subtitle(s) if s.background == Some([0, 0, 0, 140]))
     ));
+}
 
+#[test]
+fn subtitle_segment_round_trips_source_label_and_cue_ids() {
+    let subtitle = r##"{"id": "cap", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "subtitle",
+        "source": {"type": "transcript", "mediaId": "m-1", "clipId": "v-1"},
+        "sourceLabel": "Transcript",
+        "cues": [{"id": "cue-1", "startSeconds": 0, "endSeconds": 1.25, "text": "Hello"}],
+        "fontFamily": "Inter", "fontSize": 32, "color": "#ffffff",
+        "transform": {"x": 0, "y": 0, "width": 200, "height": 60}}"##;
+    let parsed = Project::parse(&project(subtitle, "")).unwrap();
+    let json = parsed.to_json().unwrap();
+    let reread = Project::parse(&json).unwrap();
+    let Content::Subtitle(sub) = &reread.timeline.layers[0].content else {
+        panic!("expected subtitle layer");
+    };
+    assert_eq!(sub.source_label.as_deref(), Some("Transcript"));
+    assert_eq!(sub.cues.len(), 1);
+    assert_eq!(sub.cues[0].id.as_deref(), Some("cue-1"));
+    assert_eq!(
+        sub.source,
+        Some(MetadataValue::Object(
+            [
+                ("clipId".to_owned(), MetadataValue::String("v-1".into())),
+                ("mediaId".to_owned(), MetadataValue::String("m-1".into())),
+                (
+                    "type".to_owned(),
+                    MetadataValue::String("transcript".into())
+                ),
+            ]
+            .into_iter()
+            .collect()
+        ))
+    );
+    assert!(json.contains("\"sourceLabel\""));
+    assert!(json.contains("\"cue-1\""));
+}
+
+#[test]
+fn rejects_invalid_css_colours_in_background() {
     for bad in [
         "rgba(0, 0, 0, 2)",
         "rgb(300, 0, 0)",

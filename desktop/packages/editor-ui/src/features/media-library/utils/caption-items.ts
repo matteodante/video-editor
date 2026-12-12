@@ -356,7 +356,7 @@ function isGeneratedCaptionSegmentItem(
 ): item is SubtitleSegmentItem & { source: ClipBoundSubtitleSegmentSource } {
   if (item.type !== 'subtitle') return false
   const source = item.source
-  if (source.type !== 'transcript' && source.type !== 'embedded-subtitles') return false
+  if (!source || (source.type !== 'transcript' && source.type !== 'embedded-subtitles')) return false
   return source.clipId.length > 0 && source.mediaId.length > 0
 }
 
@@ -780,7 +780,7 @@ export function appendVirtualTranscriptCaptionTrack(
       }
       if (
         item.type === 'subtitle' &&
-        (item.source.type === 'transcript' || item.source.type === 'embedded-subtitles')
+        (item.source?.type === 'transcript' || item.source?.type === 'embedded-subtitles')
       ) {
         return !reversedClipIds.has(item.source.clipId)
       }
