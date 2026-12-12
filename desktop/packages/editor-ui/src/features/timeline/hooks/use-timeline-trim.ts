@@ -918,6 +918,36 @@ function commitTrimStateToStore(itemId: string, state: TrimState): Promise<void>
   return undefined
 }
 
+/**
+ * Holds the dragged clip at its dropped edge inside `useLinkedEditPreviewStore` while an async
+ * non-ripple session trim is in flight, preventing a 1-frame snap-back when `isTrimming` clears.
+ */
+export function holdTrimmedItemPreviewAfterMouseUp(options: {
+  pending: Promise<unknown> | undefined
+  handle: TrimHandle | null
+  deltaFrames: number
+  isRippleEdit: boolean
+  itemBeforeCommit: TimelineItem
+  itemAfterCommit: TimelineItem
+  fps: number
+}): void {
+  const { pending, handle, deltaFrames, isRippleEdit, itemBeforeCommit, itemAfterCommit, fps } =
+    options
+  if (!pending || !handle || deltaFrames === 0 || isRippleEdit) return
+  const awaitsAsyncProjection =
+    itemAfterCommit.from === itemBeforeCommit.from &&
+    itemAfterCommit.durationInFrames === itemBeforeCommit.durationInFrames
+  if (!awaitsAsyncProjection) return
+  const currentUpdate =
+    handle === 'end'
+      ? applyTrimEndPreview(itemBeforeCommit, deltaFrames, fps)
+      : applyTrimStartPreview(itemBeforeCommit, deltaFrames, fps)
+  const existing = Object.values(useLinkedEditPreviewStore.getState().updatesById).filter(
+    (update) => update.id !== itemBeforeCommit.id,
+  )
+  useLinkedEditPreviewStore.getState().setUpdates([...existing, currentUpdate])
+}
+
 function clearTrimPreviews(): void {
   useRollingEditPreviewStore.getState().clearPreview()
   useRippleEditPreviewStore.getState().clearPreview()
@@ -1200,8 +1230,19 @@ export function useTimelineTrim(
   )
 
   const handleMouseUp = useCallback(() => {
-    if (!trimStateRef.current.isTrimming) return
-    const pending = commitTrimStateToStore(item.id, trimStateRef.current)
+    const state = trimStateRef.current
+    if (!state.isTrimming) return
+    const itemBeforeCommit = getItemFromStore()
+    const pending = commitTrimStateToStore(item.id, state)
+    holdTrimmedItemPreviewAfterMouseUp({
+      pending,
+      handle: state.handle,
+      deltaFrames: state.currentDelta,
+      isRippleEdit: state.isRippleEdit,
+      itemBeforeCommit,
+      itemAfterCommit: getItemFromStore(),
+      fps,
+    })
     clearEditPreviewsAfter(dragGenerationRef.current, pending, clearTrimPreviews)
 
     setActiveSnapTarget(null)
@@ -1228,7 +1269,7 @@ export function useTimelineTrim(
       destroyTransitionAtHandle: false,
       trimmedItemIds: [],
     })
-  }, [item.id, setActiveSnapTarget, setDragState])
+  }, [fps, getItemFromStore, item.id, setActiveSnapTarget, setDragState])
 
   useEffect(() => {
     if (trimState.isTrimming) {
@@ -1262,13 +1303,21 @@ export function useTimelineTrim(
         coalescedMouseMove.cancel()
         window.removeEventListener('keydown', handleKeyDown)
         window.removeEventListener('keyup', handleKeyUp)
-        useRollingEditPreviewStore.getState().clearPreview()
-        useTransitionBreakPreviewStore.getState().clearPreview()
-        useLinkedEditPreviewStore.getState().clear()
         magneticSnapTargetsRef.current = []
       }
     }
   }, [trimState.isTrimming, handleMouseMove, handleMouseUp])
+
+  useEffect(
+    () => () => {
+      if (trimStateRef.current.isTrimming) {
+        clearTrimPreviews()
+        useSelectionStore.getState().setDragState(null)
+      }
+      magneticSnapTargetsRef.current = []
+    },
+    [],
+  )
 
   const handleTrimStart = useCallback(
     (

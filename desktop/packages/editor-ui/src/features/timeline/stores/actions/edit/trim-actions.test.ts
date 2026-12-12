@@ -11,6 +11,7 @@ import { onDomainEvent } from '@/shared/utils/domain-events'
 import { i18nReady } from '@/i18n'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
+import { useSelectionStore } from '@/shared/state/selection'
 import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from '../../../test-helpers'
 import { useItemsStore } from '../../items-store'
 import { useSessionStore } from '../../session-store'
@@ -386,5 +387,116 @@ describe('trim actions dispatch session commands', () => {
       ['c1', 20],
       ['c1a', 20],
     ])
+  })
+
+  it('serializes rapid double splitItem clicks on the same clip, preserves concurrent user selection, and rolls back refused edgeTrim', async () => {
+    type SplitCmd = Extract<EditorCommand, { op: 'splitItems' }>
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'c1', trackId: 'v1', from: 0, durationInFrames: 90, mediaId: 'm1', sourceStart: 0, sourceEnd: 90, sourceDuration: 300 }),
+      makeTimelineVideoItem({ id: 'other', trackId: 'v2', from: 0, durationInFrames: 90, mediaId: 'm1', sourceStart: 0, sourceEnd: 90, sourceDuration: 300 }),
+    ])
+    useSelectionStore.getState().selectItems(['c1'])
+
+    let liveItems: Array<Record<string, unknown>> = [
+      { id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 90, mediaId: 'm1', sourceStart: 0, sourceEnd: 90, sourceFps: 30, sourceDuration: 300, speed: 1 },
+      { id: 'other', type: 'video', trackId: 'v2', from: 0, durationInFrames: 90, mediaId: 'm1', sourceStart: 0, sourceEnd: 90, sourceFps: 30, sourceDuration: 300, speed: 1 },
+    ]
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const sent: SplitCmd[] = []
+    let rev = 1
+
+    const bridge = {
+      applyCommand: async (command: EditorCommand) => {
+        const splitCmd = command as SplitCmd
+        sent.push(splitCmd)
+        if (sent.length === 1) await firstGate
+        const cut = splitCmd.cuts[0]!
+        const next: Array<Record<string, unknown>> = []
+        for (const item of liveItems) {
+          if (item.id === cut.itemId) {
+            const from = Number(item.from)
+            const dur = Number(item.durationInFrames)
+            const leftDur = cut.frame - from
+            const rightDur = dur - leftDur
+            next.push({ ...item, durationInFrames: leftDur, sourceEnd: Number(item.sourceStart) + leftDur })
+            next.push({
+              ...item,
+              id: cut.newItemId!,
+              from: cut.frame,
+              durationInFrames: rightDur,
+              sourceStart: Number(item.sourceStart) + leftDur,
+            })
+          } else {
+            next.push(item)
+          }
+        }
+        liveItems = next
+        rev += 1
+        return {
+          revision: rev,
+          command: 'splitItems',
+          compositionId: null,
+          changes: ['items'],
+          affectedItemIds: [cut.itemId, cut.newItemId!],
+          affectedFrameRanges: [],
+        }
+      },
+      projectJson: async () =>
+        JSON.stringify({
+          schemaVersion: '2.1',
+          metadata: { width: 256, height: 144, fps: 30 },
+          timeline: { tracks: sessionTracks, items: liveItems, transitions: [], keyframes: [] },
+        }),
+      onDelta: () => () => {},
+    } as unknown as SessionBridge
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    g.window ??= {}
+    g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
+
+    // 1. User changes selection mid-IPC during a single split: split must not stomp user's selection.
+    const firstPromise = splitItem('c1', 30)
+    useSelectionStore.getState().selectItems(['other'])
+    releaseFirst()
+    const firstResult = await firstPromise
+    expect(firstResult).not.toBeNull()
+    expect(useSelectionStore.getState().selectedItemIds).toEqual(['other'])
+
+    // 2. Rapid double split on the right half at frames 50 and 70 while first is queued.
+    let releaseQueued!: () => void
+    const queuedGate = new Promise<void>((resolve) => {
+      releaseQueued = resolve
+    })
+    const origApply = bridge.applyCommand
+    let holdNext = true
+    bridge.applyCommand = async (cmd, base, media) => {
+      if (holdNext) {
+        holdNext = false
+        await queuedGate
+      }
+      return origApply(cmd, base, media)
+    }
+    const rightId = firstResult!.rightItem.id
+    const cutA = splitItem(rightId, 50)
+    const cutB = splitItem(rightId, 70)
+    releaseQueued()
+    const [resA, resB] = await Promise.all([cutA, cutB])
+    expect(resA).not.toBeNull()
+    expect(resB).not.toBeNull()
+    expect(sent).toHaveLength(3)
+    expect(sent[1]!.cuts[0]!.itemId).toBe(rightId)
+    expect(sent[2]!.cuts[0]!.itemId).toBe(resA!.rightItem.id)
+    expect(toast.warning).not.toHaveBeenCalled()
+
+    // 3. Refused trimItemStart warns user, drops undo step, and leaves items unchanged.
+    const undoBeforeRefusal = useSessionStore.getState().undoEntries.length
+    installBridge(() => {
+      throw new Error('edgeTrim: delta -999 has no room')
+    })
+    await expect(trimItemStart('c1', -999)).resolves.toBeUndefined()
+    expect(toast.warning).toHaveBeenCalled()
+    expect(useSessionStore.getState().undoEntries.length).toBe(undoBeforeRefusal)
   })
 })

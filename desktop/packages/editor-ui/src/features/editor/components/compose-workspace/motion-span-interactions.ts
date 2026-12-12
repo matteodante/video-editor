@@ -284,14 +284,20 @@ export function createMotionSpanTrimCommands(input: {
       cancelAnimationFrame(animationFrameRef.current)
       animationFrameRef.current = null
     }
-    clearSpanTrimVisuals(trim)
     trimRef.current = null
-    if (!commit || trim.deltaFrames === 0) return
-    if (trim.handle === 'start') {
-      void trimItemStart(trim.itemId, trim.deltaFrames, { forceLinked: true })
-    } else {
-      void trimItemEnd(trim.itemId, trim.deltaFrames, { forceLinked: true })
+    if (!commit || trim.deltaFrames === 0) {
+      clearSpanTrimVisuals(trim)
+      return
     }
+    const pending =
+      trim.handle === 'start'
+        ? trimItemStart(trim.itemId, trim.deltaFrames, { forceLinked: true })
+        : trimItemEnd(trim.itemId, trim.deltaFrames, { forceLinked: true })
+    void pending.finally(() => {
+      if (trimRef.current?.segment !== trim.segment) {
+        clearSpanTrimVisuals(trim)
+      }
+    })
   }
 
   const begin = (

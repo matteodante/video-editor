@@ -1131,6 +1131,223 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(receivedBase).toEqual([1])
     expect(useSessionStore.getState().revision).toBe(9)
     expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(77)
-    expect(useSessionStore.getState().undoEntries).toHaveLength(0)
+    // Engine snapshot reported undoDepth: 2 from external edits, so UI history reflects it.
+    expect(useSessionStore.getState().undoEntries).toHaveLength(2)
+  })
+
+  it('rebases queued commitDocDiff edits after onSessionRecovered instead of bypassing baseRevision with stale patches', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
+      makeTimelineVideoItem({ id: 'clip-2', trackId: 'track-1', from: 60, durationInFrames: 30 }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session! as SessionBridge
+
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const originalApply = bridge.applyCommand.bind(bridge)
+    const originalProjectJson = bridge.projectJson.bind(bridge)
+    const calls: Array<{ op: string; baseRevision: number | undefined; itemId?: string }> = []
+
+    const recoveredDoc = JSON.parse(await originalProjectJson()) as {
+      timeline: { items: Array<Record<string, unknown>> }
+    }
+    recoveredDoc.timeline.items.find((i) => i.id === 'clip-1')!.from = 40
+    const recoveredJson = JSON.stringify(recoveredDoc)
+
+    let firstCall = true
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, baseRevision, media) => {
+      const rec = command as { op: string; item_id?: string }
+      calls.push({ op: rec.op, baseRevision, itemId: rec.item_id })
+      if (firstCall) {
+        firstCall = false
+        await firstGate
+        return {
+          revision: 2,
+          command: typeof command === 'string' ? command : command.op,
+          compositionId: null,
+          changes: ['items'],
+          affectedItemIds: [],
+          affectedFrameRanges: [],
+        }
+      }
+      const delta = await originalApply(command, baseRevision, media)
+      return { ...delta, revision: 11 }
+    })
+    vi.spyOn(bridge, 'projectJson').mockImplementation(async () => recoveredJson)
+    vi.spyOn(bridge, 'snapshot').mockImplementation(async () => ({
+      revision: 10,
+      projectJson: recoveredJson,
+      undoDepth: 1,
+      redoDepth: 0,
+    }))
+
+    // Queue Edit A on clip-1 (blocks on firstGate) and Edit B on the SAME clip-1 behind it.
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-1', { from: 10 })
+    })
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-1', { from: 20 })
+    })
+    // Wait one microtask so Edit A is actively awaiting bridge.applyCommand before recovery fires.
+    await Promise.resolve()
+
+    // Worker recovery fires while Edit A is in flight, moving clip-1 to 40 at revision 10.
+    useSessionStore.getState().onSessionRecovered({
+      revision: 10,
+      projectJson: recoveredJson,
+      undoDepth: 1,
+      redoDepth: 0,
+    })
+
+    releaseFirst()
+    await useSessionStore.getState().flush()
+
+    // Edit B must have noticed rebaseEpoch advanced on recovery, detected conflict on clip-1
+    // (recovered from=40 vs Edit B base from=10), and dropped instead of overwriting clip-1 at rev 10!
+    expect(calls).toHaveLength(1)
+    expect(useItemsStore.getState().itemById['clip-1']?.from).toBe(40)
+  })
+
+  it('resyncs lastAcceptedRevision and undoDepth after consecutive double RevisionConflictError in commitDocDiff', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
+      makeTimelineVideoItem({ id: 'clip-2', trackId: 'track-1', from: 60, durationInFrames: 30 }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session! as SessionBridge
+
+    const doc1 = JSON.parse(await bridge.projectJson()) as {
+      timeline: { items: Array<Record<string, unknown>> }
+    }
+    doc1.timeline.items.find((i) => i.id === 'clip-2')!.from = 100
+    const jsonRev5 = JSON.stringify(doc1)
+
+    const doc2 = JSON.parse(jsonRev5) as {
+      timeline: { items: Array<Record<string, unknown>> }
+    }
+    doc2.timeline.items.find((i) => i.id === 'clip-2')!.from = 140
+    const jsonRev7 = JSON.stringify(doc2)
+
+    const receivedBase: Array<number | undefined> = []
+    let attempt = 0
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, baseRevision) => {
+      receivedBase.push(baseRevision)
+      attempt += 1
+      if (attempt === 1) throw new Error('revision conflict: expected 1, actual 5')
+      if (attempt === 2) throw new Error('revision conflict: expected 5, actual 7')
+      return {
+        revision: 8,
+        command: typeof command === 'string' ? command : command.op,
+        compositionId: null,
+        changes: ['items'],
+        affectedItemIds: ['clip-1'],
+        affectedFrameRanges: [],
+      }
+    })
+    let snapCall = 0
+    vi.spyOn(bridge, 'snapshot').mockImplementation(async () => {
+      snapCall += 1
+      return snapCall === 1
+        ? { revision: 5, projectJson: jsonRev5, undoDepth: 2, redoDepth: 0 }
+        : { revision: 7, projectJson: jsonRev7, undoDepth: 3, redoDepth: 0 }
+    })
+    vi.spyOn(bridge, 'projectJson').mockImplementation(async () => jsonRev7)
+
+    // Edit clip-1: attempt 1 hits conflict (rev 5), rebases cleanly, retry hits conflict (rev 7).
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM' }, () => {
+      useItemsStore.getState()._updateItem('clip-1', { from: 25 })
+    })
+    await useSessionStore.getState().flush()
+
+    // Store must have resynced to rev 7 and undoDepth 3 so the next dispatchCommand sends baseRevision=7!
+    expect(useSessionStore.getState().revision).toBe(7)
+    expect(useSessionStore.getState().undoDepth).toBe(3)
+    expect(useItemsStore.getState().itemById['clip-2']?.from).toBe(140)
+
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 12 },
+      { type: 'MOVE_ITEM' },
+    )
+    expect(receivedBase).toEqual([1, 5, 7])
+    expect(useSessionStore.getState().revision).toBe(8)
+  })
+
+  it('isolates in-flight dispatchCommand from openSessionForProject via sessionGeneration', async () => {
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'track-1', name: 'V1', order: 0 })])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'clip-1', trackId: 'track-1', from: 0, durationInFrames: 30 }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session! as SessionBridge
+
+    let releaseOldCmd!: () => void
+    const oldCmdGate = new Promise<void>((resolve) => {
+      releaseOldCmd = resolve
+    })
+    const seenBase: Array<number | undefined> = []
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, baseRevision) => {
+      seenBase.push(baseRevision)
+      const opName = typeof cmd === 'string' ? cmd : cmd.op
+      if (seenBase.length === 1) {
+        await oldCmdGate
+        return {
+          revision: 99,
+          command: opName,
+          compositionId: null,
+          changes: ['items'],
+          affectedItemIds: [],
+          affectedFrameRanges: [],
+        }
+      }
+      return {
+        revision: 2,
+        command: opName,
+        compositionId: null,
+        changes: ['items'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    })
+    vi.spyOn(bridge, 'checkJournal').mockResolvedValue({
+      exists: false,
+      recoverable: false,
+      entryCount: 0,
+      baseRevision: 0,
+      ignoredTruncatedTail: false,
+    })
+    vi.spyOn(bridge, 'openWithJournal').mockResolvedValue(1)
+
+    // Start command on old project and wait one microtask so it is actively stalled at oldCmdGate.
+    const oldPending = useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 5 },
+      { type: 'MOVE_ITEM' },
+    )
+    await Promise.resolve()
+
+    // Switch to new project while old command is still awaiting Rust.
+    const nextDoc = buildCanonicalProjectSnapshot()!
+    const openPending = useSessionStore
+      .getState()
+      .openSessionForProject('proj-2', nextDoc, '/tmp/p2/session.journal.ndjson')
+
+    releaseOldCmd()
+    const oldResult = await oldPending
+    await openPending
+
+    // Old command was invalidated by project switch and must NOT overwrite rev 1 with rev 99.
+    expect(oldResult).toBeNull()
+    expect(useSessionStore.getState().revision).toBe(1)
+
+    // New command on proj-2 sends baseRevision 1 (NOT 99 or undefined).
+    await useSessionStore.getState().dispatchCommand(
+      { op: 'moveItem', item_id: 'clip-1', new_from: 10 },
+      { type: 'MOVE_ITEM' },
+    )
+    expect(seenBase).toEqual([1, 1])
   })
 })

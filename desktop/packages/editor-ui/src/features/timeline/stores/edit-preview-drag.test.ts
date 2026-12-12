@@ -3,6 +3,8 @@ import { beginEditPreviewDrag, clearEditPreviewsAfter } from './edit-preview-dra
 import { useLinkedEditPreviewStore } from './linked-edit-preview-store'
 import { useRippleEditPreviewStore } from './ripple-edit-preview-store'
 import { useSlipEditPreviewStore } from './slip-edit-preview-store'
+import { holdTrimmedItemPreviewAfterMouseUp } from '../hooks/use-timeline-trim'
+import { makeTimelineVideoItem } from '../test-helpers'
 
 function deferred() {
   let resolve!: () => void
@@ -62,6 +64,64 @@ describe('edit preview drags', () => {
     useLinkedEditPreviewStore.getState().setUpdates([{ id: 'left-over', from: 3 }])
     beginEditPreviewDrag()
     expect(useSlipEditPreviewStore.getState().itemId).toBeNull()
+    expect(useLinkedEditPreviewStore.getState().updatesById).toEqual({})
+  })
+
+  it('holds both dragged clip and linked partner previews across async edgeTrim until commit settles', async () => {
+    const gen = beginEditPreviewDrag()
+    const commit = deferred()
+    const clip = makeTimelineVideoItem({
+      id: 'v1',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 90,
+      sourceStart: 0,
+      sourceEnd: 90,
+      sourceFps: 30,
+      sourceDuration: 300,
+    })
+    useLinkedEditPreviewStore.getState().setUpdates([{ id: 'a1', from: 10, durationInFrames: 80 }])
+
+    holdTrimmedItemPreviewAfterMouseUp({
+      pending: commit.promise,
+      handle: 'start',
+      deltaFrames: 10,
+      isRippleEdit: false,
+      itemBeforeCommit: clip,
+      itemAfterCommit: clip,
+      fps: 30,
+    })
+    clearEditPreviewsAfter(gen, commit.promise, () => {
+      useLinkedEditPreviewStore.getState().clear()
+    })
+
+    // While edgeTrim IPC is in flight, both dragged clip and linked partner remain held at dropped bounds.
+    expect(useLinkedEditPreviewStore.getState().updatesById['v1']).toMatchObject({
+      from: 10,
+      durationInFrames: 80,
+    })
+    expect(useLinkedEditPreviewStore.getState().updatesById['a1']).toMatchObject({
+      from: 10,
+      durationInFrames: 80,
+    })
+
+    // Once Rust projection settles, previews clear cleanly.
+    commit.resolve()
+    await commit.promise
+    await Promise.resolve()
+    expect(useLinkedEditPreviewStore.getState().updatesById).toEqual({})
+
+    // Sync fallback (store already mutated before hold) or ripple edit skips linked preview hold.
+    const mutatedClip = { ...clip, from: 10, durationInFrames: 80 }
+    holdTrimmedItemPreviewAfterMouseUp({
+      pending: Promise.resolve(),
+      handle: 'start',
+      deltaFrames: 10,
+      isRippleEdit: false,
+      itemBeforeCommit: clip,
+      itemAfterCommit: mutatedClip,
+      fps: 30,
+    })
     expect(useLinkedEditPreviewStore.getState().updatesById).toEqual({})
   })
 })

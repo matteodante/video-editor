@@ -147,14 +147,7 @@ export function useTimelineItemPointerHandlers({
           shiftHeld: e.shiftKey,
           snapTargets,
         })
-        void splitItem(item.id, splitFrame).then((res) => {
-          if (!res) return
-          const items = useItemsStore.getState().items
-          const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
-          useSelectionStore
-            .getState()
-            .selectItems(linkedSelectionEnabled ? getLinkedItemIds(items, item.id) : [item.id])
-        })
+        void splitItem(item.id, splitFrame)
         return
       }
 
