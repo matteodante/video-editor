@@ -1644,10 +1644,15 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (!bridge) return null
       return enqueueBridgeTask(async () => {
         if (!get().sessionOpen) return null
-        const rev =
-          expectedBaseRevision !== undefined
-            ? await bridge.saveProject(destination, uiMetadataJson, expectedBaseRevision)
-            : await bridge.saveProject(destination, uiMetadataJson)
+        let rev: number
+        try {
+          rev =
+            expectedBaseRevision !== undefined
+              ? await bridge.saveProject(destination, uiMetadataJson, expectedBaseRevision)
+              : await bridge.saveProject(destination, uiMetadataJson)
+        } catch (err) {
+          throw classifySessionError(err)
+        }
         lastAcceptedRevision = rev
         set({ revision: rev })
         return rev
@@ -1799,6 +1804,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         lastAcceptedDoc = projected
         lastAcceptedRevision = recoveredRevision
         invalidateSessionEvaluations()
+        useTimelineSettingsStore.getState().markDirty()
         set((state) => {
           const undoEntries = syncEntriesToEngineDepth(state.undoEntries, recoveredUndoDepth)
           const redoEntries = syncEntriesToEngineDepth(state.redoEntries, recoveredRedoDepth)
@@ -1821,7 +1827,6 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
             redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
           }
         })
-        useTimelineSettingsStore.getState().markDirty()
         return recoveredRevision
       })
     },
@@ -1829,18 +1834,32 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     discardPendingJournal: async () => {
       const pending = get().pendingRecovery
       const bridge = getSessionBridge()
-      set({ pendingRecovery: null })
-      if (pending && bridge) {
-        await enqueueBridgeTask(async () => {
-          await bridge.discardJournal(pending.journalPath)
-          const doc = get().lastCommittedDoc
-          if (doc) {
-            const rev = await openSession(bridge, doc, pending.journalPath, pending.media ?? doc.media)
-            invalidateSessionEvaluations()
-            set({ sessionOpen: true, revision: rev })
-          }
-        })
+      if (!pending || !bridge) {
+        set({ pendingRecovery: null })
+        return
       }
+      const discardGen = sessionGeneration
+      await enqueueBridgeTask(async () => {
+        if (discardGen !== sessionGeneration) return
+        await bridge.discardJournal(pending.journalPath)
+        if (discardGen !== sessionGeneration) return
+        const doc = get().lastCommittedDoc
+        if (doc) {
+          try {
+            const rev = await openSession(bridge, doc, pending.journalPath, pending.media ?? doc.media)
+            if (discardGen !== sessionGeneration) return
+            invalidateSessionEvaluations()
+            set({ pendingRecovery: null, sessionOpen: true, revision: rev })
+          } catch (err) {
+            if (discardGen === sessionGeneration) {
+              set({ pendingRecovery: null })
+            }
+            throw err
+          }
+          return
+        }
+        set({ pendingRecovery: null })
+      })
     },
 
     resetSession: () => {

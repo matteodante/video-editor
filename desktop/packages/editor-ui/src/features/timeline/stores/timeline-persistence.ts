@@ -1141,11 +1141,13 @@ export async function saveTimeline(
           outPoint: canonicalTimeline.outPoint ?? null,
         },
       }
+      const expectedBase =
+        options?.expectedBaseRevision ?? getLastPersistedProjectRevision(projectId) ?? undefined
       const nextRev =
         (await sessionStore.saveSession(
           projectDest,
           JSON.stringify(uiMetadataPayload),
-          options?.expectedBaseRevision,
+          expectedBase,
         )) ?? savedRevision
       setLastPersistedProjectRevision(projectId, nextRev)
       await updateProjectIndexOnly(projectId, project.name, updatedAt)
@@ -1204,11 +1206,18 @@ export async function saveTimelineOverwritingExternalRevision(
 ): Promise<void> {
   await settleTimelineSnapshot()
   const sessionStore = useSessionStore.getState()
-  const nextRevision = Math.max(sessionStore.revision, diskRevision) + 1
   if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
+    if (sessionStore.revision > diskRevision) {
+      await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
+      return
+    }
+    const nextRevision = diskRevision + 1
     const canonicalDoc = buildCanonicalProjectSnapshot()
     if (!canonicalDoc) {
       throw new Error(`Project not open: ${projectId}`)
+    }
+    if (getLastPersistedProjectRevision(projectId) === null) {
+      setLastPersistedProjectRevision(projectId, Math.min(sessionStore.revision, diskRevision))
     }
     const journalPath = await window.editorHost.workspace.resolvePath(
       `projects/${projectId}/session.journal.ndjson`,
@@ -1220,9 +1229,11 @@ export async function saveTimelineOverwritingExternalRevision(
       canonicalDoc.media,
       { skipJournalRecovery: true },
     )
+    useSessionStore.getState().clearHistory()
     await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
     return
   }
+  const nextRevision = Math.max(sessionStore.revision, diskRevision) + 1
   await saveTimeline(projectId, {
     expectedBaseRevision: diskRevision,
     forceRevision: nextRevision,
@@ -1611,16 +1622,21 @@ export async function reloadTimelineFromExternalProject(
   const compositionsStore = useCompositionsStore.getState()
   if (prevBreadcrumbs.length > 0) {
     const firstCrumb = prevBreadcrumbs[0]
-    if (firstCrumb?.compositionId && compositionsStore.getComposition(firstCrumb.compositionId)) {
-      navStore.switchToSequence(firstCrumb.compositionId)
-    }
-    for (const crumb of prevBreadcrumbs.slice(1)) {
-      if (!crumb.compositionId) continue
-      const comp = useCompositionsStore.getState().getComposition(crumb.compositionId)
-      if (!comp) break
-      useCompositionNavigationStore
-        .getState()
-        .enterComposition(crumb.compositionId, comp.name, crumb.entryItemId)
+    const rootValid =
+      !firstCrumb?.compositionId ||
+      Boolean(compositionsStore.getComposition(firstCrumb.compositionId))
+    if (rootValid) {
+      if (firstCrumb?.compositionId) {
+        navStore.switchToSequence(firstCrumb.compositionId)
+      }
+      for (const crumb of prevBreadcrumbs.slice(1)) {
+        if (!crumb.compositionId) continue
+        const comp = useCompositionsStore.getState().getComposition(crumb.compositionId)
+        if (!comp) break
+        useCompositionNavigationStore
+          .getState()
+          .enterComposition(crumb.compositionId, comp.name, crumb.entryItemId)
+      }
     }
   }
 

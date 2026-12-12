@@ -14,6 +14,30 @@ interface UseAutoSaveOptions {
   enabled?: boolean
 }
 
+export async function runAutoSaveAttempt(
+  onSave: () => Promise<void>,
+  autoSaveInterval: number,
+): Promise<void> {
+  const event = logger.startEvent('save')
+  event.set('interval_min', autoSaveInterval)
+
+  try {
+    await onSave()
+    event.success()
+  } catch (error) {
+    if (error instanceof TimelineTransactionActiveError) {
+      event.set('deferred', true)
+      return
+    }
+    if (isRevisionConflictError(error)) {
+      event.set('conflict', true)
+      return
+    }
+    event.failure(error)
+    toast.error(i18n.t('editor.autoSave.failed'))
+  }
+}
+
 export function useAutoSave({ isDirty, onSave, enabled = true }: UseAutoSaveOptions) {
   const autoSaveInterval = useSettingsStore((s) => s.autoSaveInterval)
   const isSavingRef = useRef(false)
@@ -36,23 +60,8 @@ export function useAutoSave({ isDirty, onSave, enabled = true }: UseAutoSaveOpti
         async () => {
           if (isSavingRef.current) return
           isSavingRef.current = true
-          const event = logger.startEvent('save')
-          event.set('interval_min', autoSaveInterval)
-
           try {
-            await onSave()
-            event.success()
-          } catch (error) {
-            if (error instanceof TimelineTransactionActiveError) {
-              event.set('deferred', true)
-              return
-            }
-            if (isRevisionConflictError(error)) {
-              event.set('conflict', true)
-              return
-            }
-            event.failure(error)
-            toast.error(i18n.t('editor.autoSave.failed'))
+            await runAutoSaveAttempt(onSave, autoSaveInterval)
           } finally {
             isSavingRef.current = false
           }

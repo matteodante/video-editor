@@ -162,7 +162,8 @@ export function isEditorBusyForExternalSync(projectId: string): boolean {
   if (syncState.status === 'reloading' && syncState.projectId === projectId) return true
   if (isLocalProjectSaveInFlight(projectId)) return true
   if (useTimelineSettingsStore.getState().isTimelineLoading) return true
-  if (useSessionStore.getState().transactionDepth > 0) return true
+  const session = useSessionStore.getState()
+  if (session.pendingRecovery !== null || session.transactionDepth > 0) return true
   if (useSelectionStore.getState().dragState?.isDragging) return true
   const gizmo = useGizmoStore.getState()
   if (gizmo.activeGizmo !== null || gizmo.preview !== null) return true
@@ -218,9 +219,10 @@ export function createExternalProjectSyncController(
   const markDeferred = () => {
     deferredCheckNeeded = true
     const cur = useExternalProjectSyncStore.getState()
-    if (cur.status !== 'conflict' || cur.projectId !== projectId) {
-      useExternalProjectSyncStore.getState().setSyncState({ status: 'deferred', projectId })
+    if (cur.projectId === projectId && (cur.status === 'conflict' || cur.status === 'reloading')) {
+      return
     }
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'deferred', projectId })
   }
 
   const runCheckOnce = async (): Promise<void> => {
@@ -298,13 +300,13 @@ export function createExternalProjectSyncController(
 
   const triggerCheck = async (): Promise<void> => {
     if (disposed) return
-    if (checkBusy(projectId)) {
-      markDeferred()
-      return
-    }
     if (inFlightCheck) {
       pendingRecheck = true
       await inFlightCheck
+      return
+    }
+    if (checkBusy(projectId)) {
+      markDeferred()
       return
     }
     inFlightCheck = (async () => {
@@ -382,13 +384,28 @@ export async function reloadExternalProjectNow(
     deps.sleep,
   )
   if (!diskProject) return false
+  const prevState = useExternalProjectSyncStore.getState()
+  if (prevState.status === 'reloading' && prevState.projectId === projectId) {
+    return false
+  }
+  const diskRevision =
+    typeof diskProject.revision === 'number' && Number.isFinite(diskProject.revision)
+      ? Math.floor(diskProject.revision)
+      : 1
   useExternalProjectSyncStore.getState().setSyncState({ status: 'reloading', projectId })
   try {
     await reloadProject(projectId, diskProject)
     useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
     return true
   } catch (error) {
-    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
+    if (prevState.status === 'conflict' && prevState.projectId === projectId) {
+      useExternalProjectSyncStore.getState().setSyncState({
+        ...prevState,
+        diskRevision: Math.max(prevState.diskRevision, diskRevision),
+      })
+    } else {
+      useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
+    }
     throw error
   }
 }

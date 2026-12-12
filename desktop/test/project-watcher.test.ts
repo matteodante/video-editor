@@ -168,3 +168,46 @@ test('assertValidProjectId rejects empty and path-traversal project IDs', () => 
   assert.throws(() => assertValidProjectId('a/b'), /Invalid project ID/)
   assert.throws(() => assertValidProjectId('a\\b'), /Invalid project ID/)
 })
+
+test('ProjectWatcherManager retries transient EBUSY/EPERM/ENOENT stat errors during flush without dropping changes', async () => {
+  await withTempWorkspace(async (wsDir) => {
+    const projectDir = path.join(wsDir, 'projects', 'proj-transient')
+    await fs.mkdir(projectDir, { recursive: true })
+    const projectJson = path.join(projectDir, 'project.json')
+    await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-transient', revision: 1 }))
+
+    const transientCodes = ['EBUSY', 'EPERM', 'ENOENT'] as const
+    let statCalls = 0
+    let transientFailures = 0
+
+    const sender = new FakeSender(40)
+    const manager = new ProjectWatcherManager({
+      resolveProjectDir: async (projectId) => path.join(wsDir, 'projects', projectId),
+      debounceMs: 40,
+      statRetryDelaysMs: [15, 15, 15],
+      statFile: async (filePath) => {
+        statCalls += 1
+        if (statCalls >= 2 && transientFailures < transientCodes.length) {
+          const code = transientCodes[transientFailures++]!
+          const err = new Error(`simulated ${code}`) as NodeJS.ErrnoException
+          err.code = code
+          throw err
+        }
+        return fs.stat(filePath)
+      },
+    })
+
+    try {
+      assert.equal(await manager.watch(sender, 'proj-transient'), true)
+      await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-transient', revision: 2 }))
+
+      await waitFor(() => sender.sent.length === 1)
+      assert.equal(transientFailures, transientCodes.length)
+      assert.equal(sender.sent[0]!.channel, WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL)
+      assert.equal(sender.sent[0]!.payload.projectId, 'proj-transient')
+      assert.ok(sender.sent[0]!.payload.size > 0)
+    } finally {
+      manager.dispose()
+    }
+  })
+})
