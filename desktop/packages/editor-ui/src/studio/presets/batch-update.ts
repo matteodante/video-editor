@@ -28,8 +28,8 @@ export function updateClipsTogether(type: string, changes: readonly ClipUpdate[]
   const uniqueIds = Array.from(mergedPatches.keys()).filter((id) => latestById[id] !== undefined)
   if (uniqueIds.length === 0) return
   const patches: ItemPatchEntry[] = uniqueIds.map((id) => ({
-    id,
     ...mergedPatches.get(id),
+    id,
   }))
   submitTyped(
     type,

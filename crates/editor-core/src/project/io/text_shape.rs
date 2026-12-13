@@ -605,6 +605,7 @@ pub(super) fn text_style(
             })
         }
     };
+    let preset_id = text("textStylePresetId")?.map(str::to_owned);
     Ok(TextStyle {
         text: item_text,
         font_size,
@@ -623,7 +624,8 @@ pub(super) fn text_style(
         shadow,
         spans,
         inline,
-        preset: text("textStylePresetId")?.is_some(),
+        preset: preset_id.is_some(),
+        preset_id,
         motion,
         animators,
         path,
@@ -1264,6 +1266,11 @@ pub(super) fn write_text_content(m: &mut Map<String, Value>, ts: &TextStyle) {
     }
     if let Some(path) = &ts.path {
         m.insert("textPath".into(), text_path_to_value(path));
+    }
+    if let Some(pid) = &ts.preset_id {
+        m.insert("textStylePresetId".into(), Value::String(pid.clone()));
+    } else if ts.preset {
+        m.insert("textStylePresetId".into(), Value::String("preset".into()));
     }
     if let Some(role) = &ts.text_role {
         m.insert("textRole".into(), Value::String(role.clone()));

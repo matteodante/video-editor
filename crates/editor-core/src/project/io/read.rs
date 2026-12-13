@@ -968,10 +968,49 @@ pub(crate) fn parse_patched_items_json(
                     "patchItems cannot clear `type` on `{id}`"
                 )));
             }
-            if base_obj.get("type") != Some(patch_type) {
+            fn normalize_kind(v: &Value) -> Option<&str> {
+                match v.as_str() {
+                    Some("gltfModel") => Some("gltf"),
+                    other => other,
+                }
+            }
+            if base_obj.get("type").and_then(normalize_kind) != normalize_kind(patch_type) {
                 return Err(PatchItemsParseError::Invalid(format!(
                     "patchItems cannot change `type` on `{id}`"
                 )));
+            }
+        }
+        if base_obj.get("type").and_then(Value::as_str) == Some("text")
+            && !patch_obj.contains_key("textSpans")
+        {
+            if patch_obj.contains_key("text") {
+                base_obj.remove("textSpans");
+            } else {
+                const SPAN_STYLE_KEYS: &[&str] = &[
+                    "color",
+                    "fontSize",
+                    "fontFamily",
+                    "fontWeight",
+                    "fontStyle",
+                    "letterSpacing",
+                    "underline",
+                ];
+                let touched_span_keys: Vec<&str> = SPAN_STYLE_KEYS
+                    .iter()
+                    .copied()
+                    .filter(|k| patch_obj.contains_key(*k))
+                    .collect();
+                if !touched_span_keys.is_empty()
+                    && let Some(Value::Array(spans)) = base_obj.get_mut("textSpans")
+                {
+                    for span in spans.iter_mut() {
+                        if let Some(span_obj) = span.as_object_mut() {
+                            for key in &touched_span_keys {
+                                span_obj.remove(*key);
+                            }
+                        }
+                    }
+                }
             }
         }
         if patch_obj.contains_key("metadataPatch") {

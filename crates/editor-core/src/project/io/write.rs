@@ -283,11 +283,12 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
             }
             m.insert("volume".into(), json!(embedded_audio.volume));
             insert_audio_fade_fields(&mut m, embedded_audio.fade_in, embedded_audio.fade_out);
-            if embedded_audio.pitch_semitones != 0.0 {
-                m.insert(
-                    "audioPitchSemitones".into(),
-                    json!(embedded_audio.pitch_semitones),
-                );
+            let semi_part = embedded_audio.pitch_semitones - embedded_audio.pitch_cents / 100.0;
+            if semi_part.abs() > 1e-9 {
+                m.insert("audioPitchSemitones".into(), json!(semi_part));
+            }
+            if embedded_audio.pitch_cents.abs() > 1e-9 {
+                m.insert("audioPitchCents".into(), json!(embedded_audio.pitch_cents));
             }
             if let Some(eq) = &embedded_audio.eq {
                 insert_eq_fields(&mut m, eq, "audioEq");

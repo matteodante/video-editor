@@ -696,8 +696,9 @@ fn video_content(
             number(map, &format!("audioFade{side}CurveX"), what)?.unwrap_or(0.52),
         ))
     };
-    let pitch_semitones = number(map, "audioPitchSemitones", what)?.unwrap_or(0.0)
-        + number(map, "audioPitchCents", what)?.unwrap_or(0.0) / 100.0;
+    let pitch_cents = number(map, "audioPitchCents", what)?.unwrap_or(0.0);
+    let pitch_semitones =
+        number(map, "audioPitchSemitones", what)?.unwrap_or(0.0) + pitch_cents / 100.0;
     let embedded_audio = EmbeddedAudio {
         muted: embedded_muted,
         has_src,
@@ -707,6 +708,7 @@ fn video_content(
         speed: clip.timing.speed.unwrap_or(1.0),
         is_reversed,
         pitch_semitones,
+        pitch_cents,
         source_start_exact: if is_reversed {
             span_source_start.max(0.0)
         } else {

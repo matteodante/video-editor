@@ -1737,6 +1737,7 @@ mod tests {
             }],
             inline: false,
             preset: false,
+            preset_id: None,
             motion: None,
             animators: Vec::new(),
             path: None,

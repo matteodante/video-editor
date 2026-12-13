@@ -308,7 +308,7 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
     commands.push({
       op: 'patchItems',
       composition_id: null,
-      patches_json: serializeItemPatchesForSession([{ id: itemId, ...updates }]),
+      patches_json: serializeItemPatchesForSession([{ ...updates, id: itemId }]),
       repair_transitions: positionChanged,
     })
   }
@@ -318,7 +318,7 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
       commands.push({
         op: 'patchItems',
         composition_id: comp.id,
-        patches_json: serializeItemPatchesForSession([{ id: itemId, ...updates }]),
+        patches_json: serializeItemPatchesForSession([{ ...updates, id: itemId }]),
         repair_transitions: positionChanged,
       })
     }

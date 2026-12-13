@@ -150,6 +150,7 @@ describe('mask modes, mask expansion and track mattes through the session', () =
     const commands = await commandsOf(sent, () => setShapesAsMasks([item<ShapeItem>('m1')], false))
 
     expect(commands).toHaveLength(1)
+    expect(upserted(commands[0], 'm1').fillColor).toBeTruthy()
     const stored = item<ShapeItem>('m1')
     expect(stored.isMask).toBe(false)
     expect(stored.maskMode).toBeUndefined()

@@ -41,17 +41,44 @@ const MASK_OFF: Partial<ShapeItem> = {
   pathClosed: undefined,
 }
 
+function shapeStyleRestoreForUnmask(shape: ShapeItem): Partial<ShapeItem> {
+  const hasVisibleStyle = Boolean(shape.fillColor || shape.strokeColor)
+  return {
+    ...MASK_OFF,
+    fillColor: hasVisibleStyle ? shape.fillColor : '#3b82f6',
+    fillEnabled: hasVisibleStyle ? shape.fillEnabled : true,
+    fillType: shape.fillType,
+    gradientStartColor: shape.gradientStartColor,
+    gradientEndColor: shape.gradientEndColor,
+    gradientAngle: shape.gradientAngle,
+    strokeColor: shape.strokeColor,
+    strokeWidth: shape.strokeWidth,
+    strokeEnabled: shape.strokeEnabled,
+    strokeLineCap: shape.strokeLineCap,
+    strokeLineJoin: shape.strokeLineJoin,
+    strokeMiterLimit: shape.strokeMiterLimit,
+    trimPathStart: shape.trimPathStart,
+    trimPathEnd: shape.trimPathEnd,
+    trimPathOffset: shape.trimPathOffset,
+    taperStartWidth: shape.taperStartWidth,
+    taperEndWidth: shape.taperEndWidth,
+    taperStartLength: shape.taperStartLength,
+    taperEndLength: shape.taperEndLength,
+  }
+}
+
 /**
  * "Use as Mask": a new mask takes the mask defaults and drops its track matte, and layers that
  * used it as their matte lose theirs, since a mask cannot be one. A shape that stops being a
- * mask loses its mask fields and its `maskExpansion` lane.
+ * mask loses its mask fields and its `maskExpansion` lane, restoring its fill/stroke style fields
+ * so Rust redraws it as a visible shape.
  */
 export function setShapesAsMasks(shapes: readonly ShapeItem[], isMask: boolean): void {
   const ids = shapes.map((shape) => shape.id)
   const scopeItems = useItemsStore.getState().items
   editInOneStep('SET_IS_MASK', { ids, isMask }, () => {
     for (const shape of shapes) {
-      updateItem(shape.id, isMask ? MASK_ON : MASK_OFF)
+      updateItem(shape.id, isMask ? MASK_ON : shapeStyleRestoreForUnmask(shape))
       if (!isMask) removeKeyframesForProperty(shape.id, 'maskExpansion')
     }
     if (!isMask) return

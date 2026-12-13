@@ -178,6 +178,7 @@ pub fn resolve_subtitle_text(
         spans,
         inline,
         preset: false,
+        preset_id: None,
         motion: None,
         animators: Vec::new(),
         path: None,

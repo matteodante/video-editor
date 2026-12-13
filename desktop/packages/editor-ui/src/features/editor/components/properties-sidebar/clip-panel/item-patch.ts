@@ -166,7 +166,7 @@ export function dispatchItemFieldPatch(
     const cmd: EditorCommand = {
       op: 'patchItems',
       ...(compositionId ? { composition_id: compositionId } : {}),
-      patches_json: serializeItemPatchesForSession([{ id: itemId, ...fieldPatch }]),
+      patches_json: serializeItemPatchesForSession([{ ...fieldPatch, id: itemId }]),
       repair_transitions: false,
     }
     return useSessionStore.getState().dispatchCommand(cmd, meta)

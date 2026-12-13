@@ -177,6 +177,7 @@ fn build_spawned_layer(
                 }],
                 inline: false,
                 preset: false,
+                preset_id: None,
                 motion: None,
                 animators: Vec::new(),
                 path: None,

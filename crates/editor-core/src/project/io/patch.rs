@@ -31,90 +31,189 @@ const ENGINE_TRACK_KEYS: &[&str] = &[
     "syncLock",
     "audioEq",
 ];
-/// Item keys serialized by the engine when non-default/present: an absent key in engine JSON means
-/// "cleared/default", so merging a prior file or stale editor copy must never resurrect them.
-const ENGINE_ITEM_KEYS: &[&str] = &[
-    "audioChannelMap",
-    "compositionControlOverrides",
-    "extrusion",
-    "sourceWidth",
-    "sourceHeight",
-    "transform",
-    "transform3d",
-    "collapseTransformations",
-    "crop",
-    "blendMode",
-    "effects",
-    "layerStyles",
-    "isGuide",
-    "autoOrient",
-    "timeRemap",
-    "transformParent",
-    "motionLayers",
-    "motionModifiers",
-    "cornerPin",
-    "fadeIn",
-    "fadeOut",
-    "trackMatte",
-    "sourceStart",
-    "sourceEnd",
-    "sourceFps",
-    "sourceDuration",
-    "trimStart",
-    "trimEnd",
-    "offset",
-    "speed",
-    "speedCurve",
-    "sourceFrameOffset",
-    "isReversed",
-    "embeddedAudioMuted",
-    "audioFadeIn",
-    "audioFadeOut",
-    "audioFadeInCurve",
-    "audioFadeOutCurve",
-    "audioFadeInCurveX",
-    "audioFadeOutCurveX",
-    "audioPitchSemitones",
-    "audioPitchCents",
-    "audioDucking",
-    "inputColor",
-    "look",
-    "stabilization",
-    "motionBlur",
-    "textSpans",
-    "textMotion",
-    "textAnimators",
-    "textPath",
-    "textRole",
-    "captionSource",
-    "backgroundColor",
-    "stroke",
-    "textShadow",
-    "source",
-    "sourceLabel",
-    "isMask",
-    "maskType",
-    "maskMode",
-    "maskExpansion",
-    "maskInvert",
-    "maskOpacity",
-    "maskFeather",
-    "fillColor",
-    "fillType",
-    "gradientStartColor",
-    "gradientEndColor",
-    "gradientAngle",
-    "strokeColor",
-    "direction",
-    "points",
-    "innerRadius",
-    "pathVertices",
-    "segmentStart",
-    "segmentEnd",
-    "metallicOverride",
-    "roughnessOverride",
-    "baseColorTint",
-];
+
+/// Returns whether `key` is an engine-serialized optional field for `out_obj`'s exact item kind.
+/// An absent engine key means "cleared/default", so merging a prior file or stale editor overlay
+/// must never resurrect it, while UI-only keys (e.g. `sourceDuration`/`sourceEnd` on audio or
+/// composition items, `label`, `src`, `thumbnailUrl`, `waveformData`) stay preserved.
+fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
+    let kind = out_obj.get("type").and_then(Value::as_str);
+    let is_mask =
+        kind == Some("shape") && out_obj.get("isMask").and_then(Value::as_bool) == Some(true);
+
+    if is_mask {
+        return matches!(
+            key,
+            "isMask"
+                | "maskType"
+                | "maskMode"
+                | "maskExpansion"
+                | "maskInvert"
+                | "maskOpacity"
+                | "maskFeather"
+                | "direction"
+                | "points"
+                | "innerRadius"
+                | "pathVertices"
+                | "transform"
+                | "transformParent"
+                | "motionLayers"
+                | "motionModifiers"
+        );
+    }
+
+    match kind {
+        Some("controller") => matches!(
+            key,
+            "transform" | "transformParent" | "motionLayers" | "motionModifiers"
+        ),
+        Some("adjustment") => matches!(key, "effects" | "metadata"),
+        Some("audio") => {
+            key.starts_with("audioEq")
+                || matches!(
+                    key,
+                    "audioChannelMap"
+                        | "metadata"
+                        | "sourceStart"
+                        | "sourceFps"
+                        | "trimStart"
+                        | "speed"
+                        | "isReversed"
+                        | "audioFadeIn"
+                        | "audioFadeOut"
+                        | "audioFadeInCurve"
+                        | "audioFadeOutCurve"
+                        | "audioFadeInCurveX"
+                        | "audioFadeOutCurveX"
+                        | "audioPitchSemitones"
+                        | "audioPitchCents"
+                        | "audioDucking"
+                )
+        }
+        Some(
+            layer_kind @ ("video" | "image" | "composition" | "text" | "lottie" | "shape"
+            | "subtitle" | "null" | "gltf"),
+        ) => {
+            if matches!(
+                key,
+                "extrusion"
+                    | "sourceWidth"
+                    | "sourceHeight"
+                    | "transform"
+                    | "transform3d"
+                    | "collapseTransformations"
+                    | "crop"
+                    | "blendMode"
+                    | "effects"
+                    | "layerStyles"
+                    | "isGuide"
+                    | "autoOrient"
+                    | "timeRemap"
+                    | "transformParent"
+                    | "motionLayers"
+                    | "motionModifiers"
+                    | "cornerPin"
+                    | "fadeIn"
+                    | "fadeOut"
+                    | "metadata"
+                    | "trackMatte"
+            ) {
+                return true;
+            }
+            match layer_kind {
+                "video" => {
+                    key.starts_with("audioEq")
+                        || matches!(
+                            key,
+                            "audioChannelMap"
+                                | "sourceStart"
+                                | "sourceEnd"
+                                | "sourceFps"
+                                | "sourceDuration"
+                                | "trimStart"
+                                | "trimEnd"
+                                | "offset"
+                                | "speed"
+                                | "speedCurve"
+                                | "sourceFrameOffset"
+                                | "isReversed"
+                                | "embeddedAudioMuted"
+                                | "audioFadeIn"
+                                | "audioFadeOut"
+                                | "audioFadeInCurve"
+                                | "audioFadeOutCurve"
+                                | "audioFadeInCurveX"
+                                | "audioFadeOutCurveX"
+                                | "audioPitchSemitones"
+                                | "audioPitchCents"
+                                | "audioDucking"
+                                | "inputColor"
+                                | "look"
+                                | "stabilization"
+                                | "motionBlur"
+                        )
+                }
+                "image" => key == "speed",
+                "composition" => matches!(
+                    key,
+                    "compositionControlOverrides"
+                        | "sourceStart"
+                        | "sourceFps"
+                        | "trimStart"
+                        | "offset"
+                        | "speed"
+                ),
+                "lottie" => matches!(key, "segmentStart" | "segmentEnd"),
+                "text" => matches!(
+                    key,
+                    "textSpans"
+                        | "textMotion"
+                        | "textAnimators"
+                        | "textPath"
+                        | "textRole"
+                        | "captionSource"
+                        | "textStylePresetId"
+                        | "backgroundColor"
+                        | "stroke"
+                        | "textShadow"
+                ),
+                "subtitle" => matches!(
+                    key,
+                    "backgroundColor" | "stroke" | "textShadow" | "source" | "sourceLabel"
+                ),
+                "shape" => matches!(
+                    key,
+                    "isMask"
+                        | "maskType"
+                        | "maskMode"
+                        | "maskExpansion"
+                        | "maskInvert"
+                        | "maskOpacity"
+                        | "maskFeather"
+                        | "fillColor"
+                        | "fillType"
+                        | "gradientStartColor"
+                        | "gradientEndColor"
+                        | "gradientAngle"
+                        | "strokeColor"
+                        | "direction"
+                        | "points"
+                        | "innerRadius"
+                        | "pathVertices"
+                ),
+                "gltf" => matches!(
+                    key,
+                    "metallicOverride" | "roughnessOverride" | "baseColorTint"
+                ),
+                _ => false,
+            }
+        }
+        _ => matches!(
+            key,
+            "audioChannelMap" | "compositionControlOverrides" | "extrusion"
+        ),
+    }
+}
 
 pub fn apply_compat_json_patch(
     project: &Project,
@@ -608,6 +707,7 @@ fn keep_engine_owned_layer(
                 speed: _,
                 is_reversed: _,
                 pitch_semitones: _,
+                pitch_cents: _,
                 source_start_exact: _,
                 source_fps: _,
                 eq: _,
@@ -665,6 +765,7 @@ fn keep_engine_owned_audio(
         speed: _,
         is_reversed: _,
         pitch_semitones: _,
+        pitch_cents: _,
         eq: _,
         ducking: _,
         metadata: _,
@@ -964,13 +1065,6 @@ fn engine_reads_editorial_meta(item: &Map<String, Value>) -> bool {
         )
 }
 
-/// Whether the engine stores `metadata` for this item (`Layer`, `AdjustmentLayer`, `AudioItem`).
-fn engine_reads_item_metadata(item: &Map<String, Value>) -> bool {
-    let kind = item.get("type").and_then(Value::as_str);
-    let is_mask = item.get("isMask").and_then(Value::as_bool) == Some(true);
-    !is_mask && kind != Some("controller")
-}
-
 fn merge_keyed_array(
     out_list: &mut [Value],
     prior_list: &[Value],
@@ -1004,18 +1098,11 @@ fn merge_keyed_array(
                 out_obj.insert(key.clone(), val.clone());
                 continue;
             }
-            let engine_keys = if preserve_track_kind {
-                ENGINE_TRACK_KEYS
-            } else {
-                ENGINE_ITEM_KEYS
-            };
-            if engine_keys.contains(&key.as_str()) {
-                continue;
-            }
-            if !preserve_track_kind
-                && (key.starts_with("audioEq")
-                    || (key == "metadata" && engine_reads_item_metadata(out_obj)))
-            {
+            if preserve_track_kind {
+                if ENGINE_TRACK_KEYS.contains(&key.as_str()) {
+                    continue;
+                }
+            } else if is_engine_owned_item_key(out_obj, key) {
                 continue;
             }
             // The engine's link and origin stay, set or not, on items it owns them for: the editor changes

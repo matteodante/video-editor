@@ -105,6 +105,7 @@ fn layouts_equal_0_1_11() {
             spans,
             inline: item["spanLayout"].as_str() == Some("inline"),
             preset: false,
+            preset_id: None,
             motion: None,
             animators: Vec::new(),
             path: None,

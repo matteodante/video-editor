@@ -805,6 +805,7 @@ fn map_clip_channels(
                 speed: e.speed,
                 is_reversed: e.is_reversed,
                 pitch_semitones: e.pitch_semitones,
+                pitch_cents: e.pitch_cents,
                 eq: e.eq.clone(),
                 ducking: e.ducking.clone(),
                 metadata: None,

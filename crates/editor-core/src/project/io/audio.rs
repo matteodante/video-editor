@@ -448,8 +448,9 @@ pub(super) fn audio_item(
         None => 1.0,
     };
     let is_reversed = flag(map, "isReversed", what)?.unwrap_or(false);
-    let pitch_semitones = number(map, "audioPitchSemitones", what)?.unwrap_or(0.0)
-        + number(map, "audioPitchCents", what)?.unwrap_or(0.0) / 100.0;
+    let pitch_cents = number(map, "audioPitchCents", what)?.unwrap_or(0.0);
+    let pitch_semitones =
+        number(map, "audioPitchSemitones", what)?.unwrap_or(0.0) + pitch_cents / 100.0;
     let eq = audio_eq_from_item_map(map);
     let ducking = map
         .get("audioDucking")
@@ -498,6 +499,7 @@ pub(super) fn audio_item(
         speed,
         is_reversed,
         pitch_semitones,
+        pitch_cents,
         eq,
         ducking,
         metadata: opt_metadata(map),
@@ -647,8 +649,12 @@ pub(super) fn audio_item_to_value(aud: &AudioItem) -> Value {
     if aud.is_reversed {
         am.insert("isReversed".into(), Value::Bool(true));
     }
-    if aud.pitch_semitones != 0.0 {
-        am.insert("audioPitchSemitones".into(), json!(aud.pitch_semitones));
+    let semi_part = aud.pitch_semitones - aud.pitch_cents / 100.0;
+    if semi_part.abs() > 1e-9 {
+        am.insert("audioPitchSemitones".into(), json!(semi_part));
+    }
+    if aud.pitch_cents.abs() > 1e-9 {
+        am.insert("audioPitchCents".into(), json!(aud.pitch_cents));
     }
     insert_audio_fade_fields(&mut am, aud.fade_in, aud.fade_out);
     if let Some(eq) = &aud.eq {

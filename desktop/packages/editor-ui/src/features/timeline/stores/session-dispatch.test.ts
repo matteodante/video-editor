@@ -1529,4 +1529,56 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
       expect(patches).toEqual([{ id: 'c1', volume: -6 }])
     }
   })
+
+  it('updateItem clears motionBlur and speedCurve when setting isReversed and updates speedCurve on duration change', async () => {
+    const { updateItem } = await import('./actions/item-actions')
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        motionBlur: { shutterDegrees: 180 },
+        speedCurve: {
+          keys: [
+            { frame: 0, speed: 1, ease: 'linear' },
+            { frame: 50, speed: 2, ease: 'smooth' },
+            { frame: 100, speed: 1, ease: 'linear' },
+          ],
+        },
+      }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const sent: EditorCommand[] = []
+    const origApply = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, baseRev, media) => {
+      const parsed = typeof cmd === 'string' ? (JSON.parse(cmd) as EditorCommand) : cmd
+      sent.push(parsed)
+      return origApply(cmd, baseRev, media)
+    })
+
+    updateItem('c1', { durationInFrames: 60 })
+    updateItem('c1', { isReversed: true })
+    await useSessionStore.getState().flush()
+
+    expect(sent).toHaveLength(2)
+    if (sent[0]?.op === 'patchItems') {
+      const patches = JSON.parse(sent[0].patches_json) as Array<Record<string, unknown>>
+      expect(patches[0]?.durationInFrames).toBe(60)
+      expect(patches[0]?.speedCurve).toBeDefined()
+    }
+    if (sent[1]?.op === 'patchItems') {
+      const patches = JSON.parse(sent[1].patches_json) as Array<Record<string, unknown>>
+      expect(patches[0]?.isReversed).toBe(true)
+      expect(patches[0]?.motionBlur).toBeNull()
+      expect(patches[0]?.speedCurve).toBeNull()
+    }
+  })
 })

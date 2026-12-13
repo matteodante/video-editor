@@ -88,6 +88,7 @@ pub fn style(text: &str, font: Font, color: [u8; 3]) -> TextStyle {
         }],
         inline: false,
         preset: false,
+        preset_id: None,
         motion: None,
         animators: Vec::new(),
         path: None,

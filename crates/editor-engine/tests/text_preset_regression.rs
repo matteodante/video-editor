@@ -70,6 +70,7 @@ fn style(text: &str, spans: Vec<Span>, inline: bool) -> TextStyle {
         spans,
         inline,
         preset: false,
+        preset_id: None,
         motion: None,
         animators: Vec::new(),
         path: None,

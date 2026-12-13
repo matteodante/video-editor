@@ -3306,3 +3306,175 @@ fn saved_project_json_never_resurrects_cleared_engine_item_or_track_fields_from_
         );
     }
 }
+
+#[test]
+fn patch_items_fixes_text_spans_preset_pitch_cents_gltf_alias_and_type_scoped_save() {
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let doc = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-roundtrip-fixes",
+        "name": "Fixes",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "t0", "order": 0, "visible": true },
+                { "id": "a0", "order": 1, "visible": true }
+            ],
+            "items": [
+                {
+                    "id": "txt1",
+                    "type": "text",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "text": "Hello",
+                    "color": "#ffffff",
+                    "fontFamily": "Inter",
+                    "fontSize": 48,
+                    "fontWeight": "normal",
+                    "fontStyle": "normal",
+                    "textStylePresetId": "neon-pop"
+                },
+                {
+                    "id": "aud1",
+                    "type": "audio",
+                    "trackId": "a0",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m-aud",
+                    "sourceStart": 0,
+                    "sourceEnd": 60,
+                    "sourceDuration": 300,
+                    "audioPitchSemitones": 2,
+                    "audioPitchCents": 25
+                },
+                {
+                    "id": "g1",
+                    "type": "gltfModel",
+                    "trackId": "t0",
+                    "from": 60,
+                    "durationInFrames": 30,
+                    "mediaId": "m-gltf",
+                    "scale": 1.0
+                }
+            ]
+        }
+    }"##;
+
+    let mut s = Session::from_json(doc, 1).expect("open");
+
+    // 1. Patch top-level color + fontStyle on text item without textSpans: must update span and keep preset.
+    s.apply(
+        Command::PatchItems {
+            composition_id: None,
+            patches_json: r##"[{"id":"txt1","color":"#ff0000","fontStyle":"italic"}]"##.into(),
+            repair_transitions: false,
+        },
+        None,
+    )
+    .expect("patch text style");
+    let txt_layer = s.project().timeline.layer("txt1").expect("txt1");
+    match &txt_layer.content {
+        Content::Text(ts) => {
+            assert_eq!(ts.color, [255, 0, 0]);
+            assert_eq!(ts.spans[0].color, [255, 0, 0]);
+            assert!(ts.spans[0].font.italic);
+            assert!(ts.preset);
+            assert_eq!(ts.preset_id.as_deref(), Some("neon-pop"));
+        }
+        other => panic!("expected text, got {other:?}"),
+    }
+
+    // Patching text content without textSpans rebuilds span text cleanly.
+    s.apply(
+        Command::PatchItems {
+            composition_id: None,
+            patches_json: r#"[{"id":"txt1","text":"Updated"}]"#.into(),
+            repair_transitions: false,
+        },
+        None,
+    )
+    .expect("patch text content");
+    match &s.project().timeline.layer("txt1").expect("txt1").content {
+        Content::Text(ts) => {
+            assert_eq!(ts.text, "Updated");
+            assert_eq!(ts.spans[0].text, "Updated");
+            assert_eq!(ts.spans[0].color, [255, 0, 0]);
+            assert!(ts.spans[0].font.italic);
+        }
+        other => panic!("expected text, got {other:?}"),
+    }
+
+    // 2. Patch audioPitchCents without drift, reset semitones keeping cents, then reset cents.
+    s.apply(
+        Command::PatchItems {
+            composition_id: None,
+            patches_json: r#"[{"id":"aud1","audioPitchCents":30}]"#.into(),
+            repair_transitions: false,
+        },
+        None,
+    )
+    .expect("patch cents 30");
+    let aud = s
+        .project()
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == "aud1")
+        .unwrap();
+    assert!(
+        (aud.pitch_semitones - 2.30).abs() < 1e-6,
+        "got {}",
+        aud.pitch_semitones
+    );
+    assert!((aud.pitch_cents - 30.0).abs() < 1e-6);
+
+    s.apply(
+        Command::PatchItems {
+            composition_id: None,
+            patches_json: r#"[{"id":"aud1","audioPitchSemitones":0}]"#.into(),
+            repair_transitions: false,
+        },
+        None,
+    )
+    .expect("reset semitones keeps cents");
+    let aud = s
+        .project()
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == "aud1")
+        .unwrap();
+    assert!(
+        (aud.pitch_semitones - 0.30).abs() < 1e-6,
+        "got {}",
+        aud.pitch_semitones
+    );
+    assert!((aud.pitch_cents - 30.0).abs() < 1e-6);
+
+    // 3. Patch glTF with legacy "gltfModel" type alias succeeds.
+    s.apply(
+        Command::PatchItems {
+            composition_id: None,
+            patches_json: r#"[{"id":"g1","type":"gltfModel","scale":2.5}]"#.into(),
+            repair_transitions: false,
+        },
+        None,
+    )
+    .expect("patch gltfModel");
+
+    // 4. saved_project_json preserves UI-only sourceDuration/sourceEnd on AudioItem AND engine pitch cents/preset.
+    let engine_json = s.to_json().expect("to_json");
+    let saved = saved_project_json(&engine_json, Some(doc), None, 5).expect("save");
+    let val: serde_json::Value = serde_json::from_str(&saved).expect("parse saved");
+    let items = val["timeline"]["items"].as_array().expect("items");
+    let saved_aud = items.iter().find(|i| i["id"] == "aud1").expect("aud1");
+    assert_eq!(saved_aud["sourceDuration"], 300);
+    assert_eq!(saved_aud["sourceEnd"], 60);
+    assert_eq!(saved_aud["audioPitchCents"], 30.0);
+    assert!(saved_aud.get("audioPitchSemitones").is_none());
+    let saved_txt = items.iter().find(|i| i["id"] == "txt1").expect("txt1");
+    assert_eq!(saved_txt["textStylePresetId"], "neon-pop");
+}

@@ -273,7 +273,18 @@ function buildNormalizedItemPatch(
   // and compare by deep value so freshly-allocated unchanged objects (`speedCurve`,
   // `sourceFrameOffset`, `cornerPin`, `pathVertices`) are never re-emitted on unrelated edits.
   const allowSideEffectKeys = new Set<string>()
+  const allowTimingSideEffects =
+    'speedCurve' in normalizedUpdates ||
+    'isReversed' in normalizedUpdates ||
+    ('durationInFrames' in normalizedUpdates && existingRecord.speedCurve !== undefined)
   if ('speedCurve' in normalizedUpdates || 'isReversed' in normalizedUpdates) {
+    allowSideEffectKeys.add('speed')
+    allowSideEffectKeys.add('speedCurve')
+  }
+  if ('isReversed' in normalizedUpdates) {
+    allowSideEffectKeys.add('motionBlur')
+  }
+  if ('durationInFrames' in normalizedUpdates && existingRecord.speedCurve !== undefined) {
     allowSideEffectKeys.add('speed')
     allowSideEffectKeys.add('speedCurve')
   }
@@ -288,7 +299,7 @@ function buildNormalizedItemPatch(
     if (key in patch) continue
     const nextVal = normalizedFull[key]
     const prevVal = existingRecord[key]
-    if (ITEM_TIMING_AND_GEOMETRY_KEYS.has(key) && !('speedCurve' in normalizedUpdates || 'isReversed' in normalizedUpdates)) {
+    if (ITEM_TIMING_AND_GEOMETRY_KEYS.has(key) && !allowTimingSideEffects) {
       continue
     }
     if (!deepEqualJsonValue(nextVal, prevVal)) {
@@ -1218,6 +1229,12 @@ export function reverseItems(ids: string[]): void {
     id: item.id,
     isReversed: shouldReverse ? true : null,
     sourceFrameOffset: null,
+    ...(shouldReverse && item.type === 'video'
+      ? {
+          speedCurve: null,
+          motionBlur: null,
+        }
+      : {}),
     ...(!shouldReverse
       ? {
           reverseConformSrc: null,
@@ -1290,6 +1307,7 @@ export function commitPreparedReverseItems(
       id: item.id,
       isReversed: true,
       sourceFrameOffset: null,
+      ...(item.type === 'video' ? { speedCurve: null, motionBlur: null } : {}),
       ...(item.type === 'video' &&
         result && {
           ...(result.quality === 'full'
