@@ -66,11 +66,14 @@ import {
 } from './channels'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const rustCommandsModPath = path.resolve(here, '../../../../crates/editor-core/src/commands/mod.rs')
+const rustCommandsCatalogPath = path.resolve(
+  here,
+  '../../../../crates/editor-core/src/commands/catalog.rs',
+)
 
 describe('HostBridge EditorCommand parity (ARCH-06 / ARCH-05 / UX-13 / ARCH-09)', () => {
   it('covers 100% of Rust COMMAND_CATALOG ops plus setEffectEnabled', () => {
-    const source = readFileSync(rustCommandsModPath, 'utf8')
+    const source = readFileSync(rustCommandsCatalogPath, 'utf8')
     const catalogBlock = /pub const COMMAND_CATALOG: &\[CommandMeta\] = &\[([\s\S]*?)\n\];/.exec(source)
     expect(catalogBlock).not.toBeNull()
     const rustOps = [...catalogBlock![1]!.matchAll(/name:\s*"([^"]+)"/g)].map((m) => m[1]!)

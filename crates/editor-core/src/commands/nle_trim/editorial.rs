@@ -1,6 +1,12 @@
+use std::collections::{BTreeSet, HashSet};
+
+use serde::{Deserialize, Serialize};
+
 use super::*;
 use crate::keyframes::ItemKeyframes;
-use crate::project::Content;
+use crate::project::{AutoOrientMode, Content, Layer, Timeline, Transform3D};
+use crate::time::{fraction_to_f64, rate_ratio, timeline_to_source_frames, to_rate};
+use crate::timeline::position::clip_source_base;
 use crate::timeline::speed::{SpeedCurve, SpeedKey};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

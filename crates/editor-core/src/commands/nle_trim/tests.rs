@@ -1,8 +1,15 @@
+use std::collections::BTreeSet;
+
 use super::*;
+use crate::commands::{ChangeKind, TransitionBreakage, TransitionBreakageReason};
+use crate::lottie::{LoopMode, LottieTiming};
+use crate::project::types::AudioItem;
+use crate::project::{Content, Layer, Timeline};
 use crate::session::Session;
+use crate::time::{Fraction, to_rate};
 use crate::timeline::position::clip_source_position;
 use crate::timeline::speed::Ease;
-use crate::timeline::video::source_frame;
+use crate::timeline::video::{VideoClip, source_frame};
 
 const FPS: f64 = 30.0;
 

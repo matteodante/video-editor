@@ -1,0 +1,613 @@
+import { RevisionConflictError } from '@editor/host-bridge'
+import {
+  cloneVectorKeyframe,
+  getDirectPropertyLinks,
+  getPropertyExpressions,
+} from '@/types/keyframe'
+import type { ProjectMarker } from '@/types/timeline'
+import type { AudioBus, AudioEqSettings } from '@/types/audio'
+import type { ProjectTimeline, Project } from '@/types/project'
+import { createLogger, createOperationId } from '@/shared/logging/logger'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
+import { useZoomStore } from './zoom-store'
+import { useMarkersStore } from './markers-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { getEditorExtensions } from '@/extensions'
+import { useTimelineSettingsStore } from './timeline-settings-store'
+import { ROOT_HISTORY_CONTEXT, settleTimelineSnapshot, useSessionStore } from './session-store'
+import type { SubComposition } from './compositions-store'
+import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
+import { useSequencesStore } from './sequences-store'
+import {
+  getProject,
+  saveProjectThumbnail,
+  updateProject,
+  updateProjectIndexOnly,
+} from '@/infrastructure/storage'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import {
+  importCanvasRenderOrchestrator,
+  convertTimelineToComposition,
+} from '@/features/timeline/deps/export-contract'
+import { resolveMediaUrls } from '@/features/timeline/deps/media-library-resolver'
+import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { useMixerStore } from '@/features/timeline/deps/audio-mixer-store'
+import { CANONICAL_SCHEMA_VERSION } from '@/shared/projects/migrations'
+import { buildCanonicalProjectSnapshot, uiKeyframesToCanonical21 } from './session-projection'
+import { buildSubclipTimelineFields } from '@/studio/subclips'
+import {
+  getCurrentTimelineSnapshot,
+  getEffectiveCompositions,
+  getRootTimelineSnapshot,
+  type TimelineSnapshotLike,
+} from './actions/shared'
+import {
+  cloneTransitionForProject,
+  sanitizeTimelineEphemeralFields,
+} from './timeline-persistence-repair'
+
+const logger = createLogger('TimelineStore')
+
+async function scaleCanvasToBlob(
+  source: OffscreenCanvas | HTMLCanvasElement,
+  targetW: number,
+  targetH: number,
+  quality: number,
+): Promise<Blob> {
+  let srcW = source.width
+  let srcH = source.height
+  let current: OffscreenCanvas | HTMLCanvasElement = source
+
+  while (srcW > targetW * 2 || srcH > targetH * 2) {
+    const nextW = Math.max(Math.ceil(srcW / 2), targetW)
+    const nextH = Math.max(Math.ceil(srcH / 2), targetH)
+    const step = new OffscreenCanvas(nextW, nextH)
+    const ctx = step.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(current, 0, 0, nextW, nextH)
+    current = step
+    srcW = nextW
+    srcH = nextH
+  }
+
+  const out = new OffscreenCanvas(targetW, targetH)
+  const outCtx = out.getContext('2d')!
+  outCtx.imageSmoothingQuality = 'high'
+  outCtx.drawImage(current, 0, 0, targetW, targetH)
+  return out.convertToBlob({ type: 'image/jpeg', quality })
+}
+
+interface TimelinePersistenceSnapshot {
+  rootTimeline: TimelineSnapshotLike
+  compositions: SubComposition[]
+  currentFrame: number
+  zoomLevel: number
+  scrollPosition: number
+  busAudioEq?: AudioEqSettings
+  masterBusDb: number
+  audioBuses: AudioBus[]
+  rootCameras: unknown[]
+  rootLights: unknown[]
+  markers: ProjectMarker[]
+  inPoint: number | null
+  outPoint: number | null
+  isRootTimelineLive: boolean
+}
+
+function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
+  const currentTimeline = getCurrentTimelineSnapshot()
+  const rootTimeline = getRootTimelineSnapshot(currentTimeline)
+  const navigation = useCompositionNavigationStore.getState()
+  const activeTabId = getActiveTabId(navigation.breadcrumbs)
+  const heldRoot =
+    activeTabId !== null
+      ? navigation.mainHolder
+      : navigation.activeCompositionId !== null
+        ? navigation.stashStack[0]
+        : null
+  if ((activeTabId !== null || navigation.activeCompositionId !== null) && !heldRoot) {
+    throw new Error('Cannot save while the Main timeline snapshot is unavailable')
+  }
+  const playback = usePlaybackStore.getState()
+  const markers = useMarkersStore.getState()
+  const settings = useTimelineSettingsStore.getState()
+  const zoom = useZoomStore.getState()
+  const rootView =
+    activeTabId !== null
+      ? useSequencesStore.getState().getSequenceView(ROOT_HISTORY_CONTEXT)
+      : undefined
+  const activeCompositionId = navigation.activeCompositionId
+  const compositions = getEffectiveCompositions(currentTimeline).map((composition) => {
+    if (composition.id !== activeCompositionId) return composition
+
+    const contentEnd = currentTimeline.items.reduce(
+      (maximum, item) => Math.max(maximum, item.from + item.durationInFrames),
+      0,
+    )
+    const durationInFrames =
+      composition.editorKind === 'composite-2d'
+        ? Math.max(1, composition.durationInFrames)
+        : contentEnd
+
+    return {
+      ...composition,
+      durationInFrames,
+      busAudioEq: playback.busAudioEq,
+      markers: markers.markers,
+      inPoint: markers.inPoint,
+      outPoint: markers.outPoint,
+    }
+  })
+
+  return {
+    rootTimeline,
+    compositions,
+    currentFrame: heldRoot ? heldRoot.currentFrame : playback.currentFrame,
+    zoomLevel: heldRoot?.zoomLevel ?? rootView?.zoomLevel ?? zoom.level,
+    scrollPosition: heldRoot?.scrollPosition ?? rootView?.scrollPosition ?? settings.scrollPosition,
+    busAudioEq: heldRoot ? heldRoot.busAudioEq : playback.busAudioEq,
+    masterBusDb: playback.masterBusDb,
+    audioBuses: useMixerStore.getState().buses,
+    rootCameras: settings.rootCameras,
+    rootLights: settings.rootLights,
+    markers: heldRoot ? heldRoot.markers : markers.markers,
+    inPoint: heldRoot ? heldRoot.inPoint : markers.inPoint,
+    outPoint: heldRoot ? heldRoot.outPoint : markers.outPoint,
+    isRootTimelineLive: activeTabId === null && navigation.activeCompositionId === null,
+  }
+}
+
+function buildTimelineFromPersistenceSnapshot(
+  snapshot: TimelinePersistenceSnapshot,
+): ProjectTimeline {
+  const rootTimeline = snapshot.rootTimeline
+  const timeline: ProjectTimeline = {
+    tracks: rootTimeline.tracks as ProjectTimeline['tracks'],
+    items: rootTimeline.items as ProjectTimeline['items'],
+    ...(snapshot.busAudioEq && { busAudioEq: snapshot.busAudioEq }),
+    masterBusDb: snapshot.masterBusDb,
+    ...(snapshot.audioBuses.length > 0 && { audioBuses: snapshot.audioBuses }),
+    ...(snapshot.rootCameras.length > 0 && { cameras: snapshot.rootCameras }),
+    ...(snapshot.rootLights.length > 0 && { lights: snapshot.rootLights }),
+    currentFrame: snapshot.currentFrame,
+    zoomLevel: snapshot.zoomLevel,
+    scrollPosition: snapshot.scrollPosition,
+    ...(snapshot.inPoint !== null && { inPoint: snapshot.inPoint }),
+    ...(snapshot.outPoint !== null && { outPoint: snapshot.outPoint }),
+    ...buildSubclipTimelineFields(),
+    ...(snapshot.markers.length > 0 && {
+      markers: snapshot.markers.map((m) => ({
+        id: m.id,
+        frame: m.frame,
+        color: m.color,
+        ...(m.label && { label: m.label }),
+      })),
+    }),
+    ...(rootTimeline.transitions.length > 0 && {
+      transitions: rootTimeline.transitions.map(cloneTransitionForProject),
+    }),
+    ...(rootTimeline.keyframes.length > 0 && {
+      keyframes: rootTimeline.keyframes.map((ik) => ({
+        itemId: ik.itemId,
+        ...(ik.animationVersion && { animationVersion: ik.animationVersion }),
+        ...(getDirectPropertyLinks(ik).length > 0 && {
+          propertyLinks: getDirectPropertyLinks(ik).map((link) => ({ ...link })),
+        }),
+        ...(getPropertyExpressions(ik).length > 0 && {
+          expressions: getPropertyExpressions(ik).map((expression) => ({ ...expression })),
+        }),
+        properties: ik.properties.map((pk) => ({
+          property: pk.property,
+          keyframes: pk.keyframes.map((k) => ({
+            id: k.id,
+            frame: k.frame,
+            value: k.value,
+            easing: k.easing,
+            ...(k.easingConfig && { easingConfig: k.easingConfig }),
+          })),
+        })),
+        ...(ik.vectorProperties?.length && {
+          vectorProperties: ik.vectorProperties.map((property) => ({
+            property: property.property,
+            keyframes: property.keyframes.map((keyframe) => cloneVectorKeyframe(keyframe)),
+          })),
+        }),
+        ...(ik.separatedVectorProperties?.length && {
+          separatedVectorProperties: [...ik.separatedVectorProperties],
+        }),
+        ...(ik.controls?.length && { controls: ik.controls.map((control) => ({ ...control })) }),
+      })),
+    }),
+    ...(() => {
+      const comps = snapshot.compositions
+      if (comps.length === 0) return {}
+      return {
+        compositions: comps.map((c) => ({
+          id: c.id,
+          name: c.name,
+          editorKind: c.editorKind ?? 'sequence',
+          items: c.items as ProjectTimeline['items'],
+          tracks: c.tracks as ProjectTimeline['tracks'],
+          ...(c.transitions?.length && {
+            transitions: c.transitions.map(
+              cloneTransitionForProject,
+            ) as ProjectTimeline['transitions'],
+          }),
+          ...(c.keyframes?.length && { keyframes: c.keyframes as ProjectTimeline['keyframes'] }),
+          fps: c.fps,
+          width: c.width,
+          height: c.height,
+          durationInFrames: c.durationInFrames,
+          ...(c.backgroundColor && { backgroundColor: c.backgroundColor }),
+          compositionControls: c.compositionControls,
+          ...(c.busAudioEq && { busAudioEq: c.busAudioEq }),
+          ...(c.markers?.length && { markers: c.markers as ProjectTimeline['markers'] }),
+          ...(c.inPoint != null && { inPoint: c.inPoint }),
+          ...(c.outPoint != null && { outPoint: c.outPoint }),
+          ...(c.cameras?.length && { cameras: c.cameras }),
+          ...(c.lights?.length && { lights: c.lights }),
+        })),
+      }
+    })(),
+    ...(() => {
+      const sequenceIds = new Set(
+        snapshot.compositions
+          .filter((composition) => composition.editorKind !== 'composite-2d')
+          .map((composition) => composition.id),
+      )
+      const topLevelSequenceIds = useSequencesStore
+        .getState()
+        .topLevelSequenceIds.filter((id) => sequenceIds.has(id))
+      return topLevelSequenceIds.length > 0 ? { topLevelSequenceIds } : {}
+    })(),
+  }
+
+  return sanitizeTimelineEphemeralFields(timeline).timeline
+}
+
+export function registerTimelineProjectSaver(): void {
+  getEditorExtensions().mediaLifecycle?.registerProjectSaver?.(async () => {
+    const projectId = useProjectStore.getState().currentProject?.id
+    if (!projectId) throw new Error('No project is open.')
+    await saveTimeline(projectId)
+  })
+}
+registerTimelineProjectSaver()
+
+export function buildTimelineFromStores(): ProjectTimeline {
+  return buildTimelineFromPersistenceSnapshot(captureTimelinePersistenceSnapshot())
+}
+
+export interface SaveTimelineOptions {
+  readonly expectedBaseRevision?: number
+  readonly forceRevision?: number
+}
+
+const lastPersistedRevisionByProject = new Map<string, number>()
+const inFlightSavesByProject = new Map<string, number>()
+const localSaveSettledListeners = new Set<(projectId: string) => void>()
+
+export function getLastPersistedProjectRevision(projectId: string): number | null {
+  return lastPersistedRevisionByProject.get(projectId) ?? null
+}
+
+export function setLastPersistedProjectRevision(projectId: string, revision: number): void {
+  if (Number.isFinite(revision) && revision >= 0) {
+    lastPersistedRevisionByProject.set(projectId, Math.floor(revision))
+  }
+}
+
+export function clearPersistedProjectRevision(projectId: string): void {
+  lastPersistedRevisionByProject.delete(projectId)
+}
+
+export function isLocalProjectSaveInFlight(projectId: string): boolean {
+  return (inFlightSavesByProject.get(projectId) ?? 0) > 0
+}
+
+export function subscribeLocalProjectSaveSettled(
+  listener: (projectId: string) => void,
+): () => void {
+  localSaveSettledListeners.add(listener)
+  return () => {
+    localSaveSettledListeners.delete(listener)
+  }
+}
+
+function beginLocalProjectSave(projectId: string): void {
+  inFlightSavesByProject.set(projectId, (inFlightSavesByProject.get(projectId) ?? 0) + 1)
+}
+
+function endLocalProjectSave(projectId: string): void {
+  const remaining = Math.max(0, (inFlightSavesByProject.get(projectId) ?? 1) - 1)
+  if (remaining === 0) {
+    inFlightSavesByProject.delete(projectId)
+    for (const listener of [...localSaveSettledListeners]) {
+      listener(projectId)
+    }
+  } else {
+    inFlightSavesByProject.set(projectId, remaining)
+  }
+}
+
+export async function saveTimeline(
+  projectId: string,
+  options?: SaveTimelineOptions,
+): Promise<void> {
+  const opId = createOperationId()
+  const event = logger.startEvent('saveTimeline', opId)
+  event.set('projectId', projectId)
+  beginLocalProjectSave(projectId)
+
+  try {
+    // Drain any queued/in-flight session commands (dispatchCommand, undo, redo) before snapshotting
+    // so saved UI metadata reflects the settled post-command store state.
+    await settleTimelineSnapshot()
+
+    const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
+    const persistenceSnapshot = captureTimelinePersistenceSnapshot()
+    const rootTimeline = persistenceSnapshot.rootTimeline
+
+    const itemsState = {
+      items: rootTimeline.items,
+      tracks: rootTimeline.tracks,
+    }
+    const transitionsState = { transitions: rootTimeline.transitions }
+    const keyframesState = { keyframes: rootTimeline.keyframes }
+    const currentFrame = persistenceSnapshot.currentFrame
+
+    const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
+
+    event.merge({
+      itemCount: itemsState.items.length,
+      trackCount: itemsState.tracks.length,
+      transitionCount: transitionsState.transitions.length,
+      keyframeCount: keyframesState.keyframes.length,
+      currentFrame,
+    })
+
+    const project = await getProject(projectId)
+    if (!project) {
+      throw new Error(`Project not found: ${projectId}`)
+    }
+
+    const canonicalDoc = buildCanonicalProjectSnapshot()
+    const liveProject = useProjectStore.getState().currentProject
+    const effectiveMetadata =
+      (canonicalDoc?.id === projectId ? canonicalDoc.metadata : undefined) ??
+      (liveProject?.id === projectId ? liveProject.metadata : undefined) ??
+      project.metadata
+
+    event.merge({
+      fps: effectiveMetadata?.fps,
+      width: effectiveMetadata?.width,
+      height: effectiveMetadata?.height,
+    })
+
+    let thumbnailId: string | undefined
+    if (itemsState.items.length > 0) {
+      try {
+        const width = effectiveMetadata?.width || DEFAULT_PROJECT_WIDTH
+        const height = effectiveMetadata?.height || DEFAULT_PROJECT_HEIGHT
+
+        const maxThumbWidth = 320
+        const maxThumbHeight = 180
+        const projectAspectRatio = width / height
+        const targetAspectRatio = maxThumbWidth / maxThumbHeight
+
+        let thumbWidth: number
+        let thumbHeight: number
+        if (projectAspectRatio > targetAspectRatio) {
+          thumbWidth = maxThumbWidth
+          thumbHeight = Math.round(maxThumbWidth / projectAspectRatio)
+        } else {
+          thumbHeight = maxThumbHeight
+          thumbWidth = Math.round(maxThumbHeight * projectAspectRatio)
+        }
+
+        let thumbnailBlob: Blob | null = null
+
+        const captureCanvasSource = usePreviewBridgeStore.getState().captureCanvasSource
+        if (captureCanvasSource && persistenceSnapshot.isRootTimelineLive) {
+          try {
+            const sourceCanvas = await captureCanvasSource()
+            if (sourceCanvas) {
+              thumbnailBlob = await scaleCanvasToBlob(sourceCanvas, thumbWidth, thumbHeight, 0.85)
+            }
+          } catch {
+            // Fall through to slow path
+          }
+        }
+
+        if (!thumbnailBlob) {
+          const fps = effectiveMetadata?.fps || 30
+          const backgroundColor = effectiveMetadata?.backgroundColor
+          const composition = convertTimelineToComposition(
+            itemsState.tracks,
+            itemsState.items,
+            transitionsState.transitions,
+            fps,
+            width,
+            height,
+            null,
+            null,
+            keyframesState.keyframes,
+            backgroundColor,
+          )
+          const resolvedTracks = await resolveMediaUrls(composition.tracks)
+          const resolvedComposition = { ...composition, tracks: resolvedTracks }
+          const { renderSingleFrame } = await importCanvasRenderOrchestrator()
+          thumbnailBlob = await renderSingleFrame({
+            composition: resolvedComposition,
+            frame: currentFrame,
+            width: thumbWidth,
+            height: thumbHeight,
+            quality: 0.85,
+            format: 'image/jpeg',
+          })
+        }
+
+        thumbnailId = `project:${projectId}:cover`
+        await saveProjectThumbnail(projectId, thumbnailBlob)
+      } catch (thumbError) {
+        event.set(
+          'thumbnailError',
+          thumbError instanceof Error ? thumbError.message : String(thumbError),
+        )
+      }
+    }
+
+    const updatedAt = Date.now()
+    const allItems: unknown[] = [
+      ...(sanitizedTimeline.items ?? []),
+      ...(sanitizedTimeline.compositions?.flatMap((c) => c.items ?? []) ?? []),
+    ]
+    const embeddedMedia = buildProjectMediaMap(
+      useMediaLibraryStore.getState().mediaItems,
+      getWorkspaceRoot(),
+      project.media,
+      allItems,
+    )
+    const canonicalTimeline: ProjectTimeline = {
+      ...sanitizedTimeline,
+      keyframes: uiKeyframesToCanonical21(
+        sanitizedTimeline.keyframes ?? [],
+      ) as unknown as ProjectTimeline['keyframes'],
+      ...(sanitizedTimeline.compositions
+        ? {
+            compositions: sanitizedTimeline.compositions.map((c) => ({
+              ...c,
+              ...(c.keyframes
+                ? {
+                    keyframes: uiKeyframesToCanonical21(
+                      c.keyframes,
+                    ) as unknown as ProjectTimeline['keyframes'],
+                  }
+                : {}),
+            })),
+          }
+        : {}),
+    }
+
+    const sessionStore = useSessionStore.getState()
+    const savedRevision = sessionStore.sessionOpen ? sessionStore.revision : (project.revision ?? 1)
+    if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
+      const projectDest = await window.editorHost.workspace.resolvePath(
+        `projects/${projectId}/project.json`,
+      )
+      const uiMetadataPayload = {
+        id: project.id,
+        name: project.name,
+        ...(project.description !== undefined ? { description: project.description } : {}),
+        createdAt: project.createdAt,
+        updatedAt,
+        duration: project.duration,
+        ...(thumbnailId ? { thumbnailId, thumbnail: null } : {}),
+        timeline: {
+          ...canonicalTimeline,
+          markers: canonicalTimeline.markers ?? [],
+          inPoint: canonicalTimeline.inPoint ?? null,
+          outPoint: canonicalTimeline.outPoint ?? null,
+        },
+      }
+      const expectedBase =
+        options?.expectedBaseRevision ?? getLastPersistedProjectRevision(projectId) ?? undefined
+      const nextRev =
+        (await sessionStore.saveSession(
+          projectDest,
+          JSON.stringify(uiMetadataPayload),
+          expectedBase,
+        )) ?? savedRevision
+      setLastPersistedProjectRevision(projectId, nextRev)
+      await updateProjectIndexOnly(projectId, project.name, updatedAt)
+      const nextProject: Project = {
+        ...project,
+        metadata: effectiveMetadata,
+        schemaVersion: CANONICAL_SCHEMA_VERSION,
+        revision: nextRev,
+        timeline: canonicalTimeline,
+        ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
+        ...(thumbnailId ? { thumbnailId, thumbnail: undefined } : {}),
+        updatedAt,
+      }
+      useProjectStore.setState((state) => ({
+        currentProject:
+          state.currentProject?.id === projectId ? nextProject : state.currentProject,
+        projects: state.projects.map((p) => (p.id === projectId ? nextProject : p)),
+      }))
+    } else {
+      const expectedBase =
+        options?.expectedBaseRevision ?? lastPersistedRevisionByProject.get(projectId)
+      const diskRevision = project.revision ?? 1
+      if (expectedBase !== undefined && diskRevision > expectedBase) {
+        throw new RevisionConflictError(
+          `revision conflict: expected ${expectedBase}, found ${diskRevision}`,
+          { expected: expectedBase, actual: diskRevision },
+        )
+      }
+      const nextRevision = options?.forceRevision ?? savedRevision
+      await updateProject(projectId, {
+        metadata: effectiveMetadata,
+        schemaVersion: CANONICAL_SCHEMA_VERSION,
+        revision: nextRevision,
+        timeline: canonicalTimeline,
+        ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
+        ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
+        updatedAt,
+      })
+      setLastPersistedProjectRevision(projectId, nextRevision)
+    }
+
+    useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
+
+    event.success({ updatedAt, thumbnailId })
+  } catch (error) {
+    event.failure(error)
+    throw error
+  } finally {
+    endLocalProjectSave(projectId)
+  }
+}
+
+export async function saveTimelineOverwritingExternalRevision(
+  projectId: string,
+  diskRevision: number,
+): Promise<void> {
+  await settleTimelineSnapshot()
+  const sessionStore = useSessionStore.getState()
+  if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
+    if (sessionStore.revision > diskRevision) {
+      await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
+      return
+    }
+    const nextRevision = diskRevision + 1
+    const canonicalDoc = buildCanonicalProjectSnapshot()
+    if (!canonicalDoc) {
+      throw new Error(`Project not open: ${projectId}`)
+    }
+    if (getLastPersistedProjectRevision(projectId) === null) {
+      setLastPersistedProjectRevision(projectId, Math.min(sessionStore.revision, diskRevision))
+    }
+    const journalPath = await window.editorHost.workspace.resolvePath(
+      `projects/${projectId}/session.journal.ndjson`,
+    )
+    await sessionStore.openSessionForProject(
+      projectId,
+      { ...canonicalDoc, revision: nextRevision },
+      journalPath,
+      canonicalDoc.media,
+      { skipJournalRecovery: true },
+    )
+    useSessionStore.getState().clearHistory()
+    await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
+    return
+  }
+  const nextRevision = Math.max(sessionStore.revision, diskRevision) + 1
+  await saveTimeline(projectId, {
+    expectedBaseRevision: diskRevision,
+    forceRevision: nextRevision,
+  })
+}

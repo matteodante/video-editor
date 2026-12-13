@@ -1,0 +1,448 @@
+//! Editorial edits the session owns as single undo steps: three- and four-point
+//! insert and overwrite, and ripple, roll, slip and slide trims.
+//!
+//! A command plans its result on a [`Draft`], which holds owned copies of every
+//! item on the tracks the command may touch. Planning validates and clamps
+//! everything first, so a rejected command leaves the timeline as it was.
+//! [`commit`] then writes the draft back and records an [`NleUndo`]. The undo
+//! holds `(id, old_from)` for items that only moved, and full copies of items
+//! whose timing changed. Removed items are copied too. It also lists the ids the
+//! command created, the old keyframes of every id whose keyframes changed, and the
+//! old transitions when they changed.
+//!
+//! Keyframes count from an item's start, so a piece whose content moved earlier
+//! (a head trim, or a right half) carries its item's keyframes moved back as far.
+//! The transition at a cut item's end moves to the piece that ends there, and the
+//! transitions of every changed item are repaired: a transition whose clip was
+//! removed rejoins an adjacent visual clip when one fits, one longer than its
+//! clips or their available media handles allows shortens, and one that can no
+//! longer hold is dropped and reported in `transitionBreakages`.
+//!
+//! A slide stops before a transition of the slid clips or their neighbours no
+//! longer fits its clips, and before a neighbour's keyframe leaves its clip or
+//! enters a transition. Between pieces of one take (the caller's `origin_ids`)
+//! it also slips the slid clips, so the picture runs on across both cuts.
+//!
+//! Units: `from`, durations, `record_in`/`record_out` and every trim `delta`
+//! except slip's are timeline frames of the edited composition.
+//! `source_in`/`source_out`, `source_duration`, `media_durations` and the slip
+//! `delta` are source frames at the media's own frame rate.
+
+mod draft;
+mod editorial;
+#[cfg(test)]
+mod interchange_tests;
+mod plans;
+mod slide;
+#[cfg(test)]
+mod tests;
+mod transitions;
+mod types;
+mod window;
+
+pub use editorial::{RateStretchRippleMode, RateStretchTarget};
+pub use slide::slide_preview_bounds;
+pub use types::{
+    AttachedCaption, EditArgs, EditNewTrack, EditSource, EditSourceKind, FitMode, RollPair,
+    SplitCut, SplitGroups, TrimEdge,
+};
+
+pub(crate) use transitions::NleUndo;
+
+pub(super) use transitions::{repair_cut_transitions, repair_timeline_transitions};
+pub(super) use window::retime_video;
+
+#[allow(unused_imports)]
+use draft::*;
+#[allow(unused_imports)]
+use plans::*;
+#[allow(unused_imports)]
+use slide::*;
+#[allow(unused_imports)]
+use transitions::*;
+#[allow(unused_imports)]
+use types::*;
+#[allow(unused_imports)]
+use window::*;
+
+use std::collections::{BTreeMap, HashMap};
+
+use super::timeline::recompute_timeline_derived;
+use super::{Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use crate::project::Project;
+
+// ---------------------------------------------------------------------------
+// Session entry points
+// ---------------------------------------------------------------------------
+
+pub(super) fn exec(
+    project: &mut Project,
+    cmd: &Command,
+    delta: &mut SessionDelta,
+) -> Result<InverseOp, SessionError> {
+    let composition_id = cmd.composition_id().map(str::to_owned);
+    let fps = match composition_id.as_deref() {
+        Some(cid) => project
+            .compositions
+            .get(cid)
+            .map(|c| c.fps)
+            .ok_or_else(|| not_found(format!("composition `{cid}`")))?,
+        None => project.fps,
+    };
+    let compositions: HashMap<String, (f64, i64)> = project
+        .compositions
+        .iter()
+        .map(|(id, c)| (id.clone(), (c.fps, c.duration_in_frames)))
+        .collect();
+    let ctx = Ctx {
+        rate: rate_of(fps, "the composition fps")?,
+        fps,
+        compositions: &compositions,
+    };
+    let tl = timeline_mut(project, composition_id.as_deref())?;
+    let no_splits = BTreeMap::new();
+    let draft = match cmd {
+        Command::InsertEdit(args) => plan_edit(tl, EditMode::Insert, args, ctx)?,
+        Command::OverwriteEdit(args) => plan_edit(tl, EditMode::Overwrite, args, ctx)?,
+        Command::RippleTrim {
+            item_id,
+            edge,
+            delta: frames,
+            linked_item_ids,
+            sync_locked_track_ids,
+            locked_track_ids,
+            split_ids,
+            split_group_ids,
+            media_durations,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, true);
+            let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
+            plan_ripple(
+                tl,
+                &RippleRequest {
+                    item_id,
+                    edge: *edge,
+                    delta: *frames,
+                    linked: &linked,
+                    sync_locked: &sync_locked,
+                    locked: &locked,
+                    split_groups: split_group_ids.as_ref(),
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, split_ids),
+            )?
+        }
+        Command::RollTrim {
+            left_item_id,
+            right_item_id,
+            delta: frames,
+            linked_edits,
+            locked_track_ids,
+            media_durations,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let owned_pairs =
+                effective_roll_pairs(tl, left_item_id, right_item_id, linked_edits, &locked);
+            let pairs: Vec<(&str, &str)> = owned_pairs
+                .iter()
+                .map(|(l, r)| (l.as_str(), r.as_str()))
+                .collect();
+            plan_roll(
+                tl,
+                &RollRequest {
+                    pairs,
+                    delta: *frames,
+                    locked: &locked,
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SlipTrim {
+            item_id,
+            delta: frames,
+            linked_item_ids,
+            locked_track_ids,
+            media_durations,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, false);
+            plan_slip(
+                tl,
+                &MemberRequest {
+                    item_id,
+                    delta: *frames,
+                    linked: &linked,
+                    locked: &locked,
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SlideTrim {
+            item_id,
+            delta: frames,
+            linked_item_ids,
+            locked_track_ids,
+            media_durations,
+            origin_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = effective_linked_items(tl, item_id, linked_item_ids, &locked, true);
+            let origins = effective_origin_ids(tl, origin_ids);
+            plan_slide(
+                tl,
+                &MemberRequest {
+                    item_id,
+                    delta: *frames,
+                    linked: &linked,
+                    locked: &locked,
+                    media: media_durations,
+                },
+                &origins,
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SplitItems {
+            cuts,
+            locked_track_ids,
+            split_group_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            plan_split_items(
+                tl,
+                &SplitItemsRequest {
+                    cuts,
+                    locked: &locked,
+                    split_groups: split_group_ids.as_ref(),
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::EdgeTrim {
+            item_id,
+            edge,
+            delta: frames,
+            linked_item_ids,
+            locked_track_ids,
+            break_transition_ids,
+            attached_captions,
+            media_durations,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = match linked_item_ids {
+                Some(explicit) => {
+                    let mut out = Vec::with_capacity(explicit.len());
+                    for id in explicit {
+                        let track = item_track(tl, id)?;
+                        if !locked.iter().any(|l| l == &track) {
+                            out.push(id.clone());
+                        }
+                    }
+                    out
+                }
+                None => effective_linked_items(tl, item_id, &[], &locked, true),
+            };
+            plan_edge_trim(
+                tl,
+                &EdgeTrimRequest {
+                    item_id,
+                    edge: *edge,
+                    delta: *frames,
+                    linked: &linked,
+                    locked: &locked,
+                    break_transitions: break_transition_ids,
+                    attached_captions,
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::InsertFreezeFrame {
+            item_id,
+            frame,
+            freeze_duration,
+            freeze_item_id,
+            right_item_id,
+            media_id,
+            source_width,
+            source_height,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            editorial::plan_insert_freeze_frame(
+                tl,
+                &editorial::InsertFreezeFrameRequest {
+                    item_id,
+                    frame: *frame,
+                    freeze_duration: *freeze_duration,
+                    freeze_item_id,
+                    right_item_id,
+                    media_id,
+                    source_width: *source_width,
+                    source_height: *source_height,
+                    locked: &locked,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::JoinItems {
+            groups,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            editorial::plan_join_items(tl, groups, &locked, ctx, IdAlloc::new(tl, &no_splits))?
+        }
+        Command::RateStretch {
+            targets,
+            ripple_mode,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            editorial::plan_rate_stretch(
+                tl,
+                targets,
+                *ripple_mode,
+                &locked,
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SetSpeedCurve {
+            item_id,
+            keys,
+            linked_item_ids,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let linked = match linked_item_ids {
+                Some(explicit) => {
+                    let mut out = Vec::with_capacity(explicit.len());
+                    for id in explicit {
+                        let track = item_track(tl, id)?;
+                        if !locked.iter().any(|l| l == &track) {
+                            out.push(id.clone());
+                        }
+                    }
+                    out
+                }
+                None => effective_linked_items(tl, item_id, &[], &locked, true),
+            };
+            editorial::plan_set_speed_curve(
+                tl,
+                &editorial::SetSpeedCurveRequest {
+                    item_id,
+                    keys: keys.as_deref(),
+                    linked: &linked,
+                    locked: &locked,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::RippleDeleteItems {
+            item_ids,
+            sync_locked_track_ids,
+            locked_track_ids,
+            linked_selection,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
+            editorial::plan_ripple_delete_items(
+                tl,
+                &editorial::RippleDeleteItemsRequest {
+                    item_ids,
+                    sync_locked: &sync_locked,
+                    locked: &locked,
+                    linked_selection: *linked_selection,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::CloseGap {
+            track_id,
+            frame,
+            sync_locked_track_ids,
+            locked_track_ids,
+            ..
+        } => {
+            let locked = effective_locked_tracks(tl, locked_track_ids);
+            let sync_locked = effective_sync_locked_tracks(tl, sync_locked_track_ids, &locked, &[]);
+            editorial::plan_close_gap(
+                tl,
+                &editorial::CloseGapRequest {
+                    track_id,
+                    frame: *frame,
+                    sync_locked: &sync_locked,
+                    locked: &locked,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        other => {
+            return Err(invalid(format!(
+                "`{}` is not an editorial command",
+                other.catalog_name()
+            )));
+        }
+    };
+    let (undo, breakages) = commit(tl, draft, ctx);
+    recompute_timeline_derived(tl);
+    undo.fill(delta);
+    delta.transition_breakages = breakages;
+    delta.split_origins = undo.split_origins.clone();
+    Ok(InverseOp::RestoreNleEdit {
+        composition_id,
+        undo: Box::new(undo),
+    })
+}
+
+pub(super) fn apply_inverse(
+    project: &mut Project,
+    inv: &InverseOp,
+    delta_command: &str,
+) -> Result<SessionDelta, SessionError> {
+    let InverseOp::RestoreNleEdit {
+        composition_id,
+        undo,
+    } = inv
+    else {
+        return Err(invalid("not an editorial inverse"));
+    };
+    let tl = timeline_mut(project, composition_id.as_deref())?;
+    undo.restore(tl);
+    recompute_timeline_derived(tl);
+    let mut delta = SessionDelta {
+        revision: 0,
+        command: delta_command.to_owned(),
+        composition_id: composition_id.clone(),
+        changes: Vec::new(),
+        affected_item_ids: Vec::new(),
+        affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
+        split_origins: Vec::new(),
+    };
+    undo.fill(&mut delta);
+    Ok(delta)
+}

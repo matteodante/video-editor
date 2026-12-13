@@ -42,7 +42,7 @@
 ### `editor-core`
 - Pure deterministic domain crate (zero `std::fs`, `std::net`, `std::process`, `std::thread`, or `tokio`).
 - Unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, `compose/`, crash-recovery `journal`, schema `2.1` JSON boundary (`project/io`), modular content-addressed DAG `render_plan/` (`builder`, `hash`, `sha256`, `kani_proofs`), and pure-Rust editorial interchange (`interchange/`: OTIO, FCPXML 1.10, CMX 3600 EDL, MS-CFB AAF, AE ExtendScript JSON).
-- Editorial, motion, and 3D models: NLE trim (`commands/nle_trim.rs`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `loudness.rs`), and SRT/WebVTT/ASS captions.
+- Editorial, motion, and 3D models: NLE trim (`commands/nle_trim/`), multicam, text animators & text-on-path, stackable procedural shape ops + Auto-Orient, AE expressions & templates, 3D cameras/lights/extrusion/glTF, GPU particles, Puppet pins, 2D/planar/mask/3D tracks, multichannel audio mixer + DSP strip (`audio_dsp.rs`, `loudness.rs`), and SRT/WebVTT/ASS captions.
 
 ### `editor-engine`
 - Transport-agnostic `EngineApi`, atomic auto-save journal, `StabilizationInspector`, persistent `RenderQueue`, `project_collect`, and adaptive `MemoryBudget`.
