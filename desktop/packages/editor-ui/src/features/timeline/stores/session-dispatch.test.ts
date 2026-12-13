@@ -1124,15 +1124,35 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     // UI store still holds the unprojected 100f clip while lastAcceptedRevision already bumped to 2.
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(100)
 
-    // 2. An upsertItems mutation (e.g. updateLayerStyle) fires during await bridge.projectJson().
-    // Its baseRevision MUST freeze to lastProjectedRevision (1), not lastAcceptedRevision (2)!
-    const staleClip = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
-    const staleUpsertPromise = useSessionStore
+    // 2. Two consecutive stale upsertItems mutations (e.g. updateLayerStyle) fire during
+    // await bridge.projectJson(). BOTH must keep immutable baseRevision = 1 even after the
+    // first rejection resyncs the session!
+    const staleClip1 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
+    const staleClip2 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100, label: 'Second stale' }
+    const staleUpsertPromise1 = useSessionStore
       .getState()
       .dispatchCommand(
         {
           op: 'upsertItems',
-          items_json: JSON.stringify([staleClip]),
+          items_json: JSON.stringify([staleClip1]),
+          repair_transitions: false,
+        },
+        { type: 'UPDATE_LAYER_STYLE' },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      )
+      .catch((err: unknown) => err)
+    const staleUpsertPromise2 = useSessionStore
+      .getState()
+      .dispatchCommand(
+        {
+          op: 'upsertItems',
+          items_json: JSON.stringify([staleClip2]),
           repair_transitions: false,
         },
         { type: 'UPDATE_LAYER_STYLE' },
@@ -1148,14 +1168,17 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
 
     releaseProjectJson!(await rawProjectJson())
     await splitPromise
-    const staleErr = await staleUpsertPromise
+    const [staleErr1, staleErr2] = await Promise.all([staleUpsertPromise1, staleUpsertPromise2])
     await useSessionStore.getState().flush()
 
     expect(seenBaseRevs.filter((e) => e.op === 'upsertItems')).toEqual([
       { op: 'upsertItems', baseRevision: 1 },
+      { op: 'upsertItems', baseRevision: 1 },
     ])
-    expect(staleErr).toBeInstanceOf(Error)
-    expect((staleErr as Error).name).toBe('RevisionConflictError')
+    expect(staleErr1).toBeInstanceOf(Error)
+    expect((staleErr1 as Error).name).toBe('RevisionConflictError')
+    expect(staleErr2).toBeInstanceOf(Error)
+    expect((staleErr2 as Error).name).toBe('RevisionConflictError')
 
     // Zero overlap: left stays [0, 50], right stays [50, 100].
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
@@ -1308,14 +1331,20 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     }
     expect(releaseOpen).not.toBeNull()
 
-    // Queue split (non-optimistic) and then stale upsertItems (100f) BEFORE openWithJournal resolves.
+    // Queue split (non-optimistic) and then TWO stale upsertItems (100f) BEFORE openWithJournal resolves.
     useSessionStore.getState().submitTypedCommand(
       { op: 'splitItems', cuts: [{ itemId: 'c1', frame: 50, newItemId: 'c1-right' }] },
       { type: 'SPLIT_ITEM' },
     )
-    const staleClip = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
+    const staleClip1 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
+    const staleClip2 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100, label: 'Stale #2' }
     useSessionStore.getState().submitTypedCommand(
-      { op: 'upsertItems', items_json: JSON.stringify([staleClip]), repair_transitions: false },
+      { op: 'upsertItems', items_json: JSON.stringify([staleClip1]), repair_transitions: false },
+      { type: 'UPDATE_LAYER_STYLE' },
+      { optimisticApply: () => undefined },
+    )
+    useSessionStore.getState().submitTypedCommand(
+      { op: 'upsertItems', items_json: JSON.stringify([staleClip2]), repair_transitions: false },
       { type: 'UPDATE_LAYER_STYLE' },
       { optimisticApply: () => undefined },
     )
@@ -1324,7 +1353,7 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     await openPromise
     await useSessionStore.getState().flush()
 
-    // Stale upsertItems must have been rejected instead of overwriting c1 back to 100f.
+    // BOTH stale upsertItems must have been rejected instead of overwriting c1 back to 100f.
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)

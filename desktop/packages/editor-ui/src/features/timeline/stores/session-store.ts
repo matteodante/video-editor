@@ -628,6 +628,7 @@ function commandContainsUpsertItems(command: EditorCommand): boolean {
 interface UpsertProjectionGuard {
   readonly queuedProjectedRev: number | null
   readonly queuedAuthSeq: number
+  readonly hadUnprojectedAuthoritativeAtEnqueue: boolean
 }
 
 function captureUpsertProjectionGuard(
@@ -644,6 +645,7 @@ function captureUpsertProjectionGuard(
   return {
     queuedProjectedRev: lastProjectedRevision,
     queuedAuthSeq: authoritativeAppliedSeq,
+    hadUnprojectedAuthoritativeAtEnqueue: hasUnprojectedAuthoritative,
   }
 }
 
@@ -654,10 +656,12 @@ function resolveBaseRevisionWithGuard(
   if (explicitBaseRevision !== undefined) return explicitBaseRevision
   if (
     guard &&
-    (authoritativeAppliedSeq !== guard.queuedAuthSeq ||
-      projectedAuthoritativeSeq < authoritativeAppliedSeq)
+    (guard.hadUnprojectedAuthoritativeAtEnqueue || authoritativeAppliedSeq !== guard.queuedAuthSeq)
   ) {
-    return guard.queuedProjectedRev ?? lastProjectedRevision ?? 0
+    // Keep the stale snapshot's reference revision immutable even if an earlier rejected sibling
+    // already resynced `lastProjectedRevision` / `projectedAuthoritativeSeq` (0 when queued before
+    // `openWithJournal` resolved, since authoritative Rust revisions are always >= 1).
+    return guard.queuedProjectedRev ?? 0
   }
   return lastAcceptedRevision ?? undefined
 }
