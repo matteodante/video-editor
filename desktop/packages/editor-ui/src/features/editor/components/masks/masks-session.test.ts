@@ -82,6 +82,10 @@ function findUpserted(
     const items = JSON.parse(command.items_json) as Array<Record<string, unknown>>
     return items.find((item) => item.id === id)
   }
+  if (command.op === 'patchItems') {
+    const patches = JSON.parse(command.patches_json) as Array<Record<string, unknown>>
+    return patches.find((patch) => patch.id === id)
+  }
   if (command.op === 'batch') {
     for (let i = command.commands.length - 1; i >= 0; i -= 1) {
       const found = findUpserted(command.commands[i], id)
@@ -132,8 +136,8 @@ describe('mask modes, mask expansion and track mattes through the session', () =
     for (const id of ['s1', 's2']) {
       expect(upserted(commands[0], id)).toMatchObject({ isMask: true, maskMode: 'add', maskExpansion: 0 })
     }
-    expect(upserted(commands[0], 's1')).not.toHaveProperty('trackMatte')
-    expect(upserted(commands[0], 'v1')).not.toHaveProperty('trackMatte')
+    expect(upserted(commands[0], 's1').trackMatte ?? null).toBeNull()
+    expect(upserted(commands[0], 'v1').trackMatte ?? null).toBeNull()
     expect(item<VideoItem>('v2').trackMatte).toEqual({ layerId: 'v1', mode: 'alpha' })
   })
 
@@ -212,8 +216,8 @@ describe('mask modes, mask expansion and track mattes through the session', () =
 
     commands = await commandsOf(sent, () => setTrackMatteLayer(targets(), null))
     expect(commands).toHaveLength(1)
-    expect(upserted(commands[0], 'v1')).not.toHaveProperty('trackMatte')
-    expect(upserted(commands[0], 'v2')).not.toHaveProperty('trackMatte')
+    expect(upserted(commands[0], 'v1').trackMatte ?? null).toBeNull()
+    expect(upserted(commands[0], 'v2').trackMatte ?? null).toBeNull()
     expect(item<VideoItem>('v1').trackMatte).toBeUndefined()
   })
 

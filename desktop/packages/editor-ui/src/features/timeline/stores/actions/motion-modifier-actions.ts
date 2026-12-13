@@ -13,8 +13,9 @@ import { getActiveSessionCompositionId, useSessionStore } from '../session-store
 import {
   buildSetItemKeyframesCommands,
   canAddKeyframeAtFrame,
-  serializeItemsForSession,
+  serializeItemPatchesForSession,
   submitTyped,
+  type ItemPatchEntry,
 } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
@@ -34,24 +35,25 @@ export interface MotionLayerAssignment {
   layer: MotionAnimationLayer
 }
 
-function submitUpsertedItems(
+function submitItemFieldPatches(
   type: string,
   itemIds: Iterable<string>,
+  pickField: (item: TimelineItem) => ItemPatchEntry,
   payload?: Record<string, unknown>,
 ): number {
   const itemById = useItemsStore.getState().itemById
-  const changed: TimelineItem[] = []
+  const patches: ItemPatchEntry[] = []
   for (const id of new Set(itemIds)) {
     const item = itemById[id]
-    if (item) changed.push(item)
+    if (item) patches.push(pickField(item))
   }
-  if (changed.length === 0) return 0
+  if (patches.length === 0) return 0
   submitTyped(
     type,
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(changed),
+      patches_json: serializeItemPatchesForSession(patches),
       repair_transitions: false,
     },
     {
@@ -61,7 +63,7 @@ function submitUpsertedItems(
       },
     },
   )
-  return changed.length
+  return patches.length
 }
 
 export function applyMotionLayersToItems(assignments: MotionLayerAssignment[]): number {
@@ -75,7 +77,12 @@ export function applyMotionLayersToItems(assignments: MotionLayerAssignment[]): 
     changedIds.push(itemId)
   }
   if (changedIds.length === 0) return 0
-  submitUpsertedItems('APPLY_MOTION_LAYERS', changedIds, { count: assignments.length })
+  submitItemFieldPatches(
+    'APPLY_MOTION_LAYERS',
+    changedIds,
+    (item) => ({ id: item.id, motionLayers: item.motionLayers ?? [] }),
+    { count: assignments.length },
+  )
   return changedIds.length
 }
 
@@ -92,7 +99,12 @@ export function removeMotionLayerFromItems(itemIds: string[], layerId: string): 
     changedIds.push(itemId)
   }
   if (changedIds.length === 0) return 0
-  submitUpsertedItems('REMOVE_MOTION_LAYER', changedIds, { ids: itemIds, layerId })
+  submitItemFieldPatches(
+    'REMOVE_MOTION_LAYER',
+    changedIds,
+    (item) => ({ id: item.id, motionLayers: item.motionLayers ?? [] }),
+    { ids: itemIds, layerId },
+  )
   return changedIds.length
 }
 
@@ -125,7 +137,12 @@ export function applyMotionModifierToItems(assignments: MotionModifierAssignment
       changedIds.push(itemId)
     }
     if (changedIds.length > 0) {
-      submitUpsertedItems('APPLY_MOTION_MODIFIERS', changedIds, { count: assignments.length })
+      submitItemFieldPatches(
+        'APPLY_MOTION_MODIFIERS',
+        changedIds,
+        (item) => ({ id: item.id, motionModifiers: item.motionModifiers ?? [] }),
+        { count: assignments.length },
+      )
     }
     event.success({ updated: changedIds.length })
     return changedIds.length
@@ -142,7 +159,7 @@ export function updateMotionModifiersLive(assignments: MotionModifierAssignment[
     const item = store.itemById[itemId]
     if (!item) continue
     if (!liveEditedMotionModifierBefore.has(itemId)) {
-      liveEditedMotionModifierBefore.set(itemId, serializeItemsForSession([item]))
+      liveEditedMotionModifierBefore.set(itemId, JSON.stringify(item.motionModifiers ?? null))
     }
     store._updateItem(itemId, {
       motionModifiers: withModifier(item.motionModifiers, modifier),
@@ -171,12 +188,17 @@ export function commitMotionModifierEdit(
   for (const [id, prevJson] of beforeSnapshots) {
     const item = itemById[id]
     if (!item) continue
-    if (serializeItemsForSession([item]) !== prevJson) {
+    if (JSON.stringify(item.motionModifiers ?? null) !== prevJson) {
       changedIds.push(id)
     }
   }
   if (changedIds.length > 0) {
-    submitUpsertedItems('UPDATE_MOTION_MODIFIERS', changedIds, payload)
+    submitItemFieldPatches(
+      'UPDATE_MOTION_MODIFIERS',
+      changedIds,
+      (item) => ({ id: item.id, motionModifiers: item.motionModifiers ?? [] }),
+      payload,
+    )
   }
   const { committed } = useSessionStore
     .getState()
@@ -210,7 +232,7 @@ export function bakeMotionToKeyframes(plan: BakeMotionPlanEntry[]): number {
     let blockedKeyframes = 0
     const itemsStore = useItemsStore.getState()
     const keyframesStore = useKeyframesStore.getState()
-    const touchedItemIds = new Set<string>()
+    const touchedPatchesByItemId = new Map<string, Record<string, unknown>>()
     const touchedKeyframeItemIds = new Set<string>()
     let count = 0
 
@@ -248,7 +270,8 @@ export function bakeMotionToKeyframes(plan: BakeMotionPlanEntry[]): number {
       }
       if (Object.keys(updates).length > 0) {
         itemsStore._updateItem(entry.itemId, updates)
-        touchedItemIds.add(entry.itemId)
+        const prevPatch = touchedPatchesByItemId.get(entry.itemId) ?? {}
+        touchedPatchesByItemId.set(entry.itemId, { ...prevPatch, ...updates })
       }
 
       count += 1
@@ -256,16 +279,16 @@ export function bakeMotionToKeyframes(plan: BakeMotionPlanEntry[]): number {
 
     if (count > 0) {
       const compId = getActiveSessionCompositionId()
-      const latestItems = useItemsStore.getState().itemById
-      const changedItems = [...touchedItemIds]
-        .map((id) => latestItems[id])
-        .filter((it): it is TimelineItem => it !== undefined)
+      const patches: ItemPatchEntry[] = []
+      for (const [id, patchFields] of touchedPatchesByItemId) {
+        patches.push({ id, ...patchFields })
+      }
       const commands: EditorCommand[] = []
-      if (changedItems.length > 0) {
+      if (patches.length > 0) {
         commands.push({
-          op: 'upsertItems',
+          op: 'patchItems',
           composition_id: compId,
-          items_json: serializeItemsForSession(changedItems),
+          patches_json: serializeItemPatchesForSession(patches),
           repair_transitions: false,
         })
       }
@@ -302,7 +325,12 @@ export function removeMotionModifierFromItems(itemIds: string[], type: MotionMod
     changedIds.push(itemId)
   }
   if (changedIds.length === 0) return 0
-  submitUpsertedItems('REMOVE_MOTION_MODIFIERS', changedIds, { count: itemIds.length, type })
+  submitItemFieldPatches(
+    'REMOVE_MOTION_MODIFIERS',
+    changedIds,
+    (item) => ({ id: item.id, motionModifiers: item.motionModifiers ?? [] }),
+    { count: itemIds.length, type },
+  )
   return changedIds.length
 }
 
@@ -310,18 +338,28 @@ export function removeAudioPulseFromItems(itemIds: string[]): number {
   if (itemIds.length === 0) return 0
 
   const store = useItemsStore.getState()
-  const changedIds: string[] = []
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = []
   for (const itemId of itemIds) {
     const item = store.itemById[itemId]
     if (!item?.effects?.some((effect) => effect.audioPulse?.enabled)) continue
-    store._updateItem(itemId, {
-      effects: item.effects.map((effect) =>
-        effect.audioPulse ? { ...effect, audioPulse: undefined } : effect,
-      ),
+    const nextEffects = item.effects.map((effect) =>
+      effect.audioPulse ? { ...effect, audioPulse: undefined } : effect,
+    )
+    store._updateItem(itemId, { effects: nextEffects })
+    commands.push({
+      op: 'setItemEffects',
+      composition_id: compId,
+      item_id: itemId,
+      effects_json: JSON.stringify(nextEffects),
     })
-    changedIds.push(itemId)
   }
-  if (changedIds.length === 0) return 0
-  submitUpsertedItems('REMOVE_AUDIO_PULSE', changedIds, { count: itemIds.length })
-  return changedIds.length
+  if (commands.length === 0) return 0
+  submitTyped('REMOVE_AUDIO_PULSE', commands, {
+    payload: { count: itemIds.length },
+    optimisticApply: () => {
+      useTimelineSettingsStore.getState().markDirty()
+    },
+  })
+  return commands.length
 }

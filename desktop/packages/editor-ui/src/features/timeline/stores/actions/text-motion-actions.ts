@@ -13,7 +13,7 @@ import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
-import { serializeItemsForSession, submitTyped } from './shared'
+import { serializeItemPatchesForSession, submitTyped } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
 function getLog() {
@@ -80,9 +80,14 @@ export function applyTextMotionEffect(
       submitTyped(
         'APPLY_TEXT_MOTION',
         {
-          op: 'upsertItems',
+          op: 'patchItems',
           composition_id: getActiveSessionCompositionId(),
-          items_json: serializeItemsForSession(changedItems),
+          patches_json: serializeItemPatchesForSession(
+            changedItems.map((item) => ({
+              id: item.id,
+              textMotion: item.type === 'text' ? (item.textMotion ?? null) : null,
+            })),
+          ),
           repair_transitions: false,
         },
         {
@@ -114,7 +119,7 @@ export function updateTextMotionLive(
     const current = item.textMotion?.[slot]
     if (!current) continue
     if (!liveEditedTextMotionBefore.has(itemId)) {
-      liveEditedTextMotionBefore.set(itemId, serializeItemsForSession([item]))
+      liveEditedTextMotionBefore.set(itemId, JSON.stringify(item.textMotion ?? null))
     }
     store._updateItem(itemId, {
       textMotion: withSlotEffect(item.textMotion, slot, { ...current, ...partial }),
@@ -147,8 +152,8 @@ export function commitTextMotionEdit(
   const changedItems: TimelineItem[] = []
   for (const [id, prevJson] of beforeSnapshots) {
     const item = itemById[id]
-    if (!item) continue
-    if (serializeItemsForSession([item]) !== prevJson) {
+    if (!item || item.type !== 'text') continue
+    if (JSON.stringify(item.textMotion ?? null) !== prevJson) {
       changedItems.push(item)
     }
   }
@@ -156,9 +161,14 @@ export function commitTextMotionEdit(
     submitTyped(
       'UPDATE_TEXT_MOTION',
       {
-        op: 'upsertItems',
+        op: 'patchItems',
         composition_id: getActiveSessionCompositionId(),
-        items_json: serializeItemsForSession(changedItems),
+        patches_json: serializeItemPatchesForSession(
+          changedItems.map((item) => ({
+            id: item.id,
+            textMotion: item.type === 'text' ? (item.textMotion ?? null) : null,
+          })),
+        ),
         repair_transitions: false,
       },
       { payload },
@@ -190,9 +200,14 @@ export function removeTextMotionEffect(itemIds: string[], slot: TextMotionSlot):
     submitTyped(
       'REMOVE_TEXT_MOTION',
       {
-        op: 'upsertItems',
+        op: 'patchItems',
         composition_id: getActiveSessionCompositionId(),
-        items_json: serializeItemsForSession(changedItems),
+        patches_json: serializeItemPatchesForSession(
+          changedItems.map((item) => ({
+            id: item.id,
+            textMotion: item.type === 'text' ? (item.textMotion ?? null) : null,
+          })),
+        ),
         repair_transitions: false,
       },
       {

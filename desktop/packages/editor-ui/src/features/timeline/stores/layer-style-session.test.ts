@@ -81,6 +81,10 @@ function findUpsertedItemInCommand(
     const items = JSON.parse(command.items_json) as Array<Record<string, unknown>>
     return items.find((item) => item.id === id)
   }
+  if (command.op === 'patchItems') {
+    const patches = JSON.parse(command.patches_json) as Array<Record<string, unknown>>
+    return patches.find((patch) => patch.id === id)
+  }
   if (command.op === 'batch') {
     for (let i = command.commands.length - 1; i >= 0; i -= 1) {
       const found = findUpsertedItemInCommand(command.commands[i], id)
@@ -248,7 +252,7 @@ describe('layer styles and time remap through the session', () => {
       { ...createLayerStyle('ds-1', 'dropShadow'), distance: 9 },
       { ...createLayerStyle('ig-1', 'innerGlow'), choke: 25, color: '#ff00ff80' },
     ]
-    const { sent } = await openSession([compositionItem()])
+    const { sent } = await openSession([{ ...compositionItem(), layerStyles: styles, timeRemap: 2.25 }])
     projectSessionJsonToStores(
       JSON.stringify({
         schemaVersion: '2.1',
@@ -271,15 +275,12 @@ describe('layer styles and time remap through the session', () => {
     })
     await useSessionStore.getState().flush()
 
-    const upserts = sent
-      .filter((command) => command.op === 'upsertItems')
+    const patches = sent
+      .filter((command) => command.op === 'patchItems')
       .map((command) => upsertedItem(command, 'comp-item'))
-    expect(upserts.length).toBeGreaterThanOrEqual(2)
-    for (const item of upserts) {
-      expect(item.layerStyles).toEqual(styles)
-      expect(item.timeRemap).toBe(2.25)
-    }
-    expect(upserts.at(-1)?.from).toBe(30)
+    expect(patches).toHaveLength(2)
+    expect(patches[0]).toEqual({ id: 'comp-item', from: 30 })
+    expect(patches[1]).toEqual({ id: 'comp-item', label: 'Renamed' })
     const effectCmds = sent.filter((command) => command.op === 'setItemEffects')
     expect(effectCmds).toHaveLength(2)
     const finalItem = useItemsStore.getState().itemById['comp-item'] as CompositionItem | undefined

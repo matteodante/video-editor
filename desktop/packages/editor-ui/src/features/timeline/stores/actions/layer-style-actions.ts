@@ -19,7 +19,7 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import {
   buildSetItemKeyframesCommands,
   getLogger,
-  serializeItemsForSession,
+  serializeItemPatchesForSession,
   submitTyped,
 } from './shared'
 
@@ -66,16 +66,17 @@ export function updateLayerStyle(itemId: string, styleId: string, update: LayerS
     style.id === styleId ? applyLayerStyleUpdate(style, update) : style,
   )
   if (JSON.stringify(nextStyles) === JSON.stringify(styles)) return
-  const nextItem: TimelineItem = {
-    ...item,
-    layerStyles: nextStyles.length > 0 ? nextStyles : undefined,
-  }
   submitTyped(
     'UPDATE_LAYER_STYLE',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession([nextItem]),
+      patches_json: serializeItemPatchesForSession([
+        {
+          id: itemId,
+          layerStyles: nextStyles.length > 0 ? nextStyles : null,
+        },
+      ]),
       repair_transitions: false,
     },
     {

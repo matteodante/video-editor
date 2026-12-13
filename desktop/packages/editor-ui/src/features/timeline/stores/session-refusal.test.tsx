@@ -90,6 +90,10 @@ function installRefusingSession(): RefusingSession {
           const list = JSON.parse(c.items_json) as Array<{ id?: string; type?: string; isReversed?: boolean }>
           return list.find((item) => item.type === 'video' && item.isReversed)
         }
+        if (c.op === 'patchItems') {
+          const list = JSON.parse(c.patches_json) as Array<{ id?: string; isReversed?: boolean }>
+          return list.find((patch) => patch.isReversed === true)
+        }
         if (c.op === 'batch') {
           for (const sub of c.commands) {
             const hit = findReversedInCommand(sub)

@@ -1,6 +1,7 @@
 import type { EditorCommand } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import {
+  serializeItemPatchesForSession,
   useCompositionNavigationStore,
   useItemsStore,
   useSessionStore,
@@ -160,12 +161,12 @@ export function dispatchItemFieldPatch(
 ): Promise<unknown> {
   const compositionId = useCompositionNavigationStore.getState().activeCompositionId
   return enqueueSerializedItemPatch(() => {
-    const itemsJson = buildItemFieldPatchJson(itemId, fieldPatch, fallbackItem, compositionId)
-    if (!itemsJson) return Promise.resolve(null)
+    const { item: baseItem } = resolveLatestItemRecord(itemId, fallbackItem, compositionId)
+    if (!baseItem) return Promise.resolve(null)
     const cmd: EditorCommand = {
-      op: 'upsertItems',
+      op: 'patchItems',
       ...(compositionId ? { composition_id: compositionId } : {}),
-      items_json: itemsJson,
+      patches_json: serializeItemPatchesForSession([{ id: itemId, ...fieldPatch }]),
       repair_transitions: false,
     }
     return useSessionStore.getState().dispatchCommand(cmd, meta)
@@ -181,12 +182,17 @@ export function dispatchItemMetadataPatch(
 ): Promise<unknown> {
   const compositionId = useCompositionNavigationStore.getState().activeCompositionId
   return enqueueSerializedItemPatch(() => {
-    const itemsJson = buildItemMetadataPatchJson(itemId, key, value, fallbackItem, compositionId)
-    if (!itemsJson) return Promise.resolve(null)
+    const { item: baseItem } = resolveLatestItemRecord(itemId, fallbackItem, compositionId)
+    if (!baseItem) return Promise.resolve(null)
     const cmd: EditorCommand = {
-      op: 'upsertItems',
+      op: 'patchItems',
       ...(compositionId ? { composition_id: compositionId } : {}),
-      items_json: itemsJson,
+      patches_json: serializeItemPatchesForSession([
+        {
+          id: itemId,
+          metadataPatch: { [key]: value ?? null },
+        },
+      ]),
       repair_transitions: false,
     }
     return useSessionStore.getState().dispatchCommand(cmd, meta)

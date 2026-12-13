@@ -933,7 +933,7 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     ])
   })
 
-  it('emits typed upsertItems for transform updates including aspectRatioLocked and cleared keys', async () => {
+  it('emits typed patchItems for transform updates including aspectRatioLocked and cleared keys without geometry', async () => {
     useItemsStore.getState().setItems([
       makeTimelineVideoItem({
         id: 'item-1',
@@ -962,13 +962,25 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     await useSessionStore.getState().flush()
 
     expect(sent).toHaveLength(2)
-    expect(sent[0]?.op).toBe('upsertItems')
-    expect(sent[1]?.op).toBe('upsertItems')
-    const firstItems = JSON.parse(String(sent[0]?.items_json)) as Array<{ transform?: Record<string, unknown> }>
-    expect(firstItems[0]?.transform).toMatchObject({ width: 756, height: 298, aspectRatioLocked: false })
-    const secondItems = JSON.parse(String(sent[1]?.items_json)) as Array<{ transform?: Record<string, unknown> }>
-    expect(secondItems[0]?.transform?.x).toBe(10)
-    expect(secondItems[0]?.transform?.cornerRadius).toBeUndefined()
+    expect(sent[0]?.op).toBe('patchItems')
+    expect(sent[1]?.op).toBe('patchItems')
+    const firstPatches = JSON.parse(String(sent[0]?.patches_json)) as Array<{
+      from?: unknown
+      durationInFrames?: unknown
+      transform?: Record<string, unknown>
+    }>
+    expect(firstPatches[0]?.from).toBeUndefined()
+    expect(firstPatches[0]?.durationInFrames).toBeUndefined()
+    expect(firstPatches[0]?.transform).toMatchObject({ width: 756, height: 298, aspectRatioLocked: false })
+    const secondPatches = JSON.parse(String(sent[1]?.patches_json)) as Array<{
+      from?: unknown
+      durationInFrames?: unknown
+      transform?: Record<string, unknown>
+    }>
+    expect(secondPatches[0]?.from).toBeUndefined()
+    expect(secondPatches[0]?.durationInFrames).toBeUndefined()
+    expect(secondPatches[0]?.transform?.x).toBe(10)
+    expect(secondPatches[0]?.transform?.cornerRadius).toBeUndefined()
   })
 
   it('settleTimelineSnapshot throws TimelineTransactionActiveError while a transaction is open and resolves once rolled back', async () => {

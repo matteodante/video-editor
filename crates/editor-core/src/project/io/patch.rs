@@ -1350,6 +1350,38 @@ impl ShadowRemovalMap {
         }
     }
 
+    pub(crate) fn update_from_patch_items_json(
+        &mut self,
+        comp_id: Option<&str>,
+        patches_json: &str,
+    ) {
+        let Ok(val) = serde_json::from_str::<Value>(patches_json) else {
+            return;
+        };
+        let Some(list) = val.as_array() else {
+            return;
+        };
+        let comp_key = comp_id.map(str::to_owned);
+        for entry in list {
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let Some(id) = obj.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            // Only update or remove shadowRemoval when the patch explicitly mentions it.
+            let Some(sr_val) = obj.get("shadowRemoval") else {
+                continue;
+            };
+            let key = (comp_key.clone(), id.to_owned());
+            if sr_val.is_null() {
+                self.0.remove(&key);
+            } else {
+                self.0.insert(key, sr_val.clone());
+            }
+        }
+    }
+
     pub(crate) fn update_from_composition_json(&mut self, composition_json: &str) {
         let Ok(val) = serde_json::from_str::<Value>(composition_json) else {
             return;

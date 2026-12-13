@@ -877,6 +877,10 @@ pub(crate) fn parse_tracks_json(tracks_json: &str) -> Result<Vec<Track>, Project
 pub(crate) fn parse_items_json(items_json: &str) -> Result<ParsedItemsPayload, ProjectError> {
     let val: Value =
         serde_json::from_str(items_json).map_err(|e| refuse(format!("items JSON: {e}")))?;
+    parse_items_value(&val)
+}
+
+pub(crate) fn parse_items_value(val: &Value) -> Result<ParsedItemsPayload, ProjectError> {
     let list = val
         .as_array()
         .ok_or_else(|| refuse("itemsJson must be a JSON array"))?;
@@ -902,6 +906,125 @@ pub(crate) fn parse_items_json(items_json: &str) -> Result<ParsedItemsPayload, P
         items.push(parsed);
     }
     Ok(ParsedItemsPayload { items, extrusions })
+}
+
+pub(crate) struct ParsedPatchedItemsPayload {
+    pub(crate) items: Vec<Item>,
+    pub(crate) old_spans: std::collections::HashMap<String, (i64, i64)>,
+}
+
+pub(crate) enum PatchItemsParseError {
+    Parse(String),
+    Invalid(String),
+    NotFound(String),
+}
+
+pub(crate) fn parse_patched_items_json(
+    tl: &Timeline,
+    patches_json: &str,
+) -> Result<ParsedPatchedItemsPayload, PatchItemsParseError> {
+    let raw: Value = serde_json::from_str(patches_json)
+        .map_err(|e| PatchItemsParseError::Parse(format!("patches JSON: {e}")))?;
+    let patch_list = raw
+        .as_array()
+        .ok_or_else(|| PatchItemsParseError::Parse("patchesJson must be a JSON array".into()))?;
+
+    let mut merged_entries = Vec::with_capacity(patch_list.len());
+    let mut old_spans = std::collections::HashMap::with_capacity(patch_list.len());
+    let mut seen = std::collections::HashSet::with_capacity(patch_list.len());
+
+    for entry in patch_list {
+        let patch_obj = entry.as_object().ok_or_else(|| {
+            PatchItemsParseError::Invalid("each entry in patchesJson must be a JSON object".into())
+        })?;
+        let id = patch_obj
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                PatchItemsParseError::Invalid(
+                    "patchItems entry requires a non-empty string `id`".into(),
+                )
+            })?;
+        if !seen.insert(id.to_owned()) {
+            return Err(PatchItemsParseError::Invalid(format!(
+                "duplicate item id `{id}` in patchItems"
+            )));
+        }
+        let Some(mut base_val) = super::write::serialize_item_in_timeline(tl, id) else {
+            return Err(PatchItemsParseError::NotFound(format!("item `{id}`")));
+        };
+        let base_obj = base_val.as_object_mut().ok_or_else(|| {
+            PatchItemsParseError::Invalid(format!("failed to serialize authoritative item `{id}`"))
+        })?;
+        if let Some(old_from) = base_obj.get("from").and_then(Value::as_i64)
+            && let Some(old_dur) = base_obj.get("durationInFrames").and_then(Value::as_i64)
+        {
+            old_spans.insert(id.to_owned(), (old_from, old_from + old_dur));
+        }
+        if let Some(patch_type) = patch_obj.get("type") {
+            if patch_type.is_null() {
+                return Err(PatchItemsParseError::Invalid(format!(
+                    "patchItems cannot clear `type` on `{id}`"
+                )));
+            }
+            if base_obj.get("type") != Some(patch_type) {
+                return Err(PatchItemsParseError::Invalid(format!(
+                    "patchItems cannot change `type` on `{id}`"
+                )));
+            }
+        }
+        if patch_obj.contains_key("metadataPatch") {
+            if patch_obj.contains_key("metadata") {
+                return Err(PatchItemsParseError::Invalid(format!(
+                    "patchItems entry for `{id}` cannot set both `metadata` and `metadataPatch`"
+                )));
+            }
+            let meta_patch = patch_obj
+                .get("metadataPatch")
+                .and_then(Value::as_object)
+                .ok_or_else(|| {
+                    PatchItemsParseError::Invalid(format!(
+                        "patchItems `metadataPatch` on `{id}` must be a JSON object"
+                    ))
+                })?;
+            let mut next_meta = base_obj
+                .get("metadata")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            for (mk, mv) in meta_patch {
+                if mv.is_null() {
+                    next_meta.remove(mk);
+                } else {
+                    next_meta.insert(mk.clone(), mv.clone());
+                }
+            }
+            if next_meta.is_empty() {
+                base_obj.remove("metadata");
+            } else {
+                base_obj.insert("metadata".into(), Value::Object(next_meta));
+            }
+        }
+        for (k, v) in patch_obj {
+            if matches!(k.as_str(), "id" | "type" | "metadataPatch" | "extrusion") {
+                continue;
+            }
+            if v.is_null() {
+                base_obj.remove(k);
+            } else {
+                base_obj.insert(k.clone(), v.clone());
+            }
+        }
+        merged_entries.push(base_val);
+    }
+
+    let parsed = parse_items_value(&Value::Array(merged_entries))
+        .map_err(|e| PatchItemsParseError::Parse(e.0))?;
+    Ok(ParsedPatchedItemsPayload {
+        items: parsed.items,
+        old_spans,
+    })
 }
 
 pub(crate) fn parse_composition_json(

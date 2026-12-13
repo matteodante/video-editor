@@ -13,8 +13,9 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { calculateTrimSourceUpdate } from '../../utils/trim-utils'
 import {
   serializeItemKeyframesForSession,
-  serializeItemsForSession,
+  serializeItemPatchesForSession,
   submitTyped,
+  type ItemPatchEntry,
 } from './shared'
 
 export function setCompositionDuration(compositionId: string, durationInFrames: number): void {
@@ -125,6 +126,7 @@ export function trimCompositionToActiveRegion(): boolean {
   const fps = composition.fps
   const currentItems = useItemsStore.getState().items
   const nextItems: TimelineItem[] = []
+  const itemPatches: ItemPatchEntry[] = []
   const keptItemIds = new Set<string>()
   const removedItemIds: string[] = []
   const headTrimByItemId = new Map<string, number>()
@@ -138,7 +140,9 @@ export function trimCompositionToActiveRegion(): boolean {
     keptItemIds.add(item.id)
 
     if (item.from >= inPoint) {
-      nextItems.push({ ...item, from: item.from - inPoint })
+      const shiftedFrom = item.from - inPoint
+      nextItems.push({ ...item, from: shiftedFrom })
+      itemPatches.push({ id: item.id, from: shiftedFrom })
       continue
     }
 
@@ -149,6 +153,13 @@ export function trimCompositionToActiveRegion(): boolean {
       item.type === 'subtitle' ? trimSubtitleCuesAtStart(item, trimAmount, fps) : null
 
     headTrimByItemId.set(item.id, trimAmount)
+    itemPatches.push({
+      id: item.id,
+      from: 0,
+      durationInFrames: nextDuration,
+      ...sourceUpdate,
+      ...(cueUpdate ?? {}),
+    })
     nextItems.push({
       ...item,
       from: 0,
@@ -179,11 +190,11 @@ export function trimCompositionToActiveRegion(): boolean {
       repair_transitions: false,
     })
   }
-  if (nextItems.length > 0) {
+  if (itemPatches.length > 0) {
     commands.push({
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: compositionId,
-      items_json: serializeItemsForSession(nextItems),
+      patches_json: serializeItemPatchesForSession(itemPatches),
       repair_transitions: false,
     })
   }

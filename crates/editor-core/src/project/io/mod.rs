@@ -29,10 +29,11 @@ pub use patch::{
 };
 pub use properties::parse_binding_json;
 pub(crate) use properties::parse_effects_json;
-pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
 pub(crate) use read::{
-    parse_audio_eq_json, parse_composition_json, parse_items_json, parse_tracks_json,
+    PatchItemsParseError, parse_audio_eq_json, parse_composition_json, parse_items_json,
+    parse_patched_items_json, parse_tracks_json,
 };
+pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
 pub use templates::{TEMPLATE_PACKAGE_FORMAT, parse_template_package, template_package_to_json};
 pub use text_shape::parse_text_motion_json;
 pub use write::serialize_project;

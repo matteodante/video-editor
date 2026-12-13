@@ -33,10 +33,12 @@ import { notifyRefusedChange } from '../session-refusal'
 import {
   applyTransitionRepairs,
   reportSessionTransitionBreakages,
+  serializeItemPatchesForSession,
   serializeItemsForSession,
   serializeTracksForSession,
   submitTyped,
   warnIfOverlapping,
+  type ItemPatchEntry,
 } from './shared'
 import { isCompositionWrapperItem, wouldCreateCompositionCycle } from '../../utils/composition-graph'
 import { getActiveCompositionId } from '../composition-navigation-active'
@@ -207,26 +209,69 @@ function isValidTransformParentRequest(
   return Boolean(parent && canParticipateInTransformHierarchy(parent))
 }
 
+const ITEM_GEOMETRY_KEYS = new Set([
+  'from',
+  'durationInFrames',
+  'trackId',
+  'sourceStart',
+  'sourceEnd',
+  'sourceDuration',
+  'sourceFps',
+  'trimStart',
+  'trimEnd',
+  'offset',
+])
+
+function buildNormalizedItemPatch(
+  existing: TimelineItem,
+  updates: Partial<TimelineItem>,
+): ItemPatchEntry {
+  const normalizedUpdates = normalizeItemUpdates(updates, existing.type === 'audio')
+  const normalizedFull = normalizeFrameFields({
+    ...existing,
+    ...normalizedUpdates,
+  } as TimelineItem) as unknown as Record<string, unknown>
+  const existingRecord = existing as unknown as Record<string, unknown>
+  const patch: Record<string, unknown> = { id: existing.id }
+
+  for (const key of Object.keys(normalizedUpdates)) {
+    if (key === 'id') continue
+    patch[key] = normalizedFull[key]
+  }
+  for (const key of Object.keys(normalizedFull)) {
+    if (key === 'id' || key in patch || ITEM_GEOMETRY_KEYS.has(key)) continue
+    if (normalizedFull[key] !== existingRecord[key]) {
+      patch[key] = normalizedFull[key]
+    }
+  }
+  for (const key of Object.keys(existingRecord)) {
+    if (key === 'id' || key in patch || ITEM_GEOMETRY_KEYS.has(key)) continue
+    if (!(key in normalizedFull) && existingRecord[key] !== undefined) {
+      patch[key] = undefined
+    }
+  }
+  return patch as ItemPatchEntry
+}
+
 function commitTransformParentUpdates(
   updates: Map<string, TransformParentBinding | undefined>,
   parentItemId: string | undefined,
 ): boolean {
   if (updates.size === 0) return false
   const store = useItemsStore.getState()
-  const updatedItems: TimelineItem[] = []
+  const patches: ItemPatchEntry[] = []
   for (const [childItemId, transformParent] of updates) {
-    const existing = store.itemById[childItemId]
-    if (existing) {
-      updatedItems.push({ ...existing, transformParent } as TimelineItem)
+    if (store.itemById[childItemId]) {
+      patches.push({ id: childItemId, transformParent: transformParent ?? null })
     }
   }
-  if (updatedItems.length === 0) return false
+  if (patches.length === 0) return false
   return submitTyped(
     updates.size === 1 ? 'SET_TRANSFORM_PARENT' : 'SET_TRANSFORM_PARENTS',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(updatedItems),
+      patches_json: serializeItemPatchesForSession(patches),
       repair_transitions: false,
     },
     {
@@ -441,30 +486,38 @@ export function createNullParentForItems(params: {
     ),
     track,
   ]
-  const upsertedItems: TimelineItem[] = [normalizeFrameFields(parent)]
+  const childPatches: ItemPatchEntry[] = []
   for (const [childItemId, transformParent] of updates) {
-    const child = itemsStore.itemById[childItemId]
-    if (child) {
-      upsertedItems.push({ ...child, transformParent } as TimelineItem)
+    if (itemsStore.itemById[childItemId]) {
+      childPatches.push({ id: childItemId, transformParent: transformParent ?? null })
     }
   }
   const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = [
+    {
+      op: 'setTracks',
+      composition_id: compId,
+      tracks_json: serializeTracksForSession(nextTracks),
+      prune_orphans: false,
+    },
+    {
+      op: 'upsertItems',
+      composition_id: compId,
+      items_json: serializeItemsForSession([normalizeFrameFields(parent)]),
+      repair_transitions: false,
+    },
+  ]
+  if (childPatches.length > 0) {
+    commands.push({
+      op: 'patchItems',
+      composition_id: compId,
+      patches_json: serializeItemPatchesForSession(childPatches),
+      repair_transitions: false,
+    })
+  }
   return submitTyped(
     'CREATE_NULL_PARENT',
-    [
-      {
-        op: 'setTracks',
-        composition_id: compId,
-        tracks_json: serializeTracksForSession(nextTracks),
-        prune_orphans: false,
-      },
-      {
-        op: 'upsertItems',
-        composition_id: compId,
-        items_json: serializeItemsForSession(upsertedItems),
-        repair_transitions: false,
-      },
-    ],
+    commands,
     {
       payload: { parentItemId: parent.id, childItemIds, trackId: track.id },
       optimisticApply: () => {
@@ -861,10 +914,14 @@ export function commitTimelineItems({
   }
   const removedSet = new Set(removedIds)
   const patchedById = new Map<string, TimelineItem>()
+  const mergedPatchEntries = new Map<string, Record<string, unknown>>()
   for (const patch of patches) {
     if (removedSet.has(patch.id)) continue
     const base = patchedById.get(patch.id) ?? initialStore.itemById[patch.id]
     if (!base) continue
+    const entry = buildNormalizedItemPatch(base, patch.updates)
+    const prev = mergedPatchEntries.get(patch.id) ?? { id: patch.id }
+    mergedPatchEntries.set(patch.id, { ...prev, ...entry })
     patchedById.set(
       patch.id,
       normalizeFrameFields({
@@ -874,11 +931,12 @@ export function commitTimelineItems({
     )
   }
   const patchedItems = Array.from(patchedById.values())
-  if (patchedItems.length > 0) {
+  const patchEntries = Array.from(mergedPatchEntries.values()) as ItemPatchEntry[]
+  if (patchEntries.length > 0) {
     commands.push({
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: compId,
-      items_json: serializeItemsForSession(patchedItems),
+      patches_json: serializeItemPatchesForSession(patchEntries),
       repair_transitions: false,
     })
   }
@@ -929,17 +987,16 @@ export function commitTimelineItems({
 export function updateItem(id: string, updates: Partial<TimelineItem>): void {
   const existing = useItemsStore.getState().itemById[id]
   if (!existing) return
-  const normalizedUpdates = normalizeItemUpdates(updates, existing.type === 'audio')
-  const nextItem = normalizeFrameFields({ ...existing, ...normalizedUpdates } as TimelineItem)
+  const patchEntry = buildNormalizedItemPatch(existing, updates)
   const positionChanged =
     'from' in updates || 'durationInFrames' in updates || 'trackId' in updates
 
   submitTyped(
     'UPDATE_ITEM',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession([nextItem]),
+      patches_json: serializeItemPatchesForSession([patchEntry]),
       repair_transitions: positionChanged,
     },
     {
@@ -980,21 +1037,18 @@ export function unlinkItems(ids: string[]): void {
     }
   }
 
-  const nextItems: TimelineItem[] = linkedItems.map(
-    (item) =>
-      ({
-        ...item,
-        linkedGroupId: item.id,
-        ...(videoIdsWithAudioCompanion.has(item.id) && { embeddedAudioMuted: true }),
-      }) as TimelineItem,
-  )
+  const unlinkPatches: ItemPatchEntry[] = linkedItems.map((item) => ({
+    id: item.id,
+    linkedGroupId: item.id,
+    ...(videoIdsWithAudioCompanion.has(item.id) ? { embeddedAudioMuted: true } : {}),
+  }))
 
   submitTyped(
     'UNLINK_ITEMS',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(nextItems),
+      patches_json: serializeItemPatchesForSession(unlinkPatches),
       repair_transitions: false,
     },
     {
@@ -1026,21 +1080,18 @@ export function linkItems(ids: string[]): boolean {
   }
 
   const linkedGroupId = crypto.randomUUID()
-  const nextItems: TimelineItem[] = selectedItems.map(
-    (item) =>
-      ({
-        ...item,
-        linkedGroupId,
-        ...(item.type === 'video' && { embeddedAudioMuted: undefined }),
-      }) as TimelineItem,
-  )
+  const linkPatches: ItemPatchEntry[] = selectedItems.map((item) => ({
+    id: item.id,
+    linkedGroupId,
+    ...(item.type === 'video' ? { embeddedAudioMuted: null } : {}),
+  }))
 
   submitTyped(
     'LINK_ITEMS',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(nextItems),
+      patches_json: serializeItemPatchesForSession(linkPatches),
       repair_transitions: false,
     },
     {
@@ -1118,42 +1169,62 @@ export function reverseItems(ids: string[]): void {
     }
   }
 
-  const nextReversedItems: TimelineItem[] = reversibleItems.map(
-    (item) =>
-      ({
-        ...item,
-        isReversed: shouldReverse ? true : undefined,
-        sourceFrameOffset: undefined,
-        ...(!shouldReverse && {
-          reverseConformSrc: undefined,
-          reverseConformPath: undefined,
-          reverseConformKey: undefined,
-          reverseConformPreviewSrc: undefined,
-          reverseConformPreviewPath: undefined,
-          reverseConformPreviewKey: undefined,
-          reverseConformPreviewUsesProxy: undefined,
-          reverseConformPreviewIsSourceLevel: undefined,
-          reverseConformPreviewSourceDuration: undefined,
-          reverseConformPreviewFps: undefined,
-          reverseConformStatus: undefined,
-        }),
-      }) as TimelineItem,
-  )
+  const reversePatches: ItemPatchEntry[] = reversibleItems.map((item) => ({
+    id: item.id,
+    isReversed: shouldReverse ? true : null,
+    sourceFrameOffset: null,
+    ...(!shouldReverse
+      ? {
+          reverseConformSrc: null,
+          reverseConformPath: null,
+          reverseConformKey: null,
+          reverseConformPreviewSrc: null,
+          reverseConformPreviewPath: null,
+          reverseConformPreviewKey: null,
+          reverseConformPreviewUsesProxy: null,
+          reverseConformPreviewIsSourceLevel: null,
+          reverseConformPreviewSourceDuration: null,
+          reverseConformPreviewFps: null,
+          reverseConformStatus: null,
+        }
+      : {}),
+  }))
+
+  const nextReversedUpdates = reversibleItems.map((item) => ({
+    id: item.id,
+    updates: {
+      isReversed: shouldReverse ? true : undefined,
+      sourceFrameOffset: undefined,
+      ...(!shouldReverse && {
+        reverseConformSrc: undefined,
+        reverseConformPath: undefined,
+        reverseConformKey: undefined,
+        reverseConformPreviewSrc: undefined,
+        reverseConformPreviewPath: undefined,
+        reverseConformPreviewKey: undefined,
+        reverseConformPreviewUsesProxy: undefined,
+        reverseConformPreviewIsSourceLevel: undefined,
+        reverseConformPreviewSourceDuration: undefined,
+        reverseConformPreviewFps: undefined,
+        reverseConformStatus: undefined,
+      }),
+    } as Partial<TimelineItem>,
+  }))
 
   submitTyped(
     'REVERSE_ITEMS',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(nextReversedItems),
+      patches_json: serializeItemPatchesForSession(reversePatches),
       repair_transitions: false,
     },
     {
       payload: { ids: reversibleItems.map((item) => item.id), reversed: shouldReverse },
       optimisticApply: () => {
         const store = useItemsStore.getState()
-        for (const next of nextReversedItems) {
-          store._updateItem(next.id, next)
+        for (const next of nextReversedUpdates) {
+          store._updateItem(next.id, next.updates)
         }
         useTimelineSettingsStore.getState().markDirty()
       },
@@ -1168,12 +1239,12 @@ export function commitPreparedReverseItems(
   if (items.length === 0) return
   if (refuseReversingCleanedClips(items)) return
   const resultByItemId = new Map(results.map((result) => [result.itemId, result]))
-  const nextItems: TimelineItem[] = items.map((item) => {
+  const reversePatches: ItemPatchEntry[] = items.map((item) => {
     const result = resultByItemId.get(item.id)
     return {
-      ...item,
+      id: item.id,
       isReversed: true,
-      sourceFrameOffset: undefined,
+      sourceFrameOffset: null,
       ...(item.type === 'video' &&
         result && {
           ...(result.quality === 'full'
@@ -1193,23 +1264,27 @@ export function commitPreparedReverseItems(
               }),
           reverseConformStatus: 'ready',
         }),
-    } as TimelineItem
+    }
   })
 
   submitTyped(
     'REVERSE_ITEMS',
     {
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: getActiveSessionCompositionId(),
-      items_json: serializeItemsForSession(nextItems),
+      patches_json: serializeItemPatchesForSession(reversePatches),
       repair_transitions: false,
     },
     {
       payload: { ids: items.map((item) => item.id), reversed: true, conformed: results.length },
       optimisticApply: () => {
         const store = useItemsStore.getState()
-        for (const next of nextItems) {
-          store._updateItem(next.id, next)
+        for (const patch of reversePatches) {
+          const { id, sourceFrameOffset: _clearOffset, ...rest } = patch
+          store._updateItem(id, {
+            ...rest,
+            sourceFrameOffset: undefined,
+          } as Partial<TimelineItem>)
         }
         useTimelineSettingsStore.getState().markDirty()
       },

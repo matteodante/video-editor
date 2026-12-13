@@ -411,6 +411,21 @@ function commandReferencesMissingTarget(
       }
       return false
     }
+    case 'patchItems': {
+      try {
+        const parsed = JSON.parse(command.patches_json) as Array<{ id?: unknown }>
+        if (Array.isArray(parsed)) {
+          for (const patch of parsed) {
+            if (typeof patch?.id === 'string' && !hasItem(patch.id)) {
+              return true
+            }
+          }
+        }
+      } catch {
+        // Let Rust validate malformed payloads.
+      }
+      return false
+    }
     case 'moveItem':
     case 'removeItem':
     case 'setItemKeyframes':

@@ -1358,4 +1358,122 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)
   })
+
+  it('applies consecutive updateLayerStyle patches during split projectJson() with zero conflicts and intact geometry', async () => {
+    const { updateLayerStyle } = await import('./actions/layer-style-actions')
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        layerStyles: [
+          {
+            id: 'style-1',
+            kind: 'dropShadow',
+            enabled: true,
+            color: '#000000',
+            secondaryColor: '#ffffff',
+            opacity: 0.75,
+            angle: 120,
+            altitude: 30,
+            distance: 5,
+            size: 10,
+            spread: 0,
+            depth: 100,
+            soften: 0,
+            position: 'outside',
+          },
+        ],
+      }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const rawApply = bridge.applyCommand.bind(bridge)
+    const rawProjectJson = bridge.projectJson.bind(bridge)
+    let releaseProjectJson: ((json: string) => void) | null = null
+    let interceptSplitProjectJson = false
+    const appliedOps: string[] = []
+
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, baseRev, media) => {
+      const parsed = typeof cmd === 'string' ? (JSON.parse(cmd) as EditorCommand) : cmd
+      appliedOps.push(parsed.op)
+      if (parsed.op === 'splitItems') {
+        interceptSplitProjectJson = true
+        await rawApply(
+          {
+            op: 'upsertItems',
+            items_json: JSON.stringify([
+              { ...useItemsStore.getState().itemById['c1']!, from: 0, durationInFrames: 50, sourceEnd: 50 },
+              { ...useItemsStore.getState().itemById['c1']!, id: 'c1-right', from: 50, durationInFrames: 50, sourceStart: 50, sourceEnd: 100 },
+            ]),
+            repair_transitions: false,
+          },
+          baseRev,
+          media,
+        )
+        return {
+          revision: 2,
+          command: 'splitItems',
+          compositionId: null,
+          changes: ['items'],
+          affectedItemIds: ['c1', 'c1-right'],
+          affectedFrameRanges: [],
+        }
+      }
+      return rawApply(cmd, baseRev, media)
+    })
+
+    vi.spyOn(bridge, 'projectJson').mockImplementation(async () => {
+      if (interceptSplitProjectJson) {
+        interceptSplitProjectJson = false
+        return new Promise<string>((resolve) => {
+          releaseProjectJson = resolve
+        })
+      }
+      return rawProjectJson()
+    })
+
+    const splitPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        { op: 'splitItems', cuts: [{ itemId: 'c1', frame: 50, newItemId: 'c1-right' }] },
+        { type: 'SPLIT_ITEM' },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+      )
+
+    for (let i = 0; i < 20 && !releaseProjectJson; i += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseProjectJson).not.toBeNull()
+
+    // Two consecutive updateLayerStyle calls while split's projectJson() is still paused:
+    // both send partial patchItems (no geometry!) and BOTH succeed cleanly on the split clip.
+    updateLayerStyle('c1', 'style-1', { size: 18 })
+    updateLayerStyle('c1', 'style-1', { size: 25 })
+
+    releaseProjectJson!(await rawProjectJson())
+    await splitPromise
+    await useSessionStore.getState().flush()
+
+    expect(appliedOps).toEqual(['splitItems', 'patchItems', 'patchItems'])
+    const left = useItemsStore.getState().itemById['c1']
+    const right = useItemsStore.getState().itemById['c1-right']
+    expect(left?.durationInFrames).toBe(50)
+    expect(left?.layerStyles?.[0]?.size).toBe(25)
+    expect(right?.from).toBe(50)
+    expect(right?.durationInFrames).toBe(50)
+  })
 })

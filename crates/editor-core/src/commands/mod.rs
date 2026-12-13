@@ -764,6 +764,13 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: true,
     },
     CommandMeta {
+        name: "patchItems",
+        domain: "timeline",
+        description: "Merge partial field or metadata patches onto existing authoritative items without overwriting untouched timing or geometry",
+        params: "{ patchesJson: string, repairTransitions?, compositionId? }",
+        mutates_timeline: true,
+    },
+    CommandMeta {
         name: "removeItems",
         domain: "timeline",
         description: "Remove one or more items and their attached transitions, keyframes, extrusions, and shadow removal metadata",
@@ -1292,6 +1299,13 @@ pub enum Command {
         #[serde(default)]
         composition_id: Option<String>,
         items_json: String,
+        #[serde(default)]
+        repair_transitions: bool,
+    },
+    PatchItems {
+        #[serde(default)]
+        composition_id: Option<String>,
+        patches_json: String,
         #[serde(default)]
         repair_transitions: bool,
     },
@@ -1998,6 +2012,7 @@ impl Command {
             Self::SetAudioBusState { .. } => "setAudioBusState",
             Self::SetTracks { .. } => "setTracks",
             Self::UpsertItems { .. } => "upsertItems",
+            Self::PatchItems { .. } => "patchItems",
             Self::RemoveItems { .. } => "removeItems",
             Self::MoveItems { .. } => "moveItems",
             Self::DuplicateItems { .. } => "duplicateItems",
@@ -2113,6 +2128,7 @@ impl Command {
             | Self::SetAudioBusState { composition_id, .. }
             | Self::SetTracks { composition_id, .. }
             | Self::UpsertItems { composition_id, .. }
+            | Self::PatchItems { composition_id, .. }
             | Self::RemoveItems { composition_id, .. }
             | Self::MoveItems { composition_id, .. }
             | Self::DuplicateItems { composition_id, .. }
@@ -2676,6 +2692,7 @@ fn execute_with_depth(
         | Command::RemoveTransition { .. } => timeline::exec(project, cmd, &mut delta)?,
         Command::SetTracks { .. }
         | Command::UpsertItems { .. }
+        | Command::PatchItems { .. }
         | Command::RemoveItems { .. }
         | Command::MoveItems { .. }
         | Command::DuplicateItems { .. }
@@ -2882,6 +2899,7 @@ pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)]
         ("tracksJson", "tracks_json"),
         ("pruneOrphans", "prune_orphans"),
         ("itemsJson", "items_json"),
+        ("patchesJson", "patches_json"),
         ("repairTransitions", "repair_transitions"),
         ("copyTransitions", "copy_transitions"),
         ("copyKeyframes", "copy_keyframes"),

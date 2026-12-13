@@ -13,7 +13,7 @@ import {
   getCurrentTimelineSnapshot,
   getEffectiveCompositions,
   getRootTimelineSnapshot,
-  serializeItemsForSession,
+  serializeItemPatchesForSession,
   submitTyped,
   type TimelineSnapshotLike,
 } from './shared'
@@ -306,9 +306,9 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
   const rootTarget = rootSnapshot.items.find((item) => item.id === itemId)
   if (rootTarget) {
     commands.push({
-      op: 'upsertItems',
+      op: 'patchItems',
       composition_id: null,
-      items_json: serializeItemsForSession([{ ...rootTarget, ...updates } as TimelineItem]),
+      patches_json: serializeItemPatchesForSession([{ id: itemId, ...updates }]),
       repair_transitions: positionChanged,
     })
   }
@@ -316,9 +316,9 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
     const compTarget = comp.items.find((item) => item.id === itemId)
     if (compTarget) {
       commands.push({
-        op: 'upsertItems',
+        op: 'patchItems',
         composition_id: comp.id,
-        items_json: serializeItemsForSession([{ ...compTarget, ...updates } as TimelineItem]),
+        patches_json: serializeItemPatchesForSession([{ id: itemId, ...updates }]),
         repair_transitions: positionChanged,
       })
     }

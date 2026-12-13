@@ -55,6 +55,43 @@ export function serializeItemsForSession(items: readonly TimelineItem[]): string
   return JSON.stringify(items)
 }
 
+export interface ItemPatchEntry {
+  readonly id: string
+  readonly metadataPatch?: Readonly<Record<string, unknown>>
+  readonly [key: string]: unknown
+}
+
+/**
+ * Serializes partial item patches for Rust `patchItems`, converting explicit `undefined` field
+ * values to `null` so Rust clears those optional fields while leaving omitted fields untouched
+ * on the engine's authoritative item.
+ */
+export function serializeItemPatchesForSession(patches: readonly ItemPatchEntry[]): string {
+  return JSON.stringify(
+    patches.map((patch) => {
+      const out: Record<string, unknown> = { id: patch.id }
+      for (const [key, value] of Object.entries(patch)) {
+        if (key === 'id') continue
+        if (
+          key === 'metadataPatch' &&
+          value !== null &&
+          typeof value === 'object' &&
+          !Array.isArray(value)
+        ) {
+          const metaOut: Record<string, unknown> = {}
+          for (const [mk, mv] of Object.entries(value as Record<string, unknown>)) {
+            metaOut[mk] = mv === undefined ? null : mv
+          }
+          out.metadataPatch = metaOut
+          continue
+        }
+        out[key] = value === undefined ? null : value
+      }
+      return out
+    }),
+  )
+}
+
 export function serializeItemKeyframesForSession(kf: ItemKeyframes): string {
   return JSON.stringify(uiKeyframesToCanonical21([kf])[0])
 }

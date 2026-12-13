@@ -296,6 +296,51 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
           else items.push(item)
         }
       }
+    } else if (cmd.op === 'patchItems') {
+      const scope = getScope()
+      if (scope) {
+        const patches = JSON.parse(cmd.patches_json) as Array<Record<string, unknown>>
+        const items = ((scope.items as Array<Record<string, unknown>> | undefined) ??= [])
+        for (const patch of patches) {
+          const id = String(patch.id)
+          const idx = items.findIndex((existing) => String(existing.id) === id)
+          if (idx < 0) continue
+          const merged: Record<string, unknown> = { ...items[idx] }
+          if (
+            patch.metadataPatch &&
+            typeof patch.metadataPatch === 'object' &&
+            !Array.isArray(patch.metadataPatch)
+          ) {
+            const existingMeta =
+              merged.metadata && typeof merged.metadata === 'object' && !Array.isArray(merged.metadata)
+                ? { ...(merged.metadata as Record<string, unknown>) }
+                : {}
+            for (const [mk, mv] of Object.entries(patch.metadataPatch as Record<string, unknown>)) {
+              if (mv === null || mv === undefined) {
+                delete existingMeta[mk]
+              } else {
+                existingMeta[mk] = mv
+              }
+            }
+            if (Object.keys(existingMeta).length > 0) {
+              merged.metadata = existingMeta
+            } else {
+              delete merged.metadata
+            }
+          }
+          for (const [key, value] of Object.entries(patch)) {
+            if (key === 'id' || key === 'type' || key === 'metadataPatch' || key === 'extrusion') {
+              continue
+            }
+            if (value === null || value === undefined) {
+              delete merged[key]
+            } else {
+              merged[key] = value
+            }
+          }
+          items[idx] = merged
+        }
+      }
     } else if (cmd.op === 'removeItems' || cmd.op === 'removeItem') {
       const scope = getScope()
       if (scope) {

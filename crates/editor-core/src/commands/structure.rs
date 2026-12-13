@@ -15,8 +15,8 @@ use super::{
 };
 use crate::keyframes::{Bezier, ItemKeyframes};
 use crate::project::io::{
-    keep_engine_owned_item_against_timeline, keep_engine_owned_track, parse_items_json,
-    parse_tracks_json,
+    PatchItemsParseError, keep_engine_owned_item_against_timeline, keep_engine_owned_track,
+    parse_items_json, parse_patched_items_json, parse_tracks_json,
 };
 use crate::project::types::{Camera3D, Content, ExtrusionSettings, Item, Light3D, Track};
 use crate::project::{Project, Timeline};
@@ -254,6 +254,17 @@ pub(super) fn exec(
             project,
             composition_id.as_deref(),
             items_json,
+            *repair_transitions,
+            delta,
+        ),
+        Command::PatchItems {
+            composition_id,
+            patches_json,
+            repair_transitions,
+        } => exec_patch_items(
+            project,
+            composition_id.as_deref(),
+            patches_json,
             *repair_transitions,
             delta,
         ),
@@ -537,6 +548,116 @@ fn exec_upsert_items(
             old_transitions: None,
         }));
         let _ = apply_inverse(project, &rollback, "upsertItems");
+        return Err(invalid(e.0));
+    }
+
+    let old_transitions = if repair_transitions {
+        let (before_tr, breakages) =
+            repair_timeline_transitions(project, composition_id, &changed_ids)?;
+        if !breakages.is_empty() {
+            delta.transition_breakages.extend(breakages);
+        }
+        if before_tr.is_some() {
+            delta.changes.push(ChangeKind::Transitions);
+        }
+        before_tr
+    } else {
+        None
+    };
+
+    let tl = timeline_mut(project, composition_id)?;
+    recompute_timeline_derived(tl);
+    delta.changes.push(ChangeKind::Items);
+
+    Ok(InverseOp::RestoreUpsertedItems(Box::new(
+        UpsertedItemsUndo {
+            composition_id: composition_id.map(str::to_owned),
+            items: prior_items,
+            extrusions: prior_extrusions,
+            old_transitions,
+        },
+    )))
+}
+
+fn exec_patch_items(
+    project: &mut Project,
+    composition_id: Option<&str>,
+    patches_json: &str,
+    repair_transitions: bool,
+    delta: &mut SessionDelta,
+) -> Result<InverseOp, SessionError> {
+    let mut parsed = {
+        let tl = timeline_mut(project, composition_id)?;
+        parse_patched_items_json(tl, patches_json).map_err(|err| match err {
+            PatchItemsParseError::Parse(reason) => SessionError::Parse { reason },
+            PatchItemsParseError::Invalid(reason) => SessionError::Invalid { reason },
+            PatchItemsParseError::NotFound(what) => SessionError::NotFound { what },
+        })?
+    };
+    let old_spans = parsed.old_spans;
+    let mut has_comp_ref = false;
+    {
+        let tl = timeline_mut(project, composition_id)?;
+        for item in &parsed.items {
+            let (from, end) = item.span();
+            if from < 0 || end <= from {
+                return Err(invalid(format!(
+                    "item `{}` requires non-negative `from` and positive `durationInFrames`",
+                    item.id()
+                )));
+            }
+            if !tl.tracks.iter().any(|t| t.id == item.track_id()) {
+                return Err(not_found(format!("track `{}`", item.track_id())));
+            }
+            match item {
+                Item::Image(l) if matches!(l.content, Content::Composition { .. }) => {
+                    has_comp_ref = true;
+                }
+                Item::Audio(a) if a.composition_id.is_some() => {
+                    has_comp_ref = true;
+                }
+                _ => {}
+            }
+        }
+        for item in &mut parsed.items {
+            keep_engine_owned_item_against_timeline(tl, item);
+        }
+    }
+
+    let mut prior_items = Vec::with_capacity(parsed.items.len());
+    let mut prior_extrusions = Vec::new();
+    let mut changed_ids = Vec::with_capacity(parsed.items.len());
+    {
+        let tl = timeline_mut(project, composition_id)?;
+        for item in parsed.items {
+            let id = item.id().to_owned();
+            let is_layer = matches!(item, Item::Image(_));
+            let new_span = item.span();
+            let prev = upsert_single_item(tl, item);
+            if !is_layer && let Some(prev_ext) = tl.extrusions.remove(&id) {
+                prior_extrusions.push((id.clone(), Some(prev_ext)));
+            }
+            prior_items.push((id.clone(), prev));
+            changed_ids.push(id.clone());
+            delta.affected_item_ids.push(id.clone());
+            if let Some(old_span) = old_spans.get(&id).copied() {
+                delta
+                    .affected_frame_ranges
+                    .push((old_span.0.min(new_span.0), old_span.1.max(new_span.1)));
+            } else {
+                delta.affected_frame_ranges.push(new_span);
+            }
+        }
+    }
+
+    if has_comp_ref && let Err(e) = project.refuse_cycles() {
+        let rollback = InverseOp::RestoreUpsertedItems(Box::new(UpsertedItemsUndo {
+            composition_id: composition_id.map(str::to_owned),
+            items: prior_items,
+            extrusions: prior_extrusions,
+            old_transitions: None,
+        }));
+        let _ = apply_inverse(project, &rollback, "patchItems");
         return Err(invalid(e.0));
     }
 
@@ -1703,5 +1824,223 @@ mod tests {
             .is_err()
         );
         assert!(!s.project().timeline.keyframes.contains_key("cam1-dup"));
+    }
+
+    #[test]
+    fn patch_items_preserves_authoritative_geometry_engine_fields_and_metadata_siblings() {
+        let doc = r#"{
+            "schemaVersion": "2.1",
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t1", "order": 0, "visible": true }],
+                "items": [{
+                    "id": "v1",
+                    "type": "video",
+                    "trackId": "t1",
+                    "from": 0,
+                    "durationInFrames": 100,
+                    "mediaId": "m1",
+                    "src": "file:///clip.mp4",
+                    "audioSrc": "embedded",
+                    "sourceStart": 10,
+                    "sourceEnd": 110,
+                    "audioChannelMap": [0],
+                    "metadata": { "multicam": { "id": "mc-1" } },
+                    "shadowRemoval": { "mark": { "sourceFrame": 5, "x": 0.5, "y": 0.5 } }
+                }]
+            }
+        }"#;
+        let mut s = Session::from_json(doc, 1).unwrap();
+
+        // Split v1 at frame 50 -> [0, 50) + [50, 100).
+        s.apply(
+            Command::SplitItems {
+                composition_id: None,
+                cuts: vec![crate::commands::SplitCut {
+                    item_id: "v1".into(),
+                    frame: 50,
+                    new_item_id: Some("v1-r".into()),
+                }],
+                locked_track_ids: vec![],
+                split_group_ids: None,
+            },
+            Some(1),
+        )
+        .unwrap();
+
+        // Patch layerStyles + metadataPatch without sending any geometry fields:
+        // must keep split [0, 50), audioChannelMap, embedded audio has_src/speaks,
+        // sibling multicam metadata, and shadowRemoval mark intact.
+        let cmd: Command =
+            serde_json::from_value(crate::commands::normalize_command_json(serde_json::json!({
+                "op": "patchItems",
+                "patchesJson": serde_json::json!([{
+                    "id": "v1",
+                    "layerStyles": [{
+                        "id": "s1",
+                        "kind": "dropShadow",
+                        "enabled": true,
+                        "blur": 25.0,
+                        "opacity": 0.8
+                    }],
+                    "metadataPatch": {
+                        "particleSystem": { "birthRate": 500 }
+                    }
+                }]).to_string()
+            })))
+            .unwrap();
+        s.apply(cmd, None).unwrap();
+
+        let v1 = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "v1")
+            .unwrap();
+        assert_eq!((v1.from, v1.duration_in_frames), (0, 50));
+        assert_eq!(v1.layer_styles.len(), 1);
+        match &v1.content {
+            Content::Video {
+                speaks,
+                embedded_audio,
+                ..
+            } => {
+                assert!(
+                    *speaks,
+                    "embedded audio speaks must round-trip through patchItems"
+                );
+                assert!(
+                    embedded_audio.has_src,
+                    "embedded audio has_src must stay true"
+                );
+                assert_eq!(embedded_audio.channel_map.as_deref(), Some(&[0u16][..]));
+            }
+            _ => panic!("expected video"),
+        }
+        let meta = v1.metadata.as_ref().expect("metadata preserved");
+        assert!(meta.get("multicam").is_some());
+        assert!(meta.get("particleSystem").is_some());
+
+        let out_str = s.to_json().unwrap();
+        assert!(
+            out_str.contains(r#""sourceFrame":5"#),
+            "shadowRemoval mark must survive patchItems: {out_str}"
+        );
+
+        // Delete a metadata key and clear layerStyles with null, then undo & redo.
+        s.apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: serde_json::json!([{
+                    "id": "v1",
+                    "layerStyles": null,
+                    "metadataPatch": { "multicam": null }
+                }])
+                .to_string(),
+                repair_transitions: false,
+            },
+            None,
+        )
+        .unwrap();
+        let v1_after = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "v1")
+            .unwrap();
+        assert!(v1_after.layer_styles.is_empty());
+        assert!(
+            v1_after
+                .metadata
+                .as_ref()
+                .unwrap()
+                .get("multicam")
+                .is_none()
+        );
+        assert!(
+            v1_after
+                .metadata
+                .as_ref()
+                .unwrap()
+                .get("particleSystem")
+                .is_some()
+        );
+
+        s.undo(None).unwrap();
+        let v1_undone = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "v1")
+            .unwrap();
+        assert_eq!(v1_undone.layer_styles.len(), 1);
+        assert!(
+            v1_undone
+                .metadata
+                .as_ref()
+                .unwrap()
+                .get("multicam")
+                .is_some()
+        );
+
+        s.redo(None).unwrap();
+        let v1_redone = s
+            .project()
+            .timeline
+            .layers
+            .iter()
+            .find(|l| l.id == "v1")
+            .unwrap();
+        assert!(v1_redone.layer_styles.is_empty());
+
+        // Reject missing item, type change, duplicate id, and conflicting metadata + metadataPatch.
+        assert!(matches!(
+            s.apply(
+                Command::PatchItems {
+                    composition_id: None,
+                    patches_json: r#"[{"id":"missing","layerStyles":null}]"#.into(),
+                    repair_transitions: false,
+                },
+                None,
+            ),
+            Err(SessionError::NotFound { .. })
+        ));
+        assert!(matches!(
+            s.apply(
+                Command::PatchItems {
+                    composition_id: None,
+                    patches_json: r#"[{"id":"v1","type":"image"}]"#.into(),
+                    repair_transitions: false,
+                },
+                None,
+            ),
+            Err(SessionError::Invalid { .. })
+        ));
+        assert!(matches!(
+            s.apply(
+                Command::PatchItems {
+                    composition_id: None,
+                    patches_json: r#"[{"id":"v1","metadata":{},"metadataPatch":{"a":1}}]"#.into(),
+                    repair_transitions: false,
+                },
+                None,
+            ),
+            Err(SessionError::Invalid { .. })
+        ));
+        assert!(matches!(
+            s.apply(
+                Command::PatchItems {
+                    composition_id: None,
+                    patches_json:
+                        r#"[{"id":"v1","layerStyles":null},{"id":"v1","layerStyles":null}]"#.into(),
+                    repair_transitions: false,
+                },
+                None,
+            ),
+            Err(SessionError::Invalid { .. })
+        ));
     }
 }

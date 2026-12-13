@@ -20,6 +20,7 @@ export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export {
   buildSetItemKeyframesCommands,
   serializeItemKeyframesForSession,
+  serializeItemPatchesForSession,
   serializeItemsForSession,
   serializeTracksForSession,
 } from '@/features/timeline/stores/actions/shared'

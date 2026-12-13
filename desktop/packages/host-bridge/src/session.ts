@@ -1028,6 +1028,12 @@ export type EditorCommand =
       readonly repair_transitions?: boolean
     }
   | {
+      readonly op: 'patchItems'
+      readonly composition_id?: string | null
+      readonly patches_json: string
+      readonly repair_transitions?: boolean
+    }
+  | {
       readonly op: 'removeItems'
       readonly composition_id?: string | null
       readonly item_ids: readonly string[]
@@ -1202,6 +1208,7 @@ export const EDITOR_COMMAND_OPS = [
   'closeGap',
   'setTracks',
   'upsertItems',
+  'patchItems',
   'removeItems',
   'moveItems',
   'duplicateItems',

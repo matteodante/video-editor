@@ -411,6 +411,121 @@ fn layer_to_value(l: &Layer, extrusion: Option<&ExtrusionSettings>) -> Value {
     Value::Object(m)
 }
 
+fn mask_to_value(mask: &crate::project::types::MaskLayer) -> Value {
+    let mut mm = Map::new();
+    mm.insert("id".into(), Value::String(mask.id.clone()));
+    mm.insert("trackId".into(), Value::String(mask.track_id.clone()));
+    mm.insert("from".into(), json!(mask.from));
+    mm.insert("durationInFrames".into(), json!(mask.duration_in_frames));
+    mm.insert("type".into(), Value::String("shape".into()));
+    mm.insert("isMask".into(), Value::Bool(true));
+    mm.insert(
+        "maskType".into(),
+        Value::String(if mask.clip { "clip" } else { "alpha" }.into()),
+    );
+    mm.insert(
+        "maskMode".into(),
+        Value::String(
+            match mask.boolean_mode {
+                MaskBooleanMode::Add => "add",
+                MaskBooleanMode::Subtract => "subtract",
+                MaskBooleanMode::Intersect => "intersect",
+                MaskBooleanMode::Difference => "difference",
+            }
+            .into(),
+        ),
+    );
+    mm.insert("maskExpansion".into(), json!(mask.expansion));
+    mm.insert("maskInvert".into(), Value::Bool(mask.invert));
+    mm.insert("maskOpacity".into(), json!(mask.opacity * 100.0));
+    mm.insert("maskFeather".into(), json!(mask.feather));
+    mm.insert("cornerRadius".into(), json!(mask.corner_radius));
+    shape_kind_fields(&mut mm, &mask.shape);
+    if let Some(t) = &mask.transform {
+        mm.insert("transform".into(), transform_props_to_value(t));
+    }
+    if let Some(p) = &mask.parent {
+        mm.insert("transformParent".into(), binding_to_value(p));
+    }
+    if !mask.motion_layers.is_empty() {
+        mm.insert(
+            "motionLayers".into(),
+            motion_layers_to_value(&mask.motion_layers),
+        );
+    }
+    if !mask.motion_modifiers.is_empty() {
+        mm.insert(
+            "motionModifiers".into(),
+            motion_modifiers_to_value(&mask.motion_modifiers),
+        );
+    }
+    Value::Object(mm)
+}
+
+fn controller_to_value(ctrl: &crate::project::types::Controller) -> Value {
+    let mut cm = Map::new();
+    cm.insert("id".into(), Value::String(ctrl.id.clone()));
+    cm.insert("trackId".into(), Value::String(ctrl.track_id.clone()));
+    cm.insert("from".into(), json!(ctrl.from));
+    cm.insert("durationInFrames".into(), json!(ctrl.duration_in_frames));
+    cm.insert("type".into(), Value::String("controller".into()));
+    cm.insert("controllerKind".into(), Value::String("null".into()));
+    if let Some(t) = &ctrl.transform {
+        cm.insert("transform".into(), transform_props_to_value(t));
+    }
+    if let Some(p) = &ctrl.parent {
+        cm.insert("transformParent".into(), binding_to_value(p));
+    }
+    if !ctrl.motion_layers.is_empty() {
+        cm.insert(
+            "motionLayers".into(),
+            motion_layers_to_value(&ctrl.motion_layers),
+        );
+    }
+    if !ctrl.motion_modifiers.is_empty() {
+        cm.insert(
+            "motionModifiers".into(),
+            motion_modifiers_to_value(&ctrl.motion_modifiers),
+        );
+    }
+    Value::Object(cm)
+}
+
+fn adjustment_to_value(adj: &crate::project::types::AdjustmentLayer) -> Value {
+    let mut am = Map::new();
+    am.insert("id".into(), Value::String(adj.id.clone()));
+    am.insert("trackId".into(), Value::String(adj.track_id.clone()));
+    am.insert("from".into(), json!(adj.from));
+    am.insert("durationInFrames".into(), json!(adj.duration_in_frames));
+    am.insert("type".into(), Value::String("adjustment".into()));
+    am.insert("effects".into(), effects_to_value(&adj.effects));
+    if let Some(meta) = &adj.metadata {
+        am.insert("metadata".into(), metadata_to_value(meta));
+    }
+    Value::Object(am)
+}
+
+/// Serializes one authoritative item in `tl` to its canonical 2.1 JSON object (without
+/// engine-owned `extrusion`, which stays owned by `SetExtrusion`).
+pub(crate) fn serialize_item_in_timeline(tl: &Timeline, item_id: &str) -> Option<Value> {
+    if let Some(l) = tl.layers.iter().find(|l| l.id == item_id) {
+        return Some(layer_to_value(l, None));
+    }
+    if let Some(m) = tl.masks.iter().find(|m| m.id == item_id) {
+        return Some(mask_to_value(m));
+    }
+    if let Some(c) = tl.controllers.iter().find(|c| c.id == item_id) {
+        return Some(controller_to_value(c));
+    }
+    if let Some(a) = tl.adjustments.iter().find(|a| a.id == item_id) {
+        return Some(adjustment_to_value(a));
+    }
+    if let Some(a) = tl.audio.iter().find(|a| a.id == item_id) {
+        return Some(audio_item_to_value(a));
+    }
+    None
+}
+
 fn timeline_to_value(
     tl: &Timeline,
     master_bus_db: f64,
@@ -454,95 +569,13 @@ fn timeline_to_value(
         .map(|l| layer_to_value(l, tl.extrusions.get(&l.id)))
         .collect();
     for mask in &tl.masks {
-        let mut mm = Map::new();
-        mm.insert("id".into(), Value::String(mask.id.clone()));
-        mm.insert("trackId".into(), Value::String(mask.track_id.clone()));
-        mm.insert("from".into(), json!(mask.from));
-        mm.insert("durationInFrames".into(), json!(mask.duration_in_frames));
-        mm.insert("type".into(), Value::String("shape".into()));
-        mm.insert("isMask".into(), Value::Bool(true));
-        mm.insert(
-            "maskType".into(),
-            Value::String(if mask.clip { "clip" } else { "alpha" }.into()),
-        );
-        mm.insert(
-            "maskMode".into(),
-            Value::String(
-                match mask.boolean_mode {
-                    MaskBooleanMode::Add => "add",
-                    MaskBooleanMode::Subtract => "subtract",
-                    MaskBooleanMode::Intersect => "intersect",
-                    MaskBooleanMode::Difference => "difference",
-                }
-                .into(),
-            ),
-        );
-        mm.insert("maskExpansion".into(), json!(mask.expansion));
-        mm.insert("maskInvert".into(), Value::Bool(mask.invert));
-        mm.insert("maskOpacity".into(), json!(mask.opacity * 100.0));
-        mm.insert("maskFeather".into(), json!(mask.feather));
-        mm.insert("cornerRadius".into(), json!(mask.corner_radius));
-        shape_kind_fields(&mut mm, &mask.shape);
-        if let Some(t) = &mask.transform {
-            mm.insert("transform".into(), transform_props_to_value(t));
-        }
-        if let Some(p) = &mask.parent {
-            mm.insert("transformParent".into(), binding_to_value(p));
-        }
-        if !mask.motion_layers.is_empty() {
-            mm.insert(
-                "motionLayers".into(),
-                motion_layers_to_value(&mask.motion_layers),
-            );
-        }
-        if !mask.motion_modifiers.is_empty() {
-            mm.insert(
-                "motionModifiers".into(),
-                motion_modifiers_to_value(&mask.motion_modifiers),
-            );
-        }
-        items.push(Value::Object(mm));
+        items.push(mask_to_value(mask));
     }
     for ctrl in &tl.controllers {
-        let mut cm = Map::new();
-        cm.insert("id".into(), Value::String(ctrl.id.clone()));
-        cm.insert("trackId".into(), Value::String(ctrl.track_id.clone()));
-        cm.insert("from".into(), json!(ctrl.from));
-        cm.insert("durationInFrames".into(), json!(ctrl.duration_in_frames));
-        cm.insert("type".into(), Value::String("controller".into()));
-        cm.insert("controllerKind".into(), Value::String("null".into()));
-        if let Some(t) = &ctrl.transform {
-            cm.insert("transform".into(), transform_props_to_value(t));
-        }
-        if let Some(p) = &ctrl.parent {
-            cm.insert("transformParent".into(), binding_to_value(p));
-        }
-        if !ctrl.motion_layers.is_empty() {
-            cm.insert(
-                "motionLayers".into(),
-                motion_layers_to_value(&ctrl.motion_layers),
-            );
-        }
-        if !ctrl.motion_modifiers.is_empty() {
-            cm.insert(
-                "motionModifiers".into(),
-                motion_modifiers_to_value(&ctrl.motion_modifiers),
-            );
-        }
-        items.push(Value::Object(cm));
+        items.push(controller_to_value(ctrl));
     }
     for adj in &tl.adjustments {
-        let mut am = Map::new();
-        am.insert("id".into(), Value::String(adj.id.clone()));
-        am.insert("trackId".into(), Value::String(adj.track_id.clone()));
-        am.insert("from".into(), json!(adj.from));
-        am.insert("durationInFrames".into(), json!(adj.duration_in_frames));
-        am.insert("type".into(), Value::String("adjustment".into()));
-        am.insert("effects".into(), effects_to_value(&adj.effects));
-        if let Some(meta) = &adj.metadata {
-            am.insert("metadata".into(), metadata_to_value(meta));
-        }
-        items.push(Value::Object(am));
+        items.push(adjustment_to_value(adj));
     }
     for aud in &tl.audio {
         items.push(audio_item_to_value(aud));

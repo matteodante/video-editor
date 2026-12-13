@@ -682,7 +682,11 @@ fn video_content(
     let has_src = map
         .get("src")
         .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
+        .is_some_and(|s| !s.is_empty())
+        || map
+            .get("audioSrc")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty());
     let volume = number(map, "volume", what)?.unwrap_or(0.0);
     let speaks = !embedded_muted && has_src && volume > -59.9;
     let fade = |side: &str| -> Result<(f64, f64, f64), ProjectError> {

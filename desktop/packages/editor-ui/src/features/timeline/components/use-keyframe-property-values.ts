@@ -9,7 +9,6 @@ import {
 import * as timelineActions from '../stores/actions'
 import {
   buildSetItemKeyframesCommands,
-  serializeItemsForSession,
   submitTyped,
 } from '../stores/actions/shared'
 import { useItemsStore } from '../stores/items-store'
@@ -351,10 +350,10 @@ export function useKeyframePropertyValues({
         const updatedItem = useItemsStore.getState().itemById[selectedItemForEditor.id]
         if (updatedItem) {
           commands.push({
-            op: 'upsertItems',
+            op: 'setItemEffects',
             composition_id: compId,
-            items_json: serializeItemsForSession([updatedItem]),
-            repair_transitions: false,
+            item_id: selectedItemForEditor.id,
+            effects_json: JSON.stringify(updatedItem.effects ?? []),
           })
         }
       }

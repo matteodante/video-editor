@@ -28,7 +28,7 @@ import {
   buildSetItemKeyframesCommands,
   canAddKeyframeAtFrame,
   getLogger,
-  serializeItemsForSession,
+  serializeItemPatchesForSession,
   submitTyped,
 } from './shared'
 
@@ -376,6 +376,9 @@ export function applyAnimationPreset(
   }
 
   let appliedProcedural = 0
+  let touchedMotionModifiers = false
+  let touchedMotionLayers = false
+  let touchedTextMotion = false
   const itemsStore = useItemsStore.getState()
   if (preset.motionModifiers && preset.motionModifiers.length > 0) {
     const incoming = preset.motionModifiers.map(cloneMotionModifierForTarget)
@@ -385,6 +388,7 @@ export function applyAnimationPreset(
         : mergeMotionModifiers(item.motionModifiers, incoming),
     })
     appliedProcedural += incoming.length
+    touchedMotionModifiers = true
   }
   if (preset.motionLayers && preset.motionLayers.length > 0) {
     const incoming = preset.motionLayers.map((layer) => ({
@@ -396,6 +400,7 @@ export function applyAnimationPreset(
       motionLayers: options.replace ? incoming : [...(item.motionLayers ?? []), ...incoming],
     })
     appliedProcedural += incoming.length
+    touchedMotionLayers = true
   }
   if (preset.textMotion && item.type === 'text') {
     const incoming = cloneTextMotion(preset.textMotion)
@@ -405,6 +410,7 @@ export function applyAnimationPreset(
     appliedProcedural += Number(Boolean(incoming.in))
     appliedProcedural += Number(Boolean(incoming.out))
     appliedProcedural += Number(Boolean(incoming.loop))
+    touchedTextMotion = true
   }
 
   if (applied > 0 || addedEffects > 0 || appliedProcedural > 0) {
@@ -413,10 +419,17 @@ export function applyAnimationPreset(
     if (addedEffects > 0 || appliedProcedural > 0) {
       const updated = useItemsStore.getState().itemById[targetItemId]
       if (updated) {
+        const patch: Record<string, unknown> = { id: targetItemId }
+        if (addedEffects > 0) patch.effects = updated.effects ?? []
+        if (touchedMotionModifiers) patch.motionModifiers = updated.motionModifiers ?? []
+        if (touchedMotionLayers) patch.motionLayers = updated.motionLayers ?? []
+        if (touchedTextMotion && updated.type === 'text') {
+          patch.textMotion = updated.textMotion ?? null
+        }
         cmds.push({
-          op: 'upsertItems',
+          op: 'patchItems',
           composition_id: compId,
-          items_json: serializeItemsForSession([updated]),
+          patches_json: serializeItemPatchesForSession([patch as { id: string }]),
           repair_transitions: false,
         })
       }
