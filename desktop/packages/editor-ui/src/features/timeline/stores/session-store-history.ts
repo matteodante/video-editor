@@ -26,7 +26,7 @@ import {
   projectSessionOrThrow,
 } from './session-store-helpers'
 
-export interface SessionHistoryBundle {
+interface SessionHistoryBundle {
   readonly pushHistoryEntry: (entry: SessionHistoryEntry) => void
   readonly pushLabelEntry: (command: TimelineCommand) => SessionHistoryEntry
   readonly dropHistoryEntry: (

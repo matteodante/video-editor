@@ -169,7 +169,7 @@ pub struct RollPair {
     pub right_item_id: String,
 }
 
-/// One cut in a [`Command::SplitItems`] batch: splits `item_id` at timeline `frame`,
+/// One cut in a [`crate::commands::Command::SplitItems`] batch: splits `item_id` at timeline `frame`,
 /// optionally naming the right half `new_item_id`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,7 +181,7 @@ pub struct SplitCut {
     pub new_item_id: Option<String>,
 }
 
-/// A caption text item clipped to the bounds of `clip_id` when [`Command::EdgeTrim`] shrinks it.
+/// A caption text item clipped to the bounds of `clip_id` when [`crate::commands::Command::EdgeTrim`] shrinks it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachedCaption {
@@ -305,7 +305,7 @@ pub(super) fn clamp_delta(
 
 /// The four marks of a three- or four-point edit. Outs are exclusive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EditPoints {
+pub(super) struct EditPoints {
     pub source_in: Option<i64>,
     pub source_out: Option<i64>,
     pub record_in: Option<i64>,
@@ -314,7 +314,7 @@ pub(crate) struct EditPoints {
 
 /// What the resolver needs to know about the media.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct EditMedia {
+pub(super) struct EditMedia {
     /// Source frames per timeline frame at speed 1 (`source fps / timeline fps`).
     pub ratio: Fraction,
     /// Media length in source frames, when known.
@@ -326,7 +326,7 @@ pub(crate) struct EditMedia {
 /// A resolved edit: the clip starts at source position `source_start` and covers
 /// `record_in..record_in + frames` on the timeline at `speed`.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ResolvedEdit {
+pub(super) struct ResolvedEdit {
     pub source_start: Fraction,
     pub record_in: i64,
     pub frames: i64,
@@ -344,7 +344,7 @@ pub(crate) struct ResolvedEdit {
 ///
 /// A source range of `n` frames lasts `n` timeline frames when the rates match, and
 /// otherwise `max(1, round(n * timeline fps / source fps))`, rounding halves up.
-pub(crate) fn resolve_edit_points(
+pub(super) fn resolve_edit_points(
     points: &EditPoints,
     fit: Option<FitMode>,
     media: &EditMedia,

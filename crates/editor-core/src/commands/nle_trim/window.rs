@@ -255,9 +255,7 @@ pub(super) fn video_window<'c>(
 
 /// A source frame offset in `[0, 1)` as the UI stores it (`toSourceRemainder`): terms that fit
 /// a double exactly, the nearest such fraction when they do not, and none for a whole frame.
-pub(in crate::commands) fn source_remainder(
-    rest: &Fraction,
-) -> Result<Option<Remainder>, SessionError> {
+fn source_remainder(rest: &Fraction) -> Result<Option<Remainder>, SessionError> {
     let fitting = nearest_fraction_of(rest, MAX_SAFE_INTEGER);
     if fitting.num.is_zero() || fitting.num == fitting.den {
         return Ok(None);
@@ -666,7 +664,7 @@ impl AnyItem {
     /// Advances the source window by `advance` timeline frames (negative reveals
     /// earlier media) and sets the length to `frames`, keeping `from`. A composition
     /// clip advances into its composition; subtitle cues follow the cut edges. Items
-    /// without source media only change length. Keyframes are the [`Draft`]'s.
+    /// without source media only change length. Keyframes are the [`super::draft::Draft`]'s.
     pub(super) fn retime(
         &mut self,
         advance: i64,

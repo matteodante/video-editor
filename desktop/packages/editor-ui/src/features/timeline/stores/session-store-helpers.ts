@@ -339,7 +339,7 @@ export function activeCompositionArg(activeContextKey: string): string | undefin
   return activeContextKey === ROOT_HISTORY_CONTEXT ? undefined : activeContextKey
 }
 
-export function commandContainsUpsertItems(command: EditorCommand): boolean {
+function commandContainsUpsertItems(command: EditorCommand): boolean {
   if (command.op === 'upsertItems') return true
   if (command.op === 'batch') return command.commands.some(commandContainsUpsertItems)
   return false

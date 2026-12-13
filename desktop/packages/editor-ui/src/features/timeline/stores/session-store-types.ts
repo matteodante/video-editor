@@ -100,12 +100,12 @@ export interface DivergentJournalRecovery {
   media?: Record<string, string>
 }
 
-export interface ContextHistoryLabels {
+interface ContextHistoryLabels {
   undoEntries: SessionHistoryEntry[]
   redoEntries: SessionHistoryEntry[]
 }
 
-export interface SessionStoreState {
+interface SessionStoreState {
   revision: number
   canUndo: boolean
   canRedo: boolean

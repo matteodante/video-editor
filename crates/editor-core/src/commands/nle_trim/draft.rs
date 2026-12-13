@@ -11,7 +11,7 @@ use crate::project::types::Track;
 // Draft
 // ---------------------------------------------------------------------------
 
-/// Where an item in the draft comes from, which decides how [`commit`] stores it.
+/// Where an item in the draft comes from, which decides how [`super::transitions::commit`] stores it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Origin {
     Existing,

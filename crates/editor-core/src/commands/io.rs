@@ -34,8 +34,8 @@ pub fn normalize_command_json(mut val: Value) -> Value {
 }
 
 /// The camelCase aliases (`itemId`, `splitFrame`, ...) command JSON may use for the snake_case fields of
-/// [`Command`]'s serde schema; [`normalize_command_json`] renames them.
-pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
+/// [`super::Command`]'s serde schema; [`normalize_command_json`] renames them.
+fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
     const FIELD_ALIASES: &[(&str, &str)] = &[
         ("compositionId", "composition_id"),
         ("itemId", "item_id"),

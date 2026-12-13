@@ -204,6 +204,10 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-store-types.ts` | `v2` | Rust `Session` store state/action interfaces, error classes, and runtime container types |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-store-helpers.ts` | `v2` | pure command packing, target validation, display metadata, and upsert projection guard helpers |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-store-lifecycle.ts` | `v2` | session open, engine resync, crash/divergent journal recovery, save, and reset lifecycle actions |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-store-history.ts` | `v2` | undo/redo dispatch, per-composition context switching, and history stack management |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-hardening.test.ts` | `v2` | Vitest specs for `session-patch` metadata/keyframes and `session-store` race/history invariants |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-refusal.ts` | `v2` | the engine's reason for refusing a project out of the IPC error, the item it names, and the refusal of session-only edits |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-refusal.test.tsx` | `v2` | a refused project: the recorded reason, refused trims, drags and source edits, and the session opening once the offending clip goes |

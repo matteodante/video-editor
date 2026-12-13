@@ -29,7 +29,7 @@ import {
   trimEntriesToEngineDepth,
 } from './session-store-helpers'
 
-export interface SessionLifecycleBundle {
+interface SessionLifecycleBundle {
   readonly tryResyncSessionFromEngine: (
     bridge: SessionBridge,
     options?: { syncDepth?: boolean },
