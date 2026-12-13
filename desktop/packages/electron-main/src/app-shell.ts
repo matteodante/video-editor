@@ -382,6 +382,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       dialog,
       workspaceFs,
       getWindow: () => (win.isDestroyed() ? null : win),
+      getHost: () => host,
       onWatchError: (projectId, error) => {
         liveLog?.write(
           'main',

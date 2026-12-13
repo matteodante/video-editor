@@ -5,7 +5,6 @@ import type { Project } from '@/types/project'
 import { createLogger } from '@/shared/logging/logger'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
-  ExternalReloadAbortedError,
   clearPersistedProjectRevision,
   getLastPersistedProjectRevision,
   isLocalProjectSaveInFlight,
@@ -14,6 +13,7 @@ import {
   subscribeLocalProjectSaveSettled,
   useSessionStore,
   useTimelineSettingsStore,
+  type ReloadExternalProjectResult,
 } from '@/features/editor/deps/timeline-store'
 import {
   useCornerPinStore,
@@ -46,6 +46,7 @@ interface ExternalProjectSyncStoreActions {
     localBaseRevision: number,
   ) => void
   dismissConflict: (projectId: string) => void
+  reopenConflict: (projectId: string) => void
   clearForProject: (projectId: string) => void
 }
 
@@ -58,18 +59,29 @@ export const useExternalProjectSyncStore = create<
   setSyncState: (next) => set(next),
 
   reportSaveRevisionConflict: (projectId, diskRevision, localBaseRevision) =>
-    set({
-      status: 'conflict',
-      projectId,
-      diskRevision,
-      localBaseRevision,
-      dismissed: false,
-    }),
+    set((state) =>
+      state.projectId !== null && state.projectId !== projectId
+        ? state
+        : {
+            status: 'conflict',
+            projectId,
+            diskRevision,
+            localBaseRevision,
+            dismissed: false,
+          },
+    ),
 
   dismissConflict: (projectId) =>
     set((state) =>
       state.status === 'conflict' && state.projectId === projectId
         ? { ...state, dismissed: true }
+        : state,
+    ),
+
+  reopenConflict: (projectId) =>
+    set((state) =>
+      state.status === 'conflict' && state.projectId === projectId
+        ? { ...state, dismissed: false }
         : state,
     ),
 
@@ -85,6 +97,8 @@ export interface ExternalDiskSyncDecisionInput {
   readonly sessionRevision: number
   readonly isDirty: boolean
   readonly isBusy: boolean
+  readonly sessionOpen?: boolean
+  readonly hasPersistedBaseline?: boolean
 }
 
 export type ExternalDiskSyncDecision =
@@ -103,13 +117,18 @@ export function decideExternalDiskSync(
   if (input.isBusy) {
     return { action: 'defer' }
   }
-  const baseline = input.isDirty
+  const hasUnpersistedSessionEdits =
+    (input.sessionOpen ?? true) &&
+    (input.hasPersistedBaseline ?? true) &&
+    input.sessionRevision > input.localBaseRevision
+  const hasLocalEdits = input.isDirty || hasUnpersistedSessionEdits
+  const baseline = hasLocalEdits
     ? input.localBaseRevision
     : Math.max(input.localBaseRevision, input.sessionRevision)
   if (input.diskRevision <= baseline) {
     return { action: 'ignore' }
   }
-  if (input.isDirty) {
+  if (hasLocalEdits) {
     return {
       action: 'conflict',
       diskRevision: input.diskRevision,
@@ -193,7 +212,11 @@ export function isEditorBusyForExternalSync(projectId: string): boolean {
 export interface ExternalProjectSyncControllerDeps {
   readonly workspace?: Pick<WorkspaceBridge, 'readText' | 'watchProject'>
   readonly isBusy?: (projectId: string) => boolean
-  readonly reloadProject?: (projectId: string, project: Project) => Promise<number>
+  readonly reloadProject?: (
+    projectId: string,
+    project: Project,
+    options?: { readonly allowDiscardDirty?: boolean },
+  ) => Promise<ReloadExternalProjectResult | number>
   readonly sleep?: (ms: number) => Promise<void>
 }
 
@@ -256,8 +279,10 @@ export function createExternalProjectSyncController(
       typeof diskProject.revision === 'number' && Number.isFinite(diskProject.revision)
         ? Math.floor(diskProject.revision)
         : 1
-    const sessionRevision = useSessionStore.getState().revision
-    const localBaseRevision = getLastPersistedProjectRevision(projectId) ?? sessionRevision
+    const sessionState = useSessionStore.getState()
+    const sessionRevision = sessionState.revision
+    const lastPersistedRevision = getLastPersistedProjectRevision(projectId)
+    const localBaseRevision = lastPersistedRevision ?? sessionRevision
     const isDirty = useTimelineSettingsStore.getState().isDirty
     const decision = decideExternalDiskSync({
       diskRevision,
@@ -265,6 +290,8 @@ export function createExternalProjectSyncController(
       sessionRevision,
       isDirty,
       isBusy: checkBusy(projectId),
+      sessionOpen: sessionState.sessionOpen,
+      hasPersistedBaseline: lastPersistedRevision !== null,
     })
 
     if (decision.action === 'defer') {
@@ -292,38 +319,32 @@ export function createExternalProjectSyncController(
       return
     }
 
-    useExternalProjectSyncStore.getState().setSyncState({ status: 'reloading', projectId })
+    const beforeReloadState = useExternalProjectSyncStore.getState()
+    if (beforeReloadState.projectId === projectId || beforeReloadState.projectId === null) {
+      beforeReloadState.setSyncState({ status: 'reloading', projectId })
+    }
     try {
-      if (deps.reloadProject) {
-        await reloadProject(projectId, diskProject)
-      } else {
-        await reloadTimelineFromExternalProject(projectId, diskProject, {
-          abortIfLocalEdited: true,
-        })
-      }
+      const reloaded = await reloadProject(projectId, diskProject, { allowDiscardDirty: false })
       if (!disposed) {
-        useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
-      }
-    } catch (error) {
-      if (error instanceof ExternalReloadAbortedError) {
-        if (!disposed) {
-          useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
-          if (checkBusy(projectId)) {
-            markDeferred()
-          } else if (useTimelineSettingsStore.getState().isDirty) {
-            useExternalProjectSyncStore.getState().setSyncState({
-              status: 'conflict',
-              projectId,
-              diskRevision,
-              localBaseRevision,
-              dismissed: false,
-            })
-          } else {
-            pendingRecheck = true
+        const isAborted =
+          typeof reloaded === 'object' && reloaded !== null && reloaded.status === 'aborted'
+        if (isAborted) {
+          setIdleUnlessConflict()
+          if (reloaded.reason === 'local-edits') {
+            if (checkBusy(projectId)) {
+              markDeferred()
+            } else {
+              pendingRecheck = true
+            }
+          }
+        } else {
+          const cur = useExternalProjectSyncStore.getState()
+          if (cur.projectId === projectId) {
+            cur.setSyncState({ status: 'idle', projectId })
           }
         }
-        return
       }
+    } catch (error) {
       logger.error('Failed to reload project after external disk update', { projectId, error })
       if (!disposed) {
         setIdleUnlessConflict()
@@ -407,6 +428,7 @@ export async function reloadExternalProjectNow(
   projectId: string,
   deps: Pick<ExternalProjectSyncControllerDeps, 'workspace' | 'reloadProject' | 'sleep'> = {},
 ): Promise<boolean> {
+  if (useProjectStore.getState().currentProject?.id !== projectId) return false
   const workspace =
     deps.workspace ?? (typeof window !== 'undefined' ? window.editorHost?.workspace : undefined)
   if (!workspace) return false
@@ -417,8 +439,12 @@ export async function reloadExternalProjectNow(
     deps.sleep,
   )
   if (!diskProject) return false
+  if (useProjectStore.getState().currentProject?.id !== projectId) return false
   const prevState = useExternalProjectSyncStore.getState()
-  if (prevState.status === 'reloading' && prevState.projectId === projectId) {
+  if (
+    (prevState.projectId !== null && prevState.projectId !== projectId) ||
+    (prevState.status === 'reloading' && prevState.projectId === projectId)
+  ) {
     return false
   }
   const diskRevision =
@@ -427,56 +453,78 @@ export async function reloadExternalProjectNow(
       : 1
   useExternalProjectSyncStore.getState().setSyncState({ status: 'reloading', projectId })
   try {
-    await reloadProject(projectId, diskProject)
-    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
+    const reloaded = await reloadProject(projectId, diskProject, { allowDiscardDirty: true })
+    const cur = useExternalProjectSyncStore.getState()
+    if (typeof reloaded === 'object' && reloaded !== null && reloaded.status === 'aborted') {
+      if (
+        prevState.status === 'conflict' &&
+        prevState.projectId === projectId &&
+        cur.projectId === projectId
+      ) {
+        cur.setSyncState({
+          ...prevState,
+          diskRevision: Math.max(prevState.diskRevision, diskRevision),
+        })
+      } else if (cur.projectId === projectId) {
+        cur.setSyncState({ status: 'idle', projectId })
+      }
+      return false
+    }
+    if (cur.projectId === projectId) {
+      cur.setSyncState({ status: 'idle', projectId })
+    }
     return true
   } catch (error) {
-    if (prevState.status === 'conflict' && prevState.projectId === projectId) {
-      useExternalProjectSyncStore.getState().setSyncState({
+    const cur = useExternalProjectSyncStore.getState()
+    if (
+      prevState.status === 'conflict' &&
+      prevState.projectId === projectId &&
+      cur.projectId === projectId
+    ) {
+      cur.setSyncState({
         ...prevState,
         diskRevision: Math.max(prevState.diskRevision, diskRevision),
       })
-    } else {
-      useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
+    } else if (cur.projectId === projectId) {
+      cur.setSyncState({ status: 'idle', projectId })
     }
     throw error
   }
 }
 
+export interface KeepLocalEditsAndSaveOptions
+  extends Pick<ExternalProjectSyncControllerDeps, 'workspace' | 'sleep'> {
+  readonly expectedDiskRevision?: number
+}
+
 export async function keepLocalEditsAndSave(
   projectId: string,
-  deps: Pick<ExternalProjectSyncControllerDeps, 'workspace' | 'sleep'> = {},
-): Promise<void> {
-  const workspace =
-    deps.workspace ?? (typeof window !== 'undefined' ? window.editorHost?.workspace : undefined)
+  options: KeepLocalEditsAndSaveOptions = {},
+): Promise<boolean> {
   const syncState = useExternalProjectSyncStore.getState()
-  let diskRevision =
-    syncState.status === 'conflict' && syncState.projectId === projectId
-      ? syncState.diskRevision
-      : (getLastPersistedProjectRevision(projectId) ?? useSessionStore.getState().revision)
-  if (workspace) {
-    const diskProject = await readExternalProjectFromDisk(
-      projectId,
-      (relPath) => workspace.readText(relPath),
-      deps.sleep,
-    )
-    if (
-      diskProject &&
-      typeof diskProject.revision === 'number' &&
-      Number.isFinite(diskProject.revision)
-    ) {
-      diskRevision = Math.floor(diskProject.revision)
-    }
-  }
+  const confirmedDiskRevision =
+    typeof options.expectedDiskRevision === 'number' &&
+    Number.isFinite(options.expectedDiskRevision)
+      ? Math.floor(options.expectedDiskRevision)
+      : syncState.status === 'conflict' && syncState.projectId === projectId
+        ? syncState.diskRevision
+        : (getLastPersistedProjectRevision(projectId) ?? useSessionStore.getState().revision)
   try {
-    await saveTimelineOverwritingExternalRevision(projectId, diskRevision)
-    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId })
+    const saved = await saveTimelineOverwritingExternalRevision(projectId, confirmedDiskRevision)
+    if (!saved) {
+      return false
+    }
+    const cur = useExternalProjectSyncStore.getState()
+    if (cur.projectId === projectId || cur.projectId === null) {
+      cur.setSyncState({ status: 'idle', projectId })
+    }
+    return true
   } catch (error) {
     if (isRevisionConflictError(error) && error.actual !== undefined) {
       useExternalProjectSyncStore.getState().reportSaveRevisionConflict(
         projectId,
         error.actual,
-        error.expected ?? diskRevision,
+        error.expected ?? confirmedDiskRevision,
       )
     }
     throw error

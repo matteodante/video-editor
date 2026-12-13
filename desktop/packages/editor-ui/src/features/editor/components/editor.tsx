@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback, memo, lazy, Suspense } from 'react'
+import { useEffect, useState, useRef, useCallback, useMemo, memo, lazy, Suspense } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
@@ -37,6 +37,7 @@ import {
 } from '@/features/editor/deps/timeline-hooks'
 import { initTransitionChainSubscription } from '@/features/editor/deps/timeline-subscriptions'
 import {
+  TimelineSaveAbortedError,
   TimelineSessionUnsettledError,
   TimelineTransactionActiveError,
   loadTimeline,
@@ -401,6 +402,10 @@ export async function runProjectSave(
     logger.debug('Project saved successfully')
     toast.success(i18n.t('editor.editor.projectSaved'))
   } catch (error) {
+    if (error instanceof TimelineSaveAbortedError) {
+      logger.debug('Project save aborted because active project changed or closed', { projectId })
+      throw error
+    }
     if (error instanceof TimelineTransactionActiveError) {
       if (!fromAutoSave) {
         toast.error(error.message)
@@ -427,6 +432,55 @@ export async function runProjectSave(
       )
     }
     throw error
+  }
+}
+
+export function createSerializedProjectSaver(
+  projectId: string,
+  runSave: (id: string, options?: { fromAutoSave?: boolean }) => Promise<void> = runProjectSave,
+  isDirty: () => boolean = () => useTimelineSettingsStore.getState().isDirty,
+  isProjectActive: () => boolean = () => useProjectStore.getState().currentProject?.id === projectId,
+): (options?: { fromAutoSave?: boolean }) => Promise<void> {
+  let inFlight: Promise<void> | null = null
+
+  return async (options?: { fromAutoSave?: boolean }): Promise<void> => {
+    if (!isProjectActive()) {
+      throw new TimelineSaveAbortedError(projectId)
+    }
+
+    while (inFlight) {
+      let priorError: unknown = null
+      try {
+        await inFlight
+      } catch (error) {
+        priorError = error
+      }
+      if (priorError instanceof TimelineSaveAbortedError || !isProjectActive()) {
+        throw priorError instanceof TimelineSaveAbortedError
+          ? priorError
+          : new TimelineSaveAbortedError(projectId)
+      }
+      if (options?.fromAutoSave) {
+        return
+      }
+      if (priorError === null && !isDirty()) {
+        return
+      }
+    }
+
+    if (!isProjectActive()) {
+      throw new TimelineSaveAbortedError(projectId)
+    }
+
+    const promise = runSave(projectId, options)
+    inFlight = promise
+    try {
+      await promise
+    } finally {
+      if (inFlight === promise) {
+        inFlight = null
+      }
+    }
   }
 }
 
@@ -521,7 +575,7 @@ export const LoadedEditor = memo(function LoadedEditor({
     useMixerStore.getState().setPanelOpen(audioMixerVisible)
   }, [audioMixerVisible])
 
-  const isSavingRef = useRef(false)
+  const performSave = useMemo(() => createSerializedProjectSaver(projectId), [projectId])
 
   useEffect(() => {
     hasRefreshedMigrationStateRef.current = false
@@ -727,22 +781,6 @@ export const LoadedEditor = memo(function LoadedEditor({
       activeElement.blur()
     }
   }, [isMaskEditingActive])
-
-  const performSave = useCallback(
-    async (options?: { fromAutoSave?: boolean }) => {
-      if (isSavingRef.current) {
-        return
-      }
-
-      isSavingRef.current = true
-      try {
-        await runProjectSave(projectId, options)
-      } finally {
-        isSavingRef.current = false
-      }
-    },
-    [projectId],
-  )
 
   const handleSave = useCallback(() => performSave(), [performSave])
   const handleAutoSave = useCallback(() => performSave({ fromAutoSave: true }), [performSave])

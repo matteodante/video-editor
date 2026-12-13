@@ -1,9 +1,11 @@
 import { contextBridge, ipcRenderer, sharedTexture, webUtils } from 'electron'
 import {
   classifySessionError,
+  isRevisionConflictError,
   isViewportKey,
   type AeBridgeImportResult,
   type AtomicWriteOptions,
+  type CheckedProjectWriteOptions,
   type AudioPluginDescriptor,
   type AudioPluginProbeOptions,
   type AudioPluginScanOptions,
@@ -263,6 +265,7 @@ import {
   WORKSPACE_UNWATCH_PROJECT_CHANNEL,
   WORKSPACE_WATCH_PROJECT_CHANNEL,
   WORKSPACE_WRITE_BYTES_CHANNEL,
+  WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
   isMediaViewerKey,
   VIEWER_CLOSE_CHANNEL,
@@ -786,6 +789,23 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(WORKSPACE_WRITE_BYTES_CHANNEL, relPath, data, opts) as Promise<void>,
       writeText: (relPath: string, text: string, opts?: AtomicWriteOptions) =>
         ipcRenderer.invoke(WORKSPACE_WRITE_TEXT_CHANNEL, relPath, text, opts) as Promise<void>,
+      writeProjectJsonChecked: (
+        relPath: string,
+        text: string,
+        opts?: CheckedProjectWriteOptions,
+      ) =>
+        (
+          ipcRenderer.invoke(
+            WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
+            relPath,
+            text,
+            opts,
+          ) as Promise<void>
+        ).catch((err) => {
+          const classified = classifySessionError(err)
+          if (isRevisionConflictError(classified)) throw classified
+          throw err
+        }),
       stat: (relPath: string) =>
         ipcRenderer.invoke(WORKSPACE_STAT_CHANNEL, relPath) as Promise<WorkspaceEntryStat>,
       list: (relPath: string) =>

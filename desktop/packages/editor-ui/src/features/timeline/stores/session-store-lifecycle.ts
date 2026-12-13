@@ -295,8 +295,9 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
     saveSession: async (destination, uiMetadataJson, expectedBaseRevision) => {
       const bridge = getSessionBridge()
       if (!bridge) return null
+      const saveGen = runtime.sessionGeneration
       return enqueueBridgeTask(async () => {
-        if (!get().sessionOpen) return null
+        if (saveGen !== runtime.sessionGeneration || !get().sessionOpen) return null
         let rev: number
         try {
           rev =
@@ -306,6 +307,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         } catch (err) {
           throw classifySessionError(err)
         }
+        if (saveGen !== runtime.sessionGeneration) return rev
         runtime.lastAcceptedRevision = rev
         if (!runtime.projectionStale) runtime.lastProjectedRevision = rev
         set({ revision: rev })
@@ -457,7 +459,9 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
       const bridge = getSessionBridge()
       ensureRecoveryListener(bridge)
       if (!pending || !bridge) return null
+      const recoverGen = runtime.sessionGeneration
       return enqueueBridgeTask(async () => {
+        if (recoverGen !== runtime.sessionGeneration) return null
         const mergedMedia = {
           ...(get().lastCommittedDoc?.media ?? {}),
           ...(pending.media ?? {}),
@@ -466,6 +470,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
           pending.journalPath,
           Object.keys(mergedMedia).length > 0 ? mergedMedia : undefined,
         )
+        if (recoverGen !== runtime.sessionGeneration) return null
         const compId = activeCompositionArg(get().activeContextKey)
         let json: string
         let recoveredRevision = rev
@@ -480,6 +485,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         } else {
           json = await bridge.projectJson()
         }
+        if (recoverGen !== runtime.sessionGeneration) return null
         const currentMeta = get().displayMeta
         const projected = projectSessionOrThrow(json, currentMeta)
         runtime.projectionStale = false

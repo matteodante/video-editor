@@ -791,6 +791,10 @@ export interface AtomicWriteOptions {
   readonly maxBackups?: number
 }
 
+export interface CheckedProjectWriteOptions extends AtomicWriteOptions {
+  readonly expectedBaseRevision?: number
+}
+
 export interface WorkspaceProjectChangeEvent {
   readonly projectId: string
   readonly mtimeMs: number
@@ -806,6 +810,11 @@ export interface WorkspaceBridge {
   readText(relPath: string, options?: { readonly backupDir?: string }): Promise<string>
   writeBytes(relPath: string, data: Uint8Array, options?: AtomicWriteOptions): Promise<void>
   writeText(relPath: string, text: string, options?: AtomicWriteOptions): Promise<void>
+  writeProjectJsonChecked?(
+    relPath: string,
+    text: string,
+    options?: CheckedProjectWriteOptions,
+  ): Promise<void>
   stat(relPath: string): Promise<WorkspaceEntryStat>
   list(relPath: string): Promise<readonly WorkspaceDirEntry[]>
   ensureDir(relPath: string): Promise<void>

@@ -78,6 +78,15 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     useItemsStore.getState().setItems([makeVideo()])
     useSessionStore.getState().clearHistory()
     clearPersistedProjectRevision('proj-1')
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-1',
+      name: 'Test Project',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1920, height: 1080, fps: 30 },
+    })
     installTestSessionBridge()
   })
 

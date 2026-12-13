@@ -94,6 +94,69 @@ describe('workspace-fs Windows path handling, serialization, and busy retries', 
     expect(backups.length).toBe(5)
   })
 
+  it('performs checked project.json writes atomically, rejects revision mismatches without clobbering, and delegates to lockedProjectWriter', async () => {
+    const root = await makeTempDir('wfs-checked-')
+    const userDataDir = path.join(root, 'user')
+    const cacheDir = path.join(root, 'cache')
+    const wsDir = path.join(root, 'ws')
+    await fs.mkdir(wsDir, { recursive: true })
+
+    const wfs = new WorkspaceFs({ userDataDir, cacheDir, scheme: 'editor', defaultWorkspace: wsDir })
+    await wfs.ensureInitialized()
+
+    await wfs.writeText(
+      'projects/p1/project.json',
+      JSON.stringify({ id: 'p1', revision: 2, name: 'External Rev 2' }),
+    )
+
+    await expect(
+      wfs.writeProjectJsonChecked(
+        'projects/p1/project.json',
+        JSON.stringify({ id: 'p1', revision: 1, name: 'Stale Local' }),
+        { expectedBaseRevision: 1, backupDir: 'projects/p1/backups', maxBackups: 5 },
+      ),
+    ).rejects.toThrow(/revision conflict: expected 1, found 2/)
+
+    expect(JSON.parse(await wfs.readText('projects/p1/project.json'))).toEqual({
+      id: 'p1',
+      revision: 2,
+      name: 'External Rev 2',
+    })
+    expect(await wfs.list('projects/p1/backups')).toEqual([])
+
+    await wfs.writeProjectJsonChecked(
+      'projects/p1/project.json',
+      JSON.stringify({ id: 'p1', revision: 3, name: 'Confirmed Rev 3' }),
+      { expectedBaseRevision: 2, backupDir: 'projects/p1/backups', maxBackups: 5 },
+    )
+    expect(JSON.parse(await wfs.readText('projects/p1/project.json'))).toEqual({
+      id: 'p1',
+      revision: 3,
+      name: 'Confirmed Rev 3',
+    })
+    expect((await wfs.list('projects/p1/backups')).length).toBe(1)
+
+    const lockedCalls: Array<{ absPath: string; expected?: number }> = []
+    await wfs.writeProjectJsonChecked(
+      'projects/p1/project.json',
+      JSON.stringify({ id: 'p1', revision: 4, name: 'Locked Rev 4' }),
+      { expectedBaseRevision: 3, backupDir: 'projects/p1/backups', maxBackups: 5 },
+      async (absPath, projectJson, expectedBaseRevision) => {
+        lockedCalls.push({ absPath, expected: expectedBaseRevision })
+        await fs.writeFile(absPath, projectJson, 'utf8')
+        return 4
+      },
+    )
+    expect(lockedCalls).toEqual([
+      { absPath: path.join(wsDir, 'projects', 'p1', 'project.json'), expected: 3 },
+    ])
+    expect(JSON.parse(await wfs.readText('projects/p1/project.json'))).toEqual({
+      id: 'p1',
+      revision: 4,
+      name: 'Locked Rev 4',
+    })
+  })
+
   it('retries EBUSY/EPERM errors in retryOnBusy', async () => {
     let attempts = 0
     const result = await retryOnBusy(async () => {
@@ -1019,6 +1082,10 @@ describe('engine-worker renderProjectFrame & preload', () => {
       openProject: vi.fn(() => {
         throw new Error('legacy openProject must not run when EngineSession is active')
       }),
+      writeProjectJsonChecked: vi.fn((dest: string, _json: string, expected?: number) => {
+        sessionCalls.push(`writeProjectJsonChecked:${dest}:${expected ?? 'none'}`)
+        return 9
+      }),
       engineCounts: () => ({ threads: 0, decoders: 0, leases: 0 }),
     }
 
@@ -1081,6 +1148,23 @@ describe('engine-worker renderProjectFrame & preload', () => {
       port.emit('message', { data: { type: 'sessionClose', id: 8 } })
       await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith({ type: 'sessionClosed', id: 8 }))
 
+      port.emit('message', {
+        data: {
+          type: 'writeProjectJsonChecked',
+          id: 9,
+          destination: '/tmp/ws/projects/p1/project.json',
+          projectJson: '{"revision":9}',
+          expectedBaseRevision: 8,
+        },
+      })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith({
+          type: 'writeProjectJsonCheckedResult',
+          id: 9,
+          revision: 9,
+        }),
+      )
+
       expect(viewportCalls).toEqual([
         'openViewport:1:root',
         'vp1:closePlayback',
@@ -1096,6 +1180,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
         'undo',
         'saveProject:/tmp/ws/projects/p1/project.json',
         'sessionClose',
+        'writeProjectJsonChecked:/tmp/ws/projects/p1/project.json:8',
       ])
     } finally {
       ;(process as unknown as { parentPort?: unknown }).parentPort = origParentPort

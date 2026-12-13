@@ -16,7 +16,12 @@ import { useMarkersStore } from './markers-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { getEditorExtensions } from '@/extensions'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { ROOT_HISTORY_CONTEXT, settleTimelineSnapshot, useSessionStore } from './session-store'
+import {
+  getSessionGeneration,
+  ROOT_HISTORY_CONTEXT,
+  settleTimelineSnapshot,
+  useSessionStore,
+} from './session-store'
 import type { SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -290,6 +295,33 @@ const lastPersistedRevisionByProject = new Map<string, number>()
 const inFlightSavesByProject = new Map<string, number>()
 const localSaveSettledListeners = new Set<(projectId: string) => void>()
 
+let projectLifecycleGeneration = 0
+
+export function getProjectLifecycleGeneration(): number {
+  return projectLifecycleGeneration
+}
+
+export function invalidateActiveProjectLoads(): number {
+  projectLifecycleGeneration += 1
+  return projectLifecycleGeneration
+}
+
+useProjectStore.subscribe((state, prev) => {
+  if (state.currentProject?.id !== prev.currentProject?.id) {
+    projectLifecycleGeneration += 1
+  }
+})
+
+export class TimelineSaveAbortedError extends Error {
+  readonly projectId: string
+
+  constructor(projectId: string) {
+    super(`Save aborted for project ${projectId}: active project or session changed`)
+    this.name = 'TimelineSaveAbortedError'
+    this.projectId = projectId
+  }
+}
+
 export function getLastPersistedProjectRevision(projectId: string): number | null {
   return lastPersistedRevisionByProject.get(projectId) ?? null
 }
@@ -340,12 +372,24 @@ export async function saveTimeline(
   const opId = createOperationId()
   const event = logger.startEvent('saveTimeline', opId)
   event.set('projectId', projectId)
+  const startLifecycleGen = projectLifecycleGeneration
+  const startSessionGen = getSessionGeneration()
+  const isSaveSuperseded = (): boolean =>
+    projectLifecycleGeneration !== startLifecycleGen ||
+    getSessionGeneration() !== startSessionGen ||
+    useProjectStore.getState().currentProject?.id !== projectId
+  if (isSaveSuperseded()) {
+    throw new TimelineSaveAbortedError(projectId)
+  }
   beginLocalProjectSave(projectId)
 
   try {
     // Drain any queued/in-flight session commands (dispatchCommand, undo, redo) before snapshotting
     // so saved UI metadata reflects the settled post-command store state.
     await settleTimelineSnapshot()
+    if (isSaveSuperseded()) {
+      throw new TimelineSaveAbortedError(projectId)
+    }
 
     const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
     const persistenceSnapshot = captureTimelinePersistenceSnapshot()
@@ -369,13 +413,16 @@ export async function saveTimeline(
       currentFrame,
     })
 
+    const canonicalDoc = buildCanonicalProjectSnapshot()
+    const liveProject = useProjectStore.getState().currentProject
     const project = await getProject(projectId)
+    if (isSaveSuperseded()) {
+      throw new TimelineSaveAbortedError(projectId)
+    }
     if (!project) {
       throw new Error(`Project not found: ${projectId}`)
     }
 
-    const canonicalDoc = buildCanonicalProjectSnapshot()
-    const liveProject = useProjectStore.getState().currentProject
     const effectiveMetadata =
       (canonicalDoc?.id === projectId ? canonicalDoc.metadata : undefined) ??
       (liveProject?.id === projectId ? liveProject.metadata : undefined) ??
@@ -422,7 +469,7 @@ export async function saveTimeline(
           }
         }
 
-        if (!thumbnailBlob) {
+        if (!thumbnailBlob && !isSaveSuperseded()) {
           const fps = effectiveMetadata?.fps || 30
           const backgroundColor = effectiveMetadata?.backgroundColor
           const composition = convertTimelineToComposition(
@@ -450,14 +497,26 @@ export async function saveTimeline(
           })
         }
 
-        thumbnailId = `project:${projectId}:cover`
-        await saveProjectThumbnail(projectId, thumbnailBlob)
+        if (isSaveSuperseded()) {
+          throw new TimelineSaveAbortedError(projectId)
+        }
+        if (thumbnailBlob) {
+          thumbnailId = `project:${projectId}:cover`
+          await saveProjectThumbnail(projectId, thumbnailBlob)
+        }
       } catch (thumbError) {
+        if (thumbError instanceof TimelineSaveAbortedError) {
+          throw thumbError
+        }
         event.set(
           'thumbnailError',
           thumbError instanceof Error ? thumbError.message : String(thumbError),
         )
       }
+    }
+
+    if (isSaveSuperseded()) {
+      throw new TimelineSaveAbortedError(projectId)
     }
 
     const updatedAt = Date.now()
@@ -498,6 +557,9 @@ export async function saveTimeline(
       const projectDest = await window.editorHost.workspace.resolvePath(
         `projects/${projectId}/project.json`,
       )
+      if (isSaveSuperseded()) {
+        throw new TimelineSaveAbortedError(projectId)
+      }
       const uiMetadataPayload = {
         id: project.id,
         name: project.name,
@@ -515,14 +577,23 @@ export async function saveTimeline(
       }
       const expectedBase =
         options?.expectedBaseRevision ?? getLastPersistedProjectRevision(projectId) ?? undefined
-      const nextRev =
-        (await sessionStore.saveSession(
-          projectDest,
-          JSON.stringify(uiMetadataPayload),
-          expectedBase,
-        )) ?? savedRevision
+      const savedRev = await sessionStore.saveSession(
+        projectDest,
+        JSON.stringify(uiMetadataPayload),
+        expectedBase,
+      )
+      if (savedRev === null) {
+        throw new TimelineSaveAbortedError(projectId)
+      }
+      const nextRev = savedRev
+      if (isSaveSuperseded()) {
+        return
+      }
       setLastPersistedProjectRevision(projectId, nextRev)
       await updateProjectIndexOnly(projectId, project.name, updatedAt)
+      if (isSaveSuperseded()) {
+        return
+      }
       const nextProject: Project = {
         ...project,
         metadata: effectiveMetadata,
@@ -539,29 +610,41 @@ export async function saveTimeline(
         projects: state.projects.map((p) => (p.id === projectId ? nextProject : p)),
       }))
     } else {
+      if (isSaveSuperseded()) {
+        throw new TimelineSaveAbortedError(projectId)
+      }
       const expectedBase =
-        options?.expectedBaseRevision ?? lastPersistedRevisionByProject.get(projectId)
+        options?.expectedBaseRevision ?? getLastPersistedProjectRevision(projectId) ?? undefined
       const diskRevision = project.revision ?? 1
-      if (expectedBase !== undefined && diskRevision > expectedBase) {
+      if (expectedBase !== undefined && diskRevision !== expectedBase) {
         throw new RevisionConflictError(
           `revision conflict: expected ${expectedBase}, found ${diskRevision}`,
           { expected: expectedBase, actual: diskRevision },
         )
       }
       const nextRevision = options?.forceRevision ?? savedRevision
-      await updateProject(projectId, {
-        metadata: effectiveMetadata,
-        schemaVersion: CANONICAL_SCHEMA_VERSION,
-        revision: nextRevision,
-        timeline: canonicalTimeline,
-        ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
-        ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
-        updatedAt,
-      })
+      await updateProject(
+        projectId,
+        {
+          metadata: effectiveMetadata,
+          schemaVersion: CANONICAL_SCHEMA_VERSION,
+          revision: nextRevision,
+          timeline: canonicalTimeline,
+          ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
+          ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
+          updatedAt,
+        },
+        expectedBase !== undefined ? { expectedBaseRevision: expectedBase } : undefined,
+      )
+      if (isSaveSuperseded()) {
+        return
+      }
       setLastPersistedProjectRevision(projectId, nextRevision)
     }
 
-    useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
+    if (!isSaveSuperseded()) {
+      useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
+    }
 
     event.success({ updatedAt, thumbnailId })
   } catch (error) {
@@ -575,39 +658,89 @@ export async function saveTimeline(
 export async function saveTimelineOverwritingExternalRevision(
   projectId: string,
   diskRevision: number,
-): Promise<void> {
-  await settleTimelineSnapshot()
-  const sessionStore = useSessionStore.getState()
-  if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
-    if (sessionStore.revision > diskRevision) {
-      await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
-      return
+): Promise<boolean> {
+  const startLifecycleGen = projectLifecycleGeneration
+  const isSuperseded = (expectedSessionGen?: number): boolean => {
+    if (projectLifecycleGeneration !== startLifecycleGen) return true
+    if (expectedSessionGen !== undefined && getSessionGeneration() !== expectedSessionGen) {
+      return true
     }
-    const nextRevision = diskRevision + 1
-    const canonicalDoc = buildCanonicalProjectSnapshot()
-    if (!canonicalDoc) {
-      throw new Error(`Project not open: ${projectId}`)
-    }
-    if (getLastPersistedProjectRevision(projectId) === null) {
-      setLastPersistedProjectRevision(projectId, Math.min(sessionStore.revision, diskRevision))
-    }
-    const journalPath = await window.editorHost.workspace.resolvePath(
-      `projects/${projectId}/session.journal.ndjson`,
-    )
-    await sessionStore.openSessionForProject(
-      projectId,
-      { ...canonicalDoc, revision: nextRevision },
-      journalPath,
-      canonicalDoc.media,
-      { skipJournalRecovery: true },
-    )
-    useSessionStore.getState().clearHistory()
-    await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
-    return
+    return useProjectStore.getState().currentProject?.id !== projectId
   }
-  const nextRevision = Math.max(sessionStore.revision, diskRevision) + 1
-  await saveTimeline(projectId, {
-    expectedBaseRevision: diskRevision,
-    forceRevision: nextRevision,
-  })
+  if (isSuperseded()) {
+    return false
+  }
+
+  await settleTimelineSnapshot()
+  if (isSuperseded()) {
+    return false
+  }
+
+  const startSessionGen = getSessionGeneration()
+  const sessionStore = useSessionStore.getState()
+  try {
+    if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
+      if (sessionStore.revision > diskRevision) {
+        await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
+        return !isSuperseded(startSessionGen)
+      }
+      const currentDisk = await getProject(projectId)
+      if (isSuperseded(startSessionGen)) {
+        return false
+      }
+      const currentDiskRevision = currentDisk?.revision ?? 1
+      if (currentDisk && currentDiskRevision !== diskRevision) {
+        throw new RevisionConflictError(
+          `revision conflict: expected ${diskRevision}, found ${currentDiskRevision}`,
+          { expected: diskRevision, actual: currentDiskRevision },
+        )
+      }
+      const nextRevision = diskRevision + 1
+      if (getLastPersistedProjectRevision(projectId) === null) {
+        setLastPersistedProjectRevision(projectId, Math.min(sessionStore.revision, diskRevision))
+      }
+      const journalPath = await window.editorHost.workspace.resolvePath(
+        `projects/${projectId}/session.journal.ndjson`,
+      )
+      if (isSuperseded(startSessionGen)) {
+        return false
+      }
+      await settleTimelineSnapshot()
+      if (isSuperseded(startSessionGen)) {
+        return false
+      }
+      const canonicalDoc = buildCanonicalProjectSnapshot()
+      if (!canonicalDoc || canonicalDoc.id !== projectId) {
+        return false
+      }
+      const expectedOpenGen = startSessionGen + 1
+      await sessionStore.openSessionForProject(
+        projectId,
+        { ...canonicalDoc, revision: nextRevision },
+        journalPath,
+        canonicalDoc.media,
+        { skipJournalRecovery: true },
+      )
+      if (isSuperseded(expectedOpenGen)) {
+        return false
+      }
+      useSessionStore.getState().clearHistory()
+      await saveTimeline(projectId, { expectedBaseRevision: diskRevision })
+      return !isSuperseded(expectedOpenGen)
+    }
+    if (isSuperseded(startSessionGen)) {
+      return false
+    }
+    const nextRevision = Math.max(sessionStore.revision, diskRevision) + 1
+    await saveTimeline(projectId, {
+      expectedBaseRevision: diskRevision,
+      forceRevision: nextRevision,
+    })
+    return !isSuperseded(startSessionGen)
+  } catch (error) {
+    if (error instanceof TimelineSaveAbortedError) {
+      return false
+    }
+    throw error
+  }
 }

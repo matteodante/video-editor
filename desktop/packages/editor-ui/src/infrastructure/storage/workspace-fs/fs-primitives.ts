@@ -1,4 +1,9 @@
-import type { AtomicWriteOptions } from '@editor/host-bridge'
+import {
+  classifySessionError,
+  isRevisionConflictError,
+  RevisionConflictError,
+  type AtomicWriteOptions,
+} from '@editor/host-bridge'
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceHost } from '@/studio/desktop/bridge'
 import { getWorkspaceRoot, type WorkspaceRoot } from './root'
@@ -138,6 +143,48 @@ export async function writeJsonAtomic(
     ? { backupDir, maxBackups: PROJECT_BACKUP_COUNT }
     : undefined
   await requireWorkspaceHost().writeText(relPath, JSON.stringify(data, null, 2), options)
+}
+
+export async function writeProjectJsonAtomicChecked(
+  root: WorkspaceRoot,
+  segments: string[],
+  data: unknown,
+  expectedBaseRevision?: number,
+): Promise<void> {
+  await ensureActiveWorkspace(root)
+  const relPath = joinSegments(segments)
+  const backupDir = projectBackupDir(segments)
+  const host = requireWorkspaceHost()
+  const payload = JSON.stringify(data, null, 2)
+  if (typeof host.writeProjectJsonChecked === 'function') {
+    try {
+      await host.writeProjectJsonChecked(relPath, payload, {
+        ...(backupDir ? { backupDir, maxBackups: PROJECT_BACKUP_COUNT } : {}),
+        ...(expectedBaseRevision !== undefined ? { expectedBaseRevision } : {}),
+      })
+    } catch (error) {
+      const classified = classifySessionError(error)
+      if (isRevisionConflictError(classified)) {
+        throw classified
+      }
+      throw error
+    }
+    return
+  }
+  if (expectedBaseRevision !== undefined) {
+    const existing = await readJson<{ revision?: number }>(root, segments)
+    const actual = existing?.revision
+    if (typeof actual === 'number' && actual !== expectedBaseRevision) {
+      throw new RevisionConflictError(
+        `revision conflict: expected ${expectedBaseRevision}, found ${actual}`,
+        { expected: expectedBaseRevision, actual },
+      )
+    }
+  }
+  const options: AtomicWriteOptions | undefined = backupDir
+    ? { backupDir, maxBackups: PROJECT_BACKUP_COUNT }
+    : undefined
+  await host.writeText(relPath, payload, options)
 }
 
 export async function writeBlob(

@@ -20,12 +20,27 @@ let mockJournalStatus: JournalStatus = {
   ignoredTruncatedTail: false,
 }
 
-const updateProjectMock = vi.fn(async (_id: string, updates: Partial<Project>) => {
-  const current = JSON.parse(diskProjectJson) as Project
-  const next = { ...current, ...updates }
-  diskProjectJson = JSON.stringify(next)
-  return next
-})
+const updateProjectMock = vi.fn(
+  async (
+    _id: string,
+    updates: Partial<Project>,
+    options?: { readonly expectedBaseRevision?: number },
+  ) => {
+    const current = JSON.parse(diskProjectJson) as Project
+    if (
+      options?.expectedBaseRevision !== undefined &&
+      (current.revision ?? 1) !== options.expectedBaseRevision
+    ) {
+      throw new RevisionConflictError(
+        `revision conflict: expected ${options.expectedBaseRevision}, found ${current.revision ?? 1}`,
+        { expected: options.expectedBaseRevision, actual: current.revision ?? 1 },
+      )
+    }
+    const next = { ...current, ...updates }
+    diskProjectJson = JSON.stringify(next)
+    return next
+  },
+)
 const updateProjectIndexOnlyMock = vi.fn(async () => undefined)
 const saveProjectThumbnailMock = vi.fn(async () => undefined)
 const createProjectMock = vi.fn(async (project: Project) => project)
@@ -40,7 +55,11 @@ vi.mock('@/infrastructure/storage', async (importOriginal) => {
     createProject: (project: Project) => createProjectMock(project),
     getProjectMediaIds: () => getProjectMediaIdsMock(),
     associateMediaWithProject: () => associateMediaWithProjectMock(),
-    updateProject: (id: string, updates: Partial<Project>) => updateProjectMock(id, updates),
+    updateProject: (
+      id: string,
+      updates: Partial<Project>,
+      options?: { readonly expectedBaseRevision?: number },
+    ) => updateProjectMock(id, updates, options),
     updateProjectIndexOnly: () => updateProjectIndexOnlyMock(),
     saveProjectThumbnail: () => saveProjectThumbnailMock(),
   }
@@ -55,14 +74,17 @@ vi.mock('react-i18next', async (importOriginal) => {
 
 import {
   clearPersistedProjectRevision,
+  getLastPersistedProjectRevision,
   reloadTimelineFromExternalProject,
   saveTimeline,
   setLastPersistedProjectRevision,
+  TimelineSaveAbortedError,
   useCompositionsStore,
   useCompositionNavigationStore,
   useItemsStore,
   useSessionStore,
   useTimelineSettingsStore,
+  type ReloadExternalProjectResult,
 } from '@/features/editor/deps/timeline-store'
 import { useProjectStore } from '@/features/editor/deps/projects'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -72,14 +94,18 @@ import { useZoomStore } from '@/features/timeline/stores/zoom-store'
 import {
   createExternalProjectSyncController,
   decideExternalDiskSync,
+  isEditorBusyForExternalSync,
   keepLocalEditsAndSave,
   readExternalProjectFromDisk,
   reloadExternalProjectNow,
   saveDivergentJournalAsCopy,
   useExternalProjectSyncStore,
 } from './external-project-sync'
-import { ExternalProjectConflictBanner } from '../components/external-project-conflict-notice'
-import { runProjectSave } from '../components/editor'
+import {
+  ExternalProjectConflictBanner,
+  ExternalProjectConflictCollapsedBanner,
+} from '../components/external-project-conflict-notice'
+import { createSerializedProjectSaver, runProjectSave } from '../components/editor'
 import { runAutoSaveAttempt } from '../hooks/use-auto-save'
 import { useSequencesStore } from '@/features/timeline/stores/sequences-store'
 
@@ -156,6 +182,8 @@ interface MockHostHarness {
   emitDiskChange: (projectId?: string) => void
   unwatchSpy: ReturnType<typeof vi.fn>
   readTextSpy: ReturnType<typeof vi.fn>
+  resolvePathSpy: ReturnType<typeof vi.fn>
+  applyCommandSpy: ReturnType<typeof vi.fn>
   openWithJournalSpy: ReturnType<typeof vi.fn>
   checkJournalSpy: ReturnType<typeof vi.fn>
   recoverJournalSpy: ReturnType<typeof vi.fn>
@@ -216,6 +244,12 @@ function installMockHost(initialPersistedRevision = 1, initialEngineRevision = i
     affectedFrameRanges: [],
   })
 
+  const resolvePathSpy = vi.fn(async (rel: string) => `/tmp/ws/${rel}`)
+  const applyCommandSpy = vi.fn(async () => {
+    engineRevision += 1
+    return makeDelta(engineRevision, 'mock')
+  })
+
   const mockHost: Partial<HostBridge> = {
     playback: {
       play: vi.fn(),
@@ -223,10 +257,7 @@ function installMockHost(initialPersistedRevision = 1, initialEngineRevision = i
       seek: seekSpy,
     },
     session: {
-      applyCommand: vi.fn(async () => {
-        engineRevision += 1
-        return makeDelta(engineRevision, 'mock')
-      }),
+      applyCommand: applyCommandSpy,
       undo: vi.fn(async () => {
         engineRevision += 1
         return makeDelta(engineRevision, 'undo')
@@ -259,7 +290,7 @@ function installMockHost(initialPersistedRevision = 1, initialEngineRevision = i
       list: vi.fn(),
       ensureDir: vi.fn(),
       remove: vi.fn(),
-      resolvePath: vi.fn(async (rel: string) => `/tmp/ws/${rel}`),
+      resolvePath: resolvePathSpy,
       watchProject: vi.fn((projectId, listener) => {
         if (projectId === PROJECT_ID) {
           watchListener = listener
@@ -279,6 +310,8 @@ function installMockHost(initialPersistedRevision = 1, initialEngineRevision = i
     },
     unwatchSpy,
     readTextSpy,
+    resolvePathSpy,
+    applyCommandSpy,
     openWithJournalSpy,
     checkJournalSpy,
     recoverJournalSpy,
@@ -1068,7 +1101,11 @@ describe('external project sync', () => {
     })
     let gatedOnce = false
 
-    const gatedReload = async (projectId: string, project: Project): Promise<number> => {
+    const gatedReload = async (
+      projectId: string,
+      project: Project,
+      options?: { readonly allowDiscardDirty?: boolean },
+    ): Promise<ReloadExternalProjectResult> => {
       activeReloads += 1
       maxConcurrentReloads = Math.max(maxConcurrentReloads, activeReloads)
       reloadedRevisions.push(project.revision ?? 1)
@@ -1080,7 +1117,7 @@ describe('external project sync', () => {
             releaseFirstGate = resolve
           })
         }
-        return await reloadTimelineFromExternalProject(projectId, project)
+        return await reloadTimelineFromExternalProject(projectId, project, options)
       } finally {
         activeReloads -= 1
       }
@@ -1127,7 +1164,7 @@ describe('external project sync', () => {
     let burstGatedOnce = false
 
     const burstController = createExternalProjectSyncController(PROJECT_ID, {
-      reloadProject: async (projectId, project) => {
+      reloadProject: async (projectId, project, options) => {
         activeReloads += 1
         maxConcurrentReloads = Math.max(maxConcurrentReloads, activeReloads)
         reloadedRevisions.push(project.revision ?? 1)
@@ -1139,7 +1176,7 @@ describe('external project sync', () => {
               releaseBurstGate = resolve
             })
           }
-          return await reloadTimelineFromExternalProject(projectId, project)
+          return await reloadTimelineFromExternalProject(projectId, project, options)
         } finally {
           activeReloads -= 1
         }
@@ -1272,8 +1309,9 @@ describe('external project sync', () => {
     setLastPersistedProjectRevision(PROJECT_ID, 1)
     useTimelineSettingsStore.getState().markDirty()
     diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-disk-2', 0, 50)]))
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 2, 1)
 
-    await keepLocalEditsAndSave(PROJECT_ID, { sleep: async () => undefined })
+    await keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 2, sleep: async () => undefined })
     expect(harnessHigh.openWithJournalSpy).not.toHaveBeenCalled()
     expect(harnessHigh.saveProjectSpy).toHaveBeenCalledWith(
       `/tmp/ws/projects/${PROJECT_ID}/project.json`,
@@ -1295,6 +1333,7 @@ describe('external project sync', () => {
     setLastPersistedProjectRevision(PROJECT_ID, 1)
     useTimelineSettingsStore.getState().markDirty()
     diskProjectJson = JSON.stringify(makeProject(5, [makeClip('clip-disk-5', 0, 50)]))
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 5, 1)
 
     const baseOpen = harnessLow.openWithJournalSpy.getMockImplementation() as (
       json: string,
@@ -1306,7 +1345,7 @@ describe('external project sync', () => {
     })
 
     await expect(
-      keepLocalEditsAndSave(PROJECT_ID, { sleep: async () => undefined }),
+      keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 5, sleep: async () => undefined }),
     ).rejects.toBeInstanceOf(RevisionConflictError)
     expect(harnessLow.openWithJournalSpy).toHaveBeenCalledTimes(1)
     expect(useSessionStore.getState().undoDepth).toBe(0)
@@ -1415,5 +1454,993 @@ describe('external project sync', () => {
       localBaseRevision: 1,
       dismissed: false,
     })
+  })
+
+  it('keeps a compact persistent conflict strip visible when dismissed so paused auto-save is never hidden', () => {
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 7, 1)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 7,
+      dismissed: false,
+    })
+
+    useExternalProjectSyncStore.getState().dismissConflict(PROJECT_ID)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 7,
+      dismissed: true,
+    })
+    const collapsedMarkup = renderToStaticMarkup(
+      <ExternalProjectConflictCollapsedBanner
+        diskRevision={7}
+        busy={false}
+        onReload={() => {}}
+        onKeepLocal={() => {}}
+        onReopen={() => {}}
+      />,
+    )
+    expect(collapsedMarkup).toContain('data-testid="external-project-conflict-collapsed"')
+    expect(collapsedMarkup).toContain('data-testid="external-project-conflict-reopen"')
+    expect(collapsedMarkup).toContain('data-testid="external-project-conflict-collapsed-reload"')
+    expect(collapsedMarkup).toContain('data-testid="external-project-conflict-collapsed-keep"')
+    expect(collapsedMarkup).toContain('(r7)')
+
+    useExternalProjectSyncStore.getState().reopenConflict(PROJECT_ID)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 7,
+      dismissed: false,
+    })
+  })
+
+  it('aborts in-flight recoverPendingJournal when switching projects mid-recovery', async () => {
+    const harness = installMockHost(1)
+    mockJournalStatus = {
+      exists: true,
+      recoverable: true,
+      baseRevision: 1,
+      entryCount: 2,
+      ignoredTruncatedTail: false,
+    }
+    const projectA = makeProject(1, [makeClip('clip-a', 0, 120)])
+    await useSessionStore
+      .getState()
+      .openSessionForProject(
+        PROJECT_ID,
+        projectA as never,
+        `/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`,
+      )
+    expect(useSessionStore.getState().pendingRecovery).not.toBeNull()
+
+    let releaseRecover: ((rev: number) => void) | null = null
+    harness.recoverJournalSpy.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseRecover = resolve
+        }),
+    )
+
+    const recoverPromise = useSessionStore.getState().recoverPendingJournal()
+    await vi.waitFor(() => {
+      expect(releaseRecover).not.toBeNull()
+    })
+
+    // User switches away to Project B before recoverJournal finishes.
+    useSessionStore.getState().resetSession()
+    useItemsStore.getState().setItems([makeClip('clip-b-active', 0, 80)])
+
+    releaseRecover!(3)
+    const result = await recoverPromise
+
+    expect(result).toBeNull()
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-b-active'])
+    expect(useSessionStore.getState().sessionOpen).toBe(false)
+  })
+
+  it('aborts in-flight external reload across project switch (A -> B and A -> B -> A) without clobbering the active project or journal', async () => {
+    const harness = installMockHost(1)
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+
+    let releaseResolveA: ((value: string) => void) | null = null
+    harness.resolvePathSpy.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseResolveA = resolve
+        }),
+    )
+
+    const reloadA = reloadTimelineFromExternalProject(
+      PROJECT_ID,
+      makeProject(2, [makeClip('clip-a-rev2', 0, 50)]),
+    )
+    await vi.waitFor(() => {
+      expect(releaseResolveA).not.toBeNull()
+    })
+
+    const projectBId = 'proj-sync-2'
+    const projectB = makeProject(7, [makeClip('clip-b-1', 0, 80)], { id: projectBId, name: 'Project B' })
+    useSessionStore.getState().resetSession()
+    useProjectStore.getState().setCurrentProject(projectB)
+    useItemsStore.getState().setItems([makeClip('clip-b-1', 0, 80)])
+    useSessionStore.setState({ sessionOpen: true, revision: 7 })
+    setLastPersistedProjectRevision(projectBId, 7)
+
+    releaseResolveA!(`/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`)
+    await reloadA
+
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(useProjectStore.getState().currentProject?.id).toBe(projectBId)
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-b-1'])
+    expect(useSessionStore.getState().revision).toBe(7)
+    expect(getLastPersistedProjectRevision(projectBId)).toBe(7)
+    expect(getLastPersistedProjectRevision(PROJECT_ID)).toBe(1)
+
+    const projectA = makeProject(1, [makeClip('clip-a-fresh', 0, 100)])
+    useSessionStore.getState().resetSession()
+    useProjectStore.getState().setCurrentProject(projectA)
+    useItemsStore.getState().setItems([makeClip('clip-a-fresh', 0, 100)])
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+
+    let releaseAbaResolve: ((value: string) => void) | null = null
+    harness.resolvePathSpy.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseAbaResolve = resolve
+        }),
+    )
+
+    const staleReloadA = reloadTimelineFromExternalProject(
+      PROJECT_ID,
+      makeProject(2, [makeClip('clip-a-stale-aba', 0, 40)]),
+    )
+    await vi.waitFor(() => {
+      expect(releaseAbaResolve).not.toBeNull()
+    })
+
+    useProjectStore.getState().setCurrentProject(projectB)
+    useProjectStore.getState().setCurrentProject(projectA)
+    useItemsStore.getState().setItems([makeClip('clip-a-fresh', 0, 100)])
+
+    releaseAbaResolve!(`/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`)
+    await staleReloadA
+
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-a-fresh'])
+    expect(getLastPersistedProjectRevision(PROJECT_ID)).toBe(1)
+    expect(useTimelineSettingsStore.getState().isTimelineLoading).toBe(false)
+    clearPersistedProjectRevision(projectBId)
+  })
+
+  it('refuses to overwrite an unconfirmed newer disk revision when clicking Keep my edits & save from a stale conflict banner', async () => {
+    const harness = installMockHost(1, 5)
+    useSessionStore.setState({
+      sessionOpen: true,
+      revision: 5,
+      undoEntries: [{ command: { type: 'MOVE_ITEM', payload: {} }, timestamp: 1 } as never],
+      undoDepth: 1,
+      canUndo: true,
+    })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 2, 1)
+    diskProjectJson = JSON.stringify(makeProject(3, [makeClip('clip-disk-3', 0, 60)]))
+
+    let caught: unknown
+    try {
+      await keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 2, sleep: async () => undefined })
+    } catch (err) {
+      caught = err
+    }
+    expect(isRevisionConflictError(caught)).toBe(true)
+    expect((caught as RevisionConflictError).expected).toBe(2)
+    expect((caught as RevisionConflictError).actual).toBe(3)
+    expect((JSON.parse(diskProjectJson) as Project).revision).toBe(3)
+    expect((JSON.parse(diskProjectJson) as Project).timeline?.items.map((i) => i.id)).toEqual([
+      'clip-disk-3',
+    ])
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 3,
+      dismissed: false,
+    })
+
+    useExternalProjectSyncStore.getState().dismissConflict(PROJECT_ID)
+    const watcherController = createExternalProjectSyncController(PROJECT_ID, {
+      sleep: async () => undefined,
+    })
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 3, 1)
+    useExternalProjectSyncStore.getState().dismissConflict(PROJECT_ID)
+    diskProjectJson = JSON.stringify(makeProject(4, [makeClip('clip-disk-4', 0, 60)]))
+    await watcherController.triggerCheck()
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 4,
+      localBaseRevision: 1,
+      dismissed: false,
+    })
+    watcherController.dispose()
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    diskProjectJson = JSON.stringify(makeProject(3, [makeClip('clip-disk-3', 0, 60)]))
+
+    useSessionStore.setState({
+      sessionOpen: true,
+      revision: 2,
+      undoEntries: [{ command: { type: 'MOVE_ITEM', payload: {} }, timestamp: 1 } as never],
+      undoDepth: 1,
+      canUndo: true,
+    })
+    harness.openWithJournalSpy.mockClear()
+    await expect(
+      keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 2, sleep: async () => undefined }),
+    ).rejects.toBeInstanceOf(RevisionConflictError)
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    await keepLocalEditsAndSave(PROJECT_ID, { expectedDiskRevision: 3, sleep: async () => undefined })
+    expect((JSON.parse(diskProjectJson) as Project).revision).toBe(4)
+    expect(useExternalProjectSyncStore.getState().status).toBe('idle')
+  })
+
+  it('treats direct Rust Session commands without isDirty as divergent and defers external sync while applyCommand is in flight', async () => {
+    expect(
+      decideExternalDiskSync({
+        diskRevision: 3,
+        localBaseRevision: 1,
+        sessionRevision: 2,
+        isDirty: false,
+        isBusy: false,
+        sessionOpen: true,
+      }),
+    ).toEqual({ action: 'conflict', diskRevision: 3, localBaseRevision: 1 })
+    expect(
+      decideExternalDiskSync({
+        diskRevision: 2,
+        localBaseRevision: 1,
+        sessionRevision: 2,
+        isDirty: false,
+        isBusy: false,
+        sessionOpen: true,
+      }),
+    ).toEqual({ action: 'conflict', diskRevision: 2, localBaseRevision: 1 })
+
+    const harness = installMockHost(1, 1)
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markClean()
+
+    let releaseCommand: (() => void) | null = null
+    harness.applyCommandSpy.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseCommand = resolve
+      })
+      return {
+        revision: 2,
+        command: 'addCamera',
+        compositionId: null,
+        changes: ['metadata'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    })
+    harness.projectJsonSpy.mockResolvedValueOnce(
+      JSON.stringify(makeProject(2, [makeClip('clip-a', 0, 120)])),
+    )
+
+    const controller = createExternalProjectSyncController(PROJECT_ID, {
+      sleep: async () => undefined,
+    })
+
+    const cmdPromise = useSessionStore
+      .getState()
+      .dispatchCommand(
+        {
+          op: 'addCamera',
+          id: 'cam-1',
+          name: 'Camera 1',
+          from: 0,
+          duration_in_frames: 120,
+          mode: 'oneNode',
+          focal_length_mm: 50,
+          position: [0, 0, -1000],
+          point_of_interest: [0, 0, 0],
+        } as never,
+        { type: 'ADD_CAMERA' },
+      )
+
+    await vi.waitFor(() => {
+      expect(releaseCommand).not.toBeNull()
+    })
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+    expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(true)
+    expect(isEditorBusyForExternalSync(PROJECT_ID)).toBe(true)
+
+    diskProjectJson = JSON.stringify(makeProject(3, [makeClip('clip-external-3', 0, 60)]))
+    harness.emitDiskChange()
+    await new Promise((resolve) => setTimeout(resolve, 25))
+
+    expect(useExternalProjectSyncStore.getState().status).toBe('deferred')
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-a'])
+
+    releaseCommand!()
+    await cmdPromise
+
+    expect(useSessionStore.getState().hasPendingBridgeTasks).toBe(false)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+    await vi.waitFor(() => {
+      expect(useExternalProjectSyncStore.getState()).toMatchObject({
+        status: 'conflict',
+        projectId: PROJECT_ID,
+        diskRevision: 3,
+        localBaseRevision: 1,
+        dismissed: false,
+      })
+    })
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-a'])
+
+    controller.dispose()
+  })
+
+  it('passes expectedBaseRevision to atomic fallback updateProject and rejects TOCTOU disk bumps without clobbering', async () => {
+    installMockHost(1, 1)
+    useSessionStore.setState({ sessionOpen: false, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(makeProject(1, [makeClip('clip-a', 0, 120)]))
+
+    updateProjectMock.mockImplementationOnce(async (id, updates, options) => {
+      diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-cli-rev2', 0, 45)]))
+      const current = JSON.parse(diskProjectJson) as Project
+      if (
+        options?.expectedBaseRevision !== undefined &&
+        (current.revision ?? 1) !== options.expectedBaseRevision
+      ) {
+        throw new RevisionConflictError(
+          `revision conflict: expected ${options.expectedBaseRevision}, found ${current.revision ?? 1}`,
+          { expected: options.expectedBaseRevision, actual: current.revision ?? 1 },
+        )
+      }
+      return { ...current, ...updates, id }
+    })
+
+    await expect(saveTimeline(PROJECT_ID)).rejects.toBeInstanceOf(RevisionConflictError)
+    expect(updateProjectMock).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({ revision: 1 }),
+      { expectedBaseRevision: 1 },
+    )
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+    expect(getLastPersistedProjectRevision(PROJECT_ID)).toBe(1)
+    expect((JSON.parse(diskProjectJson) as Project).revision).toBe(2)
+    expect((JSON.parse(diskProjectJson) as Project).timeline?.items.map((i) => i.id)).toEqual([
+      'clip-cli-rev2',
+    ])
+  })
+
+  it('detaches the old session and holds isTimelineLoading before hydrating external edits so masterBusDb subscriptions cannot clobber the reload', async () => {
+    const harness = installMockHost(1, 1)
+    const rev1 = makeProject(1, [makeClip('clip-old', 0, 120)], {
+      timeline: {
+        tracks: [makeTrack()],
+        items: [makeClip('clip-old', 0, 120)],
+        transitions: [],
+        keyframes: [],
+        markers: [],
+        masterBusDb: 0,
+        scrollPosition: 0,
+        zoomLevel: 1,
+        currentFrame: 0,
+      },
+    })
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    usePlaybackStore.getState().setMasterBusDb(0)
+    useSessionStore.setState({
+      sessionOpen: true,
+      revision: 1,
+      lastCommittedDoc: {
+        schemaVersion: '2.1',
+        id: PROJECT_ID,
+        name: rev1.name,
+        revision: 1,
+        metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+        timeline: {
+          tracks: [makeTrack()],
+          items: [makeClip('clip-old', 0, 120)],
+          transitions: [],
+          keyframes: [],
+          markers: [],
+          compositions: [],
+          masterBusDb: 0,
+        },
+      },
+    })
+
+    let prevMasterBusDb = usePlaybackStore.getState().masterBusDb
+    let loadingObservedDuringHydration = false
+    const unsubPlayback = usePlaybackStore.subscribe((s) => {
+      if (s.masterBusDb !== prevMasterBusDb) {
+        prevMasterBusDb = s.masterBusDb
+        loadingObservedDuringHydration = useTimelineSettingsStore.getState().isTimelineLoading
+        const sess = useSessionStore.getState()
+        if (sess.sessionOpen && sess.lastCommittedDoc?.timeline.masterBusDb !== s.masterBusDb) {
+          void sess.dispatchCommand(
+            { op: 'setProjectMetadata', master_bus_db: s.masterBusDb },
+            { type: 'SET_MASTER_BUS_DB', payload: { db: s.masterBusDb } },
+          )
+        }
+      }
+    })
+
+    const rev2 = makeProject(2, [makeClip('clip-external', 0, 90)], {
+      timeline: {
+        tracks: [makeTrack()],
+        items: [makeClip('clip-external', 0, 90)],
+        transitions: [],
+        keyframes: [],
+        markers: [],
+        masterBusDb: -6,
+        scrollPosition: 0,
+        zoomLevel: 1,
+        currentFrame: 0,
+      },
+    })
+
+    try {
+      const result = await reloadTimelineFromExternalProject(PROJECT_ID, rev2)
+      expect(result).toEqual({ status: 'reloaded', revision: 2 })
+      expect(loadingObservedDuringHydration).toBe(true)
+      expect(useTimelineSettingsStore.getState().isTimelineLoading).toBe(false)
+      expect(harness.applyCommandSpy).not.toHaveBeenCalled()
+      expect(usePlaybackStore.getState().masterBusDb).toBe(-6)
+      expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-external'])
+    } finally {
+      unsubPlayback()
+    }
+  })
+
+  it('aborts automatic reload and surfaces conflict if a local command completes during resolvePath()', async () => {
+    const harness = installMockHost(1, 1)
+    const rev1 = makeProject(1, [makeClip('clip-a', 0, 120)])
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    useItemsStore.setState({
+      tracks: [makeTrack()],
+      items: [makeClip('clip-a', 0, 120)],
+    })
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markClean()
+
+    let releaseResolvePath: (() => void) | null = null
+    let resolvePathEntered: (() => void) | null = null
+    const resolvePathGate = new Promise<void>((resolve) => {
+      resolvePathEntered = resolve
+    })
+    harness.resolvePathSpy.mockImplementationOnce(async (relPath: string) => {
+      resolvePathEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseResolvePath = resolve
+      })
+      return `/workspace/${relPath}`
+    })
+
+    const controller = createExternalProjectSyncController(PROJECT_ID, {
+      sleep: async () => undefined,
+    })
+
+    diskProjectJson = JSON.stringify(makeProject(3, [makeClip('clip-from-mcp', 0, 60)]))
+    const checkPromise = controller.triggerCheck()
+    await resolvePathGate
+
+    useSessionStore.setState({ revision: 2 })
+    useItemsStore.setState({
+      tracks: [makeTrack()],
+      items: [makeClip('clip-local-cmd', 0, 120)],
+    })
+
+    releaseResolvePath!()
+    await checkPromise
+
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-local-cmd'])
+    expect(useSessionStore.getState().revision).toBe(2)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 3,
+      localBaseRevision: 1,
+      dismissed: false,
+    })
+
+    controller.dispose()
+  })
+
+  it('aborts keepLocalEditsAndSave without writing project B into project A when switching projects mid-save', async () => {
+    const harness = installMockHost(1, 1)
+    const projectA = makeProject(1, [makeClip('clip-a-local', 0, 120)])
+    const projectB: Project = {
+      ...makeProject(10, [makeClip('clip-b-secret', 0, 90)]),
+      id: 'proj-sync-B',
+      name: 'Project B',
+    }
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    useItemsStore.setState({
+      tracks: [makeTrack()],
+      items: [makeClip('clip-a-local', 0, 120)],
+    })
+    useSessionStore.setState({
+      sessionOpen: true,
+      revision: 1,
+      canUndo: true,
+      undoDepth: 1,
+    })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+    useExternalProjectSyncStore.getState().setSyncState({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 2,
+      localBaseRevision: 1,
+      dismissed: false,
+    })
+    diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-a-disk-rev2', 0, 45)]))
+
+    let releaseResolvePath: (() => void) | null = null
+    let resolvePathEntered: (() => void) | null = null
+    const resolvePathGate = new Promise<void>((resolve) => {
+      resolvePathEntered = resolve
+    })
+    harness.resolvePathSpy.mockImplementationOnce(async (relPath: string) => {
+      resolvePathEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseResolvePath = resolve
+      })
+      return `/workspace/${relPath}`
+    })
+
+    const keepPromise = keepLocalEditsAndSave(PROJECT_ID, {
+      expectedDiskRevision: 2,
+      sleep: async () => undefined,
+    })
+    await resolvePathGate
+
+    useProjectStore.setState({ currentProject: projectB, projects: [projectA, projectB] })
+    useItemsStore.setState({
+      tracks: [makeTrack()],
+      items: [makeClip('clip-b-secret', 0, 90)],
+    })
+    useSessionStore.setState({
+      sessionOpen: true,
+      revision: 10,
+      canUndo: true,
+      undoDepth: 3,
+    })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: 'proj-sync-B' })
+
+    releaseResolvePath!()
+    const saved = await keepPromise
+
+    expect(saved).toBe(false)
+    expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
+    expect(harness.saveProjectSpy).not.toHaveBeenCalled()
+    expect(updateProjectMock).not.toHaveBeenCalled()
+    expect((JSON.parse(diskProjectJson) as Project).timeline?.items.map((i) => i.id)).toEqual([
+      'clip-a-disk-rev2',
+    ])
+    expect(useSessionStore.getState().undoDepth).toBe(3)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'idle',
+      projectId: 'proj-sync-B',
+    })
+  })
+
+  it('throws TimelineSaveAbortedError on mid-save unmount so runProjectSave never shows false success and autosave stays silent', async () => {
+    const harness = installMockHost(1, 1)
+    const rev1 = makeProject(1, [makeClip('clip-a', 0, 120)])
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    useItemsStore.setState({ tracks: [makeTrack()], items: [makeClip('clip-a', 0, 120)] })
+    useSessionStore.setState({ sessionOpen: true, revision: 2 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(rev1)
+
+    let releaseResolvePath: (() => void) | null = null
+    let resolvePathEntered: (() => void) | null = null
+    const resolvePathGate = new Promise<void>((resolve) => {
+      resolvePathEntered = resolve
+    })
+    harness.resolvePathSpy.mockImplementationOnce(async (relPath: string) => {
+      resolvePathEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseResolvePath = resolve
+      })
+      return `/workspace/${relPath}`
+    })
+
+    const toastSuccessSpy = vi.spyOn(toast, 'success')
+    const toastErrorSpy = vi.spyOn(toast, 'error')
+    toastSuccessSpy.mockClear()
+    toastErrorSpy.mockClear()
+
+    const savePromise = runProjectSave(PROJECT_ID)
+    await resolvePathGate
+
+    useSessionStore.getState().resetSession()
+    useProjectStore.setState({ currentProject: null })
+
+    releaseResolvePath!()
+    await expect(savePromise).rejects.toBeInstanceOf(TimelineSaveAbortedError)
+    expect(harness.saveProjectSpy).not.toHaveBeenCalled()
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+    expect(toastErrorSpy).not.toHaveBeenCalled()
+
+    await runAutoSaveAttempt(async () => {
+      throw new TimelineSaveAbortedError(PROJECT_ID)
+    }, 5)
+    expect(toastErrorSpy).not.toHaveBeenCalled()
+  })
+
+  it('serializes Save-and-exit behind an in-flight autosave and re-saves edits made mid-autosave before unmount', async () => {
+    let releaseFirstSave: (() => void) | null = null
+    let firstSaveEntered: (() => void) | null = null
+    const firstSaveGate = new Promise<void>((resolve) => {
+      firstSaveEntered = resolve
+    })
+    const persistedEdits: string[] = []
+    let currentEdit = 'edit-1'
+    const rev1 = makeProject(1, [makeClip('clip-a', 0, 120)])
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    useTimelineSettingsStore.getState().markDirty()
+
+    const runSaveMock = vi.fn(async (_id: string, options?: { fromAutoSave?: boolean }) => {
+      const capturedEdit = currentEdit
+      const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
+      if (options?.fromAutoSave) {
+        firstSaveEntered?.()
+        await new Promise<void>((resolve) => {
+          releaseFirstSave = resolve
+        })
+      }
+      persistedEdits.push(capturedEdit)
+      useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
+    })
+
+    const performSave = createSerializedProjectSaver(PROJECT_ID, runSaveMock)
+
+    const autoSavePromise = performSave({ fromAutoSave: true })
+    await firstSaveGate
+
+    currentEdit = 'edit-2'
+    useTimelineSettingsStore.getState().markDirty()
+
+    let saveAndExitResolved = false
+    const saveAndExitPromise = performSave().then(() => {
+      saveAndExitResolved = true
+    })
+
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(saveAndExitResolved).toBe(false)
+
+    releaseFirstSave!()
+    await Promise.all([autoSavePromise, saveAndExitPromise])
+
+    expect(saveAndExitResolved).toBe(true)
+    expect(runSaveMock).toHaveBeenCalledTimes(2)
+    expect(persistedEdits).toEqual(['edit-1', 'edit-2'])
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+  })
+
+  it('stops without recheck loop or cancelling project B save when project A controller sees project B open', async () => {
+    const harness = installMockHost(1, 1)
+    const projectB: Project = {
+      ...makeProject(1, [makeClip('clip-b', 0, 90)]),
+      id: 'proj-sync-B',
+      name: 'Project B',
+    }
+    useProjectStore.setState({ currentProject: projectB, projects: [projectB] })
+    useItemsStore.setState({ tracks: [makeTrack()], items: [makeClip('clip-b', 0, 90)] })
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    setLastPersistedProjectRevision('proj-sync-B', 1)
+    useTimelineSettingsStore.getState().markClean()
+    diskProjectJson = JSON.stringify(projectB)
+    const projectADiskJson = JSON.stringify(makeProject(2, [makeClip('clip-a-ext', 0, 60)]))
+    harness.readTextSpy.mockImplementation(async (relPath: string) =>
+      relPath.includes(PROJECT_ID) ? projectADiskJson : diskProjectJson,
+    )
+
+    let releaseResolveB: (() => void) | null = null
+    let resolveBEntered: (() => void) | null = null
+    const resolveBGate = new Promise<void>((resolve) => {
+      resolveBEntered = resolve
+    })
+    harness.resolvePathSpy.mockImplementationOnce(async (relPath: string) => {
+      resolveBEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseResolveB = resolve
+      })
+      return `/workspace/${relPath}`
+    })
+
+    const saveBPromise = saveTimeline('proj-sync-B')
+    await resolveBGate
+
+    const controllerA = createExternalProjectSyncController(PROJECT_ID, {
+      sleep: async () => undefined,
+    })
+    await controllerA.triggerCheck()
+
+    expect(harness.readTextSpy).toHaveBeenCalledTimes(1)
+
+    releaseResolveB!()
+    await saveBPromise
+    expect(harness.saveProjectSpy).toHaveBeenCalledWith(
+      '/workspace/projects/proj-sync-B/project.json',
+      expect.any(String),
+      1,
+    )
+
+    controllerA.dispose()
+  })
+
+  it('aborts queued manual save without writing after Discard or switching to dirty project B', async () => {
+    const harness = installMockHost(1, 1)
+    const projectA = makeProject(1, [makeClip('clip-a-discarded', 0, 120)])
+    const projectB: Project = {
+      ...makeProject(1, [makeClip('clip-b-secret', 0, 90)]),
+      id: 'proj-sync-B',
+      name: 'Project B',
+    }
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    useItemsStore.setState({ tracks: [makeTrack()], items: [makeClip('clip-a-discarded', 0, 120)] })
+    useSessionStore.setState({ sessionOpen: true, revision: 2 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(makeProject(1, [makeClip('clip-a-on-disk', 0, 120)]))
+
+    let releaseResolvePath: (() => void) | null = null
+    let resolvePathEntered: (() => void) | null = null
+    const resolvePathGate = new Promise<void>((resolve) => {
+      resolvePathEntered = resolve
+    })
+    harness.resolvePathSpy.mockImplementationOnce(async (relPath: string) => {
+      resolvePathEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseResolvePath = resolve
+      })
+      return `/workspace/${relPath}`
+    })
+
+    const toastSuccessSpy = vi.spyOn(toast, 'success')
+    toastSuccessSpy.mockClear()
+    updateProjectMock.mockClear()
+
+    const performSave = createSerializedProjectSaver(PROJECT_ID)
+    const autoSavePromise = performSave({ fromAutoSave: true })
+    await resolvePathGate
+
+    const queuedCmdSPromise = performSave()
+    useSessionStore.getState().resetSession()
+    useProjectStore.setState({ currentProject: null })
+
+    releaseResolvePath!()
+    await expect(autoSavePromise).rejects.toBeInstanceOf(TimelineSaveAbortedError)
+    await expect(queuedCmdSPromise).rejects.toBeInstanceOf(TimelineSaveAbortedError)
+    expect(harness.saveProjectSpy).not.toHaveBeenCalled()
+    expect(updateProjectMock).not.toHaveBeenCalled()
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+
+    let releaseFirstSave: (() => void) | null = null
+    let firstSaveEntered: (() => void) | null = null
+    const firstSaveGate = new Promise<void>((resolve) => {
+      firstSaveEntered = resolve
+    })
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    const runSaveSpy = vi.fn(async () => {
+      firstSaveEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseFirstSave = resolve
+      })
+    })
+    const performSaveSwitch = createSerializedProjectSaver(PROJECT_ID, runSaveSpy)
+    const firstPromise = performSaveSwitch({ fromAutoSave: true })
+    await firstSaveGate
+    const queuedOnSwitch = performSaveSwitch()
+
+    useProjectStore.setState({ currentProject: projectB, projects: [projectA, projectB] })
+    useTimelineSettingsStore.getState().markDirty()
+    releaseFirstSave!()
+
+    await firstPromise
+    await expect(queuedOnSwitch).rejects.toBeInstanceOf(TimelineSaveAbortedError)
+    expect(runSaveSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws TimelineSaveAbortedError without success toast when saveSession returns null after session closes while queued', async () => {
+    const harness = installMockHost(1, 1)
+    const rev1 = makeProject(1, [makeClip('clip-a', 0, 120)])
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    useItemsStore.setState({ tracks: [makeTrack()], items: [makeClip('clip-a', 0, 120)] })
+    useSessionStore.setState({ sessionOpen: true, revision: 2 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markDirty()
+    diskProjectJson = JSON.stringify(rev1)
+
+    let releaseCommand: (() => void) | null = null
+    let commandEntered: (() => void) | null = null
+    const commandGate = new Promise<void>((resolve) => {
+      commandEntered = resolve
+    })
+    harness.applyCommandSpy.mockImplementationOnce(async () => {
+      commandEntered?.()
+      await new Promise<void>((resolve) => {
+        releaseCommand = resolve
+      })
+      return {
+        revision: 3,
+        command: 'setProjectMetadata',
+        changes: [],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    })
+
+    let cmdPromise: Promise<unknown> | null = null
+    harness.resolvePathSpy.mockImplementationOnce(async (relPath: string) => {
+      cmdPromise = useSessionStore
+        .getState()
+        .dispatchCommand(
+          { op: 'setProjectMetadata', master_bus_db: -3 },
+          { type: 'SET_MASTER_BUS_DB', payload: { db: -3 } },
+        )
+      await commandGate
+      return `/workspace/${relPath}`
+    })
+
+    const toastSuccessSpy = vi.spyOn(toast, 'success')
+    toastSuccessSpy.mockClear()
+
+    const savePromise = runProjectSave(PROJECT_ID)
+    await commandGate
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    useSessionStore.getState().resetSession()
+    releaseCommand!()
+    await cmdPromise
+
+    await expect(savePromise).rejects.toBeInstanceOf(TimelineSaveAbortedError)
+    expect(harness.saveProjectSpy).not.toHaveBeenCalled()
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+  })
+
+  it('does not overwrite Project B sync state when reloadExternalProjectNow(A) finishes reading after switching A -> B', async () => {
+    const harness = installMockHost(1, 1)
+    const projectA = makeProject(1, [makeClip('clip-a', 0, 120)])
+    const projectB: Project = {
+      ...makeProject(5, [makeClip('clip-b', 0, 90)]),
+      id: 'proj-sync-B',
+      name: 'Project B',
+    }
+    useProjectStore.setState({ currentProject: projectA, projects: [projectA, projectB] })
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 2, 1)
+
+    let releaseReadA: ((text: string) => void) | null = null
+    harness.readTextSpy.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseReadA = resolve
+        }),
+    )
+
+    const reloadAPromise = reloadExternalProjectNow(PROJECT_ID, { sleep: async () => undefined })
+    await vi.waitFor(() => {
+      expect(releaseReadA).not.toBeNull()
+    })
+
+    // User switches to Project B while readExternalProjectFromDisk('A') is still in flight.
+    useProjectStore.setState({ currentProject: projectB, projects: [projectA, projectB] })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: 'proj-sync-B' })
+
+    releaseReadA!(JSON.stringify(makeProject(2, [makeClip('clip-a-disk-2', 0, 60)])))
+    expect(await reloadAPromise).toBe(false)
+
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'idle',
+      projectId: 'proj-sync-B',
+    })
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict('proj-sync-B', 6, 5)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: 'proj-sync-B',
+      diskRevision: 6,
+      localBaseRevision: 5,
+      dismissed: false,
+    })
+  })
+
+  it('preserves concurrent conflict state when an in-flight automatic reload aborts, aborts keepLocalEditsAndSave when closed, and guards saveSession revision on reset', async () => {
+    const harness = installMockHost(1, 1)
+    const rev1 = makeProject(1, [makeClip('clip-a', 0, 120)])
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    useSessionStore.setState({ sessionOpen: true, revision: 1 })
+    setLastPersistedProjectRevision(PROJECT_ID, 1)
+    useTimelineSettingsStore.getState().markClean()
+
+    let releaseReload: ((result: ReloadExternalProjectResult) => void) | null = null
+    const controller = createExternalProjectSyncController(PROJECT_ID, {
+      reloadProject: () =>
+        new Promise<ReloadExternalProjectResult>((resolve) => {
+          releaseReload = resolve
+        }),
+      sleep: async () => undefined,
+    })
+
+    diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-disk-2', 0, 60)]))
+    const checkPromise = controller.triggerCheck()
+    await vi.waitFor(() => {
+      expect(releaseReload).not.toBeNull()
+    })
+
+    // Concurrent manual save reports conflict while a transaction keeps editor busy.
+    useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 2, 1)
+    useSessionStore.getState().beginTransaction()
+    releaseReload!({ status: 'aborted', reason: 'local-edits' })
+    await checkPromise
+
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'conflict',
+      projectId: PROJECT_ID,
+      diskRevision: 2,
+      localBaseRevision: 1,
+    })
+    useSessionStore.getState().cancelTransaction()
+    controller.dispose()
+
+    // Closed project (currentProject === null) must abort keepLocalEditsAndSave without ghost conflict.
+    useProjectStore.setState({ currentProject: null })
+    useExternalProjectSyncStore.getState().setSyncState({ status: 'idle', projectId: null })
+    diskProjectJson = JSON.stringify(makeProject(9, [makeClip('clip-disk-9', 0, 60)]))
+    expect(
+      await keepLocalEditsAndSave(PROJECT_ID, {
+        expectedDiskRevision: 2,
+        sleep: async () => undefined,
+      }),
+    ).toBe(false)
+    expect(useExternalProjectSyncStore.getState()).toMatchObject({
+      status: 'idle',
+      projectId: null,
+    })
+
+    // saveSession completing after resetSession() must not overwrite revision on the reset store.
+    useProjectStore.setState({ currentProject: rev1, projects: [rev1] })
+    useSessionStore.setState({ sessionOpen: true, revision: 4 })
+    let releaseSave: ((rev: number) => void) | null = null
+    harness.saveProjectSpy.mockImplementationOnce(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseSave = resolve
+        }),
+    )
+    const saveSessionPromise = useSessionStore
+      .getState()
+      .saveSession(`/tmp/ws/projects/${PROJECT_ID}/project.json`, '{}', 1)
+    await vi.waitFor(() => {
+      expect(releaseSave).not.toBeNull()
+    })
+    useSessionStore.getState().resetSession()
+    expect(useSessionStore.getState().revision).toBe(0)
+    releaseSave!(4)
+    expect(await saveSessionPromise).toBe(4)
+    expect(useSessionStore.getState().revision).toBe(0)
+    expect(useSessionStore.getState().sessionOpen).toBe(false)
   })
 })

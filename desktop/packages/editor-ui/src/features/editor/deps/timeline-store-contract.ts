@@ -105,7 +105,6 @@ export {
   updateTransition,
 } from '@/features/timeline/stores/actions'
 export {
-  ExternalReloadAbortedError,
   clearPersistedProjectRevision,
   getLastPersistedProjectRevision,
   isLocalProjectSaveInFlight,
@@ -115,4 +114,6 @@ export {
   saveTimelineOverwritingExternalRevision,
   setLastPersistedProjectRevision,
   subscribeLocalProjectSaveSettled,
+  TimelineSaveAbortedError,
+  type ReloadExternalProjectResult,
 } from '@/features/timeline/stores/timeline-persistence'

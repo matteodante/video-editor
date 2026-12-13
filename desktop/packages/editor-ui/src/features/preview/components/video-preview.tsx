@@ -1299,7 +1299,11 @@ const PreviewBase = memo(function PreviewBase({
         const masterChanged = s.masterBusDb !== prevMasterBusDb
         prevMasterBusDb = s.masterBusDb
         prevBusAudioEq = s.busAudioEq
-        if (masterChanged && host.session) {
+        if (
+          masterChanged &&
+          host.session &&
+          !useTimelineSettingsStore.getState().isTimelineLoading
+        ) {
           const sess = useSessionStore.getState()
           if (sess.sessionOpen && sess.lastCommittedDoc?.timeline.masterBusDb !== s.masterBusDb) {
             void sess.dispatchCommand(
@@ -1397,7 +1401,9 @@ const PreviewBase = memo(function PreviewBase({
     const cleanup = controller.init()
     return () => {
       redraw.current = null
-      usePreviewBridgeStore.getState().setRequestRedraw(null)
+      if (usePreviewBridgeStore.getState().requestRedraw === controller.redraw) {
+        usePreviewBridgeStore.getState().setRequestRedraw(null)
+      }
       notePresentedRef.current = null
       syncInternalFrameRef.current = null
       cleanup()

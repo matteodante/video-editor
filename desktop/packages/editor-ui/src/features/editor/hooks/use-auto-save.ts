@@ -2,7 +2,10 @@ import { useEffect, useRef } from 'react'
 import { isRevisionConflictError } from '@editor/host-bridge'
 import { toast } from 'sonner'
 import { useSettingsStore } from '@/features/editor/deps/settings'
-import { TimelineTransactionActiveError } from '@/features/editor/deps/timeline-store'
+import {
+  TimelineSaveAbortedError,
+  TimelineTransactionActiveError,
+} from '@/features/editor/deps/timeline-store'
 import { createLogger } from '@/shared/logging/logger'
 import { i18n } from '@/i18n'
 
@@ -25,6 +28,10 @@ export async function runAutoSaveAttempt(
     await onSave()
     event.success()
   } catch (error) {
+    if (error instanceof TimelineSaveAbortedError) {
+      event.set('aborted', true)
+      return
+    }
     if (error instanceof TimelineTransactionActiveError) {
       event.set('deferred', true)
       return

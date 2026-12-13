@@ -214,6 +214,11 @@ interface EngineAddon {
   checkJournal?(journalPath: string): NativeJournalStatus
   recoverJournalSnapshot?(journalPath: string): string
   discardJournal?(journalPath: string): boolean
+  writeProjectJsonChecked?(
+    destination: string,
+    projectJson: string,
+    expectedBaseRevision?: number,
+  ): number
   engineCounts(): { threads: number; decoders: number; leases: number }
   nativeAbort(): void
   probeMediaFile(path: string): Promise<Record<string, unknown>>
@@ -1143,6 +1148,22 @@ port.on('message', async (event: Electron.MessageEvent) => {
               ? addon.discardJournal(journalPath)
               : false
         reply({ type: 'discardJournalResult', removed })
+        break
+      }
+      case 'writeProjectJsonChecked': {
+        if (typeof addon.writeProjectJsonChecked !== 'function') {
+          throw new Error('writeProjectJsonChecked is not supported by this native addon')
+        }
+        const destination = String(msg.destination ?? '')
+        const projectJson = String(msg.projectJson ?? '')
+        const expectedBaseRevision =
+          typeof msg.expectedBaseRevision === 'number' ? msg.expectedBaseRevision : undefined
+        const revision = addon.writeProjectJsonChecked(
+          destination,
+          projectJson,
+          expectedBaseRevision,
+        )
+        reply({ type: 'writeProjectJsonCheckedResult', revision })
         break
       }
       case 'attachViewport': {

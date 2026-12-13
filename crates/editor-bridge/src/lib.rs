@@ -276,6 +276,21 @@ pub fn discard_journal(journal_path: String) -> Result<bool> {
 }
 
 #[napi]
+pub fn write_project_json_checked(
+    destination: String,
+    project_json: String,
+    expected_base_revision: Option<u32>,
+) -> Result<u32> {
+    let rev = editor_engine::api::write_project_json_checked(
+        Path::new(&destination),
+        &project_json,
+        expected_base_revision.map(u64::from),
+    )
+    .map_err(reason)?;
+    Ok(rev as u32)
+}
+
+#[napi]
 pub fn native_abort() {
     std::process::abort();
 }

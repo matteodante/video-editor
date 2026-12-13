@@ -6,6 +6,7 @@ export {
   updateProjectIndexOnly,
   deleteProject,
   getDBStats,
+  type UpdateProjectOptions,
 } from '@/infrastructure/storage/workspace-fs/projects'
 
 export {

@@ -118,6 +118,7 @@ export class ProjectWatcherManager {
   private readonly watchersBySender = new Map<number, Map<string, WatchEntry>>()
   private readonly generationByKey = new Map<string, number>()
   private readonly attachedSenders = new Set<number>()
+  private nextGeneration = 0
   private disposed = false
 
   constructor(options: ProjectWatcherManagerOptions) {
@@ -137,15 +138,29 @@ export class ProjectWatcherManager {
     return total
   }
 
+  get trackedGenerationCount(): number {
+    return this.generationByKey.size
+  }
+
   private watchKey(senderId: number, projectId: string): string {
     return `${senderId}:${projectId}`
   }
 
   private bumpGeneration(senderId: number, projectId: string): number {
     const key = this.watchKey(senderId, projectId)
-    const next = (this.generationByKey.get(key) ?? 0) + 1
-    this.generationByKey.set(key, next)
-    return next
+    this.nextGeneration += 1
+    this.generationByKey.set(key, this.nextGeneration)
+    return this.nextGeneration
+  }
+
+  private clearGenerationIfUnused(senderId: number, projectId: string, gen: number): void {
+    const key = this.watchKey(senderId, projectId)
+    if (
+      this.generationByKey.get(key) === gen &&
+      !this.watchersBySender.get(senderId)?.has(projectId)
+    ) {
+      this.generationByKey.delete(key)
+    }
   }
 
   private attachSenderCleanup(sender: ProjectWatcherSender): void {
@@ -185,13 +200,17 @@ export class ProjectWatcherManager {
     const projectId = assertValidProjectId(rawProjectId)
     this.attachSenderCleanup(sender)
 
+    const key = this.watchKey(sender.id, projectId)
     const gen = this.bumpGeneration(sender.id, projectId)
-    const dirAbs = path.resolve(await this.resolveProjectDir(projectId))
-    if (
-      this.disposed ||
-      sender.isDestroyed() ||
-      this.generationByKey.get(this.watchKey(sender.id, projectId)) !== gen
-    ) {
+    let dirAbs: string
+    try {
+      dirAbs = path.resolve(await this.resolveProjectDir(projectId))
+    } catch (err) {
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
+      throw err
+    }
+    if (this.disposed || sender.isDestroyed() || this.generationByKey.get(key) !== gen) {
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
       return false
     }
 
@@ -206,27 +225,25 @@ export class ProjectWatcherManager {
 
     try {
       const dirStat = await fs.stat(dirAbs)
-      if (!dirStat.isDirectory()) return false
+      if (!dirStat.isDirectory()) {
+        this.clearGenerationIfUnused(sender.id, projectId, gen)
+        return false
+      }
     } catch {
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
       return false
     }
 
-    if (
-      this.disposed ||
-      sender.isDestroyed() ||
-      this.generationByKey.get(this.watchKey(sender.id, projectId)) !== gen
-    ) {
+    if (this.disposed || sender.isDestroyed() || this.generationByKey.get(key) !== gen) {
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
       return false
     }
 
     const projectJsonAbs = path.join(dirAbs, PROJECT_JSON_FILENAME)
     const initialStat = await readFileStat(projectJsonAbs, this.statFile)
 
-    if (
-      this.disposed ||
-      sender.isDestroyed() ||
-      this.generationByKey.get(this.watchKey(sender.id, projectId)) !== gen
-    ) {
+    if (this.disposed || sender.isDestroyed() || this.generationByKey.get(key) !== gen) {
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
       return false
     }
 
@@ -235,6 +252,7 @@ export class ProjectWatcherManager {
       watcher = fsWatch(dirAbs, { persistent: false })
     } catch (err) {
       this.onError?.(projectId, err)
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
       return false
     }
 
@@ -251,7 +269,6 @@ export class ProjectWatcherManager {
 
     const flush = async () => {
       if (entry.closed || this.disposed) return
-      entry.timer = null
 
       if (entry.sender.isDestroyed()) {
         this.unwatchSender(entry.sender.id)
@@ -290,6 +307,7 @@ export class ProjectWatcherManager {
         clearTimeout(entry.timer)
       }
       entry.timer = setTimeout(() => {
+        entry.timer = null
         void flush()
       }, this.debounceMs)
       entry.timer.unref?.()
@@ -306,6 +324,12 @@ export class ProjectWatcherManager {
       this.watchersBySender.set(sender.id, senderMap)
     }
     senderMap.set(projectId, entry)
+
+    await flush()
+    if (entry.closed || this.disposed || sender.isDestroyed()) {
+      this.clearGenerationIfUnused(sender.id, projectId, gen)
+      return false
+    }
     return true
   }
 
@@ -316,7 +340,7 @@ export class ProjectWatcherManager {
     } catch {
       return
     }
-    this.bumpGeneration(senderId, projectId)
+    this.generationByKey.delete(this.watchKey(senderId, projectId))
     const senderMap = this.watchersBySender.get(senderId)
     if (!senderMap) return
     const entry = senderMap.get(projectId)
@@ -332,17 +356,16 @@ export class ProjectWatcherManager {
   unwatchSender(senderId: number): void {
     const senderMap = this.watchersBySender.get(senderId)
     if (senderMap) {
-      for (const [projectId, entry] of senderMap) {
-        this.bumpGeneration(senderId, projectId)
+      for (const entry of senderMap.values()) {
         this.closeEntry(entry)
       }
       senderMap.clear()
       this.watchersBySender.delete(senderId)
     }
     const prefix = `${senderId}:`
-    for (const key of this.generationByKey.keys()) {
+    for (const key of [...this.generationByKey.keys()]) {
       if (key.startsWith(prefix)) {
-        this.generationByKey.set(key, (this.generationByKey.get(key) ?? 0) + 1)
+        this.generationByKey.delete(key)
       }
     }
   }
@@ -351,9 +374,7 @@ export class ProjectWatcherManager {
     for (const senderId of [...this.watchersBySender.keys()]) {
       this.unwatchSender(senderId)
     }
-    for (const key of this.generationByKey.keys()) {
-      this.generationByKey.set(key, (this.generationByKey.get(key) ?? 0) + 1)
-    }
+    this.generationByKey.clear()
   }
 
   dispose(): void {

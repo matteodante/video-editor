@@ -2318,6 +2318,23 @@ export class EngineHost {
     return Number(res.revision ?? 0)
   }
 
+  async writeProjectJsonChecked(
+    destination: string,
+    projectJson: string,
+    expectedBaseRevision?: number,
+  ): Promise<number> {
+    const res = await this.request(
+      {
+        type: 'writeProjectJsonChecked',
+        destination,
+        projectJson,
+        ...(typeof expectedBaseRevision === 'number' ? { expectedBaseRevision } : {}),
+      },
+      15000,
+    )
+    return Number(res.revision ?? 0)
+  }
+
   async openWithJournal(
     projectJson: string,
     journalPath: string,

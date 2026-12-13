@@ -1042,6 +1042,11 @@ export function getSessionMutationEpoch(): number {
   return runtime.mutationEpoch
 }
 
+/** Monotonic counter bumped whenever a session is opened or reset for a project lifecycle change. */
+export function getSessionGeneration(): number {
+  return runtime.sessionGeneration
+}
+
 /** True when the UI stores have not yet re-projected the latest authoritative Rust session state. */
 export function isTimelineProjectionStale(): boolean {
   return runtime.projectionStale

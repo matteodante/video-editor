@@ -9,6 +9,7 @@ import {
   readJson,
   removeEntry,
   writeJsonAtomic,
+  writeProjectJsonAtomicChecked,
   WorkspaceFileCorruptError,
 } from './fs-primitives'
 import { PROJECTS_DIR, projectDir, projectJsonPath, projectTrashedMarkerPath } from './paths'
@@ -158,7 +159,15 @@ export async function updateProjectIndexOnly(
   }
 }
 
-export async function updateProject(id: string, updates: Partial<Project>): Promise<Project> {
+export interface UpdateProjectOptions {
+  readonly expectedBaseRevision?: number
+}
+
+export async function updateProject(
+  id: string,
+  updates: Partial<Project>,
+  options?: UpdateProjectOptions,
+): Promise<Project> {
   const root = requireWorkspaceRoot()
   try {
     await requireWorkspaceOwnership()
@@ -175,7 +184,12 @@ export async function updateProject(id: string, updates: Partial<Project>): Prom
       updatedAt,
     }
 
-    await writeJsonAtomic(root, projectJsonPath(id), nextProject)
+    await writeProjectJsonAtomicChecked(
+      root,
+      projectJsonPath(id),
+      nextProject,
+      options?.expectedBaseRevision,
+    )
     await upsertIndexEntry(root, { id, name: nextProject.name, updatedAt })
     return nextProject
   } catch (error) {

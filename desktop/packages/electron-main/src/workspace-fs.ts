@@ -5,6 +5,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type {
   AtomicWriteOptions,
+  CheckedProjectWriteOptions,
   NativeFileInfo,
   WorkspaceDirEntry,
   WorkspaceEntryStat,
@@ -21,11 +22,18 @@ interface WorkspaceConfigFile {
   recentPaths: string[]
 }
 
+export type LockedProjectJsonWriter = (
+  absPath: string,
+  projectJson: string,
+  expectedBaseRevision?: number,
+) => Promise<number>
+
 export interface WorkspaceFsOptions {
   readonly userDataDir: string
   readonly cacheDir: string
   readonly scheme: string
   readonly defaultWorkspace?: string | null
+  readonly getLockedProjectWriter?: () => LockedProjectJsonWriter | null
 }
 
 const STREAM_MIME_TYPES: Record<string, string> = {
@@ -181,18 +189,44 @@ export async function writeFileAtomic(absPath: string, data: Uint8Array | string
   await fsyncParentDir(absPath)
 }
 
-async function rotateBackup(
+class WorkspaceRevisionConflictError extends Error {
+  readonly kind = 'revision_conflict' as const
+  readonly expected: number
+  readonly actual: number
+
+  constructor(expected: number, actual: number) {
+    super(
+      `revision conflict: expected ${expected}, found ${actual} ({"code":"revisionConflict","expected":${expected},"actual":${actual}})`,
+    )
+    this.name = 'RevisionConflictError'
+    this.expected = expected
+    this.actual = actual
+  }
+}
+
+function parseJsonRevision(text: string): number | null {
+  try {
+    const parsed = JSON.parse(text) as { revision?: unknown }
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      typeof parsed.revision === 'number' &&
+      Number.isFinite(parsed.revision)
+    ) {
+      return Math.floor(parsed.revision)
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+async function writeBackupSnapshot(
   absPath: string,
+  existing: Uint8Array,
   backupDirAbs: string,
   maxBackups: number,
 ): Promise<void> {
-  if (!existsSync(absPath)) return
-  let existing: Uint8Array
-  try {
-    existing = await fs.readFile(absPath)
-  } catch {
-    return
-  }
   if (existing.byteLength === 0) return
   if (absPath.endsWith('.json')) {
     try {
@@ -222,11 +256,27 @@ async function rotateBackup(
   }
 }
 
+async function rotateBackup(
+  absPath: string,
+  backupDirAbs: string,
+  maxBackups: number,
+): Promise<void> {
+  if (!existsSync(absPath)) return
+  let existing: Uint8Array
+  try {
+    existing = await fs.readFile(absPath)
+  } catch {
+    return
+  }
+  await writeBackupSnapshot(absPath, existing, backupDirAbs, maxBackups)
+}
+
 export class WorkspaceFs {
   readonly userDataDir: string
   readonly cacheDir: string
   readonly scheme: string
   private readonly defaultWorkspace: string | null
+  private readonly getLockedProjectWriter?: () => LockedProjectJsonWriter | null
   private readonly configPath: string
   private readonly mediaRegistry = new Map<string, string>()
   private readonly allowedMediaPaths = new Set<string>()
@@ -239,6 +289,7 @@ export class WorkspaceFs {
     this.cacheDir = path.resolve(options.cacheDir)
     this.scheme = options.scheme
     this.defaultWorkspace = options.defaultWorkspace ? path.resolve(options.defaultWorkspace) : null
+    this.getLockedProjectWriter = options.getLockedProjectWriter
     this.configPath = path.join(this.userDataDir, WORKSPACE_CONFIG_FILE)
   }
 
@@ -436,6 +487,69 @@ export class WorkspaceFs {
     const backupDirAbs = options?.backupDir ? this.resolveInside(options.backupDir) : null
     await this.enqueueWrite(abs, async () => {
       await this.ensureInitialized()
+      if (backupDirAbs) {
+        await rotateBackup(abs, backupDirAbs, options?.maxBackups ?? DEFAULT_MAX_BACKUPS)
+      }
+      await writeFileAtomic(abs, text)
+    })
+  }
+
+  async writeProjectJsonChecked(
+    relPath: string,
+    text: string,
+    options?: CheckedProjectWriteOptions,
+    lockedWriter?: LockedProjectJsonWriter | null,
+  ): Promise<void> {
+    if (!this.config?.activePath) {
+      await this.ensureInitialized()
+    }
+    const abs = this.resolveInside(relPath)
+    if (path.extname(abs).toLowerCase() !== '.json') {
+      throw new Error(`Checked project write requires a .json target: ${relPath}`)
+    }
+    const backupDirAbs = options?.backupDir ? this.resolveInside(options.backupDir) : null
+    let expectedBaseRevision: number | undefined
+    if (options?.expectedBaseRevision !== undefined) {
+      if (
+        typeof options.expectedBaseRevision !== 'number' ||
+        !Number.isFinite(options.expectedBaseRevision) ||
+        options.expectedBaseRevision < 0 ||
+        options.expectedBaseRevision > 0xffff_ffff
+      ) {
+        throw new RangeError(
+          `Invalid expectedBaseRevision for checked project write: ${String(options.expectedBaseRevision)}`,
+        )
+      }
+      expectedBaseRevision = Math.floor(options.expectedBaseRevision)
+    }
+    await this.enqueueWrite(abs, async () => {
+      await this.ensureInitialized()
+      const writer = lockedWriter ?? this.getLockedProjectWriter?.() ?? null
+      if (writer) {
+        const prevBytes =
+          backupDirAbs && existsSync(abs)
+            ? await fs.readFile(abs).catch(() => null)
+            : null
+        await writer(abs, text, expectedBaseRevision)
+        if (backupDirAbs && prevBytes) {
+          await writeBackupSnapshot(
+            abs,
+            prevBytes,
+            backupDirAbs,
+            options?.maxBackups ?? DEFAULT_MAX_BACKUPS,
+          )
+        }
+        return
+      }
+      if (expectedBaseRevision !== undefined && existsSync(abs)) {
+        const existingText = await fs.readFile(abs, 'utf8').catch(() => null)
+        if (existingText !== null) {
+          const actual = parseJsonRevision(existingText)
+          if (actual !== null && actual !== expectedBaseRevision) {
+            throw new WorkspaceRevisionConflictError(expectedBaseRevision, actual)
+          }
+        }
+      }
       if (backupDirAbs) {
         await rotateBackup(abs, backupDirAbs, options?.maxBackups ?? DEFAULT_MAX_BACKUPS)
       }

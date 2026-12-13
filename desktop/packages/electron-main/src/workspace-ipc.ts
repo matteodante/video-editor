@@ -6,6 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type {
   AtomicWriteOptions,
+  CheckedProjectWriteOptions,
   CloudAuthRequestOptions,
   CloudAuthResponse,
   CloudAuthStatus,
@@ -68,6 +69,7 @@ import {
   WORKSPACE_UNWATCH_PROJECT_CHANNEL,
   WORKSPACE_WATCH_PROJECT_CHANNEL,
   WORKSPACE_WRITE_BYTES_CHANNEL,
+  WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
 } from './channels'
 import { ProjectWatcherManager } from './project-watcher'
@@ -155,9 +157,10 @@ export function registerWorkspaceIpc(options: {
   readonly dialog: Dialog
   readonly workspaceFs: WorkspaceFs
   readonly getWindow: () => BrowserWindow | null
+  readonly getHost?: () => EngineHost | null
   readonly onWatchError?: (projectId: string, error: unknown) => void
 }): { dispose(): void } {
-  const { ipcMain, dialog, workspaceFs, getWindow, onWatchError } = options
+  const { ipcMain, dialog, workspaceFs, getWindow, getHost, onWatchError } = options
   const projectWatchers = new ProjectWatcherManager({
     resolveProjectDir: (projectId) => workspaceFs.resolvePath(`projects/${projectId}`),
     eventChannel: WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL,
@@ -204,6 +207,17 @@ export function registerWorkspaceIpc(options: {
     WORKSPACE_WRITE_TEXT_CHANNEL,
     (_e, relPath: string, text: string, writeOpts?: AtomicWriteOptions) =>
       workspaceFs.writeText(relPath, text, writeOpts),
+  )
+  ipcMain.handle(
+    WORKSPACE_WRITE_PROJECT_CHECKED_CHANNEL,
+    (_e, relPath: string, text: string, writeOpts?: CheckedProjectWriteOptions) => {
+      const activeHost = getHost?.() ?? null
+      const lockedWriter = activeHost
+        ? (absPath: string, projectJson: string, expectedBaseRevision?: number) =>
+            activeHost.writeProjectJsonChecked(absPath, projectJson, expectedBaseRevision)
+        : null
+      return workspaceFs.writeProjectJsonChecked(relPath, text, writeOpts, lockedWriter)
+    },
   )
   ipcMain.handle(WORKSPACE_STAT_CHANNEL, (_e, relPath: string) => workspaceFs.stat(relPath))
   ipcMain.handle(WORKSPACE_LIST_CHANNEL, (_e, relPath: string) => workspaceFs.list(relPath))

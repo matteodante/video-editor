@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, CopyPlus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { isRevisionConflictError } from '@editor/host-bridge'
 import { Button } from '@/components/ui/button'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import {
@@ -83,6 +84,68 @@ export function ExternalProjectConflictBanner({
   )
 }
 
+export function ExternalProjectConflictCollapsedBanner({
+  diskRevision,
+  busy,
+  onReload,
+  onKeepLocal,
+  onReopen,
+}: {
+  readonly diskRevision: number
+  readonly busy: boolean
+  readonly onReload: () => void
+  readonly onKeepLocal: () => void
+  readonly onReopen: () => void
+}) {
+  const { t } = useTranslation()
+
+  return (
+    <div
+      role="status"
+      data-testid="external-project-conflict-collapsed"
+      className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1 text-[11px] text-amber-100"
+    >
+      <button
+        type="button"
+        data-testid="external-project-conflict-reopen"
+        className="flex min-w-0 items-center gap-1.5 text-left font-medium text-amber-50 hover:underline"
+        onClick={onReopen}
+      >
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden />
+        <span className="truncate">
+          {t('editor.externalSync.conflictTitle')} (r{diskRevision})
+        </span>
+      </button>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="external-project-conflict-collapsed-reload"
+          disabled={busy}
+          className="h-6 shrink-0 border-amber-500/40 bg-transparent px-2 text-[11px] text-amber-50 hover:bg-amber-500/20"
+          onClick={onReload}
+        >
+          <RefreshCw className="mr-1 h-3 w-3" aria-hidden />
+          {t('editor.externalSync.reloadFromDisk')}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-testid="external-project-conflict-collapsed-keep"
+          disabled={busy}
+          className="h-6 shrink-0 px-2 text-[11px] text-amber-100 hover:bg-amber-500/20"
+          onClick={onKeepLocal}
+        >
+          <Save className="mr-1 h-3 w-3" aria-hidden />
+          {t('editor.externalSync.keepLocalAndSave')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 interface ExternalProjectConflictNoticeProps {
   readonly projectId: string
 }
@@ -90,7 +153,10 @@ interface ExternalProjectConflictNoticeProps {
 export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConflictNoticeProps) {
   const { t } = useTranslation()
   const conflictRevision = useExternalProjectSyncStore((s) =>
-    s.status === 'conflict' && s.projectId === projectId && !s.dismissed ? s.diskRevision : null,
+    s.status === 'conflict' && s.projectId === projectId ? s.diskRevision : null,
+  )
+  const conflictDismissed = useExternalProjectSyncStore((s) =>
+    s.status === 'conflict' && s.projectId === projectId ? s.dismissed : false,
   )
   const divergentJournal = useSessionStore((s) =>
     s.divergentJournal && s.divergentJournal.projectId === projectId && !s.divergentJournal.dismissed
@@ -121,13 +187,22 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
   }
 
   const handleKeepLocal = async () => {
-    if (busyAction !== null) return
+    if (busyAction !== null || conflictRevision === null) return
+    const confirmedDiskRevision = conflictRevision
     setBusyAction('keep')
     try {
-      await keepLocalEditsAndSave(projectId)
-      toast.success(t('editor.editor.projectSaved'))
-    } catch {
-      toast.error(t('editor.editor.projectSaveFailed'))
+      const saved = await keepLocalEditsAndSave(projectId, {
+        expectedDiskRevision: confirmedDiskRevision,
+      })
+      if (saved) {
+        toast.success(t('editor.editor.projectSaved'))
+      }
+    } catch (error) {
+      toast.error(
+        isRevisionConflictError(error)
+          ? t('editor.externalSync.saveConflict')
+          : t('editor.editor.projectSaveFailed'),
+      )
     } finally {
       setBusyAction(null)
     }
@@ -160,13 +235,22 @@ export function ExternalProjectConflictNotice({ projectId }: ExternalProjectConf
 
   return (
     <>
-      {conflictRevision !== null ? (
+      {conflictRevision !== null && !conflictDismissed ? (
         <ExternalProjectConflictBanner
           diskRevision={conflictRevision}
           busy={busyAction !== null}
           onReload={() => void handleReload()}
           onKeepLocal={() => void handleKeepLocal()}
           onDismiss={() => useExternalProjectSyncStore.getState().dismissConflict(projectId)}
+        />
+      ) : null}
+      {conflictRevision !== null && conflictDismissed ? (
+        <ExternalProjectConflictCollapsedBanner
+          diskRevision={conflictRevision}
+          busy={busyAction !== null}
+          onReload={() => void handleReload()}
+          onKeepLocal={() => void handleKeepLocal()}
+          onReopen={() => useExternalProjectSyncStore.getState().reopenConflict(projectId)}
         />
       ) : null}
       {divergentJournal !== null ? (

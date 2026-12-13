@@ -211,3 +211,128 @@ test('ProjectWatcherManager retries transient EBUSY/EPERM/ENOENT stat errors dur
     }
   })
 })
+
+test('ProjectWatcherManager detects edits arriving between initial stat and fs.watch registration', async () => {
+  await withTempWorkspace(async (wsDir) => {
+    const projectDir = path.join(wsDir, 'projects', 'proj-window-race')
+    await fs.mkdir(projectDir, { recursive: true })
+    const projectJson = path.join(projectDir, 'project.json')
+    await writeFileAtomic(projectJson, JSON.stringify({ id: 'proj-window-race', revision: 1 }))
+
+    let statCalls = 0
+    const sender = new FakeSender(50)
+    const manager = new ProjectWatcherManager({
+      resolveProjectDir: async (projectId) => path.join(wsDir, 'projects', projectId),
+      debounceMs: 50,
+      statFile: async (filePath) => {
+        statCalls += 1
+        const s = await fs.stat(filePath)
+        if (statCalls === 1) {
+          await writeFileAtomic(
+            projectJson,
+            JSON.stringify({ id: 'proj-window-race', revision: 2, changed: 'between-stat-and-watch' }),
+          )
+        }
+        return s
+      },
+    })
+
+    try {
+      const ok = await manager.watch(sender, 'proj-window-race')
+      assert.equal(ok, true)
+      assert.equal(
+        sender.sent.length,
+        1,
+        'post-watch re-stat must emit immediately for edits missed before fs.watch attached',
+      )
+      assert.equal(sender.sent[0]!.channel, WORKSPACE_PROJECT_CHANGED_EVENT_CHANNEL)
+      assert.equal(sender.sent[0]!.payload.projectId, 'proj-window-race')
+      assert.ok(statCalls >= 2)
+    } finally {
+      manager.dispose()
+    }
+  })
+})
+
+test('ProjectWatcherManager cleans up generationByKey entries on unwatch, sender destroy, render-process-gone, and failed watch', async () => {
+  await withTempWorkspace(async (wsDir) => {
+    const projectDir = path.join(wsDir, 'projects', 'proj-gen-cleanup')
+    await fs.mkdir(projectDir, { recursive: true })
+    await writeFileAtomic(
+      path.join(projectDir, 'project.json'),
+      JSON.stringify({ id: 'proj-gen-cleanup', revision: 1 }),
+    )
+
+    let releaseResolve: (() => void) | null = null
+    let blockNextResolve = false
+
+    const manager = new ProjectWatcherManager({
+      resolveProjectDir: async (projectId) => {
+        if (blockNextResolve) {
+          blockNextResolve = false
+          await new Promise<void>((resolve) => {
+            releaseResolve = resolve
+          })
+        }
+        return path.join(wsDir, 'projects', projectId)
+      },
+      debounceMs: 40,
+    })
+
+    try {
+      const sender1 = new FakeSender(101)
+      assert.equal(await manager.watch(sender1, 'proj-gen-cleanup'), true)
+      assert.equal(manager.activeWatchCount, 1)
+      assert.equal(manager.trackedGenerationCount, 1)
+
+      manager.unwatch(sender1.id, 'proj-gen-cleanup')
+      assert.equal(manager.activeWatchCount, 0)
+      assert.equal(manager.trackedGenerationCount, 0)
+
+      assert.equal(await manager.watch(sender1, 'proj-does-not-exist'), false)
+      assert.equal(manager.trackedGenerationCount, 0)
+
+      blockNextResolve = true
+      const racingWatch = manager.watch(sender1, 'proj-gen-cleanup')
+      await waitFor(() => releaseResolve !== null)
+      manager.unwatch(sender1.id, 'proj-gen-cleanup')
+      assert.equal(manager.trackedGenerationCount, 0)
+      releaseResolve!()
+      assert.equal(await racingWatch, false)
+      assert.equal(manager.activeWatchCount, 0)
+      assert.equal(manager.trackedGenerationCount, 0)
+
+      for (let i = 0; i < 10; i++) {
+        const ephemeral = new FakeSender(200 + i)
+        assert.equal(await manager.watch(ephemeral, 'proj-gen-cleanup'), true)
+        if (i % 2 === 0) {
+          ephemeral.emit('render-process-gone')
+        } else {
+          ephemeral.destroy()
+        }
+      }
+      assert.equal(manager.activeWatchCount, 0)
+      assert.equal(manager.trackedGenerationCount, 0)
+
+      let shouldThrow = true
+      const throwingManager = new ProjectWatcherManager({
+        resolveProjectDir: async (projectId) => {
+          if (shouldThrow) {
+            shouldThrow = false
+            throw new Error('no active workspace')
+          }
+          return path.join(wsDir, 'projects', projectId)
+        },
+        debounceMs: 40,
+      })
+      try {
+        await assert.rejects(() => throwingManager.watch(sender1, 'proj-gen-cleanup'), /no active workspace/)
+        assert.equal(throwingManager.trackedGenerationCount, 0)
+      } finally {
+        throwingManager.dispose()
+      }
+    } finally {
+      manager.dispose()
+    }
+  })
+})

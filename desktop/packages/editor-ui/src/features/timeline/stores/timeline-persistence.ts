@@ -18,7 +18,11 @@ import { useMarkersStore } from './markers-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { getEditorExtensions } from '@/extensions'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { getSessionMutationEpoch, useSessionStore } from './session-store'
+import {
+  getSessionGeneration,
+  getSessionMutationEpoch,
+  useSessionStore,
+} from './session-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -48,7 +52,11 @@ import {
   repairLegacyProjectAvLayouts,
   sanitizeTimelineEphemeralFields,
 } from './timeline-persistence-repair'
-import { setLastPersistedProjectRevision } from './timeline-persistence-save'
+import {
+  getProjectLifecycleGeneration,
+  invalidateActiveProjectLoads,
+  setLastPersistedProjectRevision,
+} from './timeline-persistence-save'
 
 export {
   buildTimelineFromStores,
@@ -60,17 +68,19 @@ export {
   saveTimelineOverwritingExternalRevision,
   setLastPersistedProjectRevision,
   subscribeLocalProjectSaveSettled,
+  TimelineSaveAbortedError,
   type SaveTimelineOptions,
 } from './timeline-persistence-save'
 
 const logger = createLogger('TimelineStore')
 
-export class ExternalReloadAbortedError extends Error {
-  constructor(message = 'External project reload aborted because a local edit started') {
-    super(message)
-    this.name = 'ExternalReloadAbortedError'
-  }
+export interface ReloadTimelineFromExternalProjectOptions {
+  readonly allowDiscardDirty?: boolean
 }
+
+export type ReloadExternalProjectResult =
+  | { readonly status: 'reloaded'; readonly revision: number }
+  | { readonly status: 'aborted'; readonly reason: 'local-edits' | 'superseded' }
 
 interface PreparedTimelineHydration {
   project: Project
@@ -311,6 +321,7 @@ export async function hydrateTimelineStoresFromProject(
 
 const inFlightTimelineLoads = new Map<string, Promise<void>>()
 let timelineLoadQueueTail: Promise<void> | null = null
+let activeExternalReloadCount = 0
 
 function getTimelineLoadKey(projectId: string, options: LoadTimelineOptions): string {
   return JSON.stringify([projectId, options.allowProjectUpgrade === true])
@@ -321,6 +332,7 @@ export function loadTimeline(projectId: string, options: LoadTimelineOptions = {
   const inFlightLoad = inFlightTimelineLoads.get(loadKey)
   if (inFlightLoad) return inFlightLoad
 
+  invalidateActiveProjectLoads()
   useTimelineSettingsStore.getState().setTimelineLoading(true)
   const queueStart = timelineLoadQueueTail
     ? timelineLoadQueueTail.catch(() => undefined)
@@ -335,7 +347,9 @@ export function loadTimeline(projectId: string, options: LoadTimelineOptions = {
       }
       if (timelineLoadQueueTail === pendingLoad) {
         timelineLoadQueueTail = null
-        useTimelineSettingsStore.getState().setTimelineLoading(false)
+        if (activeExternalReloadCount === 0) {
+          useTimelineSettingsStore.getState().setTimelineLoading(false)
+        }
       }
     })
   inFlightTimelineLoads.set(loadKey, pendingLoad)
@@ -437,9 +451,12 @@ async function loadTimelineOnce(
       }
     }
 
-    const loadedRevision = useSessionStore.getState().sessionOpen
-      ? useSessionStore.getState().revision
-      : (project.revision ?? 1)
+    const sessionState = useSessionStore.getState()
+    const loadedRevision = sessionState.sessionOpen
+      ? sessionState.revision
+      : sessionState.pendingRecovery && sessionState.pendingRecovery.status.baseRevision > 0
+        ? Math.min(project.revision ?? 1, sessionState.pendingRecovery.status.baseRevision)
+        : (project.revision ?? 1)
     setLastPersistedProjectRevision(projectId, loadedRevision)
 
     await reconcileSubclipsWithProjectMedia(projectId)
@@ -467,11 +484,44 @@ async function loadTimelineOnce(
 export async function reloadTimelineFromExternalProject(
   projectId: string,
   rawProject: Project,
-  options?: { abortIfLocalEdited?: boolean },
-): Promise<number> {
+  options?: ReloadTimelineFromExternalProjectOptions,
+): Promise<ReloadExternalProjectResult> {
   if (requiresLegacyUpgrade(rawProject.schemaVersion)) {
     throw new Error(
       `Project schema v${rawProject.schemaVersion ?? 1} requires upgrade before reloading`,
+    )
+  }
+
+  if (useProjectStore.getState().currentProject?.id !== projectId) {
+    return { status: 'aborted', reason: 'superseded' }
+  }
+
+  const reloadGen = invalidateActiveProjectLoads()
+  const startSessionGen = getSessionGeneration()
+  const startDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
+  const startSessionRevision = useSessionStore.getState().revision
+  const startMutationEpoch = getSessionMutationEpoch()
+  const isSupersededBeforeCommit = (): boolean =>
+    reloadGen !== getProjectLifecycleGeneration() ||
+    getSessionGeneration() !== startSessionGen ||
+    useProjectStore.getState().currentProject?.id !== projectId
+  const isSupersededAfterOpen = (expectedSessionGen: number): boolean =>
+    reloadGen !== getProjectLifecycleGeneration() ||
+    getSessionGeneration() !== expectedSessionGen ||
+    useProjectStore.getState().currentProject?.id !== projectId
+  const hasLocalEdit = (): boolean => {
+    if (options?.allowDiscardDirty) return false
+    const curSettings = useTimelineSettingsStore.getState()
+    const curSession = useSessionStore.getState()
+    return (
+      getSessionMutationEpoch() !== startMutationEpoch ||
+      curSettings.isDirty ||
+      curSettings.dirtyVersion !== startDirtyVersion ||
+      curSession.revision !== startSessionRevision ||
+      curSession.hasPendingBridgeTasks ||
+      curSession.transactionDepth > 0 ||
+      curSession.pendingRecovery !== null ||
+      Boolean(useSelectionStore.getState().dragState?.isDragging)
     )
   }
 
@@ -490,25 +540,28 @@ export async function reloadTimelineFromExternalProject(
         id: projectId,
       }
 
-  const wasLoading = useTimelineSettingsStore.getState().isTimelineLoading
+  activeExternalReloadCount += 1
   useTimelineSettingsStore.getState().setTimelineLoading(true)
   try {
-    await useSessionStore.getState().flush()
-    const startMutationEpoch = getSessionMutationEpoch()
-    const hasLocalEdit = () => {
-      if (!options?.abortIfLocalEdited) return false
-      const session = useSessionStore.getState()
-      return (
-        getSessionMutationEpoch() !== startMutationEpoch ||
-        useTimelineSettingsStore.getState().isDirty ||
-        session.hasPendingBridgeTasks ||
-        session.transactionDepth > 0 ||
+    if (!options?.allowDiscardDirty) {
+      const curSettings = useTimelineSettingsStore.getState()
+      const curSession = useSessionStore.getState()
+      if (
+        curSettings.isDirty ||
+        curSession.transactionDepth > 0 ||
+        curSession.pendingRecovery !== null ||
         Boolean(useSelectionStore.getState().dragState?.isDragging)
-      )
+      ) {
+        return { status: 'aborted', reason: 'local-edits' }
+      }
     }
 
+    await useSessionStore.getState().flush()
+    if (isSupersededBeforeCommit()) {
+      return { status: 'aborted', reason: 'superseded' }
+    }
     if (hasLocalEdit()) {
-      throw new ExternalReloadAbortedError()
+      return { status: 'aborted', reason: 'local-edits' }
     }
 
     const journalPath =
@@ -518,19 +571,27 @@ export async function reloadTimelineFromExternalProject(
           )
         : null
 
+    if (isSupersededBeforeCommit()) {
+      return { status: 'aborted', reason: 'superseded' }
+    }
     if (hasLocalEdit()) {
-      throw new ExternalReloadAbortedError()
+      return { status: 'aborted', reason: 'local-edits' }
     }
 
     const prepared = await prepareTimelineHydration(project, {
-      shouldAbort: hasLocalEdit,
+      shouldAbort: () => isSupersededBeforeCommit() || hasLocalEdit(),
     })
+    if (isSupersededBeforeCommit()) {
+      return { status: 'aborted', reason: 'superseded' }
+    }
     if (!prepared || hasLocalEdit()) {
-      throw new ExternalReloadAbortedError()
+      return { status: 'aborted', reason: 'local-edits' }
     }
 
-    // Everything from here through invoking `openSessionForProject` (which bumps `sessionGeneration`
-    // before its first await) runs in a single synchronous turn with zero microtask gaps.
+    // Phase B: synchronous cutover from detaching the old session through invoking
+    // `openSessionForProject` (which bumps `sessionGeneration` before its first await) with zero
+    // microtask gaps so store subscriptions (e.g. masterBusDb) cannot dispatch against the old
+    // session.
     const playbackBefore = usePlaybackStore.getState()
     const wasPlaying = playbackBefore.isPlaying
     const prevFrame = playbackBefore.currentFrame
@@ -539,10 +600,13 @@ export async function reloadTimelineFromExternalProject(
     const prevBreadcrumbs = [...useCompositionNavigationStore.getState().breadcrumbs]
     const prevSelectedItemIds = [...useSelectionStore.getState().selectedItemIds]
 
+    useSessionStore.getState().resetSession()
+    const detachedSessionGen = getSessionGeneration()
+
     commitPreparedTimelineHydration(prepared)
 
     if (wasPlaying) {
-      playbackBefore.pause()
+      usePlaybackStore.getState().pause()
       if (!usePreviewBridgeStore.getState().requestRedraw) {
         window.editorHost?.playback?.stop()
       }
@@ -605,7 +669,8 @@ export async function reloadTimelineFromExternalProject(
     useTimelineSettingsStore.getState().markClean()
     setLastPersistedProjectRevision(projectId, project.revision ?? 1)
 
-    if (journalPath) {
+    let expectedSessionGen = detachedSessionGen
+    if (journalPath !== null) {
       const canonicalDoc = buildCanonicalProjectSnapshot()
       const projectTimeline = project.timeline as
         | { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> }
@@ -620,15 +685,23 @@ export async function reloadTimelineFromExternalProject(
         (project as { media?: Record<string, string> }).media,
         allItems,
       )
-      if (canonicalDoc) {
+      if (canonicalDoc && canonicalDoc.id === projectId) {
+        expectedSessionGen = detachedSessionGen + 1
         await useSessionStore
           .getState()
           .openSessionForProject(projectId, canonicalDoc, journalPath, mediaMap, {
             skipJournalRecovery: true,
           })
+        if (isSupersededAfterOpen(expectedSessionGen)) {
+          return { status: 'aborted', reason: 'superseded' }
+        }
       }
     } else {
       useSessionStore.setState({ revision: project.revision ?? 1 })
+    }
+
+    if (isSupersededAfterOpen(expectedSessionGen)) {
+      return { status: 'aborted', reason: 'superseded' }
     }
 
     const nextRevision = useSessionStore.getState().sessionOpen
@@ -643,9 +716,10 @@ export async function reloadTimelineFromExternalProject(
       window.editorHost?.playback?.seek(clampedFrame)
     }
 
-    return nextRevision
+    return { status: 'reloaded', revision: nextRevision }
   } finally {
-    if (!wasLoading) {
+    activeExternalReloadCount = Math.max(0, activeExternalReloadCount - 1)
+    if (activeExternalReloadCount === 0 && timelineLoadQueueTail === null) {
       useTimelineSettingsStore.getState().setTimelineLoading(false)
     }
   }

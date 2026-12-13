@@ -550,16 +550,7 @@ impl EngineApi {
         let dest = destination.as_ref();
         let _lock = acquire_project_lock(dest)?;
         let existing = std::fs::read_to_string(dest).ok();
-        if let Some(expected) = expected_base_revision
-            && let Some(actual) = existing
-                .as_deref()
-                .and_then(editor_core::project::io::document_revision)
-            && actual != expected
-        {
-            return Err(format!(
-                "revision conflict: expected {expected}, found {actual} ({{\"code\":\"revisionConflict\",\"expected\":{expected},\"actual\":{actual}}})"
-            ));
-        }
+        check_expected_revision(existing.as_deref(), expected_base_revision)?;
 
         let raw_json = self.session.to_json().map_err(|e| e.to_string())?;
         let formatted = editor_core::project::io::saved_project_json(
@@ -967,6 +958,37 @@ impl EngineApi {
 }
 
 pub(crate) fn _journal_entry_marker(_: JournalEntry) {}
+
+fn check_expected_revision(
+    existing: Option<&str>,
+    expected_base_revision: Option<u64>,
+) -> Result<(), String> {
+    if let Some(expected) = expected_base_revision
+        && let Some(actual) = existing.and_then(editor_core::project::io::document_revision)
+        && actual != expected
+    {
+        return Err(format!(
+            "revision conflict: expected {expected}, found {actual} ({{\"code\":\"revisionConflict\",\"expected\":{expected},\"actual\":{actual}}})"
+        ));
+    }
+    Ok(())
+}
+
+/// Atomically compare `expected_base_revision` against the on-disk revision and write
+/// `project_json` while holding the same OS advisory lock (`<path>.lock`) as
+/// `EngineApi::save_project_checked` and CLI `editor apply`.
+pub fn write_project_json_checked(
+    destination: impl AsRef<Path>,
+    project_json: &str,
+    expected_base_revision: Option<u64>,
+) -> Result<u64, String> {
+    let dest = destination.as_ref();
+    let _lock = acquire_project_lock(dest)?;
+    let existing = std::fs::read_to_string(dest).ok();
+    check_expected_revision(existing.as_deref(), expected_base_revision)?;
+    atomic_write(dest, project_json.as_bytes())?;
+    Ok(parse_initial_revision(project_json))
+}
 
 /// Acquire an exclusive advisory OS lock on `<path>.lock` to serialize writers.
 pub fn acquire_project_lock(path: &Path) -> Result<std::fs::File, String> {
@@ -1780,6 +1802,74 @@ mod tests {
         let recovered3 =
             EngineApi::recover_from_journal(&third_backup, HashMap::new()).expect("recover #3");
         assert_eq!(recovered3.project().width, 1920);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_project_json_checked_blocks_on_project_lock_and_rejects_stale_revision() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-engine-checked-fallback-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dest = dir.join("project.json");
+        let make_doc = |rev: u64, name: &str| {
+            format!(
+                r##"{{
+  "schemaVersion": "2.1",
+  "revision": {rev},
+  "id": "p-fallback",
+  "name": "{name}",
+  "metadata": {{ "width": 1280, "height": 720, "fps": 30 }},
+  "timeline": {{ "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }}
+}}"##
+            )
+        };
+        std::fs::write(&dest, make_doc(1, "Initial")).expect("write rev 1");
+
+        let lock = acquire_project_lock(&dest).expect("acquire project lock");
+        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let finished_clone = finished.clone();
+        let dest_clone = dest.clone();
+        let stale_payload = make_doc(1, "Stale Local Fallback");
+
+        let handle = std::thread::spawn(move || {
+            let result = write_project_json_checked(&dest_clone, &stale_payload, Some(1));
+            finished_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+            result
+        });
+
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        assert!(
+            !finished.load(std::sync::atomic::Ordering::SeqCst),
+            "fallback checked write must block while project.json.lock is held"
+        );
+
+        atomic_write(&dest, make_doc(2, "External CLI Rev 2").as_bytes()).expect("write rev 2");
+        drop(lock);
+
+        let err = handle
+            .join()
+            .expect("worker thread join")
+            .expect_err("stale fallback write must fail with revision conflict");
+        assert!(
+            err.contains("revision conflict: expected 1, found 2"),
+            "unexpected error: {err}"
+        );
+        assert!(err.contains("\"code\":\"revisionConflict\""));
+
+        let after_conflict = read_saved(&dest);
+        assert_eq!(after_conflict.revision, 2);
+        assert_eq!(after_conflict.name.as_deref(), Some("External CLI Rev 2"));
+
+        let next_rev = write_project_json_checked(&dest, &make_doc(3, "Confirmed Rev 3"), Some(2))
+            .expect("matching expected revision succeeds");
+        assert_eq!(next_rev, 3);
+        let after_ok = read_saved(&dest);
+        assert_eq!(after_ok.revision, 3);
+        assert_eq!(after_ok.name.as_deref(), Some("Confirmed Rev 3"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
