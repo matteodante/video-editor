@@ -1014,7 +1014,7 @@ pub(super) fn hash_embedded_audio(h: &mut Sha256, a: &EmbeddedAudio) {
     h.f64_le(a.volume);
     h.f64_le(a.speed);
     h.bool(a.is_reversed);
-    h.f64_le(a.pitch_semitones);
+    h.f64_le(a.effective_pitch_semitones());
 }
 
 pub(super) fn hash_clip_look(h: &mut Sha256, look: Option<&ClipLook>) {

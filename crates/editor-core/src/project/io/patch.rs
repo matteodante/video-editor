@@ -73,6 +73,7 @@ fn is_engine_owned_item_key(out_obj: &Map<String, Value>, key: &str) -> bool {
                 || matches!(
                     key,
                     "audioChannelMap"
+                        | "compositionId"
                         | "metadata"
                         | "sourceStart"
                         | "sourceFps"

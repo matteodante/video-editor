@@ -3407,7 +3407,8 @@ fn patch_items_fixes_text_spans_preset_pitch_cents_gltf_alias_and_type_scoped_sa
         other => panic!("expected text, got {other:?}"),
     }
 
-    // 2. Patch audioPitchCents without drift, reset semitones keeping cents, then reset cents.
+    // 2. Patch audioPitchCents without IEEE-754 cancellation drift (2 + 30/100 must keep exact 2.0),
+    // verify saved_project_json in (2, 30) state, then reset semitones keeping cents.
     s.apply(
         Command::PatchItems {
             composition_id: None,
@@ -3424,12 +3425,24 @@ fn patch_items_fixes_text_spans_preset_pitch_cents_gltf_alias_and_type_scoped_sa
         .iter()
         .find(|a| a.id == "aud1")
         .unwrap();
-    assert!(
-        (aud.pitch_semitones - 2.30).abs() < 1e-6,
-        "got {}",
-        aud.pitch_semitones
+    assert_eq!(aud.pitch_semitones, 2.0);
+    assert_eq!(aud.pitch_cents, 30.0);
+    assert!((aud.effective_pitch_semitones() - 2.30).abs() < 1e-12);
+
+    let saved_2_30 = saved_project_json(&s.to_json().expect("to_json"), Some(doc), None, 4)
+        .expect("save (2, 30)");
+    let val_2_30: serde_json::Value = serde_json::from_str(&saved_2_30).expect("parse (2, 30)");
+    let aud_2_30 = val_2_30["timeline"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "aud1")
+        .unwrap();
+    assert_eq!(
+        aud_2_30["audioPitchSemitones"], 2.0,
+        "must serialize exact integer semitones without 1.9999999999999998 IEEE-754 drift"
     );
-    assert!((aud.pitch_cents - 30.0).abs() < 1e-6);
+    assert_eq!(aud_2_30["audioPitchCents"], 30.0);
 
     s.apply(
         Command::PatchItems {
@@ -3447,12 +3460,9 @@ fn patch_items_fixes_text_spans_preset_pitch_cents_gltf_alias_and_type_scoped_sa
         .iter()
         .find(|a| a.id == "aud1")
         .unwrap();
-    assert!(
-        (aud.pitch_semitones - 0.30).abs() < 1e-6,
-        "got {}",
-        aud.pitch_semitones
-    );
-    assert!((aud.pitch_cents - 30.0).abs() < 1e-6);
+    assert_eq!(aud.pitch_semitones, 0.0);
+    assert_eq!(aud.pitch_cents, 30.0);
+    assert!((aud.effective_pitch_semitones() - 0.30).abs() < 1e-12);
 
     // 3. Patch glTF with legacy "gltfModel" type alias succeeds.
     s.apply(

@@ -95,6 +95,13 @@ pub(crate) struct AudioItem {
     pub origin_id: Option<String>,
 }
 
+impl AudioItem {
+    /// Total pitch shift in semitones (`audioPitchSemitones + audioPitchCents / 100.0`).
+    pub fn effective_pitch_semitones(&self) -> f64 {
+        self.pitch_semitones + self.pitch_cents / 100.0
+    }
+}
+
 #[derive(Debug)]
 pub enum Draw<'a> {
     Layer(&'a Layer),
@@ -143,6 +150,13 @@ pub struct EmbeddedAudio {
     pub ducking: Option<AudioDuckingSettings>,
     /// As [`AudioItem::channel_map`].
     pub channel_map: Option<Vec<u16>>,
+}
+
+impl EmbeddedAudio {
+    /// Total pitch shift in semitones (`audioPitchSemitones + audioPitchCents / 100.0`).
+    pub fn effective_pitch_semitones(&self) -> f64 {
+        self.pitch_semitones + self.pitch_cents / 100.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

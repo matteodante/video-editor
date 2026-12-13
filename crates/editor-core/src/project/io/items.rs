@@ -697,8 +697,7 @@ fn video_content(
         ))
     };
     let pitch_cents = number(map, "audioPitchCents", what)?.unwrap_or(0.0);
-    let pitch_semitones =
-        number(map, "audioPitchSemitones", what)?.unwrap_or(0.0) + pitch_cents / 100.0;
+    let pitch_semitones = number(map, "audioPitchSemitones", what)?.unwrap_or(0.0);
     let embedded_audio = EmbeddedAudio {
         muted: embedded_muted,
         has_src,
