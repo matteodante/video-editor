@@ -2,6 +2,28 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.4",
+      "date": "2026-12-13",
+      "groups": {
+        "changed": [
+          {
+            "title": "Completed Rust-authoritative timeline session architecture: all editorial, structural, effect, and item-property mutations now commit through typed engine commands (including patchItems and setItemEffects) with zero legacy JSON-patch fallback"
+          },
+          {
+            "title": "Split core Rust command/NLE modules and desktop session/persistence stores into focused domain submodules with zero circular dependencies"
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Preserved divergent auto-save journals with copy recovery after external project edits, and prevented external reloads from colliding with in-flight commands or active drag transactions"
+          },
+          {
+            "title": "Fixed non-PNG still decoding with EXIF orientation, per-track/origin subtitle export coalescing, UTF-8 truncated journal recovery, and Windows DX12 two-phase export ring teardown"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.3",
       "date": "2026-12-12",
       "groups": {
