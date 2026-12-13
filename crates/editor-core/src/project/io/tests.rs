@@ -3173,3 +3173,136 @@ fn wave4_p2_hardening_spatial_text_kf_transitions_3d_and_multicam() {
         "flattening multicam must remove stale keyframes of replaced multicam clip"
     );
 }
+
+#[test]
+fn saved_project_json_never_resurrects_cleared_engine_item_or_track_fields_from_prior() {
+    use crate::commands::Command;
+    use crate::session::Session;
+
+    let prior = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-clear",
+        "name": "Clear Test",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+        "timeline": {
+            "tracks": [{
+                "id": "t0",
+                "name": "V1",
+                "kind": "video",
+                "height": 72,
+                "order": 0,
+                "visible": true,
+                "audioEq": { "enabled": true, "lowGainDb": 4.0 }
+            }],
+            "items": [
+                {
+                    "id": "v1",
+                    "type": "video",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m0",
+                    "label": "Hero Clip",
+                    "src": "file:///clip.mp4",
+                    "audioSrc": "embedded",
+                    "isReversed": true,
+                    "embeddedAudioMuted": true,
+                    "audioEqEnabled": true,
+                    "audioEqLowGainDb": 3.0,
+                    "layerStyles": [{ "id": "s1", "kind": "dropShadow", "enabled": true }],
+                    "trackMatte": { "layerId": "m1", "mode": "alpha" },
+                    "metadata": { "particleSystem": { "birthRate": 100 } }
+                },
+                {
+                    "id": "m1",
+                    "type": "shape",
+                    "shapeType": "rectangle",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "isMask": true,
+                    "maskMode": "subtract",
+                    "maskExpansion": 8,
+                    "transform": { "x": 0, "y": 0, "width": 200, "height": 200 }
+                }
+            ]
+        }
+    }"#;
+
+    let mut session = Session::from_json(prior, 1).expect("open");
+    session
+        .apply(
+            Command::SetTracks {
+                composition_id: None,
+                tracks_json: r#"[{"id":"t0","order":0,"visible":true}]"#.into(),
+                prune_orphans: false,
+            },
+            Some(1),
+        )
+        .expect("clear track eq");
+    session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: serde_json::json!([
+                    {
+                        "id": "v1",
+                        "isReversed": null,
+                        "embeddedAudioMuted": null,
+                        "audioEq": null,
+                        "layerStyles": null,
+                        "trackMatte": null,
+                        "metadata": null
+                    },
+                    {
+                        "id": "m1",
+                        "isMask": false,
+                        "maskMode": null,
+                        "maskExpansion": null
+                    }
+                ])
+                .to_string(),
+                repair_transitions: false,
+            },
+            None,
+        )
+        .expect("clear item fields");
+
+    let engine_json = session.to_json().expect("to_json");
+    let saved = saved_project_json(&engine_json, Some(prior), Some(prior), 3).expect("save");
+    let val: serde_json::Value = serde_json::from_str(&saved).expect("parse saved");
+
+    let track0 = &val["timeline"]["tracks"][0];
+    assert_eq!(track0["name"], "V1");
+    assert!(
+        track0.get("audioEq").is_none(),
+        "cleared track audioEq must not resurrect: {track0}"
+    );
+
+    let items = val["timeline"]["items"].as_array().expect("items");
+    let v1 = items.iter().find(|i| i["id"] == "v1").expect("v1");
+    assert_eq!(v1["label"], "Hero Clip");
+    assert_eq!(v1["src"], "file:///clip.mp4");
+    for key in [
+        "isReversed",
+        "embeddedAudioMuted",
+        "audioEqEnabled",
+        "audioEqLowGainDb",
+        "layerStyles",
+        "trackMatte",
+        "metadata",
+    ] {
+        assert!(
+            v1.get(key).is_none(),
+            "cleared engine key `{key}` must not resurrect from prior: {v1}"
+        );
+    }
+
+    let m1 = items.iter().find(|i| i["id"] == "m1").expect("m1");
+    for key in ["isMask", "maskMode", "maskExpansion"] {
+        assert!(
+            m1.get(key).is_none(),
+            "cleared mask key `{key}` must not resurrect when turned back into shape: {m1}"
+        );
+    }
+}

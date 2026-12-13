@@ -1476,4 +1476,57 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(right?.from).toBe(50)
     expect(right?.durationInFrames).toBe(50)
   })
+
+  it('updateItem volume patch does not emit untouched speedCurve, sourceFrameOffset, or cornerPin', async () => {
+    const { updateItem } = await import('./actions/item-actions')
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({
+        id: 'c1',
+        trackId: 'v1',
+        from: 0,
+        durationInFrames: 100,
+        mediaId: 'm1',
+        sourceStart: 0,
+        sourceEnd: 100,
+        speedCurve: {
+          keys: [
+            { frame: 0, speed: 1, ease: 'linear' },
+            { frame: 50, speed: 2, ease: 'smooth' },
+            { frame: 100, speed: 1, ease: 'linear' },
+          ],
+        },
+        sourceFrameOffset: { num: 1, den: 2 },
+        cornerPin: {
+          topLeft: [0, 0],
+          topRight: [100, 0],
+          bottomRight: [100, 100],
+          bottomLeft: [0, 100],
+          referenceWidth: 1920,
+          referenceHeight: 1080,
+        },
+      }),
+    ])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const sent: EditorCommand[] = []
+    const origApply = bridge.applyCommand.bind(bridge)
+    vi.spyOn(bridge, 'applyCommand').mockImplementation(async (cmd, baseRev, media) => {
+      const parsed = typeof cmd === 'string' ? (JSON.parse(cmd) as EditorCommand) : cmd
+      sent.push(parsed)
+      return origApply(cmd, baseRev, media)
+    })
+
+    updateItem('c1', { volume: -6 })
+    await useSessionStore.getState().flush()
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.op).toBe('patchItems')
+    if (sent[0]?.op === 'patchItems') {
+      const patches = JSON.parse(sent[0].patches_json) as Array<Record<string, unknown>>
+      expect(patches).toEqual([{ id: 'c1', volume: -6 }])
+    }
+  })
 })

@@ -209,7 +209,7 @@ function isValidTransformParentRequest(
   return Boolean(parent && canParticipateInTransformHierarchy(parent))
 }
 
-const ITEM_GEOMETRY_KEYS = new Set([
+const ITEM_TIMING_AND_GEOMETRY_KEYS = new Set([
   'from',
   'durationInFrames',
   'trackId',
@@ -220,13 +220,44 @@ const ITEM_GEOMETRY_KEYS = new Set([
   'trimStart',
   'trimEnd',
   'offset',
+  'speed',
+  'speedCurve',
+  'sourceFrameOffset',
+  'isReversed',
+  'motionBlur',
 ])
+
+const SHAPE_NORMALIZATION_KEYS = new Set([
+  'isMask',
+  'shapeType',
+  'pathClosed',
+  'pathVertices',
+  'fillEnabled',
+  'strokeEnabled',
+  'strokeWidth',
+  'strokeLineCap',
+  'strokeLineJoin',
+  'strokeMiterLimit',
+  'taperStartWidth',
+  'taperEndWidth',
+  'taperStartLength',
+  'taperEndLength',
+  'blendMode',
+])
+
+function deepEqualJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (a === undefined || b === undefined) return false
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 function buildNormalizedItemPatch(
   existing: TimelineItem,
   updates: Partial<TimelineItem>,
 ): ItemPatchEntry {
   const normalizedUpdates = normalizeItemUpdates(updates, existing.type === 'audio')
+  const explicitKeys = Object.keys(normalizedUpdates).filter((k) => k !== 'id')
   const normalizedFull = normalizeFrameFields({
     ...existing,
     ...normalizedUpdates,
@@ -234,20 +265,34 @@ function buildNormalizedItemPatch(
   const existingRecord = existing as unknown as Record<string, unknown>
   const patch: Record<string, unknown> = { id: existing.id }
 
-  for (const key of Object.keys(normalizedUpdates)) {
-    if (key === 'id') continue
+  for (const key of explicitKeys) {
     patch[key] = normalizedFull[key]
   }
-  for (const key of Object.keys(normalizedFull)) {
-    if (key === 'id' || key in patch || ITEM_GEOMETRY_KEYS.has(key)) continue
-    if (normalizedFull[key] !== existingRecord[key]) {
-      patch[key] = normalizedFull[key]
-    }
+
+  // Only propagate derived normalization side effects for the exact domain touched by `updates`,
+  // and compare by deep value so freshly-allocated unchanged objects (`speedCurve`,
+  // `sourceFrameOffset`, `cornerPin`, `pathVertices`) are never re-emitted on unrelated edits.
+  const allowSideEffectKeys = new Set<string>()
+  if ('speedCurve' in normalizedUpdates || 'isReversed' in normalizedUpdates) {
+    allowSideEffectKeys.add('speed')
+    allowSideEffectKeys.add('speedCurve')
   }
-  for (const key of Object.keys(existingRecord)) {
-    if (key === 'id' || key in patch || ITEM_GEOMETRY_KEYS.has(key)) continue
-    if (!(key in normalizedFull) && existingRecord[key] !== undefined) {
-      patch[key] = undefined
+  if ('cornerPin' in normalizedUpdates) {
+    allowSideEffectKeys.add('cornerPin')
+  }
+  if (explicitKeys.some((k) => SHAPE_NORMALIZATION_KEYS.has(k))) {
+    for (const k of SHAPE_NORMALIZATION_KEYS) allowSideEffectKeys.add(k)
+  }
+
+  for (const key of allowSideEffectKeys) {
+    if (key in patch) continue
+    const nextVal = normalizedFull[key]
+    const prevVal = existingRecord[key]
+    if (ITEM_TIMING_AND_GEOMETRY_KEYS.has(key) && !('speedCurve' in normalizedUpdates || 'isReversed' in normalizedUpdates)) {
+      continue
+    }
+    if (!deepEqualJsonValue(nextVal, prevVal)) {
+      patch[key] = nextVal
     }
   }
   return patch as ItemPatchEntry

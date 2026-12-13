@@ -1010,6 +1010,10 @@ pub(crate) fn parse_patched_items_json(
             if matches!(k.as_str(), "id" | "type" | "metadataPatch" | "extrusion") {
                 continue;
             }
+            if k == "audioEq" && v.is_null() {
+                base_obj.retain(|bk, _| !bk.starts_with("audioEq"));
+                continue;
+            }
             if v.is_null() {
                 base_obj.remove(k);
             } else {
