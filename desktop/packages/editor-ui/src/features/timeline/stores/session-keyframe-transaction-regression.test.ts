@@ -25,6 +25,7 @@ import {
   cancelMotionModifierEdit,
 } from './actions/motion-modifier-actions'
 import { transaction } from '@/studio/sdk/transaction'
+import { createHistoryApi } from '@/studio/sdk/namespaces/history'
 import type { TimelineItem } from '@/types/timeline'
 
 function makeBaseDoc(overrides?: {
@@ -686,5 +687,200 @@ describe('P0 regressions from Windows live session (keyframes, transactionDepth,
     } finally {
       warnSpy.mockRestore()
     }
+  })
+
+  it('aborts open interactive transactions before composition navigation swaps stores (enter, exit, switchToSequence)', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const rootDoc = makeBaseDoc({
+        items: [
+          {
+            id: 'root-v1',
+            type: 'video',
+            trackId: 't1',
+            from: 0,
+            durationInFrames: 90,
+            label: 'RootClip',
+            mediaId: 'm-root',
+            src: 'blob:root',
+            sourceStart: 0,
+            sourceEnd: 90,
+            sourceDuration: 90,
+            sourceFps: 30,
+            speed: 1,
+          } as TimelineItem,
+          {
+            id: 'root-wrap',
+            type: 'composition',
+            trackId: 't1',
+            from: 90,
+            durationInFrames: 90,
+            label: 'CompA',
+            compositionId: 'comp-a',
+            compositionWidth: 1080,
+            compositionHeight: 1920,
+            sourceStart: 0,
+            sourceDuration: 90,
+            sourceFps: 30,
+            speed: 1,
+          } as TimelineItem,
+        ],
+        compositions: [
+          {
+            id: 'comp-a',
+            name: 'CompA',
+            editorKind: 'composite-2d',
+            width: 1080,
+            height: 1920,
+            fps: 30,
+            durationInFrames: 90,
+            tracks: [
+              {
+                id: 'ta1',
+                name: 'V1',
+                kind: 'video',
+                height: 60,
+                locked: false,
+                visible: true,
+                muted: false,
+                solo: false,
+                order: 0,
+                items: [],
+              },
+            ],
+            items: [
+              {
+                id: 'inner-v1',
+                type: 'video',
+                trackId: 'ta1',
+                from: 0,
+                durationInFrames: 90,
+                label: 'InnerClip',
+                mediaId: 'm-inner',
+                src: 'blob:inner',
+                sourceStart: 0,
+                sourceEnd: 90,
+                sourceDuration: 90,
+                sourceFps: 30,
+                speed: 1,
+              },
+            ],
+            transitions: [],
+            keyframes: [],
+          },
+        ],
+      })
+      projectSessionJsonToStores(JSON.stringify(rootDoc))
+      useSessionStore.setState({ lastCommittedDoc: rootDoc })
+
+      const dragOnRoot = useSessionStore.getState().openTransaction('dopesheet-drag')
+      useCompositionNavigationStore.getState().enterComposition('comp-a', 'CompA', 'root-wrap')
+      expect(dragOnRoot.isActive()).toBe(false)
+      expect(useCompositionNavigationStore.getState().activeCompositionId).toBe('comp-a')
+      expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['inner-v1'])
+      expect(useItemsStore.getState().tracks.map((t) => t.id)).toEqual(['ta1'])
+
+      const dragInComp = useSessionStore.getState().openTransaction('bezier-drag')
+      useCompositionNavigationStore.getState().exitComposition()
+      expect(dragInComp.isActive()).toBe(false)
+      expect(useCompositionNavigationStore.getState().activeCompositionId).toBeNull()
+      expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['root-v1', 'root-wrap'])
+      expect(useItemsStore.getState().tracks.map((t) => t.id)).toEqual(['t1'])
+
+      const dragBeforeTab = useSessionStore.getState().openTransaction('dopesheet-drag')
+      useCompositionNavigationStore.getState().switchToSequence('comp-a')
+      expect(dragBeforeTab.isActive()).toBe(false)
+      expect(useCompositionNavigationStore.getState().activeCompositionId).toBe('comp-a')
+      expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['inner-v1'])
+
+      const dragBeforeReturn = useSessionStore.getState().openTransaction('dopesheet-drag')
+      useCompositionNavigationStore.getState().switchToSequence(null)
+      expect(dragBeforeReturn.isActive()).toBe(false)
+      expect(useCompositionNavigationStore.getState().activeCompositionId).toBeNull()
+      expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['root-v1', 'root-wrap'])
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('restores queued undo stack when a drag opens mid-queue and reports 0 steps from studio.history.undo while dragging', async () => {
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const baseDoc = makeBaseDoc()
+    const bridgeUndo = vi.fn(async () => ({
+      command: 'moveItem',
+      compositionId: null,
+      revision: 3,
+      changes: ['items'] as const,
+      affectedItemIds: [],
+      affectedFrameRanges: [],
+      transitionBreakages: [],
+      splitOrigins: [],
+      undoDepth: 0,
+      redoDepth: 1,
+    }))
+    const bridge: SessionBridge = {
+      openWithJournal: vi.fn(),
+      applyCommand: vi.fn(async () => {
+        await firstGate
+        return {
+          command: 'moveItem',
+          compositionId: null,
+          revision: 2,
+          changes: ['items'] as const,
+          affectedItemIds: [],
+          affectedFrameRanges: [],
+          transitionBreakages: [],
+          splitOrigins: [],
+          undoDepth: 1,
+          redoDepth: 0,
+        }
+      }),
+      undo: bridgeUndo,
+      redo: vi.fn(),
+      revision: vi.fn(async () => 2),
+      projectJson: vi.fn(async () => JSON.stringify(baseDoc)),
+      snapshot: vi.fn(async () => ({
+        revision: 2,
+        projectJson: JSON.stringify(baseDoc),
+        undoDepth: 2,
+        redoDepth: 0,
+      })),
+      saveProject: vi.fn(),
+      checkJournal: vi.fn(),
+      recoverJournal: vi.fn(),
+      discardJournal: vi.fn(),
+      onDelta: () => () => {},
+    }
+    ;(window as unknown as { editorHost?: unknown }).editorHost = { session: bridge }
+    useSessionStore.getState().markSessionOpened(baseDoc, 1)
+    useSessionStore.setState({
+      undoEntries: [{ command: { type: 'MOVE_ITEM' }, timestamp: 1 }],
+      redoEntries: [],
+      undoDepth: 1,
+      redoDepth: 0,
+      canUndo: true,
+      canRedo: false,
+    })
+
+    const inflightApply = useSessionStore
+      .getState()
+      .dispatchCommand({ op: 'moveItem', item_id: 'v1', new_from: 5 }, { type: 'MOVE_ITEM' })
+    const queuedUndo = useSessionStore.getState().undo()
+
+    const tx = useSessionStore.getState().openTransaction('dopesheet-drag')
+    const historyApi = createHistoryApi()
+    expect(historyApi.undo(2)).toBe(0)
+    expect(historyApi.redo(2)).toBe(0)
+
+    releaseFirst()
+    await inflightApply
+    await queuedUndo
+    expect(bridgeUndo).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().undoDepth).toBe(2)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+    tx.cancel()
   })
 })

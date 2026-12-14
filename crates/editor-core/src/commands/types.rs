@@ -645,4 +645,6 @@ pub(crate) struct InversePair {
     pub stashed_comp_stacks: Vec<CompStackSnapshot>,
     pub preserved_undo_depths: Vec<(String, usize)>,
     pub redo_state: Option<Box<RedoCompositionState>>,
+    pub applied_revision: u64,
+    pub scope_prev_revs: Vec<(Option<String>, u64)>,
 }

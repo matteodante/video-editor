@@ -287,6 +287,20 @@ pub(in crate::commands) fn restore_snapshot_item(
     tl: &mut Timeline,
     item: RemovedItemSnapshot,
 ) -> String {
+    let existing_id = match &item {
+        RemovedItemSnapshot::Layer(_, l) => l.id.as_str(),
+        RemovedItemSnapshot::Mask(_, m) => m.id.as_str(),
+        RemovedItemSnapshot::Controller(_, c) => c.id.as_str(),
+        RemovedItemSnapshot::Adjustment(_, a) => a.id.as_str(),
+        RemovedItemSnapshot::Audio(_, a) => a.id.as_str(),
+    };
+    if has_item_id(tl, existing_id) {
+        tl.layers.retain(|x| x.id != existing_id);
+        tl.masks.retain(|x| x.id != existing_id);
+        tl.controllers.retain(|x| x.id != existing_id);
+        tl.adjustments.retain(|x| x.id != existing_id);
+        tl.audio.retain(|x| x.id != existing_id);
+    }
     match item {
         RemovedItemSnapshot::Layer(idx, l) => {
             let id = l.id.clone();

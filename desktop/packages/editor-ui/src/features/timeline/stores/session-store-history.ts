@@ -225,7 +225,11 @@ export function createSessionHistoryActions(
         const rollbackUndoStack = () => {
           if (queuedGen !== runtime.sessionGeneration) return
           const cur = get()
-          if (runtime.mutationEpoch === myEpoch && cur.activeContextKey === startedContextKey) {
+          if (
+            cur.activeContextKey === startedContextKey &&
+            (runtime.mutationEpoch === myEpoch ||
+              (cur.undoEntries === nextUndo && cur.redoEntries === nextRedo))
+          ) {
             set(prevStack)
             return
           }
@@ -406,7 +410,11 @@ export function createSessionHistoryActions(
         const rollbackRedoStack = () => {
           if (queuedGen !== runtime.sessionGeneration) return
           const cur = get()
-          if (runtime.mutationEpoch === myEpoch && cur.activeContextKey === startedContextKey) {
+          if (
+            cur.activeContextKey === startedContextKey &&
+            (runtime.mutationEpoch === myEpoch ||
+              (cur.undoEntries === nextUndo && cur.redoEntries === nextRedo))
+          ) {
             set(prevStack)
             return
           }

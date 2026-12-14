@@ -55,6 +55,7 @@ import { setActiveCompositionId } from './composition-navigation-active'
 
 const ROOT_HISTORY_CONTEXT = '__root__'
 let sessionContextSync: ((compositionId: string | null) => void) | null = null
+let beforeNavigationAbort: (() => void) | null = null
 
 /**
  * The automatic-mark flag of each composition left this session. A composition persists its In
@@ -68,6 +69,10 @@ const compositionAutoMarks = new Map<
 
 export function registerSessionContextSync(fn: (compositionId: string | null) => void): void {
   sessionContextSync = fn
+}
+
+export function registerBeforeNavigationAbort(fn: () => void): void {
+  beforeNavigationAbort = fn
 }
 
 export function getActiveTabId(breadcrumbs: CompositionBreadcrumb[]): string | null {
@@ -269,15 +274,18 @@ function resolveCompositeLocalFrameFromParent(
   compositionDuration: number,
   parentFrame: number,
   selectedItemIds: readonly string[],
+  parentFps: number,
+  compositionFps: number,
 ): number | null {
   const wrapper = findSyncedCompositeWrapper(parentItems, compositionId, selectedItemIds, parentFrame)
   if (!wrapper || hasActiveTimeRemap(wrapper, parentKeyframesByItemId)) return null
   if (parentFrame < wrapper.from || parentFrame >= wrapper.from + wrapper.durationInFrames) {
     return null
   }
+  const fpsRatio = parentFps > 0 && compositionFps > 0 ? compositionFps / parentFps : 1
   const maxLocal = Math.max(0, Math.round(compositionDuration) - 1)
   const mapped = Math.round(
-    wrapperSourceStart(wrapper) + (parentFrame - wrapper.from) * wrapperSpeed(wrapper),
+    wrapperSourceStart(wrapper) + (parentFrame - wrapper.from) * wrapperSpeed(wrapper) * fpsRatio,
   )
   return Math.max(0, Math.min(maxLocal, mapped))
 }
@@ -289,6 +297,8 @@ function resolveParentFrameFromCompositeLocal(
   localFrame: number,
   selectedItemIds: readonly string[],
   savedParentFrame: number,
+  parentFps: number,
+  compositionFps: number,
 ): number | null {
   const wrapper = findSyncedCompositeWrapper(
     parentItems,
@@ -297,9 +307,10 @@ function resolveParentFrameFromCompositeLocal(
     savedParentFrame,
   )
   if (!wrapper || hasActiveTimeRemap(wrapper, parentKeyframesByItemId)) return null
+  const fpsRatio = parentFps > 0 && compositionFps > 0 ? parentFps / compositionFps : 1
   const maxGlobal = wrapper.from + Math.max(0, wrapper.durationInFrames - 1)
   const mapped = Math.round(
-    wrapper.from + (localFrame - wrapperSourceStart(wrapper)) / wrapperSpeed(wrapper),
+    wrapper.from + ((localFrame - wrapperSourceStart(wrapper)) * fpsRatio) / wrapperSpeed(wrapper),
   )
   return Math.max(wrapper.from, Math.min(maxGlobal, mapped))
 }
@@ -317,12 +328,17 @@ export const useCompositionNavigationStore = create<
   enterComposition: (compositionId, label, entryItemId) => {
     usePlaybackStore.getState().pause()
 
+    const initial = get()
+    if (initial.breadcrumbs.length >= MAX_DEPTH) return
+    if (initial.activeCompositionId === compositionId) return
+    if (initial.breadcrumbs.some((b) => b.compositionId === compositionId)) return
+    if (!useCompositionsStore.getState().getComposition(compositionId)) return
+
+    beforeNavigationAbort?.()
+
     const state = get()
-
     if (state.breadcrumbs.length >= MAX_DEPTH) return
-
     if (state.activeCompositionId === compositionId) return
-
     if (state.breadcrumbs.some((b) => b.compositionId === compositionId)) return
 
     if (state.activeCompositionId !== null) {
@@ -359,6 +375,12 @@ export const useCompositionNavigationStore = create<
   exitComposition: () => {
     usePlaybackStore.getState().pause()
 
+    const initial = get()
+    if (initial.breadcrumbs.length <= 1) return
+    if (initial.stashStack.length === 0) return
+
+    beforeNavigationAbort?.()
+
     const state = get()
     if (state.breadcrumbs.length <= 1) return
     if (state.stashStack.length === 0) return
@@ -385,9 +407,14 @@ export const useCompositionNavigationStore = create<
   navigateTo: (index) => {
     usePlaybackStore.getState().pause()
 
+    const initial = get()
+    if (index < 0 || index >= initial.breadcrumbs.length) return
+    if (index === initial.breadcrumbs.length - 1) return
+
+    beforeNavigationAbort?.()
+
     const state = get()
     if (index < 0 || index >= state.breadcrumbs.length) return
-
     if (index === state.breadcrumbs.length - 1) return
 
     if (state.activeCompositionId !== null) {
@@ -415,6 +442,7 @@ export const useCompositionNavigationStore = create<
 
   resetToRoot: () => {
     usePlaybackStore.getState().pause()
+    beforeNavigationAbort?.()
 
     while (get().breadcrumbs.length > 1) {
       get().exitComposition()
@@ -440,6 +468,18 @@ export const useCompositionNavigationStore = create<
 
   switchToSequence: (sequenceId) => {
     usePlaybackStore.getState().pause()
+
+    const initial = get()
+    const initialTabId = getActiveTabId(initial.breadcrumbs)
+    if (
+      initialTabId === sequenceId &&
+      (sequenceId === null || initial.mainHolder !== null) &&
+      initial.breadcrumbs.length <= 1
+    ) {
+      return
+    }
+
+    beforeNavigationAbort?.()
 
     const state = get()
     const currentTabId = getActiveTabId(state.breadcrumbs)
@@ -472,6 +512,7 @@ export const useCompositionNavigationStore = create<
     const outgoingSelection = useSelectionStore.getState().selectedItemIds
     const outgoingItems = useItemsStore.getState().items
     const outgoingKeyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+    const timelineFps = useTimelineSettingsStore.getState().fps
     const outgoingComp =
       currentTabId !== null
         ? useCompositionsStore.getState().getComposition(currentTabId)
@@ -480,6 +521,7 @@ export const useCompositionNavigationStore = create<
       sequenceId !== null
         ? useCompositionsStore.getState().getComposition(sequenceId)
         : undefined
+    const parentFps = outgoingComp?.fps ?? timelineFps
     const syncedLocalFrame =
       sequenceId !== null && targetComp?.editorKind === 'composite-2d'
         ? resolveCompositeLocalFrameFromParent(
@@ -489,6 +531,8 @@ export const useCompositionNavigationStore = create<
             targetComp.durationInFrames,
             outgoingFrame,
             outgoingSelection,
+            parentFps,
+            targetComp.fps,
           )
         : null
 
@@ -521,6 +565,11 @@ export const useCompositionNavigationStore = create<
       usePlaybackStore.getState().setCurrentFrame(syncedLocalFrame)
     } else if (currentTabId !== null && outgoingComp?.editorKind === 'composite-2d') {
       const destState = useItemsStore.getState()
+      const destComp =
+        sequenceId !== null
+          ? useCompositionsStore.getState().getComposition(sequenceId)
+          : undefined
+      const destParentFps = destComp?.fps ?? useTimelineSettingsStore.getState().fps
       const syncedParentFrame = resolveParentFrameFromCompositeLocal(
         destState.items,
         useKeyframesStore.getState().keyframesByItemId,
@@ -528,6 +577,8 @@ export const useCompositionNavigationStore = create<
         outgoingFrame,
         useSelectionStore.getState().selectedItemIds,
         usePlaybackStore.getState().currentFrame,
+        destParentFps,
+        outgoingComp.fps,
       )
       if (syncedParentFrame !== null) {
         usePlaybackStore.getState().setCurrentFrame(syncedParentFrame)

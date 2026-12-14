@@ -10,7 +10,12 @@ import {
 } from '../../stores/items-store-indexes'
 import { useKeyframesStore } from '../../stores/keyframes-store'
 import { useCompositionsStore } from '../../stores/compositions-store'
-import { resolveSingleVideoMotionDelegate } from '../../stores/actions/edit/motion-speed-sync'
+import { useCompositionNavigationStore } from '../../stores/composition-navigation-store'
+import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
+import {
+  countVisualCompositionWrappers,
+  resolveSingleVideoMotionDelegate,
+} from '../../stores/actions/edit/motion-speed-sync'
 import {
   type TimelineItemOverlay,
   useTimelineItemOverlayStore,
@@ -139,6 +144,17 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
     [item.type],
   )
 
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const timelineFps = useTimelineSettingsStore((s) => s.fps)
+  const compositionId = item.type === 'composition' ? item.compositionId : null
+  const compositionWrapperCount = useItemsStore(
+    useCallback(
+      (s) =>
+        compositionId !== null ? countVisualCompositionWrappers(s.items, compositionId) : 0,
+      [compositionId],
+    ),
+  )
+
   const delegatedSpeed = useCompositionsStore(
     useCallback(
       (s) => {
@@ -147,10 +163,15 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
           item,
           s.compositionById,
           itemKeyframes ? { [item.id]: itemKeyframes } : {},
+          {
+            activeCompositionId,
+            timelineFps,
+            wrapperCount: compositionWrapperCount,
+          },
         )
         return delegate ? (delegate.videoItem.speed ?? 1) : undefined
       },
-      [item, itemKeyframes],
+      [item, itemKeyframes, activeCompositionId, timelineFps, compositionWrapperCount],
     ),
   )
 

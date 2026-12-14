@@ -287,6 +287,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/services/media-transcription-service.test.ts` | `v2` | Vitest specs for native transcription: words and silences kept, download and over-budget prompts, cancel |
 | `desktop/packages/editor-ui/src/features/media-library/utils/caption-colours.test.ts` | `v2` | Vitest contract that every caption style gives colours the engine's project reader takes |
 | `desktop/packages/editor-ui/src/features/editor/deps/transcription-prompt-host.ts` | `v2` | editor-side import of the transcription prompt host |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/motion-speed-ripple.ts` | `v2` | pure cumulative wrapper rescaling and ripple planner matching Rust rate-stretch semantics |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/motion-speed-sync.ts` | `v2` | single-video Motion composition speed delegation and cross-scope duration/wrapper sync |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/motion-speed-sync.test.ts` | `v2` | Vitest specs for bidirectional Motion/Edit speed sync and multi-layer fallback |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/range-removal-actions.test.ts` | `v2` | Vitest specs for cutting source ranges through the engine's `deleteSourceRanges` (one dispatch per clip, refusals, partial results) |
@@ -351,7 +352,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-color.test.ts` | `v2` | Vitest spec: the working format and colour management reach the snapshot a reopened project opens its session from |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store-transactions.ts` | `v2` | owned, idempotent session transaction handles (`openTransaction`, `runInTransaction`, `abortInteractiveTransactions`) |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-keyframe-transaction-regression.test.ts` | `v2` | Vitest specs for owned transaction handles, dopesheet scrub leaks, undo/emptyStack reconciliation, deleted active composition fallback, and live keyframe preview patches |
-| `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-dopesheet-value-preview.ts` | `v2` | live scalar and vector property preview helper for Compose dopesheet value scrubbing |
+| `desktop/packages/editor-ui/src/features/editor/components/compose-workspace/motion-dopesheet-value-preview.ts` | `freecut` | live scalar and vector property preview helper extracted alongside selection helpers from `motion-dopesheet-content.tsx` |
 | `desktop/packages/editor-ui/src/features/export/utils/export-subtitles.test.ts` | `v2` | Vitest spec: subtitle export modes, transcript captions left out of off and sidecar exports, sidecar file name |
 | `desktop/packages/editor-ui/src/features/export/utils/export-preflight.test.ts` | `v2` | Vitest specs for native export preflight codec validation and readiness |
 | `desktop/packages/editor-ui/src/features/export/utils/smart-copy-mix-routing.test.ts` | `v2` | Vitest spec: smart copy re-encodes tracks the mixer pans, routes, sends or automates |

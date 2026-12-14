@@ -27,7 +27,11 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
         .chain(controllers.iter().map(|c| (&c.id, &c.track_id)))
         .chain(adjustments.iter().map(|a| (&a.id, &a.track_id)))
         .chain(audio.iter().map(|a| (&a.id, &a.track_id)));
+    let mut seen_item_ids = HashSet::new();
     for (id, track_id) in placed {
+        if !seen_item_ids.insert(id.as_str()) {
+            return Err(refuse(format!("{what} has duplicate item id `{id}`")));
+        }
         if !tracks.iter().any(|t| &t.id == track_id) {
             return Err(refuse(format!(
                 "the item `{id}` is on a track {what} does not have"

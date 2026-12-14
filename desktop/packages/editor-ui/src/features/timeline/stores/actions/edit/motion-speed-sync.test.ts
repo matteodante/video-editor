@@ -15,8 +15,9 @@ import {
   resetTimelineCompositionTestState,
   resetTimelineItemsTestState,
 } from '../../../test-helpers'
-import { resetSpeedWithRipple, setItemsSpeed } from './rate-stretch-actions'
+import { rateStretchItem, resetSpeedWithRipple, setItemsSpeed } from './rate-stretch-actions'
 import {
+  buildCompositionWrapperDurationPatches,
   resolveEffectiveItemSpeed,
   resolveSingleVideoMotionDelegate,
 } from './motion-speed-sync'
@@ -277,6 +278,11 @@ describe('Motion <-> Edit playback speed sync', () => {
         editWrapper,
         useCompositionsStore.getState().compositionById,
         useKeyframesStore.getState().keyframesByItemId,
+        {
+          activeCompositionId: null,
+          timelineFps: 60,
+          items: useItemsStore.getState().items,
+        },
       ),
     ).toBe(1.5)
   })
@@ -373,17 +379,307 @@ describe('Motion <-> Edit playback speed sync', () => {
     const trimmedWrapper = makeCompWrapper({ durationInFrames: 400, sourceDuration: 1643 })
     useItemsStore.getState().setItems([trimmedWrapper])
     await setItemsSpeed(['root-comp-v1'], 0.5)
-    const trimmedPatchCmd = (sent[1] as Extract<EditorCommand, { op: 'batch' }>).commands.find(
+    expect(sent[1]).toMatchObject({
+      op: 'rateStretch',
+      composition_id: undefined,
+      targets: [
+        expect.objectContaining({
+          item_id: 'root-comp-v1',
+          new_speed: 0.5,
+          new_duration: 800,
+        }),
+      ],
+    })
+  })
+
+  it('falls back to direct rateStretch in Edit for split, head-trimmed, tail-trimmed, secondary-sequence, and mismatched-FPS wrappers', async () => {
+    const comp = makeCompositeComp({
+      fps: 30,
+      durationInFrames: 200,
+      items: [
+        makeVideo({
+          durationInFrames: 200,
+          sourceStart: 0,
+          sourceEnd: 200,
+          sourceDuration: 200,
+          sourceFps: 30,
+          speed: 1,
+        }),
+      ],
+    })
+    useTimelineSettingsStore.getState().setFps(30)
+    const rootTracks = [makeTrack('root-v1', 'video', 0)]
+    useItemsStore.getState().setTracks(rootTracks)
+    useCompositionsStore.getState().setCompositions([comp])
+
+    const w1 = makeCompWrapper({
+      id: 'w1',
+      from: 0,
+      durationInFrames: 100,
+      sourceStart: 0,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    const w2 = makeCompWrapper({
+      id: 'w2',
+      from: 100,
+      durationInFrames: 100,
+      sourceStart: 100,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    useItemsStore.getState().setItems([w1, w2])
+    const sent = installCommandSpy()
+    await setItemsSpeed(['w2'], 2)
+    expect(sent[0]).toMatchObject({
+      op: 'rateStretch',
+      composition_id: undefined,
+      targets: [expect.objectContaining({ item_id: 'w2', new_duration: 50, new_speed: 2 })],
+    })
+
+    const headTrimmed = makeCompWrapper({
+      id: 'w-head',
+      from: 0,
+      durationInFrames: 140,
+      sourceStart: 60,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    useItemsStore.getState().setItems([headTrimmed])
+    await setItemsSpeed(['w-head'], 2)
+    expect(sent[1]).toMatchObject({
+      op: 'rateStretch',
+      composition_id: undefined,
+      targets: [expect.objectContaining({ item_id: 'w-head', new_duration: 70, new_speed: 2 })],
+    })
+
+    const fullWrapper = makeCompWrapper({
+      id: 'w-full',
+      from: 0,
+      durationInFrames: 200,
+      sourceStart: 0,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    expect(
+      resolveSingleVideoMotionDelegate(
+        fullWrapper,
+        useCompositionsStore.getState().compositionById,
+        {},
+        { activeCompositionId: 'seq-2', timelineFps: 30, items: [fullWrapper] },
+      ),
+    ).toBeNull()
+    expect(
+      resolveSingleVideoMotionDelegate(
+        fullWrapper,
+        useCompositionsStore.getState().compositionById,
+        {},
+        { activeCompositionId: null, timelineFps: 60, items: [fullWrapper] },
+      ),
+    ).toBeNull()
+  })
+
+  it('rescales split, head-trimmed, tail-trimmed, and mismatched-FPS root wrappers proportionally when changed from Motion', () => {
+    const rootTracks = [makeTrack('root-v1', 'video', 0)]
+    const headTrimmed = makeCompWrapper({
+      id: 'w-head',
+      from: 0,
+      durationInFrames: 140,
+      sourceStart: 60,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    const fastPatches = buildCompositionWrapperDurationPatches({
+      rootItems: [headTrimmed],
+      rootTracks,
+      compositionId: 'comp-1',
+      oldCompDuration: 200,
+      nextCompDuration: 100,
+      compFps: 30,
+      rootFps: 30,
+      rippleMode: 'growthOnly',
+    })
+    expect(fastPatches).toEqual([
+      { id: 'w-head', durationInFrames: 70, sourceDuration: 100, sourceStart: 30 },
+    ])
+
+    const slowPatches = buildCompositionWrapperDurationPatches({
+      rootItems: [headTrimmed],
+      rootTracks,
+      compositionId: 'comp-1',
+      oldCompDuration: 200,
+      nextCompDuration: 400,
+      compFps: 30,
+      rootFps: 30,
+      rippleMode: 'growthOnly',
+    })
+    expect(slowPatches).toEqual([
+      { id: 'w-head', durationInFrames: 280, sourceDuration: 400, sourceStart: 120 },
+    ])
+
+    const splitA = makeCompWrapper({
+      id: 'w1',
+      from: 0,
+      durationInFrames: 100,
+      sourceStart: 0,
+      sourceDuration: 200,
+      linkedGroupId: undefined,
+    })
+    const splitB = makeCompWrapper({
+      id: 'w2',
+      from: 100,
+      durationInFrames: 100,
+      sourceStart: 100,
+      sourceDuration: 200,
+      linkedGroupId: undefined,
+    })
+    const tail = makeVideo({ id: 'tail', trackId: 'root-v1', from: 200, durationInFrames: 100 })
+    const splitSlow = buildCompositionWrapperDurationPatches({
+      rootItems: [splitA, splitB, tail],
+      rootTracks,
+      compositionId: 'comp-1',
+      oldCompDuration: 200,
+      nextCompDuration: 400,
+      compFps: 30,
+      rootFps: 30,
+      rippleMode: 'growthOnly',
+    })
+    expect(splitSlow).toEqual([
+      { id: 'w1', durationInFrames: 200, sourceDuration: 400 },
+      { id: 'w2', durationInFrames: 200, sourceDuration: 400, sourceStart: 200, from: 200 },
+      { id: 'tail', from: 400 },
+    ])
+
+    const fpsWrapper = makeCompWrapper({
+      id: 'w-fps',
+      from: 0,
+      durationInFrames: 100,
+      sourceStart: 0,
+      sourceDuration: 200,
+      sourceFps: 60,
+      linkedGroupId: undefined,
+    })
+    const fpsPatches = buildCompositionWrapperDurationPatches({
+      rootItems: [fpsWrapper],
+      rootTracks,
+      compositionId: 'comp-1',
+      oldCompDuration: 200,
+      nextCompDuration: 100,
+      compFps: 60,
+      rootFps: 30,
+      rippleMode: 'growthOnly',
+    })
+    expect(fpsPatches).toEqual([{ id: 'w-fps', durationInFrames: 50, sourceDuration: 100 }])
+  })
+
+  it('accumulates downstream ripples across multi-selected Motion clips and shifts upstream clips on left-handle rate stretch', async () => {
+    useTimelineSettingsStore.getState().setFps(30)
+    const comp1 = makeCompositeComp({
+      id: 'comp-1',
+      fps: 30,
+      durationInFrames: 200,
+      items: [
+        makeVideo({
+          id: 'iv1',
+          durationInFrames: 200,
+          sourceStart: 0,
+          sourceEnd: 200,
+          sourceDuration: 200,
+          sourceFps: 30,
+          speed: 1,
+        }),
+      ],
+    })
+    const comp2 = makeCompositeComp({
+      id: 'comp-2',
+      fps: 30,
+      durationInFrames: 200,
+      items: [
+        makeVideo({
+          id: 'iv2',
+          durationInFrames: 200,
+          sourceStart: 0,
+          sourceEnd: 200,
+          sourceDuration: 200,
+          sourceFps: 30,
+          speed: 1,
+        }),
+      ],
+    })
+    const rootTracks = [makeTrack('root-v1', 'video', 0)]
+    const w1 = makeCompWrapper({
+      id: 'w1',
+      compositionId: 'comp-1',
+      from: 0,
+      durationInFrames: 200,
+      sourceStart: 0,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    const w2 = makeCompWrapper({
+      id: 'w2',
+      compositionId: 'comp-2',
+      from: 200,
+      durationInFrames: 200,
+      sourceStart: 0,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    const tail = makeVideo({ id: 'tail', trackId: 'root-v1', from: 400, durationInFrames: 200 })
+
+    useItemsStore.getState().setTracks(rootTracks)
+    useItemsStore.getState().setItems([w1, w2, tail])
+    useCompositionsStore.getState().setCompositions([comp1, comp2])
+
+    const sent = installCommandSpy()
+    await setItemsSpeed(['w1', 'w2'], 0.5)
+    const batch = sent[0] as Extract<EditorCommand, { op: 'batch' }>
+    const patchCmd = batch.commands.find(
       (c): c is Extract<EditorCommand, { op: 'patchItems' }> => c.op === 'patchItems',
     )!
-    const trimmedPatches = JSON.parse(trimmedPatchCmd.patches_json) as Array<{
+    const patches = JSON.parse(patchCmd.patches_json) as Array<{
       id: string
+      from?: number
       durationInFrames?: number
-      sourceDuration?: number
     }>
-    expect(trimmedPatches).toEqual([
-      { id: 'root-comp-v1', durationInFrames: 400, sourceDuration: 3288 },
-    ])
+    expect(patches.find((p) => p.id === 'w1')).toMatchObject({ durationInFrames: 400 })
+    expect(patches.find((p) => p.id === 'w2')).toMatchObject({ from: 400, durationInFrames: 400 })
+    expect(patches.find((p) => p.id === 'tail')).toMatchObject({ from: 800 })
+
+    const prev = makeVideo({ id: 'prev', trackId: 'root-v1', from: 50, durationInFrames: 100 })
+    const rightW = makeCompWrapper({
+      id: 'w-left-drag',
+      compositionId: 'comp-1',
+      from: 150,
+      durationInFrames: 200,
+      sourceStart: 0,
+      sourceDuration: 200,
+      sourceFps: 30,
+      linkedGroupId: undefined,
+    })
+    useItemsStore.getState().setItems([prev, rightW])
+    await rateStretchItem('w-left-drag', 100, 250, 0.8)
+    const leftBatch = sent[1] as Extract<EditorCommand, { op: 'batch' }>
+    const leftPatchCmd = leftBatch.commands.find(
+      (c): c is Extract<EditorCommand, { op: 'patchItems' }> => c.op === 'patchItems',
+    )!
+    const leftPatches = JSON.parse(leftPatchCmd.patches_json) as Array<{
+      id: string
+      from?: number
+      durationInFrames?: number
+    }>
+    expect(leftPatches.find((p) => p.id === 'prev')).toMatchObject({ from: 0 })
+    expect(leftPatches.find((p) => p.id === 'w-left-drag')).toMatchObject({
+      from: 100,
+      durationInFrames: 250,
+    })
   })
 
   it('rate-stretches multi-layer or non-unit-speed compositions directly without delegating', async () => {
@@ -413,6 +709,7 @@ describe('Motion <-> Edit playback speed sync', () => {
         rootWrapper,
         useCompositionsStore.getState().compositionById,
         useKeyframesStore.getState().keyframesByItemId,
+        { activeCompositionId: null, timelineFps: 60, items: [rootWrapper, rootAudio] },
       ),
     ).toBeNull()
 

@@ -51,21 +51,25 @@ function stepHistory(count: number, remaining: () => number, move: () => void): 
 export function createHistoryApi(): HistoryApi {
   return {
     undo(steps = 1) {
+      const requested = requireSteps(steps, 'history.undo')
+      if (useSessionStore.getState().transactionDepth > 0) return 0
       return stepHistory(
-        requireSteps(steps, 'history.undo'),
+        requested,
         () => useSessionStore.getState().undoDepth,
         () => {
-          void useSessionStore.getState().undo()
+          void useSessionStore.getState().undo().catch(() => {})
         },
       )
     },
 
     redo(steps = 1) {
+      const requested = requireSteps(steps, 'history.redo')
+      if (useSessionStore.getState().transactionDepth > 0) return 0
       return stepHistory(
-        requireSteps(steps, 'history.redo'),
+        requested,
         () => useSessionStore.getState().redoDepth,
         () => {
-          void useSessionStore.getState().redo()
+          void useSessionStore.getState().redo().catch(() => {})
         },
       )
     },

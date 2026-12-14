@@ -7,7 +7,10 @@ import {
   type SessionBridge,
   type SessionDelta,
 } from '@editor/host-bridge'
-import { registerSessionContextSync } from './composition-navigation-store'
+import {
+  registerBeforeNavigationAbort,
+  registerSessionContextSync,
+} from './composition-navigation-store'
 import { useEditorStore } from '@/shared/state/editor'
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
@@ -753,9 +756,8 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
   }
 })
 
-registerSessionContextSync((compositionId) => {
-  useSessionStore.getState().setActiveContext(compositionId)
-})
+registerBeforeNavigationAbort(() => useSessionStore.getState().abortInteractiveTransactions('context-switch'))
+registerSessionContextSync((compositionId) => useSessionStore.getState().setActiveContext(compositionId))
 
 let lastObservedWorkspace = useEditorStore.getState().workspace
 useEditorStore.subscribe((state) => {
@@ -764,20 +766,9 @@ useEditorStore.subscribe((state) => {
   useSessionStore.getState().abortInteractiveTransactions('workspace-switch')
 })
 
-/** Monotonic counter bumped whenever any session mutation, undo, redo, or recovery begins. */
-export function getSessionMutationEpoch(): number {
-  return runtime.mutationEpoch
-}
-
-/** Monotonic counter bumped whenever a session is opened or reset for a project lifecycle change. */
-export function getSessionGeneration(): number {
-  return runtime.sessionGeneration
-}
-
-/** True when the UI stores have not yet re-projected the latest authoritative Rust session state. */
-export function isTimelineProjectionStale(): boolean {
-  return runtime.projectionStale
-}
+export const getSessionMutationEpoch = (): number => runtime.mutationEpoch
+export const getSessionGeneration = (): number => runtime.sessionGeneration
+export const isTimelineProjectionStale = (): boolean => runtime.projectionStale
 
 /**
  * Waits for every queued session command and stale re-projection to settle before saving or

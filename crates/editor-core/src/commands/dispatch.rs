@@ -423,6 +423,25 @@ pub(crate) fn collect_command_scopes(
     }
 }
 
+pub(crate) fn collect_direct_item_scopes(cmd: &Command, out: &mut Vec<Option<String>>) {
+    match cmd {
+        Command::Batch { commands, .. } => {
+            for sub in commands {
+                collect_direct_item_scopes(sub, out);
+            }
+        }
+        Command::UpdateComposition { .. }
+        | Command::UpsertComposition { .. }
+        | Command::DeleteComposition { .. } => {}
+        _ => {
+            let scope = cmd.composition_id().map(str::to_owned);
+            if !out.contains(&scope) {
+                out.push(scope);
+            }
+        }
+    }
+}
+
 pub fn apply_compat_json_patch_preview(
     project: &Project,
     patch_json: &str,

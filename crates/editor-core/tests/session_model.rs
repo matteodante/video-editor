@@ -1781,3 +1781,206 @@ fn remaining_mutators_validate_timeline_invariants_and_roll_back_cleanly() {
         2,
     );
 }
+
+#[test]
+fn interleaved_cross_scope_undo_refuses_until_newer_scope_change_is_undone_and_never_duplicates_ids()
+ {
+    let doc = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-xscope-undo",
+        "name": "CrossScopeUndo",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+            "items": [
+                {
+                    "id": "w1",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                },
+                {
+                    "id": "tail",
+                    "type": "image",
+                    "trackId": "t0",
+                    "from": 200,
+                    "durationInFrames": 200,
+                    "mediaId": "m-tail"
+                }
+            ],
+            "compositions": [
+                {
+                    "id": "c1",
+                    "name": "Comp 1",
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "durationInFrames": 200,
+                    "tracks": [{ "id": "ct0", "order": 0, "visible": true }],
+                    "items": [
+                        {
+                            "id": "inner-v",
+                            "type": "video",
+                            "trackId": "ct0",
+                            "from": 0,
+                            "durationInFrames": 200,
+                            "mediaId": "m-inner",
+                            "sourceStart": 0,
+                            "sourceEnd": 200,
+                            "sourceDuration": 200,
+                            "sourceFps": 30,
+                            "speed": 1
+                        }
+                    ]
+                }
+            ]
+        }
+    }"#;
+    let mut session = Session::from_json(doc, 1).expect("parse fixture");
+
+    session
+        .apply(
+            Command::Batch {
+                composition_id: Some("c1".into()),
+                cross_scope: true,
+                commands: vec![
+                    Command::RateStretch {
+                        composition_id: Some("c1".into()),
+                        targets: vec![editor_core::commands::RateStretchTarget {
+                            item_id: "inner-v".into(),
+                            new_from: 0,
+                            new_duration: 400,
+                            new_speed: 0.5,
+                            linked_item_ids: Some(vec![]),
+                            keep_speed_curve: false,
+                        }],
+                        ripple_mode: editor_core::commands::RateStretchRippleMode::Always,
+                        locked_track_ids: vec![],
+                    },
+                    Command::UpdateComposition {
+                        composition_id: Some("c1".into()),
+                        id: "c1".into(),
+                        duration_in_frames: Some(400),
+                        width: None,
+                        height: None,
+                        fps: None,
+                        background: None,
+                    },
+                    Command::PatchItems {
+                        composition_id: None,
+                        patches_json: r#"[{"id":"w1","durationInFrames":400,"sourceDuration":400},{"id":"tail","from":400}]"#.into(),
+                        repair_transitions: false,
+                    },
+                ],
+            },
+            None,
+        )
+        .expect("cross-scope motion 0.5x");
+
+    session
+        .apply(
+            Command::RemoveItems {
+                composition_id: None,
+                item_ids: vec!["tail".into()],
+                repair_transitions: false,
+            },
+            None,
+        )
+        .expect("delete tail in root");
+
+    let err = session
+        .undo(Some("c1"))
+        .expect_err("out-of-order motion undo must be refused while root has newer edit");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+    assert_eq!(session.undo_depth(Some("c1")), 1);
+    assert_eq!(
+        session
+            .project()
+            .timeline
+            .layers()
+            .iter()
+            .filter(|l| l.id == "tail")
+            .count(),
+        0
+    );
+
+    session.undo(None).expect("undo root delete first");
+    assert_eq!(
+        session
+            .project()
+            .timeline
+            .layers()
+            .iter()
+            .filter(|l| l.id == "tail")
+            .count(),
+        1
+    );
+
+    session
+        .undo(Some("c1"))
+        .expect("motion undo now succeeds cleanly");
+    assert_eq!(
+        session
+            .project()
+            .timeline
+            .layers()
+            .iter()
+            .filter(|l| l.id == "tail")
+            .count(),
+        1
+    );
+    let tail = session
+        .project()
+        .timeline
+        .layers()
+        .iter()
+        .find(|l| l.id == "tail")
+        .expect("tail restored");
+    assert_eq!(tail.from, 200);
+    assert_eq!(session.redo_depth(None), 0);
+    Project::parse(&session.to_json().expect("json")).expect("round-trip clean");
+
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: None,
+                item_id: "tail".into(),
+                new_from: 250,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("diverge root after motion undo");
+    let redo_err = session
+        .redo(Some("c1"))
+        .expect_err("cross-scope redo must be refused once root diverged");
+    assert!(matches!(redo_err, SessionError::Invalid { .. }));
+    assert_eq!(session.redo_depth(Some("c1")), 1);
+}
+
+#[test]
+fn project_parse_rejects_duplicate_item_ids() {
+    let dup_json = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-dup",
+        "name": "Dup",
+        "metadata": { "width": 320, "height": 180, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+            "items": [
+                { "id": "same", "type": "image", "trackId": "t0", "from": 0, "durationInFrames": 30, "mediaId": "m1" },
+                { "id": "same", "type": "image", "trackId": "t0", "from": 30, "durationInFrames": 30, "mediaId": "m2" }
+            ]
+        }
+    }"#;
+    let err = Project::parse(dup_json).expect_err("duplicate item id must be rejected");
+    assert!(err.0.contains("duplicate item id `same`"), "got: {}", err.0);
+}

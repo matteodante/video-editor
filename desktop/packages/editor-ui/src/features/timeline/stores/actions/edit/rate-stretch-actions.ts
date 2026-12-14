@@ -40,6 +40,7 @@ export async function rateStretchItems(
   if (targets.length === 0) return
   const { items, tracks } = useItemsStore.getState()
   const activeCompId = getActiveSessionCompositionId() ?? null
+  const transitionsBefore = useTransitionsStore.getState().transitions
   const plan = buildMotionSyncedRateStretchCommand({
     activeCompId,
     items,
@@ -48,8 +49,9 @@ export async function rateStretchItems(
     rippleMode,
     linkedEnabled: isLinkedSelectionEnabled(),
     lockedTrackIds: lockedTrackIds(),
+    timelineFps: useTimelineSettingsStore.getState().fps,
+    transitions: transitionsBefore,
   })
-  const transitionsBefore = useTransitionsStore.getState().transitions
   try {
     const delta = await useSessionStore.getState().dispatchCommand(plan.command, meta)
     if (!delta) return
@@ -169,6 +171,11 @@ function buildResetSpeedTarget(
           item,
           useCompositionsStore.getState().compositionById,
           useKeyframesStore.getState().keyframesByItemId,
+          {
+            activeCompositionId: getActiveSessionCompositionId() ?? null,
+            timelineFps: fps,
+            items,
+          },
         )
       : null
   const currentSpeed = delegate ? delegate.videoItem.speed || 1 : item.speed || 1

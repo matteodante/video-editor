@@ -10,47 +10,41 @@ import type {
   TimelineTrack,
   VideoItem,
 } from '@/types/timeline'
-import type { ItemKeyframes } from '@/types/keyframe'
+import type { Transition } from '@/types/transition'
 import { useCompositionsStore, type SubComposition } from '../../compositions-store'
 import { useCompositionNavigationStore } from '../../composition-navigation-store'
 import { useKeyframesStore } from '../../keyframes-store'
+import { useTimelineSettingsStore } from '../../timeline-settings-store'
+import { useTransitionsStore } from '../../transitions-store'
 import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
 import { serializeItemPatchesForSession, type ItemPatchEntry } from '../shared'
-import { expandItemIdsWithAttachedCaptions, getLinkedItemIds } from '../../../utils/linked-items'
 import { sourceToTimelineFrames, timelineToSourceFrames } from '../../../utils/source-calculations'
+import {
+  hasActiveTimeRemapOnItem,
+  planWrapperPatchesAndRipples,
+  type KeyframesLookup,
+  type PrimaryWrapperOverride,
+  type WrapperStretchUpdate,
+} from './motion-speed-ripple'
 
 const SPEED_TOLERANCE = 0.01
+const FPS_TOLERANCE = 1e-3
 const DURATION_MATCH_TOLERANCE_FRAMES = 2
 const MIN_SPEED = 0.1
 const MAX_SPEED = 10.0
 
-type KeyframesLookup =
-  | ReadonlyMap<string, ItemKeyframes | null | undefined>
-  | Record<string, ItemKeyframes | undefined>
+export { hasActiveTimeRemapOnItem }
+
+export interface MotionDelegateContext {
+  readonly activeCompositionId: string | null
+  readonly timelineFps: number
+  readonly items?: readonly TimelineItem[]
+  readonly wrapperCount?: number
+}
 
 export interface SingleVideoMotionDelegate {
   readonly composition: SubComposition
   readonly videoItem: VideoItem
-}
-
-function readItemKeyframes(
-  lookup: KeyframesLookup,
-  itemId: string,
-): ItemKeyframes | null | undefined {
-  if (lookup instanceof Map) return lookup.get(itemId)
-  return (lookup as Record<string, ItemKeyframes | undefined>)[itemId]
-}
-
-export function hasActiveTimeRemapOnItem(
-  item: TimelineItem,
-  keyframesByItemId: KeyframesLookup,
-): boolean {
-  if (item.type !== 'composition') return false
-  if (item.timeRemap !== undefined) return true
-  const entry = readItemKeyframes(keyframesByItemId, item.id)
-  return Boolean(
-    entry?.properties.some((prop) => prop.property === 'timeRemap' && prop.keyframes.length > 0),
-  )
 }
 
 export function findSoleVisualVideoInComposition(
@@ -65,16 +59,48 @@ export function findSoleVisualVideoInComposition(
   return sole
 }
 
+export function countVisualCompositionWrappers(
+  items: readonly TimelineItem[],
+  compositionId: string,
+): number {
+  let count = 0
+  for (const item of items) {
+    if (item.type === 'composition' && item.compositionId === compositionId) {
+      count += 1
+    }
+  }
+  return count
+}
+
 export function resolveSingleVideoMotionDelegate(
   item: TimelineItem,
   compositionById: Record<string, SubComposition>,
   keyframesByItemId: KeyframesLookup,
+  context: MotionDelegateContext,
 ): SingleVideoMotionDelegate | null {
+  if (context.activeCompositionId !== null) return null
   if (item.type !== 'composition') return null
   const composition = compositionById[item.compositionId]
   if (!composition || composition.editorKind !== 'composite-2d') return null
+  if (Math.abs(composition.fps - context.timelineFps) > FPS_TOLERANCE) return null
   if (hasActiveTimeRemapOnItem(item, keyframesByItemId)) return null
   if (Math.abs((item.speed ?? 1) - 1) > SPEED_TOLERANCE) return null
+  const visualCount =
+    context.wrapperCount ??
+    (context.items ? countVisualCompositionWrappers(context.items, item.compositionId) : 1)
+  if (visualCount !== 1) return null
+  const sourceStart =
+    typeof item.sourceStart === 'number' && Number.isFinite(item.sourceStart) ? item.sourceStart : 0
+  if (Math.abs(sourceStart) > 0) return null
+  if (Math.abs(item.durationInFrames - composition.durationInFrames) > DURATION_MATCH_TOLERANCE_FRAMES) {
+    return null
+  }
+  if (
+    item.sourceEnd !== undefined &&
+    Math.abs(item.sourceEnd - composition.durationInFrames) > DURATION_MATCH_TOLERANCE_FRAMES
+  ) {
+    return null
+  }
   const videoItem = findSoleVisualVideoInComposition(composition.items)
   if (!videoItem) return null
   return { composition, videoItem }
@@ -84,8 +110,9 @@ export function resolveEffectiveItemSpeed(
   item: TimelineItem,
   compositionById: Record<string, SubComposition>,
   keyframesByItemId: KeyframesLookup,
+  context: MotionDelegateContext,
 ): number {
-  const delegate = resolveSingleVideoMotionDelegate(item, compositionById, keyframesByItemId)
+  const delegate = resolveSingleVideoMotionDelegate(item, compositionById, keyframesByItemId, context)
   if (delegate) return delegate.videoItem.speed ?? 1
   return item.speed ?? 1
 }
@@ -124,16 +151,6 @@ function resolveNextCompositionDuration(
   return currentCompDuration
 }
 
-function lockedTrackIdSet(tracks: readonly TimelineTrack[]): Set<string> {
-  return new Set(tracks.filter((track) => track.locked).map((track) => track.id))
-}
-
-interface PrimaryWrapperOverride {
-  readonly itemId: string
-  readonly newFrom: number
-  readonly linkedIds: ReadonlySet<string>
-}
-
 export function buildCompositionWrapperDurationPatches(params: {
   rootItems: readonly TimelineItem[]
   rootTracks: readonly TimelineTrack[]
@@ -141,127 +158,30 @@ export function buildCompositionWrapperDurationPatches(params: {
   oldCompDuration: number
   nextCompDuration: number
   rippleMode: RateStretchRippleModeCommand
+  compFps?: number
+  rootFps?: number
+  rootKeyframesByItemId?: KeyframesLookup
+  rootTransitions?: readonly Transition[]
   primaryWrapperOverride?: PrimaryWrapperOverride
 }): ItemPatchEntry[] {
-  const {
-    rootItems,
-    rootTracks,
-    compositionId,
-    oldCompDuration,
-    nextCompDuration,
-    rippleMode,
-    primaryWrapperOverride,
-  } = params
-  const wrappers = rootItems.filter(
-    (item) =>
-      item.compositionId === compositionId &&
-      (item.type === 'composition' || item.type === 'audio'),
-  )
-  if (wrappers.length === 0) return []
-
-  const lockedTracks = lockedTrackIdSet(rootTracks)
-  const wrapperIds = new Set(wrappers.map((item) => item.id))
-  const patchesById = new Map<string, ItemPatchEntry>()
-  const endShiftsByTrack = new Map<string, { oldEnd: number; nextEnd: number; delta: number }>()
-
-  for (const wrapper of wrappers) {
-    const wSpeed =
-      typeof wrapper.speed === 'number' && Number.isFinite(wrapper.speed) && wrapper.speed > 0
-        ? wrapper.speed
-        : 1
-    const wSourceStart =
-      typeof wrapper.sourceStart === 'number' && Number.isFinite(wrapper.sourceStart)
-        ? wrapper.sourceStart
-        : 0
-    const clampedSourceStart = Math.min(wSourceStart, Math.max(0, nextCompDuration - 1))
-    const oldFullDur = Math.max(1, Math.round(Math.max(1, oldCompDuration - wSourceStart) / wSpeed))
-    const newFullDur = Math.max(
-      1,
-      Math.round(Math.max(1, nextCompDuration - clampedSourceStart) / wSpeed),
-    )
-    const wasUntrimmed =
-      Math.abs(wrapper.durationInFrames - oldFullDur) <= DURATION_MATCH_TOLERANCE_FRAMES
-    const nextDuration = wasUntrimmed
-      ? newFullDur
-      : Math.min(wrapper.durationInFrames, newFullDur)
-    const isOverridden =
-      primaryWrapperOverride !== undefined &&
-      (wrapper.id === primaryWrapperOverride.itemId ||
-        primaryWrapperOverride.linkedIds.has(wrapper.id))
-    const nextFrom = isOverridden
-      ? Math.max(0, Math.round(primaryWrapperOverride.newFrom))
-      : wrapper.from
-
-    const patch: ItemPatchEntry = {
-      id: wrapper.id,
-      durationInFrames: nextDuration,
-      sourceDuration: nextCompDuration,
-      ...(clampedSourceStart !== wSourceStart ? { sourceStart: clampedSourceStart } : {}),
-      ...(nextFrom !== wrapper.from ? { from: nextFrom } : {}),
-    }
-    patchesById.set(wrapper.id, patch)
-
-    const oldEnd = wrapper.from + wrapper.durationInFrames
-    const nextEnd = nextFrom + nextDuration
-    const delta = nextEnd - oldEnd
-    if (delta !== 0 && !lockedTracks.has(wrapper.trackId)) {
-      const existing = endShiftsByTrack.get(wrapper.trackId)
-      if (!existing || Math.abs(delta) > Math.abs(existing.delta)) {
-        endShiftsByTrack.set(wrapper.trackId, { oldEnd, nextEnd, delta })
-      }
-    }
-  }
-
-  const shiftedIds = new Set<string>()
-  const mutableRootItems = [...rootItems]
-  for (const [trackId, shift] of endShiftsByTrack) {
-    const shouldRipple =
-      rippleMode === 'always'
-        ? shift.delta !== 0
-        : rippleMode === 'growthOnly'
-          ? shift.delta > 0
-          : shift.delta > 0 &&
-            rootItems.some(
-              (other) =>
-                other.trackId === trackId &&
-                !wrapperIds.has(other.id) &&
-                other.from >= shift.oldEnd &&
-                other.from < shift.nextEnd,
-            )
-    if (!shouldRipple) continue
-
-    for (const other of rootItems) {
-      if (other.trackId !== trackId || wrapperIds.has(other.id) || other.from < shift.oldEnd) {
-        continue
-      }
-      const groupIds = [
-        other.id,
-        ...expandItemIdsWithAttachedCaptions(mutableRootItems, getLinkedItemIds(mutableRootItems, other.id)),
-      ]
-      for (const candidateId of groupIds) {
-        if (wrapperIds.has(candidateId) || shiftedIds.has(candidateId)) continue
-        const candidate = rootItems.find((entry) => entry.id === candidateId)
-        if (!candidate || lockedTracks.has(candidate.trackId)) continue
-        shiftedIds.add(candidateId)
-        patchesById.set(candidateId, {
-          id: candidateId,
-          from: Math.max(0, Math.round(candidate.from + shift.delta)),
-        })
-      }
-    }
-  }
-
-  return [...patchesById.values()]
-}
-
-function mergePatchEntries(
-  base: Map<string, ItemPatchEntry>,
-  incoming: readonly ItemPatchEntry[],
-): void {
-  for (const entry of incoming) {
-    const prev = base.get(entry.id)
-    base.set(entry.id, prev ? { ...prev, ...entry } : entry)
-  }
+  const fps = params.rootFps ?? params.compFps ?? 30
+  return planWrapperPatchesAndRipples({
+    rootItems: params.rootItems,
+    rootTracks: params.rootTracks,
+    rootKeyframesByItemId: params.rootKeyframesByItemId ?? {},
+    rootTransitions: params.rootTransitions ?? [],
+    updates: [
+      {
+        compositionId: params.compositionId,
+        oldCompDuration: params.oldCompDuration,
+        nextCompDuration: params.nextCompDuration,
+        compFps: params.compFps ?? fps,
+        rootFps: params.rootFps ?? fps,
+        primaryWrapperOverride: params.primaryWrapperOverride,
+      },
+    ],
+    rippleMode: params.rippleMode,
+  }).patches
 }
 
 export interface MotionSyncedRateStretchPlan {
@@ -277,8 +197,12 @@ export function buildMotionSyncedRateStretchCommand(params: {
   rippleMode: RateStretchRippleModeCommand
   linkedEnabled: boolean
   lockedTrackIds: readonly string[]
+  timelineFps?: number
+  transitions?: readonly Transition[]
 }): MotionSyncedRateStretchPlan {
   const { activeCompId, items, tracks, targets, rippleMode, linkedEnabled, lockedTrackIds } = params
+  const timelineFps = params.timelineFps ?? useTimelineSettingsStore.getState().fps
+  const transitions = params.transitions ?? useTransitionsStore.getState().transitions
   const mutableItems = [...items]
   const resolveTargetLinks = (target: RateStretchTargetCommand): RateStretchTargetCommand => {
     if (target.linked_item_ids !== undefined) return target
@@ -324,14 +248,20 @@ export function buildMotionSyncedRateStretchCommand(params: {
           },
         ]
         const nav = useCompositionNavigationStore.getState()
-        const rootHolder = nav.mainHolder ?? nav.stashStack[0] ?? null
+        const rootHolder =
+          nav.mainHolder ?? (nav.stashStack[0]?.compositionId === null ? nav.stashStack[0] : null)
         if (rootHolder) {
+          const rootKeyframesMap = new Map(rootHolder.keyframes.map((k) => [k.itemId, k]))
           const rootPatches = buildCompositionWrapperDurationPatches({
             rootItems: rootHolder.items,
             rootTracks: rootHolder.tracks,
+            rootKeyframesByItemId: rootKeyframesMap,
+            rootTransitions: rootHolder.transitions,
             compositionId: activeCompId,
             oldCompDuration: activeComp.durationInFrames,
             nextCompDuration,
+            compFps: activeComp.fps,
+            rootFps: timelineFps,
             rippleMode: 'growthOnly',
           })
           if (rootPatches.length > 0) {
@@ -367,6 +297,11 @@ export function buildMotionSyncedRateStretchCommand(params: {
 
   const compositionById = useCompositionsStore.getState().compositionById
   const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+  const delegateContext: MotionDelegateContext = {
+    activeCompositionId: null,
+    timelineFps,
+    items,
+  }
   const delegated: Array<{
     item: CompositionItem
     target: RateStretchTargetCommand
@@ -378,7 +313,12 @@ export function buildMotionSyncedRateStretchCommand(params: {
   for (const target of targets) {
     const item = items.find((candidate) => candidate.id === target.item_id)
     if (item && item.type === 'composition') {
-      const delegate = resolveSingleVideoMotionDelegate(item, compositionById, keyframesByItemId)
+      const delegate = resolveSingleVideoMotionDelegate(
+        item,
+        compositionById,
+        keyframesByItemId,
+        delegateContext,
+      )
       if (delegate) {
         delegated.push({ item, target, delegate })
         delegatedCompIds.add(delegate.composition.id)
@@ -401,7 +341,7 @@ export function buildMotionSyncedRateStretchCommand(params: {
   }
 
   const commands: EditorCommand[] = []
-  const rootPatchesById = new Map<string, ItemPatchEntry>()
+  const wrapperUpdates: WrapperStretchUpdate[] = []
   const processedCompIds = new Set<string>()
 
   for (const entry of delegated) {
@@ -465,32 +405,40 @@ export function buildMotionSyncedRateStretchCommand(params: {
     )
     const hasFromOverride = Math.round(target.new_from) !== Math.round(item.from)
     if (nextCompDuration !== composition.durationInFrames || hasFromOverride) {
-      const patches = buildCompositionWrapperDurationPatches({
-        rootItems: items,
-        rootTracks: tracks,
+      wrapperUpdates.push({
         compositionId: composition.id,
         oldCompDuration: composition.durationInFrames,
         nextCompDuration,
-        rippleMode,
+        compFps: composition.fps,
+        rootFps: timelineFps,
         ...(hasFromOverride
           ? {
               primaryWrapperOverride: {
                 itemId: item.id,
                 newFrom: target.new_from,
+                targetDuration: target.new_duration,
                 linkedIds: syncedRootLinks,
               },
             }
           : {}),
       })
-      mergePatchEntries(rootPatchesById, patches)
     }
   }
 
-  if (rootPatchesById.size > 0) {
+  const ripplePlan = planWrapperPatchesAndRipples({
+    rootItems: items,
+    rootTracks: tracks,
+    rootKeyframesByItemId: keyframesByItemId,
+    rootTransitions: transitions,
+    updates: wrapperUpdates,
+    rippleMode,
+  })
+
+  if (ripplePlan.patches.length > 0) {
     commands.push({
       op: 'patchItems',
       composition_id: null,
-      patches_json: serializeItemPatchesForSession([...rootPatchesById.values()]),
+      patches_json: serializeItemPatchesForSession(ripplePlan.patches),
       repair_transitions: false,
     })
   }
@@ -500,7 +448,15 @@ export function buildMotionSyncedRateStretchCommand(params: {
       const candidate = items.find((entry) => entry.id === target.item_id)
       return !(candidate?.compositionId && delegatedCompIds.has(candidate.compositionId))
     })
-    .map(resolveTargetLinks)
+    .map((target) => {
+      const resolved = resolveTargetLinks(target)
+      const shift = ripplePlan.itemFromDeltas.get(resolved.item_id) ?? 0
+      if (shift === 0) return resolved
+      return {
+        ...resolved,
+        new_from: Math.max(0, Math.round(resolved.new_from + shift)),
+      }
+    })
 
   if (remainingDirect.length > 0) {
     commands.push({

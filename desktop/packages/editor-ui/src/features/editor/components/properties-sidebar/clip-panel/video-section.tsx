@@ -15,9 +15,11 @@ import {
   resolveEffectiveItemSpeed,
   setItemsSpeed,
   updateItem,
+  useCompositionNavigationStore,
   useCompositionsStore,
   useItemsStore,
   useKeyframesStore,
+  useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
@@ -196,6 +198,9 @@ export function VideoSection({ items }: VideoSectionProps) {
     [items],
   )
   const compositionById = useCompositionsStore((s) => s.compositionById)
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const timelineFps = useTimelineSettingsStore((s) => s.fps)
+  const allTimelineItems = useItemsStore((s) => s.items)
 
   const itemKeyframes = useKeyframesStore(
     useShallow(
@@ -230,7 +235,12 @@ export function VideoSection({ items }: VideoSectionProps) {
 
   const speed = getMixedValue(
     cropItems,
-    (item) => resolveEffectiveItemSpeed(item, compositionById, keyframesByItemId),
+    (item) =>
+      resolveEffectiveItemSpeed(item, compositionById, keyframesByItemId, {
+        activeCompositionId,
+        timelineFps,
+        items: allTimelineItems,
+      }),
     1,
   )
   const openSpeedCurvePanel = useSpeedCurvePanelStore((s) => s.open)

@@ -6,7 +6,7 @@ use crate::commands::dispatch::sidecars::{
     command_can_add_ui_meta, sync_extension_overlays_on_command,
 };
 use crate::commands::dispatch::{
-    collect_command_scopes, collect_existing_replaced_compositions,
+    collect_command_scopes, collect_direct_item_scopes, collect_existing_replaced_compositions,
     collect_undo_replaced_compositions,
 };
 use crate::commands::types::{CompStackSnapshot, RedoCompositionSnapshot, RedoCompositionState};
@@ -34,6 +34,7 @@ pub struct Session {
     shadow_removals: ShadowRemovalMap,
     ui_meta: SessionUiMeta,
     extension_overlays: ExtensionOverlayMap,
+    scope_revisions: HashMap<Option<String>, u64>,
 }
 
 impl Session {
@@ -48,6 +49,7 @@ impl Session {
             shadow_removals: ShadowRemovalMap::default(),
             ui_meta: SessionUiMeta::default(),
             extension_overlays: ExtensionOverlayMap::default(),
+            scope_revisions: HashMap::new(),
         }
     }
 
@@ -208,6 +210,7 @@ impl Session {
         let mut touched_scopes = Vec::new();
         let mut deleted_comp_ids = Vec::new();
         collect_command_scopes(&cmd, &undo_op, &mut touched_scopes, &mut deleted_comp_ids);
+        let scope_prev_revs = self.advance_direct_scope_revisions(&cmd, &comp_key, self.revision);
         let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
         let preserved_undo_depths = self.record_preserved_undo_depths(&undo_op, &comp_key);
         let pair = InversePair {
@@ -219,6 +222,8 @@ impl Session {
             stashed_comp_stacks: stashed,
             preserved_undo_depths,
             redo_state: None,
+            applied_revision: self.revision,
+            scope_prev_revs,
         };
         self.push_undo(comp_key.clone(), pair);
         self.redo_stacks.remove(&comp_key);
@@ -236,6 +241,17 @@ impl Session {
             .and_then(Vec::pop)
             .map(Arc::unwrap_or_clone)
             .ok_or(SessionError::EmptyStack)?;
+        for (scope, _) in &pair.scope_prev_revs {
+            if scope != &comp_key && self.scope_rev(scope) != pair.applied_revision {
+                self.undo_stacks
+                    .entry(comp_key)
+                    .or_default()
+                    .push(Arc::new(pair));
+                return Err(SessionError::Invalid {
+                    reason: "cannot undo edit because another timeline has newer changes; undo those changes first".into(),
+                });
+            }
+        }
         let mut candidate_comp_ids = Vec::new();
         collect_undo_replaced_compositions(&pair.undo, &mut candidate_comp_ids);
         let pre_undo_comps: Vec<RedoCompositionSnapshot> = candidate_comp_ids
@@ -323,6 +339,12 @@ impl Session {
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
+        for (scope, prev_rev) in &pair.scope_prev_revs {
+            self.set_scope_rev(scope.clone(), *prev_rev);
+            if scope != &comp_key {
+                self.redo_stacks.remove(scope);
+            }
+        }
         self.redo_stacks
             .entry(comp_key)
             .or_default()
@@ -338,6 +360,19 @@ impl Session {
             .and_then(Vec::pop)
             .map(Arc::unwrap_or_clone)
             .ok_or(SessionError::EmptyStack)?;
+        for (scope, expected_prev_rev) in &pair.scope_prev_revs {
+            if scope != &comp_key && self.scope_rev(scope) != *expected_prev_rev {
+                self.redo_stacks
+                    .entry(comp_key)
+                    .or_default()
+                    .push(Arc::new(pair));
+                return Err(SessionError::Invalid {
+                    reason:
+                        "cannot redo cross-scope edit because another timeline has newer changes"
+                            .into(),
+                });
+            }
+        }
         let existed_before_redo: Vec<String> = pair
             .redo_state
             .as_ref()
@@ -423,6 +458,8 @@ impl Session {
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
+        let scope_prev_revs =
+            self.advance_direct_scope_revisions(&pair.cmd_replay, &comp_key, self.revision);
         let next_pair = InversePair {
             undo: undo_op,
             cmd_replay: pair.cmd_replay,
@@ -432,9 +469,50 @@ impl Session {
             stashed_comp_stacks: stashed,
             preserved_undo_depths,
             redo_state: None,
+            applied_revision: self.revision,
+            scope_prev_revs,
         };
         self.push_undo(comp_key, next_pair);
         Ok(delta)
+    }
+
+    fn scope_rev(&self, scope: &Option<String>) -> u64 {
+        self.scope_revisions.get(scope).copied().unwrap_or(0)
+    }
+
+    fn set_scope_rev(&mut self, scope: Option<String>, rev: u64) {
+        if rev == 0 {
+            self.scope_revisions.remove(&scope);
+        } else {
+            self.scope_revisions.insert(scope, rev);
+        }
+    }
+
+    fn sync_scope_rev_from_stack(&mut self, key: &Option<String>) {
+        let top_rev = self
+            .undo_stacks
+            .get(key)
+            .and_then(|s| s.last())
+            .map_or(0, |pair| pair.applied_revision);
+        self.set_scope_rev(key.clone(), top_rev);
+    }
+
+    fn advance_direct_scope_revisions(
+        &mut self,
+        cmd: &Command,
+        comp_key: &Option<String>,
+        new_rev: u64,
+    ) -> Vec<(Option<String>, u64)> {
+        let mut scopes = vec![comp_key.clone()];
+        collect_direct_item_scopes(cmd, &mut scopes);
+        let prev_revs: Vec<(Option<String>, u64)> = scopes
+            .iter()
+            .map(|s| (s.clone(), self.scope_rev(s)))
+            .collect();
+        for scope in scopes {
+            self.scope_revisions.insert(scope, new_rev);
+        }
+        prev_revs
     }
 
     fn validate_overlaid_compositions(&self, comp_ids: &[String]) -> Result<(), SessionError> {
@@ -505,6 +583,7 @@ impl Session {
                 Vec::new()
             };
             let redo = self.redo_stacks.remove(&key).unwrap_or_default();
+            self.sync_scope_rev_from_stack(&key);
             if !undo.is_empty() || !redo.is_empty() {
                 out.push(CompStackSnapshot {
                     id: cid.clone(),
@@ -534,8 +613,9 @@ impl Session {
                 }
             }
             if !stack.redo.is_empty() {
-                self.redo_stacks.insert(key, stack.redo);
+                self.redo_stacks.insert(key.clone(), stack.redo);
             }
+            self.sync_scope_rev_from_stack(&key);
         }
     }
 

@@ -4,6 +4,7 @@ import { useEditorStore } from '@/shared/state/editor'
 import { commitPreviewFrameToCurrentFrame } from '@/shared/state/playback'
 import type { SnapTarget } from '../types/drag'
 import { useItemsStore } from '../stores/items-store'
+import { useCompositionNavigationStore } from '../stores/composition-navigation-store'
 import { useCompositionsStore } from '../stores/compositions-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
@@ -572,6 +573,11 @@ export function useRateStretch(
         currentItem,
         useCompositionsStore.getState().compositionById,
         useKeyframesStore.getState().keyframesByItemId,
+        {
+          activeCompositionId: useCompositionNavigationStore.getState().activeCompositionId,
+          timelineFps: fps,
+          items: useItemsStore.getState().items,
+        },
       )
       const currentSpeed = delegate ? delegate.videoItem.speed || 1 : currentItem.speed || 1
       const isLoopingMedia = currentItem.type === 'image'
