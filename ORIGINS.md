@@ -24,6 +24,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
 | `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |
+| `crates/editor-core/src/commands/timeline/` | `v2` | timeline track, layer, split, trim, transform, and transition commands, inverse undo/redo handlers, and unit tests (`mod.rs`, `exec.rs`, `inverse.rs`, `items.rs`, `split.rs`, `transitions.rs`, `tests.rs`) |
 | `crates/editor-core/tests/mixer_commands.rs` | `v2` | the mixer commands end to end: buses, sends, undo, automation, multichannel clip mapping |
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
@@ -68,6 +69,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/shape.rs` | `freecut` | `studio/src/runtime/renderer/canvas-shapes.ts`, `shared/graphics/shapes/{linear-gradient,taper-path,taper-outline}.ts`, `features/keyframes/utils/animated-shape-item.ts`: FreeCut's vector shape renderer |
 | `crates/editor-core/src/subtitle.rs` | `freecut` | `studio/src/shared/utils/subtitle-cue-format.ts`, `runtime/renderer/canvas-item-renderer/text.ts` (`renderSubtitleSegmentItem`): FreeCut's timed subtitle segments |
 | `crates/editor-core/src/subtitle/interchange.rs` | `v2` | SRT, WebVTT and ASS/SSA caption file parsers and writers |
+| `crates/editor-core/src/interchange/ae_bridge/` | `v2` | After Effects ExtendScript bridge JSON importer, wire schema, 2D/3D layer/camera/light/text/shape/keyframe converters, and tests (`mod.rs`, `schema.rs`, `composition.rs`, `transform.rs`, `scene3d.rs`, `content.rs`, `keyframes.rs`, `values.rs`, `tests.rs`) |
 | `crates/editor-core/src/transcript.rs` | `v2` | a media file's transcript in source time (sentences, pauses, word spans) and its captions as the timeline plays it |
 | `crates/editor-core/src/commands/transcript.rs` | `v2` | `deleteSourceRanges`: text-based cuts of source-time ranges from a clip and its synced sound, rippled, undone by timeline snapshot |
 | `crates/editor-core/src/text_motion.rs` | `freecut` | `studio/src/shared/typography/text-motion/{evaluate,text-motion-presets,segment-units}.ts`: FreeCut's per-unit text motion evaluator |
@@ -96,6 +98,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/examples/transcribe_bench.rs` | `v2` | one cold transcription sample for the speech-to-text perf gate |
 | `crates/editor-engine/examples/transcribe_stages.rs` | `v2` | memory diagnosis: physical footprint and peak after the encoder, the first decoder pass and the greedy loop of one 30 s window |
 | `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
+| `crates/editor-engine/src/scene/` | `v2` | `FrameDrawer` scene composition, kit traits, inline LUT look cache, shadow-piece lookup, layer drawing, effects/plugins, transitions, offline slate, and tests (`mod.rs`, `kits.rs`, `look.rs`, `shadow.rs`, `draw.rs`, `effects.rs`, `transitions.rs`, `slate.rs`, `tests.rs`) |
 | `crates/editor-engine/src/render_graph/styles.rs` | `v2` | a layer's effects and styles finished on a canvas-size picture, styles after effects and masks, before the blend mode |
 | `crates/editor-engine/src/render_graph/layer_inputs.rs` | `v2` | cross-layer effect sources drawn on the owner's canvas, with a guard against cycles |
 | `crates/editor-engine/src/render_graph/precomp.rs` | `v2` | the open nested scenes, each with its instance's canvas |
@@ -104,6 +107,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/tests/hdr10_export_metadata.rs` | `v2` | independent ISO BMFF (`colr`/`mdcv`/`clli`), libavformat probe, and P010 software-decode round-trip verification of HDR10 export metadata vs OpenColorIO CPU reference |
 | `crates/editor-engine/src/project_collect.rs` | `v2` | native Rust Collect Project Files archiver with SHA-256 manifest, lossless packet-copy trimming, handles, and safe path validation |
 | `crates/editor-engine/src/tracker.rs` | `v2` | 2D point (KLT/IC-affine), 4-corner planar homography (RANSAC DLT + IC-LM), and Bézier mask tracker |
+| `crates/editor-engine/src/camera_solver/` | `v2` | bundle-adjusted SfM 3D camera tracker: types, linear algebra, Shi-Tomasi/KLT tracklets, two-view Essential RANSAC, Grunert P3P resectioning, Schur-complement bundle adjustment, SfM pipeline, ground-plane alignment, and tests (`mod.rs`, `types.rs`, `linalg.rs`, `features.rs`, `two_view.rs`, `pnp.rs`, `bundle.rs`, `sfm.rs`, `ground_plane.rs`, `tests.rs`) |
 | `crates/editor-engine/tests/tracker_oracle.rs` | `v2` | synthetic 60-frame ground-truth RMS and 1080p throughput oracle for 2D point, 4-corner planar, and mask tracking |
 | `crates/editor-engine/src/audio_dsp/` | `v2` | zero-allocation real-time channel-strip DSP suite (parametric EQ, sidechain compressor, 4x true-peak limiter, noise gate, de-esser, BS.1770-5 LUFS normalizer) and local STFT MMSE-LSA voice isolation |
 | `crates/editor-engine/tests/audio_dsp.rs` | `v2` | transfer curve, true-peak ceiling, SNR improvement, LUFS accuracy, and zero-allocation tests for channel-strip DSP and voice isolation |

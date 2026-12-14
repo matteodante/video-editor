@@ -310,7 +310,7 @@ pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "crates/editor-engine/src/fonts.rs",
         "static BOOK: OnceLock<BundledFontBook>",
     ),
-    ("crates/editor-engine/src/scene.rs", "static CACHE:"),
+    ("crates/editor-engine/src/scene/look.rs", "static CACHE:"),
     (
         "crates/editor-engine/src/playback/mod.rs",
         "static LIVE_THREADS: AtomicUsize",
