@@ -18,7 +18,6 @@
     "packages/editor-ui/src/features/projects/deps/settings-contract.ts",
     "packages/editor-ui/src/features/timeline/utils/hybrid-timeline-density.ts",
     "packages/editor-ui/src/features/timeline/utils/track-drop-indicator.ts",
-    "packages/editor-ui/src/infrastructure/storage/workspace-fs/content.ts",
     "packages/editor-ui/src/shared/graphics/shapes/**",
     "packages/editor-ui/src/shared/logging/frame-jitter-monitor.ts",
     "packages/editor-ui/src/shared/logging/preview-scrub-performance.ts",

@@ -12,7 +12,7 @@ use crate::transitions::{participant_span, progress};
 use editor_types::property::PropertyId;
 use std::collections::HashSet;
 
-pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), ProjectError> {
+pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), ProjectError> {
     let tracks = &timeline.tracks;
     let layers = &timeline.layers;
     let masks = &timeline.masks;

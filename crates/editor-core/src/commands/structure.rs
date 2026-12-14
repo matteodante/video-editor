@@ -21,7 +21,7 @@ use crate::project::io::{
 use crate::project::types::{Camera3D, Content, ExtrusionSettings, Item, Light3D, Track};
 use crate::project::{Project, Timeline};
 use crate::transitions::{Timing, Transition, is_supported_transition};
-use editor_types::property::{ExpressionControlKind, PropertyId, PropertyValue};
+use editor_types::property::{ExpressionControlKind, PropertyValue};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
@@ -78,70 +78,15 @@ fn not_found(what: impl Into<String>) -> SessionError {
     SessionError::NotFound { what: what.into() }
 }
 
-fn validate_timeline_invariants(tl: &Timeline) -> Result<(), SessionError> {
-    let untracked =
-        |id: &str| tl.adjustments.iter().any(|a| a.id == id) || tl.audio.iter().any(|a| a.id == id);
-    for (id, b) in tl
-        .layers
-        .iter()
-        .map(|l| (&l.id, &l.parent))
-        .chain(tl.masks.iter().map(|m| (&m.id, &m.parent)))
-        .chain(tl.controllers.iter().map(|c| (&c.id, &c.parent)))
-    {
-        if let Some(p) = b.as_ref().and_then(|b| b.parent.as_deref())
-            && untracked(p)
-        {
-            return Err(invalid(format!("item `{id}` has unsupported parent `{p}`")));
-        }
-    }
-    for (id, k) in &tl.keyframes {
-        let bad_link = k
-            .links
-            .iter()
-            .any(|l| l.enabled && untracked(&l.source_item));
-        let bad_expr = k.expressions.iter().any(|e| {
-            e.enabled
-                && e.references()
-                    .items
-                    .iter()
-                    .any(|(c, s)| c.is_none() && untracked(s))
-        });
-        if bad_link || bad_expr {
-            return Err(invalid(format!(
-                "item `{id}` reads an adjustment or audio item in a link or expression"
-            )));
-        }
-    }
-    for l in &tl.layers {
-        if let Content::Video {
-            clip,
-            embedded_audio: ea,
-            ..
-        } = &l.content
-            && let Some(curve) = &clip.timing.speed_curve
-            && (curve.keys.len() > 1
-                || curve
-                    .keys
-                    .first()
-                    .is_some_and(|k| (k.speed - clip.timing.speed.unwrap_or(1.0)).abs() > 1e-6))
-        {
-            let tr = tl.tracks.iter().find(|t| t.id == l.track_id);
-            let has_kf = tl
-                .keyframes
-                .get(&l.id)
-                .is_some_and(|k| !k.lane(&PropertyId::Volume).is_empty());
-            if !(tr.is_some_and(|t| t.muted)
-                || ea.muted
-                || (!has_kf && ea.volume + tr.map_or(0.0, |t| t.volume) <= -59.9))
-            {
-                return Err(invalid(format!(
-                    "video item `{}` has `speedCurve` with unmuted audio",
-                    l.id
-                )));
-            }
-        }
-    }
-    Ok(())
+fn validate_timeline_invariants(
+    tl: &Timeline,
+    composition_id: Option<&str>,
+) -> Result<(), SessionError> {
+    let what = composition_id.map_or_else(
+        || "the timeline".to_owned(),
+        |id| format!("composition `{id}`"),
+    );
+    crate::project::validate_timeline(tl, &what).map_err(|e| invalid(e.0))
 }
 
 fn commit_validated(
@@ -150,7 +95,9 @@ fn commit_validated(
     inv: InverseOp,
     cmd_name: &str,
 ) -> Result<InverseOp, SessionError> {
-    if let Err(err) = validate_timeline_invariants(timeline_mut(project, composition_id)?) {
+    if let Err(err) =
+        validate_timeline_invariants(timeline_mut(project, composition_id)?, composition_id)
+    {
         let _ = apply_inverse(project, &inv, cmd_name);
         return Err(err);
     }
@@ -594,7 +541,8 @@ fn finish_item_updates(
     let check_err = if has_comp_ref && let Err(e) = project.refuse_cycles() {
         Some(invalid(e.0))
     } else {
-        validate_timeline_invariants(timeline_mut(project, undo.composition_id.as_deref())?).err()
+        let comp_id = undo.composition_id.as_deref();
+        validate_timeline_invariants(timeline_mut(project, comp_id)?, comp_id).err()
     };
     if let Some(err) = check_err {
         let rollback = InverseOp::RestoreUpsertedItems(Box::new(undo));

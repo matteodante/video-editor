@@ -85,7 +85,7 @@ export function linkItems(ids: string[]): boolean {
   const linkPatches: ItemPatchEntry[] = selectedItems.map((item) => ({
     id: item.id,
     linkedGroupId,
-    ...(item.type === 'video' ? { embeddedAudioMuted: null } : {}),
+    ...(item.type === 'video' && !item.speedCurve ? { embeddedAudioMuted: null } : {}),
   }))
 
   submitTyped(
@@ -103,7 +103,7 @@ export function linkItems(ids: string[]): boolean {
         for (const item of selectedItems) {
           store._updateItem(item.id, {
             linkedGroupId,
-            ...(item.type === 'video' && { embeddedAudioMuted: undefined }),
+            ...(item.type === 'video' && !item.speedCurve && { embeddedAudioMuted: undefined }),
           })
         }
         useSelectionStore.getState().selectItems(selectedItems.map((item) => item.id))

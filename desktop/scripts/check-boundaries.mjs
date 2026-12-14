@@ -21,7 +21,7 @@ export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 2
 export const LARGE_TS_FILE_CAPS_CAP = 80
-export const LARGE_EXTENSION_FILE_CAPS_CAP = 1
+export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', new Set(["the canvas's webgpu context"])],
@@ -164,9 +164,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/host-bridge/src/index.ts', 1676],
 ])
 
-const LARGE_EXTENSION_FILE_CAPS = new Map([
-  ['droneclean/desktop/extensions/shadow/ui/use-shadow-session.ts', 1367],
-])
+const LARGE_EXTENSION_FILE_CAPS = new Map()
 
 const RETIRED_OPFS_IDENTIFIERS = new Set([
   'opfsService',
@@ -230,6 +228,8 @@ const REGEX_DISALLOWED_PREV_TOKENS = new Set([
   SyntaxKind.RegularExpressionLiteral,
   SyntaxKind.CloseParenToken,
   SyntaxKind.CloseBracketToken,
+  SyntaxKind.CloseBraceToken,
+  SyntaxKind.ExclamationToken,
   SyntaxKind.PlusPlusToken,
   SyntaxKind.MinusMinusToken,
   SyntaxKind.ThisKeyword,
@@ -271,7 +271,10 @@ function scanSourceTokens(rel, source, onToken) {
     }
     const start = scanner.getTokenStart()
     const end = scanner.getTokenEnd()
-    if (end <= prevPos) break
+    if (end <= prevPos) {
+      scanner.resetTokenState(++prevPos)
+      continue
+    }
     prevPos = end
     prevKind = tok
     const value =

@@ -1098,10 +1098,11 @@ pub const PERMISSIVE_LICENCES: &[&str] = &[
 /// The SPDX `WITH` exceptions that only add permissions to the licence they qualify.
 pub const PERMISSIVE_EXCEPTIONS: &[&str] = &["LLVM-exception"];
 
+pub const MAX_LICENCE_EXCEPTIONS: usize = 2;
+
 /// Dependencies kept on purpose although the permissive licences cannot satisfy theirs, each with the reason. An entry
 /// matches the crate name and its exact `license` field (`None`: the crate gives only a `license_file`), so a change of
 /// licence fails the check again.
-pub const MAX_LICENCE_EXCEPTIONS: usize = 2;
 pub const LICENCE_EXCEPTIONS: &[(&str, Option<&str>, &str)] = &[
     (
         "cbindgen",
@@ -1842,7 +1843,7 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/commands/nle_trim/plans.rs", 984),
     ("crates/editor-core/src/commands/nle_trim/window.rs", 1124),
     ("crates/editor-core/src/commands/scene3d_lights.rs", 972),
-    ("crates/editor-core/src/commands/structure.rs", 2126),
+    ("crates/editor-core/src/commands/structure.rs", 2062),
     ("crates/editor-core/src/commands/track.rs", 1136),
     ("crates/editor-core/src/commands/transcript.rs", 2036),
     ("crates/editor-core/src/cube.rs", 1131),
