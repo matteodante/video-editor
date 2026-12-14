@@ -5,7 +5,11 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+pub mod gen_types;
+mod gen_types_index;
 pub mod private_refs;
+
+pub use gen_types::{generated_ts_drift_problems, write_session_commands_ts};
 
 fn has_cargo_subcommand(cargo: &str, path: &std::ffi::OsStr, subcommand: &str) -> bool {
     Command::new(cargo)

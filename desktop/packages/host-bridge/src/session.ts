@@ -1,11 +1,134 @@
-import type { AudioEditorCommand } from './session-audio'
-import type { TimelineEditorCommand } from './session-timeline'
-import type { VfxScene3dEditorCommand } from './session-vfx-3d'
+import type {
+  AnimatorPropertiesSpec,
+  AttachedCaption,
+  AudioPluginFormat,
+  AudioPluginSlot,
+  AutomationPoint,
+  Camera3dPatch,
+  CameraDofPatch,
+  ChannelStripDsp,
+  ChannelStripDspPatch,
+  ChannelTarget,
+  CompressorConfig,
+  ControlValue,
+  DeEsserConfig,
+  DspProcessorKind,
+  DuplicateItemSpec,
+  Ease,
+  EaseSlice,
+  EditArgs,
+  EditorCommand,
+  EditorCommandOp,
+  EDITOR_COMMAND_OPS,
+  EqBandType,
+  ExtrusionMaterialSpec,
+  ExtrusionSettingsSpec,
+  FitMode,
+  GroundPlaneSpawnKind,
+  GroundPlaneSpawnSpec,
+  Light3dPatch,
+  LimiterConfig,
+  LoudnessNormalizerConfig,
+  MoveItemTarget,
+  MulticamAngle,
+  MulticamAudioMode,
+  MulticamSyncMethod,
+  NoiseGateConfig,
+  ParametricEqBandConfig,
+  ParametricEqConfig,
+  PlanarTrackConfig,
+  PointTrackBindTarget,
+  PointTrackConfig,
+  PointTrackSource,
+  PromotedControlSpec,
+  RateStretchRippleMode,
+  RateStretchTarget,
+  SolvedCameraKeyframe,
+  SourceRange,
+  SpeedKey,
+  SplitCut,
+  TextAnimatorSpec,
+  TextPathSpec,
+  TextPathVertexSpec,
+  TextSelectorSpec,
+  TrackDirection,
+  Transform3dPatch,
+  TransitionPropertySpec,
+  VoiceIsolationConfig,
+} from './session-commands.generated'
 
-export * from './session-audio'
+export * from './session-commands.generated'
 export * from './session-errors'
-export * from './session-timeline'
-export * from './session-vfx-3d'
+
+export type AnimatorPropertiesSpecCommand = AnimatorPropertiesSpec
+export type AttachedCaptionCommand = AttachedCaption
+export type AudioPluginFormatName = AudioPluginFormat
+export type AudioPluginSlotCommand = AudioPluginSlot
+export type AutomationLaneName = 'volume' | 'pan'
+export type AutomationPointCommand = AutomationPoint
+export type Camera3dPatchCommand = Camera3dPatch
+export type CameraDofPatchCommand = CameraDofPatch
+export type ChannelStripDspCommand = ChannelStripDsp
+export type ChannelStripDspPatchCommand = ChannelStripDspPatch
+export type ChannelTargetCommand = ChannelTarget
+export type CompressorConfigCommand = CompressorConfig
+export type DeEsserConfigCommand = DeEsserConfig
+export type DspProcessorKindName = DspProcessorKind
+export type DuplicateItemSpecCommand = DuplicateItemSpec
+export type EditCommandFields = EditArgs
+export type EditFitMode = FitMode
+export type EqBandTypeName = EqBandType
+export type ExpressionControlKindName =
+  | 'slider'
+  | 'point'
+  | 'point3d'
+  | 'angle'
+  | 'checkbox'
+  | 'color'
+  | 'layer'
+export type ExtrusionMaterialSpecCommand = ExtrusionMaterialSpec
+export type ExtrusionSettingsSpecCommand = ExtrusionSettingsSpec
+export type GroundPlaneSpawnKindCommand = GroundPlaneSpawnKind
+export type GroundPlaneSpawnSpecCommand = GroundPlaneSpawnSpec
+export type Light3dPatchCommand = Light3dPatch
+export type LimiterConfigCommand = LimiterConfig
+export type LoudnessNormalizerConfigCommand = LoudnessNormalizerConfig
+export type MoveItemTargetCommand = MoveItemTarget
+export type MulticamAngleCommand = MulticamAngle
+export type MulticamAudioModeCommand = MulticamAudioMode
+export type MulticamSyncMethodName = MulticamSyncMethod
+export type NoiseGateConfigCommand = NoiseGateConfig
+export type ParametricEqBandConfigCommand = ParametricEqBandConfig
+export type ParametricEqConfigCommand = ParametricEqConfig
+export type PlanarQuad = readonly [
+  readonly [number, number],
+  readonly [number, number],
+  readonly [number, number],
+  readonly [number, number],
+]
+export type PlanarTrackConfigCommand = PlanarTrackConfig
+export type PointTrackBindTargetCommand = PointTrackBindTarget
+export type PointTrackConfigCommand = PointTrackConfig
+export type PointTrackSourceCommand = PointTrackSource
+export type PromotedControlCommand = PromotedControlSpec
+export type RateStretchRippleModeCommand = RateStretchRippleMode
+export type RateStretchTargetCommand = RateStretchTarget
+export type SolvedCameraKeyframeCommand = SolvedCameraKeyframe
+export type SourceRangeCommand = SourceRange
+export type SpeedEaseName = Ease
+export type SpeedEaseSliceCommand = EaseSlice
+export type SpeedKeyCommand = SpeedKey
+export type SplitCutCommand = SplitCut
+export type SplitGroupIds = Readonly<Record<string, string>>
+export type TemplateControlValue = ControlValue
+export type TextAnimatorSpecCommand = TextAnimatorSpec
+export type TextPathSpecCommand = TextPathSpec
+export type TextPathVertexSpecCommand = TextPathVertexSpec
+export type TextSelectorSpecCommand = TextSelectorSpec
+export type TrackDirectionName = TrackDirection
+export type Transform3dPatchCommand = Transform3dPatch
+export type TransitionPropertyValueCommand = TransitionPropertySpec
+export type VoiceIsolationConfigCommand = VoiceIsolationConfig
 
 export const VIEWPORT_KEYS = [
   'program',
@@ -60,19 +183,10 @@ export interface SessionDelta {
   readonly changes: readonly ChangeKind[]
   readonly affectedItemIds: readonly string[]
   readonly affectedFrameRanges: readonly (readonly [number, number])[]
-  /**
-   * The transitions an editorial command removed because their clips can no longer hold them,
-   * with the editor's message for each. Absent when it removed none, and on undo.
-   */
   readonly transitionBreakages?: readonly SessionTransitionBreakage[]
-  /**
-   * `(sourceItemId, createdItemId)` pairs created by split / freeze / sync-lock cut commands
-   * so UI projections inherit display-only metadata automatically.
-   */
   readonly splitOrigins?: readonly (readonly [string, string])[]
 }
 
-/** A transition an editorial command removed (`TransitionBreakage` in `editor-core`). */
 export interface SessionTransitionBreakage {
   readonly transitionId: string
   readonly reason:
@@ -83,7 +197,6 @@ export interface SessionTransitionBreakage {
     | 'insufficient_handle'
     | 'invalid_duration'
   readonly message: string
-  /** The deleted clips for `clip_deleted`, else both clips of the transition. */
   readonly affectedClipIds: readonly string[]
 }
 
@@ -99,141 +212,11 @@ export interface JournalStatus {
   readonly divergentEntryCount?: number | null
 }
 
-export type EditorCommand =
-  | TimelineEditorCommand
-  | AudioEditorCommand
-  | VfxScene3dEditorCommand
-  | {
-      readonly op: 'batch'
-      readonly composition_id?: string | null
-      readonly cross_scope?: boolean
-      readonly commands: readonly EditorCommand[]
-    }
-
-export type EditorCommandOp = EditorCommand['op']
-
-export const EDITOR_COMMAND_OPS = [
-  'addTrack',
-  'removeTrack',
-  'updateTrack',
-  'addLayer',
-  'removeItem',
-  'moveItem',
-  'trimItem',
-  'splitClip',
-  'rippleDelete',
-  'setTransform',
-  'setCrop',
-  'setGuide',
-  'setBlendMode',
-  'setMotionBlur',
-  'addTransition',
-  'removeTransition',
-  'setKeyframe',
-  'removeKeyframe',
-  'clearKeyframeLane',
-  'setPropertyLink',
-  'removePropertyLink',
-  'setPropertyExpression',
-  'removePropertyExpression',
-  'addEffect',
-  'removeEffect',
-  'updateEffectParam',
-  'setEffectEnabled',
-  'reorderEffects',
-  'setMaskExpansion',
-  'setMaskBooleanMode',
-  'addLayerStyle',
-  'removeLayerStyle',
-  'createComposition',
-  'deleteComposition',
-  'setTimeRemap',
-  'setProjectMetadata',
-  'setMediaPath',
-  'removeMediaPath',
-  'setMarkers',
-  'setTimelineInOut',
-  'setUiMeta',
-  'addAudioBus',
-  'removeAudioBus',
-  'updateMixerStrip',
-  'setAudioSend',
-  'removeAudioSend',
-  'setAutomation',
-  'recordAutomation',
-  'mapClipChannels',
-  'setStripDsp',
-  'updateStripDsp',
-  'bypassStripDsp',
-  'reorderStripDsp',
-  'normalizeStripLoudness',
-  'addAudioPlugin',
-  'removeAudioPlugin',
-  'bypassAudioPlugin',
-  'setAudioPluginParam',
-  'reorderAudioPlugins',
-  'deleteSourceRanges',
-  'setExpressionControl',
-  'removeExpressionControl',
-  'setCompositionControls',
-  'setCompositionControlOverride',
-  'importTemplatePackage',
-  'insertEdit',
-  'overwriteEdit',
-  'rippleTrim',
-  'rollTrim',
-  'slipTrim',
-  'slideTrim',
-  'splitItems',
-  'edgeTrim',
-  'applyPointTrack',
-  'applyPlanarTrack',
-  'applyMaskTrack',
-  'addTextAnimator',
-  'removeTextAnimator',
-  'setTextAnimators',
-  'setTextPath',
-  'setLayer3d',
-  'setTransform3d',
-  'addCamera',
-  'updateCamera',
-  'addNull3d',
-  'addLight3d',
-  'updateLight3d',
-  'removeLight3d',
-  'setExtrusion',
-  'addGltfModel',
-  'applyCameraSolve',
-  'createMulticamSequence',
-  'switchMulticamAngle',
-  'flattenMulticam',
-  'batch',
-  'insertFreezeFrame',
-  'joinItems',
-  'rateStretch',
-  'setSpeedCurve',
-  'rippleDeleteItems',
-  'closeGap',
-  'setTracks',
-  'insertItems',
-  'patchItems',
-  'removeItems',
-  'moveItems',
-  'duplicateItems',
-  'updateTransition',
-  'updateComposition',
-  'upsertComposition',
-  'setAudioBusState',
-  'setItemKeyframes',
-  'setItemEffects',
-] as const satisfies readonly EditorCommandOp[]
-
 type AssertExactCommandOps<T extends never> = T
 export type _EditorCommandOpsExhaustive = AssertExactCommandOps<
   Exclude<EditorCommandOp, (typeof EDITOR_COMMAND_OPS)[number]>
 >
 
-/** Where an expression went wrong: 1-based line and column, and the UTF-16 range `[start, end)` of the source. */
 export interface ExpressionDiagnostic {
   readonly message: string
   readonly line: number
@@ -242,7 +225,6 @@ export interface ExpressionDiagnostic {
   readonly end: number
 }
 
-/** A property value as the session reports it: a number, a point or colour list, a string or a boolean. */
 export type ExpressionReportValue = number | readonly number[] | string | boolean
 
 export interface ExpressionReport {
@@ -265,7 +247,6 @@ export interface SessionSnapshot {
   readonly redoDepth: number
 }
 
-/** Resolved transform evaluated by the Rust Session (keyframes + links + expressions + parent chains). */
 export interface EvaluatedTransformSnapshot {
   readonly x: number
   readonly y: number
@@ -278,7 +259,6 @@ export interface EvaluatedTransformSnapshot {
   readonly cornerRadius: number
 }
 
-/** Authoritative Rust Session evaluation of one item at a composition frame. */
 export interface EvaluatedItemAtFrame {
   readonly world: EvaluatedTransformSnapshot | null
   readonly local: EvaluatedTransformSnapshot | null
@@ -295,7 +275,6 @@ export interface SessionBridge {
   redo(compositionId?: string): Promise<SessionDelta>
   revision(): Promise<number>
   projectJson(): Promise<string>
-  /** Canonical project JSON, revision and undo/redo depths for resync after a transport timeout or restart. */
   snapshot?(compositionId?: string): Promise<SessionSnapshot>
   saveProject(
     destination: string,
@@ -309,34 +288,22 @@ export interface SessionBridge {
   ): Promise<number>
   checkJournal(journalPath: string): Promise<JournalStatus>
   recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number>
-  /** Replays a journal file into canonical schema 2.1 project JSON without mutating the live session. */
   recoverJournalSnapshot?(journalPath: string): Promise<string>
   discardJournal(journalPath: string): Promise<boolean>
   closeSession?(): Promise<void>
-  /** Compiles an After Effects expression without applying it: its syntax error, or `null`. */
   checkExpression?(source: string): Promise<ExpressionDiagnostic | null>
-  /**
-   * What the expression on `property` of `itemId` gives at `frame` (the composition's own frames): the
-   * value before and after it and the error that made it fall back. `null` when the property has no
-   * expression. Expressions are evaluated only here, in the Rust session.
-   */
   expressionReport?(
     itemId: string,
     property: string,
     frame: number,
     compositionId?: string | null,
   ): Promise<ExpressionReport | null>
-  /**
-   * Authoritative Rust Session evaluation of `itemId` at `frame` (the composition's own frames),
-   * returning post-expression world/local transforms and any requested evaluated properties.
-   */
   evaluateItemAtFrame?(
     itemId: string,
     frame: number,
     properties?: readonly string[],
     compositionId?: string | null,
   ): Promise<EvaluatedItemAtFrame | null>
-  /** A Motion Graphics Template package of a composition, as `importTemplatePackage` reads it. */
   templatePackage?(compositionId: string, name: string): Promise<string>
   setItemExtensionOverlay?(
     compositionId: string | null | undefined,

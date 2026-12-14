@@ -187,10 +187,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/apps/standalone/src/fonts/` | `v2` | Space Grotesk UI subset, SIL OFL 1.1 in the same folder |
 | `desktop/packages/electron-main/src/viewer-ipc.ts` | `v2` | IPC channels and handlers for the keyed media viewers (`source`, `trim-in`, `trim-out`) |
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |
-| `desktop/packages/host-bridge/src/session-audio.ts` | `v2` | audio mixer, channel-strip DSP, loudness normalization, and audio plugin `EditorCommand` types |
+| `desktop/packages/host-bridge/src/session-commands.generated.ts` | `v2` | Rust-to-TS generated `EditorCommand`, `EDITOR_COMMAND_OPS`, and command payload types from `editor-core` |
 | `desktop/packages/host-bridge/src/session-errors.ts` | `v2` | typed `SessionError` subclasses, IPC prefix stripping, and error classification helpers |
-| `desktop/packages/host-bridge/src/session-timeline.ts` | `v2` | core timeline, editorial, keyframe, expression, template, and structural `EditorCommand` types |
-| `desktop/packages/host-bridge/src/session-vfx-3d.ts` | `v2` | tracking, text animator, 3D scene/camera/lights/extrusion, and multicam `EditorCommand` types |
 | `desktop/packages/electron-main/src/engine-host-env.ts` | `v2` | Windows DLL and plugin worker binary environment resolution plus `EngineHost` types and constants |
 | `desktop/packages/electron-main/src/engine-host-core.ts` | `v2` | Electron `utilityProcess` worker lifecycle, RPC request/timeout framing, crash backoff, and shutdown |
 | `desktop/packages/electron-main/src/engine-host-media-rpc.ts` | `v2` | `EngineHost` RPC methods for authoritative sessions, journals, media probing, transcription, captions, and export |

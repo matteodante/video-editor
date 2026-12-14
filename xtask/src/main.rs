@@ -32,11 +32,12 @@ use editor_xtask::{
     check_ort_and_network_deps, check_path_deps, check_pkg_config_deps, check_platform_crates,
     check_platform_tokens, check_presentation_tokens, check_unsafe_isolation,
     create_texture_problems, dependency_closure, doc_hygiene_problems,
-    font_provider_boundary_problems, has_cargo_machete, has_cargo_nextest,
-    large_rust_file_problems, leak_problems, licence_problems, npm_cmd, origin_problems,
-    package_rel_dir, packager_ocio_license_problems, pin_problems, platform_file_split_problems,
-    private_refs, run_captured, runtime_envs, rust_files, script_problems, search_path,
-    strip_comments, workspace_members, workspace_packages,
+    font_provider_boundary_problems, generated_ts_drift_problems, has_cargo_machete,
+    has_cargo_nextest, large_rust_file_problems, leak_problems, licence_problems, npm_cmd,
+    origin_problems, package_rel_dir, packager_ocio_license_problems, pin_problems,
+    platform_file_split_problems, private_refs, run_captured, runtime_envs, rust_files,
+    script_problems, search_path, strip_comments, workspace_members, workspace_packages,
+    write_session_commands_ts,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -45,10 +46,30 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("check-boundaries") => check_boundaries(),
+        Some("gen-types") => gen_types(),
         Some("verify") => verify(),
         _ => {
-            eprintln!("usage: cargo xtask <check-boundaries|verify>");
+            eprintln!("usage: cargo xtask <check-boundaries|gen-types|verify>");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn gen_types() -> ExitCode {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    match write_session_commands_ts(&root) {
+        Ok(path) => {
+            let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let rel = path.strip_prefix(&root).unwrap_or(&path);
+            println!("gen-types: wrote {} ({bytes} bytes)", rel.display());
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("gen-types: {err}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -355,6 +376,7 @@ fn check_boundaries() -> ExitCode {
     problems.extend(font_provider_boundary_problems(&root, ""));
     problems.extend(allowlist_cap_problems());
     problems.extend(large_rust_file_problems(&root, ""));
+    problems.extend(generated_ts_drift_problems(&root, ""));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS
