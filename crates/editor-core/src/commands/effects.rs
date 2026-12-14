@@ -2,72 +2,10 @@ use super::{
     ChangeKind, Command, EffectParamValue, InverseOp, SessionDelta, SessionError, timeline_mut,
 };
 use crate::effects::{Effect, Param};
+use crate::project::io::{effect_param_fits_kind, is_supported_effect_kind};
 use crate::project::{LayerStyle, MaskBooleanMode, Project};
 use editor_types::layer::LayerStyleKind;
 use std::collections::{BTreeMap, HashSet};
-
-fn is_supported_effect_kind(kind: &str) -> bool {
-    crate::effects::EFFECTS.contains(&kind)
-        || matches!(
-            kind,
-            "gpu-puppet" | "gpu-puppet-pin" | "gpu-mesh-warp" | "gpu-bezier-warp" | "gpu-liquify"
-        )
-        || kind.strip_prefix("ofx.").is_some_and(|id| !id.is_empty())
-        || kind.strip_prefix("wasm.").is_some_and(|id| !id.is_empty())
-}
-
-fn effect_param_fits_kind(kind: &str, key: &str, param: &Param) -> bool {
-    if matches!(
-        kind,
-        "gpu-puppet" | "gpu-puppet-pin" | "gpu-mesh-warp" | "gpu-bezier-warp" | "gpu-liquify"
-    ) || kind.starts_with("ofx.")
-        || kind.starts_with("wasm.")
-    {
-        return true;
-    }
-    match (param, key) {
-        (Param::Bool(_), "wrap" | "preserveTransparency") => true,
-        (Param::Text(_), "layer" | "horizontalSource" | "verticalSource" | "channel") => true,
-        (
-            Param::Number(_),
-            "wrap"
-            | "preserveTransparency"
-            | "layer"
-            | "horizontalSource"
-            | "verticalSource"
-            | "channel",
-        ) => false,
-        (
-            Param::Bool(_),
-            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask" | "animate"
-            | "originalColors" | "inverted" | "matchSourceColor" | "transparentBg" | "edgeDetect",
-        ) => true,
-        (
-            Param::Text(_),
-            "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize" | "lutData"
-            | "skyColor" | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
-            | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor" | "direction" | "method"
-            | "mode" | "palette" | "pattern" | "charset" | "glowColor" | "colorBack"
-            | "colorShadow" | "colorHighlight" | "distortionShape" | "colorFront" | "grid" | "type"
-            | "dotStyle" | "style" | "charSet" | "customChars" | "font" | "textColor" | "inkColor"
-            | "paperColor" | "order" | "orientation",
-        ) => true,
-        (
-            Param::Number(_),
-            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask" | "animate"
-            | "originalColors" | "inverted" | "matchSourceColor" | "transparentBg" | "edgeDetect"
-            | "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize" | "lutData"
-            | "skyColor" | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
-            | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor" | "direction" | "method"
-            | "mode" | "palette" | "pattern" | "charset" | "glowColor" | "colorBack"
-            | "colorShadow" | "colorHighlight" | "distortionShape" | "colorFront" | "grid" | "type"
-            | "dotStyle" | "style" | "charSet" | "customChars" | "font" | "textColor" | "inkColor"
-            | "paperColor" | "order" | "orientation",
-        ) => false,
-        (Param::Number(_), _) => true,
-        _ => false,
-    }
-}
 
 fn effect_param_from_value(param: &str, value: &EffectParamValue) -> Result<Param, SessionError> {
     match value {
@@ -600,25 +538,20 @@ mod tests {
     use crate::session::Session;
     use serde_json::json;
 
-    #[test]
-    fn add_and_update_effect_accept_number_bool_and_text_params_and_reject_non_finite() {
+    fn effects_test_session(id: &str, from: i64, duration: i64) -> Session {
         let project_json = json!({
             "schemaVersion": "2.1",
-            "id": "p1",
+            "id": id,
             "name": "Effects",
-            "metadata": {
-                "fps": 30,
-                "width": 1280,
-                "height": 720
-            },
+            "metadata": { "fps": 30, "width": 1280, "height": 720 },
             "timeline": {
                 "tracks": [{ "id": "t1", "name": "V1", "order": 0, "visible": true, "solo": false, "muted": false, "volume": 0.0 }],
                 "items": [{
                     "id": "clip-1",
                     "type": "shape",
                     "trackId": "t1",
-                    "from": 0,
-                    "durationInFrames": 30,
+                    "from": from,
+                    "durationInFrames": duration,
                     "shapeType": "rectangle",
                     "fillColor": "#ffffff"
                 }],
@@ -627,7 +560,12 @@ mod tests {
             }
         })
         .to_string();
-        let mut session = Session::from_json(&project_json, 1).expect("session");
+        Session::from_json(&project_json, 1).expect("session")
+    }
+
+    #[test]
+    fn add_and_update_effect_accept_number_bool_and_text_params_and_reject_non_finite() {
+        let mut session = effects_test_session("p1", 0, 30);
 
         let add_cmd: Command = serde_json::from_value(normalize_command_json(json!({
             "op": "addEffect",
@@ -747,28 +685,7 @@ mod tests {
 
     #[test]
     fn set_item_effects_replaces_effects_without_touching_geometry_and_undoes() {
-        let project_json = json!({
-            "schemaVersion": "2.1",
-            "id": "p-eff",
-            "name": "Effects",
-            "metadata": { "fps": 30, "width": 1280, "height": 720 },
-            "timeline": {
-                "tracks": [{ "id": "t1", "name": "V1", "order": 0, "visible": true, "solo": false, "muted": false, "volume": 0.0 }],
-                "items": [{
-                    "id": "clip-1",
-                    "type": "shape",
-                    "trackId": "t1",
-                    "from": 10,
-                    "durationInFrames": 50,
-                    "shapeType": "rectangle",
-                    "fillColor": "#ffffff"
-                }],
-                "transitions": [],
-                "keyframes": []
-            }
-        })
-        .to_string();
-        let mut session = Session::from_json(&project_json, 1).expect("session");
+        let mut session = effects_test_session("p-eff", 10, 50);
 
         let effects_json = json!([{
             "id": "fx-1",
@@ -803,5 +720,163 @@ mod tests {
         assert!(session.project().timeline.layers[0].effects.is_empty());
         session.redo(None).expect("redo setItemEffects");
         assert_eq!(session.project().timeline.layers[0].effects.len(), 1);
+    }
+
+    #[test]
+    fn keyer_view_mode_hue_curves_and_color_match_round_trip_through_project_parse() {
+        let mut session = effects_test_session("p-fx-rt", 0, 60);
+
+        let commands = [
+            json!({
+                "op": "addEffect",
+                "itemId": "clip-1",
+                "effectId": "fx-ck",
+                "kind": "gpu-chroma-key",
+                "params": { "keyColor": "green", "viewMode": "screenMatte", "tolerance": 0.25 }
+            }),
+            json!({
+                "op": "updateEffectParam",
+                "itemId": "clip-1",
+                "effectId": "fx-ck",
+                "param": "viewMode",
+                "value": "status"
+            }),
+            json!({
+                "op": "addEffect",
+                "itemId": "clip-1",
+                "effectId": "fx-lk",
+                "kind": "gpu-luma-key",
+                "params": { "thresholdLow": 0.15, "invert": true, "viewMode": "final" }
+            }),
+            json!({
+                "op": "updateEffectParam",
+                "itemId": "clip-1",
+                "effectId": "fx-lk",
+                "param": "viewMode",
+                "value": "screenMatte"
+            }),
+            json!({
+                "op": "addEffect",
+                "itemId": "clip-1",
+                "effectId": "fx-hc",
+                "kind": "gpu-hue-curves",
+                "params": {
+                    "strength": 0.85,
+                    "hueVsSatPoints": "[[0.1,0.7],[0.5,0.5]]",
+                    "hueVsHuePoints": "[[0.2,0.6]]",
+                    "hueVsLumaPoints": "[[0.3,0.4]]",
+                    "lumaVsSatPoints": "[[0.0,0.5],[1.0,0.75]]",
+                    "satVsSatPoints": "[[0.0,0.4],[1.0,0.6]]"
+                }
+            }),
+            json!({
+                "op": "updateEffectParam",
+                "itemId": "clip-1",
+                "effectId": "fx-hc",
+                "param": "hueVsSatPoints",
+                "value": "[[0.15,0.8],[0.6,0.5]]"
+            }),
+            json!({
+                "op": "addEffect",
+                "itemId": "clip-1",
+                "effectId": "fx-cm",
+                "kind": "gpu-color-match",
+                "params": { "referenceClipId": "clip-ref", "strength": 0.9 }
+            }),
+        ];
+        for raw in commands {
+            let cmd: Command =
+                serde_json::from_value(normalize_command_json(raw)).expect("parse command");
+            session.apply(cmd, None).expect("apply command");
+        }
+
+        assert!(
+            session
+                .apply(
+                    Command::UpdateEffectParam {
+                        composition_id: None,
+                        item_id: "clip-1".into(),
+                        effect_id: "fx-ck".into(),
+                        param: "viewMode".into(),
+                        value: EffectParamValue::Bool(true),
+                    },
+                    None,
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .apply(
+                    Command::UpdateEffectParam {
+                        composition_id: None,
+                        item_id: "clip-1".into(),
+                        effect_id: "fx-hc".into(),
+                        param: "hueVsSatPoints".into(),
+                        value: EffectParamValue::Number(0.5),
+                    },
+                    None,
+                )
+                .is_err()
+        );
+
+        let saved = session
+            .saved_project_json(None, None)
+            .expect("save project json");
+        let parsed = Project::parse(&saved).expect("reload saved project");
+        let effects = &parsed.timeline.layers[0].effects;
+        assert_eq!(effects.len(), 4);
+        assert_eq!(
+            effects[0].params.get("viewMode"),
+            Some(&Param::Text("status".into()))
+        );
+        assert_eq!(
+            effects[1].params.get("viewMode"),
+            Some(&Param::Text("screenMatte".into()))
+        );
+        assert_eq!(
+            effects[2].params.get("hueVsSatPoints"),
+            Some(&Param::Text("[[0.15,0.8],[0.6,0.5]]".into()))
+        );
+        assert_eq!(
+            effects[2].params.get("hueVsHuePoints"),
+            Some(&Param::Text("[[0.2,0.6]]".into()))
+        );
+        assert_eq!(
+            effects[2].params.get("hueVsLumaPoints"),
+            Some(&Param::Text("[[0.3,0.4]]".into()))
+        );
+        assert_eq!(
+            effects[2].params.get("lumaVsSatPoints"),
+            Some(&Param::Text("[[0.0,0.5],[1.0,0.75]]".into()))
+        );
+        assert_eq!(
+            effects[2].params.get("satVsSatPoints"),
+            Some(&Param::Text("[[0.0,0.4],[1.0,0.6]]".into()))
+        );
+        assert_eq!(
+            effects[3].params.get("referenceClipId"),
+            Some(&Param::Text("clip-ref".into()))
+        );
+    }
+
+    #[test]
+    fn shared_validator_accepts_every_declared_effect_param_metadata_kind() {
+        use editor_types::property::PropertyKind;
+        for meta in crate::effects::all_param_metadata() {
+            let sample = match meta.kind {
+                PropertyKind::Scalar => Param::Number(0.5),
+                PropertyKind::Bool => Param::Bool(true),
+                PropertyKind::Enum | PropertyKind::Text => Param::Text("sample".into()),
+                PropertyKind::ColorRgba => Param::Text("#112233ff".into()),
+                PropertyKind::Vec2 | PropertyKind::Vec3 | PropertyKind::Path => continue,
+            };
+            assert!(
+                effect_param_fits_kind(meta.effect_type, meta.param_key, &sample),
+                "effect `{}` rejected declared `{}` ({:?})",
+                meta.effect_type,
+                meta.param_key,
+                meta.kind
+            );
+        }
     }
 }

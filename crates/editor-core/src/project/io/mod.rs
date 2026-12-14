@@ -29,7 +29,7 @@ pub use patch::{
     merge_non_engine_metadata_overlay, saved_project_json,
 };
 pub use properties::parse_binding_json;
-pub(crate) use properties::parse_effects_json;
+pub(crate) use properties::{effect_param_fits_kind, is_supported_effect_kind, parse_effects_json};
 pub(crate) use read::{
     PatchItemsParseError, parse_composition_json, parse_items_json, parse_patched_items_json,
     parse_tracks_json,

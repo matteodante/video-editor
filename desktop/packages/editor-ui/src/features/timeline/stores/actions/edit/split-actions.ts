@@ -7,6 +7,7 @@ import { useTransitionsStore } from '../../transitions-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
 import { seedSplitCuts } from '../../display-meta-seed'
 import { notifyRefusedChange } from '../../session-refusal'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { reportSessionTransitionBreakages } from '../shared'
 import { getLinkedItemsForEdit } from '../linked-edit'
@@ -118,7 +119,10 @@ export async function splitItem(
       if (!delta) return null
       useTimelineSettingsStore.getState().markDirty()
       if (sameIdList(useSelectionStore.getState().selectedItemIds, selectionBefore)) {
-        useSelectionStore.getState().selectItems(plannedCuts.map((cut) => cut.itemId))
+        const selectRight = usePlaybackStore.getState().currentFrame >= frame
+        useSelectionStore
+          .getState()
+          .selectItems(plannedCuts.map((cut) => (selectRight ? cut.newItemId : cut.itemId)))
       }
       requestPostEditWarmForItems(delta.affectedItemIds)
       reportSessionTransitionBreakages(delta, transitionsBefore)
@@ -171,6 +175,7 @@ export async function splitAllItemsAtFrame(splitFrame: number): Promise<number> 
     const cutItemIds = new Set<string>()
     let groupCount = 0
     let lastGroupLeftIds: string[] = []
+    let lastGroupRightIds: string[] = []
 
     for (const anchorId of anchorIds) {
       const allLinked = getLinkedItemsForEdit(items, anchorId, isLinkedSelectionEnabled())
@@ -205,10 +210,13 @@ export async function splitAllItemsAtFrame(splitFrame: number): Promise<number> 
       }
 
       lastGroupLeftIds = []
+      lastGroupRightIds = []
       for (const item of itemsToSplit) {
+        const newItemId = crypto.randomUUID()
         cutItemIds.add(item.id)
         lastGroupLeftIds.push(item.id)
-        plannedCuts.push({ itemId: item.id, frame, newItemId: crypto.randomUUID() })
+        lastGroupRightIds.push(newItemId)
+        plannedCuts.push({ itemId: item.id, frame, newItemId })
       }
       groupCount += 1
     }
@@ -232,7 +240,19 @@ export async function splitAllItemsAtFrame(splitFrame: number): Promise<number> 
       )
       if (!delta) return 0
       if (sameIdList(useSelectionStore.getState().selectedItemIds, selectionBefore)) {
-        useSelectionStore.getState().selectItems(lastGroupLeftIds)
+        const selectRight = usePlaybackStore.getState().currentFrame >= frame
+        const cutByItemId = new Map(plannedCuts.map((cut) => [cut.itemId, cut]))
+        const selectedSplitIds = selectionBefore
+          .map((itemId) => cutByItemId.get(itemId))
+          .filter((cut): cut is NonNullable<typeof cut> => cut !== undefined)
+          .map((cut) => (selectRight ? cut.newItemId : cut.itemId))
+        const nextSelection =
+          selectedSplitIds.length > 0
+            ? selectedSplitIds
+            : selectRight
+              ? lastGroupRightIds
+              : lastGroupLeftIds
+        useSelectionStore.getState().selectItems(nextSelection)
       }
       useTimelineSettingsStore.getState().markDirty()
       requestPostEditWarmForItems(delta.affectedItemIds)

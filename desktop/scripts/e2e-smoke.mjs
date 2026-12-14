@@ -544,10 +544,13 @@ export async function withElectronSession({ userDataDir, workspaceDir, cacheDir,
 
   const child = spawn(
     electronExe,
-    [STANDALONE_MAIN, `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'],
+    [STANDALONE_MAIN, '--lang=en-US', `--remote-debugging-port=${port}`, '--disable-gpu-sandbox'],
     {
       env: runtimeEnv({
         ...process.env,
+        LC_ALL: 'en_US.UTF-8',
+        LANG: 'en_US.UTF-8',
+        LANGUAGE: 'en_US:en',
         EDITOR_USER_DATA: userDataDir,
         EDITOR_WORKSPACE: workspaceDir,
         EDITOR_CACHE_DIR: cacheDir,
@@ -809,6 +812,9 @@ async function main() {
           const s = await getSessionSnapshot(cdp)
           return s.itemCount === 3 && s.rev > initialSnap.rev ? s : null
         })
+        await waitFor('post-split keyframe toggle enabled', () =>
+          cdp.evalValue(`Boolean((document.querySelector('[data-testid="properties-clip-panel-host"]') || document).querySelector('button[data-testid="keyframe-toggle"]:not([disabled])'))`),
+        )
 
         // Trim clip v1 right edge
         const v1Edge = await waitFor('clip v1 right edge', () =>
@@ -831,7 +837,10 @@ async function main() {
         const addKfBtn = await waitFor('Add keyframe button in inspector', () =>
           cdp.evalValue(`(() => {
             const host = document.querySelector('[data-testid="properties-clip-panel-host"]');
-            const btn = (host || document).querySelector('button[aria-label*="Add keyframe"]:not([disabled]), button[title*="Add keyframe"]:not([disabled])');
+            const root = host || document;
+            const btn =
+              root.querySelector('button[data-testid="keyframe-toggle"]:not([disabled])') ||
+              root.querySelector('button[aria-label*="Add keyframe"]:not([disabled]), button[title*="Add keyframe"]:not([disabled])');
             if (!btn) return null;
             btn.scrollIntoView({ block: 'center', inline: 'center' });
             const r = btn.getBoundingClientRect();
@@ -846,7 +855,10 @@ async function main() {
         if (!addKfBtn.hitSelf) {
           await cdp.evalValue(`(() => {
             const host = document.querySelector('[data-testid="properties-clip-panel-host"]');
-            const btn = (host || document).querySelector('button[aria-label*="Add keyframe"]:not([disabled]), button[title*="Add keyframe"]:not([disabled])');
+            const root = host || document;
+            const btn =
+              root.querySelector('button[data-testid="keyframe-toggle"]:not([disabled])') ||
+              root.querySelector('button[aria-label*="Add keyframe"]:not([disabled]), button[title*="Add keyframe"]:not([disabled])');
             btn && btn.click();
           })()`)
         }
@@ -855,11 +867,13 @@ async function main() {
           return s.rev > afterTrim.rev ? s : null
         })
 
-        // Undo & Redo via toolbar buttons
         const undoBtn = await waitFor('enabled Undo button', () =>
           cdp.evalValue(`(() => {
+            const direct = document.querySelector('button[data-testid="timeline-undo-btn"]:not([disabled])');
             const btns = Array.from(document.querySelectorAll('button[aria-label]'));
-            const btn = btns.find((b) => !b.disabled && /^(Undo|Annulla)(\\s|$)/i.test(b.getAttribute('aria-label') || ''));
+            const btn =
+              direct ||
+              btns.find((b) => !b.disabled && /^(Undo|Annulla)(\\s|$)/i.test(b.getAttribute('aria-label') || ''));
             if (!btn) return null;
             const r = btn.getBoundingClientRect();
             return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
@@ -873,8 +887,11 @@ async function main() {
 
         const redoBtn = await waitFor('enabled Redo button', () =>
           cdp.evalValue(`(() => {
+            const direct = document.querySelector('button[data-testid="timeline-redo-btn"]:not([disabled])');
             const btns = Array.from(document.querySelectorAll('button[aria-label]'));
-            const btn = btns.find((b) => !b.disabled && /^(Redo|Ripristina)(\\s|$)/i.test(b.getAttribute('aria-label') || ''));
+            const btn =
+              direct ||
+              btns.find((b) => !b.disabled && /^(Redo|Ripristina)(\\s|$)/i.test(b.getAttribute('aria-label') || ''));
             if (!btn) return null;
             const r = btn.getBoundingClientRect();
             return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
@@ -959,9 +976,12 @@ async function main() {
 
         const saveBtn = await waitFor('toolbar Save button', () =>
           cdp.evalValue(`(() => {
+            const direct = document.querySelector('button[data-testid="toolbar-save-btn"]');
             const bar = document.querySelector('[role="toolbar"]');
             const btns = bar ? Array.from(bar.querySelectorAll('button')) : [];
-            const btn = btns.find((b) => /(Save|Salva)/i.test((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-tooltip') || '')));
+            const btn =
+              direct ||
+              btns.find((b) => /(Save|Salva)/i.test((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-tooltip') || '')));
             if (!btn) return null;
             const r = btn.getBoundingClientRect();
             return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;

@@ -122,6 +122,7 @@ interface KeyframeToggleButtonProps {
   isInTransition: boolean
   isOutsideBounds: boolean
   onToggle: () => void
+  property: AnimatableProperty
   relativeFrame: number
   transitionBlockedRange: ReturnType<typeof isFrameInTransitionRegion>
 }
@@ -234,10 +235,18 @@ function KeyframeToggleButton({
   isInTransition,
   isOutsideBounds,
   onToggle,
+  property,
   relativeFrame,
   transitionBlockedRange,
 }: KeyframeToggleButtonProps) {
   const { t } = useTranslation()
+  const keyframeState = isInTransition
+    ? 'transition'
+    : isOutsideBounds
+      ? 'outside-bounds'
+      : hasKeyframe
+        ? 'active'
+        : 'ready'
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -245,6 +254,9 @@ function KeyframeToggleButton({
           type="button"
           onClick={onToggle}
           disabled={effectiveDisabled}
+          data-testid="keyframe-toggle"
+          data-keyframe-property={property}
+          data-keyframe-state={keyframeState}
           className={getToggleButtonClassName(
             className,
             effectiveDisabled,
@@ -284,7 +296,7 @@ export function KeyframeToggle({
   className,
   disabled = false,
 }: KeyframeToggleProps) {
-  const currentFrame = useThrottledFrame()
+  const currentFrame = useThrottledFrame({ updateDuringScrub: false })
 
   const selectedItemKeyframes = useKeyframesStore(
     useShallow(useCallback((s) => itemIds.map((itemId) => s.keyframesByItemId[itemId]), [itemIds])),
@@ -370,6 +382,7 @@ export function KeyframeToggle({
       isInTransition={isInTransition}
       isOutsideBounds={isOutsideBounds}
       onToggle={handleToggle}
+      property={property}
       relativeFrame={relativeFrame}
       transitionBlockedRange={transitionBlockedRange}
     />

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { usePlaybackStore } from '@/shared/state/playback'
 
 interface UseThrottledFrameOptions {
@@ -24,6 +24,92 @@ export function resolvePausedFrame(
   return state.currentFrame
 }
 
+export function subscribeThrottledFrame(
+  onFrame: (frame: number) => void,
+  options: UseThrottledFrameOptions = {},
+): () => void {
+  const { updateDuringPlayback = false, updateDuringScrub = true, throttleMs = 100 } = options
+
+  const initial = usePlaybackStore.getState()
+  if (!initial.isPlaying) {
+    onFrame(resolvePausedFrame(initial, updateDuringScrub))
+  }
+
+  let wasPlaying = initial.isPlaying
+  let lastUpdateTime = 0
+  let trailingTimer: ReturnType<typeof setTimeout> | null = null
+  const clearTrailing = () => {
+    if (trailingTimer !== null) {
+      clearTimeout(trailingTimer)
+      trailingTimer = null
+    }
+  }
+
+  const unsubscribe = usePlaybackStore.subscribe((state, previousState) => {
+    const isPlaying = state.isPlaying
+    const currentFrame = state.currentFrame
+
+    if (wasPlaying && !isPlaying) {
+      clearTrailing()
+      onFrame(resolvePausedFrame(state, updateDuringScrub))
+      wasPlaying = isPlaying
+      return
+    }
+
+    wasPlaying = isPlaying
+
+    if (!isPlaying) {
+      if (!updateDuringScrub) {
+        clearTrailing()
+        onFrame(currentFrame)
+        return
+      }
+      const previewWins =
+        state.previewFrame !== null && state.previewFrameEpoch >= state.currentFrameEpoch
+      if (previewWins) {
+        const now = performance.now()
+        const remaining = throttleMs - (now - lastUpdateTime)
+        if (remaining <= 0) {
+          clearTrailing()
+          onFrame(state.previewFrame!)
+          lastUpdateTime = now
+        } else if (trailingTimer === null) {
+          trailingTimer = setTimeout(() => {
+            trailingTimer = null
+            const latest = usePlaybackStore.getState()
+            if (!latest.isPlaying) {
+              onFrame(resolvePausedFrame(latest, true))
+              lastUpdateTime = performance.now()
+            }
+          }, remaining)
+        }
+        return
+      }
+      clearTrailing()
+      onFrame(currentFrame)
+      if (previousState.previewFrame !== null && state.previewFrame === null) {
+        lastUpdateTime = performance.now()
+      }
+      return
+    }
+
+    if (!updateDuringPlayback) {
+      return
+    }
+
+    const now = performance.now()
+    if (now - lastUpdateTime >= throttleMs) {
+      onFrame(currentFrame)
+      lastUpdateTime = now
+    }
+  })
+
+  return () => {
+    clearTrailing()
+    unsubscribe()
+  }
+}
+
 export function useThrottledFrame(options: UseThrottledFrameOptions = {}) {
   const { updateDuringPlayback = false, updateDuringScrub = true, throttleMs = 100 } = options
 
@@ -31,58 +117,15 @@ export function useThrottledFrame(options: UseThrottledFrameOptions = {}) {
     resolvePausedFrame(usePlaybackStore.getState(), updateDuringScrub),
   )
 
-  const lastUpdateTimeRef = useRef(0)
-  useEffect(() => {
-    let wasPlaying = usePlaybackStore.getState().isPlaying
-
-    const unsubscribe = usePlaybackStore.subscribe((state, previousState) => {
-      const isPlaying = state.isPlaying
-      const currentFrame = state.currentFrame
-
-      if (wasPlaying && !isPlaying) {
-        setFrame(resolvePausedFrame(state, updateDuringScrub))
-        wasPlaying = isPlaying
-        return
-      }
-
-      wasPlaying = isPlaying
-
-      if (!isPlaying) {
-        if (state.previewFrame !== null) {
-          if (!updateDuringScrub) {
-            return
-          }
-          const now = performance.now()
-          if (now - lastUpdateTimeRef.current >= throttleMs) {
-            setFrame(resolvePausedFrame(state, true))
-            lastUpdateTimeRef.current = now
-          }
-          return
-        }
-        setFrame(currentFrame)
-        if (previousState.previewFrame !== null) {
-          lastUpdateTimeRef.current = performance.now()
-        }
-        return
-      }
-
-      if (!updateDuringPlayback) {
-        return
-      }
-
-      const now = performance.now()
-      const timeSinceLastUpdate = now - lastUpdateTimeRef.current
-
-      if (timeSinceLastUpdate >= throttleMs) {
-        setFrame(currentFrame)
-        lastUpdateTimeRef.current = now
-      }
-    })
-
-    return () => {
-      unsubscribe()
-    }
-  }, [updateDuringPlayback, updateDuringScrub, throttleMs])
+  useEffect(
+    () =>
+      subscribeThrottledFrame(setFrame, {
+        updateDuringPlayback,
+        updateDuringScrub,
+        throttleMs,
+      }),
+    [updateDuringPlayback, updateDuringScrub, throttleMs],
+  )
 
   return frame
 }

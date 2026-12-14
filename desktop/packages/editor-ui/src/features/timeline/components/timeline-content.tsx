@@ -79,12 +79,9 @@ import { TimelineSettledContentZoomProvider } from './timeline-settled-content-z
 import { getTimelineZoomInteractionShieldBounds } from '../utils/timeline-zoom-interaction-shield'
 
 const ACTIVE_TIMELINE_GESTURE_CURSOR_CLASSES = [
-  'timeline-cursor-trim-left',
-  'timeline-cursor-trim-right',
-  'timeline-cursor-trim-center',
-  'timeline-cursor-slip-smart',
-  'timeline-cursor-slide-smart',
-  'timeline-cursor-gauge',
+  'timeline-cursor-trim-left', 'timeline-cursor-trim-right', 'timeline-cursor-ripple-left',
+  'timeline-cursor-ripple-right', 'timeline-cursor-trim-center', 'timeline-cursor-slip-smart',
+  'timeline-cursor-slide-smart', 'timeline-cursor-gauge', 'timeline-cursor-track-push',
 ] as const
 
 const FINE_ZOOM_FACTOR = 1.1
@@ -816,10 +813,12 @@ export const TimelineContent = memo(function TimelineContent({
   }, [])
 
   useEffect(() => {
-    if (isDragging && usePlaybackStore.getState().previewFrame !== null) {
+    if (!isDragging) return
+    cancelPendingHoverPreview()
+    if (usePlaybackStore.getState().previewFrame !== null) {
       usePlaybackStore.getState().setPreviewFrame(null)
     }
-  }, [isDragging])
+  }, [cancelPendingHoverPreview, isDragging])
 
   useEffect(() => {
     if (!isTranscriptionDialogOpen) return

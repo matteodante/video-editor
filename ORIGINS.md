@@ -700,6 +700,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/utils/data-url.ts` | `v2` | pure `data:` URL to `Blob` decoder avoiding raw `fetch` |
 | `desktop/packages/editor-ui/src/shared/utils/data-url.test.ts` | `v2` | Vitest specs for `dataUrlToBlob` |
 | `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
+| `desktop/packages/editor-ui/src/features/keyframes/components/keyframe-toggle.test.tsx` | `v2` | Vitest regression specs for post-split KeyframeToggle playhead bounds and locale-neutral selectors |
+| `desktop/packages/editor-ui/src/features/preview/hooks/use-throttled-frame.test.ts` | `v2` | Vitest regression specs for paused seek delivery and trailing scrub updates in `useThrottledFrame` |
 | `scripts/` | `v2` | |
 | `scripts/build-text-test-fonts.py` | `v2` | builds the `editor-text` test fonts: SIL OFL 1.1 subsets of pinned Fontsource npm tarballs (SHA-256 checked) and two colour bitmap fonts drawn from code |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |

@@ -629,9 +629,9 @@ export const TimelineHeader = memo(function TimelineHeader({
 
           <Separator orientation="vertical" className="h-4 mx-0.5" />
 
-          {/* Undo/Redo */}
           <div className="flex items-center gap-0.5">
             <Button
+              data-testid="timeline-undo-btn"
               variant="ghost"
               size="icon"
               className="h-6 w-6"
@@ -651,8 +651,8 @@ export const TimelineHeader = memo(function TimelineHeader({
             >
               <Undo2 className="w-3.5 h-3.5" />
             </Button>
-
             <Button
+              data-testid="timeline-redo-btn"
               variant="ghost"
               size="icon"
               className="h-6 w-6"

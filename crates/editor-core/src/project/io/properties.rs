@@ -449,6 +449,77 @@ pub(super) fn live_preview(
     })
 }
 
+const BOOL_EFFECT_PARAMS: &[&str] = &[
+    "wrap",
+    "preserveTransparency",
+    "invert",
+    "horizontal",
+    "vertical",
+    "invertMask",
+    "showMask",
+    "animate",
+    "originalColors",
+    "inverted",
+    "matchSourceColor",
+    "transparentBg",
+    "edgeDetect",
+];
+
+const TEXT_EFFECT_PARAMS: &[&str] = &[
+    "layer",
+    "horizontalSource",
+    "verticalSource",
+    "channel",
+    "keyColor",
+    "shape",
+    "preset",
+    "customStops",
+    "lutName",
+    "lutData",
+    "skyColor",
+    "horizonColor",
+    "masterPoints",
+    "redPoints",
+    "greenPoints",
+    "bluePoints",
+    "hueVsSatPoints",
+    "hueVsHuePoints",
+    "hueVsLumaPoints",
+    "lumaVsSatPoints",
+    "satVsSatPoints",
+    "referenceClipId",
+    "colorA",
+    "colorB",
+    "dotColor",
+    "bgColor",
+    "direction",
+    "method",
+    "mode",
+    "palette",
+    "pattern",
+    "charset",
+    "glowColor",
+    "colorBack",
+    "colorShadow",
+    "colorHighlight",
+    "distortionShape",
+    "colorFront",
+    "grid",
+    "type",
+    "dotStyle",
+    "style",
+    "charSet",
+    "customChars",
+    "font",
+    "textColor",
+    "inkColor",
+    "paperColor",
+    "order",
+    "orientation",
+];
+
+const TEXT_OR_NUMBER_EFFECT_PARAMS: &[&str] = &["viewMode", "lutSize"];
+
 fn is_warp_effect_kind(kind: &str) -> bool {
     matches!(
         kind,
@@ -459,6 +530,25 @@ fn is_warp_effect_kind(kind: &str) -> bool {
 fn is_plugin_effect_kind(kind: &str) -> bool {
     kind.strip_prefix("ofx.").is_some_and(|id| !id.is_empty())
         || kind.strip_prefix("wasm.").is_some_and(|id| !id.is_empty())
+}
+
+pub(crate) fn is_supported_effect_kind(kind: &str) -> bool {
+    EFFECTS.contains(&kind) || is_warp_effect_kind(kind) || is_plugin_effect_kind(kind)
+}
+
+pub(crate) fn effect_param_fits_kind(kind: &str, key: &str, param: &Param) -> bool {
+    if is_warp_effect_kind(kind) || is_plugin_effect_kind(kind) {
+        return true;
+    }
+    match param {
+        Param::Bool(_) => BOOL_EFFECT_PARAMS.contains(&key),
+        Param::Text(_) => {
+            TEXT_EFFECT_PARAMS.contains(&key) || TEXT_OR_NUMBER_EFFECT_PARAMS.contains(&key)
+        }
+        Param::Number(_) => {
+            !BOOL_EFFECT_PARAMS.contains(&key) && !TEXT_EFFECT_PARAMS.contains(&key)
+        }
+    }
 }
 
 pub(crate) fn parse_effects_json(json: &str, what: &str) -> Result<Vec<Effect>, ProjectError> {
@@ -513,9 +603,7 @@ pub(super) fn effects(
             )));
         }
         let kind = string(effect, "gpuEffectType", what)?;
-        let is_warp = is_warp_effect_kind(kind);
-        let is_plugin = is_plugin_effect_kind(kind);
-        if !EFFECTS.contains(&kind) && !is_warp && !is_plugin {
+        if !is_supported_effect_kind(kind) {
             if !enabled {
                 continue;
             }
@@ -537,60 +625,7 @@ pub(super) fn effects(
                         )));
                     }
                 };
-                let fits = if is_warp || is_plugin {
-                    true
-                } else {
-                    match (&param, key.as_str()) {
-                        (Param::Bool(_), "wrap" | "preserveTransparency") => true,
-                        (
-                            Param::Text(_),
-                            "layer" | "horizontalSource" | "verticalSource" | "channel",
-                        ) => true,
-                        (
-                            Param::Number(_),
-                            "wrap"
-                            | "preserveTransparency"
-                            | "layer"
-                            | "horizontalSource"
-                            | "verticalSource"
-                            | "channel",
-                        ) => false,
-                        (
-                            Param::Bool(_),
-                            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
-                            | "animate" | "originalColors" | "inverted" | "matchSourceColor"
-                            | "transparentBg" | "edgeDetect",
-                        ) => true,
-                        (
-                            Param::Text(_),
-                            "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize"
-                            | "lutData" | "skyColor" | "horizonColor" | "masterPoints"
-                            | "redPoints" | "greenPoints" | "bluePoints" | "colorA" | "colorB"
-                            | "dotColor" | "bgColor" | "direction" | "method" | "mode" | "palette"
-                            | "pattern" | "charset" | "glowColor" | "colorBack" | "colorShadow"
-                            | "colorHighlight" | "distortionShape" | "colorFront" | "grid" | "type"
-                            | "dotStyle" | "style" | "charSet" | "customChars" | "font"
-                            | "textColor" | "inkColor" | "paperColor" | "order" | "orientation",
-                        ) => true,
-                        (
-                            Param::Number(_),
-                            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
-                            | "animate" | "originalColors" | "inverted" | "matchSourceColor"
-                            | "transparentBg" | "edgeDetect" | "keyColor" | "shape" | "preset"
-                            | "customStops" | "lutName" | "lutSize" | "lutData" | "skyColor"
-                            | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
-                            | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor"
-                            | "direction" | "method" | "mode" | "palette" | "pattern" | "charset"
-                            | "glowColor" | "colorBack" | "colorShadow" | "colorHighlight"
-                            | "distortionShape" | "colorFront" | "grid" | "type" | "dotStyle"
-                            | "style" | "charSet" | "customChars" | "font" | "textColor"
-                            | "inkColor" | "paperColor" | "order" | "orientation",
-                        ) => false,
-                        (Param::Number(_), _) => true,
-                        _ => false,
-                    }
-                };
-                if !fits {
+                if !effect_param_fits_kind(kind, key, &param) {
                     return Err(refuse(format!(
                         "{what}'s effect `{kind}` has the parameter `{key}: {v}`, which v2 does not read"
                     )));
