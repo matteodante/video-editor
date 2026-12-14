@@ -32,11 +32,19 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **Deterministic debugging**: Reproduce visual/timing bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl`, and `addon.engineCounts()` before testing on 4K clips.
 - **Doc discipline**: Keep `AGENTS.md` and `docs/ARCHITECTURE.md` short, single-source-of-truth, and updated in the same commit that changes crates, boundaries, MCP tools, or commands (enforced by `xtask`).
 
+## Engineering directions
+
+Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these principles:
+
+- **Rust single source of truth & codegen**: Route timeline, editorial, and persisted UI-metadata (`SessionUiMeta`) edits through typed Rust `Session` commands with `validate_timeline` + rollback. Run `cargo xtask gen-types` after changing Rust `Command`s (never hand-edit `session-commands.generated.ts`).
+- **Thin UI projection & explicit overlays**: Keep UI derived from Rust snapshots/deltas. Transient data belongs in `runtime-media-overlay.ts` or non-undoable `setItemExtensionOverlay`; keep synchronous `optimisticApply` inside the frozen `actions/` allowlist and media caches on `WorkspaceFs` (never OPFS/IndexedDB).
+- **Round-trip tests & lean code**: Test command -> save -> `Project::parse` reloads and `baseRevision` rejections (`test-helpers.ts`), stay under file-line ratchets, and delete dead code (`knip` + `cargo-machete`) instead of adding ignores or `#[allow(dead_code)]`.
+
 ## Cross-cutting change map
 
-- **Project / clip JSON schema**: `crates/editor-core/src/project/io` + `crates/editor-core/src/commands/` + `desktop/packages/editor-ui/src/types/timeline.ts` + `features/timeline/stores/{session-patch,session-projection,session-store}.ts`
+- **Project / clip JSON schema**: `crates/editor-core/src/{project/io,ui_meta.rs,commands/}` + `host-bridge/src/session-commands.generated.ts` + `desktop/packages/editor-ui/src/types/timeline.ts` + `features/timeline/stores/{session-patch,session-projection,runtime-media-overlay,session-store}.ts`
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `infrastructure/gpu-effects/` + `features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
-- **New MCP tool or `SessionCommand`**: `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/src/{tools.mjs,mcp-server.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
+- **New MCP tool or `SessionCommand`**: `crates/editor-core/src/commands/` + `cargo xtask gen-types` (`host-bridge/src/session-commands.generated.ts`) + `crates/editor-cli/src/main.rs` + `desktop/packages/mcp-server/src/{tools.mjs,mcp-server.test.mjs}` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `config/hotkeys.ts` + `features/settings/components/hotkey-editor-sections.ts` + all 10 `i18n/locales/partials/<lang>/*.json`
 - **Audio mixer**: `crates/editor-core/src/{audio/mixer.rs,commands/audio.rs,loudness.rs}` + `crates/editor-engine/src/{audio_mixer.rs,audio_out.rs}` + `features/audio-mixer/`. Track routing/automation, `audioChannelMap`, and `audioBuses` are engine-owned (`keep_engine_owned`). Never allocate, lock, or do I/O in the `cpal` callback (`assert_no_alloc`).
 - **Expressions & templates**: `crates/editor-core/src/{expression.rs,expression/,graph.rs,template.rs,commands/templates.rs}` + `features/{keyframes,templates}/`. Expressions run only in Rust; Expression Controls are engine-owned; renderers expand instances via `Project::for_render`.
@@ -56,7 +64,8 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 ```sh
 cargo test -p <crate> <test_name>                        # fast Rust iteration
 npx --prefix desktop vitest run <path>                  # fast UI iteration
-cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, editor-cli, TS, Vitest, MCP
+cargo xtask gen-types                                   # regenerate TS EditorCommand types from Rust Command AST
+cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete, editor-cli, TS/knip, Vitest, MCP
 npm --prefix desktop run check                          # TypeScript + Vitest + AST boundary check
 npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
