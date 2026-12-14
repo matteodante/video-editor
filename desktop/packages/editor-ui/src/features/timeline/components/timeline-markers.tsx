@@ -2,8 +2,7 @@ import { useCallback, useRef, useState, useEffect, useMemo, memo } from 'react'
 
 import { useMarkersStore } from '../stores/markers-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
-import { markDirty } from '../stores/actions'
-import { setInOutPointsWithoutHistory } from '../stores/actions/marker-actions'
+import { setInOutPoints, setInOutPointsWithoutHistory } from '../stores/actions/marker-actions'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { usePreviewCacheStore } from '@/shared/state/preview-cache'
 import { useMicRecordingStore, isMicRecordingActive } from '@/shared/state/mic-recording-store'
@@ -138,7 +137,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       setPreviewFrameRef.current = state.setPreviewFrame
     })
   }, [])
-  const markDirtyRef = useRef(markDirty)
   const pauseRef = useRef(pause)
   const fpsRef = useRef(fps)
   const durationRef = useRef(duration)
@@ -157,7 +155,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     frameToPixelsRef.current = frameToPixels
     setCurrentFrameRef.current = setCurrentFrame
     setScrubFrameRef.current = setScrubFrame
-    markDirtyRef.current = markDirty
     pauseRef.current = pause
     fpsRef.current = fps
     durationRef.current = duration
@@ -461,7 +458,9 @@ export const TimelineMarkers = memo(function TimelineMarkers({
           document.body.style.cursor = originalCursor
           previewScrubberSuppressRef.current = false
           setPreviewFrameRef.current(null)
-          markDirtyRef.current()
+          if (lastIn !== startIn || lastOut !== startOut) {
+            setInOutPoints(lastIn, lastOut)
+          }
           setIsRangeDragging(false)
           rangeDragCleanupRef.current = null
         },

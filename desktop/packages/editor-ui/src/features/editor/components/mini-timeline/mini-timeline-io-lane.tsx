@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  setInOutPoints,
   setInOutPointsWithoutHistory,
   setInPoint,
   setOutPoint,
@@ -83,7 +84,9 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
           document.body.style.cursor = prevCursor
           usePlaybackStore.getState().setPreviewFrame(null)
           suppressPlayheadPreviewRef.current = false
-          useTimelineSettingsStore.getState().markDirty()
+          if (lastIn !== startIn) {
+            setInOutPoints(lastIn, lastIn + span)
+          }
           dragCleanupRef.current = null
         },
       )

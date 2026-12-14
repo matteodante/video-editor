@@ -15,7 +15,7 @@ import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { useCompositionsStore } from '../compositions-store'
 import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { recordUi } from './shared'
+import { recordUi, submitTyped } from './shared'
 
 export interface AddCompositionControlInput {
   name: string
@@ -147,21 +147,37 @@ export async function importTemplatePackage(
   const rootId = compositionIds[0]
   if (!rootId) return null
   const displayName = name.trim()
-  recordUi(
-    'NAME_IMPORTED_TEMPLATE',
-    () => {
-      const store = useCompositionsStore.getState()
-      for (const id of compositionIds) {
-        if (!store.getComposition(id)) continue
-        store.updateComposition(id, {
-          editorKind: 'composite-2d',
-          ...(id === rootId && displayName ? { name: displayName } : {}),
-        })
-      }
-    },
-    { compositionId: rootId },
-  )
-  useTimelineSettingsStore.getState().markDirty()
+  const applyTemplateNames = () => {
+    const store = useCompositionsStore.getState()
+    for (const id of compositionIds) {
+      if (!store.getComposition(id)) continue
+      store.updateComposition(id, {
+        editorKind: 'composite-2d',
+        ...(id === rootId && displayName ? { name: displayName } : {}),
+      })
+    }
+    useTimelineSettingsStore.getState().markDirty()
+  }
+  const store = useCompositionsStore.getState()
+  const commands: EditorCommand[] = compositionIds
+    .filter((id) => Boolean(store.getComposition(id)))
+    .map((id) => ({
+      op: 'setUiMeta',
+      composition_id: id,
+      composition_json: JSON.stringify({
+        editorKind: 'composite-2d',
+        ...(id === rootId && displayName ? { name: displayName } : {}),
+      }),
+    }))
+  if (commands.length > 0 && useSessionStore.getState().sessionOpen) {
+    submitTyped('NAME_IMPORTED_TEMPLATE', commands, {
+      crossScope: true,
+      payload: { compositionId: rootId },
+      optimisticApply: applyTemplateNames,
+    })
+  } else {
+    recordUi('NAME_IMPORTED_TEMPLATE', applyTemplateNames, { compositionId: rootId })
+  }
   return rootId
 }
 

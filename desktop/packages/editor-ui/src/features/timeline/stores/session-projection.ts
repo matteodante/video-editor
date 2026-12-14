@@ -364,6 +364,39 @@ export function withDerivedAudioSourceEnd(item: TimelineItem, timelineFps: numbe
   return item.sourceEnd === sourceEnd ? item : { ...item, sourceEnd }
 }
 
+export function hydrateKeyframesWithSeparated(
+  rawList: readonly unknown[],
+  scopeItemIds: ReadonlySet<string>,
+  separatedByItemId?: Record<string, string[]>,
+): ItemKeyframes[] {
+  const converted = canonical21ToUiKeyframes(rawList) as unknown as ItemKeyframes[]
+  if (!separatedByItemId || Object.keys(separatedByItemId).length === 0) return converted
+  const byId = new Map(converted.map((entry) => [entry.itemId, entry]))
+  for (const entry of converted) {
+    const extra = separatedByItemId[entry.itemId]
+    if (!extra?.length) continue
+    const vectorNames = new Set((entry.vectorProperties ?? []).map((vp) => vp.property as string))
+    const merged = new Set([
+      ...(entry.separatedVectorProperties ?? []),
+      ...extra.filter((p) => !vectorNames.has(p)),
+    ])
+    if (merged.size > 0) {
+      entry.separatedVectorProperties = [...merged] as ItemKeyframes['separatedVectorProperties']
+    }
+  }
+  for (const [itemId, extra] of Object.entries(separatedByItemId)) {
+    if (extra.length > 0 && scopeItemIds.has(itemId) && !byId.has(itemId)) {
+      converted.push({
+        itemId,
+        animationVersion: 2,
+        properties: [],
+        separatedVectorProperties: [...extra] as ItemKeyframes['separatedVectorProperties'],
+      })
+    }
+  }
+  return converted
+}
+
 export function projectSessionJsonToStores(
   jsonStr: string,
   displayMeta?: UiDisplayMeta | null,
@@ -420,38 +453,7 @@ export function projectSessionJsonToStores(
     rawList: readonly unknown[],
     scopeItemIds: Set<string>,
     rustSeparated?: Record<string, string[]>,
-  ): ItemKeyframes[] => {
-    const converted = canonical21ToUiKeyframes(rawList) as unknown as ItemKeyframes[]
-    const sepMap: Record<string, string[]> = {
-      ...(displayMeta?.separatedVectorPropertiesByItemId ?? {}),
-      ...(rustSeparated ?? {}),
-    }
-    if (Object.keys(sepMap).length === 0) return converted
-    const byId = new Map(converted.map((entry) => [entry.itemId, entry]))
-    for (const entry of converted) {
-      const extra = sepMap[entry.itemId]
-      if (!extra?.length) continue
-      const vectorNames = new Set((entry.vectorProperties ?? []).map((vp) => vp.property as string))
-      const merged = new Set([
-        ...(entry.separatedVectorProperties ?? []),
-        ...extra.filter((p) => !vectorNames.has(p)),
-      ])
-      if (merged.size > 0) {
-        entry.separatedVectorProperties = [...merged] as ItemKeyframes['separatedVectorProperties']
-      }
-    }
-    for (const [itemId, extra] of Object.entries(sepMap)) {
-      if (extra.length > 0 && scopeItemIds.has(itemId) && !byId.has(itemId)) {
-        converted.push({
-          itemId,
-          animationVersion: 2,
-          properties: [],
-          separatedVectorProperties: [...extra] as ItemKeyframes['separatedVectorProperties'],
-        })
-      }
-    }
-    return converted
-  }
+  ): ItemKeyframes[] => hydrateKeyframesWithSeparated(rawList, scopeItemIds, rustSeparated)
 
   const rootFps = raw.metadata?.fps ?? useTimelineSettingsStore.getState().fps
   const rawComps = (raw.timeline?.compositions ?? []) as Array<
@@ -479,6 +481,21 @@ export function projectSessionJsonToStores(
   })
 
   useCompositionsStore.getState().setCompositions(hydratedComps)
+  const compNameById = new Map(hydratedComps.map((c) => [c.id, c.name]))
+  const navState = useCompositionNavigationStore.getState()
+  if (
+    navState.breadcrumbs.some(
+      (b) => b.compositionId !== null && compNameById.has(b.compositionId) && compNameById.get(b.compositionId) !== b.label,
+    )
+  ) {
+    useCompositionNavigationStore.setState({
+      breadcrumbs: navState.breadcrumbs.map((b) =>
+        b.compositionId !== null && compNameById.has(b.compositionId)
+          ? { ...b, label: compNameById.get(b.compositionId)! }
+          : b,
+      ),
+    })
+  }
 
   const activeCompRaw = activeCompId ? rawComps.find((c) => c.id === activeCompId) : undefined
   const activeComp = activeCompId ? hydratedComps.find((c) => c.id === activeCompId) : undefined

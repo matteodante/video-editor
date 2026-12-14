@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useRef, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  setInOutPoints,
   setInOutPointsWithoutHistory,
   setInPoint,
   setOutPoint,
   useMarkersStore,
-  useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import {
@@ -124,7 +124,9 @@ export const MotionIoLane = memo(function MotionIoLane({
       () => {
         document.body.style.cursor = prevCursor
         usePlaybackStore.getState().setPreviewFrame(null)
-        useTimelineSettingsStore.getState().markDirty()
+        if (lastIn !== startIn) {
+          setInOutPoints(lastIn, lastIn + span)
+        }
         dragCleanupRef.current = null
       },
     )

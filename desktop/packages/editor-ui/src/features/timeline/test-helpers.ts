@@ -673,8 +673,32 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
       }
     } else if (cmd.op === 'setUiMeta') {
       const scope = getScope()
+      if (scope && cmd.composition_json) {
+        Object.assign(scope, JSON.parse(cmd.composition_json) as Record<string, unknown>)
+      }
+      if (scope && cmd.items_json) {
+        const items = (scope.items as Array<Record<string, unknown>> | undefined) ?? []
+        for (const entry of JSON.parse(cmd.items_json) as Array<Record<string, unknown>>) {
+          const target = items.find((i) => i.id === entry.id)
+          if (target) Object.assign(target, entry)
+        }
+      }
+      if (scope && cmd.tracks_json) {
+        const tracks = (scope.tracks as Array<Record<string, unknown>> | undefined) ?? []
+        for (const entry of JSON.parse(cmd.tracks_json) as Array<Record<string, unknown>>) {
+          const target = tracks.find((t) => t.id === entry.id)
+          if (target) Object.assign(target, entry)
+        }
+      }
       if (scope && cmd.separated_vector_properties_json) {
-        scope.separatedVectorProperties = JSON.parse(cmd.separated_vector_properties_json)
+        const next = { ...((scope.separatedVectorProperties as Record<string, string[]>) ?? {}) }
+        const patch = JSON.parse(cmd.separated_vector_properties_json) as Record<string, string[] | null>
+        for (const [k, v] of Object.entries(patch)) {
+          if (!v || v.length === 0) delete next[k]
+          else next[k] = v
+        }
+        if (Object.keys(next).length > 0) scope.separatedVectorProperties = next
+        else delete scope.separatedVectorProperties
       }
     }
     return after

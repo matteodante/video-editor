@@ -1,6 +1,5 @@
 import type { LoadTimelineOptions } from '../types'
 import { useSelectionStore } from '@/shared/state/selection'
-import type { ItemKeyframes } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import type { CompositionEditorKind, ProjectTimeline, Project } from '@/types/project'
@@ -41,7 +40,7 @@ import {
 } from '@/shared/projects/migrations'
 import {
   buildCanonicalProjectSnapshot,
-  canonical21ToUiKeyframes,
+  hydrateKeyframesWithSeparated,
   resetRuntimeMediaOverlay,
 } from './session-projection'
 import { getEffectiveTimelineMaxFrame, sanitizeInOutPoints } from '../utils/in-out-points'
@@ -157,7 +156,11 @@ async function prepareTimelineHydration(
     if (t.compositions && t.compositions.length > 0) {
       hydratedCompositions = await Promise.all(
         t.compositions.map(async (c) => {
-          const compWith3d = c as typeof c & { cameras?: unknown[]; lights?: unknown[] }
+          const compWithExtras = c as typeof c & {
+            cameras?: unknown[]
+            lights?: unknown[]
+            separatedVectorProperties?: Record<string, string[]>
+          }
           const rev = await reverseConformService.hydrateItems(
             withDefaultLabel(c.items as TimelineItem[]),
           )
@@ -177,7 +180,11 @@ async function prepareTimelineHydration(
               height: tr.height ?? DEFAULT_TRACK_HEIGHT,
             })) as TimelineTrack[],
             transitions: (c.transitions ?? []) as Transition[],
-            keyframes: canonical21ToUiKeyframes(c.keyframes ?? []) as unknown as ItemKeyframes[],
+            keyframes: hydrateKeyframesWithSeparated(
+              c.keyframes ?? [],
+              new Set(items.map((item) => item.id)),
+              compWithExtras.separatedVectorProperties,
+            ),
             fps: c.fps,
             width: c.width,
             height: c.height,
@@ -188,11 +195,11 @@ async function prepareTimelineHydration(
             markers: c.markers ?? [],
             inPoint: c.inPoint ?? null,
             outPoint: c.outPoint ?? null,
-            ...(Array.isArray(compWith3d.cameras) && compWith3d.cameras.length > 0
-              ? { cameras: compWith3d.cameras }
+            ...(Array.isArray(compWithExtras.cameras) && compWithExtras.cameras.length > 0
+              ? { cameras: compWithExtras.cameras }
               : {}),
-            ...(Array.isArray(compWith3d.lights) && compWith3d.lights.length > 0
-              ? { lights: compWith3d.lights }
+            ...(Array.isArray(compWithExtras.lights) && compWithExtras.lights.length > 0
+              ? { lights: compWithExtras.lights }
               : {}),
           }
         }),
@@ -235,9 +242,18 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
     useItemsStore.getState().setItems(hydratedItems)
     mediaLifecycle?.onTimelineHydrated?.(hydratedItems)
     useTransitionsStore.getState().setTransitions((t.transitions || []) as Transition[])
+    const rootSeparated = (
+      t as ProjectTimeline & { separatedVectorProperties?: Record<string, string[]> }
+    ).separatedVectorProperties
     useKeyframesStore
       .getState()
-      .setKeyframes(canonical21ToUiKeyframes(t.keyframes || []) as unknown as ItemKeyframes[])
+      .setKeyframes(
+        hydrateKeyframesWithSeparated(
+          t.keyframes || [],
+          new Set(hydratedItems.map((item) => item.id)),
+          rootSeparated,
+        ),
+      )
     useMarkersStore.getState().setMarkers(t.markers || [])
     const autoMark = (t as ProjectTimeline & { autoMark?: 'in' | 'out' | null }).autoMark ?? null
     useMarkersStore

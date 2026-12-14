@@ -3,10 +3,20 @@ import type { ShadowPendingClean, ShadowPiece } from '@/types/extensions-data'
 import type { Project } from '@/types/project'
 import type { VideoItem } from '@/types/timeline'
 import { useProjectStore } from '@/features/timeline/deps/projects'
-import { makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import { renameCompoundClip } from './actions/composition-lifecycle-actions'
+import { setVectorDimensionsSeparated } from './actions/keyframe-actions'
+import {
+  clearInPoint,
+  clearOutPoint,
+  setInOutPoints,
+  setInOutPointsWithoutHistory,
+} from './actions/marker-actions'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useCompositionsStore } from './compositions-store'
 import { useItemsStore } from './items-store'
+import { useKeyframesStore } from './keyframes-store'
+import { useMarkersStore } from './markers-store'
 import {
   buildCanonicalProjectSnapshot,
   captureUiDisplayMeta,
@@ -377,5 +387,83 @@ describe('shadowRemoval runtime metadata across session projection', () => {
     expect(snap.timeline.autoMark).toBe('out')
     expect(snap.timeline.markers?.[0]?.label).toBe('Drop')
     expect(snap.timeline.separatedVectorProperties).toEqual({ 'clip-1': ['position'] })
+  })
+
+  it('persists renameCompoundClip, dragged in/out range, and separatedVectorProperties across Rust projections and reloads', async () => {
+    useCompositionsStore.getState().setCompositions([
+      {
+        id: 'comp-1',
+        name: 'Comp 1',
+        editorKind: 'sequence',
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationInFrames: 90,
+        tracks: [makeTimelineTrack({ id: 'ct1', name: 'V1', kind: 'video', order: 0 })],
+        items: [],
+        transitions: [],
+        keyframes: [],
+      },
+    ])
+    useItemsStore.getState().setItems([
+      makeClip({ id: 'clip-1', trackId: 't1', from: 0, durationInFrames: 120 }),
+      {
+        id: 'ci-root',
+        type: 'composition',
+        trackId: 't1',
+        from: 120,
+        durationInFrames: 60,
+        label: 'Comp 1',
+        compositionId: 'comp-1',
+        compositionWidth: 1920,
+        compositionHeight: 1080,
+      },
+    ])
+    useKeyframesStore.getState().setKeyframes([
+      {
+        itemId: 'clip-1',
+        animationVersion: 2,
+        properties: [],
+        separatedVectorProperties: ['position'],
+      },
+    ])
+    useMarkersStore.getState().setInOutPoints(10, 60, null)
+    installTestSessionBridge()
+
+    expect(renameCompoundClip('comp-1', 'Intro Titles')).toBe(true)
+    await useSessionStore.getState().flush()
+    const afterRenameJson = await window.editorHost!.session!.projectJson()
+    projectSessionJsonToStores(afterRenameJson, captureUiDisplayMeta())
+    expect(useCompositionsStore.getState().getComposition('comp-1')?.name).toBe('Intro Titles')
+    expect(useItemsStore.getState().itemById['ci-root']?.label).toBe('Intro Titles')
+
+    setInOutPointsWithoutHistory(40, 90)
+    setInOutPoints(40, 90)
+    await useSessionStore.getState().flush()
+    const afterDragJson = await window.editorHost!.session!.projectJson()
+    projectSessionJsonToStores(afterDragJson, captureUiDisplayMeta())
+    expect(useMarkersStore.getState().inPoint).toBe(40)
+    expect(useMarkersStore.getState().outPoint).toBe(90)
+
+    clearInPoint()
+    clearOutPoint()
+    await useSessionStore.getState().flush()
+    projectSessionJsonToStores(await window.editorHost!.session!.projectJson(), captureUiDisplayMeta())
+    expect(useMarkersStore.getState().inPoint).toBeNull()
+    expect(useMarkersStore.getState().outPoint).toBeNull()
+
+    setVectorDimensionsSeparated('clip-1', 'position', false)
+    await useSessionStore.getState().flush()
+    projectSessionJsonToStores(await window.editorHost!.session!.projectJson(), captureUiDisplayMeta())
+    expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties ?? []).toEqual([])
+
+    setVectorDimensionsSeparated('clip-1', 'scale', true)
+    await useSessionStore.getState().flush()
+    const separatedJson = await window.editorHost!.session!.projectJson()
+    projectSessionJsonToStores(separatedJson, captureUiDisplayMeta())
+    expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties).toEqual(['scale'])
+
+    await hydrateTimelineStoresFromProject(JSON.parse(separatedJson) as Project)
+    expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties).toEqual(['scale'])
   })
 })

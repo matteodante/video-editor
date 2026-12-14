@@ -29,13 +29,14 @@ import {
   addMarker,
   clearAllMarkers,
   clearInOutPoints,
+  clearInPoint,
+  clearOutPoint,
   removeMarker,
   setInPoint,
   setOutPoint,
   updateMarker,
 } from '@/features/timeline/stores/actions/marker-actions'
 import { useMarkersStore } from '@/features/timeline/stores/markers-store'
-import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { markBeats } from '@/studio/beats/mark'
 import { requireClip, requireFrame, requireMarker } from '../context'
 import { invalidArgumentError } from '../errors'
@@ -168,10 +169,7 @@ function range(): RangeInfo {
 /** Set or clear the in point; `SET_IN_POINT` also moves a missing out point. */
 function setIn(frame: Frame | null): void {
   if (frame === null) {
-    transaction('MARKERS_SET_IN', () => {
-      useMarkersStore.getState().setInPoint(null)
-      useTimelineSettingsStore.getState().markDirty()
-    })
+    transaction('MARKERS_SET_IN', () => clearInPoint())
     return
   }
 
@@ -182,10 +180,7 @@ function setIn(frame: Frame | null): void {
 /** Set or clear the out point; `SET_OUT_POINT` also moves a missing in point. */
 function setOut(frame: Frame | null): void {
   if (frame === null) {
-    transaction('MARKERS_SET_OUT', () => {
-      useMarkersStore.getState().setOutPoint(null)
-      useTimelineSettingsStore.getState().markDirty()
-    })
+    transaction('MARKERS_SET_OUT', () => clearOutPoint())
     return
   }
 

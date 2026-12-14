@@ -209,7 +209,6 @@ impl Session {
                 &mut self.extension_overlays,
                 &cmd,
                 &undo_op,
-                &delta,
                 &self.project,
             );
             self.ui_meta.diff_to_revert(&before)
@@ -318,7 +317,6 @@ impl Session {
                 &mut self.extension_overlays,
                 &pair.cmd_replay,
                 &undo_op,
-                &delta,
                 &self.project,
             );
             self.ui_meta.diff_to_revert(&before)
@@ -377,13 +375,9 @@ fn update_ui_meta(
     overlays: &mut ExtensionOverlayMap,
     cmd: &Command,
     undo_op: &InverseOp,
-    delta: &SessionDelta,
     project: &Project,
 ) {
     apply_ui_meta_step(ui_meta, overlays, cmd, undo_op, project);
-    for (src_id, new_id) in &delta.split_origins {
-        ui_meta.clone_for_split(delta.composition_id.as_deref(), src_id, new_id);
-    }
     ui_meta.prune_missing(project);
     overlays.prune_missing(project);
 }

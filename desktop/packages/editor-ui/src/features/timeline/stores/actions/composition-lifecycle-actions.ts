@@ -213,18 +213,63 @@ export function renameCompoundClip(compositionId: string, nextName: string): boo
   }
   const previousName = composition.name
 
-  return recordUi(
-    'RENAME_COMPOUND_CLIP',
-    () => {
+  if (!useSessionStore.getState().sessionOpen) {
+    return recordUi(
+      'RENAME_COMPOUND_CLIP',
+      () => {
+        applyCompoundClipName(compositionId, trimmedName)
+        return true
+      },
+      { compositionId, nextName: trimmedName },
+      {
+        undo: () => applyCompoundClipName(compositionId, previousName),
+        redo: () => applyCompoundClipName(compositionId, trimmedName),
+      },
+    )
+  }
+
+  const targetIds = new Set([compositionId])
+  const currentSnapshot = getCurrentTimelineSnapshot()
+  const rootItems = getRootTimelineSnapshot(currentSnapshot).items
+  const commands: EditorCommand[] = [
+    {
+      op: 'setUiMeta',
+      composition_id: compositionId,
+      composition_json: JSON.stringify({ name: trimmedName }),
+    },
+  ]
+  const rootRefIds = rootItems
+    .filter((item) => isCompoundClipReference(item, targetIds) && item.label !== trimmedName)
+    .map((item) => ({ id: item.id, label: trimmedName }))
+  if (rootRefIds.length > 0) {
+    commands.push({
+      op: 'setUiMeta',
+      composition_id: undefined,
+      items_json: JSON.stringify(rootRefIds),
+    })
+  }
+  for (const entry of getEffectiveCompositions(currentSnapshot)) {
+    if (entry.id === compositionId) continue
+    const compRefIds = entry.items
+      .filter((item) => isCompoundClipReference(item, targetIds) && item.label !== trimmedName)
+      .map((item) => ({ id: item.id, label: trimmedName }))
+    if (compRefIds.length > 0) {
+      commands.push({
+        op: 'setUiMeta',
+        composition_id: entry.id,
+        items_json: JSON.stringify(compRefIds),
+      })
+    }
+  }
+
+  return submitTyped('RENAME_COMPOUND_CLIP', commands, {
+    crossScope: true,
+    payload: { compositionId, nextName: trimmedName },
+    optimisticApply: () => {
       applyCompoundClipName(compositionId, trimmedName)
       return true
     },
-    { compositionId, nextName: trimmedName },
-    {
-      undo: () => applyCompoundClipName(compositionId, previousName),
-      redo: () => applyCompoundClipName(compositionId, trimmedName),
-    },
-  )
+  })
 }
 
 export function deleteCompoundClips(compositionIds: string[]): boolean {

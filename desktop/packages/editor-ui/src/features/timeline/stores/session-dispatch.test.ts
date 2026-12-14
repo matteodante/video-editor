@@ -798,28 +798,27 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
   it('handles Separate/Combine Dimensions undo/redo without resurrecting cleared separation after Rust projection', async () => {
     const { sent } = await openSpySession()
 
-    // Keyframe-less clip: separating dimensions must record a pure UI undo step (no empty setItemKeyframes).
     const beforeSent = sent.length
     setVectorDimensionsSeparated('c1', 'position', true)
     await useSessionStore.getState().flush()
-    expect(sent.length).toBe(beforeSent)
+    expect(sent.slice(beforeSent).map((c) => c.op)).toEqual(['setUiMeta'])
     expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties).toEqual([
       'position',
     ])
 
-    // Undo clears separation and a subsequent Rust projection must NOT resurrect it.
     await useSessionStore.getState().undo()
     expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
     moveItem('c1', 5)
     await useSessionStore.getState().flush()
     expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
 
-    // Separate then Combine explicitly clears displayMeta so projection keeps it combined.
     setVectorDimensionsSeparated('c1', 'position', true)
+    await useSessionStore.getState().flush()
     expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties).toEqual([
       'position',
     ])
     setVectorDimensionsSeparated('c1', 'position', false)
+    await useSessionStore.getState().flush()
     expect(useKeyframesStore.getState().keyframesByItemId['c1']?.separatedVectorProperties ?? []).toEqual([])
     moveItem('c1', 10)
     await useSessionStore.getState().flush()

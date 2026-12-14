@@ -307,7 +307,7 @@ fn apply_ui_meta(root: &mut Value, ui_meta: &SessionUiMeta) {
     apply_envelope(root_obj, &ui_meta.envelope);
     if let Some(tl) = root_obj.get_mut("timeline").and_then(Value::as_object_mut) {
         apply_in_out(tl, &ui_meta.root_in_out, false);
-        apply_timeline_meta(tl, None, ui_meta);
+        apply_timeline_meta(tl, None, ui_meta, false);
         if let Some(comps) = tl.get_mut("compositions").and_then(Value::as_array_mut) {
             for comp in comps {
                 let Some(comp_obj) = comp.as_object_mut() else {
@@ -329,7 +329,7 @@ fn apply_ui_meta(root: &mut Value, ui_meta: &SessionUiMeta) {
                     }
                     apply_in_out(comp_obj, &cmeta.in_out, false);
                 }
-                apply_timeline_meta(comp_obj, Some(&cid), ui_meta);
+                apply_timeline_meta(comp_obj, Some(&cid), ui_meta, false);
             }
         }
     }
@@ -343,7 +343,7 @@ fn enforce_ui_meta_over_prior(root: &mut Value, ui_meta: &SessionUiMeta) {
     if let Some(tl) = root_obj.get_mut("timeline").and_then(Value::as_object_mut) {
         apply_in_out(tl, &ui_meta.root_in_out, true);
         enforce_separated_vector_properties(tl, None, ui_meta);
-        apply_timeline_meta(tl, None, ui_meta);
+        apply_timeline_meta(tl, None, ui_meta, true);
         if let Some(comps) = tl.get_mut("compositions").and_then(Value::as_array_mut) {
             for comp in comps {
                 let Some(comp_obj) = comp.as_object_mut() else {
@@ -371,7 +371,7 @@ fn enforce_ui_meta_over_prior(root: &mut Value, ui_meta: &SessionUiMeta) {
                     }
                 }
                 enforce_separated_vector_properties(comp_obj, Some(&cid), ui_meta);
-                apply_timeline_meta(comp_obj, Some(&cid), ui_meta);
+                apply_timeline_meta(comp_obj, Some(&cid), ui_meta, true);
             }
         }
     }
@@ -442,9 +442,11 @@ fn apply_timeline_meta(
     tl: &mut Map<String, Value>,
     comp_id: Option<&str>,
     ui_meta: &SessionUiMeta,
+    remove_absent: bool,
 ) {
     let scope = comp_id.map(str::to_owned);
     if let Some(tracks) = tl.get_mut("tracks").and_then(Value::as_array_mut) {
+        let empty_track = TrackDisplayMeta::default();
         for track in tracks {
             let Some(obj) = track.as_object_mut() else {
                 continue;
@@ -452,8 +454,10 @@ fn apply_timeline_meta(
             let Some(id) = obj.get("id").and_then(Value::as_str).map(str::to_owned) else {
                 continue;
             };
-            let Some(tmeta) = ui_meta.tracks.get(&(scope.clone(), id)) else {
-                continue;
+            let tmeta = match ui_meta.tracks.get(&(scope.clone(), id)) {
+                Some(m) => m,
+                None if remove_absent => &empty_track,
+                None => continue,
             };
             if let Some(name) = &tmeta.name {
                 obj.insert("name".into(), Value::String(name.clone()));
@@ -464,17 +468,41 @@ fn apply_timeline_meta(
             if let Some(height) = tmeta.height {
                 obj.insert("height".into(), f64_to_json_number(height));
             }
-            if let Some(color) = &tmeta.color {
-                obj.insert("color".into(), Value::String(color.clone()));
+            match &tmeta.color {
+                Some(color) => {
+                    obj.insert("color".into(), Value::String(color.clone()));
+                }
+                None if remove_absent => {
+                    obj.remove("color");
+                }
+                None => {}
             }
-            if let Some(is_group) = tmeta.is_group {
-                obj.insert("isGroup".into(), Value::Bool(is_group));
+            match tmeta.is_group {
+                Some(is_group) => {
+                    obj.insert("isGroup".into(), Value::Bool(is_group));
+                }
+                None if remove_absent => {
+                    obj.remove("isGroup");
+                }
+                None => {}
             }
-            if let Some(is_collapsed) = tmeta.is_collapsed {
-                obj.insert("isCollapsed".into(), Value::Bool(is_collapsed));
+            match tmeta.is_collapsed {
+                Some(is_collapsed) => {
+                    obj.insert("isCollapsed".into(), Value::Bool(is_collapsed));
+                }
+                None if remove_absent => {
+                    obj.remove("isCollapsed");
+                }
+                None => {}
             }
-            if let Some(parent) = &tmeta.parent_track_id {
-                obj.insert("parentTrackId".into(), Value::String(parent.clone()));
+            match &tmeta.parent_track_id {
+                Some(parent) => {
+                    obj.insert("parentTrackId".into(), Value::String(parent.clone()));
+                }
+                None if remove_absent => {
+                    obj.remove("parentTrackId");
+                }
+                None => {}
             }
         }
     }

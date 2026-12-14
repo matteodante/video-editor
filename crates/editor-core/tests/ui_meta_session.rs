@@ -500,3 +500,146 @@ fn non_undoable_item_extension_overlay_never_bumps_revision_or_stacks_and_preven
         "overlay should be pruned when its item is deleted"
     );
 }
+
+#[test]
+fn set_tracks_ungroup_clears_parent_and_color_and_roundtrips_save() {
+    let initial = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-ungroup",
+        "name": "Ungroup",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                {
+                    "id": "grp-1",
+                    "name": "Group 1",
+                    "kind": "video",
+                    "height": 44,
+                    "isGroup": true,
+                    "isCollapsed": false,
+                    "order": 0,
+                    "visible": true,
+                    "items": []
+                },
+                {
+                    "id": "t1",
+                    "name": "Layer 1",
+                    "kind": "video",
+                    "height": 64,
+                    "color": "#ff0000",
+                    "parentTrackId": "grp-1",
+                    "order": 1,
+                    "visible": true,
+                    "items": []
+                }
+            ],
+            "items": [],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    let mut session = Session::from_json(initial, 1).expect("open");
+    session
+        .apply(
+            Command::SetTracks {
+                composition_id: None,
+                tracks_json: json!([
+                    {
+                        "id": "t1",
+                        "name": "Layer 1",
+                        "kind": "video",
+                        "height": 64,
+                        "visible": true,
+                        "muted": false,
+                        "solo": false,
+                        "locked": false,
+                        "order": 0,
+                        "items": []
+                    }
+                ])
+                .to_string(),
+                prune_orphans: true,
+            },
+            Some(1),
+        )
+        .expect("ungroup via setTracks");
+
+    let out: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let tracks = out["timeline"]["tracks"].as_array().unwrap();
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0]["id"], "t1");
+    assert_eq!(tracks[0]["name"], "Layer 1");
+    assert!(tracks[0].get("parentTrackId").is_none());
+    assert!(tracks[0].get("color").is_none());
+    assert!(tracks[0].get("isGroup").is_none());
+    assert!(tracks[0].get("isCollapsed").is_none());
+
+    let saved = session
+        .saved_project_json(Some(initial), None)
+        .expect("save over prior disk JSON with group and color");
+    let saved_val: Value = serde_json::from_str(&saved).unwrap();
+    let saved_tracks = saved_val["timeline"]["tracks"].as_array().unwrap();
+    assert_eq!(saved_tracks.len(), 1);
+    assert!(saved_tracks[0].get("parentTrackId").is_none());
+    assert!(saved_tracks[0].get("color").is_none());
+
+    session.undo(None).expect("undo ungroup");
+    let undone: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let undone_tracks = undone["timeline"]["tracks"].as_array().unwrap();
+    assert_eq!(undone_tracks.len(), 2);
+    let t1 = undone_tracks.iter().find(|t| t["id"] == "t1").unwrap();
+    assert_eq!(t1["parentTrackId"], "grp-1");
+    assert_eq!(t1["color"], "#ff0000");
+}
+
+#[test]
+fn duplicate_items_preserves_transcript_captions_while_split_omits_them() {
+    let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+    session
+        .apply(
+            Command::DuplicateItems {
+                composition_id: None,
+                copies: vec![DuplicateItemSpec {
+                    source_id: "v1".into(),
+                    new_id: "v1-dup".into(),
+                    new_from: 100,
+                    new_track_id: "tv1".into(),
+                    new_linked_group_id: None,
+                    new_origin_id: None,
+                }],
+                copy_transitions: false,
+                copy_keyframes: true,
+            },
+            Some(1),
+        )
+        .expect("duplicate v1");
+
+    let out: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let items = out["timeline"]["items"].as_array().unwrap();
+    let dup = items.iter().find(|i| i["id"] == "v1-dup").unwrap();
+    assert_eq!(dup["label"], "Hero Drone Shot");
+    assert_eq!(dup["transcriptCaptions"]["style"], "clean");
+    assert_eq!(dup["transcriptCaptions"]["enabled"], true);
+
+    session
+        .apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "v1".into(),
+                split_frame: 30,
+                new_item_id: "v1-right".into(),
+            },
+            Some(2),
+        )
+        .expect("split v1");
+    let after_split: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let right = after_split["timeline"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "v1-right")
+        .unwrap();
+    assert_eq!(right["label"], "Hero Drone Shot");
+    assert!(right.get("transcriptCaptions").is_none());
+}

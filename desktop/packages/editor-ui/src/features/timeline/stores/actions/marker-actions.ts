@@ -141,6 +141,33 @@ export function setOutPoint(frame: number): void {
   commitInOut('SET_OUT_POINT', nextIn, validatedFrame, nextAuto, { frame })
 }
 
+export function clearInPoint(): void {
+  const { outPoint, autoMark } = useMarkersStore.getState()
+  commitInOut('SET_IN_POINT', null, outPoint, autoMark === 'in' ? null : autoMark, { frame: null })
+}
+
+export function clearOutPoint(): void {
+  const { inPoint, autoMark } = useMarkersStore.getState()
+  commitInOut('SET_OUT_POINT', inPoint, null, autoMark === 'out' ? null : autoMark, { frame: null })
+}
+
+export function setInOutPoints(
+  inPoint: number | null,
+  outPoint: number | null,
+  options?: { keepAutoMark?: boolean },
+): void {
+  const sanitized = sanitizeInOutPoints({
+    inPoint,
+    outPoint,
+    maxFrame: getActiveInOutMaxFrame(),
+  })
+  const nextAuto: InOutAutoMark = options?.keepAutoMark ? useMarkersStore.getState().autoMark : null
+  commitInOut('SET_IN_OUT_POINTS', sanitized.inPoint, sanitized.outPoint, nextAuto, {
+    inPoint: sanitized.inPoint,
+    outPoint: sanitized.outPoint,
+  })
+}
+
 export function clearInOutPoints(): void {
   commitInOut('CLEAR_IN_OUT_POINTS', null, null, null)
 }

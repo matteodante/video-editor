@@ -1,3 +1,4 @@
+import type { EditorCommand } from '@editor/host-bridge'
 import type {
   AnimatableProperty,
   EasingType,
@@ -22,7 +23,7 @@ import type { AutoKeyframeOperation } from '@/features/timeline/deps/keyframes'
 import { useKeyframesStore } from '../keyframes-store'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { getActiveSessionCompositionId } from '../session-store'
+import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
 import {
   buildSetItemKeyframesCommands,
   canAddKeyframeAtFrame,
@@ -299,55 +300,51 @@ export function setVectorDimensionsSeparated(
     separated,
     ...conversion,
   })
-  const changedIds = changedKeyframeItemIds(before)
-  if (changedIds.length > 0) {
-    const compId = getActiveSessionCompositionId()
-    submitTyped(commandType, buildSetItemKeyframesCommands(changedIds, compId), {
-      payload: { itemId, property, separated },
-      optimisticApply: () => {
-        useTimelineSettingsStore.getState().markDirty()
-      },
-    })
-    return
-  }
   const afterSeparated = [
     ...(useKeyframesStore.getState().keyframesByItemId[itemId]?.separatedVectorProperties ?? []),
   ]
-  if (JSON.stringify(beforeSeparated) === JSON.stringify(afterSeparated)) return
+  const changedIds = changedKeyframeItemIds(before)
+  const sepChanged = JSON.stringify(beforeSeparated) !== JSON.stringify(afterSeparated)
+  if (changedIds.length === 0 && !sepChanged) return
+
+  const compId = getActiveSessionCompositionId()
+  const commands: EditorCommand[] = buildSetItemKeyframesCommands(changedIds, compId)
+  if (sepChanged) {
+    commands.push({
+      op: 'setUiMeta',
+      composition_id: compId,
+      separated_vector_properties_json: JSON.stringify({ [itemId]: afterSeparated }),
+    })
+  }
+  if (changedIds.length > 0 || useSessionStore.getState().sessionOpen) {
+    submitTyped(commandType, commands, {
+      payload: { itemId, property, separated },
+      optimisticApply: () => useTimelineSettingsStore.getState().markDirty(),
+    })
+    return
+  }
   const restoreSeparated = (nextList: VectorAnimatableProperty[]) => {
     const store = useKeyframesStore.getState()
     const existing = store.keyframesByItemId[itemId]
     if (existing) {
       store.setKeyframes(
-        store.keyframes.map((entry) =>
-          entry.itemId === itemId
-            ? { ...entry, separatedVectorProperties: [...nextList] }
-            : entry,
+        store.keyframes.map((e) =>
+          e.itemId === itemId ? { ...e, separatedVectorProperties: [...nextList] } : e,
         ),
       )
     } else if (nextList.length > 0) {
       store.setKeyframes([
         ...store.keyframes,
-        {
-          itemId,
-          animationVersion: 2,
-          properties: [],
-          separatedVectorProperties: [...nextList],
-        },
+        { itemId, animationVersion: 2, properties: [], separatedVectorProperties: [...nextList] },
       ])
     }
     useTimelineSettingsStore.getState().markDirty()
   }
   recordUi(
     commandType,
-    () => {
-      useTimelineSettingsStore.getState().markDirty()
-    },
+    () => useTimelineSettingsStore.getState().markDirty(),
     { itemId, property, separated },
-    {
-      undo: () => restoreSeparated(beforeSeparated),
-      redo: () => restoreSeparated(afterSeparated),
-    },
+    { undo: () => restoreSeparated(beforeSeparated), redo: () => restoreSeparated(afterSeparated) },
   )
 }
 
