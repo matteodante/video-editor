@@ -369,13 +369,13 @@ describe('projection after commands that resolve late', () => {
 
     const trim = useSessionStore.getState().dispatchCommand(rippleTrim, { type: 'RIPPLE_EDIT' })
     moveAudio()
-    useSessionStore.getState().beginTransaction()
+    const tx = useSessionStore.getState().openTransaction('test-commit')
     await release()
     await trim
     await useSessionStore.getState().flush()
     expect(durationOf('c1')).toBe(90)
 
-    useSessionStore.getState().commitTransaction({ type: 'MOVE_ITEM' })
+    tx.commit({ type: 'MOVE_ITEM' })
     await useSessionStore.getState().flush()
     expect(durationOf('c1')).toBe(60)
     expect(committedDuration('c1')).toBe(60)
@@ -386,12 +386,12 @@ describe('projection after commands that resolve late', () => {
 
     const trim = useSessionStore.getState().dispatchCommand(rippleTrim, { type: 'RIPPLE_EDIT' })
     moveAudio()
-    useSessionStore.getState().beginTransaction()
+    const tx = useSessionStore.getState().openTransaction('test-rollback')
     await release()
     await trim
     useItemsStore.getState()._updateItem('c1', { from: 5 })
 
-    useSessionStore.getState().rollbackTransaction()
+    tx.rollback()
     await useSessionStore.getState().flush()
     expect(useItemsStore.getState().itemById['c1']).toMatchObject({ from: 0, durationInFrames: 60 })
   })
@@ -517,14 +517,14 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(sent.at(-1)?.op).toBe('batch')
 
     const beforeTx = sent.length
-    useSessionStore.getState().beginTransaction()
-    moveItem('c2', 120)
-    setTracks(
-      useItemsStore
-        .getState()
-        .tracks.map((track) => (track.id === 'v1' ? { ...track, volume: -3 } : track)),
-    )
-    useSessionStore.getState().commitTransaction({ type: 'BATCH_STRUCTURAL' })
+    useSessionStore.getState().runInTransaction('test-batch', { type: 'BATCH_STRUCTURAL' }, () => {
+      moveItem('c2', 120)
+      setTracks(
+        useItemsStore
+          .getState()
+          .tracks.map((track) => (track.id === 'v1' ? { ...track, volume: -3 } : track)),
+      )
+    })
     await useSessionStore.getState().flush()
 
     expect(sent.slice(beforeTx)).toHaveLength(1)
@@ -622,9 +622,9 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     // Pure UI rename inside a transaction commits and supports undo/redo and rollback.
     const seqId = createSequence('Alpha')
     await useSessionStore.getState().flush()
-    useSessionStore.getState().beginTransaction()
+    const renameTx = useSessionStore.getState().openTransaction('test-rename', { kind: 'sync' })
     renameCompoundClip(seqId, 'Beta')
-    const txRes = useSessionStore.getState().commitTransaction({ type: 'TX_RENAME' })
+    const txRes = renameTx.commit({ type: 'TX_RENAME' })
     expect(txRes.committed).toBe(true)
     expect(useCompositionsStore.getState().getComposition(seqId)?.name).toBe('Beta')
     await useSessionStore.getState().undo()
@@ -854,7 +854,7 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(releaseProjectJson).not.toBeNull()
 
     // User opens an interactive drag transaction while projectJson is in flight and previews from=42.
-    useSessionStore.getState().beginTransaction()
+    const dragTx = useSessionStore.getState().openTransaction('test-drag')
     useItemsStore.getState()._updateItem('c1', { from: 42 })
 
     // Now the stale projectJson (with from=10) resolves; it MUST NOT overwrite the active drag preview.
@@ -865,7 +865,7 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(useItemsStore.getState().itemById['c1']?.from).toBe(42)
     expect(isTimelineProjectionStale()).toBe(true)
 
-    useSessionStore.getState().rollbackTransaction()
+    dragTx.rollback()
     await useSessionStore.getState().flush()
     expect(useItemsStore.getState().itemById['c1']?.from).toBe(10)
     expect(isTimelineProjectionStale()).toBe(false)

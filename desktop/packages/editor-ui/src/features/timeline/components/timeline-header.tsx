@@ -475,11 +475,11 @@ export const TimelineHeader = memo(function TimelineHeader({
   } as CSSProperties
 
   const handleUndo = () => {
-    void useSessionStore.getState().undo()
+    void useSessionStore.getState().undo().catch(() => {})
   }
 
   const handleRedo = () => {
-    void useSessionStore.getState().redo()
+    void useSessionStore.getState().redo().catch(() => {})
   }
 
   return (

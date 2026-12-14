@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Settings2, Trash2, WandSparkles, Waves } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -18,6 +18,7 @@ import {
   applyMotionModifierToItems,
   bakeMotionToKeyframes,
   beginMotionModifierEdit,
+  cancelMotionModifierEdit,
   commitMotionModifierEdit,
   removeAudioPulseFromItems,
   removeMotionLayerFromItems,
@@ -181,6 +182,15 @@ export const AppliedContinuousMotionControls = memo(function AppliedContinuousMo
   const keyframesByItemId = useKeyframesStore((state) => state.keyframesByItemId)
   const [bakeDialogOpen, setBakeDialogOpen] = useState(false)
   const modifierEditRef = useRef<ReturnType<typeof beginMotionModifierEdit> | null>(null)
+  useEffect(
+    () => () => {
+      if (modifierEditRef.current) {
+        cancelMotionModifierEdit(modifierEditRef.current)
+        modifierEditRef.current = null
+      }
+    },
+    [],
+  )
   const itemIds = useMemo(() => items.map((item) => item.id), [items])
   const activeModulators = useMemo(
     () =>
@@ -246,7 +256,13 @@ export const AppliedContinuousMotionControls = memo(function AppliedContinuousMo
   const handleCommitEdit = useCallback(
     (type: MotionModifierType, settings: ModifierEditSettings) => {
       const assignments = buildAssignments(type, settings)
-      if (assignments.length === 0) return
+      if (assignments.length === 0) {
+        if (modifierEditRef.current) {
+          cancelMotionModifierEdit(modifierEditRef.current)
+          modifierEditRef.current = null
+        }
+        return
+      }
       if (modifierEditRef.current) {
         updateMotionModifiersLive(assignments)
         commitMotionModifierEdit(modifierEditRef.current, {

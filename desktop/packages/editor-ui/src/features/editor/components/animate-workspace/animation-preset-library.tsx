@@ -21,6 +21,7 @@ import {
   applyMotionModifierToItems,
   updateMotionModifiersLive,
   beginMotionModifierEdit,
+  cancelMotionModifierEdit,
   commitMotionModifierEdit,
   removeMotionModifierFromItems,
   removePresetKeyframeApplication,
@@ -578,13 +579,12 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
   }, [selectedItem])
 
   const modifierEditRef = useRef<ReturnType<typeof beginMotionModifierEdit> | null>(null)
+  useEffect(() => () => { if (modifierEditRef.current) { cancelMotionModifierEdit(modifierEditRef.current); modifierEditRef.current = null } }, [])
   const buildModifierEditAssignments = useCallback(
     (type: MotionModifierType, settings: ModifierEditSettings) =>
       selectedItems.flatMap((item) => {
         const existing = item.motionModifiers?.find((m) => m.type === type && m.enabled)
-        return existing
-          ? [{ itemId: item.id, modifier: updateMotionModifierSettings(existing, settings) }]
-          : []
+        return existing ? [{ itemId: item.id, modifier: updateMotionModifierSettings(existing, settings) }] : []
       }),
     [selectedItems],
   )
@@ -600,13 +600,13 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
   const handleModulatorCommitEdit = useCallback(
     (type: MotionModifierType, settings: ModifierEditSettings) => {
       const assignments = buildModifierEditAssignments(type, settings)
-      if (assignments.length === 0) return
+      if (assignments.length === 0) {
+        if (modifierEditRef.current) { cancelMotionModifierEdit(modifierEditRef.current); modifierEditRef.current = null }
+        return
+      }
       if (modifierEditRef.current) {
         updateMotionModifiersLive(assignments)
-        commitMotionModifierEdit(modifierEditRef.current, {
-          type,
-          itemIds: assignments.map((assignment) => assignment.itemId),
-        })
+        commitMotionModifierEdit(modifierEditRef.current, { type, itemIds: assignments.map((a) => a.itemId) })
         modifierEditRef.current = null
       } else {
         applyMotionModifierToItems(assignments)
@@ -803,7 +803,7 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
               latest?.command.type === 'TRIM_ANIMATION_TO_BOUNDS' &&
               latest.command.payload?.itemId === itemId
             ) {
-              void sessionStore.undo()
+              void sessionStore.undo().catch(() => {})
             }
           },
         },

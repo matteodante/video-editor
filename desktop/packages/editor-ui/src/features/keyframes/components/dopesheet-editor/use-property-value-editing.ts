@@ -25,6 +25,7 @@ interface ValueScrubState extends ValueScrubPointer {
   lastValue: number
   lastDisplay: string
   didDrag: boolean
+  didStartDrag: boolean
 }
 
 export interface UsePropertyValueEditingOptions {
@@ -90,6 +91,17 @@ export function usePropertyValueEditing({
   const skipNextBlurCommitPropertyRef = useRef<AnimatableProperty | null>(null)
   const valueDraftAtFocusRef = useRef<Partial<Record<AnimatableProperty, string>>>({})
   const valueScrubRef = useRef<ValueScrubState | null>(null)
+  const onDragCancelRef = useRef(onDragCancel)
+  onDragCancelRef.current = onDragCancel
+
+  useEffect(
+    () => () => {
+      const active = valueScrubRef.current
+      valueScrubRef.current = null
+      if (active?.didStartDrag) onDragCancelRef.current?.()
+    },
+    [],
+  )
 
   useEffect(() => {
     setValueDrafts((prev) => {
@@ -149,6 +161,7 @@ export function usePropertyValueEditing({
         lastValue: startValue,
         lastDisplay: String(startValue),
         didDrag: false,
+        didStartDrag: false,
       }
       setPointerCaptureSafely(event.currentTarget, event.pointerId)
     },
@@ -165,7 +178,10 @@ export function usePropertyValueEditing({
       if (!scrub.didDrag) {
         scrub.didDrag = true
         activateProperty(property)
-        onDragStart?.()
+        if (onPropertyValuePreview) {
+          scrub.didStartDrag = true
+          onDragStart?.()
+        }
       }
 
       event.preventDefault()
@@ -187,7 +203,7 @@ export function usePropertyValueEditing({
 
       event.preventDefault()
       valueDraftAtFocusRef.current[property] = scrub.lastDisplay
-      if (onPropertyValuePreview) {
+      if (scrub.didStartDrag) {
         onDragEnd?.()
       } else {
         onPropertyValueCommit?.(property, scrub.lastValue, {
@@ -209,7 +225,7 @@ export function usePropertyValueEditing({
       const restoredDisplay = formatPropertyValue(property, scrub.startValue)
       valueDraftAtFocusRef.current[property] = restoredDisplay
       setValueDrafts((previous) => ({ ...previous, [property]: restoredDisplay }))
-      onDragCancel?.()
+      if (scrub.didStartDrag) onDragCancel?.()
     },
     [formatPropertyValue, onDragCancel],
   )

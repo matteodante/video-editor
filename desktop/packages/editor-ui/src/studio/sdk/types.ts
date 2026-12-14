@@ -3261,7 +3261,7 @@ export interface Studio {
    * synchronous script wrapped here is one Ctrl+Z. `label` is the undo entry's
    * command type and follows `<NAMESPACE>_<METHOD>` in upper snake case, e.g.
    * `CLIPS_SPLIT` or `TRACKS_REMOVE`.
-   * @mapsTo useSessionStore.beginTransaction / commitTransaction / rollbackTransaction
+   * @mapsTo useSessionStore.openTransaction (commit / rollback / cancel)
    * @throws INTERNAL when `fn` throws a non-`StudioError` (a `StudioError` is rethrown as it is)
    * @example const { value, changes } = studio.transaction('two moves', s => { s.clips.move('c1', 120); s.clips.move('c2', 240) })
    */

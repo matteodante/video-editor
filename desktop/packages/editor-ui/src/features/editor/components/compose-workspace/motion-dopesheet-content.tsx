@@ -7,6 +7,11 @@ import {
 } from './motion-keyframe-selection'
 import { areMotionDopesheetLanesPropsEqual, type MotionDopesheetLanesProps } from './motion-dopesheet-lanes-equality'
 import {
+  previewMotionDopesheetPropertyValue,
+  resolveMultiSelectedScalarValues,
+  resolveMultiSelectedVectorValues,
+} from './motion-dopesheet-value-preview'
+import {
   LAYER_COLUMN_WIDTH,
   MOTION_INLINE_PROPERTY_GROUP_IDS,
   RULER_DIVISIONS,
@@ -65,6 +70,7 @@ import {
   useRafCoalescedValue,
   useSessionStore,
   useTimelineSettingsStore,
+  type SessionTransactionHandle,
 } from '@/features/editor/deps/timeline-motion'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -591,8 +597,9 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   setPropertyRangeCanvas(canvas)
   const currentFrame = useSettledMotionFrame()
   const rootRef = useRef<HTMLDivElement>(null)
-  const dragActiveRef = useRef(false)
+  const dragTxRef = useRef<SessionTransactionHandle | null>(null)
   const dragBeforeKeyframesRef = useRef<Map<string, string> | null>(null)
+  const scrubCreatedKeyframesRef = useRef<Map<AnimatableProperty, string>>(new Map())
   const crossLayerDragRef = useRef<MotionSelectionDragState | null>(null)
   const pendingCrossLayerDeltaRef = useRef<number | null>(null)
   const crossLayerPreviewFrameRef = useRef<number | null>(null)
@@ -694,18 +701,10 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   )
 
   const relativeFrame = Math.max(0, Math.min(item.durationInFrames - 1, currentFrame - item.from))
-  const selectedKeyframeValueByProperty = useMemo(() => {
-    const values: Partial<Record<AnimatableProperty, number>> = {}
-    for (let index = selectedKeyframes.length - 1; index >= 0; index -= 1) {
-      const reference = selectedKeyframes[index]!
-      if (reference.itemId !== item.id || values[reference.property] !== undefined) continue
-      const keyframe = (originalKeyframesByProperty[reference.property] ?? []).find(
-        (candidate) => candidate.id === reference.keyframeId,
-      )
-      if (keyframe) values[reference.property] = keyframe.value
-    }
-    return values
-  }, [item.id, originalKeyframesByProperty, selectedKeyframes])
+  const selectedKeyframeValueByProperty = useMemo(
+    () => resolveMultiSelectedScalarValues(item.id, selectedKeyframes, originalKeyframesByProperty),
+    [item.id, originalKeyframesByProperty, selectedKeyframes],
+  )
   const {
     propertyValues,
     propertyLinkSourceLabels,
@@ -773,22 +772,10 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       vectorBaseTransform,
     ],
   )
-  const selectedVectorValues = useMemo(() => {
-    const values = new Map<VectorAnimatableProperty, VectorKeyframe['value']>()
-    for (let index = selectedKeyframes.length - 1; index >= 0; index -= 1) {
-      const reference = selectedKeyframes[index]!
-      if (reference.itemId !== item.id) continue
-      const proxy = getVectorPropertyProxy(reference.property)
-      if (!proxy || values.has(proxy.property)) continue
-      const keyframe = findStoredVectorKeyframe(
-        itemKeyframes,
-        proxy.property,
-        getStoredVectorKeyframeId(reference.keyframeId, proxy.axis),
-      )
-      if (keyframe) values.set(proxy.property, keyframe.value)
-    }
-    return values
-  }, [item.id, itemKeyframes, selectedKeyframes])
+  const selectedVectorValues = useMemo(
+    () => resolveMultiSelectedVectorValues(item.id, itemKeyframes, selectedKeyframes),
+    [item.id, itemKeyframes, selectedKeyframes],
+  )
   const resolvedPositionValue =
     vectorBaseTransform && vectorResolvedTransform
       ? getMotionVectorValue('position', vectorResolvedTransform, vectorBaseTransform)
@@ -1146,7 +1133,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
         item.id,
         property,
       )
-      if (selectedStoredKeyframes.length > 0) {
+      if (selectedStoredKeyframes.length > 1) {
         for (const keyframe of selectedStoredKeyframes) {
           updateVectorKeyframe(item.id, property, keyframe.id, {
             value: applyMotionVectorAxisValue(property, keyframe.value, axis, value),
@@ -1425,10 +1412,9 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
         }
         applyCrossLayerPreview()
         if (phase === 'cancel') {
-          if (dragActiveRef.current) {
-            useSessionStore.getState().cancelTransaction()
-            dragActiveRef.current = false
-          }
+          const tx = dragTxRef.current
+          dragTxRef.current = null
+          tx?.cancel()
           dragBeforeKeyframesRef.current = null
           crossLayerDragRef.current = null
         }
@@ -1443,14 +1429,15 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   )
 
   const handleDragStart = useCallback(() => {
-    dragActiveRef.current = true
+    if (dragTxRef.current?.isActive()) return
+    scrubCreatedKeyframesRef.current.clear()
     const keyframesState = useKeyframesStore.getState()
     const beforeMap = new Map<string, string>()
     for (const entry of keyframesState.keyframes) {
       beforeMap.set(entry.itemId, serializeItemKeyframesForSession(entry))
     }
     dragBeforeKeyframesRef.current = beforeMap
-    useSessionStore.getState().beginTransaction()
+    dragTxRef.current = useSessionStore.getState().openTransaction('motion-dopesheet-drag')
     crossLayerDragRef.current = buildMotionSelectionDragState(
       useKeyframeSelectionStore.getState().selectedKeyframes,
       keyframesState.keyframesByItemId,
@@ -1458,7 +1445,9 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
     )
   }, [])
   const handleDragEnd = useCallback(() => {
-    if (!dragActiveRef.current) return
+    const tx = dragTxRef.current
+    if (!tx) return
+    dragTxRef.current = null
     const beforeMap = dragBeforeKeyframesRef.current ?? new Map<string, string>()
     const afterById = useKeyframesStore.getState().keyframesByItemId
     const candidateIds = new Set<string>([...beforeMap.keys(), ...Object.keys(afterById)])
@@ -1469,23 +1458,16 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       const afterJson = afterEntry ? serializeItemKeyframesForSession(afterEntry) : null
       if (beforeJson !== afterJson) changedIds.push(id)
     }
-    if (changedIds.length > 0) {
-      const compId = getActiveSessionCompositionId()
-      useSessionStore
-        .getState()
-        .submitTypedCommand(
-          buildSetItemKeyframesCommands(changedIds, compId),
-          { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
-        )
+    if (changedIds.length > 0 && tx.isActive()) {
+      useSessionStore.getState().submitTypedCommand(
+        buildSetItemKeyframesCommands(changedIds, getActiveSessionCompositionId()),
+        { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
+      )
     }
-    const { committed } = useSessionStore
-      .getState()
-      .commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
-    if (committed) {
-      useTimelineSettingsStore.getState().markDirty()
-    }
-    dragActiveRef.current = false
+    const { committed } = tx.commit({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
+    if (committed) useTimelineSettingsStore.getState().markDirty()
     dragBeforeKeyframesRef.current = null
+    scrubCreatedKeyframesRef.current.clear()
     crossLayerDragRef.current = null
     pendingCrossLayerDeltaRef.current = null
   }, [])
@@ -1494,11 +1476,11 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       cancelAnimationFrame(crossLayerPreviewFrameRef.current)
       crossLayerPreviewFrameRef.current = null
     }
-    if (dragActiveRef.current) {
-      useSessionStore.getState().rollbackTransaction()
-      dragActiveRef.current = false
-    }
+    const tx = dragTxRef.current
+    dragTxRef.current = null
+    tx?.rollback()
     dragBeforeKeyframesRef.current = null
+    scrubCreatedKeyframesRef.current.clear()
     crossLayerDragRef.current = null
     pendingCrossLayerDeltaRef.current = null
   }, [])
@@ -1508,10 +1490,9 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       if (crossLayerPreviewFrameRef.current !== null) {
         cancelAnimationFrame(crossLayerPreviewFrameRef.current)
       }
-      if (dragActiveRef.current) {
-        useSessionStore.getState().rollbackTransaction()
-        dragActiveRef.current = false
-      }
+      const tx = dragTxRef.current
+      dragTxRef.current = null
+      tx?.rollback()
     },
     [],
   )
@@ -1725,28 +1706,27 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
               ),
             )
           }}
+          onPropertyValuePreview={(property, value) =>
+            previewMotionDopesheetPropertyValue({
+              itemId: item.id, property, value, relativeFrame,
+              originalKeyframesByProperty, selectedKeyframes, selectedKeyframeIds,
+              scrubCreatedKeyframes: scrubCreatedKeyframesRef.current,
+              activeVectorProperties: new Set(motionVectorRows.map((r) => r.property)),
+              vectorBaseTransform,
+              applyVectorAxisValue: applyMotionVectorAxisValue,
+              resolveVectorValueAtFrame: resolveMotionVectorValueAtFrame,
+            })
+          }
           onPropertyValueCommit={(property, value, options) => {
             const propertyKeyframes = originalKeyframesByProperty[property] ?? []
-            const selectedPropertyKeyframes = propertyKeyframes.filter((keyframe) =>
-              selectedKeyframeIds.has(keyframe.id),
-            )
-            if (selectedPropertyKeyframes.length > 0) {
-              updateKeyframes(
-                selectedPropertyKeyframes.map((keyframe) => ({
-                  itemId: item.id,
-                  property,
-                  keyframeId: keyframe.id,
-                  updates: { value },
-                })),
-              )
+            const selectedPropertyKeyframes = propertyKeyframes.filter((kf) => selectedKeyframeIds.has(kf.id))
+            if (selectedPropertyKeyframes.length > 1) {
+              updateKeyframes(selectedPropertyKeyframes.map((kf) => ({ itemId: item.id, property, keyframeId: kf.id, updates: { value } })))
               return
             }
-
-            const existing = propertyKeyframes.find((keyframe) => keyframe.frame === relativeFrame)
+            const existing = propertyKeyframes.find((kf) => kf.frame === relativeFrame)
             if (existing) updateKeyframe(item.id, property, existing.id, { value })
-            else if (options?.allowCreate !== false) {
-              addKeyframe(item.id, property, relativeFrame, value)
-            }
+            else if (options?.allowCreate !== false) addKeyframe(item.id, property, relativeFrame, value)
           }}
           onRemoveKeyframes={handleRemoveMotionKeyframes}
           onNavigateToKeyframe={(frame) => {

@@ -6,6 +6,7 @@ import {
   useKeyframesStore,
   useSessionStore,
   useTimelineSettingsStore,
+  type SessionTransactionHandle,
 } from '@/features/editor/deps/timeline-motion'
 import type {
   MotionSelectionDragState,
@@ -20,6 +21,7 @@ import type { MotionTimeViewport } from './motion-time-viewport-controller'
 import type { TimelineItem } from '@/types/timeline'
 export interface MotionSelectionRetimeDragState {
   pointerId: number
+  tx: SessionTransactionHandle
   edge: 'start' | 'end'
   startClientX: number
   rulerWidth: number
@@ -509,9 +511,20 @@ export function createMotionSelectionRetimeCommands(input: {
     event.stopPropagation()
     const rect = ruler.getBoundingClientRect()
     const scrollArea = deps.getScrollArea()
-    useSessionStore.getState().beginTransaction()
+    if (dragRef.current) {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
+      pendingFrameRef.current = null
+      restoreMotionSelectionRetimeVisuals(dragRef.current, true)
+      dragRef.current.tx.cancel()
+      dragRef.current = null
+    }
+    const tx = useSessionStore.getState().openTransaction('motion-selection-retime')
     dragRef.current = {
       pointerId: event.pointerId,
+      tx,
       edge,
       startClientX: event.clientX,
       rulerWidth: Math.max(1, rect.width),
@@ -565,7 +578,7 @@ export function createMotionSelectionRetimeCommands(input: {
             ...updates.vector.map((u) => u.itemId),
           ]),
         )
-        if (touchedIds.length > 0) {
+        if (touchedIds.length > 0 && drag.tx.isActive()) {
           const compId = getActiveSessionCompositionId()
           useSessionStore
             .getState()
@@ -574,14 +587,14 @@ export function createMotionSelectionRetimeCommands(input: {
               { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
             )
         }
-        useSessionStore.getState().commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
-        useTimelineSettingsStore.getState().markDirty()
+        const { committed } = drag.tx.commit({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
+        if (committed) useTimelineSettingsStore.getState().markDirty()
       } else {
-        useSessionStore.getState().cancelTransaction()
+        drag.tx.cancel()
         restoreMotionSelectionRetimeVisuals(drag, true)
       }
     } else {
-      useSessionStore.getState().cancelTransaction()
+      drag.tx.cancel()
     }
     pendingFrameRef.current = null
     dragRef.current = null
@@ -597,7 +610,7 @@ export function createMotionSelectionRetimeCommands(input: {
       animationFrameRef.current = null
     }
     pendingFrameRef.current = null
-    useSessionStore.getState().cancelTransaction()
+    drag.tx.cancel()
     restoreMotionSelectionRetimeVisuals(drag, true)
     dragRef.current = null
   }

@@ -911,7 +911,7 @@ export function commitScalarPropertyValue({
   selectKeyframe: (ref: KeyframeRef) => void
 }): void {
   const selectedPropertyKeyframes = selectedKeyframes.filter(({ ref }) => ref.property === property)
-  if (selectedPropertyKeyframes.length > 0) {
+  if (selectedPropertyKeyframes.length > 1) {
     timelineActions.updateKeyframes(
       selectedPropertyKeyframes.map(({ ref }) => ({
         itemId: ref.itemId,
@@ -935,15 +935,9 @@ export function commitScalarPropertyValue({
   if (keyframeId) selectKeyframe({ itemId, property, keyframeId })
 }
 
-function findSelectedPropertyValue(
-  selectedKeyframes: SelectedEditorKeyframe[],
-  property: AnimatableProperty,
-): number | undefined {
-  for (let index = selectedKeyframes.length - 1; index >= 0; index -= 1) {
-    const selected = selectedKeyframes[index]!
-    if (selected.ref.property === property) return selected.keyframe.value
-  }
-  return undefined
+function findSelectedPropertyValue(selectedKeyframes: SelectedEditorKeyframe[], property: AnimatableProperty): number | undefined {
+  const matches = selectedKeyframes.filter((s) => s.ref.property === property)
+  return matches.length > 1 ? matches[matches.length - 1]!.keyframe.value : undefined
 }
 
 export function buildCurrentPropertyValues(params: {

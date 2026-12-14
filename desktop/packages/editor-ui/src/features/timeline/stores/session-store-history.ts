@@ -47,6 +47,11 @@ interface SessionHistoryBundle {
   >
 }
 
+function isEmptyHistoryStackError(err: { kind?: string; message?: string }): boolean {
+  if (err.kind !== 'engine_refusal' || typeof err.message !== 'string') return false
+  return err.message.includes('emptyStack') || err.message.includes('nothing to undo or redo')
+}
+
 export function createSessionHistoryActions(
   ctx: SessionActionContext,
   tryResyncSessionFromEngine: (
@@ -166,7 +171,7 @@ export function createSessionHistoryActions(
     actions: {
     undo: async () => {
       const state = get()
-      if (state.undoEntries.length === 0) return
+      if (state.undoEntries.length === 0 || state.transactionDepth > 0) return
 
       const popped = state.undoEntries[state.undoEntries.length - 1]!
       const bridge = getSessionBridge()
@@ -248,7 +253,7 @@ export function createSessionHistoryActions(
             // dropHistoryEntry already evicted it, so do not undo the earlier committed step.
             return
           }
-          if (!get().sessionOpen) {
+          if (!get().sessionOpen || get().transactionDepth > 0) {
             rollbackUndoStack()
             return
           }
@@ -261,6 +266,10 @@ export function createSessionHistoryActions(
             if (isTransportSessionError(classified)) {
               await tryResyncSessionFromEngine(bridge)
               throw classified
+            }
+            if (isEmptyHistoryStackError(classified)) {
+              await tryResyncSessionFromEngine(bridge, { syncDepth: true })
+              return
             }
             rollbackUndoStack()
             throw classified
@@ -343,7 +352,7 @@ export function createSessionHistoryActions(
 
     redo: async () => {
       const state = get()
-      if (state.redoEntries.length === 0) return
+      if (state.redoEntries.length === 0 || state.transactionDepth > 0) return
 
       const popped = state.redoEntries[state.redoEntries.length - 1]!
       const bridge = getSessionBridge()
@@ -424,7 +433,7 @@ export function createSessionHistoryActions(
             // The command this redo targeted was rejected by the engine; do not call bridge.redo.
             return
           }
-          if (!get().sessionOpen) {
+          if (!get().sessionOpen || get().transactionDepth > 0) {
             rollbackRedoStack()
             return
           }
@@ -437,6 +446,10 @@ export function createSessionHistoryActions(
             if (isTransportSessionError(classified)) {
               await tryResyncSessionFromEngine(bridge)
               throw classified
+            }
+            if (isEmptyHistoryStackError(classified)) {
+              await tryResyncSessionFromEngine(bridge, { syncDepth: true })
+              return
             }
             rollbackRedoStack()
             throw classified
@@ -521,16 +534,21 @@ export function createSessionHistoryActions(
       const key = historyContextKey(compositionId)
       const state = get()
       if (key === state.activeContextKey) return
+      get().abortInteractiveTransactions('context-switch')
+      const refreshed = get()
       runtime.mutationEpoch += 1
       invalidateSessionEvaluations()
-      const incoming = state.historyByContext[key] ?? { undoEntries: [], redoEntries: [] }
-      const { [key]: _ignored, ...others } = state.historyByContext
+      const incoming = refreshed.historyByContext[key] ?? { undoEntries: [], redoEntries: [] }
+      const { [key]: _ignored, ...others } = refreshed.historyByContext
       const topUndo = incoming.undoEntries[incoming.undoEntries.length - 1]
       const topRedo = incoming.redoEntries[incoming.redoEntries.length - 1]
       set({
         historyByContext: {
           ...others,
-          [state.activeContextKey]: { undoEntries: state.undoEntries, redoEntries: state.redoEntries },
+          [refreshed.activeContextKey]: {
+            undoEntries: refreshed.undoEntries,
+            redoEntries: refreshed.redoEntries,
+          },
         },
         activeContextKey: key,
         undoEntries: incoming.undoEntries,
@@ -568,6 +586,7 @@ export function createSessionHistoryActions(
     },
 
     clearHistory: () => {
+      runtime.activeTransactions.clear()
       resetRuntimeTransactionBuffers(runtime)
       set({
         undoEntries: [],
@@ -580,6 +599,7 @@ export function createSessionHistoryActions(
         undoLabel: null,
         redoLabel: null,
         historyByContext: {},
+        transactionDepth: 0,
       })
     },
 

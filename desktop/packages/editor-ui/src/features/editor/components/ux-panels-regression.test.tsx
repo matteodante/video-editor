@@ -529,7 +529,7 @@ describe('patchItems item helper (item-patch.ts)', () => {
   it('defers autosave silently while a transaction is active and shows localized message on manual save', async () => {
     const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '' as never)
     useSessionStore.getState().resetSession()
-    useSessionStore.getState().beginTransaction()
+    const tx = useSessionStore.getState().openTransaction('test-save-guard')
     try {
       await expect(
         runProjectSave('proj-1', { fromAutoSave: true }, () => settleTimelineSnapshot()),
@@ -542,7 +542,7 @@ describe('patchItems item helper (item-patch.ts)', () => {
       expect(errorToast).toHaveBeenCalledTimes(1)
       expect(errorToast).toHaveBeenCalledWith(expect.not.stringMatching(/^editor\.editor\.projectSaveFailed$/))
     } finally {
-      useSessionStore.getState().rollbackTransaction()
+      tx.rollback()
       errorToast.mockRestore()
     }
   })

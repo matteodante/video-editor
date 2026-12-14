@@ -1,11 +1,12 @@
 /**
  * One undo step per SDK call (design §4.4).
  *
- * The helper runs inside `useSessionStore.beginTransaction()` so intermediate store
- * mutations never flood Rust `Session` history, then commits ONE entry — only when the
- * structural diff of `changes.ts` is not empty. Nested calls are depth-counted.
+ * The helper runs inside `useSessionStore.openTransaction(..., { kind: 'sync' })` so
+ * intermediate store mutations never flood Rust `Session` history, then commits ONE entry
+ * only when the structural diff of `changes.ts` is not empty. Nested calls share ownership
+ * by handle id.
  *
- * A callback that throws rolls back via `useSessionStore.rollbackTransaction()`, and nothing
+ * A callback that throws rolls back via `tx.rollback()`, and nothing
  * is added to history: a failed call leaves the project exactly as it was.
  * The rethrown error is the `StudioError` the callback threw, or an `INTERNAL`
  * one carrying the original message.
@@ -144,7 +145,7 @@ export function transaction<T>(label: string, fn: () => T): TransactionResult<T>
   throwIfAgentAborted(label)
   const sessionStore = useSessionStore.getState()
   const baseline = captureChangeBaseline()
-  sessionStore.beginTransaction()
+  const tx = sessionStore.openTransaction(`sdk:${label}`, { kind: 'sync' })
   depth += 1
 
   try {
@@ -156,12 +157,14 @@ export function transaction<T>(label: string, fn: () => T): TransactionResult<T>
     let committed = false
     if (outermost) {
       if (changed) {
-        const result = useSessionStore.getState().commitTransaction({ type: label })
+        const result = tx.commit({ type: label })
         committed = result.committed
         commands = toCommandInfos(result.commands)
       } else {
-        useSessionStore.getState().cancelTransaction()
+        tx.cancel()
       }
+    } else {
+      tx.commit({ type: label })
     }
     const changes: Changes = { ...diff, commands, undoSteps: committed ? 1 : 0 }
     depth -= 1
@@ -174,7 +177,7 @@ export function transaction<T>(label: string, fn: () => T): TransactionResult<T>
     return { value, changes }
   } catch (error) {
     depth -= 1
-    useSessionStore.getState().rollbackTransaction()
+    tx.rollback()
     throw toStudioError(error)
   }
 }

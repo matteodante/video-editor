@@ -743,6 +743,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
           await bridge.closeSession!()
         })
       }
+      runtime.activeTransactions.clear()
       resetRuntimeTransactionBuffers(runtime)
       runtime.projectionStale = false
       runtime.pendingAuthoritativeCommands = 0

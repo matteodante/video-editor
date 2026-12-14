@@ -133,6 +133,18 @@ interface SessionStoreState {
   displayMeta: UiDisplayMeta | null
 }
 
+export type SessionTransactionKind = 'sync' | 'interactive'
+
+export interface SessionTransactionHandle {
+  readonly id: number
+  readonly owner: string
+  readonly kind: SessionTransactionKind
+  readonly isActive: () => boolean
+  readonly commit: (command: TimelineCommand) => { committed: boolean; commands: TimelineCommand[] }
+  readonly rollback: () => void
+  readonly cancel: () => void
+}
+
 export interface SubmitTypedCommandOptions<T> {
   crossScope?: boolean
   seed?: DisplayMetaSeed
@@ -180,10 +192,12 @@ export interface SessionStoreActions {
     uiCompanionUndoRedo?: { undo: () => void; redo: () => void },
     hasOptimisticMutation?: boolean,
   ) => Promise<SessionDelta | null>
-  beginTransaction: () => void
-  commitTransaction: (command: TimelineCommand) => { committed: boolean; commands: TimelineCommand[] }
-  rollbackTransaction: () => void
-  cancelTransaction: () => void
+  openTransaction: (
+    owner: string,
+    options?: { kind?: SessionTransactionKind },
+  ) => SessionTransactionHandle
+  runInTransaction: <T>(owner: string, command: TimelineCommand, fn: () => T) => T
+  abortInteractiveTransactions: (reason: string) => number
   undo: () => Promise<void>
   redo: () => Promise<void>
   saveSession: (
@@ -238,9 +252,17 @@ export interface InsertProjectionGuard {
   readonly hadUnprojectedAuthoritativeAtEnqueue: boolean
 }
 
+export interface ActiveSessionTransaction {
+  readonly id: number
+  readonly owner: string
+  readonly kind: SessionTransactionKind
+}
+
 export interface SessionRuntime {
   dispatchChain: Promise<void>
   mutationEpoch: number
+  nextTransactionId: number
+  activeTransactions: Map<number, ActiveSessionTransaction>
   transactionStartDoc: CanonicalProjectDoc | null
   transactionStartMeta: UiDisplayMeta | null
   transactionStartUi: UiMarkerInOutSnapshot | null
@@ -273,6 +295,8 @@ export function createSessionRuntime(): SessionRuntime {
   return {
     dispatchChain: Promise.resolve(),
     mutationEpoch: 0,
+    nextTransactionId: 1,
+    activeTransactions: new Map<number, ActiveSessionTransaction>(),
     transactionStartDoc: null,
     transactionStartMeta: null,
     transactionStartUi: null,

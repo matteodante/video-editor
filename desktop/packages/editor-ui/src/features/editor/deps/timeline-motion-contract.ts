@@ -29,6 +29,7 @@ export { useCompositionNavigationStore } from '@/features/timeline/stores/compos
 export {
   getActiveSessionCompositionId,
   useSessionStore,
+  type SessionTransactionHandle,
 } from '@/features/timeline/stores/session-store'
 export {
   buildSetItemKeyframesCommands,

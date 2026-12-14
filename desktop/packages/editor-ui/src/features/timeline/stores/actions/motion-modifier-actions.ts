@@ -9,7 +9,11 @@ import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore, type KeyframeAddPayload } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import {
+  getActiveSessionCompositionId,
+  useSessionStore,
+  type SessionTransactionHandle,
+} from '../session-store'
 import {
   buildSetItemKeyframesCommands,
   canAddKeyframeAtFrame,
@@ -167,14 +171,29 @@ export function updateMotionModifiersLive(assignments: MotionModifierAssignment[
   }
 }
 
-export function beginMotionModifierEdit(): { active: true } {
+export interface MotionModifierEditHandle {
+  readonly active: true
+  readonly tx: SessionTransactionHandle
+}
+
+let activeMotionModifierTx: SessionTransactionHandle | null = null
+
+export function beginMotionModifierEdit(): MotionModifierEditHandle {
   liveEditedMotionModifierBefore.clear()
-  useSessionStore.getState().beginTransaction()
-  return { active: true }
+  const tx = useSessionStore.getState().openTransaction('motion-modifier-edit')
+  activeMotionModifierTx = tx
+  return { active: true, tx }
+}
+
+export function cancelMotionModifierEdit(handle?: MotionModifierEditHandle | null): void {
+  liveEditedMotionModifierBefore.clear()
+  const tx = handle?.tx ?? activeMotionModifierTx
+  if (tx === activeMotionModifierTx) activeMotionModifierTx = null
+  tx?.rollback()
 }
 
 export function commitMotionModifierEdit(
-  _before: { active: true },
+  before: MotionModifierEditHandle,
   meta?: { type?: MotionModifierType; itemIds?: string[] },
 ): void {
   const payload: Record<string, unknown> = {}
@@ -183,6 +202,7 @@ export function commitMotionModifierEdit(
 
   const beforeSnapshots = new Map(liveEditedMotionModifierBefore)
   liveEditedMotionModifierBefore.clear()
+  if (before.tx === activeMotionModifierTx) activeMotionModifierTx = null
   const itemById = useItemsStore.getState().itemById
   const changedIds: string[] = []
   for (const [id, prevJson] of beforeSnapshots) {
@@ -192,7 +212,7 @@ export function commitMotionModifierEdit(
       changedIds.push(id)
     }
   }
-  if (changedIds.length > 0) {
+  if (changedIds.length > 0 && before.tx.isActive()) {
     submitItemFieldPatches(
       'UPDATE_MOTION_MODIFIERS',
       changedIds,
@@ -200,9 +220,7 @@ export function commitMotionModifierEdit(
       payload,
     )
   }
-  const { committed } = useSessionStore
-    .getState()
-    .commitTransaction({ type: 'UPDATE_MOTION_MODIFIERS', payload })
+  const { committed } = before.tx.commit({ type: 'UPDATE_MOTION_MODIFIERS', payload })
   if (committed) {
     useTimelineSettingsStore.getState().markDirty()
   }

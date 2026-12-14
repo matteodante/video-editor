@@ -18,7 +18,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.UNDO,
     (event) => {
       event.preventDefault()
-      void useSessionStore.getState().undo()
+      void useSessionStore.getState().undo().catch(() => {})
       if (callbacks.onUndo) {
         callbacks.onUndo()
       }
@@ -34,7 +34,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.REDO,
     (event) => {
       event.preventDefault()
-      void useSessionStore.getState().redo()
+      void useSessionStore.getState().redo().catch(() => {})
       if (callbacks.onRedo) {
         callbacks.onRedo()
       }

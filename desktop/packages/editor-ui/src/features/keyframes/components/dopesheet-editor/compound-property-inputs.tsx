@@ -46,6 +46,17 @@ function AxisInput({
     lastValue: number
     didDrag: boolean
   } | null>(null)
+  const onScrubCancelRef = useRef(onScrubCancel)
+  onScrubCancelRef.current = onScrubCancel
+
+  useEffect(
+    () => () => {
+      const active = scrubRef.current
+      scrubRef.current = null
+      if (active?.didDrag) onScrubCancelRef.current?.()
+    },
+    [],
+  )
 
   useEffect(() => {
     if (document.activeElement !== inputRef.current) setDraft(value.toFixed(decimals))

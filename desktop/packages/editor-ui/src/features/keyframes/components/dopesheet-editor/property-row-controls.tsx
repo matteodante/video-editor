@@ -501,7 +501,7 @@ export function PropertyRowCompoundInput({
             axis === 'y' ? (compoundSecondaryProperties[property] ?? property) : property
           activateProperty(scrubProperty)
           if (compoundRow.onScrubStart) compoundRow.onScrubStart(axis)
-          else onDragStart?.()
+          else if (onPropertyValuePreview) onDragStart?.()
         },
         onScrubPreview:
           compoundRow.onScrubPreview || onPropertyValuePreview

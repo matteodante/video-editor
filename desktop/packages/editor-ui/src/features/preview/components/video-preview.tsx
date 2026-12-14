@@ -816,10 +816,11 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     if (!isOpenedForBox()) {
       lastSyncedDoc = null
     }
-    const interactiveDrag = Boolean(isInteractiveDrag?.())
     const sessionState = useSessionStore.getState()
+    const interactiveDrag = Boolean(isInteractiveDrag?.()) || sessionState.transactionDepth > 0
     const committedDoc = sessionState.lastCommittedDoc
     if (!interactiveDrag && wasInteractiveDrag) {
+      if (sessionState.hasPendingBridgeTasks) return
       wasInteractiveDrag = false
       lastSyncedDoc = file
       if (isOpenedForBox() && host.document.clearPreviewPatch) {
@@ -864,7 +865,10 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   const schedule = () => {
     if (scheduled || closed) return
     scheduled = true
-    if (isInteractiveDrag?.() && typeof requestAnimationFrame === 'function') {
+    if (
+      (isInteractiveDrag?.() || useSessionStore.getState().transactionDepth > 0) &&
+      typeof requestAnimationFrame === 'function'
+    ) {
       rafId = requestAnimationFrame(() => {
         rafId = null
         push()
@@ -1147,6 +1151,7 @@ const PreviewBase = memo(function PreviewBase({
   const opened = useRef<OpenedPreviewState | null>(null)
   const openInFlightRef = useRef<Promise<void> | null>(null)
   const redraw = useRef<(() => void) | null>(null)
+  const resolvedCompositionId = activeComposition ? (activeCompositionId ?? null) : null
   const box: PreviewBox = useMemo(
     () => ({
       width: Math.round(playerSize.width),
@@ -1156,20 +1161,10 @@ const PreviewBase = memo(function PreviewBase({
       projectHeight: effectiveProject.height,
       projectFps: effectiveFps,
       quality: previewQuality,
-      compositionId: activeCompositionId ?? null,
+      compositionId: resolvedCompositionId,
       hdr: hdrView && hdrCapable,
     }),
-    [
-      playerSize.width,
-      playerSize.height,
-      effectiveProject.width,
-      effectiveProject.height,
-      effectiveFps,
-      previewQuality,
-      activeCompositionId,
-      hdrView,
-      hdrCapable,
-    ],
+    [playerSize.width, playerSize.height, effectiveProject.width, effectiveProject.height, effectiveFps, previewQuality, resolvedCompositionId, hdrView, hdrCapable],
   )
 
   useEffect(() => {
@@ -1267,17 +1262,20 @@ const PreviewBase = memo(function PreviewBase({
     const unsubscribers = stores.map((store) => (store as { subscribe: (f: () => void) => () => void }).subscribe(session.schedule))
     let prevSessionOpen = useSessionStore.getState().sessionOpen
     let prevSessionRefusal = useSessionStore.getState().sessionRefusal
+    let prevTxDepth = useSessionStore.getState().transactionDepth
+    let prevPendingTasks = useSessionStore.getState().hasPendingBridgeTasks
     const unsubSessionOpen = useSessionStore.subscribe((s) => {
       const openedNow = s.sessionOpen && !prevSessionOpen
       const refusalCleared = prevSessionRefusal !== null && s.sessionRefusal === null
+      const txEnded = prevTxDepth > 0 && s.transactionDepth === 0
+      const bridgeSettled = prevPendingTasks && !s.hasPendingBridgeTasks
       prevSessionOpen = s.sessionOpen
       prevSessionRefusal = s.sessionRefusal
-      if (openedNow || refusalCleared) {
-        if (!opened.current) {
-          session.schedule()
-        } else if (refusalCleared) {
-          redraw.current?.()
-        }
+      prevTxDepth = s.transactionDepth
+      prevPendingTasks = s.hasPendingBridgeTasks
+      if (openedNow || refusalCleared || txEnded || bridgeSettled) {
+        if (!opened.current || txEnded || bridgeSettled) session.schedule()
+        else if (refusalCleared) redraw.current?.()
       }
     })
     const unsubSessionDelta = host.session?.onDelta((delta) => {

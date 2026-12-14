@@ -15,6 +15,7 @@ export {
   getActiveSessionCompositionId,
   settleTimelineSnapshot,
   useSessionStore,
+  type SessionTransactionHandle,
 } from '@/features/timeline/stores/session-store'
 export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export {
@@ -57,6 +58,7 @@ export {
   applyMotionModifierToItems,
   updateMotionModifiersLive,
   beginMotionModifierEdit,
+  cancelMotionModifierEdit,
   commitMotionModifierEdit,
   removeMotionModifierFromItems,
   removeAudioPulseFromItems,

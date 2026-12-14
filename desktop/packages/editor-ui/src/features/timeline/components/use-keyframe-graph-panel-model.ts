@@ -200,7 +200,7 @@ export function useKeyframeGraphPanelModel({
               latest?.command.type === 'TRIM_ANIMATION_TO_BOUNDS' &&
               latest.command.payload?.itemId === itemId
             ) {
-              void sessionStore.undo()
+              void sessionStore.undo().catch(() => {})
             }
           },
         },

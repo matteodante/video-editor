@@ -248,6 +248,19 @@ function CurveCanvas({
 }) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<'p1' | 'p2' | null>(null)
+  const draggingRef = useRef(false)
+  const onDragEndRef = useRef(onDragEnd)
+  onDragEndRef.current = onDragEnd
+
+  useEffect(
+    () => () => {
+      if (draggingRef.current) {
+        draggingRef.current = false
+        onDragEndRef.current?.()
+      }
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!drag || !onBezierPointChange) return
@@ -266,7 +279,10 @@ function CurveCanvas({
       const b = toBezier(e.clientX, e.clientY)
       if (b) onBezierPointChange(drag, b.x, b.y, true)
       setDrag(null)
-      onDragEnd?.()
+      if (draggingRef.current) {
+        draggingRef.current = false
+        onDragEndRef.current?.()
+      }
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -276,11 +292,14 @@ function CurveCanvas({
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
     }
-  }, [drag, onBezierPointChange, onDragEnd])
+  }, [drag, onBezierPointChange])
 
   const startDrag = (point: 'p1' | 'p2') => (e: ReactPointerEvent<SVGElement>) => {
     e.preventDefault()
-    onDragStart?.()
+    if (!draggingRef.current) {
+      draggingRef.current = true
+      onDragStart?.()
+    }
     setDrag(point)
   }
 
@@ -380,6 +399,17 @@ function SliderRow({
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const pointerDraggingRef = useRef(false)
+  const onDragEndRef = useRef(onDragEnd)
+  onDragEndRef.current = onDragEnd
+  const endPointerDrag = useCallback(() => {
+    if (!pointerDraggingRef.current) return
+    pointerDraggingRef.current = false
+    window.removeEventListener('pointerup', endPointerDrag)
+    window.removeEventListener('pointercancel', endPointerDrag)
+    onDragEndRef.current?.()
+  }, [])
+
+  useEffect(() => endPointerDrag, [endPointerDrag])
 
   const commitDraft = useCallback(() => {
     if (draft === null) return
@@ -397,7 +427,10 @@ function SliderRow({
         max={max}
         step={step}
         onPointerDown={() => {
+          if (pointerDraggingRef.current) return
           pointerDraggingRef.current = true
+          window.addEventListener('pointerup', endPointerDrag)
+          window.addEventListener('pointercancel', endPointerDrag)
           onDragStart?.()
         }}
         onValueChange={(values) => {
@@ -405,12 +438,7 @@ function SliderRow({
           if (pointerDraggingRef.current) onLive(next)
           else onCommit(next)
         }}
-        onValueCommit={() => {
-          if (pointerDraggingRef.current) {
-            pointerDraggingRef.current = false
-            onDragEnd?.()
-          }
-        }}
+        onValueCommit={endPointerDrag}
         className="min-w-0 flex-1"
         aria-label={label}
       />

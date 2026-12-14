@@ -451,7 +451,7 @@ describe('external project sync', () => {
       sleep: async () => undefined,
     })
 
-    useSessionStore.getState().beginTransaction()
+    const tx = useSessionStore.getState().openTransaction('test-external-sync')
     diskProjectJson = JSON.stringify(makeProject(2, [makeClip('clip-drag-after', 0, 90)]))
 
     harness.emitDiskChange()
@@ -461,7 +461,7 @@ describe('external project sync', () => {
     expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-a'])
     expect(harness.openWithJournalSpy).not.toHaveBeenCalled()
 
-    useSessionStore.getState().cancelTransaction()
+    tx.cancel()
     await vi.waitFor(() => {
       expect(useItemsStore.getState().items.map((i) => i.id)).toEqual(['clip-drag-after'])
     })
@@ -811,8 +811,8 @@ describe('external project sync', () => {
     }
     expect(releaseResolvePath).not.toBeNull()
 
-    // Start an interactive keyframe drag transaction (beginTransaction, isDirty still false).
-    useSessionStore.getState().beginTransaction()
+    // Start an interactive keyframe drag transaction (isDirty still false).
+    const tx = useSessionStore.getState().openTransaction('test-external-drag')
     useItemsStore.getState()._updateItem('clip-a', { from: 23 })
 
     releaseResolvePath!(`/tmp/ws/projects/${PROJECT_ID}/session.journal.ndjson`)
@@ -824,7 +824,7 @@ describe('external project sync', () => {
     expect(useItemsStore.getState().itemById['clip-external']).toBeUndefined()
     expect(useExternalProjectSyncStore.getState().status).toBe('deferred')
 
-    useSessionStore.getState().cancelTransaction()
+    tx.cancel()
     controller.dispose()
   })
 
@@ -2393,7 +2393,7 @@ describe('external project sync', () => {
 
     // Concurrent manual save reports conflict while a transaction keeps editor busy.
     useExternalProjectSyncStore.getState().reportSaveRevisionConflict(PROJECT_ID, 2, 1)
-    useSessionStore.getState().beginTransaction()
+    const tx = useSessionStore.getState().openTransaction('test-external-conflict')
     releaseReload!({ status: 'aborted', reason: 'local-edits' })
     await checkPromise
 
@@ -2403,7 +2403,7 @@ describe('external project sync', () => {
       diskRevision: 2,
       localBaseRevision: 1,
     })
-    useSessionStore.getState().cancelTransaction()
+    tx.cancel()
     controller.dispose()
 
     // Closed project (currentProject === null) must abort keepLocalEditsAndSave without ghost conflict.

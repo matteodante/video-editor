@@ -291,7 +291,7 @@ export function useKeyframePropertyValues({
       const selectedRefs = selectedEditorKeyframes
         .filter(({ ref }) => ref.property === property)
         .map(({ ref }) => ref)
-      if (selectedRefs.length > 0) {
+      if (selectedRefs.length > 1) {
         for (const ref of selectedRefs) {
           _updateKeyframe(ref.itemId, ref.property, ref.keyframeId, { value })
         }

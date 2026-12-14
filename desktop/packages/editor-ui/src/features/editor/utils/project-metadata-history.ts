@@ -68,9 +68,8 @@ export async function commitProjectMetadataChange({
     return null
   }
 
-  useSessionStore.getState().beginTransaction()
-  try {
-    const updatedProject = await updateProject(project.id, updates)
+  const updatedProject = await updateProject(project.id, updates)
+  useSessionStore.getState().runInTransaction('project-metadata', command, () => {
     onApplied?.(updatedProject)
     markDirty()
     const bg =
@@ -85,10 +84,6 @@ export async function commitProjectMetadataChange({
       ...(bg !== undefined ? { background: bg } : {}),
     }
     useSessionStore.getState().submitTypedCommand(metaCmd, command)
-    useSessionStore.getState().commitTransaction(command)
-    return updatedProject
-  } catch (error) {
-    useSessionStore.getState().rollbackTransaction()
-    throw error
-  }
+  })
+  return updatedProject
 }

@@ -10,7 +10,11 @@ import {
 } from '../stores/actions/shared'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
-import { getActiveSessionCompositionId, useSessionStore } from '../stores/session-store'
+import {
+  getActiveSessionCompositionId,
+  useSessionStore,
+  type SessionTransactionHandle,
+} from '../stores/session-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import {
   applyKeyframeMoveEntry,
@@ -176,25 +180,27 @@ export function useKeyframeDragCommands({
   promotedVectorDragIdsRef,
   valueScrubCreatedKeyframesRef,
 }: UseKeyframeDragCommandsParams) {
-  const dragActiveRef = useRef(false)
+  const dragTxRef = useRef<SessionTransactionHandle | null>(null)
   const dragSelectionSnapshotRef = useRef<KeyframeRef[] | null>(null)
   const dragBeforeKeyframesRef = useRef<Map<string, string> | null>(null)
 
   const handleDragStart = useCallback(() => {
+    if (dragTxRef.current?.isActive()) return
     valueScrubCreatedKeyframesRef.current.clear()
     promotedVectorDragIdsRef.current.clear()
-    dragActiveRef.current = true
     const beforeMap = new Map<string, string>()
     for (const entry of useKeyframesStore.getState().keyframes) {
       beforeMap.set(entry.itemId, serializeItemKeyframesForSession(entry))
     }
     dragBeforeKeyframesRef.current = beforeMap
-    useSessionStore.getState().beginTransaction()
+    dragTxRef.current = useSessionStore.getState().openTransaction('keyframe-graph-drag')
     dragSelectionSnapshotRef.current = [...useKeyframeSelectionStore.getState().selectedKeyframes]
   }, [promotedVectorDragIdsRef, valueScrubCreatedKeyframesRef])
 
   const handleDragEnd = useCallback(() => {
-    if (dragActiveRef.current) {
+    const tx = dragTxRef.current
+    if (tx) {
+      dragTxRef.current = null
       const beforeMap = dragBeforeKeyframesRef.current ?? new Map<string, string>()
       const afterById = useKeyframesStore.getState().keyframesByItemId
       const candidateIds = new Set<string>([...beforeMap.keys(), ...Object.keys(afterById)])
@@ -205,7 +211,7 @@ export function useKeyframeDragCommands({
         const afterJson = afterEntry ? serializeItemKeyframesForSession(afterEntry) : null
         if (beforeJson !== afterJson) changedIds.push(id)
       }
-      if (changedIds.length > 0) {
+      if (changedIds.length > 0 && tx.isActive()) {
         const compId = getActiveSessionCompositionId()
         useSessionStore
           .getState()
@@ -214,13 +220,10 @@ export function useKeyframeDragCommands({
             { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
           )
       }
-      const { committed } = useSessionStore
-        .getState()
-        .commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
+      const { committed } = tx.commit({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
       if (committed) {
         useTimelineSettingsStore.getState().markDirty()
       }
-      dragActiveRef.current = false
       dragBeforeKeyframesRef.current = null
       valueScrubCreatedKeyframesRef.current.clear()
       promotedVectorDragIdsRef.current.clear()
@@ -230,11 +233,10 @@ export function useKeyframeDragCommands({
 
   const handleDragCancel = useCallback(() => {
     const beforeSelection = dragSelectionSnapshotRef.current
-    if (dragActiveRef.current) {
-      useSessionStore.getState().rollbackTransaction()
-    }
+    const tx = dragTxRef.current
+    dragTxRef.current = null
+    tx?.rollback()
     if (beforeSelection) selectKeyframes(beforeSelection)
-    dragActiveRef.current = false
     dragBeforeKeyframesRef.current = null
     dragSelectionSnapshotRef.current = null
     valueScrubCreatedKeyframesRef.current.clear()
@@ -243,10 +245,9 @@ export function useKeyframeDragCommands({
 
   useEffect(
     () => () => {
-      if (dragActiveRef.current) {
-        useSessionStore.getState().rollbackTransaction()
-        dragActiveRef.current = false
-      }
+      const tx = dragTxRef.current
+      dragTxRef.current = null
+      tx?.rollback()
     },
     [],
   )

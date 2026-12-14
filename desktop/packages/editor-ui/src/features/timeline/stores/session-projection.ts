@@ -500,6 +500,9 @@ export function projectSessionJsonToStores(
 
   const activeCompRaw = activeCompId ? rawComps.find((c) => c.id === activeCompId) : undefined
   const activeComp = activeCompId ? hydratedComps.find((c) => c.id === activeCompId) : undefined
+  if (activeCompId !== null && !activeComp) {
+    useCompositionNavigationStore.getState().resetToRoot()
+  }
   const activeTracks = activeComp ? activeComp.tracks : (raw.timeline?.tracks ?? []).map(mergeTrack)
   const activeItems = activeComp ? activeComp.items : (raw.timeline?.items ?? []).map(mergeItemAt(rootFps))
   const activeTransitions = activeComp

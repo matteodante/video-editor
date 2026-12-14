@@ -604,27 +604,26 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
         canvas.fps,
       )
       if (updates.length > 0) {
-        useSessionStore.getState().beginTransaction()
-        try {
-          for (const update of updates) {
-            applyVectorKeyframeUpdates(
-              {
-                itemId: selectedItemForEditor.id,
-                property: activeVectorRow.proxyProperty,
-                keyframeId: update.keyframeId,
-              },
-              { temporalEase: update.temporalEase },
-              true,
-            )
-          }
-          useSessionStore.getState().commitTransaction({
+        useSessionStore.getState().runInTransaction(
+          'paste-ease-curve',
+          {
             type: 'PASTE_EASE_CURVE',
             payload: { itemId: selectedItemForEditor.id, count: updates.length },
-          })
-        } catch (err) {
-          useSessionStore.getState().rollbackTransaction()
-          throw err
-        }
+          },
+          () => {
+            for (const update of updates) {
+              applyVectorKeyframeUpdates(
+                {
+                  itemId: selectedItemForEditor.id,
+                  property: activeVectorRow.proxyProperty,
+                  keyframeId: update.keyframeId,
+                },
+                { temporalEase: update.temporalEase },
+                true,
+              )
+            }
+          },
+        )
         toast.success(
           t('shapes.graph.easePasted', {
             defaultValue: 'Ease curve pasted to {{count}} keyframe(s)',

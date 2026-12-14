@@ -137,7 +137,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 1396],
   ['packages/editor-ui/src/features/timeline/stores/actions/keyframe-actions.ts', 805],
   ['packages/editor-ui/src/features/timeline/stores/keyframes-store.ts', 1487],
-  ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 1076],
+  ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 810],
   ['packages/editor-ui/src/features/timeline/stores/timeline-persistence-save.ts', 886],
   ['packages/editor-ui/src/infrastructure/audio/audio-decode-cache.ts', 1214],
   ['packages/editor-ui/src/infrastructure/audio/audio-scene.ts', 806],

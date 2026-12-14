@@ -192,7 +192,7 @@ export function applyAnimationPreset(
     }
   }
 
-  useSessionStore.getState().beginTransaction()
+  const tx = useSessionStore.getState().openTransaction('apply-animation-preset', { kind: 'sync' })
   try {
   const applicationId = crypto.randomUUID()
   const source: AnimationKeyframeSource = {
@@ -443,17 +443,15 @@ export function applyAnimationPreset(
       })
     }
     useTimelineSettingsStore.getState().markDirty()
-    useSessionStore
-      .getState()
-      .commitTransaction({ type: 'APPLY_ANIMATION_PRESET', payload: { targetItemId, presetId: preset.id } })
+    tx.commit({ type: 'APPLY_ANIMATION_PRESET', payload: { targetItemId, presetId: preset.id } })
   } else {
-    useSessionStore.getState().cancelTransaction()
+    tx.cancel()
     getLogger().warn('applyAnimationPreset produced no animation', { targetItemId, skipped })
   }
 
   return { applied, addedEffects, appliedProcedural, skipped, incompatible: false }
   } catch (err) {
-    useSessionStore.getState().rollbackTransaction()
+    tx.rollback()
     throw err
   }
 }

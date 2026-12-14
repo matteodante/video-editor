@@ -880,7 +880,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
         cancelAnimationFrame(selectionRetimeAnimationFrameRef.current)
       }
       const drag = selectionRetimeDragRef.current
-      if (drag) restoreMotionSelectionRetimeVisuals(drag, true)
+      if (drag) { restoreMotionSelectionRetimeVisuals(drag, true); drag.tx.cancel() }
       pendingSelectionRetimeFrameRef.current = null
       selectionRetimeDragRef.current = null
     },

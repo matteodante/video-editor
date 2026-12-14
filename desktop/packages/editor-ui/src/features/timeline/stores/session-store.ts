@@ -8,12 +8,12 @@ import {
   type SessionDelta,
 } from '@editor/host-bridge'
 import { registerSessionContextSync } from './composition-navigation-store'
+import { useEditorStore } from '@/shared/state/editor'
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
 import {
   buildCanonicalProjectSnapshot,
   captureUiDisplayMeta,
-  projectSessionJsonToStores,
   type CanonicalProjectDoc,
 } from './session-projection'
 import { notifyRefusedChange } from './session-refusal'
@@ -27,7 +27,6 @@ import {
   createSessionRuntime,
   isPostCommitSessionError,
   markPostCommitError,
-  resetRuntimeTransactionBuffers,
   type SessionStore,
   type SubmitTypedCommandOptions,
 } from './session-store-types'
@@ -37,7 +36,6 @@ import {
   captureMarkerInOutSnapshot,
   captureInsertProjectionGuard,
   commandReferencesMissingTarget,
-  composeUiUndoRedo,
   getSessionBridge,
   mergeDisplayMeta,
   needsUiCompanionForCommand,
@@ -50,6 +48,7 @@ import {
 } from './session-store-helpers'
 import { createSessionLifecycleActions } from './session-store-lifecycle'
 import { createSessionHistoryActions } from './session-store-history'
+import { createSessionTransactionActions } from './session-store-transactions'
 
 export {
   ROOT_HISTORY_CONTEXT,
@@ -57,6 +56,8 @@ export {
   TimelineTransactionActiveError,
   isPostCommitSessionError,
   type DisplayMetaSeed,
+  type SessionTransactionHandle,
+  type SessionTransactionKind,
   type SubmitTypedCommandOptions,
 } from './session-store-types'
 
@@ -209,6 +210,14 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
   const history = createSessionHistoryActions(actionCtx, lifecycle.tryResyncSessionFromEngine)
   const { tryResyncSessionFromEngine, reopenRefusedSession } = lifecycle
   const { pushHistoryEntry, pushLabelEntry, dropHistoryEntry } = history
+  const transactions = createSessionTransactionActions(actionCtx, {
+    pushHistoryEntry,
+    pushLabelEntry,
+    dropHistoryEntry,
+    reprojectWhenSettled,
+    reopenRefusedSession,
+    tryResyncSessionFromEngine,
+  })
 
   return {
     revision: 0,
@@ -235,6 +244,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
 
     ...lifecycle.actions,
     ...history.actions,
+    ...transactions,
 
     recordUiHistory: <T>(
       command: TimelineCommand,
@@ -732,289 +742,6 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
       })
     },
 
-    beginTransaction: () => {
-      const current = get().transactionDepth
-      if (current === 0) {
-        runtime.mutationEpoch += 1
-        resetRuntimeTransactionBuffers(runtime)
-        runtime.transactionStartDoc = get().lastCommittedDoc ?? buildCanonicalProjectSnapshot()
-        runtime.transactionStartMeta = captureUiDisplayMeta()
-        runtime.transactionStartUi = captureMarkerInOutSnapshot()
-      }
-      set({ transactionDepth: current + 1 })
-    },
-
-    commitTransaction: (command) => {
-      const nextDepth = Math.max(0, get().transactionDepth - 1)
-      set({ transactionDepth: nextDepth })
-      if (nextDepth > 0) {
-        return { committed: false, commands: [] }
-      }
-      const beforeUi = runtime.transactionStartUi ?? undefined
-      const commands = [...runtime.transactionRecordedCommands]
-      const typedCommands = [...runtime.transactionTypedCommands]
-      const crossScope = runtime.transactionTypedCrossScope
-      const seed = runtime.transactionTypedSeed
-      const media = runtime.transactionTypedMedia
-      const afterUis = [...runtime.transactionTypedAfterUi]
-      const uiUndoRedoPairs = [...runtime.transactionUiUndoRedo]
-      resetRuntimeTransactionBuffers(runtime)
-
-      const composedUiUndoRedo = composeUiUndoRedo(uiUndoRedoPairs)
-
-      if (typedCommands.length > 0) {
-        const afterUi = captureMarkerInOutSnapshot()
-        const uiChanged = beforeUi !== undefined && !sameMarkerInOut(beforeUi, afterUi)
-        const hasSeed =
-          Object.keys(seed.tracksById ?? {}).length > 0 ||
-          Object.keys(seed.itemsById ?? {}).length > 0
-        const hasMedia = Object.keys(media).length > 0
-        const combinedAfterUi =
-          afterUis.length > 0 || uiChanged
-            ? () => {
-                if (uiChanged) applyMarkerInOutSnapshot(afterUi)
-                for (const fn of afterUis) fn()
-              }
-            : undefined
-        const mergedMeta = mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta())
-        const optimisticDoc = buildCanonicalProjectSnapshot()
-        set({
-          displayMeta: hasSeed ? seedDisplayMeta(mergedMeta, seed) : mergedMeta,
-          ...(optimisticDoc ? { lastCommittedDoc: optimisticDoc } : {}),
-        })
-        const activeComp = activeCompositionArg(get().activeContextKey)
-        const finalCmd = packTypedCommand(typedCommands, activeComp, crossScope)
-        const resolvedMedia =
-          hasMedia
-            ? media
-            : (() => {
-                const snap = buildCanonicalProjectSnapshot()
-                return snap?.media && Object.keys(snap.media).length > 0 ? snap.media : undefined
-              })()
-        const handleTxRefusal = (err: unknown) => {
-          if (
-            !isTransportSessionError(err) &&
-            !isRevisionConflictError(err) &&
-            !isPostCommitSessionError(err)
-          ) {
-            runtime.projectionStale = true
-            reprojectWhenSettled()
-            notifyRefusedChange(err)
-          }
-        }
-        const bridge = getSessionBridge()
-        if (bridge && !get().sessionOpen) {
-          const afterDoc = buildCanonicalProjectSnapshot()
-          const cmdEpoch = ++runtime.mutationEpoch
-          const clearedRedo = get().redoEntries
-          const entry = pushLabelEntry(command)
-          const leftRedo = get().redoEntries
-          set({
-            ...(afterDoc ? { lastCommittedDoc: afterDoc } : {}),
-            revision: get().revision + 1,
-          })
-          const ticket = ++runtime.editsWithoutSession
-          const queuedGen = runtime.sessionGeneration
-          const queuedAtRefusalEpoch = runtime.refusalEpoch
-          const insertGuard = captureInsertProjectionGuard(runtime, finalCmd)
-          void enqueueBridgeTask(async () => {
-            if (queuedGen !== runtime.sessionGeneration) return
-            if (!get().sessionOpen) {
-              if (runtime.refusedOpen && afterDoc && ticket === runtime.editsWithoutSession) {
-                await reopenRefusedSession(bridge, afterDoc)
-              }
-              return
-            }
-            if (
-              queuedAtRefusalEpoch !== runtime.refusalEpoch &&
-              runtime.lastAcceptedDoc &&
-              commandReferencesMissingTarget(
-                finalCmd,
-                runtime.lastAcceptedDoc,
-                activeCompositionArg(get().activeContextKey),
-              )
-            ) {
-              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-              runtime.projectionStale = true
-              return
-            }
-            const startRecoveryEpoch = runtime.recoveryEpoch
-            let delta: SessionDelta
-            try {
-              delta = await bridge.applyCommand(
-                finalCmd,
-                resolveBaseRevisionWithGuard(runtime, undefined, insertGuard),
-                resolvedMedia,
-              )
-            } catch (err) {
-              if (queuedGen !== runtime.sessionGeneration) return
-              const classified = classifySessionError(err)
-              if (runtime.recoveryEpoch !== startRecoveryEpoch) {
-                dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-                runtime.projectionStale = true
-                handleTxRefusal(classified)
-                return
-              }
-              if (isTransportSessionError(classified)) {
-                await tryResyncSessionFromEngine(bridge)
-                return
-              }
-              runtime.refusalEpoch += 1
-              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-              if (isRevisionConflictError(classified)) {
-                await tryResyncSessionFromEngine(bridge, { syncDepth: true })
-              } else {
-                runtime.projectionStale = true
-                handleTxRefusal(classified)
-              }
-              return
-            }
-            if (queuedGen !== runtime.sessionGeneration) return
-            runtime.lastAcceptedRevision = delta.revision
-            const applyDeferredCommitUi = () => {
-              if (afterUis.length > 0 || composedUiUndoRedo || uiChanged) {
-                const before = uiChanged && beforeUi ? beforeUi : captureMarkerInOutSnapshot()
-                for (const fn of afterUis) fn()
-                entry.uiCompanion = {
-                  before,
-                  after: uiChanged ? afterUi : captureMarkerInOutSnapshot(),
-                  ...(composedUiUndoRedo ?? {}),
-                }
-              }
-              runtime.projectionStale = true
-              runtime.lastAcceptedDoc = null
-              set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
-            }
-            if (
-              runtime.mutationEpoch === cmdEpoch &&
-              runtime.recoveryEpoch === startRecoveryEpoch &&
-              get().transactionDepth === 0
-            ) {
-              let json: string
-              try {
-                json = await bridge.projectJson()
-              } catch {
-                if (queuedGen !== runtime.sessionGeneration) return
-                applyDeferredCommitUi()
-                return
-              }
-              if (queuedGen !== runtime.sessionGeneration) return
-              if (
-                runtime.mutationEpoch !== cmdEpoch ||
-                runtime.recoveryEpoch !== startRecoveryEpoch ||
-                get().transactionDepth > 0
-              ) {
-                applyDeferredCommitUi()
-                return
-              }
-              try {
-                const currentMeta = get().displayMeta
-                const projected = projectSessionOrThrow(json, currentMeta)
-                if (combinedAfterUi || composedUiUndoRedo) {
-                  const before = uiChanged && beforeUi ? beforeUi : captureMarkerInOutSnapshot()
-                  combinedAfterUi?.()
-                  entry.uiCompanion = {
-                    before,
-                    after: captureMarkerInOutSnapshot(),
-                    ...(composedUiUndoRedo ?? {}),
-                  }
-                }
-                runtime.projectionStale = false
-                runtime.lastAcceptedDoc = projected
-                runtime.lastProjectedRevision = delta.revision
-                runtime.projectedAuthoritativeSeq = runtime.authoritativeAppliedSeq
-                set({
-                  revision: delta.revision,
-                  lastCommittedDoc: projected,
-                  displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
-                })
-              } catch {
-                applyDeferredCommitUi()
-              }
-            } else {
-              applyDeferredCommitUi()
-            }
-          })
-          reprojectWhenSettled()
-          return { committed: true, commands }
-        }
-        void get()
-          .dispatchCommand(
-            finalCmd,
-            command,
-            resolvedMedia,
-            undefined,
-            hasSeed ? seed : undefined,
-            combinedAfterUi,
-            uiChanged ? beforeUi : undefined,
-            composedUiUndoRedo,
-            true,
-          )
-          .catch(handleTxRefusal)
-        reprojectWhenSettled()
-        return { committed: true, commands }
-      }
-
-      if (beforeUi) {
-        const afterUi = captureMarkerInOutSnapshot()
-        const markersChanged = !sameMarkerInOut(beforeUi, afterUi)
-        if (markersChanged || composedUiUndoRedo) {
-          pushHistoryEntry({
-            command,
-            timestamp: Date.now(),
-            uiOnly: {
-              before: beforeUi,
-              after: afterUi,
-              ...(composedUiUndoRedo
-                ? {
-                    undo: () => {
-                      if (markersChanged) applyMarkerInOutSnapshot(beforeUi)
-                      composedUiUndoRedo.undo()
-                    },
-                    redo: () => {
-                      if (markersChanged) applyMarkerInOutSnapshot(afterUi)
-                      composedUiUndoRedo.redo()
-                    },
-                  }
-                : {}),
-            },
-          })
-          set({ displayMeta: mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta()) })
-          reprojectWhenSettled()
-          return { committed: true, commands }
-        }
-      }
-      reprojectWhenSettled()
-      return { committed: false, commands }
-    },
-
-    rollbackTransaction: () => {
-      const nextDepth = Math.max(0, get().transactionDepth - 1)
-      set({ transactionDepth: nextDepth })
-      if (nextDepth === 0) {
-        const startDoc = runtime.transactionStartDoc
-        const startMeta = runtime.transactionStartMeta
-        const uiUndoRedoPairs = [...runtime.transactionUiUndoRedo]
-        resetRuntimeTransactionBuffers(runtime)
-        for (let i = uiUndoRedoPairs.length - 1; i >= 0; i -= 1) {
-          uiUndoRedoPairs[i]!.undo()
-        }
-        if (startDoc) {
-          projectSessionJsonToStores(JSON.stringify(startDoc), startMeta ?? get().displayMeta)
-        }
-        reprojectWhenSettled()
-      }
-    },
-
-    cancelTransaction: () => {
-      const nextDepth = Math.max(0, get().transactionDepth - 1)
-      set({ transactionDepth: nextDepth })
-      if (nextDepth === 0) {
-        resetRuntimeTransactionBuffers(runtime)
-        reprojectWhenSettled()
-      }
-    },
-
     flush: async () => {
       let pending: Promise<void>
       do {
@@ -1028,6 +755,13 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
 
 registerSessionContextSync((compositionId) => {
   useSessionStore.getState().setActiveContext(compositionId)
+})
+
+let lastObservedWorkspace = useEditorStore.getState().workspace
+useEditorStore.subscribe((state) => {
+  if (state.workspace === lastObservedWorkspace) return
+  lastObservedWorkspace = state.workspace
+  useSessionStore.getState().abortInteractiveTransactions('workspace-switch')
 })
 
 /** Monotonic counter bumped whenever any session mutation, undo, redo, or recovery begins. */

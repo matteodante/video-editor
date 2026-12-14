@@ -991,10 +991,10 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
 
   it('settleTimelineSnapshot throws TimelineTransactionActiveError while a transaction is open and resolves once rolled back', async () => {
     useSessionStore.getState().resetSession()
-    useSessionStore.getState().beginTransaction()
+    const tx = useSessionStore.getState().openTransaction('test-settle')
     await expect(settleTimelineSnapshot()).rejects.toBeInstanceOf(TimelineTransactionActiveError)
 
-    useSessionStore.getState().rollbackTransaction()
+    tx.rollback()
     expect(useSessionStore.getState().transactionDepth).toBe(0)
     await expect(settleTimelineSnapshot()).resolves.toBeUndefined()
   })

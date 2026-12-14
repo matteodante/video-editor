@@ -12,7 +12,11 @@ import {
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import {
+  getActiveSessionCompositionId,
+  useSessionStore,
+  type SessionTransactionHandle,
+} from '../session-store'
 import { serializeItemPatchesForSession, submitTyped } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
@@ -127,19 +131,29 @@ export function updateTextMotionLive(
   }
 }
 
-export function beginTextMotionEdit(): { active: true } {
-  liveEditedTextMotionBefore.clear()
-  useSessionStore.getState().beginTransaction()
-  return { active: true }
+export interface TextMotionEditHandle {
+  readonly active: true
+  readonly tx: SessionTransactionHandle
 }
 
-export function cancelTextMotionEdit(): void {
+let activeTextMotionTx: SessionTransactionHandle | null = null
+
+export function beginTextMotionEdit(): TextMotionEditHandle {
   liveEditedTextMotionBefore.clear()
-  useSessionStore.getState().rollbackTransaction()
+  const tx = useSessionStore.getState().openTransaction('text-motion-edit')
+  activeTextMotionTx = tx
+  return { active: true, tx }
+}
+
+export function cancelTextMotionEdit(handle?: TextMotionEditHandle | null): void {
+  liveEditedTextMotionBefore.clear()
+  const tx = handle?.tx ?? activeTextMotionTx
+  if (tx === activeTextMotionTx) activeTextMotionTx = null
+  tx?.rollback()
 }
 
 export function commitTextMotionEdit(
-  _before: { active: true },
+  before: TextMotionEditHandle,
   meta?: { slot?: TextMotionSlot; itemIds?: string[] },
 ): void {
   const payload: Record<string, unknown> = {}
@@ -148,6 +162,7 @@ export function commitTextMotionEdit(
 
   const beforeSnapshots = new Map(liveEditedTextMotionBefore)
   liveEditedTextMotionBefore.clear()
+  if (before.tx === activeTextMotionTx) activeTextMotionTx = null
   const itemById = useItemsStore.getState().itemById
   const changedItems: TimelineItem[] = []
   for (const [id, prevJson] of beforeSnapshots) {
@@ -157,7 +172,7 @@ export function commitTextMotionEdit(
       changedItems.push(item)
     }
   }
-  if (changedItems.length > 0) {
+  if (changedItems.length > 0 && before.tx.isActive()) {
     submitTyped(
       'UPDATE_TEXT_MOTION',
       {
@@ -174,9 +189,7 @@ export function commitTextMotionEdit(
       { payload },
     )
   }
-  const { committed } = useSessionStore
-    .getState()
-    .commitTransaction({ type: 'UPDATE_TEXT_MOTION', payload })
+  const { committed } = before.tx.commit({ type: 'UPDATE_TEXT_MOTION', payload })
   if (committed) {
     useTimelineSettingsStore.getState().markDirty()
   }
