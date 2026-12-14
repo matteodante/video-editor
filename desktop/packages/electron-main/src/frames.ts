@@ -36,14 +36,55 @@ function resolveSecondMonitorTarget(): WebFrameMain | null {
   }
 }
 
+class SharedTextureDeliveryError extends Error {
+  readonly sharedTextureImported = true
+
+  constructor(cause: unknown) {
+    const message = cause instanceof Error ? cause.message : String(cause)
+    super(`shared texture delivery failed: ${message}`)
+    this.name = 'SharedTextureDeliveryError'
+    this.cause = cause
+  }
+}
+
+function invokeSendSharedTexture(
+  frame: WebFrameMain,
+  importedSharedTexture: ReturnType<typeof sharedTexture.importSharedTexture>,
+  tags: Record<string, unknown>,
+): Promise<void> {
+  try {
+    return sharedTexture.sendSharedTexture({ frame, importedSharedTexture }, tags)
+  } catch (err) {
+    return Promise.reject(err)
+  }
+}
+
 export async function sendEngineFrame(target: WebFrameMain, frame: EngineFrameHandle, released: () => void): Promise<void> {
-  const handle = Buffer.from(frame.handle)
-  const colorSpace = frame.pixelFormat === 'rgbaf16' ? EXTENDED_SRGB : SRGB
-  const textureInfo =
-    process.platform === 'darwin'
-      ? { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace, handle: { ioSurface: handle } }
-      : { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace, handle: { ntHandle: handle } }
-  const imported = sharedTexture.importSharedTexture({ textureInfo, allReferencesReleased: released })
+  let releasedOnce = false
+  const releaseOnce = () => {
+    if (releasedOnce) return
+    releasedOnce = true
+    released()
+  }
+
+  let imported: ReturnType<typeof sharedTexture.importSharedTexture>
+  try {
+    const handle = Buffer.from(frame.handle)
+    const colorSpace = frame.pixelFormat === 'rgbaf16' ? EXTENDED_SRGB : SRGB
+    const textureInfo =
+      process.platform === 'darwin'
+        ? { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace, handle: { ioSurface: handle } }
+        : { pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height }, colorSpace, handle: { ntHandle: handle } }
+    imported = sharedTexture.importSharedTexture({ textureInfo, allReferencesReleased: releaseOnce })
+  } catch (err) {
+    releaseOnce()
+    throw err
+  }
+
+  let primaryRejected = false
+  let primaryRejection: unknown = null
+  let deliveredCount = 0
+
   try {
     const viewportKey = frame.viewportKey ?? (frame.stream === 'scopes' ? 'scopes' : 'program')
     const stream = frame.stream ?? 'video'
@@ -58,35 +99,44 @@ export async function sendEngineFrame(target: WebFrameMain, frame: EngineFrameHa
     }
 
     const transmitTarget = resolveSecondMonitorTarget()
-    if (viewportKey === 'second-monitor') {
-      const dest = transmitTarget ?? target
-      await sharedTexture.sendSharedTexture(
-        { frame: dest, importedSharedTexture: imported },
-        { ...baseTags, viewportKey: 'second-monitor' },
-      )
-      return
-    }
+    const deliveries: Array<{ frame: WebFrameMain; tags: Record<string, unknown> }> =
+      viewportKey === 'second-monitor'
+        ? [{ frame: transmitTarget ?? target, tags: { ...baseTags, viewportKey: 'second-monitor' } }]
+        : [
+            { frame: target, tags: { ...baseTags, viewportKey } },
+            ...(stream === 'video' && viewportKey === 'program' && transmitTarget && transmitTarget !== target
+              ? [{ frame: transmitTarget, tags: { ...baseTags, viewportKey: 'second-monitor' } }]
+              : []),
+          ]
 
-    const sends: Promise<void>[] = [
-      sharedTexture.sendSharedTexture(
-        { frame: target, importedSharedTexture: imported },
-        { ...baseTags, viewportKey },
-      ),
-    ]
-    if (stream === 'video' && viewportKey === 'program' && transmitTarget && transmitTarget !== target) {
-      // Zero-copy fanout of the program frame to the dedicated second-monitor transmit window:
-      // failures on the secondary window are isolated so main-window playback never stalls.
-      sends.push(
-        sharedTexture
-          .sendSharedTexture(
-            { frame: transmitTarget, importedSharedTexture: imported },
-            { ...baseTags, viewportKey: 'second-monitor' },
-          )
-          .catch(() => {}),
-      )
+    const results = await Promise.allSettled(
+      deliveries.map((delivery) => invokeSendSharedTexture(delivery.frame, imported, delivery.tags)),
+    )
+
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        deliveredCount += 1
+      }
     }
-    await Promise.all(sends)
+    const primaryResult = results[0]
+    if (primaryResult?.status === 'rejected') {
+      primaryRejected = true
+      primaryRejection = primaryResult.reason
+    }
   } finally {
-    imported.release()
+    try {
+      imported.release()
+    } catch (releaseErr) {
+      if (deliveredCount === 0) {
+        releaseOnce()
+      }
+      if (!primaryRejected) {
+        throw new SharedTextureDeliveryError(releaseErr)
+      }
+    }
+  }
+
+  if (primaryRejected) {
+    throw new SharedTextureDeliveryError(primaryRejection)
   }
 }

@@ -90,6 +90,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/api.rs` | `v2` | transport-agnostic `EngineApi`, atomic crash-recovery auto-save journal, and `StabilizationInspector` trait |
 | `crates/editor-engine/src/audio_mixer.rs` | `v2` | 48 kHz bus-graph mixer: channel-mapped LRU decoders, core DSP, strips in signal order with sends, sample-accurate automation, live fader moves, per-strip and master meters and loudness |
 | `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` audio output (allocation-free device callback), master A/V clock, underrun accounting, and mixer telemetry |
+| `crates/editor-engine/src/audio_out/recovery.rs` | `v2` | audio output device-lost state machine, `stream.play()` activation check, and exponential backoff reopen |
+| `crates/editor-engine/src/audio_out/tests.rs` | `v2` | `audio_out` resampler, `assert_no_alloc`, underrun, PDC, and device-lost recovery unit tests |
 | `crates/editor-engine/src/audio_ring.rs` | `v2` | lock-free SPSC frame ring of atomic slots between the mix worker and the device callback |
 | `crates/editor-engine/src/color_kit.rs` | `v2` | a colour-managed project's OpenColorIO pipeline on the GPU: input and output transforms baked into 3D LUTs, the background brought into the working space, HDR signals and output targets |
 | `crates/editor-engine/src/reverse_audio.rs` | `v2` | reverse J/K/L audio scrub: forward-mixed chunks with pre-roll, reversed and crossfaded, on their own output stream and reverse clock |
@@ -187,6 +189,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/apps/standalone/src/fonts/` | `v2` | Space Grotesk UI subset, SIL OFL 1.1 in the same folder |
 | `desktop/packages/electron-main/src/viewer-ipc.ts` | `v2` | IPC channels and handlers for the keyed media viewers (`source`, `trim-in`, `trim-out`) |
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |
+| `desktop/packages/electron-main/test/frames.test.ts` | `v2` | shared texture import vs per-consumer delivery error separation and second-monitor refcount release tests |
 | `desktop/packages/host-bridge/src/session-commands.generated.ts` | `v2` | Rust-to-TS generated `EditorCommand`, `EDITOR_COMMAND_OPS`, and command payload types from `editor-core` |
 | `desktop/packages/host-bridge/src/session-errors.ts` | `v2` | typed `SessionError` subclasses, IPC prefix stripping, and error classification helpers |
 | `desktop/packages/electron-main/src/engine-host-env.ts` | `v2` | Windows DLL and plugin worker binary environment resolution plus `EngineHost` types and constants |

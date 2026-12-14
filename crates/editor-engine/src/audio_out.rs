@@ -1,9 +1,15 @@
+mod recovery;
+
+use self::recovery::{
+    AudioOutputState, BackoffConfig, BuiltStream, LiveStream, RecoveryPlaybackState,
+    activate_stream, apply_recovery_event, is_env_headless,
+};
 use crate::audio_mixer::{
     AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES, LoudnessReading, MixMeter, StripMeter,
 };
-use crate::audio_ring::{RingConsumer, RingFrame, RingProducer, frame_ring};
+use crate::audio_ring::{RingConsumer, RingFrame, frame_ring};
 use crate::schedule::Span;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, HostTrait};
 use editor_core::audio::AudioPlan;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -378,9 +384,52 @@ impl AudioOutput {
         let clock = Arc::new(AudioClock::new(plan.fps));
         let (tx, rx) = mpsc::channel();
         let thread_clock = Arc::clone(&clock);
+        let intentional_headless = force_headless || is_env_headless();
         let thread = thread::Builder::new()
             .name("engine audio".into())
-            .spawn(move || audio_thread(plan, files, rx, thread_clock, force_headless))
+            .spawn(move || {
+                audio_thread(
+                    plan,
+                    files,
+                    rx,
+                    thread_clock,
+                    intentional_headless,
+                    BackoffConfig::default(),
+                    try_open_cpal,
+                )
+            })
+            .ok();
+        Self { tx, clock, thread }
+    }
+
+    #[cfg(test)]
+    fn spawn_with_opener<S, F>(
+        plan: Arc<AudioPlan>,
+        files: HashMap<String, PathBuf>,
+        intentional_headless: bool,
+        backoff: BackoffConfig,
+        opener: F,
+    ) -> Self
+    where
+        S: Send + 'static,
+        F: FnMut(&Arc<AudioClock>) -> Result<LiveStream<S>, String> + Send + 'static,
+    {
+        let clock = Arc::new(AudioClock::new(plan.fps));
+        let (tx, rx) = mpsc::channel();
+        let thread_clock = Arc::clone(&clock);
+        let thread = thread::Builder::new()
+            .name("engine audio test".into())
+            .spawn(move || {
+                audio_thread(
+                    plan,
+                    files,
+                    rx,
+                    thread_clock,
+                    intentional_headless,
+                    backoff,
+                    opener,
+                )
+            })
             .ok();
         Self { tx, clock, thread }
     }
@@ -447,12 +496,6 @@ impl Drop for AudioOutput {
             let _ = t.join();
         }
     }
-}
-
-struct LiveStream {
-    _stream: cpal::Stream,
-    prod: RingProducer,
-    disconnected: Arc<AtomicBool>,
 }
 
 struct FallbackResampler {
@@ -883,13 +926,14 @@ fn lower_for_headless(clock: &AudioClock, interval: &mut MixInterval) {
     clock.realtime.store(false, Ordering::Relaxed);
 }
 
-fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
-    if std::env::var_os("EDITOR_AUDIO_HEADLESS").is_some_and(|v| v != "0" && !v.is_empty()) {
-        return None;
-    }
+fn try_open_cpal(clock: &Arc<AudioClock>) -> Result<LiveStream<cpal::Stream>, String> {
     let host = cpal::default_host();
-    let device = host.default_output_device()?;
-    let default_cfg = device.default_output_config().ok()?;
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| "no default audio output device".to_owned())?;
+    let default_cfg = device
+        .default_output_config()
+        .map_err(|err| format!("default output config: {err}"))?;
     let preferred = cpal::StreamConfig {
         channels: 2,
         sample_rate: AUDIO_MIX_RATE,
@@ -906,18 +950,27 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
     };
 
     if let Ok(stream) = build_48k_stereo_stream(&device, &preferred, cons, cb_clock, err_cb) {
-        let _ = stream.play();
-        clock.headless.store(false, Ordering::Relaxed);
-        clock.set_output(AUDIO_MIX_RATE, 2);
-        return Some(LiveStream {
-            _stream: stream,
-            prod,
-            disconnected,
-        });
+        match activate_stream(
+            BuiltStream {
+                stream,
+                prod,
+                disconnected,
+                rate: AUDIO_MIX_RATE,
+                channels: 2,
+            },
+            clock,
+            Instant::now(),
+        ) {
+            Ok(live) => return Ok(live),
+            Err(err) => {
+                eprintln!("[rust-diag] audio_stream_play_err preferred_48k {err}");
+            }
+        }
     }
 
     let (prod2, mut cons2) = frame_ring(RING_CAPACITY_FRAMES);
-    let err_flag2 = Arc::clone(&disconnected);
+    let disconnected2 = Arc::new(AtomicBool::new(false));
+    let err_flag2 = Arc::clone(&disconnected2);
     let cb_clock2 = Arc::clone(clock);
     let cfg2 = default_cfg.config();
     let mut resampler = FallbackResampler::new(cfg2.sample_rate, cfg2.channels as usize);
@@ -930,14 +983,21 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
             move |_| err_flag2.store(true, Ordering::Release),
             None,
         )
-        .ok()?;
-    let _ = stream.play();
-    clock.headless.store(false, Ordering::Relaxed);
-    clock.set_output(cfg2.sample_rate, cfg2.channels);
-    Some(LiveStream {
-        _stream: stream,
-        prod: prod2,
-        disconnected,
+        .map_err(|err| format!("build output stream: {err}"))?;
+    activate_stream(
+        BuiltStream {
+            stream,
+            prod: prod2,
+            disconnected: disconnected2,
+            rate: cfg2.sample_rate,
+            channels: cfg2.channels,
+        },
+        clock,
+        Instant::now(),
+    )
+    .map_err(|err| {
+        eprintln!("[rust-diag] audio_stream_play_err fallback {err}");
+        err
     })
 }
 
@@ -1091,44 +1151,50 @@ fn store_meters(clock: &AudioClock, meter: MixMeter) {
         .store(meter.rms_r.to_bits(), Ordering::Relaxed);
 }
 
-fn audio_thread(
+fn audio_thread<S, F>(
     plan: Arc<AudioPlan>,
     files: HashMap<String, PathBuf>,
     rx: mpsc::Receiver<AudioCmd>,
     clock: Arc<AudioClock>,
-    force_headless: bool,
-) {
+    intentional_headless: bool,
+    backoff_cfg: BackoffConfig,
+    mut opener: F,
+) where
+    F: FnMut(&Arc<AudioClock>) -> Result<LiveStream<S>, String>,
+{
     editor_media::thread::mark_playback();
     let mut mixer = AudioMixer::new(plan, files);
     mixer.enable_open_ahead();
     clock
         .pdc_latency_samples
         .store(mixer.total_pdc_latency_samples(), Ordering::Release);
-    let mut live = if force_headless {
-        None
-    } else {
-        try_open_cpal(&clock)
-    };
-    let mut interval = if live.is_some() {
+    let mut output = AudioOutputState::initialize(
+        intentional_headless,
+        &clock,
+        &mut opener,
+        backoff_cfg,
+        Instant::now(),
+    );
+    let mut interval = if output.is_live() {
         raise_for_device(&clock)
     } else {
-        clock.headless.store(true, Ordering::Relaxed);
         MixInterval::none()
     };
 
     let mut playing = false;
-    let mut pending_start_clock = false;
-    let mut prefilled_frames: usize = 0;
     let mut waiting_decoders_since: Option<Instant> = None;
     let mut mix_sample: u64 = 0;
-    let mut epoch: u64 = clock.flush_seq.load(Ordering::Acquire);
     let mut span = ActiveSpan::default();
-    let mut draining_end_since: Option<Instant> = None;
+    let mut recovery_state = RecoveryPlaybackState {
+        epoch: clock.flush_seq.load(Ordering::Acquire),
+        pending_start_clock: false,
+        prefilled_frames: 0,
+        next_headless_tick: Instant::now(),
+        draining_end_since: None,
+    };
     let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
     let mut rate_block = vec![0.0_f32; BLOCK_FRAMES * 8];
     let mut push_frames = vec![RingFrame::default(); BLOCK_FRAMES];
-    let mut next_headless_tick = Instant::now();
-    let mut last_reconnect = Instant::now();
 
     'outer: loop {
         loop {
@@ -1164,6 +1230,9 @@ fn audio_thread(
                     rate,
                     repeat_frame,
                 } => {
+                    let event =
+                        output.retry_immediately(&clock, &mut opener, backoff_cfg, Instant::now());
+                    apply_recovery_event(event, false, &clock, &mut interval, &mut recovery_state);
                     let fps = clock.fps();
                     let start_sample = frame_to_sample(from_frame, fps);
                     let total_frames = mixer.plan().duration_in_frames.max(0) as usize;
@@ -1178,32 +1247,41 @@ fn audio_thread(
                         rate_den: rate.1.max(1),
                         timeline_frac: 0.0,
                     };
-                    draining_end_since = None;
+                    recovery_state.draining_end_since = None;
                     mixer.seek(start_sample);
                     waiting_decoders_since = Some(Instant::now());
-                    epoch = clock.set_sample_position_and_bump_epoch(start_sample);
+                    recovery_state.epoch = clock.set_sample_position_and_bump_epoch(start_sample);
                     playing = true;
-                    if live.is_some() {
-                        pending_start_clock = true;
-                        prefilled_frames = 0;
+                    if output.is_live() {
+                        recovery_state.pending_start_clock = true;
+                        recovery_state.prefilled_frames = 0;
                         clock.playing.store(false, Ordering::Release);
                     } else {
-                        pending_start_clock = false;
-                        prefilled_frames = 0;
+                        recovery_state.pending_start_clock = false;
+                        recovery_state.prefilled_frames = 0;
                         clock.playing.store(true, Ordering::Release);
                     }
-                    next_headless_tick = Instant::now();
+                    recovery_state.next_headless_tick = Instant::now();
                 }
                 AudioCmd::Seek(s) => {
+                    let event =
+                        output.retry_immediately(&clock, &mut opener, backoff_cfg, Instant::now());
+                    apply_recovery_event(
+                        event,
+                        playing,
+                        &clock,
+                        &mut interval,
+                        &mut recovery_state,
+                    );
                     mix_sample = s;
                     span.start_sample = s;
                     span.timeline_frac = 0.0;
-                    draining_end_since = None;
+                    recovery_state.draining_end_since = None;
                     mixer.seek(s);
                     waiting_decoders_since = playing.then(Instant::now);
-                    epoch = clock.set_sample_position_and_bump_epoch(s);
-                    if pending_start_clock {
-                        prefilled_frames = 0;
+                    recovery_state.epoch = clock.set_sample_position_and_bump_epoch(s);
+                    if recovery_state.pending_start_clock {
+                        recovery_state.prefilled_frames = 0;
                     }
                     if !playing {
                         clear_meters(&clock);
@@ -1211,13 +1289,15 @@ fn audio_thread(
                 }
                 AudioCmd::Pause => {
                     playing = false;
-                    pending_start_clock = false;
-                    prefilled_frames = 0;
+                    recovery_state.pending_start_clock = false;
+                    recovery_state.prefilled_frames = 0;
                     waiting_decoders_since = None;
-                    draining_end_since = None;
+                    recovery_state.draining_end_since = None;
                     clock.playing.store(false, Ordering::Release);
-                    epoch = clock.bump_epoch_keep_sample();
+                    recovery_state.epoch = clock.bump_epoch_keep_sample();
                     clear_meters(&clock);
+                    let event = output.drop_if_disconnected(backoff_cfg, Instant::now());
+                    apply_recovery_event(event, false, &clock, &mut interval, &mut recovery_state);
                 }
                 AudioCmd::Shutdown => break 'outer,
                 AudioCmd::Live {
@@ -1246,47 +1326,43 @@ fn audio_thread(
                 mix_sample = rep_s;
                 span.start_sample = rep_s;
                 span.timeline_frac = 0.0;
-                draining_end_since = None;
+                recovery_state.draining_end_since = None;
                 mixer.seek(rep_s);
                 waiting_decoders_since = Some(Instant::now());
             } else {
-                if let Some(ref l) = live
+                if let Some(l) = output.live()
                     && !l.disconnected.load(Ordering::Acquire)
                     && l.prod.occupied_len() > 0
                 {
-                    let started = draining_end_since.get_or_insert_with(Instant::now);
+                    let started = recovery_state
+                        .draining_end_since
+                        .get_or_insert_with(Instant::now);
                     if started.elapsed() < Duration::from_millis(120) {
                         thread::sleep(Duration::from_millis(3));
                         continue;
                     }
                 }
                 playing = false;
-                pending_start_clock = false;
-                prefilled_frames = 0;
+                recovery_state.pending_start_clock = false;
+                recovery_state.prefilled_frames = 0;
                 waiting_decoders_since = None;
-                draining_end_since = None;
+                recovery_state.draining_end_since = None;
                 clock.playing.store(false, Ordering::Release);
                 clear_meters(&clock);
+                let event = output.drop_if_disconnected(backoff_cfg, Instant::now());
+                apply_recovery_event(event, false, &clock, &mut interval, &mut recovery_state);
                 continue;
             }
         }
 
-        if let Some(ref l) = live
-            && l.disconnected.load(Ordering::Acquire)
-            && last_reconnect.elapsed() > Duration::from_millis(500)
-        {
-            live = try_open_cpal(&clock);
-            if live.is_none() {
-                clock.headless.store(true, Ordering::Relaxed);
-                lower_for_headless(&clock, &mut interval);
-                if pending_start_clock {
-                    pending_start_clock = false;
-                    prefilled_frames = 0;
-                    clock.playing.store(true, Ordering::Release);
-                }
-            }
-            last_reconnect = Instant::now();
-        }
+        let recovery = output.poll_recovery(&clock, &mut opener, backoff_cfg, Instant::now());
+        apply_recovery_event(
+            recovery,
+            playing,
+            &clock,
+            &mut interval,
+            &mut recovery_state,
+        );
 
         let rate_f64 = (span.rate_num as f64) / (span.rate_den as f64);
         let is_unit_rate = span.rate_num == span.rate_den;
@@ -1313,7 +1389,7 @@ fn audio_thread(
                 || since.elapsed() >= DECODER_READY_TIMEOUT
             {
                 waiting_decoders_since = None;
-                next_headless_tick = Instant::now();
+                recovery_state.next_headless_tick = Instant::now();
             } else {
                 let remaining = DECODER_READY_TIMEOUT.saturating_sub(since.elapsed());
                 mixer.wait_opened_step(remaining.min(Duration::from_millis(2)));
@@ -1321,13 +1397,15 @@ fn audio_thread(
             }
         }
 
-        if live.is_none() {
+        if !output.is_live() {
             let now = Instant::now();
-            if now < next_headless_tick {
-                thread::sleep((next_headless_tick - now).min(Duration::from_millis(5)));
+            if now < recovery_state.next_headless_tick {
+                thread::sleep(
+                    (recovery_state.next_headless_tick - now).min(Duration::from_millis(5)),
+                );
                 continue;
             }
-        } else if let Some(ref l) = live
+        } else if let Some(l) = output.live()
             && l.prod.vacant_len() < BLOCK_FRAMES
         {
             thread::sleep(Duration::from_millis(3));
@@ -1347,9 +1425,9 @@ fn audio_thread(
             BLOCK_FRAMES
         };
         if out_frames == 0 {
-            if pending_start_clock {
-                pending_start_clock = false;
-                prefilled_frames = 0;
+            if recovery_state.pending_start_clock {
+                recovery_state.pending_start_clock = false;
+                recovery_state.prefilled_frames = 0;
                 clock.playing.store(true, Ordering::Release);
             }
             continue;
@@ -1365,7 +1443,7 @@ fn audio_thread(
             for i in 0..out_frames {
                 let raw_next = mix_sample + i as u64 + 1;
                 push_frames[i] = RingFrame {
-                    epoch,
+                    epoch: recovery_state.epoch,
                     next_sample: pdc_presentation_sample(raw_next, pdc, span.start_sample),
                     l: block[i * 2],
                     r: block[i * 2 + 1],
@@ -1412,7 +1490,7 @@ fn audio_thread(
                     .min(src_frames);
                 let raw_next = mix_sample + step as u64;
                 push_frames[i] = RingFrame {
-                    epoch,
+                    epoch: recovery_state.epoch,
                     next_sample: pdc_presentation_sample(raw_next, pdc, span.start_sample),
                     l: block[i * 2],
                     r: block[i * 2 + 1],
@@ -1435,7 +1513,7 @@ fn audio_thread(
 
         store_meters(&clock, meter);
         publish_mix(&clock, &mixer);
-        if let Some(ref mut l) = live {
+        if let Some(l) = output.live_mut() {
             let pushed = l.prod.push_slice(&push_frames[..out_frames]);
             if pushed > 0 {
                 if is_unit_rate {
@@ -1449,16 +1527,18 @@ fn audio_thread(
                 span.timeline_frac = if pushed == out_frames { next_frac } else { 0.0 };
             }
             if span.repeat_sample.is_none() && effective_end.is_some_and(|e| mix_sample >= e) {
-                clock.span_end_epoch.store(epoch, Ordering::Release);
+                clock
+                    .span_end_epoch
+                    .store(recovery_state.epoch, Ordering::Release);
             }
-            if pending_start_clock {
-                prefilled_frames += pushed;
-                if prefilled_frames >= LIVE_START_PREFILL_FRAMES
+            if recovery_state.pending_start_clock {
+                recovery_state.prefilled_frames += pushed;
+                if recovery_state.prefilled_frames >= LIVE_START_PREFILL_FRAMES
                     || effective_end.is_some_and(|e| mix_sample >= e)
                     || l.prod.vacant_len() < BLOCK_FRAMES
                 {
-                    pending_start_clock = false;
-                    prefilled_frames = 0;
+                    recovery_state.pending_start_clock = false;
+                    recovery_state.prefilled_frames = 0;
                     clock.playing.store(true, Ordering::Release);
                 }
             }
@@ -1466,392 +1546,18 @@ fn audio_thread(
             mix_sample += src_frames as u64;
             span.timeline_frac = next_frac;
             let presented = pdc_presentation_sample(mix_sample, pdc_latency, span.start_sample);
-            clock.advance_clock_if_epoch(epoch, presented);
+            clock.advance_clock_if_epoch(recovery_state.epoch, presented);
             let block_dur = Duration::from_secs_f64((out_frames as f64) / (AUDIO_MIX_RATE as f64));
-            next_headless_tick += block_dur;
-            if next_headless_tick + Duration::from_millis(100) < Instant::now() {
-                next_headless_tick = Instant::now();
+            recovery_state.next_headless_tick += block_dur;
+            if recovery_state.next_headless_tick + Duration::from_millis(100) < Instant::now() {
+                recovery_state.next_headless_tick = Instant::now();
             }
         }
     }
 
     clock.playing.store(false, Ordering::Release);
-    drop(live);
+    drop(output);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn push_sine_frames(
-        prod: &mut RingProducer,
-        epoch: u64,
-        start_sample: u64,
-        count: usize,
-        freq: f64,
-    ) {
-        let frames: Vec<RingFrame> = (0..count)
-            .map(|i| {
-                let s = start_sample + i as u64;
-                let phase =
-                    2.0 * std::f64::consts::PI * freq * (s as f64) / (AUDIO_MIX_RATE as f64);
-                let l = phase.sin() as f32;
-                let r = (phase * 0.5).cos() as f32;
-                RingFrame {
-                    epoch,
-                    next_sample: s + 1,
-                    l,
-                    r,
-                }
-            })
-            .collect();
-        assert_eq!(prod.push_slice(&frames), count);
-    }
-
-    #[test]
-    fn resampler_44100_96000_mono_and_surround_preserve_phase_and_clock() {
-        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock = Arc::new(AudioClock::new(30.0));
-        clock.playing.store(true, Ordering::Release);
-        let mut resampler = FallbackResampler::new(44_100, 2);
-        push_sine_frames(&mut prod, 0, 0, 3_000, 440.0);
-
-        let mut prev_l: Option<f32> = None;
-        for _ in 0..4 {
-            let mut out = vec![0.0_f32; 512 * 2];
-            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
-            assert_eq!(clock.underruns.load(Ordering::Relaxed), 0);
-            if let Some(pl) = prev_l {
-                assert!(
-                    (out[0] - pl).abs() < 0.08,
-                    "callback boundary discontinuity: {pl} -> {}",
-                    out[0]
-                );
-            }
-            prev_l = Some(out[511 * 2]);
-        }
-        assert_eq!(clock.telemetry().sample_position, 2229);
-
-        let (mut prod96, mut cons96) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock96 = Arc::new(AudioClock::new(30.0));
-        clock96.playing.store(true, Ordering::Release);
-        let mut resampler96 = FallbackResampler::new(96_000, 2);
-        push_sine_frames(&mut prod96, 0, 0, 1_024, 440.0);
-        let mut out96 = vec![0.0_f32; 1024 * 2];
-        consume_resampled(&mut cons96, &clock96, &mut resampler96, &mut out96);
-        assert_eq!(clock96.underruns.load(Ordering::Relaxed), 0);
-        assert_eq!(clock96.telemetry().sample_position, 512);
-
-        let (mut prod_ch, mut cons_ch) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock_ch = Arc::new(AudioClock::new(30.0));
-        clock_ch.playing.store(true, Ordering::Release);
-        prod_ch.push_slice(&[
-            RingFrame {
-                epoch: 0,
-                next_sample: 1,
-                l: 0.4,
-                r: -0.2,
-            },
-            RingFrame {
-                epoch: 0,
-                next_sample: 2,
-                l: 0.8,
-                r: 0.2,
-            },
-        ]);
-        let mut mono_resampler = FallbackResampler::new(48_000, 1);
-        let mut mono_out = vec![99.0_f32; 4];
-        consume_resampled(&mut cons_ch, &clock_ch, &mut mono_resampler, &mut mono_out);
-        assert!((mono_out[0] - 0.1).abs() < 1e-6);
-        assert!((mono_out[1] - 0.5).abs() < 1e-6);
-        assert_eq!(mono_out[2], 0.0, "short read tail must be zero-filled");
-        assert_eq!(mono_out[3], 0.0);
-        assert_eq!(clock_ch.underruns.load(Ordering::Relaxed), 1);
-
-        let (mut prod_4ch, mut cons_4ch) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock_4ch = Arc::new(AudioClock::new(30.0));
-        clock_4ch.playing.store(true, Ordering::Release);
-        prod_4ch.push_slice(&[
-            RingFrame {
-                epoch: 0,
-                next_sample: 1,
-                l: 0.3,
-                r: -0.7,
-            },
-            RingFrame {
-                epoch: 0,
-                next_sample: 2,
-                l: 0.5,
-                r: -0.1,
-            },
-            RingFrame {
-                epoch: 0,
-                next_sample: 3,
-                l: 0.0,
-                r: 0.0,
-            },
-        ]);
-        let mut resampler_4ch = FallbackResampler::new(48_000, 4);
-        let mut out_4ch = vec![99.0_f32; 2 * 4];
-        consume_resampled(&mut cons_4ch, &clock_4ch, &mut resampler_4ch, &mut out_4ch);
-        assert!((out_4ch[0] - 0.3).abs() < 1e-6);
-        assert!((out_4ch[1] + 0.7).abs() < 1e-6);
-        assert_eq!(out_4ch[2], 0.0);
-        assert_eq!(out_4ch[3], 0.0);
-        assert!((out_4ch[4] - 0.5).abs() < 1e-6);
-        assert!((out_4ch[5] + 0.1).abs() < 1e-6);
-        assert_eq!(out_4ch[6], 0.0);
-        assert_eq!(out_4ch[7], 0.0);
-    }
-
-    /// The test binary's allocator: counts (with the `warn_debug` dev feature) every allocator call made
-    /// inside `assert_no_alloc` on the calling thread. Release test builds have no checker to install.
-    #[cfg(debug_assertions)]
-    #[global_allocator]
-    static ALLOCATIONS: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn the_device_callbacks_never_call_the_allocator() {
-        // Negative control: the checker sees an allocation made inside the scope.
-        assert_no_alloc::reset_violation_count();
-        let boxed = assert_no_alloc::assert_no_alloc(|| std::hint::black_box(vec![1u8; 64]));
-        assert!(
-            assert_no_alloc::violation_count() > 0,
-            "the allocation checker is not installed"
-        );
-        drop(boxed);
-
-        // Everything the callbacks touch is made before the stream starts, as in `try_open_cpal`.
-        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock = Arc::new(AudioClock::new(30.0));
-        clock.playing.store(true, Ordering::Release);
-        let mut out = vec![0.0_f32; 512 * 2];
-        let (mut prod_rs, mut cons_rs) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock_rs = Arc::new(AudioClock::new(30.0));
-        clock_rs.playing.store(true, Ordering::Release);
-        let mut resampler = FallbackResampler::new(44_100, 6);
-        let mut out_rs = vec![0.0_f32; 470 * 6];
-
-        assert_no_alloc::reset_violation_count();
-        // Steady playback, a seek that flushes stale frames, a short read (underrun) and a paused clock.
-        push_sine_frames(&mut prod, 0, 0, 1_024, 440.0);
-        push_sine_frames(&mut prod_rs, 0, 0, 1_024, 440.0);
-        let before = assert_no_alloc::violation_count();
-        device_callback_48k_stereo(&mut cons, &clock, &mut out);
-        device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
-        assert_eq!(assert_no_alloc::violation_count(), before);
-
-        let epoch = clock.set_sample_position_and_bump_epoch(96_000);
-        let epoch_rs = clock_rs.set_sample_position_and_bump_epoch(96_000);
-        push_sine_frames(&mut prod, epoch, 96_000, 700, 440.0);
-        push_sine_frames(&mut prod_rs, epoch_rs, 96_000, 700, 440.0);
-        let before = assert_no_alloc::violation_count();
-        for _ in 0..3 {
-            device_callback_48k_stereo(&mut cons, &clock, &mut out);
-            device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
-        }
-        clock.playing.store(false, Ordering::Release);
-        clock_rs.playing.store(false, Ordering::Release);
-        device_callback_48k_stereo(&mut cons, &clock, &mut out);
-        device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
-        assert_eq!(
-            assert_no_alloc::violation_count(),
-            before,
-            "a device callback called the allocator"
-        );
-        assert!(
-            clock.underruns.load(Ordering::Relaxed) > 0,
-            "the underrun path did not run"
-        );
-        assert!(clock_rs.underruns.load(Ordering::Relaxed) > 0);
-    }
-
-    #[test]
-    fn flush_epoch_discards_only_pre_seek_frames_and_keeps_post_seek_blocks() {
-        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock = Arc::new(AudioClock::new(30.0));
-        clock.playing.store(true, Ordering::Release);
-
-        let stale: Vec<RingFrame> = (0..256)
-            .map(|i| RingFrame {
-                epoch: 0,
-                next_sample: i + 1,
-                l: -1.0,
-                r: -1.0,
-            })
-            .collect();
-        prod.push_slice(&stale);
-
-        let new_epoch = clock.set_sample_position_and_bump_epoch(48_000);
-        let post_seek: Vec<RingFrame> = (0..512)
-            .map(|i| RingFrame {
-                epoch: new_epoch,
-                next_sample: 48_000 + i + 1,
-                l: 0.25,
-                r: 0.75,
-            })
-            .collect();
-        prod.push_slice(&post_seek);
-
-        let mut out = vec![0.0_f32; 512 * 2];
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        assert_eq!(clock.underruns.load(Ordering::Relaxed), 0);
-        assert!((out[0] - 0.25).abs() < 1e-6);
-        assert!((out[1] - 0.75).abs() < 1e-6);
-        assert!((out[511 * 2] - 0.25).abs() < 1e-6);
-        assert_eq!(clock.telemetry().sample_position, 48_512);
-    }
-
-    fn frames(epoch: u64, from: u64, n: u64) -> Vec<RingFrame> {
-        (0..n)
-            .map(|i| RingFrame {
-                epoch,
-                next_sample: from + i + 1,
-                l: 0.1,
-                r: 0.1,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn only_a_ring_that_runs_dry_in_the_middle_of_a_span_counts_as_an_underrun() {
-        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock = Arc::new(AudioClock::new(30.0));
-        clock.playing.store(true, Ordering::Release);
-        let underruns = || clock.underruns.load(Ordering::Relaxed);
-        let mut out = vec![0.0_f32; 512 * 2];
-        let e1 = clock.set_sample_position_and_bump_epoch(0);
-
-        // Waiting for a new position's first frames (the worker is still mixing them).
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        assert_eq!(underruns(), 0, "waiting for the first frames");
-
-        // A seek lands inside the buffer: the old position's frames stop, the new ones start next time.
-        prod.push_slice(&frames(e1, 0, 256));
-        prod.push_slice(&frames(e1 + 1, 48_000, 512));
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        assert_eq!(underruns(), 0, "a span boundary inside the buffer");
-        assert_eq!(out[255 * 2], 0.1);
-        assert_eq!(out[256 * 2], 0.0);
-
-        // Playing, then the ring runs dry: an underrun.
-        let e2 = clock.set_sample_position_and_bump_epoch(48_000);
-        assert_eq!(e2, e1 + 1);
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        assert_eq!(underruns(), 0);
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        assert_eq!(underruns(), 1, "the ring ran dry while playing");
-
-        // The end of a bounded span: the worker marked its last frame as pushed.
-        prod.push_slice(&frames(e2, 48_512, 100));
-        clock.span_end_epoch.store(e2, Ordering::Release);
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        consume_48k_stereo(&mut cons, &clock, &mut out);
-        assert_eq!(underruns(), 1, "the span ended");
-    }
-
-    #[test]
-    fn the_resampling_callback_counts_underruns_the_same_way() {
-        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
-        let clock = Arc::new(AudioClock::new(30.0));
-        clock.playing.store(true, Ordering::Release);
-        let underruns = || clock.underruns.load(Ordering::Relaxed);
-        let mut resampler = FallbackResampler::new(44_100, 2);
-        let mut out = vec![0.0_f32; 441 * 2];
-        let e1 = clock.set_sample_position_and_bump_epoch(0);
-
-        consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
-        assert_eq!(underruns(), 0, "waiting for the first frames");
-
-        prod.push_slice(&frames(e1, 0, 2_000));
-        for _ in 0..3 {
-            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
-        }
-        assert_eq!(underruns(), 0);
-        for _ in 0..3 {
-            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
-        }
-        assert!(underruns() >= 1, "the ring ran dry while playing");
-
-        let before = underruns();
-        let e2 = clock.set_sample_position_and_bump_epoch(96_000);
-        prod.push_slice(&frames(e2, 96_000, 700));
-        clock.span_end_epoch.store(e2, Ordering::Release);
-        for _ in 0..4 {
-            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
-        }
-        assert_eq!(underruns(), before, "the span ended");
-    }
-
-    #[test]
-    fn pdc_presentation_sample_subtracts_latency_and_clamps_cleanly() {
-        assert_eq!(pdc_presentation_sample(0, 256, 0), 0);
-        assert_eq!(pdc_presentation_sample(100, 256, 0), 0);
-        assert_eq!(pdc_presentation_sample(256, 256, 0), 0);
-        assert_eq!(pdc_presentation_sample(512, 256, 0), 256);
-        assert_eq!(pdc_presentation_sample(48_100, 256, 48_000), 48_000);
-        assert_eq!(pdc_presentation_sample(48_512, 256, 48_000), 48_256);
-    }
-
-    #[test]
-    fn headless_playback_compensates_audio_clock_for_mixer_pdc_latency() {
-        use editor_core::audio::mixer::{MixStrip, StripKind};
-        use editor_core::audio_dsp::ChannelStripDsp;
-        use editor_core::time::Rate;
-
-        let mut dsp = ChannelStripDsp::default();
-        dsp.voice_isolation.enabled = true;
-        dsp.voice_isolation.amount = 1.0; // 256-sample latency
-
-        let plan = AudioPlan {
-            fps: 30.0,
-            rate: Rate::new(30, 1),
-            duration_in_frames: 30,
-            master_db: 0.0,
-            bus_audio_eq: None,
-            clips: Vec::new(),
-            transitions: Vec::new(),
-            strips: vec![MixStrip {
-                id: "track-vi".into(),
-                kind: StripKind::Track,
-                volume_db: 0.0,
-                pan: 0.0,
-                muted: false,
-                output: None,
-                sends: Vec::new(),
-                volume_lane: Vec::new(),
-                pan_lane: Vec::new(),
-                dsp,
-                sidechain_source: None,
-                plugins: Vec::new(),
-            }],
-        };
-
-        let output = AudioOutput::spawn_headless(Arc::new(plan), HashMap::new());
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while output.clock().pdc_latency_samples() != 256 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(5));
-        }
-        assert_eq!(output.clock().pdc_latency_samples(), 256);
-
-        // Play bounded 1-frame span (1600 samples @ 30fps): with 256-sample PDC tail flush,
-        // clock must converge to 1600 (never running 256 samples ahead).
-        output.play_span(&Span {
-            from: 0,
-            end: Some(1),
-            rate: (1, 1),
-            repeat: None,
-        });
-        let play_deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < play_deadline {
-            let t = output.telemetry();
-            if !t.playing && t.sample_position >= 1_600 {
-                break;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        let tel = output.telemetry();
-        assert_eq!(tel.sample_position, 1_600);
-    }
-}
+mod tests;

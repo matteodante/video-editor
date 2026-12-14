@@ -88,6 +88,15 @@ export function setViewportTable(
   state.viewportTables.set(attachment.viewportKey, { table, attachment })
 }
 
+function isImportedSharedTextureError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'sharedTextureImported' in err &&
+    (err as { sharedTextureImported?: unknown }).sharedTextureImported === true
+  )
+}
+
 function releaseMessageFor(
   viewportKey: ViewportKey,
   openGen: number,
@@ -220,11 +229,13 @@ export function deliverProgramFrame(
       pixelFormat,
     },
     sendRelease,
-  ).catch(() => {
+  ).catch((err) => {
     host.framesSendErrors += 1
     host.options.onDiag?.('engine', 'frame.drop', { reason: 'sendErr', viewportKey, n, slot, request }, 'error')
     host.options.onSendError?.()
-    sendRelease()
+    if (!isImportedSharedTextureError(err)) {
+      sendRelease()
+    }
   })
 }
 
@@ -284,8 +295,10 @@ export function deliverScopeFrame(
       pixelFormat: 'bgra',
     },
     sendReleaseScope,
-  ).catch(() => {
-    sendReleaseScope()
+  ).catch((err) => {
+    if (!isImportedSharedTextureError(err)) {
+      sendReleaseScope()
+    }
   })
 }
 
