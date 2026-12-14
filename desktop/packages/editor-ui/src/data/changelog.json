@@ -2,6 +2,31 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.5",
+      "date": "2026-12-14",
+      "groups": {
+        "changed": [
+          {
+            "title": "Completed Rust-authoritative session ownership with persisted UI metadata (SessionUiMeta), generated TypeScript command contracts, Arc-shared undo/redo history, and uniform timeline invariant validation with atomic rollback across all mutating commands"
+          },
+          {
+            "title": "Made exports transactional and strict: exports render to sibling temporary files before atomic replacement, refuse overwriting input sources, reserve unique Render Queue filenames, and fail loudly on unreadable audio, missing cleaned segments, crashed plugins, or missing render providers"
+          }
+        ],
+        "fixed": [
+          {
+            "title": "Hardened crash recovery and persistence: rollback and seal journals on disk-full write errors, quarantine original journal bytes before reinitialization, restore per-composition undo/redo depths after worker crashes, and lock autosaves to session revisions"
+          },
+          {
+            "title": "Preserved full composition edits and sub-stacks across composition creation undo/redo, fixed audio plugin parameter serialization, enabled Chroma/Luma keyer viewMode and Hue Curves validation, and wired PNG/EXR image-sequence destinations"
+          },
+          {
+            "title": "Fixed audio device unplug/switch recovery with automatic CPAL reconnect backoff, guarded second-monitor shared texture release refcounts, fixed post-split keyframe toggle bounds, and eliminated redundant preview redraws on window resize"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.4",
       "date": "2026-12-13",
       "groups": {
