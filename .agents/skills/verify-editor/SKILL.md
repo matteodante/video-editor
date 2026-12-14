@@ -11,7 +11,7 @@ Use this skill to verify the real standalone Video Editor (`editor` CLI, MCP std
 
 - **Headless engine CLI (`target/{debug,release}/editor`):** frame rendering, timeline project `render`, multi-codec `export`, probing, thumbnails, filmstrips, and waveforms using Metal (macOS) or DX12 (Windows) + bundled LGPL FFmpeg.
 - **Zero-Chromium MCP stdio server (`desktop/packages/mcp-server/src/index.mjs`):** `initialize`, `catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli` over stdio JSON-RPC backed by the native Rust engine.
-- **Standalone Electron desktop app (`desktop/apps/standalone`):** React + WebGPU compositor UI talking to `dist/editor_bridge.node` via `@editor/electron-main` (`npm --prefix desktop run test:e2e-smoke` exercises Edit splits/trims/keyframes, undo/redo, crash recovery, export, and non-black `<VideoViewport/>` pixels; `npm --prefix desktop run test:e2e-compose` exercises Compose dopesheet value scrubs, animated keyframe pixels, multi-step undo across composition removal, and non-black recovery).
+- **Standalone Electron desktop app (`desktop/apps/standalone`):** React + WebGPU compositor UI talking to `dist/editor_bridge.node` via `@editor/electron-main` (`npm --prefix desktop run test:e2e-smoke` exercises Edit splits/trims/keyframes, undo/redo, crash recovery, export, and non-black `<VideoViewport/>` pixels; `npm --prefix desktop run test:e2e-compose` exercises Compose dopesheet value scrubs, animated keyframe pixels, Edit↔Motion playhead & speed sync, canvas swap + undo without `producer_fail`, multi-step undo across composition removal, and zero-leak GPU close).
 
 ## Launch
 

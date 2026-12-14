@@ -48,7 +48,7 @@ Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these p
 - **New UI string or hotkey**: `config/hotkeys.ts` + `features/settings/components/hotkey-editor-sections.ts` + all 10 `i18n/locales/partials/<lang>/*.json`
 - **Audio mixer**: `crates/editor-core/src/{audio/mixer.rs,commands/audio.rs,loudness.rs}` + `crates/editor-engine/src/{audio_mixer.rs,audio_out.rs}` + `features/audio-mixer/`. Track routing/automation, `audioChannelMap`, and `audioBuses` are engine-owned (`keep_engine_owned`). Never allocate, lock, or do I/O in the `cpal` callback (`assert_no_alloc`).
 - **Expressions & templates**: `crates/editor-core/src/{expression.rs,expression/,graph.rs,template.rs,commands/templates.rs}` + `features/{keyframes,templates}/`. Expressions run only in Rust; Expression Controls are engine-owned; renderers expand instances via `Project::for_render`.
-- **Editorial edits & media viewers**: `crates/editor-core/src/commands/nle_trim/` + `host-bridge/src/session.ts` + `features/timeline/stores/actions/{source-edit-command.ts,edit/trim-commands.ts,shared.ts}` + `crates/editor-engine/src/{viewer.rs,reverse_audio.rs,playback/}` + `electron-main/src/{viewer-ipc.ts,engine-worker.ts,engine-host.ts}`.
+- **Editorial edits & media viewers**: `crates/editor-core/src/commands/nle_trim/` + `host-bridge/src/session.ts` + `timeline/stores/actions/{source-edit-command.ts,edit/trim-commands.ts,edit/motion-speed-sync.ts,shared.ts}` + `editor-engine/src/{viewer.rs,reverse_audio.rs,playback/}` + `electron-main/src/{viewer-ipc.ts,engine-worker.ts,engine-host.ts}`.
 - **Transcription & captions**: `crates/editor-vision/` + `crates/editor-core/src/{commands/transcript.rs,subtitle.rs,subtitle/interchange.rs}` + `crates/editor-engine/src/ram_cache.rs` + `electron-main/src/ai-host.ts` + `features/{media-library/transcription,timeline/components/transcript-editor,captions}/`. Downloads start only on explicit user action.
 - **Colour management & HDR**: `crates/editor-color/` + `crates/editor-engine/src/color_kit.rs` + `crates/editor-gpu/src/{hdr.rs,working.rs,viewport/mod.rs}` + `features/settings/components/color-management-panel.tsx` + `features/preview/components/hdr-view-toggle.tsx`. Update `THIRD_PARTY_NOTICES.md` with any pin change in `scripts/ocio-libs.sh`.
 - **Secondary color & keyers**: `crates/editor-gpu/src/effects/` (`gpu-hue-curves`, `gpu-color-match`, Chroma/Luma keyers) + `crates/editor-engine/src/{color_match.rs,roto.rs,inpaint.rs}` + `features/effects/{components/,utils/native-shot-color-match.ts}` + `clip-panel/roto-keyer-section.tsx`.
@@ -68,12 +68,12 @@ cargo xtask gen-types                                   # regenerate TS EditorCo
 cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete (if installed), editor-cli, TS, Vitest, MCP
 npm --prefix desktop run check                          # TypeScript + Vitest + AST boundary check
 npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test
-npm --prefix desktop run test:e2e-compose               # Electron CDP Compose keyframes/undo/preview check
+npm --prefix desktop run test:e2e-compose               # Electron CDP Compose keyframes, sync, canvas swap/undo & drain
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node
 ```
 
-Live CDP verification scripts live under `desktop/scripts/` (`live-compose-keyframes.mjs`, `live-layer-styles.mjs`, `live-templates.mjs`, `live-hdr.mjs`, `live-masks.mjs`, `editorial-live.mjs`, `live-transcript.mjs`, `media-viewer-perf.mjs`) and `scripts/check-transcript-cuts.mjs`.
+Live CDP scripts live under `desktop/scripts/` (`live-compose-keyframes.mjs`, `live-layer-styles.mjs`, `live-templates.mjs`, `live-hdr.mjs`, `live-masks.mjs`, `editorial-live.mjs`, `live-transcript.mjs`, `media-viewer-perf.mjs`) and `scripts/check-transcript-cuts.mjs`.
 
 Vendored build prerequisites (`vendor/` beside parent workspace, or inside checkout via `EDITOR_FFMPEG_DIR` / `EDITOR_OCIO_DIR` / `EDITOR_ONNXRUNTIME_PATH`):
 - `sh scripts/build-ffmpeg-shared.sh` (`*-win.sh` + `fetch-dxc.sh` on Windows)

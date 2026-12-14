@@ -2,6 +2,23 @@
   "current": null,
   "releases": [
     {
+      "version": "2.1.6",
+      "date": "2026-12-14",
+      "groups": {
+        "fixed": [
+          {
+            "title": "Fixed canvas resize breaking preview with producer_fail: Playback::update now rejects size mismatches synchronously, signals playbackNeedsReopen on session deltas, commits SetProjectMetadata through Rust before projecting UI state, and reopens cleanly across swaps and undo"
+          },
+          {
+            "title": "Synchronized playhead position and single-video playback speed bidirectionally between Edit and Motion workspaces, showing Playback Speed on compound clips, updating composition and wrapper durations atomically in one Rust batch, and refreshing stashed mainHolder/stashStack timelines on projection"
+          },
+          {
+            "title": "Fixed black preview after Compose edits and workspace switches by replacing unowned transaction counters with scoped transaction handles, keeping authored composition duration on viewport projection, and draining in-flight GPU shared texture slots before closing or reopening playback"
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.5",
       "date": "2026-12-14",
       "groups": {
