@@ -9,26 +9,26 @@ import type { ExportPreflightResult } from '../utils/export-preflight'
 
 export interface ExportSettingsViewProps {
   sequencePicker: ExportSequencePickerProps
-  modeToggle: ExportModeToggleProps
+  modeToggle?: ExportModeToggleProps
   rangeSummary: ExportRangeSummaryProps
   preflight: ExportPreflightResult | null
   video: ExportVideoSettingsProps
-  audio: ExportAudioSettingsProps
+  audio?: ExportAudioSettingsProps
   footer: ExportSettingsFooterProps
 }
 
 export function ExportSettingsView(props: ExportSettingsViewProps) {
+  const showAudio = Boolean(props.audio && props.modeToggle?.mode === 'audio')
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="export-settings-view">
       <div className="min-h-0 flex-1 overflow-y-auto py-3 pr-1">
         <div className="grid gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
           <div className="space-y-3.5">
-            {/* Sequence picker — only when there's more than the Main timeline */}
             {props.sequencePicker.options.length > 1 && (
               <ExportSequencePicker {...props.sequencePicker} />
             )}
 
-            <ExportModeToggle {...props.modeToggle} />
+            {props.audio && props.modeToggle && <ExportModeToggle {...props.modeToggle} />}
 
             <ExportRangeSummary {...props.rangeSummary} />
 
@@ -36,10 +36,10 @@ export function ExportSettingsView(props: ExportSettingsViewProps) {
           </div>
 
           <div className="space-y-4 min-w-0">
-            {props.modeToggle.mode === 'video' ? (
-              <ExportVideoSettings {...props.video} />
-            ) : (
+            {showAudio && props.audio ? (
               <ExportAudioSettings {...props.audio} />
+            ) : (
+              <ExportVideoSettings {...props.video} />
             )}
           </div>
         </div>

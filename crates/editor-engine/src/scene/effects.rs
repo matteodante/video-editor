@@ -154,6 +154,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     }
                 }
             } else if crate::render_graph::plugins::is_ofx_effect_kind(&eff.kind) {
+                let strict_export = omit_guide_layers;
                 let queue = self
                     .queue
                     .or_else(|| self.video.and_then(|v| v.queue))
@@ -168,28 +169,45 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     let mut out_rgba = vec![0.0_f32; in_rgba.len()];
                     let apply_res = if let Some(p) = passes {
                         p.with_ofx(|pool| {
-                            pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                            if strict_export {
+                                pool.apply_effect_rgba_f32_strict(&spec, &in_rgba, &mut out_rgba)
+                            } else {
+                                pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                            }
                         })
                     } else {
                         let shared = crate::render_graph::shared_ofx_plugin_pool();
                         let mut pool = shared.lock().unwrap_or_else(|e| e.into_inner());
-                        pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                        if strict_export {
+                            pool.apply_effect_rgba_f32_strict(&spec, &in_rgba, &mut out_rgba)
+                        } else {
+                            pool.apply_effect_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                        }
                     };
                     match apply_res {
                         Ok(crate::render_graph::PluginOfxRenderOutcome::Rendered) => {
                             current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
                         }
-                        Ok(
-                            crate::render_graph::PluginOfxRenderOutcome::Bypassed
-                            | crate::render_graph::PluginOfxRenderOutcome::CrashedAndBypassed,
-                        ) => {}
+                        Ok(crate::render_graph::PluginOfxRenderOutcome::Bypassed) => {}
+                        Ok(crate::render_graph::PluginOfxRenderOutcome::CrashedAndBypassed) => {
+                            if strict_export {
+                                return Err(format!(
+                                    "strict export: OFX plugin `{}` (`{}`) crashed on layer `{owner_id}` at frame {frame}",
+                                    spec.plugin_name, spec.plugin_id
+                                ));
+                            }
+                        }
                         Err(e) => {
-                            return Err(format!("OFX effect `{}` failed: {e}", eff.kind));
+                            return Err(format!(
+                                "OFX plugin `{}` (`{}`) on layer `{owner_id}` at frame {frame} failed: {e}",
+                                spec.plugin_name, spec.plugin_id
+                            ));
                         }
                     }
                 }
                 idx += 1;
             } else if crate::render_graph::plugins::is_wasm_effect_kind(&eff.kind) {
+                let strict_export = omit_guide_layers;
                 let queue = self
                     .queue
                     .or_else(|| self.video.and_then(|v| v.queue))
@@ -209,22 +227,63 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         _ => None,
                     };
                     let mut run_wasm =
-                        |pool: &mut crate::render_graph::WasmPluginPool| -> Result<(), String> {
+                        |pool: &mut crate::render_graph::WasmPluginPool| -> Result<bool, String> {
                             if let Some(path) = wasm_path.as_deref()
                                 && !pool
                                     .list_plugins()
                                     .iter()
                                     .any(|d| d.manifest.id == spec.plugin_id)
-                                && let Ok(bytes) = std::fs::read(path)
                             {
-                                let _ = pool.register_wasm_bytes(&bytes, false);
+                                match std::fs::read(path) {
+                                    Ok(bytes) => {
+                                        if let Err(err) = pool.register_wasm_bytes(&bytes, false)
+                                            && strict_export
+                                        {
+                                            return Err(format!(
+                                                "strict export: failed to load WASM plugin `{}` from `{path}` on layer `{owner_id}` at frame {frame}: {err}",
+                                                spec.plugin_id
+                                            ));
+                                        }
+                                    }
+                                    Err(err) if strict_export => {
+                                        return Err(format!(
+                                            "strict export: failed to read WASM plugin `{}` at `{path}` on layer `{owner_id}` at frame {frame}: {err}",
+                                            spec.plugin_id
+                                        ));
+                                    }
+                                    Err(_) => {}
+                                }
                             }
-                            pool.apply_rgba_f32(&spec, &in_rgba, &mut out_rgba)
-                                .map(|_| ())
-                                .map_err(|e| format!("WASM effect `{}` failed: {e}", eff.kind))
+                            let outcome = if strict_export {
+                                pool.apply_rgba_f32_strict(&spec, &in_rgba, &mut out_rgba)
+                            } else {
+                                pool.apply_rgba_f32(&spec, &in_rgba, &mut out_rgba)
+                            }
+                            .map_err(|e| {
+                                format!(
+                                    "WASM plugin `{}` on layer `{owner_id}` at frame {frame} failed: {e}",
+                                    spec.plugin_id
+                                )
+                            })?;
+                            match outcome {
+                                editor_plugins::WasmRenderOutcome::Rendered { .. } => Ok(true),
+                                editor_plugins::WasmRenderOutcome::Bypassed => Ok(false),
+                                editor_plugins::WasmRenderOutcome::TrappedAndBypassed {
+                                    reason,
+                                } => {
+                                    if strict_export {
+                                        Err(format!(
+                                            "strict export: WASM plugin `{}` trapped on layer `{owner_id}` at frame {frame}: {reason}",
+                                            spec.plugin_id
+                                        ))
+                                    } else {
+                                        Ok(false)
+                                    }
+                                }
+                            }
                         };
-                    if let Some(p) = passes {
-                        p.with_wasm(run_wasm)?;
+                    let rendered = if let Some(p) = passes {
+                        p.with_wasm(run_wasm)?
                     } else {
                         let shared = crate::render_graph::shared_wasm_plugin_pool();
                         let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -236,9 +295,11 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         let Some(pool) = guard.as_mut() else {
                             return Err("WasmPluginPool unavailable".into());
                         };
-                        run_wasm(pool)?;
+                        run_wasm(pool)?
+                    };
+                    if rendered {
+                        current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
                     }
-                    current = Some(self.upload_picture_rgba_f32(encoder, &out_rgba, size)?);
                 }
                 idx += 1;
             } else {

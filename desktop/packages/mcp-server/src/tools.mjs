@@ -156,19 +156,101 @@ function loadNativeAddon(absPath) {
   return mod.exports
 }
 
+let cachedAddonError = null
+let cachedAddonPath = undefined
+
+const BUILTIN_INPUT_COLOR_SPACES = new Set(['rec709', 'srgb', 'rec2020-hlg', 'rec2020-pq'])
+
 function tryLoadAddon() {
-  if (cachedAddon !== undefined) return cachedAddon
-  const addonPath = process.env.EDITOR_ADDON_PATH
-  if (!addonPath || !existsSync(addonPath)) {
+  const addonPath = process.env.EDITOR_ADDON_PATH || ''
+  if (cachedAddon !== undefined && cachedAddonPath === addonPath) return cachedAddon
+  cachedAddonPath = addonPath
+  if (!addonPath) {
+    cachedAddonError = 'EDITOR_ADDON_PATH is not set'
+    cachedAddon = null
+    return null
+  }
+  if (!existsSync(addonPath)) {
+    cachedAddonError = `native addon file does not exist at ${addonPath}`
     cachedAddon = null
     return null
   }
   try {
     cachedAddon = loadNativeAddon(path.resolve(addonPath))
-  } catch {
+    cachedAddonError = null
+  } catch (err) {
+    cachedAddonError = err instanceof Error ? err.message : String(err)
     cachedAddon = null
   }
   return cachedAddon
+}
+
+export function inspectHostProviderRequirements(projectJson) {
+  let doc
+  if (typeof projectJson === 'string') {
+    try {
+      doc = JSON.parse(projectJson)
+    } catch {
+      return { stabilizationClipIds: [], customInputColors: [] }
+    }
+  } else if (projectJson && typeof projectJson === 'object') {
+    doc = projectJson
+  } else {
+    return { stabilizationClipIds: [], customInputColors: [] }
+  }
+  const stabilizationClipIds = []
+  const customInputColors = new Set()
+  const inspectScope = (tracks, items) => {
+    const hiddenTracks = new Set(
+      (Array.isArray(tracks) ? tracks : [])
+        .filter((t) => t && t.visible === false && typeof t.id === 'string')
+        .map((t) => t.id),
+    )
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || item.type !== 'video') continue
+      if (typeof item.trackId === 'string' && hiddenTracks.has(item.trackId)) continue
+      if (item.stabilization && item.stabilization.enabled === true) {
+        stabilizationClipIds.push(typeof item.id === 'string' ? item.id : 'video')
+      }
+      if (typeof item.inputColor === 'string') {
+        const trimmed = item.inputColor.trim()
+        if (trimmed.length > 0 && !BUILTIN_INPUT_COLOR_SPACES.has(trimmed.toLowerCase())) {
+          customInputColors.add(trimmed)
+        }
+      }
+    }
+  }
+  inspectScope(doc?.timeline?.tracks, doc?.timeline?.items)
+  if (Array.isArray(doc?.timeline?.compositions)) {
+    for (const comp of doc.timeline.compositions) {
+      inspectScope(comp?.tracks, comp?.items)
+    }
+  }
+  return {
+    stabilizationClipIds,
+    customInputColors: [...customInputColors].sort(),
+  }
+}
+
+export function assertGenericCliFallbackAllowed(projectJson, toolName) {
+  const { stabilizationClipIds, customInputColors } = inspectHostProviderRequirements(projectJson)
+  if (stabilizationClipIds.length === 0 && customInputColors.length === 0) return
+  const reasons = []
+  if (stabilizationClipIds.length > 0) {
+    reasons.push(`stabilization enabled on clip(s): ${stabilizationClipIds.join(', ')}`)
+  }
+  if (customInputColors.length > 0) {
+    reasons.push(`custom inputColor space(s): ${customInputColors.join(', ')}`)
+  }
+  const addonStatus = cachedAddonError ?? 'host addon is not loaded'
+  const hint = process.env.EDITOR_HOST_ADDON_HINT
+    ? ` ${process.env.EDITOR_HOST_ADDON_HINT}`
+    : ' Configure EDITOR_ADDON_PATH to point to the host native addon providing these stages/color spaces.'
+  const err = new Error(
+    `Refusing generic editor-cli fallback for \`${toolName}\`: this project requires host addon providers (${reasons.join('; ')}), but ${addonStatus}.${hint}`,
+  )
+  err.code = 'HOST_ADDON_REQUIRED'
+  throw err
 }
 
 function resolveProjectMediaMap(projectJson, projectDir) {
@@ -1889,11 +1971,12 @@ export async function handleToolCall(name, args = {}) {
       if (full) await fs.mkdir(outDir, { recursive: true })
       const outPath = path.join(outDir, `frame-${frame}-${Date.now()}.png`)
       try {
+        const projectJson = await fs.readFile(projectPath, 'utf8')
         if (addon?.renderProjectFrame) {
-          const projectJson = await fs.readFile(projectPath, 'utf8')
           const { resolvedMedia } = resolveProjectMediaMap(projectJson, path.dirname(projectPath))
           addon.renderProjectFrame(projectJson, frame, outPath, resolvedMedia)
         } else {
+          assertGenericCliFallbackAllowed(projectJson, 'frame')
           const cli = resolveEditorCliBin()
           await execEditorCli(cli, ['render', projectPath, '--frame', String(frame), '--out', outPath], {
             maxBuffer: 10 * 1024 * 1024,
@@ -1938,6 +2021,11 @@ export async function handleToolCall(name, args = {}) {
       const outPath = args.outPath
         ? path.resolve(String(args.outPath))
         : path.join(path.dirname(projectPath), 'exports', `export-${Date.now()}${ext}`)
+      const projectJson = await fs.readFile(projectPath, 'utf8')
+      const hasAddonExport = Boolean(addon?.startExport && addon?.exportProgress)
+      if (!hasAddonExport) {
+        assertGenericCliFallbackAllowed(projectJson, 'export')
+      }
       await fs.mkdir(isSequence && !/\.(exr|png)$/i.test(outPath) ? outPath : path.dirname(outPath), {
         recursive: true,
       })
@@ -1961,8 +2049,7 @@ export async function handleToolCall(name, args = {}) {
         return total
       }
       const started = performance.now()
-      if (addon?.startExport && addon?.exportProgress) {
-        const projectJson = await fs.readFile(projectPath, 'utf8')
+      if (hasAddonExport) {
         const { resolvedMedia, hasAudio } = resolveProjectMediaMap(projectJson, path.dirname(projectPath))
         const req = {
           projectJson,

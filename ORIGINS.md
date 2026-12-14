@@ -90,6 +90,11 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-engine/src/api.rs` | `v2` | transport-agnostic `EngineApi`, atomic crash-recovery auto-save journal, and `StabilizationInspector` trait |
 | `crates/editor-engine/src/api_journal.rs` | `v2` | transactional journal append with truncate-and-seal rollback, universal quarantine backups, atomic writes, and project locking |
 | `crates/editor-engine/src/audio_mixer.rs` | `v2` | 48 kHz bus-graph mixer: channel-mapped LRU decoders, core DSP, strips in signal order with sends, sample-accurate automation, live fader moves, per-strip and master meters and loudness |
+| `crates/editor-engine/src/audio_mixer_schedule.rs` | `v2` | audio mixer strip schedule compilation and routing path helpers split from `audio_mixer.rs` |
+| `crates/editor-engine/src/export_safety.rs` | `v2` | transactional source-overwrite guard, unique render queue path reservation, and strict export provider/shadow-piece validators |
+| `crates/editor-engine/src/export_safety_tests.rs` | `v2` | unit and integration tests for export source-overwrite refusal, unique queue naming, strict audio/shadow/provider guards, and atomic master swap |
+| `crates/editor-engine/src/export_sequence_io.rs` | `v2` | OpenEXR/PNG image-sequence frame writers, alpha-mode conversion, and WAV audio sidecar writer split from `export.rs` |
+| `crates/editor-engine/src/render_graph/plugins_tests.rs` | `v2` | unit tests for OFX and WASM plugin strict export error propagation vs preview bypass |
 | `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` audio output (allocation-free device callback), master A/V clock, underrun accounting, and mixer telemetry |
 | `crates/editor-engine/src/audio_out/recovery.rs` | `v2` | audio output device-lost state machine, `stream.play()` activation check, and exponential backoff reopen |
 | `crates/editor-engine/src/audio_out/tests.rs` | `v2` | `audio_out` resampler, `assert_no_alloc`, underrun, PDC, and device-lost recovery unit tests |
@@ -182,6 +187,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-gpu/src/styles/` | `v2` | layer styles (shadows, glows, bevel, stroke) drawn from the layer's alpha: a downsampled mask, separable blurs, a jump-flood edge distance for the stroke, one composite pass |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |
 | `crates/editor-media/` | `v2` | |
+| `crates/editor-media/src/encode_io.rs` | `v2` | transactional sibling temp-file allocation, atomic replace with Windows retry, and container format helpers for `encode.rs` |
 | `crates/editor-media/assets/decode-warmup.mp4` | `v2` | two 64x64 frames of the testsrc2 test pattern in HEVC Main 10, written by the editor's exporter, decoded once at load to start the hardware decoder |
 | `crates/editor-media/src/probe.rs` | `0.1.11` | `studio/src/features/media-library/` (`getMimeType`'s table, `isAudioCodecSupported`'s list), `studio/src/studio/media/average-bitrate.ts`, `studio/src/studio/presets/drone-model.ts` (the DJI model in `©too`); the duration's rule is mediabunny's `computeDuration` (MPL-2.0), whose source was read and whose rule (each track's latest packet, its time plus its duration, the latest of them) is re-expressed over FFmpeg's packets: no code copied |
 | `crates/editor-types/` | `v2` | |
@@ -487,6 +493,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/export/utils/alpha-delivery.ts` | `v2` | codec/alpha preset definitions and validation for ProRes 4444, WebM VP9 Alpha, EXR/PNG sequences, DNxHR, and AV1 |
 | `desktop/packages/editor-ui/src/features/export/utils/alpha-delivery.test.ts` | `v2` | Vitest specs for alpha delivery presets and 10-locale completeness |
 | `desktop/packages/editor-ui/src/features/export/utils/native-render-queue-bridge.ts` | `v2` | HostBridge adapter for persistent Rust Render Queue |
+| `desktop/packages/editor-ui/src/features/export/utils/render-queue-enqueue.ts` | `v2` | render queue filename deduplication, disk collision reservation, shadow-piece pre-check, and native queue spec preparation |
+| `desktop/packages/editor-ui/src/features/export/utils/render-queue-enqueue.test.ts` | `v2` | Vitest specs for render queue unique filename reservation, sidecar alignment, shadow-piece enforcement, and audio-only refusal |
 | `desktop/packages/editor-ui/src/features/editor/components/roto/` | `v2` | AI Roto inspector, opt-in SAM 2 download prompt, keyer matte inspection controls, luma key panel, and Vitest specs |
 | `desktop/packages/editor-ui/src/features/audio-mixer/components/plugins/` | `v2` | out-of-process audio plugin scanner dialog, channel-strip plugin insert rack with PDC badge, crash-recovery banner, Session command builders, and Vitest specs |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/session-evaluation.ts` | `v2` | reactive Rust Session transform/property evaluator cache replacing duplicated TS keyframe interpolation |

@@ -9,7 +9,14 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { detectBeats, detectBeatsFromFile, parseWavBuffer } from './beats.mjs'
-import { MCP_TOOLS, handleToolCall, resolveEditorCliBin, rustCommandMatchesCategory } from './tools.mjs'
+import {
+  MCP_TOOLS,
+  assertGenericCliFallbackAllowed,
+  handleToolCall,
+  inspectHostProviderRequirements,
+  resolveEditorCliBin,
+  rustCommandMatchesCategory,
+} from './tools.mjs'
 
 const execFileAsync = promisify(execFile)
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -1026,5 +1033,92 @@ test('setup-agent.mjs installs and uninstalls MCP configs and SKILL.md for Claud
     assert.equal(existsSync(path.join(fakeHome, '.agents', 'skills', 'video-editor', 'SKILL.md')), false)
   } finally {
     await fs.rm(fakeHome, { recursive: true, force: true })
+  }
+})
+
+test('MCP provider guard refuses generic CLI fallback when stabilization or custom inputColor is active', async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-provider-guard-'))
+  const prevAddon = process.env.EDITOR_ADDON_PATH
+  const prevHint = process.env.EDITOR_HOST_ADDON_HINT
+  try {
+    delete process.env.EDITOR_ADDON_PATH
+    process.env.EDITOR_HOST_ADDON_HINT = 'Set EDITOR_ADDON_PATH to your host addon.'
+
+    const plainProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
+    plainProject.timeline.items[0].stabilization = { enabled: false, method: 'Default', fov: 1.0 }
+    plainProject.timeline.items[0].inputColor = 'rec709'
+    assert.deepEqual(inspectHostProviderRequirements(plainProject), {
+      stabilizationClipIds: [],
+      customInputColors: [],
+    })
+    assert.doesNotThrow(() => assertGenericCliFallbackAllowed(plainProject, 'export'))
+
+    const hiddenProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
+    hiddenProject.timeline.tracks[0].visible = false
+    hiddenProject.timeline.items[0].stabilization = { enabled: true }
+    hiddenProject.timeline.items[0].inputColor = 'dlog-m'
+    assert.deepEqual(inspectHostProviderRequirements(hiddenProject), {
+      stabilizationClipIds: [],
+      customInputColors: [],
+    })
+
+    const stabProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
+    stabProject.timeline.items[0].stabilization = { enabled: true, method: 'Default', fov: 1.0 }
+    const stabPath = path.join(workDir, 'stab.json')
+    await fs.writeFile(stabPath, JSON.stringify(stabProject, null, 2), 'utf8')
+
+    await assert.rejects(
+      handleToolCall('frame', { projectPath: stabPath, frame: 0 }),
+      (err) =>
+        err?.code === 'HOST_ADDON_REQUIRED' &&
+        /stabilization/i.test(err.message) &&
+        /Set EDITOR_ADDON_PATH to your host addon/.test(err.message),
+    )
+    await assert.rejects(
+      handleToolCall('export', { projectPath: stabPath, outPath: path.join(workDir, 'out.mp4') }),
+      (err) => err?.code === 'HOST_ADDON_REQUIRED' && /stabilization/i.test(err.message),
+    )
+
+    const colorProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
+    colorProject.timeline.items[0].inputColor = 'dlog-m'
+    const colorPath = path.join(workDir, 'color.json')
+    await fs.writeFile(colorPath, JSON.stringify(colorProject, null, 2), 'utf8')
+
+    await assert.rejects(
+      handleToolCall('frame', { projectPath: colorPath, frame: 0 }),
+      (err) => err?.code === 'HOST_ADDON_REQUIRED' && /dlog-m/.test(err.message),
+    )
+    await assert.rejects(
+      handleToolCall('export', { projectPath: colorPath, outPath: path.join(workDir, 'out-color.mp4') }),
+      (err) => err?.code === 'HOST_ADDON_REQUIRED' && /dlog-m/.test(err.message),
+    )
+
+    const nestedProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
+    nestedProject.timeline.compositions = [
+      {
+        id: 'comp-1',
+        name: 'Nested',
+        tracks: [{ id: 'ct0', kind: 'video', visible: true, muted: false, solo: false, order: 0 }],
+        items: [
+          {
+            id: 'nested-clip',
+            trackId: 'ct0',
+            type: 'video',
+            from: 0,
+            durationInFrames: 30,
+            mediaId: 'm0',
+            inputColor: 'custom-log',
+          },
+        ],
+      },
+    ]
+    const nestedReq = inspectHostProviderRequirements(nestedProject)
+    assert.deepEqual(nestedReq.customInputColors, ['custom-log'])
+  } finally {
+    if (prevAddon === undefined) delete process.env.EDITOR_ADDON_PATH
+    else process.env.EDITOR_ADDON_PATH = prevAddon
+    if (prevHint === undefined) delete process.env.EDITOR_HOST_ADDON_HINT
+    else process.env.EDITOR_HOST_ADDON_HINT = prevHint
+    await fs.rm(workDir, { recursive: true, force: true })
   }
 })

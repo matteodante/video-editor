@@ -142,4 +142,91 @@ describe('assessExportPreflight native capabilities (ARCH2-03)', () => {
     expect(result.canExport).toBe(false)
     expect(result.checks.some((c) => c.id === 'audio-codec-unavailable')).toBe(true)
   })
+
+  it('rejects audio-only export instead of advertising a broken audio path', async () => {
+    stubNativeExport({
+      codecs: ['h264', 'hevc_main10'],
+      audioCodecs: ['aac', 'pcm_s24le', 'opus', 'none'],
+      hardwareProres: false,
+    })
+
+    const result = await assessExportPreflight({
+      settings: {
+        codec: 'h264',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        mode: 'audio',
+        audioContainer: 'wav',
+      },
+      fps: 30,
+      durationFrames: 60,
+      composition: { fps: 30, durationInFrames: 60, tracks: [] },
+    })
+
+    expect(result.canExport).toBe(false)
+    expect(
+      result.checks.some(
+        (c) =>
+          c.severity === 'error' &&
+          typeof c.detailParams?.error === 'string' &&
+          /Audio-only export is not supported/.test(c.detailParams.error),
+      ),
+    ).toBe(true)
+    expect(result.checks.some((c) => c.id === 'audio-export-ready')).toBe(false)
+  })
+
+  it('validates EXR and PNG image sequence deliveryCodecs against native capabilities', async () => {
+    stubNativeExport({
+      codecs: ['h264', 'exr_16f', 'png_16'],
+      audioCodecs: ['aac', 'pcm_s24le', 'none'],
+      hardwareProres: false,
+    })
+
+    const okExr = await assessExportPreflight({
+      settings: {
+        codec: 'h264',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        mode: 'video',
+        videoContainer: 'mp4',
+      },
+      deliveryCodec: 'exr_16f',
+      fps: 30,
+      durationFrames: 30,
+      composition: { fps: 30, durationInFrames: 30, tracks: [] },
+    })
+    expect(okExr.canExport).toBe(true)
+    expect(okExr.checks.some((c) => c.id === 'video-codec-supported')).toBe(true)
+
+    const okPng = await assessExportPreflight({
+      settings: {
+        codec: 'h264',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        mode: 'video',
+        videoContainer: 'mp4',
+      },
+      deliveryCodec: 'png_16',
+      fps: 30,
+      durationFrames: 30,
+      composition: { fps: 30, durationInFrames: 30, tracks: [] },
+    })
+    expect(okPng.canExport).toBe(true)
+
+    const missingExr32 = await assessExportPreflight({
+      settings: {
+        codec: 'h264',
+        quality: 'high',
+        resolution: { width: 1920, height: 1080 },
+        mode: 'video',
+        videoContainer: 'mp4',
+      },
+      deliveryCodec: 'exr_32f',
+      fps: 30,
+      durationFrames: 30,
+      composition: { fps: 30, durationInFrames: 30, tracks: [] },
+    })
+    expect(missingExr32.canExport).toBe(false)
+    expect(missingExr32.checks.some((c) => c.id === 'video-codec-unavailable')).toBe(true)
+  })
 })

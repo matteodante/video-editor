@@ -15,6 +15,10 @@
 //! are mixed in chunks, with identical results for any split (every stage keeps its state from sample to
 //! sample).
 
+#[path = "audio_mixer_schedule.rs"]
+mod schedule;
+use schedule::{build_strip_schedule, pair_mut, peak_overlap_with, resolve_paths_into};
+
 use crate::audio_dsp::ChannelStripProcessor;
 use editor_audio_host::host::OutOfProcessPluginSlot;
 use editor_audio_host::pdc::{PdcPlan, PdcStripNode, StereoDelayLine, compute_pdc};
@@ -32,12 +36,18 @@ use editor_core::audio_dsp::{
 use editor_core::keyframes::interpolate;
 use editor_core::loudness::LoudnessMeter;
 use editor_media::audio::AudioDecoder;
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+const AVERROR_STREAM_NOT_FOUND: i32 =
+    -((0xF8_i32) | ((b'S' as i32) << 8) | ((b'T' as i32) << 16) | ((b'R' as i32) << 24));
+
+fn is_no_audio_stream_error(err: &editor_media::decode::DecodeError) -> bool {
+    err.op == "av_find_best_stream" && err.code == AVERROR_STREAM_NOT_FOUND
+}
 
 pub const BLOCK_FRAMES: usize = 512;
 pub const AUDIO_MIX_RATE: u32 = 48_000;
@@ -440,211 +450,13 @@ pub struct AudioMixer {
     strip_order: Vec<usize>,
     /// Effective cycle-free sidechain source index per strip (aligned with `plan.strips`).
     effective_sidechain: Vec<Option<usize>>,
-}
-
-fn pair_mut<T>(slice: &mut [T], a: usize, b: usize) -> Option<(&mut T, &mut T)> {
-    if a == b || a >= slice.len() || b >= slice.len() {
-        return None;
-    }
-    if a < b {
-        let (left, right) = slice.split_at_mut(b);
-        Some((&mut left[a], &mut right[0]))
-    } else {
-        let (left, right) = slice.split_at_mut(a);
-        Some((&mut right[0], &mut left[b]))
-    }
-}
-
-fn can_reach(adj: &[Vec<usize>], start: usize, goal: usize) -> bool {
-    let mut visited = vec![false; adj.len()];
-    let mut stack = vec![start];
-    visited[start] = true;
-    while let Some(node) = stack.pop() {
-        if node == goal {
-            return true;
-        }
-        for &next in &adj[node] {
-            if !visited[next] {
-                visited[next] = true;
-                stack.push(next);
-            }
-        }
-    }
-    false
-}
-
-/// Computes a deterministic topological execution order over `strips` honoring outputs, sends, and
-/// sidechain edges. Any sidechain edge that would introduce a cycle with audio routing or earlier
-/// sidechain edges is rejected cleanly (`effective_sidechain[v] = None`).
-fn build_strip_schedule(
-    strips: &[MixStrip],
-    order: &mut Vec<usize>,
-    effective_sidechain: &mut Vec<Option<usize>>,
-) {
-    let n = strips.len();
-    order.clear();
-    effective_sidechain.clear();
-    effective_sidechain.resize(n, None);
-    if n == 0 {
-        return;
-    }
-
-    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for (u, strip) in strips.iter().enumerate() {
-        if let Some(v) = strip.output
-            && v < n
-            && v != u
-            && !adj[u].contains(&v)
-        {
-            adj[u].push(v);
-        }
-        for send in &strip.sends {
-            let v = send.target;
-            if v < n && v != u && !adj[u].contains(&v) {
-                adj[u].push(v);
-            }
-        }
-    }
-
-    for (v, strip) in strips.iter().enumerate() {
-        if let Some(u) = strip.sidechain_source
-            && u < n
-            && u != v
-            && !can_reach(&adj, v, u)
-        {
-            effective_sidechain[v] = Some(u);
-            if !adj[u].contains(&v) {
-                adj[u].push(v);
-            }
-        }
-    }
-
-    let mut indegree = vec![0usize; n];
-    for edges in &adj {
-        for &v in edges {
-            indegree[v] += 1;
-        }
-    }
-
-    let mut ready = BinaryHeap::new();
-    for (i, &deg) in indegree.iter().enumerate() {
-        if deg == 0 {
-            ready.push(Reverse(i));
-        }
-    }
-
-    order.reserve(n.saturating_sub(order.capacity()));
-    while let Some(Reverse(u)) = ready.pop() {
-        order.push(u);
-        for &v in &adj[u] {
-            indegree[v] -= 1;
-            if indegree[v] == 0 {
-                ready.push(Reverse(v));
-            }
-        }
-    }
-
-    // Defensive fallback if malformed input routing contained an audio cycle.
-    if order.len() < n {
-        for i in 0..n {
-            if !order.contains(&i) {
-                order.push(i);
-            }
-        }
-    }
-}
-
-fn resolve_paths_into(
-    files: &HashMap<String, PathBuf>,
-    plan: &AudioPlan,
-    paths: &mut Vec<PathBuf>,
-    path_of: &mut Vec<Option<usize>>,
-) {
-    paths.clear();
-    path_of.clear();
-    path_of.reserve(plan.clips.len().saturating_sub(path_of.capacity()));
-    for c in &plan.clips {
-        let resolved = files
-            .get(&c.media_id)
-            .map(|p| match paths.iter().position(|q| q == p) {
-                Some(i) => i,
-                None => {
-                    paths.push(p.clone());
-                    paths.len() - 1
-                }
-            });
-        path_of.push(resolved);
-    }
-}
-
-/// The most clips of the plan that play at the same time, reusing `edges` capacity across updates.
-fn peak_overlap_with(plan: &AudioPlan, edges: &mut Vec<(i64, i32)>) -> usize {
-    edges.clear();
-    let needed = plan.clips.len() * 2;
-    if edges.capacity() < needed {
-        edges.reserve(needed - edges.capacity());
-    }
-    for c in plan.clips.iter().filter(|c| !c.muted) {
-        let (a, b) = c.span(plan.rate);
-        edges.push((a, 1));
-        edges.push((b, -1));
-    }
-    edges.sort_unstable();
-    let (mut now, mut peak) = (0i32, 0i32);
-    for &(_, d) in edges.iter() {
-        now += d;
-        peak = peak.max(now);
-    }
-    peak.max(0) as usize
+    strict_errors: bool,
+    last_error: Option<String>,
 }
 
 impl AudioMixer {
     pub fn new(plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) -> Self {
-        let mut mixer = Self {
-            plan: Arc::clone(&plan),
-            installed: false,
-            files: HashMap::new(),
-            paths: Vec::new(),
-            clips: Vec::new(),
-            track_slots: 0,
-            ducking: false,
-            strips: Vec::new(),
-            meters: Vec::new(),
-            live: Vec::new(),
-            decoders: Vec::new(),
-            max_decoders: MIN_DECODERS,
-            no_audio_paths: HashSet::new(),
-            use_tick: 0,
-            opener: None,
-            next_open_req: 0,
-            inline_opens: 0,
-            opens_requested: 0,
-            closes_offloaded: 0,
-            bus_eq: None,
-            master_loudness: LoudnessMeter::stereo(true),
-            ramp_enabled: true,
-            ramp_pos: 0,
-            last_end_sample: None,
-            mixed_samples: 0,
-            scratch_raw: Vec::with_capacity(STRETCH_CHUNK_FRAMES * 2),
-            clip_buf: vec![0.0; MIX_CHUNK_FRAMES * 2],
-            master: vec![0.0; MIX_CHUNK_FRAMES * 2],
-            master32: vec![0.0; MIX_CHUNK_FRAMES * 2],
-            levels: Vec::new(),
-            scratch_paths: Vec::new(),
-            scratch_path_of: Vec::new(),
-            scratch_edges: Vec::new(),
-            scratch_slot_reps: Vec::new(),
-            scratch_clips: Vec::new(),
-            scratch_strips: Vec::new(),
-            plugin_worker_bin: None,
-            pdc_plan: PdcPlan::default(),
-            plugin_crash_events: Vec::new(),
-            strip_order: Vec::new(),
-            effective_sidechain: Vec::new(),
-        };
-        mixer.install(plan, files);
-        mixer
+        Self::new_inner(plan, files, None)
     }
 
     /// Creates a mixer configured with an explicit `editor-audio-worker` binary path for hosting
@@ -653,6 +465,14 @@ impl AudioMixer {
         plan: Arc<AudioPlan>,
         files: HashMap<String, PathBuf>,
         worker_bin: PathBuf,
+    ) -> Self {
+        Self::new_inner(plan, files, Some(worker_bin))
+    }
+
+    fn new_inner(
+        plan: Arc<AudioPlan>,
+        files: HashMap<String, PathBuf>,
+        plugin_worker_bin: Option<PathBuf>,
     ) -> Self {
         let mut mixer = Self {
             plan: Arc::clone(&plan),
@@ -691,14 +511,39 @@ impl AudioMixer {
             scratch_slot_reps: Vec::new(),
             scratch_clips: Vec::new(),
             scratch_strips: Vec::new(),
-            plugin_worker_bin: Some(worker_bin),
+            plugin_worker_bin,
             pdc_plan: PdcPlan::default(),
             plugin_crash_events: Vec::new(),
             strip_order: Vec::new(),
             effective_sidechain: Vec::new(),
+            strict_errors: false,
+            last_error: None,
         };
         mixer.install(plan, files);
         mixer
+    }
+
+    pub fn set_strict_errors(&mut self, strict: bool) {
+        self.strict_errors = strict;
+        if strict
+            && self.last_error.is_none()
+            && let Some(ev) = self.plugin_crash_events.first()
+        {
+            self.last_error = Some(format!(
+                "strict export: audio plugin `{}` on strip `{}` failed: {}",
+                ev.plugin_id, ev.strip_id, ev.reason
+            ));
+        }
+    }
+
+    pub fn take_error(&mut self) -> Option<String> {
+        self.last_error.take()
+    }
+
+    fn record_strict_error(&mut self, build: impl FnOnce() -> String) {
+        if self.strict_errors && self.last_error.is_none() {
+            self.last_error = Some(build());
+        }
     }
 
     pub fn pdc_plan(&self) -> &PdcPlan {
@@ -1351,15 +1196,30 @@ impl AudioMixer {
                 }
             }
             if !self.strips[i].plugins.is_empty() {
+                let strict = self.strict_errors;
+                let mut strip_err: Option<String> = None;
                 let s = &mut self.strips[i];
                 for active in &mut s.plugins {
                     let prev_lat = active.handle.active_latency_samples();
                     let crashed = active
                         .handle
                         .process_interleaved_f64(&mut s.input[..samples_len], frames);
+                    if strict
+                        && strip_err.is_none()
+                        && (crashed
+                            || matches!(active.handle.state(), PluginSlotState::Crashed { .. }))
+                    {
+                        strip_err = Some(format!(
+                            "strict export: audio plugin `{}` on strip `{}` crashed",
+                            active.plugin_id, strip.id
+                        ));
+                    }
                     if crashed || active.handle.active_latency_samples() != prev_lat {
                         pdc_dirty = true;
                     }
+                }
+                if let Some(msg) = strip_err {
+                    self.record_strict_error(|| msg);
                 }
             }
             for (send_idx, send) in strip.sends.iter().enumerate() {
@@ -1556,6 +1416,12 @@ impl AudioMixer {
             return;
         }
         let Some(path) = self.clips[idx].path else {
+            self.record_strict_error(|| {
+                format!(
+                    "strict export: missing audio source file for clip `{}` (media `{}`)",
+                    clip.id, clip.media_id
+                )
+            });
             return;
         };
         if self.no_audio_paths.contains(&self.paths[path]) {
@@ -1654,10 +1520,22 @@ impl AudioMixer {
                 return false;
             };
             let src_pos = (src_window_start.max(0) as u64).saturating_add(rel_out_sample as u64);
-            let ok = decoder.seek_to_sample(src_pos).is_ok();
-            if ok {
-                let _ = decoder.read_stereo_into(dst_interleaved);
-            }
+            let res = decoder
+                .seek_to_sample(src_pos)
+                .and_then(|()| decoder.read_stereo_into(dst_interleaved));
+            let ok = match res {
+                Ok(_) => true,
+                Err(err) => {
+                    let path_disp = self.paths[path].display().to_string();
+                    self.record_strict_error(|| {
+                        format!(
+                            "strict export: failed to decode audio for clip `{}` ({path_disp}): {err}",
+                            clip.id
+                        )
+                    });
+                    false
+                }
+            };
             self.scratch_raw = raw;
             return ok;
         }
@@ -1678,15 +1556,25 @@ impl AudioMixer {
                 return true;
             }
             let raw_start = src_window_start.max(0) + src_start_off;
-            if decoder.seek_to_sample(raw_start.max(0) as u64).is_err() {
-                self.scratch_raw = raw;
-                return false;
-            }
             raw.resize(exact_src * 2, 0.0);
             raw.fill(0.0);
-            let got = decoder
-                .read_stereo_into(&mut raw[..exact_src * 2])
-                .unwrap_or(0);
+            let got = match decoder
+                .seek_to_sample(raw_start.max(0) as u64)
+                .and_then(|()| decoder.read_stereo_into(&mut raw[..exact_src * 2]))
+            {
+                Ok(n) => n,
+                Err(err) => {
+                    let path_disp = self.paths[path].display().to_string();
+                    self.record_strict_error(|| {
+                        format!(
+                            "strict export: failed to decode reversed audio for clip `{}` ({path_disp}): {err}",
+                            clip.id
+                        )
+                    });
+                    self.scratch_raw = raw;
+                    return false;
+                }
+            };
             if got == 0 {
                 self.scratch_raw = raw;
                 return true;
@@ -1738,6 +1626,7 @@ impl AudioMixer {
         };
 
         let mut ok = true;
+        let mut stretch_err: Option<String> = None;
         if let Some(decoder) = self.acquire_decoder(idx, clip, path) {
             while stretch.processor.available_frames() < out_len && !stretch.eof {
                 if clip.is_reversed {
@@ -1752,13 +1641,19 @@ impl AudioMixer {
                     let take = (rem as usize).min(STRETCH_CHUNK_FRAMES);
                     let chunk_start =
                         (src_window_start.max(0) as u64).saturating_add(rem - take as u64);
-                    if decoder.seek_to_sample(chunk_start).is_err() {
-                        ok = false;
-                        break;
-                    }
                     raw.resize(take * 2, 0.0);
                     raw.fill(0.0);
-                    let got = decoder.read_stereo_into(&mut raw[..take * 2]).unwrap_or(0);
+                    let got = match decoder
+                        .seek_to_sample(chunk_start)
+                        .and_then(|()| decoder.read_stereo_into(&mut raw[..take * 2]))
+                    {
+                        Ok(n) => n,
+                        Err(err) => {
+                            stretch_err = Some(err.to_string());
+                            ok = false;
+                            break;
+                        }
+                    };
                     if got == 0 {
                         stretch.eof = true;
                         stretch.processor.finish();
@@ -1771,15 +1666,18 @@ impl AudioMixer {
                     let next_pos = stretch
                         .base_src_sample
                         .saturating_add(stretch.fed_src_frames);
-                    if decoder.seek_to_sample(next_pos).is_err() {
-                        ok = false;
-                        break;
-                    }
                     raw.resize(STRETCH_CHUNK_FRAMES * 2, 0.0);
                     raw.fill(0.0);
-                    let got = decoder
-                        .read_stereo_into(&mut raw[..STRETCH_CHUNK_FRAMES * 2])
-                        .unwrap_or(0);
+                    let got = match decoder.seek_to_sample(next_pos).and_then(|()| {
+                        decoder.read_stereo_into(&mut raw[..STRETCH_CHUNK_FRAMES * 2])
+                    }) {
+                        Ok(n) => n,
+                        Err(err) => {
+                            stretch_err = Some(err.to_string());
+                            ok = false;
+                            break;
+                        }
+                    };
                     if got == 0 {
                         stretch.eof = true;
                         stretch.processor.finish();
@@ -1791,6 +1689,15 @@ impl AudioMixer {
             }
         } else {
             ok = false;
+        }
+        if let Some(err) = stretch_err {
+            let path_disp = self.paths[path].display().to_string();
+            self.record_strict_error(|| {
+                format!(
+                    "strict export: failed to decode audio for clip `{}` ({path_disp}): {err}",
+                    clip.id
+                )
+            });
         }
 
         if ok {
@@ -1832,16 +1739,26 @@ impl AudioMixer {
             return None;
         }
 
-        let file = &self.paths[path];
+        let file = self.paths[path].clone();
         self.inline_opens += 1;
         let opened = match &clip.channel_map {
-            Some(map) => AudioDecoder::open_mapped(file, map),
-            None => AudioDecoder::open(file),
+            Some(map) => AudioDecoder::open_mapped(&file, map),
+            None => AudioDecoder::open(&file),
         };
         let decoder = match opened {
             Ok(d) => d,
-            Err(_) => {
-                self.no_audio_paths.insert(file.clone());
+            Err(err) => {
+                if is_no_audio_stream_error(&err) || !self.strict_errors {
+                    self.no_audio_paths.insert(file);
+                } else {
+                    self.record_strict_error(|| {
+                        format!(
+                            "strict export: failed to open audio for clip `{}` ({}): {err}",
+                            clip.id,
+                            file.display()
+                        )
+                    });
+                }
                 return None;
             }
         };

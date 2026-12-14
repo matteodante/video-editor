@@ -159,6 +159,25 @@ impl OfxPluginPool {
         input: &[f32],
         output: &mut [f32],
     ) -> Result<OfxRenderOutcome, OfxHostError> {
+        self.apply_effect_rgba_f32_mode(spec, input, output, false)
+    }
+
+    pub fn apply_effect_rgba_f32_strict(
+        &mut self,
+        spec: &OfxNodeRenderSpec,
+        input: &[f32],
+        output: &mut [f32],
+    ) -> Result<OfxRenderOutcome, OfxHostError> {
+        self.apply_effect_rgba_f32_mode(spec, input, output, true)
+    }
+
+    fn apply_effect_rgba_f32_mode(
+        &mut self,
+        spec: &OfxNodeRenderSpec,
+        input: &[f32],
+        output: &mut [f32],
+        strict: bool,
+    ) -> Result<OfxRenderOutcome, OfxHostError> {
         let expected = (spec.width as usize) * (spec.height as usize) * 4;
         if input.len() < expected || output.len() < expected {
             return Err(OfxHostError::InvalidArgument(format!(
@@ -176,6 +195,13 @@ impl OfxPluginPool {
             if failed.config.plugin_id == spec.plugin_id
                 && failed.config.bundle_path == spec.bundle_path
             {
+                if strict {
+                    let reason = match &failed.state {
+                        OfxSlotState::Crashed { reason, .. } => reason.clone(),
+                        _ => format!("OFX plugin `{}` failed to start", spec.plugin_id),
+                    };
+                    return Err(OfxHostError::WorkerSpawn(reason));
+                }
                 output[..expected].copy_from_slice(&input[..expected]);
                 return Ok(OfxRenderOutcome::Bypassed);
             }
@@ -244,6 +270,9 @@ impl OfxPluginPool {
                             },
                         },
                     );
+                    if strict {
+                        return Err(err);
+                    }
                     output[..expected].copy_from_slice(&input[..expected]);
                     return Ok(OfxRenderOutcome::CrashedAndBypassed);
                 }
@@ -251,25 +280,42 @@ impl OfxPluginPool {
         }
 
         let Some(entry) = self.workers.get_mut(&spec.instance_id) else {
+            if strict {
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "OFX plugin `{}` worker unavailable",
+                    spec.plugin_id
+                )));
+            }
             output[..expected].copy_from_slice(&input[..expected]);
             return Ok(OfxRenderOutcome::Bypassed);
         };
         entry.last_used_tick = self.tick;
 
-        let outcome = entry.slot.render_rgba_f32(
-            spec.time,
-            spec.width,
-            spec.height,
-            Some(&spec.parameters),
-            input,
-            output,
-        )?;
+        let res = if strict {
+            entry.slot.render_rgba_f32_strict(
+                spec.time,
+                spec.width,
+                spec.height,
+                Some(&spec.parameters),
+                input,
+                output,
+            )
+        } else {
+            entry.slot.render_rgba_f32(
+                spec.time,
+                spec.width,
+                spec.height,
+                Some(&spec.parameters),
+                input,
+                output,
+            )
+        };
         let new_crashes = entry.slot.drain_crash_events();
         if !new_crashes.is_empty() {
             self.total_crashes = self.total_crashes.saturating_add(new_crashes.len() as u64);
             self.crash_log.extend(new_crashes);
         }
-        Ok(outcome)
+        res
     }
 
     /// One-click reload of a crashed or active OpenFX plugin instance.
@@ -603,6 +649,20 @@ impl WasmPluginPool {
         }
     }
 
+    pub fn apply_rgba_f32_strict(
+        &mut self,
+        spec: &WasmNodeRenderSpec,
+        input: &[f32],
+        output: &mut [f32],
+    ) -> Result<WasmRenderOutcome, WasmPluginError> {
+        match self.apply_rgba_f32(spec, input, output)? {
+            WasmRenderOutcome::TrappedAndBypassed { reason } => {
+                Err(WasmPluginError::GuestTrap(reason))
+            }
+            other => Ok(other),
+        }
+    }
+
     /// Re-instantiates a trapped or active WASM plugin slot cleanly from its compiled module.
     pub fn reload_instance(&mut self, instance_id: &str) -> Result<bool, WasmPluginError> {
         let Some(plugin_id) = self.instances.get(instance_id).map(|e| e.plugin_id.clone()) else {
@@ -832,113 +892,5 @@ pub fn shared_wasm_plugin_pool() -> Arc<Mutex<Option<WasmPluginPool>>> {
 }
 
 #[cfg(test)]
-mod wasm_pool_tests {
-    use super::*;
-    use editor_plugins::{BUILTIN_WASM_GRADIENT_ID, BUILTIN_WASM_TINT_GAIN_ID};
-
-    #[test]
-    fn wasm_plugin_pool_renders_effect_and_generator_and_binds_property_registry() {
-        let mut pool = WasmPluginPool::with_default_limits().expect("wasm pool");
-        let plugins = pool.list_plugins();
-        assert!(
-            plugins
-                .iter()
-                .any(|p| p.manifest.id == BUILTIN_WASM_TINT_GAIN_ID)
-        );
-        assert!(
-            plugins
-                .iter()
-                .any(|p| p.manifest.id == BUILTIN_WASM_GRADIENT_ID)
-        );
-
-        let (pid, key) = resolve_wasm_property_binding(BUILTIN_WASM_TINT_GAIN_ID, "fx-w1", "gain")
-            .expect("canonical PropertyId");
-        assert_eq!(key, "effect:wasm.org.editor.wasm.tint_gain:fx-w1:gain");
-        assert_eq!(PropertyRegistry::parse_id(&key), Some(pid));
-
-        let input = vec![0.2_f32, 0.4, 0.6, 1.0, 0.5, 0.5, 0.5, 1.0];
-        let mut output = vec![0.0_f32; input.len()];
-        let mut params = BTreeMap::new();
-        params.insert("gain".into(), WasmParamValue::Float(2.0));
-        let spec = WasmNodeRenderSpec {
-            instance_id: "node-1".into(),
-            plugin_id: BUILTIN_WASM_TINT_GAIN_ID.into(),
-            bypassed: false,
-            time_sec: 0.0,
-            width: 2,
-            height: 1,
-            parameters: params,
-        };
-        let outcome = pool
-            .apply_rgba_f32(&spec, &input, &mut output)
-            .expect("apply wasm effect");
-        assert!(
-            matches!(outcome, WasmRenderOutcome::Rendered { fuel_consumed } if fuel_consumed > 0)
-        );
-        assert!((output[0] - 0.4).abs() < 1e-5);
-        assert!((output[1] - 0.8).abs() < 1e-5);
-        assert!((output[3] - 1.0).abs() < 1e-5);
-
-        let gen_spec = WasmNodeRenderSpec {
-            instance_id: "node-gen".into(),
-            plugin_id: BUILTIN_WASM_GRADIENT_ID.into(),
-            bypassed: false,
-            time_sec: 0.0,
-            width: 2,
-            height: 1,
-            parameters: BTreeMap::new(),
-        };
-        let mut gen_out = vec![0.0_f32; 8];
-        let gen_outcome = pool
-            .apply_rgba_f32(&gen_spec, &[], &mut gen_out)
-            .expect("apply wasm generator");
-        assert!(matches!(gen_outcome, WasmRenderOutcome::Rendered { .. }));
-        assert!((gen_out[3] - 1.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn ofx_spawn_failure_records_crash_and_bypasses_without_aborting_frame() {
-        let mut pool = OfxPluginPool::with_default_limits(Some(PathBuf::from(
-            "/nonexistent/missing-editor-ofx-worker",
-        )));
-        let spec = OfxNodeRenderSpec {
-            instance_id: "layer-1:fx-missing".into(),
-            layer_id: "layer-1".into(),
-            plugin_id: "org.example.missing".into(),
-            plugin_name: "Missing Plugin".into(),
-            bundle_path: "/nonexistent/missing.ofx.bundle".into(),
-            bypassed: false,
-            time: 0.0,
-            width: 2,
-            height: 1,
-            parameters: BTreeMap::new(),
-        };
-        let input = vec![0.1_f32, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0];
-        let mut output = vec![0.0_f32; input.len()];
-
-        // First call records a crash event and returns CrashedAndBypassed with untouched pixels.
-        let outcome = pool
-            .apply_effect_rgba_f32(&spec, &input, &mut output)
-            .expect("spawn failure must bypass instead of returning Err");
-        assert_eq!(outcome, OfxRenderOutcome::CrashedAndBypassed);
-        assert_eq!(output, input);
-        assert_eq!(pool.stats().total_crashes, 1);
-        assert!(matches!(
-            pool.instance_state("layer-1:fx-missing"),
-            Some(OfxSlotState::Crashed { crash_count: 1, .. })
-        ));
-        let events = pool.drain_crash_events();
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].instance_id, "layer-1:fx-missing");
-        assert_eq!(events[0].plugin_id, "org.example.missing");
-
-        // Subsequent frames stay bypassed without spamming duplicate crash events.
-        let mut output2 = vec![0.0_f32; input.len()];
-        let outcome2 = pool
-            .apply_effect_rgba_f32(&spec, &input, &mut output2)
-            .expect("subsequent frame stays bypassed");
-        assert_eq!(outcome2, OfxRenderOutcome::Bypassed);
-        assert_eq!(output2, input);
-        assert!(pool.crash_events().is_empty());
-    }
-}
+#[path = "plugins_tests.rs"]
+mod wasm_pool_tests;

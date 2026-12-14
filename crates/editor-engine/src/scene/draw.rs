@@ -1,6 +1,6 @@
 use super::kits::VideoStageRequest;
 use super::look::{apply_inline_look, color_kit_hash};
-use super::shadow::fetch_video_source_frame;
+use super::shadow::fetch_video_source_frame_mode;
 use super::{FrameDrawer, Source};
 use crate::color_kit::{OutputTarget, Signal};
 use crate::text::{Faces, face_for, paint};
@@ -268,7 +268,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     signal = retimed.signal;
                 } else {
                     let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
-                    let Some(video) = fetch_video_source_frame(
+                    let Some(video) = fetch_video_source_frame_mode(
                         kit,
                         encoder,
                         &layer.id,
@@ -278,6 +278,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         shadow_ranges,
                         source_fps,
                         seconds,
+                        omit_guide_layers,
                     )?
                     else {
                         return Ok(());
@@ -290,77 +291,102 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     if !offline
                         && let Some(stab) = stabilization.as_deref()
                         && stab.enabled
-                        && let (Some(src_tex), Some(stages), Some(queue), Some(original)) = (
+                    {
+                        match (
                             _backing_texture.as_deref(),
                             kit.stages,
                             kit.queue,
                             orig_path.as_deref(),
-                        )
-                    {
-                        let req = VideoStageRequest {
-                            layer_id: &layer.id,
-                            media_id,
-                            original_path: original,
-                            source_frame: seconds * source_fps,
-                            source_rate: clip
-                                .source_fps
-                                .map(to_rate)
-                                .unwrap_or_else(|| to_rate(scene.fps)),
-                            input_size: working_size,
-                            project_size: (self.project.width, self.project.height),
-                            framing,
-                            settings: stab,
-                        };
-                        if let Some((out_pic, out_dim)) = stages.apply_video_stage(
-                            self.device,
-                            queue,
-                            encoder,
-                            self.compositor.pool(),
-                            self.format,
-                            src_tex,
-                            &req,
-                        )? {
-                            picture = Rc::new(out_pic);
-                            _backing_texture = None;
-                            working_size = out_dim;
-                            staged_size = Some(out_dim);
+                        ) {
+                            (Some(src_tex), Some(stages), Some(queue), Some(original)) => {
+                                let req = VideoStageRequest {
+                                    layer_id: &layer.id,
+                                    media_id,
+                                    original_path: original,
+                                    source_frame: seconds * source_fps,
+                                    source_rate: clip
+                                        .source_fps
+                                        .map(to_rate)
+                                        .unwrap_or_else(|| to_rate(scene.fps)),
+                                    input_size: working_size,
+                                    project_size: (self.project.width, self.project.height),
+                                    framing,
+                                    settings: stab,
+                                };
+                                if let Some((out_pic, out_dim)) = stages.apply_video_stage(
+                                    self.device,
+                                    queue,
+                                    encoder,
+                                    self.compositor.pool(),
+                                    self.format,
+                                    src_tex,
+                                    &req,
+                                )? {
+                                    picture = Rc::new(out_pic);
+                                    _backing_texture = None;
+                                    working_size = out_dim;
+                                    staged_size = Some(out_dim);
+                                }
+                            }
+                            (_, None, _, _) if omit_guide_layers => {
+                                return Err(format!(
+                                    "strict export: clip `{}` enables stabilization, but no stabilization stage provider is registered",
+                                    layer.id
+                                ));
+                            }
+                            _ if omit_guide_layers => {
+                                return Err(format!(
+                                    "strict export: clip `{}` enables stabilization, but required stabilization inputs are unavailable",
+                                    layer.id
+                                ));
+                            }
+                            _ => {}
                         }
                     }
                 }
                 if !offline
                     && !input_color_applied
-                    && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
-                    && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
+                    && let Some(color_id) = input_color.as_deref().filter(|s| !s.is_empty())
                 {
-                    if let Some(color_kit) = self.color
-                        && let Some(ocio_name) = space.ocio_space()
-                        && color_kit.has_space(ocio_name)
-                    {
-                        let queue = self.queue.or(kit.queue).ok_or(
-                            "a colour-managed project, with no GPU queue to bake its transforms",
-                        )?;
-                        picture = Rc::new(color_kit.to_working_from_space(
-                            self.device,
-                            queue,
-                            encoder,
-                            self.compositor.pool(),
-                            &picture,
-                            working_size,
-                            self.format,
-                            ocio_name,
-                        )?);
-                        _backing_texture = None;
-                        signal = None;
-                    } else {
-                        picture = Rc::new(fx_kit.chain.apply_input_color(
-                            self.device,
-                            encoder,
-                            &picture,
-                            working_size,
-                            space.as_ref(),
-                        )?);
-                        _backing_texture = None;
-                        signal = Self::declared_signal(space.as_ref());
+                    let resolved_space = self
+                        .effects
+                        .and_then(|fx_kit| fx_kit.chain.color_spaces().get(color_id));
+                    if let (Some(fx_kit), Some(space)) = (self.effects, resolved_space) {
+                        if let Some(color_kit) = self.color
+                            && let Some(ocio_name) = space.ocio_space()
+                            && color_kit.has_space(ocio_name)
+                        {
+                            let queue = self.queue.or(kit.queue).ok_or(
+                                "a colour-managed project, with no GPU queue to bake its transforms",
+                            )?;
+                            picture = Rc::new(color_kit.to_working_from_space(
+                                self.device,
+                                queue,
+                                encoder,
+                                self.compositor.pool(),
+                                &picture,
+                                working_size,
+                                self.format,
+                                ocio_name,
+                            )?);
+                            _backing_texture = None;
+                            signal = None;
+                        } else {
+                            picture = Rc::new(fx_kit.chain.apply_input_color(
+                                self.device,
+                                encoder,
+                                &picture,
+                                working_size,
+                                space.as_ref(),
+                            )?);
+                            _backing_texture = None;
+                            signal = Self::declared_signal(space.as_ref());
+                        }
+                    } else if omit_guide_layers {
+                        return Err(format!(
+                            "strict export: clip `{}` uses unregistered inputColor `{color_id}` (no matching InputColorSpace provider is registered)",
+                            layer.id
+                        ));
                     }
                 }
                 if input_color_applied

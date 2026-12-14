@@ -226,9 +226,11 @@ impl RenderJobExecutor for DefaultExportExecutor {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("create output parent directory: {e}"))?;
         }
-        if spec.overwrite && !codec.is_image_sequence() && spec.out_path.is_file() {
-            std::fs::remove_file(&spec.out_path)
-                .map_err(|e| format!("remove existing output {}: {e}", spec.out_path.display()))?;
+        if !spec.overwrite && !codec.is_image_sequence() && spec.out_path.exists() {
+            return Err(format!(
+                "output already exists at {} (overwrite is disabled)",
+                spec.out_path.display()
+            ));
         }
         let mut media_files: HashMap<String, PathBuf> = project
             .media
@@ -437,34 +439,21 @@ impl RenderQueue {
         }
     }
 
-    pub fn enqueue(&self, spec: RenderQueueJobSpec) -> Result<RenderQueueJob, String> {
+    pub fn enqueue(&self, mut spec: RenderQueueJobSpec) -> Result<RenderQueueJob, String> {
         let id = format!("rq-{}", self.inner.next_id.fetch_add(1, Ordering::Relaxed));
-        let job = RenderQueueJob {
-            id: id.clone(),
-            spec,
-            status: RenderQueueJobStatus::Queued.as_str().to_string(),
-            done_frames: 0,
-            total_frames: 0,
-            progress: 0.0,
-            fps: 0.0,
-            elapsed_ms: 0,
-            eta_ms: None,
-            bytes: 0,
-            error: None,
-            created_at_ms: now_ms(),
-            started_at_ms: None,
-            finished_at_ms: None,
-        };
-        {
+        let job = {
             let mut guard = self
                 .inner
                 .state
                 .lock()
                 .map_err(|_| "render queue lock poisoned".to_string())?;
+            crate::export::safety::prepare_queue_spec(&mut spec, &guard.jobs)?;
+            let job = RenderQueueJob::new_queued(id.clone(), spec);
             guard.jobs.push(job.clone());
             self.inner.persist_from_locked(&guard)?;
             self.inner.wake.notify_all();
-        }
+            job
+        };
         self.inner.emit(RenderQueueEvent::JobAdded { job_id: id });
         Ok(job)
     }

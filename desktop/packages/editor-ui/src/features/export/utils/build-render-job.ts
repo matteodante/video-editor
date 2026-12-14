@@ -113,6 +113,32 @@ function rangeLabel(inPoint: number | null, outPoint: number | null, fps: number
   return ` ${startSec}s-${endSec}s`
 }
 
+export function reserveUniqueQueueFileName(
+  fileName: string,
+  takenNames: ReadonlySet<string>,
+  isSequence = false,
+): string {
+  const takenLower = new Set<string>()
+  for (const name of takenNames) {
+    takenLower.add(name.trim().toLowerCase())
+  }
+  const trimmed = fileName.trim()
+  if (!takenLower.has(trimmed.toLowerCase())) {
+    return trimmed
+  }
+  const dot = trimmed.lastIndexOf('.')
+  const hasExt = !isSequence && dot > 0 && dot < trimmed.length - 1
+  const stem = hasExt ? trimmed.slice(0, dot) : trimmed
+  const ext = hasExt ? trimmed.slice(dot) : ''
+  for (let suffix = 2; suffix < 10_000; suffix++) {
+    const candidate = `${stem}-${suffix}${ext}`
+    if (!takenLower.has(candidate.toLowerCase())) {
+      return candidate
+    }
+  }
+  return trimmed
+}
+
 export interface BuildRenderJobOptions {
   settings: ExtendedExportSettings
   inPoint?: number | null
@@ -125,6 +151,7 @@ export interface BuildRenderJobOptions {
   alphaMode?: ExportAlphaMode
   audioCodec?: string
   hdr?: 'pq' | 'hlg'
+  existingFileNames?: Iterable<string>
 }
 
 interface DeliveryJobOverrides {
@@ -143,6 +170,7 @@ function assembleJob(
   name?: string,
   fileStem?: string,
   delivery?: DeliveryJobOverrides,
+  takenNames?: Set<string>,
 ): RenderJob {
   const hasRange = inPoint != null && outPoint != null
   const durationFrames = hasRange ? outPoint - inPoint : capture.durationFrames
@@ -154,10 +182,12 @@ function assembleJob(
     : clientSettings.container
   const stem =
     fileStem === undefined ? `${capture.projectName}${label}` : stripExtension(fileStem, ext)
-  const fileName =
-    delivery?.deliveryCodec && isImageSequenceCodec(delivery.deliveryCodec)
-      ? stem
-      : `${stem}.${ext}`
+  const isSeq = Boolean(delivery?.deliveryCodec && isImageSequenceCodec(delivery.deliveryCodec))
+  const rawFileName = isSeq ? stem : `${stem}.${ext}`
+  const fileName = takenNames
+    ? reserveUniqueQueueFileName(rawFileName, takenNames, isSeq)
+    : rawFileName
+  takenNames?.add(fileName)
 
   return {
     id: crypto.randomUUID(),
@@ -192,7 +222,9 @@ export async function buildRenderJob({
   alphaMode,
   audioCodec,
   hdr,
+  existingFileNames,
 }: BuildRenderJobOptions): Promise<RenderJob> {
+  const takenNames = existingFileNames ? new Set(existingFileNames) : undefined
   const requestedForFreeze = mapRequestedClientSettings(
     settings,
     capture?.fps ?? sequence?.fps ?? getExportableSequence(getActiveExportSequenceId()).fps,
@@ -216,6 +248,7 @@ export async function buildRenderJob({
       name,
       fileStem,
       delivery,
+      takenNames,
     )
   }
   const smartCopy = assessSmartCopyEligibility({
@@ -236,7 +269,17 @@ export async function buildRenderJob({
   const { clientSettings, exportMode } = smartCopy.eligible
     ? requested
     : await resolveClientSettings(settings, cap.fps)
-  return assembleJob(cap, clientSettings, exportMode, inPoint, outPoint, name, fileStem, delivery)
+  return assembleJob(
+    cap,
+    clientSettings,
+    exportMode,
+    inPoint,
+    outPoint,
+    name,
+    fileStem,
+    delivery,
+    takenNames,
+  )
 }
 
 export function rangesFromMarkers(
@@ -279,7 +322,9 @@ export async function buildSegmentJobs(
   partLabel: (index: number, range: FrameRange) => string,
   sequence?: ExportableSequence,
   delivery?: DeliveryJobOverrides,
+  existingFileNames?: Iterable<string>,
 ): Promise<RenderJob[]> {
+  const takenNames = new Set(existingFileNames ?? [])
   const omitSubtitles =
     mapRequestedClientSettings(
       settings,
@@ -299,6 +344,7 @@ export async function buildSegmentJobs(
       partLabel(i, range),
       undefined,
       delivery,
+      takenNames,
     ),
   )
 }

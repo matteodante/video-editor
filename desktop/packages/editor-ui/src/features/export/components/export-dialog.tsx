@@ -4,7 +4,6 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from 'sonner'
 import type {
   ExportSettings,
-  ExportMode,
   ExtendedExportSettings,
   CompositionInputProps,
   SubtitleExportMode,
@@ -36,7 +35,6 @@ import {
   mapToClientSettings,
   type ClientCodec,
   type ClientVideoContainer,
-  type ClientAudioContainer,
 } from '../deps/renderer'
 import { ExportDialogHeading } from './export-dialog-heading'
 import { ExportSettingsView } from './export-settings-view'
@@ -55,14 +53,7 @@ import {
   type ExportDynamicRange,
 } from '../utils/export-dynamic-range'
 import { resolveVideoBitrate } from '../deps/renderer'
-import {
-  detectTranscriptSubtitles,
-  formatSubtitleCuesAsSrt,
-  prepareSubtitleExport,
-  sidecarSrtPathForVideo,
-  SUBTITLE_EXPORT_MODES,
-} from '../utils/export-subtitles'
-import { convertTimelineToComposition } from '../utils/timeline-to-composition'
+import { detectTranscriptSubtitles, SUBTITLE_EXPORT_MODES } from '../utils/export-subtitles'
 import {
   findDominantVideoMediaId,
   getExportRange,
@@ -97,12 +88,14 @@ import {
   codecSupportsAlpha,
   getDeliveryPreset,
   isDeliveryPresetId,
-  resolveDeliveryAudioCodec,
   type DeliveryPresetId,
   type ExportAlphaMode,
 } from '../utils/alpha-delivery'
 import { getNativeRenderQueueBridge } from '../utils/native-render-queue-bridge'
-import { buildNativeProjectPayload } from '../deps/renderer'
+import {
+  dedupeRenderJobsFileNames,
+  prepareNativeQueueSpecs,
+} from '../utils/render-queue-enqueue'
 
 export interface ExportDialogProps {
   open: boolean
@@ -157,9 +150,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     smartCopy: true,
   })
 
-  const [exportMode, setExportMode] = useState<ExportMode>('video')
+  const exportMode = 'video' as const
   const [videoContainer, setVideoContainer] = useState<ClientVideoContainer>('mp4')
-  const [audioContainer, setAudioContainer] = useState<ClientAudioContainer>('mp3')
   const [subtitleMode, setSubtitleMode] = useState<SubtitleExportMode>('burn')
   const [renderWholeProject, setRenderWholeProject] = useState(false)
   const [dynamicRange, setDynamicRange] = useState<ExportDynamicRange>('sdr')
@@ -454,9 +446,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     ...settings,
     sourceVideo,
     mode: exportMode,
-    videoContainer: exportMode === 'video' ? videoContainer : undefined,
-    audioContainer: exportMode === 'audio' ? audioContainer : undefined,
-    subtitleMode: exportMode === 'video' ? effectiveSubtitleMode : undefined,
+    videoContainer,
+    subtitleMode: effectiveSubtitleMode,
     renderWholeProject,
   })
 
@@ -500,71 +491,20 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       await settleTimelineSnapshot()
       const jobs = await build(extendedSettings)
       if (jobs.length === 0) return
-      revealQueue()
+      const existingQueueJobs = useRenderQueueStore.getState().jobs
       const nativeBridge = getNativeRenderQueueBridge()
       const workspace = typeof window !== 'undefined' ? window.editorHost?.workspace : undefined
       if (nativeBridge && workspace) {
         await workspace.ensureDir('exports')
-        for (const job of jobs) {
-          const outPath = await workspace.resolvePath(`exports/${job.fileName}`)
-          const { snapshot } = job
-          const composition = convertTimelineToComposition(
-            snapshot.tracks,
-            snapshot.items,
-            snapshot.transitions,
-            snapshot.fps,
-            snapshot.width,
-            snapshot.height,
-            job.inPoint,
-            job.outPoint,
-            snapshot.keyframes,
-            snapshot.backgroundColor,
-            snapshot.busAudioEq,
-            snapshot.masterBusDb,
-          )
-          const subtitles = prepareSubtitleExport(job.clientSettings.subtitleMode, composition)
-          const payload = buildNativeProjectPayload({
-            snapshot,
-            inPoint: job.inPoint,
-            outPoint: job.outPoint,
-            omitSubtitles: subtitles.omitFromVideo,
-          })
-          const sidecarSrtContent =
-            subtitles.sidecarCues && subtitles.sidecarCues.length > 0
-              ? formatSubtitleCuesAsSrt(subtitles.sidecarCues)
-              : undefined
-          const sidecarSrtPath = sidecarSrtContent ? sidecarSrtPathForVideo(outPath) : undefined
-          const codec =
-            job.nativeCodec ??
-            (job.clientSettings.container === 'webm'
-              ? 'webm_vp9_alpha'
-              : job.clientSettings.codec === 'av1'
-                ? 'av1'
-                : job.clientSettings.codec === 'avc'
-                  ? 'h264'
-                  : 'hevc_main10')
-          await enqueueNativeJob({
-            name: job.name,
-            projectId: job.projectId,
-            projectJson: payload.projectJson,
-            mediaFiles: payload.mediaFiles,
-            outPath,
-            codec,
-            audioCodec: job.audioCodec ?? resolveDeliveryAudioCodec(codec, 'aac'),
-            alphaMode: job.alphaMode ?? 'none',
-            hdr: job.hdr,
-            width: job.clientSettings.resolution.width,
-            height: job.clientSettings.resolution.height,
-            bitRate: job.clientSettings.videoBitrate || undefined,
-            audioBitRate: job.clientSettings.audioBitrate || 192_000,
-            fromFrame: payload.fromFrame,
-            toFrame: payload.toFrame,
-            overwrite: true,
-            ...(sidecarSrtPath && sidecarSrtContent ? { sidecarSrtPath, sidecarSrtContent } : {}),
-          })
+        const statPaths = typeof window !== 'undefined' ? window.editorHost?.files?.statPaths : undefined
+        const specs = await prepareNativeQueueSpecs(jobs, existingQueueJobs, workspace, statPaths)
+        revealQueue()
+        for (const spec of specs) {
+          await enqueueNativeJob(spec)
         }
       } else {
-        enqueueJobs(jobs)
+        revealQueue()
+        enqueueJobs(dedupeRenderJobsFileNames(jobs, existingQueueJobs))
       }
       toast.success(t('export.renderQueue.addedToast', { count: jobs.length }))
     } catch (err) {
@@ -629,9 +569,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       resetView()
-      setExportMode('video')
       setVideoContainer('mp4')
-      setAudioContainer('mp3')
       setSubtitleMode('burn')
       setRenderWholeProject(false)
       setDynamicRange('sdr')
@@ -745,9 +683,8 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       ...settings,
       sourceVideo,
       mode: exportMode,
-      videoContainer: exportMode === 'video' ? videoContainer : undefined,
-      audioContainer: exportMode === 'audio' ? audioContainer : undefined,
-      subtitleMode: exportMode === 'video' ? effectiveSubtitleMode : undefined,
+      videoContainer,
+      subtitleMode: effectiveSubtitleMode,
       renderWholeProject,
     }
 
@@ -759,6 +696,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       supportedVideoCodecs: supportedVideoCodecs ?? [],
       brokenMediaIds,
       smartCopyAssessment,
+      ...(activeNativeCodec ? { deliveryCodec: activeNativeCodec } : {}),
     }).then((result) => {
       if (!cancelled) setPreflight(result)
     })
@@ -767,7 +705,7 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       cancelled = true
     }
   }, [
-    audioContainer,
+    activeNativeCodec,
     brokenMediaIds,
     effectiveSubtitleMode,
     exportMode,
@@ -822,7 +760,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
               selectedId: selectedSequenceId,
               onSelect: handleSelectSequence,
             }}
-            modeToggle={{ mode: exportMode, onChange: setExportMode }}
             rangeSummary={{
               range: exportRange,
               fps,
@@ -888,12 +825,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
                 modeOptions: SUBTITLE_EXPORT_MODES,
                 hasTranscriptSubtitles,
               },
-            }}
-            audio={{
-              settings,
-              setSettings,
-              container: audioContainer,
-              setContainer: setAudioContainer,
             }}
             footer={{
               mode: exportMode,

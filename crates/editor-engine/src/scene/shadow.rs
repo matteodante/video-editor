@@ -105,6 +105,23 @@ fn resolve_shadow_piece_path(
     None
 }
 
+fn describe_shadow_piece(piece: &ShadowPiece) -> String {
+    if let Some(path) = piece.path.as_deref().filter(|s| !s.is_empty()) {
+        return path.to_string();
+    }
+    if let Some(name) = piece.file_name.as_deref().filter(|s| !s.is_empty()) {
+        return name.to_string();
+    }
+    if !piece.job_id.is_empty() {
+        return format!("job:{}", piece.job_id);
+    }
+    format!(
+        "frames {}..{}",
+        piece.start_frame,
+        piece.start_frame + piece.frames
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_video_source_frame(
     kit: &VideoKit<'_>,
@@ -117,22 +134,85 @@ pub(crate) fn fetch_video_source_frame(
     source_fps: f64,
     seconds: f64,
 ) -> Result<Option<VideoFrame>, String> {
-    if !shadow_pieces.is_empty()
-        && let Some(from_path) = kit.frame_from_path
-    {
+    fetch_video_source_frame_mode(
+        kit,
+        encoder,
+        layer_id,
+        media_id,
+        orig_path,
+        shadow_pieces,
+        shadow_ranges,
+        source_fps,
+        seconds,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_video_source_frame_mode(
+    kit: &VideoKit<'_>,
+    encoder: &mut wgpu::CommandEncoder,
+    layer_id: &str,
+    media_id: &str,
+    orig_path: Option<&Path>,
+    shadow_pieces: &[ShadowPiece],
+    shadow_ranges: &[ShadowRange],
+    source_fps: f64,
+    seconds: f64,
+    strict_export: bool,
+) -> Result<Option<VideoFrame>, String> {
+    if !shadow_pieces.is_empty() {
         let source_rate = to_rate(source_fps);
         let source_frame_idx =
             (seconds * (source_rate.num as f64 / source_rate.den as f64)).round() as i64;
-        if let Some(piece) = resolve_shadow_piece(shadow_pieces, shadow_ranges, source_frame_idx)
-            && let Some(piece_file) = resolve_shadow_piece_path(piece, orig_path, kit.original_path)
-        {
+        if let Some(piece) = resolve_shadow_piece(shadow_pieces, shadow_ranges, source_frame_idx) {
+            let Some(from_path) = kit.frame_from_path else {
+                if strict_export {
+                    return Err(format!(
+                        "strict export: missing shadow-piece video reader for clip `{layer_id}` (piece `{}`)",
+                        describe_shadow_piece(piece),
+                    ));
+                }
+                return (kit.frames)(encoder, layer_id, media_id, seconds)
+                    .map_err(|e| format!("the video `{layer_id}`: {e}"));
+            };
+            let Some(piece_file) = resolve_shadow_piece_path(piece, orig_path, kit.original_path)
+            else {
+                if strict_export {
+                    return Err(format!(
+                        "strict export: missing cleaned shadow piece `{}` for clip `{layer_id}` (job `{}`)",
+                        describe_shadow_piece(piece),
+                        piece.job_id,
+                    ));
+                }
+                return (kit.frames)(encoder, layer_id, media_id, seconds)
+                    .map_err(|e| format!("the video `{layer_id}`: {e}"));
+            };
             let piece_start_seconds = frame_seconds(source_rate, piece.start_frame);
             let rel_seconds = (seconds - piece_start_seconds).max(0.0);
             let cache_key = shadow_piece_cache_key(media_id, piece);
-            if let Some(frame) = from_path(encoder, layer_id, &cache_key, &piece_file, rel_seconds)
-                .map_err(|e| format!("the shadow piece `{layer_id}`: {e}"))?
-            {
-                return Ok(Some(frame));
+            match from_path(encoder, layer_id, &cache_key, &piece_file, rel_seconds) {
+                Ok(Some(frame)) if !frame.offline => return Ok(Some(frame)),
+                Ok(Some(_)) if strict_export => {
+                    return Err(format!(
+                        "strict export: cleaned shadow piece `{}` for clip `{layer_id}` decoded offline",
+                        piece_file.display(),
+                    ));
+                }
+                Ok(None) if strict_export => {
+                    return Err(format!(
+                        "strict export: cleaned shadow piece `{}` for clip `{layer_id}` returned no frame at {rel_seconds:.3}s",
+                        piece_file.display(),
+                    ));
+                }
+                Ok(Some(frame)) => return Ok(Some(frame)),
+                Ok(None) => {}
+                Err(e) => {
+                    return Err(format!(
+                        "the shadow piece `{layer_id}` ({}): {e}",
+                        piece_file.display(),
+                    ));
+                }
             }
         }
     }

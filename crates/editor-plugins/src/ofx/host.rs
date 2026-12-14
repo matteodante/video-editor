@@ -238,18 +238,62 @@ impl OutOfProcessOfxSlot {
         input: &[f32],
         output: &mut [f32],
     ) -> Result<OfxRenderOutcome, OfxHostError> {
+        self.render_rgba_f32_mode(time, width, height, param_overrides, input, output, false)
+    }
+
+    pub fn render_rgba_f32_strict(
+        &mut self,
+        time: f64,
+        width: u32,
+        height: u32,
+        param_overrides: Option<&BTreeMap<String, OfxParamValue>>,
+        input: &[f32],
+        output: &mut [f32],
+    ) -> Result<OfxRenderOutcome, OfxHostError> {
+        self.render_rgba_f32_mode(time, width, height, param_overrides, input, output, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_rgba_f32_mode(
+        &mut self,
+        time: f64,
+        width: u32,
+        height: u32,
+        param_overrides: Option<&BTreeMap<String, OfxParamValue>>,
+        input: &[f32],
+        output: &mut [f32],
+        strict: bool,
+    ) -> Result<OfxRenderOutcome, OfxHostError> {
         let expected = (width as usize) * (height as usize) * 4;
         if input.len() < expected || output.len() < expected {
             return Err(OfxHostError::InvalidArgument(format!(
                 "RGBA float32 buffers too small for {width}x{height}"
             )));
         }
-        if !matches!(self.state, OfxSlotState::Ready) {
-            output[..expected].copy_from_slice(&input[..expected]);
-            return Ok(OfxRenderOutcome::Bypassed);
+        match &self.state {
+            OfxSlotState::Ready => {}
+            OfxSlotState::Bypassed => {
+                output[..expected].copy_from_slice(&input[..expected]);
+                return Ok(OfxRenderOutcome::Bypassed);
+            }
+            OfxSlotState::Crashed { reason, .. } if strict => {
+                return Err(OfxHostError::WorkerCrashed {
+                    reason: reason.clone(),
+                    exit_code: None,
+                });
+            }
+            OfxSlotState::Unloaded if strict => {
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "OFX plugin `{}` is not loaded",
+                    self.config.plugin_id
+                )));
+            }
+            OfxSlotState::Crashed { .. } | OfxSlotState::Unloaded => {
+                output[..expected].copy_from_slice(&input[..expected]);
+                return Ok(OfxRenderOutcome::Bypassed);
+            }
         }
 
-        // Resize shared memory channel transparently if a larger frame arrives.
         if width > self.max_width || height > self.max_height {
             self.max_width = self.max_width.max(width);
             self.max_height = self.max_height.max(height);
@@ -269,6 +313,12 @@ impl OutOfProcessOfxSlot {
         let encoded = encode_param_slots(&effective_params);
 
         let Some(live) = self.live.as_mut() else {
+            if strict {
+                return Err(OfxHostError::WorkerSpawn(format!(
+                    "OFX plugin `{}` worker is not running",
+                    self.config.plugin_id
+                )));
+            }
             output[..expected].copy_from_slice(&input[..expected]);
             return Ok(OfxRenderOutcome::Bypassed);
         };
@@ -285,8 +335,18 @@ impl OutOfProcessOfxSlot {
             Ok(()) => Ok(OfxRenderOutcome::Rendered),
             Err(err) => {
                 output[..expected].copy_from_slice(&input[..expected]);
+                let (reason, exit_code) = match &err {
+                    OfxHostError::WorkerCrashed { reason, exit_code } => {
+                        (reason.clone(), *exit_code)
+                    }
+                    other => (other.to_string(), None),
+                };
                 self.handle_crash(err);
-                Ok(OfxRenderOutcome::CrashedAndBypassed)
+                if strict {
+                    Err(OfxHostError::WorkerCrashed { reason, exit_code })
+                } else {
+                    Ok(OfxRenderOutcome::CrashedAndBypassed)
+                }
             }
         }
     }
@@ -502,5 +562,63 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn render_rgba_f32_strict_distinguishes_bypassed_from_crashed_and_unloaded() {
+        let make_slot = |state: OfxSlotState, bypassed: bool| OutOfProcessOfxSlot {
+            config: OfxInstanceConfig {
+                instance_id: "fx-1".into(),
+                layer_id: "layer-1".into(),
+                plugin_id: "org.test.fx".into(),
+                plugin_name: "Test FX".into(),
+                bundle_path: String::new(),
+                bypassed,
+                parameters: BTreeMap::new(),
+            },
+            max_width: 2,
+            max_height: 1,
+            worker_bin: None,
+            watchdog_timeout: DEFAULT_WATCHDOG_TIMEOUT,
+            live: None,
+            state,
+            crash_count: 1,
+            crash_events: Vec::new(),
+        };
+        let input = vec![0.2_f32; 8];
+        let mut output = vec![0.0_f32; 8];
+
+        let mut bypassed = make_slot(OfxSlotState::Bypassed, true);
+        assert_eq!(
+            bypassed
+                .render_rgba_f32_strict(0.0, 2, 1, None, &input, &mut output)
+                .unwrap(),
+            OfxRenderOutcome::Bypassed
+        );
+
+        let mut crashed = make_slot(
+            OfxSlotState::Crashed {
+                reason: "SIGSEGV".into(),
+                crash_count: 1,
+            },
+            false,
+        );
+        assert_eq!(
+            crashed
+                .render_rgba_f32(0.0, 2, 1, None, &input, &mut output)
+                .unwrap(),
+            OfxRenderOutcome::Bypassed
+        );
+        let err = crashed
+            .render_rgba_f32_strict(0.0, 2, 1, None, &input, &mut output)
+            .unwrap_err();
+        assert!(err.to_string().contains("SIGSEGV"));
+
+        let mut unloaded = make_slot(OfxSlotState::Unloaded, false);
+        assert!(
+            unloaded
+                .render_rgba_f32_strict(0.0, 2, 1, None, &input, &mut output)
+                .is_err()
+        );
     }
 }

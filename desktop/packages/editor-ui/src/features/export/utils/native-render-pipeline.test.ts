@@ -179,6 +179,25 @@ describe('runRender alpha delivery and professional codecs', () => {
     expect(av1.audioCodec).toBe('aac')
   })
 
+  it('refuses audio-only runRender requests before invoking the native exporter', async () => {
+    const requests = exportHost()
+    await expect(
+      runRender({
+        clientSettings: {
+          ...mapRequestedClientSettings(HEVC_MP4, 30).clientSettings,
+          mode: 'audio',
+        },
+        exportMode: 'audio',
+        composition: { fps: 30, durationInFrames: 30, tracks: [] },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        outPath: '/exports/out.wav',
+        nativePayload: { projectJson: '{}', mediaFiles: {} },
+      }),
+    ).rejects.toThrow(/Audio-only export is not supported/)
+    expect(requests).toHaveLength(0)
+  })
+
   it('builds queued payload from job.snapshot, materializes virtual transcript captions, and respects omitSubtitles (DATA-09, DATA-10, AUD-03)', () => {
     const track: TimelineTrack = {
       id: 'v1',

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chooseExportDestination, writeBlobToDestination } from './destination'
+import {
+  chooseExportDestination,
+  containerForMimeType,
+  writeBlobToDestination,
+} from './destination'
 
 describe('chooseExportDestination on the desktop', () => {
   afterEach(() => {
@@ -74,5 +78,42 @@ describe('chooseExportDestination on the desktop', () => {
       writeBlobToDestination(choice.destination, new Blob([new Uint8Array([1, 2, 3])]), controller.signal),
     ).rejects.toThrow('Export cancelled')
     expect(writeBinaryFile).not.toHaveBeenCalled()
+  })
+
+  it('supports exr and png image sequence containers and preserves Rust byte totals on commit', async () => {
+    const pickSavePath = vi.fn(async ({ defaultPath }: { defaultPath: string }) => `/out/${defaultPath}`)
+    const statPaths = vi.fn(async () => ({}))
+    vi.stubGlobal('window', {
+      editorHost: {
+        files: {
+          pickSavePath,
+          statPaths,
+          writeBinaryFile: vi.fn(),
+        },
+        captions: { writeBeside: vi.fn() },
+      },
+    })
+
+    const exrChoice = await chooseExportDestination({ container: 'exr', baseName: 'shot', native: true })
+    expect(exrChoice.status).toBe('chosen')
+    if (exrChoice.status !== 'chosen') throw new Error('expected exr chosen')
+    expect(exrChoice.destination.nativePath).toBe('/out/shot.exr')
+    expect(pickSavePath).toHaveBeenCalledWith({
+      defaultPath: 'shot.exr',
+      filters: [{ name: 'EXR', extensions: ['exr'] }],
+    })
+    expect(await exrChoice.destination.commit()).toBeNull()
+
+    const pngChoice = await chooseExportDestination({ container: 'png', baseName: 'frames', native: true })
+    expect(pngChoice.status).toBe('chosen')
+    if (pngChoice.status !== 'chosen') throw new Error('expected png chosen')
+    expect(pngChoice.destination.nativePath).toBe('/out/frames.png')
+    expect(pickSavePath).toHaveBeenCalledWith({
+      defaultPath: 'frames.png',
+      filters: [{ name: 'PNG', extensions: ['png'] }],
+    })
+
+    expect(containerForMimeType('image/x-exr')).toBe('exr')
+    expect(containerForMimeType('image/png')).toBe('png')
   })
 })

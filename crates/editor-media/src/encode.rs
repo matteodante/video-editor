@@ -5,6 +5,10 @@ use std::ffi::{CStr, CString, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
+#[path = "encode_io.rs"]
+mod io;
+pub use io::{replace_file_atomically, temp_export_path};
+
 #[cfg(target_os = "macos")]
 #[path = "encode_macos.rs"]
 mod platform;
@@ -281,6 +285,7 @@ pub struct VideoEncoder {
     encoder_name: String,
     alpha_mode: AlphaMode,
     path: PathBuf,
+    final_path: Option<PathBuf>,
     frames: i64,
     packets: i64,
     audio_samples: i64,
@@ -488,43 +493,7 @@ unsafe fn set_priv_opt(c: *mut ff::AVCodecContext, key: &std::ffi::CStr, val: &s
     }
 }
 
-fn format_name_for(codec: EncodeCodec, path: &Path) -> Option<&'static std::ffi::CStr> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase());
-    match codec {
-        EncodeCodec::ProRes422 | EncodeCodec::ProRes422Hq | EncodeCodec::ProRes4444 => Some(c"mov"),
-        EncodeCodec::WebmVp9Alpha => Some(c"webm"),
-        EncodeCodec::DnxHrHq | EncodeCodec::DnxHrHqx | EncodeCodec::DnxHr444 => {
-            if ext.as_deref() == Some("mxf") {
-                Some(c"mxf")
-            } else {
-                Some(c"mov")
-            }
-        }
-        EncodeCodec::Av1 => {
-            if ext.as_deref() == Some("webm") {
-                Some(c"webm")
-            } else {
-                None
-            }
-        }
-        EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => None,
-    }
-}
-
-fn uses_faststart(codec: EncodeCodec, path: &Path) -> bool {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase());
-    match codec {
-        EncodeCodec::HevcMain10 | EncodeCodec::H264Nv12 => true,
-        EncodeCodec::Av1 => ext.as_deref() != Some("webm"),
-        _ => false,
-    }
-}
+use io::{format_name_for, uses_faststart};
 
 impl VideoEncoder {
     pub fn create(path: &Path, settings: &EncodeSettings) -> Result<Self, Error> {
@@ -552,6 +521,19 @@ impl VideoEncoder {
             AlphaMode::None
         };
         Self::create_with_alpha_and_hdr(path, settings, hdr10, default_alpha)
+    }
+
+    pub fn create_transactional(
+        final_path: &Path,
+        settings: &EncodeSettings,
+        hdr10: Option<Hdr10Metadata>,
+        alpha_mode: AlphaMode,
+        overwrite: bool,
+    ) -> Result<Self, Error> {
+        let tmp_path = io::prepare_transactional_temp_path(final_path, overwrite)?;
+        let mut enc = Self::create_with_alpha_and_hdr(&tmp_path, settings, hdr10, alpha_mode)?;
+        enc.final_path = Some(final_path.to_path_buf());
+        Ok(enc)
     }
 
     pub fn create_with_alpha_and_hdr(
@@ -614,6 +596,7 @@ impl VideoEncoder {
             encoder_name: String::new(),
             alpha_mode,
             path: path.to_path_buf(),
+            final_path: None,
             frames: 0,
             packets: 0,
             audio_samples: 0,
@@ -1123,10 +1106,16 @@ impl VideoEncoder {
             ff::avio_closep(&mut (*self.output).pb);
         }
         self.header_written = false;
+        let out_path = if let Some(final_path) = self.final_path.take() {
+            io::replace_file_atomically(&self.path, &final_path)?;
+            final_path
+        } else {
+            self.path.clone()
+        };
         self.complete = true;
-        let bytes = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
+        let bytes = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         Ok(EncodeSummary {
-            path: self.path.clone(),
+            path: out_path,
             frames: self.frames,
             packets: self.packets,
             audio_samples: self.audio_samples,

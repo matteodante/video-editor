@@ -210,20 +210,30 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         _ => return Err(reason("width and height must both be set or both omitted")),
     };
     let out_path = PathBuf::from(&req.out_path);
-    if let Some(parent) = out_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(reason)?;
-    }
-    if req.overwrite.unwrap_or(false) && !codec.is_image_sequence() && out_path.is_file() {
-        std::fs::remove_file(&out_path).map_err(reason)?;
-    }
     let mut merged_media = project.media.clone();
     merged_media.extend(req.media_files);
     let media_files: HashMap<String, PathBuf> = merged_media
         .into_iter()
         .map(|(k, v)| (k, PathBuf::from(v)))
         .collect();
+    editor_engine::export::validate_destination_not_input_source(
+        &out_path,
+        &project,
+        &media_files,
+        codec,
+    )
+    .map_err(reason)?;
+    if !req.overwrite.unwrap_or(false) && !codec.is_image_sequence() && out_path.exists() {
+        return Err(reason(format!(
+            "output file already exists at {} (overwrite is disabled)",
+            out_path.display()
+        )));
+    }
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(reason)?;
+    }
     let mut ram_caches = active_ram_caches();
     let preview_ram_cache = ram_caches.pop();
     for extra_cache in ram_caches {

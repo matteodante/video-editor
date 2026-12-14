@@ -14,10 +14,10 @@ import {
   selectFallbackVideoCodec,
   validateSettings,
   getDefaultAudioCodec,
-  getAudioBitrateForQuality,
   estimateFileSize,
 } from '../deps/renderer'
 import { mapRequestedClientSettings } from '../deps/renderer'
+import { isImageSequenceCodec, resolveDeliveryAudioCodec } from './alpha-delivery'
 import type { SmartCopyAssessment } from './smart-copy'
 
 export type ExportPreflightSeverity = 'ok' | 'info' | 'warning' | 'error'
@@ -44,6 +44,7 @@ export interface AssessExportPreflightOptions {
   audioEncoderSupported?: boolean
   brokenMediaIds?: string[]
   smartCopyAssessment?: SmartCopyAssessment
+  deliveryCodec?: string
 }
 
 export interface ExportPreflightResult {
@@ -121,22 +122,12 @@ function describeCodec(codec: ClientCodec): string {
   }
 }
 
-function resolveAudioSettings(
-  clientSettings: ClientExportSettings,
-  settings: ExtendedExportSettings,
-): void {
-  if (!settings.audioContainer) return
-  clientSettings.container = settings.audioContainer
-  clientSettings.mode = 'audio'
-  clientSettings.audioCodec = getDefaultAudioCodec(settings.audioContainer)
-  clientSettings.audioBitrate = getAudioBitrateForQuality(settings.quality)
-}
-
 async function resolveSettingsForPreflight(
   settings: ExtendedExportSettings,
   fps: number,
   supportedVideoCodecs?: ClientCodec[],
   nativeCapabilities?: ExportCapabilities | null,
+  deliveryCodec?: string,
 ): Promise<{
   clientSettings?: ClientExportSettings
   codecFallback?: ClientCodec
@@ -144,14 +135,34 @@ async function resolveSettingsForPreflight(
   supportedVideoCodecs?: ClientCodec[]
 }> {
   const exportMode = settings.mode
+  if (exportMode === 'audio') {
+    return {
+      error:
+        'Audio-only export is not supported by the native exporter. Choose a video export format instead.',
+    }
+  }
+
   const clientSettings = mapToClientSettings(settings, fps)
   clientSettings.mode = exportMode
-  clientSettings.subtitleMode = exportMode === 'video' ? (settings.subtitleMode ?? 'burn') : 'off'
+  clientSettings.subtitleMode = settings.subtitleMode ?? 'burn'
 
-  if (exportMode === 'audio') {
-    resolveAudioSettings(clientSettings, settings)
-    const validation = validateSettings(clientSettings)
-    return validation.valid ? { clientSettings } : { error: validation.error }
+  if (deliveryCodec) {
+    const normalized = deliveryCodec.trim().toLowerCase()
+    if (
+      nativeCapabilities &&
+      !nativeCapabilities.codecs.some((c) => c.trim().toLowerCase() === normalized)
+    ) {
+      return {
+        error: `The selected delivery codec (${deliveryCodec}) is not supported by the native exporter.`,
+      }
+    }
+    if (clientSettings.resolution.width <= 0 || clientSettings.resolution.height <= 0) {
+      return { error: 'Invalid resolution' }
+    }
+    if (clientSettings.fps <= 0 || clientSettings.fps > 120) {
+      return { error: 'Invalid frame rate (must be 1-120)' }
+    }
+    return { clientSettings }
   }
 
   if (settings.videoContainer) {
@@ -216,8 +227,52 @@ async function assessVideoAudioCodec(
   tracks: TimelineTrack[],
   audioEncoderSupported?: boolean,
   nativeCapabilities?: ExportCapabilities | null,
+  deliveryCodec?: string,
 ): Promise<ExportPreflightCheck | null> {
   if (clientSettings.mode !== 'video' || !hasAudibleItem(tracks)) return null
+
+  if (deliveryCodec) {
+    const resolvedAudio = resolveDeliveryAudioCodec(deliveryCodec, 'aac')
+    if (resolvedAudio === 'none' || isImageSequenceCodec(deliveryCodec)) {
+      return {
+        id: 'audio-codec-supported',
+        severity: 'ok',
+        titleKey: 'export.preflight.checks.audio-codec-supported.title',
+        detailKey: 'export.preflight.checks.audio-codec-supported.detail',
+        detailParams: {
+          codec: resolvedAudio.toUpperCase(),
+          container: deliveryCodec.toUpperCase(),
+        },
+      }
+    }
+    const isSupported =
+      audioEncoderSupported ??
+      (nativeCapabilities
+        ? nativeCapabilities.audioCodecs.some(
+            (c) => c.trim().toLowerCase() === resolvedAudio.toLowerCase(),
+          )
+        : true)
+    const detailParams = {
+      codec: resolvedAudio.toUpperCase(),
+      container: deliveryCodec.toUpperCase(),
+    }
+    return isSupported
+      ? {
+          id: 'audio-codec-supported',
+          severity: 'ok',
+          titleKey: 'export.preflight.checks.audio-codec-supported.title',
+          detailKey: 'export.preflight.checks.audio-codec-supported.detail',
+          detailParams,
+        }
+      : {
+          id: 'audio-codec-unavailable',
+          severity: 'error',
+          titleKey: 'export.preflight.checks.audio-codec-unavailable.title',
+          detailKey: 'export.preflight.checks.audio-codec-unavailable.detail',
+          detailParams,
+          fixKey: 'export.preflight.checks.audio-codec-unavailable.fix',
+        }
+  }
 
   const audioCodec = getDefaultAudioCodec(clientSettings.container)
   const isSupported =
@@ -260,11 +315,27 @@ async function resolveSettingsForAssessment(
   supportedVideoCodecs: ClientCodec[] | undefined,
   smartCopyActive: boolean,
   nativeCapabilities: ExportCapabilities | null,
+  deliveryCodec?: string,
 ): Promise<ResolvedPreflightSettings> {
+  if (settings.mode === 'audio') {
+    return resolveSettingsForPreflight(
+      settings,
+      fps,
+      supportedVideoCodecs,
+      nativeCapabilities,
+      deliveryCodec,
+    )
+  }
   if (smartCopyActive) {
     return { clientSettings: mapRequestedClientSettings(settings, fps).clientSettings }
   }
-  return resolveSettingsForPreflight(settings, fps, supportedVideoCodecs, nativeCapabilities)
+  return resolveSettingsForPreflight(
+    settings,
+    fps,
+    supportedVideoCodecs,
+    nativeCapabilities,
+    deliveryCodec,
+  )
 }
 
 function appendFormatReadinessCheck(
@@ -278,22 +349,6 @@ function appendFormatReadinessCheck(
       severity: 'ok',
       titleKey: 'export.preflight.checks.smart-copy-ready.title',
       detailKey: 'export.preflight.checks.smart-copy-ready.detail',
-    })
-    return
-  }
-
-  if (resolved.clientSettings.mode === 'audio') {
-    checks.push({
-      id: 'audio-export-ready',
-      severity: 'ok',
-      titleKey: 'export.preflight.checks.audio-export-ready.title',
-      detailKey: resolved.clientSettings.audioCodec
-        ? 'export.preflight.checks.audio-export-ready.detail'
-        : 'export.preflight.checks.audio-export-ready.detailDefaultCodec',
-      detailParams: {
-        container: resolved.clientSettings.container.toUpperCase(),
-        codec: resolved.clientSettings.audioCodec,
-      },
     })
     return
   }
@@ -410,10 +465,15 @@ export async function assessExportPreflight({
   audioEncoderSupported,
   brokenMediaIds = [],
   smartCopyAssessment,
+  deliveryCodec,
 }: AssessExportPreflightOptions): Promise<ExportPreflightResult> {
   const checks: ExportPreflightCheck[] = []
   const estimatedDurationSeconds = framesToSeconds(durationFrames, fps)
-  const smartCopyActive = settings.smartCopy !== false && smartCopyAssessment?.eligible === true
+  const smartCopyActive =
+    settings.mode !== 'audio' &&
+    !deliveryCodec &&
+    settings.smartCopy !== false &&
+    smartCopyAssessment?.eligible === true
   const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
   const nativeCapabilities = exportBridge
     ? await exportBridge.capabilities().catch(() => null)
@@ -424,6 +484,7 @@ export async function assessExportPreflight({
     supportedVideoCodecs,
     smartCopyActive,
     nativeCapabilities,
+    deliveryCodec,
   )
   const tracks = composition.tracks ?? []
   const referencedMediaIds = collectTimelineMediaIds(tracks)
@@ -495,6 +556,7 @@ export async function assessExportPreflight({
       tracks,
       audioEncoderSupported,
       nativeCapabilities,
+      deliveryCodec,
     )
     if (audioCodecCheck) checks.push(audioCodecCheck)
   }

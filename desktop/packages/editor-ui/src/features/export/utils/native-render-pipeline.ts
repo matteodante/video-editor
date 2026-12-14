@@ -353,7 +353,7 @@ function mapNativeCodecs(
   return { codec: 'hevc_main10', audioCodec: explicitAudioCodec ?? 'aac', mimeType: 'video/mp4' }
 }
 
-async function assertShadowPiecesPresent(
+export async function assertShadowPiecesPresent(
   projectJson: string,
   mediaFiles: Record<string, string>,
 ): Promise<void> {
@@ -400,6 +400,7 @@ async function assertShadowPiecesPresent(
 
 export async function runRender({
   clientSettings,
+  exportMode,
   composition,
   signal,
   onProgress,
@@ -411,6 +412,9 @@ export async function runRender({
   alphaMode,
   audioCodec: explicitAudioCodec,
 }: RunRenderArgs): Promise<RunRenderOutcome> {
+  if (exportMode === 'audio' || clientSettings.mode === 'audio') {
+    throw new Error('Audio-only export is not supported by the native exporter. Choose a video export format instead.')
+  }
   const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
   if (!exportBridge) {
     throw new Error('Native export requires the Electron desktop host bridge')

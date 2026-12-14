@@ -30,6 +30,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
+#[path = "export_safety.rs"]
+pub(crate) mod safety;
+#[cfg(any(target_os = "macos", windows))]
+#[path = "export_sequence_io.rs"]
+mod sequence_io;
+#[cfg(any(target_os = "macos", windows))]
+use sequence_io::{write_exr_frame, write_png_frame, write_wav_sidecar};
+
 #[cfg(target_os = "macos")]
 mod pipeline_macos;
 #[cfg(target_os = "macos")]
@@ -638,6 +646,45 @@ pub fn export_project_with_hooks(
     )
 }
 
+pub fn validate_destination_not_input_source(
+    out: &Path,
+    project: &RenderProject,
+    files: &HashMap<String, PathBuf>,
+    codec: ExportCodec,
+) -> Result<(), String> {
+    safety::ensure_destination_not_input_source(
+        out,
+        project,
+        files,
+        codec.is_image_sequence(),
+        codec.default_extension(),
+    )
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn project_has_retime(project: &RenderProject) -> bool {
+    let timeline_has_retime = |tl: &editor_core::project::Timeline| {
+        tl.layers().iter().any(|layer| {
+            matches!(
+                &layer.content,
+                editor_core::project::Content::Video {
+                    clip,
+                    motion_blur,
+                    ..
+                } if clip.timing.reversed
+                    || clip.timing.speed.is_some_and(|s| s < 0.0)
+                    || clip.timing.speed_curve.is_some()
+                    || motion_blur.is_some()
+            )
+        })
+    };
+    timeline_has_retime(&project.timeline)
+        || project
+            .compositions
+            .values()
+            .any(|comp| timeline_has_retime(&comp.timeline))
+}
+
 #[cfg(any(target_os = "macos", windows))]
 fn check_gpu_device_lost(gpu: &Gpu) -> Result<(), String> {
     if let Some(reason) = editor_gpu::interop::device_removed_reason(&gpu.device) {
@@ -704,6 +751,15 @@ pub fn export_project_with_alpha_hooks(
                 size.0, size.1
             ));
         }
+        safety::ensure_destination_not_input_source(
+            out,
+            project,
+            &files,
+            options.codec.is_image_sequence(),
+            options.codec.default_extension(),
+        )?;
+        safety::validate_strict_export_providers(project, range.clone(), hooks)?;
+        safety::validate_strict_shadow_pieces(project, range.clone(), &files)?;
 
         // Release playback preview RAM cache before allocating export GPU targets.
         evict_preview_cache_for_export(hooks.preview_ram_cache.as_ref());
@@ -815,7 +871,7 @@ pub fn export_project_with_alpha_hooks(
             ExportCodec::Av1 => EncodeBackend::Software,
             _ => platform::Pipeline::backend(&importer)?,
         };
-        let mut encoder = VideoEncoder::create_with_alpha_and_hdr(
+        let mut encoder = VideoEncoder::create_transactional(
             out,
             &EncodeSettings {
                 backend,
@@ -831,6 +887,7 @@ pub fn export_project_with_alpha_hooks(
             },
             hdr10_metadata,
             alpha_mode,
+            true,
         )
         .map_err(|e| e.to_string())?;
 
@@ -901,6 +958,10 @@ pub fn export_project_with_alpha_hooks(
             let plan = Arc::new(project.audio().map_err(|e| e.0)?);
             let mut mixer = AudioMixer::new(plan, audio_files);
             mixer.set_start_ramp_enabled(false);
+            mixer.set_strict_errors(true);
+            if let Some(err) = mixer.take_error() {
+                return Err(err);
+            }
             Some(mixer)
         } else {
             None
@@ -912,26 +973,7 @@ pub fn export_project_with_alpha_hooks(
             |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
                 lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
             };
-        let timeline_has_retime = |tl: &editor_core::project::Timeline| {
-            tl.layers().iter().any(|layer| {
-                matches!(
-                    &layer.content,
-                    editor_core::project::Content::Video {
-                        clip,
-                        motion_blur,
-                        ..
-                    } if clip.timing.reversed
-                        || clip.timing.speed.is_some_and(|s| s < 0.0)
-                        || clip.timing.speed_curve.is_some()
-                        || motion_blur.is_some()
-                )
-            })
-        };
-        let has_retime = timeline_has_retime(&project.timeline)
-            || project
-                .compositions
-                .values()
-                .any(|comp| timeline_has_retime(&comp.timeline));
+        let has_retime = project_has_retime(project);
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
             .with_max_decoders(budget.export_max_decoders)
             .with_frame_cache_bytes(budget.export_frame_cache_bytes)
@@ -1305,7 +1347,20 @@ pub fn export_project_with_alpha_hooks(
                 (audio_mixer.as_mut(), pdc_audio.as_mut())
                 && n_samples > 0
             {
-                pdc.mix_compensated(mixer, sample_start, n_samples)
+                match pdc.mix_compensated(mixer, sample_start, n_samples) {
+                    Ok(buf) => buf,
+                    Err(e) => {
+                        return Err(abort_cleanup(
+                            videos,
+                            in_flight,
+                            ready_tx,
+                            recycle_rx,
+                            &enc_cancel,
+                            enc_thread,
+                            e,
+                        ));
+                    }
+                }
             } else {
                 Vec::new()
             };
@@ -1409,7 +1464,20 @@ pub fn export_project_with_alpha_hooks(
         }
 
         if let (Some(mixer), Some(pdc)) = (audio_mixer.as_mut(), pdc_audio.as_mut()) {
-            let tail = pdc.flush_tail(mixer, last_sample_end);
+            let tail = match pdc.flush_tail(mixer, last_sample_end) {
+                Ok(t) => t,
+                Err(e) => {
+                    return Err(abort_cleanup(
+                        videos,
+                        in_flight,
+                        ready_tx,
+                        recycle_rx,
+                        &enc_cancel,
+                        enc_thread,
+                        e,
+                    ));
+                }
+            };
             if !tail.is_empty()
                 && ready_tx
                     .send(Some(EncodedPayload {
@@ -1509,6 +1577,10 @@ fn export_rgba_pipeline(
         let plan = Arc::new(project.audio().map_err(|e| e.0)?);
         let mut mixer = AudioMixer::new(plan, audio_files);
         mixer.set_start_ramp_enabled(false);
+        mixer.set_strict_errors(true);
+        if let Some(err) = mixer.take_error() {
+            return Err(err);
+        }
         Some(mixer)
     } else {
         None
@@ -1520,26 +1592,7 @@ fn export_rgba_pipeline(
         |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
             lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
         };
-    let timeline_has_retime = |tl: &editor_core::project::Timeline| {
-        tl.layers().iter().any(|layer| {
-            matches!(
-                &layer.content,
-                editor_core::project::Content::Video {
-                    clip,
-                    motion_blur,
-                    ..
-                } if clip.timing.reversed
-                    || clip.timing.speed.is_some_and(|s| s < 0.0)
-                    || clip.timing.speed_curve.is_some()
-                    || motion_blur.is_some()
-            )
-        })
-    };
-    let has_retime = timeline_has_retime(&project.timeline)
-        || project
-            .compositions
-            .values()
-            .any(|comp| timeline_has_retime(&comp.timeline));
+    let has_retime = project_has_retime(project);
     let videos = Videos::new(&gpu.device, &gpu.queue, importer, video_files)
         .with_max_decoders(budget.export_max_decoders)
         .with_frame_cache_bytes(budget.export_frame_cache_bytes)
@@ -1839,7 +1892,13 @@ fn export_rgba_pipeline(
             (audio_mixer.as_mut(), pdc_audio.as_mut())
             && n_samples > 0
         {
-            pdc.mix_compensated(mixer, sample_start, n_samples)
+            match pdc.mix_compensated(mixer, sample_start, n_samples) {
+                Ok(buf) => buf,
+                Err(e) => {
+                    videos.abandon();
+                    return Err(abort_sw(&mut enc_channel, e));
+                }
+            }
         } else {
             Vec::new()
         };
@@ -1914,7 +1973,10 @@ fn export_rgba_pipeline(
 
     let trailing_audio =
         if let (Some(mixer), Some(pdc)) = (audio_mixer.as_mut(), pdc_audio.as_mut()) {
-            pdc.flush_tail(mixer, last_sample_end)
+            match pdc.flush_tail(mixer, last_sample_end) {
+                Ok(buf) => buf,
+                Err(e) => return Err(abort_sw(&mut enc_channel, e)),
+            }
         } else {
             Vec::new()
         };
@@ -2119,17 +2181,24 @@ impl PdcAudioCompensator {
         mixer: &mut AudioMixer,
         sample_start: u64,
         n_samples: usize,
-    ) -> Vec<f32> {
+    ) -> Result<Vec<f32>, String> {
         if n_samples == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut buf = vec![0.0_f32; n_samples * 2];
         mixer.mix_block(sample_start, &mut buf, 1.0, false);
+        if let Some(err) = mixer.take_error() {
+            return Err(err);
+        }
         let cur = mixer.total_pdc_latency_samples() as usize;
-        self.apply_chunk(buf, cur)
+        Ok(self.apply_chunk(buf, cur))
     }
 
-    pub(crate) fn flush_tail(&mut self, mixer: &mut AudioMixer, mut sample_pos: u64) -> Vec<f32> {
+    pub(crate) fn flush_tail(
+        &mut self,
+        mixer: &mut AudioMixer,
+        mut sample_pos: u64,
+    ) -> Result<Vec<f32>, String> {
         let cur = mixer.total_pdc_latency_samples() as usize;
         if cur > self.known_latency {
             let delta = cur - self.known_latency;
@@ -2138,7 +2207,7 @@ impl PdcAudioCompensator {
             self.total_flush += delta;
         }
         if self.total_flush == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut out = Vec::with_capacity(self.total_flush * 2);
         let mut remaining = self.total_flush;
@@ -2147,6 +2216,9 @@ impl PdcAudioCompensator {
             let chunk_frames = remaining.min(4096);
             let mut buf = vec![0.0_f32; chunk_frames * 2];
             mixer.mix_block(sample_pos, &mut buf, 1.0, false);
+            if let Some(err) = mixer.take_error() {
+                return Err(err);
+            }
             sample_pos = sample_pos.saturating_add(chunk_frames as u64);
             let drop_frames = self.pending_discard.min(chunk_frames);
             self.pending_discard -= drop_frames;
@@ -2155,7 +2227,7 @@ impl PdcAudioCompensator {
             }
             remaining -= chunk_frames;
         }
-        out
+        Ok(out)
     }
 }
 
@@ -2186,141 +2258,6 @@ fn readback_rgba_f32(
     drop(mapped);
     buffer.unmap();
     Ok(out)
-}
-
-#[inline]
-fn apply_alpha_mode_pixel(rgba: &[f32], idx: usize, alpha_mode: AlphaMode) -> (f32, f32, f32, f32) {
-    let r = rgba[idx];
-    let g = rgba[idx + 1];
-    let b = rgba[idx + 2];
-    let a = rgba[idx + 3].clamp(0.0, 1.0);
-    match alpha_mode {
-        AlphaMode::None => (r, g, b, 1.0),
-        AlphaMode::Straight => (r, g, b, a),
-        AlphaMode::Premultiplied => (r * a, g * a, b * a, a),
-    }
-}
-
-fn write_exr_frame(
-    path: &Path,
-    width: u32,
-    height: u32,
-    rgba: &[f32],
-    alpha_mode: AlphaMode,
-    float32: bool,
-) -> Result<u64, String> {
-    let w = width as usize;
-    let h = height as usize;
-    if float32 {
-        exr::prelude::write_rgba_file(path, w, h, |x, y| {
-            let idx = (y * w + x) * 4;
-            apply_alpha_mode_pixel(rgba, idx, alpha_mode)
-        })
-        .map_err(|e| format!("write EXR 32f {}: {e}", path.display()))?;
-    } else {
-        exr::prelude::write_rgba_file(path, w, h, |x, y| {
-            let idx = (y * w + x) * 4;
-            let (r, g, b, a) = apply_alpha_mode_pixel(rgba, idx, alpha_mode);
-            (
-                exr::prelude::f16::from_f32(r),
-                exr::prelude::f16::from_f32(g),
-                exr::prelude::f16::from_f32(b),
-                exr::prelude::f16::from_f32(a),
-            )
-        })
-        .map_err(|e| format!("write EXR 16f {}: {e}", path.display()))?;
-    }
-    Ok(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
-}
-
-fn write_png_frame(
-    path: &Path,
-    width: u32,
-    height: u32,
-    rgba: &[f32],
-    alpha_mode: AlphaMode,
-    bit16: bool,
-) -> Result<u64, String> {
-    let file =
-        std::fs::File::create(path).map_err(|e| format!("create PNG {}: {e}", path.display()))?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    let pixels = (width as usize) * (height as usize);
-    if bit16 {
-        encoder.set_depth(png::BitDepth::Sixteen);
-        let mut data = Vec::with_capacity(pixels * 8);
-        for p in 0..pixels {
-            let (r, g, b, a) = apply_alpha_mode_pixel(rgba, p * 4, alpha_mode);
-            for ch in [r, g, b, a] {
-                let v = (ch.clamp(0.0, 1.0) * 65535.0).round() as u16;
-                data.extend_from_slice(&v.to_be_bytes());
-            }
-        }
-        encoder
-            .write_header()
-            .and_then(|mut w| w.write_image_data(&data))
-            .map_err(|e| format!("write PNG 16-bit {}: {e}", path.display()))?;
-    } else {
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut data = Vec::with_capacity(pixels * 4);
-        for p in 0..pixels {
-            let (r, g, b, a) = apply_alpha_mode_pixel(rgba, p * 4, alpha_mode);
-            for ch in [r, g, b, a] {
-                data.push((ch.clamp(0.0, 1.0) * 255.0).round() as u8);
-            }
-        }
-        encoder
-            .write_header()
-            .and_then(|mut w| w.write_image_data(&data))
-            .map_err(|e| format!("write PNG 8-bit {}: {e}", path.display()))?;
-    }
-    Ok(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
-}
-
-fn write_wav_sidecar(
-    path: &Path,
-    interleaved_f32: &[f32],
-    sample_rate: u32,
-    channels: u16,
-    bits_per_sample: u16,
-) -> Result<u64, String> {
-    use std::io::Write;
-    let bytes_per_sample = u32::from(bits_per_sample / 8);
-    let data_bytes = (interleaved_f32.len() as u32).saturating_mul(bytes_per_sample);
-    let block_align = channels * (bits_per_sample / 8);
-    let byte_rate = sample_rate * u32::from(block_align);
-    let file =
-        std::fs::File::create(path).map_err(|e| format!("create WAV {}: {e}", path.display()))?;
-    let mut w = std::io::BufWriter::new(file);
-    let mut write_all = |b: &[u8]| w.write_all(b).map_err(|e| format!("write WAV: {e}"));
-    write_all(b"RIFF")?;
-    write_all(&36u32.saturating_add(data_bytes).to_le_bytes())?;
-    write_all(b"WAVE")?;
-    write_all(b"fmt ")?;
-    write_all(&16u32.to_le_bytes())?;
-    write_all(&1u16.to_le_bytes())?; // PCM
-    write_all(&channels.to_le_bytes())?;
-    write_all(&sample_rate.to_le_bytes())?;
-    write_all(&byte_rate.to_le_bytes())?;
-    write_all(&block_align.to_le_bytes())?;
-    write_all(&bits_per_sample.to_le_bytes())?;
-    write_all(b"data")?;
-    write_all(&data_bytes.to_le_bytes())?;
-    if bits_per_sample == 16 {
-        for &s in interleaved_f32 {
-            let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-            write_all(&v.to_le_bytes())?;
-        }
-    } else {
-        for &s in interleaved_f32 {
-            let v = (s.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
-            let bytes = v.to_le_bytes();
-            write_all(&bytes[..3])?;
-        }
-    }
-    w.flush().map_err(|e| format!("flush WAV: {e}"))?;
-    drop(w);
-    Ok(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
 }
 
 #[cfg(test)]

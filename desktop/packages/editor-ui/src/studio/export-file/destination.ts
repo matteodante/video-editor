@@ -8,6 +8,8 @@ const CONTAINERS: Readonly<Record<string, { extension: string; mimeType: string 
   mp3: { extension: 'mp3', mimeType: 'audio/mpeg' },
   aac: { extension: 'aac', mimeType: 'audio/aac' },
   wav: { extension: 'wav', mimeType: 'audio/wav' },
+  exr: { extension: 'exr', mimeType: 'image/x-exr' },
+  png: { extension: 'png', mimeType: 'image/png' },
 }
 
 export type ExportOutputDestination = { readonly kind: 'desktop-file'; readonly id: string }
@@ -20,6 +22,8 @@ export function containerForMimeType(mimeType: string): string | null {
   if (mime.includes('audio/mpeg') || mime.includes('mp3')) return 'mp3'
   if (mime.includes('audio/wav') || mime.includes('wave')) return 'wav'
   if (mime.includes('audio/aac') || mime.includes('adts')) return 'aac'
+  if (mime.includes('exr')) return 'exr'
+  if (mime.includes('image/png') || mime === 'png') return 'png'
   if (mime.includes('mp4')) return 'mp4'
   return null
 }
@@ -68,7 +72,8 @@ export async function chooseExportDestination(request: {
           await captions.writeBeside(sidecar.cues, chosen)
         }
         const stats = await window.editorHost?.files?.statPaths([chosen])
-        return stats?.[chosen]?.size ?? null
+        const size = stats?.[chosen]?.size
+        return typeof size === 'number' && size > 0 ? size : null
       },
       discard: () => Promise.resolve(),
     },
