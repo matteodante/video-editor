@@ -535,6 +535,17 @@ impl EngineApi {
         Ok(delta)
     }
 
+    pub fn set_item_extension_overlay(
+        &mut self,
+        composition_id: Option<&str>,
+        item_id: &str,
+        key: &str,
+        value_json: Option<&str>,
+    ) -> Result<(), SessionError> {
+        self.session
+            .set_item_extension_overlay(composition_id, item_id, key, value_json)
+    }
+
     pub fn save_project(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {
         self.save_project_checked(destination, None, None)
             .map(|_| ())
@@ -550,14 +561,11 @@ impl EngineApi {
         let _lock = acquire_project_lock(dest)?;
         let existing = std::fs::read_to_string(dest).ok();
         check_expected_revision(existing.as_deref(), expected_base_revision)?;
-
         let raw_json = self.session.to_json().map_err(|e| e.to_string())?;
-        let formatted = editor_core::project::io::saved_project_json(
-            &raw_json,
-            existing.as_deref(),
-            ui_metadata_json,
-            self.session.revision(),
-        )?;
+        let formatted = self
+            .session
+            .saved_project_json(existing.as_deref(), ui_metadata_json)
+            .map_err(|e| e.to_string())?;
         atomic_write(dest, formatted.as_bytes())?;
         self.session.mark_clean();
         self.last_persisted_revision = self.session.revision();
@@ -574,19 +582,17 @@ impl EngineApi {
     }
 
     pub fn smoothing_methods(&self) -> Result<Vec<SmoothingMethodInfo>, String> {
-        let inspector = self
-            .stabilization_inspector
+        self.stabilization_inspector
             .as_ref()
-            .ok_or_else(|| "no stabilization inspector registered".to_owned())?;
-        inspector.smoothing_methods()
+            .ok_or_else(|| "no stabilization inspector registered".to_owned())?
+            .smoothing_methods()
     }
 
     pub fn probe_stabilization(&self, path: &Path) -> Result<StabilizationProbeInfo, String> {
-        let inspector = self
-            .stabilization_inspector
+        self.stabilization_inspector
             .as_ref()
-            .ok_or_else(|| "no stabilization inspector registered".to_owned())?;
-        inspector.probe_clip(path)
+            .ok_or_else(|| "no stabilization inspector registered".to_owned())?
+            .probe_clip(path)
     }
 
     pub fn spawn_playback<P, F>(
@@ -1816,14 +1822,7 @@ mod tests {
         let dest = dir.join("project.json");
         let make_doc = |rev: u64, name: &str| {
             format!(
-                r##"{{
-  "schemaVersion": "2.1",
-  "revision": {rev},
-  "id": "p-fallback",
-  "name": "{name}",
-  "metadata": {{ "width": 1280, "height": 720, "fps": 30 }},
-  "timeline": {{ "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }}
-}}"##
+                r##"{{"schemaVersion":"2.1","revision":{rev},"id":"p-fallback","name":"{name}","metadata":{{"width":1280,"height":720,"fps":30}},"timeline":{{"tracks":[],"items":[],"transitions":[],"keyframes":[],"compositions":[]}}}}"##
             )
         };
         std::fs::write(&dest, make_doc(1, "Initial")).expect("write rev 1");

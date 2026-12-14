@@ -1491,13 +1491,10 @@ impl ShadowRemovalMap {
         extract_timeline_shadows(&val, Some(cid), &mut self.0);
     }
 
-    pub(crate) fn serialize_project(&self, project: &Project) -> Result<String, String> {
-        if self.0.is_empty() {
-            return project.to_json().map_err(|e| e.0);
+    pub(super) fn apply_to_value(&self, root: &mut Value) {
+        if !self.0.is_empty() {
+            apply_shadow_removals(root, &self.0);
         }
-        let mut root = super::write::project_to_value(project);
-        apply_shadow_removals(&mut root, &self.0);
-        serde_json::to_string(&root).map_err(|e| format!("serialize project: {e}"))
     }
 }
 

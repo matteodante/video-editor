@@ -19,7 +19,7 @@ export const AS_ANY_ALLOWLIST_CAP = 3
 export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
-export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 2
+export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
 export const LARGE_TS_FILE_CAPS_CAP = 80
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
@@ -76,10 +76,7 @@ const DIRECT_MUTATOR_UI_ALLOWLIST = new Set([
   'packages/editor-ui/src/studio/presets/batch-update.ts',
 ])
 
-const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([
-  'droneclean/desktop/extensions/shadow/pieces-redownload.ts',
-  'droneclean/desktop/extensions/shadow/run.ts',
-])
+const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([])
 
 const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/app/debug/project-debug.ts', 862],
@@ -1141,7 +1138,7 @@ function selfTest() {
     ['droneclean/desktop/extensions/presets/bad.ts', 'useItemsStore.getState()._updateItem(id, { label: "x" })\n', 1],
     ['droneclean/desktop/extensions/presets/bad.ts', 'store._setItems([])\n', 1],
     ['packages/editor-ui/src/studio/presets/batch-update.ts', 'useItemsStore.getState()._updateItem(id, updates)\n', 0],
-    ['droneclean/desktop/extensions/shadow/run.ts', 'useItemsStore.getState()._updateItem(itemId, { shadowRemoval: rec })\n', 0],
+    ['droneclean/desktop/extensions/shadow/run.ts', 'useItemsStore.getState()._updateItem(itemId, { shadowRemoval: rec })\n', 1],
     ['packages/editor-ui/src/features/timeline/stores/items-store.ts', 'const actions = { _addItems: (x) => x, _updateItem: (a, b) => a, _removeItems: (ids) => ids }\n', 0],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.test.ts', 'store._updateItem(id, {}); store._setItems([])\n', 0],
     ['droneclean/desktop/extensions/shadow/shadow.test.ts', 'store._updateItem(id, {})\n', 0],

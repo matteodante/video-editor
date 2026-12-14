@@ -39,7 +39,11 @@ import {
   migrateProject,
   requiresLegacyUpgrade,
 } from '@/shared/projects/migrations'
-import { buildCanonicalProjectSnapshot, canonical21ToUiKeyframes } from './session-projection'
+import {
+  buildCanonicalProjectSnapshot,
+  canonical21ToUiKeyframes,
+  resetRuntimeMediaOverlay,
+} from './session-projection'
 import { getEffectiveTimelineMaxFrame, sanitizeInOutPoints } from '../utils/in-out-points'
 import { reverseConformService } from '../services/reverse-conform-service'
 import {
@@ -220,7 +224,7 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
     hydratedCompositions,
   } = prepared
 
-  // Phase B: synchronous atomic store commit (zero awaits).
+  resetRuntimeMediaOverlay()
   useCompositionNavigationStore.getState().resetToRoot()
   loadTrackHeightOverrides(project.id)
   useMixerStore.getState().resetForProject(project.timeline?.audioBuses ?? [])
@@ -235,8 +239,10 @@ function commitPreparedTimelineHydration(prepared: PreparedTimelineHydration): v
       .getState()
       .setKeyframes(canonical21ToUiKeyframes(t.keyframes || []) as unknown as ItemKeyframes[])
     useMarkersStore.getState().setMarkers(t.markers || [])
-    useMarkersStore.getState().setInPoint(sanitizedInOutPoints.inPoint)
-    useMarkersStore.getState().setOutPoint(sanitizedInOutPoints.outPoint)
+    const autoMark = (t as ProjectTimeline & { autoMark?: 'in' | 'out' | null }).autoMark ?? null
+    useMarkersStore
+      .getState()
+      .setInOutPoints(sanitizedInOutPoints.inPoint, sanitizedInOutPoints.outPoint, autoMark)
     useTimelineSettingsStore.getState().setScrollPosition(t.scrollPosition || 0)
     const timelineWith3d = t as ProjectTimeline & { cameras?: unknown[]; lights?: unknown[] }
     useTimelineSettingsStore

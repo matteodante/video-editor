@@ -75,6 +75,9 @@ function itemsAfterInsert(command: InsertEdit): unknown[] {
 interface SessionDoc {
   tracks: unknown[]
   items: unknown[]
+  inPoint?: number | null
+  outPoint?: number | null
+  autoMark?: 'in' | 'out' | null
 }
 
 /**
@@ -123,7 +126,7 @@ function installSession(
       JSON.stringify({
         schemaVersion: '2.1',
         metadata: { width: 256, height: 144, fps: 30 },
-        timeline: { tracks: current.tracks, items: current.items, transitions: [], keyframes: [] },
+        timeline: { ...current, transitions: [], keyframes: [] },
       }),
     onDelta: () => () => {},
   } as unknown as SessionBridge
@@ -427,6 +430,16 @@ describe('source monitor edits', () => {
           ],
         },
         (command, doc) => {
+          if (command.op === 'setTimelineInOut') {
+            const next = { ...doc } as Record<string, unknown>
+            if (command.in_point != null) next.inPoint = command.in_point
+            else delete next.inPoint
+            if (command.out_point != null) next.outPoint = command.out_point
+            else delete next.outPoint
+            if (command.auto_mark != null) next.autoMark = command.auto_mark
+            else delete next.autoMark
+            return next as unknown as typeof doc
+          }
           if (command.op !== 'insertEdit') throw new Error(`unexpected ${command.op}`)
           return rippleInsert(command, doc)
         },
@@ -443,8 +456,9 @@ describe('source monitor edits', () => {
       expect(useMarkersStore.getState()).toMatchObject({ inPoint: 100, outPoint: 300, autoMark: 'out' })
       await performInsertEdit()
 
-      expect(sent).toHaveLength(2)
-      for (const { command } of sent) {
+      const inserts = sent.filter(({ command }) => command.op === 'insertEdit')
+      expect(inserts).toHaveLength(2)
+      for (const { command } of inserts) {
         expect(command).toMatchObject({ op: 'insertEdit', record_in: 100, source: { sourceIn: 10, sourceOut: 40 } })
         expect(command).not.toHaveProperty('record_out')
         expect(command).not.toHaveProperty('fit')
@@ -459,8 +473,9 @@ describe('source monitor edits', () => {
 
       await performInsertEdit()
 
-      expect(sent).toHaveLength(1)
-      const command = sent[0]!.command as InsertEdit
+      const inserts = sent.filter(({ command }) => command.op === 'insertEdit')
+      expect(inserts).toHaveLength(1)
+      const command = inserts[0]!.command as InsertEdit
       expect(command).toMatchObject({ record_out: 600, source: { sourceIn: 100, sourceOut: 250 } })
       expect(command).not.toHaveProperty('record_in')
       expect(command).not.toHaveProperty('fit')

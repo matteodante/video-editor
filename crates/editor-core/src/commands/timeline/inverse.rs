@@ -428,6 +428,15 @@ pub(in crate::commands) fn apply_inverse(
                 Vec::new(),
             ))
         }
+        InverseOp::RestoreUiMeta { composition_id } => {
+            let _ = timeline_mut(project, composition_id.as_deref())?;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Metadata,
+                Vec::new(),
+            ))
+        }
         _ => Err(SessionError::Invalid {
             reason: "unsupported timeline inverse op".into(),
         }),

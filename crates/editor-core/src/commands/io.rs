@@ -136,6 +136,13 @@ fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
         ("busAudioEqJson", "bus_audio_eq_json"),
         ("keyframesJson", "keyframes_json"),
         ("effectsJson", "effects_json"),
+        ("inPoint", "in_point"),
+        ("outPoint", "out_point"),
+        ("autoMark", "auto_mark"),
+        (
+            "separatedVectorPropertiesJson",
+            "separated_vector_properties_json",
+        ),
         ("crossScope", "cross_scope"),
     ];
     FIELD_ALIASES

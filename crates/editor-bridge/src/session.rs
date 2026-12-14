@@ -414,6 +414,32 @@ impl EngineSession {
     }
 
     #[napi]
+    pub fn set_item_extension_overlay(
+        &self,
+        composition_id: Option<String>,
+        item_id: String,
+        key: String,
+        value_json: Option<String>,
+    ) -> Result<()> {
+        stack_guard::run_with_safe_stack(move || {
+            let mut guard = self
+                .api
+                .lock()
+                .map_err(|_| Error::from_reason("session lock poisoned"))?;
+            let api = guard
+                .as_mut()
+                .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+            api.set_item_extension_overlay(
+                composition_id.as_deref(),
+                &item_id,
+                &key,
+                value_json.as_deref(),
+            )
+            .map_err(reason)
+        })
+    }
+
+    #[napi]
     pub fn save_project(
         &self,
         destination: String,

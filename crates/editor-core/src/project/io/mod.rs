@@ -7,6 +7,8 @@ mod properties;
 mod read;
 mod templates;
 mod text_shape;
+mod ui_meta_io;
+mod ui_meta_patch;
 mod write;
 
 #[cfg(test)]
@@ -35,4 +37,13 @@ pub(crate) use read::{
 pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
 pub use templates::{TEMPLATE_PACKAGE_FORMAT, parse_template_package, template_package_to_json};
 pub use text_shape::parse_text_motion_json;
+pub(crate) use ui_meta_io::{
+    extract_ui_meta_from_project_json, save_session_project_json, serialize_session_project,
+    validate_extension_overlay,
+};
+pub(crate) use ui_meta_patch::{
+    apply_set_ui_meta, update_ui_meta_from_composition_json, update_ui_meta_from_insert_items_json,
+    update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
+    update_ui_meta_from_tracks_json, validate_set_ui_meta,
+};
 pub use write::serialize_project;

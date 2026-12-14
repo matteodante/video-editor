@@ -191,6 +191,12 @@ export interface SessionStoreActions {
     uiMetadataJson?: string,
     expectedBaseRevision?: number,
   ) => Promise<number | null>
+  setItemExtensionOverlay: (
+    compositionId: string | null | undefined,
+    itemId: string,
+    key: string,
+    valueJson: string | null,
+  ) => Promise<void>
   setJournalPath: (journalPath: string | null) => void
   openSessionForProject: (
     projectId: string,

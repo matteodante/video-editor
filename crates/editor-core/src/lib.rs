@@ -43,3 +43,4 @@ pub mod track;
 pub mod transcript;
 pub mod transforms;
 pub mod transitions;
+pub mod ui_meta;

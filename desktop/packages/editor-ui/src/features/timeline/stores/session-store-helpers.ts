@@ -257,6 +257,30 @@ export function sameMarkerInOut(a: UiMarkerInOutSnapshot, b: UiMarkerInOutSnapsh
   )
 }
 
+function commandContainsOp(command: EditorCommand, op: 'setMarkers' | 'setTimelineInOut'): boolean {
+  if (command.op === op) return true
+  if (command.op === 'batch') return command.commands.some((sub) => commandContainsOp(sub, op))
+  return false
+}
+
+export function needsUiCompanionForCommand(
+  command: EditorCommand,
+  before: UiMarkerInOutSnapshot,
+  after: UiMarkerInOutSnapshot,
+  rustSessionOpen: boolean,
+): boolean {
+  const markersChanged = JSON.stringify(before.markers) !== JSON.stringify(after.markers)
+  const inOutChanged =
+    before.inPoint !== after.inPoint ||
+    before.outPoint !== after.outPoint ||
+    before.autoMark !== after.autoMark
+  if (!markersChanged && !inOutChanged) return false
+  if (!rustSessionOpen) return true
+  if (markersChanged && !commandContainsOp(command, 'setMarkers')) return true
+  if (inOutChanged && !commandContainsOp(command, 'setTimelineInOut')) return true
+  return false
+}
+
 export function applyMarkerInOutSnapshot(snap: UiMarkerInOutSnapshot): void {
   const m = useMarkersStore.getState()
   m.setMarkers(snap.markers.map((marker) => ({ ...marker })))

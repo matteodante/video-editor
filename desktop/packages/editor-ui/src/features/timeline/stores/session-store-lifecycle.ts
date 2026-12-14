@@ -7,6 +7,7 @@ import { formatTimelineCommandLabel } from './commands/labels'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import {
   captureUiDisplayMeta,
+  resetRuntimeMediaOverlay,
   type CanonicalProjectDoc,
 } from './session-projection'
 import { sessionRefusalReason } from './session-refusal'
@@ -50,6 +51,7 @@ interface SessionLifecycleBundle {
     | 'onSessionDelta'
     | 'onSessionRecovered'
     | 'saveSession'
+    | 'setItemExtensionOverlay'
     | 'setJournalPath'
     | 'openSessionForProject'
     | 'checkJournalForProject'
@@ -312,6 +314,20 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
         if (!runtime.projectionStale) runtime.lastProjectedRevision = rev
         set({ revision: rev })
         return rev
+      })
+    },
+
+    setItemExtensionOverlay: async (compositionId, itemId, key, valueJson) => {
+      const bridge = getSessionBridge()
+      if (!bridge?.setItemExtensionOverlay) return
+      const overlayGen = runtime.sessionGeneration
+      await enqueueBridgeTask(async () => {
+        if (overlayGen !== runtime.sessionGeneration || !get().sessionOpen) return
+        try {
+          await bridge.setItemExtensionOverlay!(compositionId ?? null, itemId, key, valueJson)
+        } catch (err) {
+          console.warn('[useSessionStore] setItemExtensionOverlay failed:', err)
+        }
       })
     },
 
@@ -665,6 +681,7 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
     },
 
     resetSession: () => {
+      resetRuntimeMediaOverlay()
       runtime.sessionGeneration += 1
       const bridge = getSessionBridge()
       if (bridge?.closeSession && get().sessionOpen) {

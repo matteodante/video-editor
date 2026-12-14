@@ -304,4 +304,78 @@ describe('shadowRemoval runtime metadata across session projection', () => {
     expect(afterReload.shadowRemoval?.pieces[0]?.src).toBeUndefined()
     expect(buildCanonicalProjectSnapshot()?.timeline.items[0]?.shadowRemoval?.pending).toBeUndefined()
   })
+
+  it('projects Rust-authoritative UI metadata directly without requiring displayMeta', () => {
+    const richRustDoc = JSON.stringify({
+      schemaVersion: '2.1',
+      revision: 4,
+      id: 'proj-shadow',
+      name: 'Rust Authoritative',
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+      timeline: {
+        inPoint: 12,
+        outPoint: 48,
+        autoMark: 'out',
+        markers: [{ id: 'mk-1', frame: 24, label: 'Drop', color: '#ff0000' }],
+        separatedVectorProperties: { 'clip-1': ['position'] },
+        tracks: [
+          {
+            id: 't1',
+            name: 'Hero Video',
+            kind: 'video',
+            height: 92,
+            color: '#22c55e',
+            order: 0,
+            visible: true,
+          },
+        ],
+        items: [makeClip({ label: 'Rust Label' })],
+        transitions: [],
+        keyframes: [],
+        compositions: [
+          {
+            id: 'comp-ui',
+            name: 'Lower Third',
+            editorKind: 'composite-2d',
+            fps: 30,
+            width: 1920,
+            height: 1080,
+            durationInFrames: 90,
+            inPoint: 4,
+            outPoint: 40,
+            markers: [{ id: 'cm-1', frame: 10, label: 'Cue', color: '#00ff00' }],
+            tracks: [{ id: 'ct1', name: 'Comp V1', kind: 'video', height: 92, order: 0, visible: true }],
+            items: [],
+            transitions: [],
+            keyframes: [],
+          },
+        ],
+      },
+    })
+
+    projectSessionJsonToStores(richRustDoc, null)
+    expect(useItemsStore.getState().tracks[0]).toMatchObject({
+      id: 't1',
+      name: 'Hero Video',
+      kind: 'video',
+      color: '#22c55e',
+    })
+    expect(useCompositionsStore.getState().compositions[0]).toMatchObject({
+      id: 'comp-ui',
+      name: 'Lower Third',
+      editorKind: 'composite-2d',
+      inPoint: 4,
+      outPoint: 40,
+      markers: [{ id: 'cm-1', frame: 10, label: 'Cue', color: '#00ff00' }],
+    })
+    expect(useCompositionsStore.getState().compositions[0]?.tracks[0]?.height).toBe(92)
+    expect(useItemsStore.getState().itemById['clip-1']?.label).toBe('Rust Label')
+    expect(useTimelineSettingsStore.getState().fps).toBe(30)
+    const snap = buildCanonicalProjectSnapshot()!
+    expect(snap.timeline.inPoint).toBe(12)
+    expect(snap.timeline.outPoint).toBe(48)
+    expect(snap.timeline.autoMark).toBe('out')
+    expect(snap.timeline.markers?.[0]?.label).toBe('Drop')
+    expect(snap.timeline.separatedVectorProperties).toEqual({ 'clip-1': ['position'] })
+  })
 })

@@ -9,8 +9,8 @@ use super::super::{
 };
 use super::audio::{audio_ducking_from_value, audio_eq_from_item_map, audio_item, channel_map};
 use super::helpers::{
-    flag, number, object, opt_metadata, parse_mask_vertices, required_number, string,
-    warn_unknown_keys, whole_frames,
+    LOTTIE_ITEM_KEYS, flag, number, object, opt_metadata, parse_mask_vertices, required_number,
+    string, warn_unknown_keys, whole_frames,
 };
 use super::keyframes::{parse_motion_layers_with_warnings, parse_motion_modifiers_with_warnings};
 use super::properties::{
@@ -62,6 +62,7 @@ const ITEM_KEYS: &[&str] = &[
     "livePreview",
     "metadata",
     "trackMatte",
+    "transcriptCaptions",
 ];
 
 const IMAGE_ITEM_KEYS: &[&str] = &["speed"];
@@ -119,24 +120,6 @@ const VIDEO_ITEM_KEYS: &[&str] = &[
     "motionBlur",
     "shadowRemoval",
     "audioChannelMap",
-];
-
-const LOTTIE_ITEM_KEYS: &[&str] = &[
-    "src",
-    "thumbnailUrl",
-    "frameRate",
-    "totalFrames",
-    "loop",
-    "reversed",
-    "loopMode",
-    "segmentStart",
-    "segmentEnd",
-    "speed",
-    "animationId",
-    "themeId",
-    "textOverrides",
-    "colorOverrides",
-    "slotOverrides",
 ];
 
 const GLTF_ITEM_KEYS: &[&str] = &[

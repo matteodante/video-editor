@@ -1,0 +1,492 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::project::{Project, Timeline};
+
+pub type ScopedId = (Option<String>, String);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EnvelopeTimestamp {
+    Int(i64),
+    Text(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProjectEnvelopeMeta {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub created_at: Option<EnvelopeTimestamp>,
+    pub updated_at: Option<EnvelopeTimestamp>,
+    pub duration: Option<f64>,
+    pub thumbnail_id: Option<String>,
+}
+
+impl ProjectEnvelopeMeta {
+    pub fn is_empty(&self) -> bool {
+        self.id.is_none()
+            && self.name.is_none()
+            && self.description.is_none()
+            && self.created_at.is_none()
+            && self.updated_at.is_none()
+            && self.duration.is_none()
+            && self.thumbnail_id.is_none()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrackDisplayMeta {
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub height: Option<f64>,
+    pub color: Option<String>,
+    pub is_group: Option<bool>,
+    pub is_collapsed: Option<bool>,
+    pub parent_track_id: Option<String>,
+}
+
+impl TrackDisplayMeta {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.kind.is_none()
+            && self.height.is_none()
+            && self.color.is_none()
+            && self.is_group.is_none()
+            && self.is_collapsed.is_none()
+            && self.parent_track_id.is_none()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ItemDisplayMeta {
+    pub label: Option<String>,
+    pub source_duration: Option<f64>,
+    pub transcript_captions_json: Option<String>,
+}
+
+impl ItemDisplayMeta {
+    pub fn is_empty(&self) -> bool {
+        self.label.is_none()
+            && self.source_duration.is_none()
+            && self.transcript_captions_json.is_none()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TimelineInOutMeta {
+    pub in_point: Option<i64>,
+    pub out_point: Option<i64>,
+    pub auto_mark: Option<String>,
+}
+
+impl TimelineInOutMeta {
+    pub fn is_empty(&self) -> bool {
+        self.in_point.is_none() && self.out_point.is_none() && self.auto_mark.is_none()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompositionDisplayMeta {
+    pub name: Option<String>,
+    pub editor_kind: Option<String>,
+    pub in_out: TimelineInOutMeta,
+}
+
+impl CompositionDisplayMeta {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.editor_kind.is_none() && self.in_out.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionUiMeta {
+    pub envelope: ProjectEnvelopeMeta,
+    pub root_in_out: TimelineInOutMeta,
+    pub tracks: BTreeMap<ScopedId, TrackDisplayMeta>,
+    pub items: BTreeMap<ScopedId, ItemDisplayMeta>,
+    pub compositions: BTreeMap<String, CompositionDisplayMeta>,
+    pub separated_vector_properties: BTreeMap<ScopedId, Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UiMetaDiff {
+    pub envelope: Option<ProjectEnvelopeMeta>,
+    pub root_in_out: Option<TimelineInOutMeta>,
+    pub tracks: Vec<(ScopedId, Option<TrackDisplayMeta>)>,
+    pub items: Vec<(ScopedId, Option<ItemDisplayMeta>)>,
+    pub compositions: Vec<(String, Option<CompositionDisplayMeta>)>,
+    pub separated_vector_properties: Vec<(ScopedId, Option<Vec<String>>)>,
+}
+
+impl UiMetaDiff {
+    pub fn is_empty(&self) -> bool {
+        self.envelope.is_none()
+            && self.root_in_out.is_none()
+            && self.tracks.is_empty()
+            && self.items.is_empty()
+            && self.compositions.is_empty()
+            && self.separated_vector_properties.is_empty()
+    }
+}
+
+impl SessionUiMeta {
+    pub fn is_empty(&self) -> bool {
+        self.envelope.is_empty()
+            && self.root_in_out.is_empty()
+            && self.tracks.is_empty()
+            && self.items.is_empty()
+            && self.compositions.is_empty()
+            && self.separated_vector_properties.is_empty()
+    }
+
+    pub fn set_in_out(
+        &mut self,
+        comp_id: Option<&str>,
+        in_point: Option<i64>,
+        out_point: Option<i64>,
+        auto_mark: Option<String>,
+    ) {
+        let next = TimelineInOutMeta {
+            in_point,
+            out_point,
+            auto_mark,
+        };
+        match comp_id {
+            None => self.root_in_out = next,
+            Some(cid) => {
+                let entry = self.compositions.entry(cid.to_owned()).or_default();
+                entry.in_out = next;
+                if entry.is_empty() {
+                    self.compositions.remove(cid);
+                }
+            }
+        }
+    }
+
+    pub fn in_out(&self, comp_id: Option<&str>) -> TimelineInOutMeta {
+        match comp_id {
+            None => self.root_in_out.clone(),
+            Some(cid) => self
+                .compositions
+                .get(cid)
+                .map(|c| c.in_out.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub fn set_separated_vector_properties(
+        &mut self,
+        comp_id: Option<&str>,
+        item_id: &str,
+        props: Vec<String>,
+    ) {
+        let key = (comp_id.map(str::to_owned), item_id.to_owned());
+        let mut deduped = Vec::new();
+        for p in props {
+            if !p.is_empty() && !deduped.contains(&p) {
+                deduped.push(p);
+            }
+        }
+        if deduped.is_empty() {
+            self.separated_vector_properties.remove(&key);
+        } else {
+            self.separated_vector_properties.insert(key, deduped);
+        }
+    }
+
+    pub fn clear_separated_vector_property(
+        &mut self,
+        comp_id: Option<&str>,
+        item_id: &str,
+        prop: &str,
+    ) {
+        let key = (comp_id.map(str::to_owned), item_id.to_owned());
+        if let Some(list) = self.separated_vector_properties.get_mut(&key) {
+            list.retain(|p| p != prop);
+            if list.is_empty() {
+                self.separated_vector_properties.remove(&key);
+            }
+        }
+    }
+
+    pub fn clone_for_split(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
+        if source_id == new_id {
+            return;
+        }
+        let scope = comp_id.map(str::to_owned);
+        let src_key = (scope.clone(), source_id.to_owned());
+        let dst_key = (scope, new_id.to_owned());
+        if let Some(src_meta) = self.items.get(&src_key) {
+            let cloned = ItemDisplayMeta {
+                label: src_meta.label.clone(),
+                source_duration: src_meta.source_duration,
+                transcript_captions_json: None,
+            };
+            if !cloned.is_empty() {
+                self.items.insert(dst_key.clone(), cloned);
+            }
+        }
+        if let Some(sep) = self.separated_vector_properties.get(&src_key).cloned() {
+            self.separated_vector_properties.insert(dst_key, sep);
+        }
+    }
+
+    pub fn clone_for_duplicate(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
+        if source_id == new_id {
+            return;
+        }
+        let scope = comp_id.map(str::to_owned);
+        let src_key = (scope.clone(), source_id.to_owned());
+        let dst_key = (scope, new_id.to_owned());
+        if let Some(src_meta) = self.items.get(&src_key).cloned()
+            && !src_meta.is_empty()
+        {
+            self.items.insert(dst_key.clone(), src_meta);
+        }
+        if let Some(sep) = self.separated_vector_properties.get(&src_key).cloned() {
+            self.separated_vector_properties.insert(dst_key, sep);
+        }
+    }
+
+    pub fn inherit_by_origin(&mut self, comp_id: Option<&str>, project: &Project) {
+        let Some(tl) = timeline_ref(project, comp_id) else {
+            return;
+        };
+        let scope = comp_id.map(str::to_owned);
+        let mut by_origin_meta: BTreeMap<&str, ItemDisplayMeta> = BTreeMap::new();
+        let mut by_origin_sep: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (id, origin) in timeline_item_origins(tl) {
+            let key = (scope.clone(), id.to_owned());
+            if let Some(meta) = self.items.get(&key) {
+                let carried = ItemDisplayMeta {
+                    label: meta.label.clone(),
+                    source_duration: meta.source_duration,
+                    transcript_captions_json: None,
+                };
+                if !carried.is_empty() {
+                    by_origin_meta.entry(id).or_insert_with(|| carried.clone());
+                    if let Some(orig) = origin {
+                        by_origin_meta.entry(orig).or_insert(carried);
+                    }
+                }
+            }
+            if let Some(sep) = self.separated_vector_properties.get(&key) {
+                by_origin_sep.entry(id).or_insert_with(|| sep.clone());
+                if let Some(orig) = origin {
+                    by_origin_sep.entry(orig).or_insert_with(|| sep.clone());
+                }
+            }
+        }
+        for (id, origin) in timeline_item_origins(tl) {
+            let Some(orig) = origin else { continue };
+            let key = (scope.clone(), id.to_owned());
+            if !self.items.contains_key(&key)
+                && let Some(meta) = by_origin_meta.get(orig)
+            {
+                self.items.insert(key.clone(), meta.clone());
+            }
+            if !self.separated_vector_properties.contains_key(&key)
+                && let Some(sep) = by_origin_sep.get(orig)
+            {
+                self.separated_vector_properties.insert(key, sep.clone());
+            }
+        }
+    }
+
+    pub fn prune_missing(&mut self, project: &Project) {
+        self.compositions
+            .retain(|cid, meta| project.compositions.contains_key(cid) && !meta.is_empty());
+        self.tracks.retain(|(comp_id, track_id), meta| {
+            !meta.is_empty()
+                && timeline_ref(project, comp_id.as_deref())
+                    .is_some_and(|tl| tl.tracks.iter().any(|t| t.id == *track_id))
+        });
+        self.items.retain(|(comp_id, item_id), meta| {
+            !meta.is_empty() && item_exists_in_project(project, comp_id.as_deref(), item_id)
+        });
+        self.separated_vector_properties
+            .retain(|(comp_id, item_id), props| {
+                !props.is_empty() && item_exists_in_project(project, comp_id.as_deref(), item_id)
+            });
+    }
+
+    pub fn diff_to_revert(&self, before: &SessionUiMeta) -> Option<Box<UiMetaDiff>> {
+        let mut diff = UiMetaDiff::default();
+        if self.envelope != before.envelope {
+            diff.envelope = Some(before.envelope.clone());
+        }
+        if self.root_in_out != before.root_in_out {
+            diff.root_in_out = Some(before.root_in_out.clone());
+        }
+        diff_map(&self.tracks, &before.tracks, &mut diff.tracks);
+        diff_map(&self.items, &before.items, &mut diff.items);
+        diff_map(
+            &self.compositions,
+            &before.compositions,
+            &mut diff.compositions,
+        );
+        diff_map(
+            &self.separated_vector_properties,
+            &before.separated_vector_properties,
+            &mut diff.separated_vector_properties,
+        );
+        if diff.is_empty() {
+            None
+        } else {
+            Some(Box::new(diff))
+        }
+    }
+
+    pub fn apply_diff(&mut self, diff: &UiMetaDiff) {
+        if let Some(env) = &diff.envelope {
+            self.envelope = env.clone();
+        }
+        if let Some(in_out) = &diff.root_in_out {
+            self.root_in_out = in_out.clone();
+        }
+        apply_map_diff(&mut self.tracks, &diff.tracks);
+        apply_map_diff(&mut self.items, &diff.items);
+        apply_map_diff(&mut self.compositions, &diff.compositions);
+        apply_map_diff(
+            &mut self.separated_vector_properties,
+            &diff.separated_vector_properties,
+        );
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OverlayEntry {
+    Set(String),
+    Cleared,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExtensionOverlayMap {
+    entries: BTreeMap<(ScopedId, String), OverlayEntry>,
+}
+
+impl ExtensionOverlayMap {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn entries(&self) -> &BTreeMap<(ScopedId, String), OverlayEntry> {
+        &self.entries
+    }
+
+    pub fn set(
+        &mut self,
+        comp_id: Option<&str>,
+        item_id: &str,
+        key: &str,
+        value_json: Option<String>,
+    ) -> bool {
+        let scope_id = (comp_id.map(str::to_owned), item_id.to_owned());
+        let full_key = (scope_id.clone(), key.to_owned());
+        let next = match value_json {
+            Some(raw) => OverlayEntry::Set(raw),
+            None => OverlayEntry::Cleared,
+        };
+        if self.entries.get(&full_key) == Some(&next) {
+            return false;
+        }
+        if matches!(next, OverlayEntry::Cleared) {
+            let child_prefix = format!("{key}.");
+            self.entries
+                .retain(|(sid, k), _| !(sid == &scope_id && k.starts_with(&child_prefix)));
+        }
+        self.entries.insert(full_key, next);
+        true
+    }
+
+    pub fn clear_prefix(&mut self, comp_id: Option<&str>, item_id: &str, prefix: &str) {
+        let scope_id = (comp_id.map(str::to_owned), item_id.to_owned());
+        let dot_prefix = format!("{prefix}.");
+        self.entries.retain(|(sid, k), _| {
+            !(sid == &scope_id && (k == prefix || k.starts_with(&dot_prefix)))
+        });
+    }
+
+    pub fn prune_missing(&mut self, project: &Project) {
+        self.entries.retain(|((comp_id, item_id), _), _| {
+            item_exists_in_project(project, comp_id.as_deref(), item_id)
+        });
+    }
+
+    pub fn overlays_for_item(
+        &self,
+        comp_id: Option<&str>,
+        item_id: &str,
+    ) -> Vec<(&str, &OverlayEntry)> {
+        self.entries
+            .iter()
+            .filter_map(|(((cid, iid), key), entry)| {
+                (cid.as_deref() == comp_id && iid == item_id).then_some((key.as_str(), entry))
+            })
+            .collect()
+    }
+}
+
+pub fn item_exists_in_project(project: &Project, comp_id: Option<&str>, item_id: &str) -> bool {
+    let Some(tl) = timeline_ref(project, comp_id) else {
+        return false;
+    };
+    tl.layers.iter().any(|l| l.id == item_id)
+        || tl.masks.iter().any(|m| m.id == item_id)
+        || tl.controllers.iter().any(|c| c.id == item_id)
+        || tl.adjustments.iter().any(|a| a.id == item_id)
+        || tl.audio.iter().any(|a| a.id == item_id)
+}
+
+pub fn track_exists_in_project(project: &Project, comp_id: Option<&str>, track_id: &str) -> bool {
+    timeline_ref(project, comp_id).is_some_and(|tl| tl.tracks.iter().any(|t| t.id == track_id))
+}
+
+fn timeline_ref<'a>(project: &'a Project, comp_id: Option<&str>) -> Option<&'a Timeline> {
+    match comp_id {
+        None => Some(&project.timeline),
+        Some(cid) => project.compositions.get(cid).map(|c| &c.timeline),
+    }
+}
+
+fn timeline_item_origins(tl: &Timeline) -> Vec<(&str, Option<&str>)> {
+    let mut out = Vec::with_capacity(tl.layers.len() + tl.audio.len());
+    for l in &tl.layers {
+        out.push((l.id.as_str(), l.origin_id.as_deref()));
+    }
+    for a in &tl.audio {
+        out.push((a.id.as_str(), a.origin_id.as_deref()));
+    }
+    out
+}
+
+fn diff_map<K, V>(after: &BTreeMap<K, V>, before: &BTreeMap<K, V>, out: &mut Vec<(K, Option<V>)>)
+where
+    K: Ord + Clone,
+    V: PartialEq + Clone,
+{
+    let keys: BTreeSet<&K> = after.keys().chain(before.keys()).collect();
+    for key in keys {
+        let a = after.get(key);
+        let b = before.get(key);
+        if a != b {
+            out.push((key.clone(), b.cloned()));
+        }
+    }
+}
+
+fn apply_map_diff<K, V>(map: &mut BTreeMap<K, V>, diff: &[(K, Option<V>)])
+where
+    K: Ord + Clone,
+    V: Clone,
+{
+    for (key, old) in diff {
+        match old {
+            Some(val) => {
+                map.insert(key.clone(), val.clone());
+            }
+            None => {
+                map.remove(key);
+            }
+        }
+    }
+}

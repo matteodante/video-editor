@@ -661,6 +661,21 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
           : {}),
       }
       if (cmd.master_bus_db != null) after.timeline.masterBusDb = cmd.master_bus_db
+    } else if (cmd.op === 'setTimelineInOut') {
+      const scope = getScope()
+      if (scope) {
+        if (cmd.in_point != null) scope.inPoint = cmd.in_point
+        else delete scope.inPoint
+        if (cmd.out_point != null) scope.outPoint = cmd.out_point
+        else delete scope.outPoint
+        if (cmd.auto_mark != null) scope.autoMark = cmd.auto_mark
+        else delete scope.autoMark
+      }
+    } else if (cmd.op === 'setUiMeta') {
+      const scope = getScope()
+      if (scope && cmd.separated_vector_properties_json) {
+        scope.separatedVectorProperties = JSON.parse(cmd.separated_vector_properties_json)
+      }
     }
     return after
   }
@@ -746,6 +761,23 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
     recoverJournal: async () => rev,
     discardJournal: async () => true,
     closeSession: async () => undefined,
+    setItemExtensionOverlay: async (compositionId, itemId, key, valueJson) => {
+      const scope = compositionId
+        ? (currentDoc.timeline.compositions?.find((c) => c.id === compositionId) as Record<string, unknown> | undefined)
+        : (currentDoc.timeline as Record<string, unknown>)
+      const item = (scope?.items as Array<Record<string, unknown>> | undefined)?.find((i) => i.id === itemId)
+      if (!item) throw new Error(`item \`${itemId}\` not found`)
+      const parts = key.split('.')
+      let cur: Record<string, unknown> = item
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const seg = parts[i]!
+        if (!cur[seg] || typeof cur[seg] !== 'object') cur[seg] = {}
+        cur = cur[seg] as Record<string, unknown>
+      }
+      const leaf = parts[parts.length - 1]!
+      if (valueJson === null) delete cur[leaf]
+      else cur[leaf] = JSON.parse(valueJson)
+    },
     onDelta: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

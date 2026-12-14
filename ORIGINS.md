@@ -27,7 +27,9 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/commands/timeline/` | `v2` | timeline track, layer, split, trim, transform, and transition commands, inverse undo/redo handlers, and unit tests (`mod.rs`, `exec.rs`, `inverse.rs`, `items.rs`, `split.rs`, `transitions.rs`, `tests.rs`) |
 | `crates/editor-core/tests/mixer_commands.rs` | `v2` | the mixer commands end to end: buses, sends, undo, automation, multichannel clip mapping |
 | `crates/editor-core/tests/schema_roundtrip.rs` | `v2` | schema `2.1` full item/property round-trip through `patchItems`, `Session::to_json`, `Project::parse`, undo/redo, and structure-command timeline invariant enforcement |
+| `crates/editor-core/tests/ui_meta_session.rs` | `v2` | `SessionUiMeta`, `SetTimelineInOut`, `SetUiMeta`, split/duplicate/delete syncing, and non-undoable `set_item_extension_overlay` tests |
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
+| `crates/editor-core/src/ui_meta.rs` | `v2` | typed `SessionUiMeta`, compact `UiMetaDiff`, and non-undoable `ExtensionOverlayMap` owned by `Session` |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
 | `crates/editor-core/src/audio/mixer.rs` | `v2` | the mixer's routing graph of root tracks and submix buses: outputs, pre/post-fader sends, balance pan law, automation lane cursor, touch recording and thinning |
@@ -224,6 +226,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/shared/projects/migrations/canonical-keyframes.ts` | `v2` | lossless converter between UI keyframes and canonical `2.1` keyframe lanes |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
+| `desktop/packages/editor-ui/src/features/timeline/stores/runtime-media-overlay.ts` | `v2` | ephemeral renderer-only media URL and extension overlay projection helpers |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-shadow.test.ts` | `v2` | unit tests verifying runtime shadow overlay reconciliation across Rust session projections |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store-types.ts` | `v2` | Rust `Session` store state/action interfaces, error classes, and runtime container types |

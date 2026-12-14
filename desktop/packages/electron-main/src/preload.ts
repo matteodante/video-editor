@@ -241,6 +241,7 @@ import {
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
   SESSION_SAVE_PROJECT_CHANNEL,
+  SESSION_SET_ITEM_EXTENSION_OVERLAY_CHANNEL,
   SESSION_SNAPSHOT_CHANNEL,
   SESSION_UNDO_CHANNEL,
   SHELL_OPEN_EXTERNAL_CHANNEL,
@@ -648,37 +649,33 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
             JSON.stringify({ op: 'templatePackage', compositionId, name }),
           )) as string,
         ) as string,
-      saveProject: (
-        destination: string,
-        uiMetadataJson?: string,
-        expectedBaseRevision?: number,
+      setItemExtensionOverlay: (
+        compositionId: string | null | undefined,
+        itemId: string,
+        key: string,
+        valueJson: string | null,
       ) =>
-        (
-          ipcRenderer.invoke(
-            SESSION_SAVE_PROJECT_CHANNEL,
-            destination,
-            uiMetadataJson,
-            expectedBaseRevision,
-          ) as Promise<number>
-        ).catch((err) => {
-          throw classifySessionError(err)
-        }),
+        (ipcRenderer.invoke(SESSION_SET_ITEM_EXTENSION_OVERLAY_CHANNEL, compositionId ?? null, itemId, key, valueJson ?? null) as Promise<void>).catch(
+          (err) => { throw classifySessionError(err) },
+        ),
+      saveProject: (destination: string, uiMetadataJson?: string, expectedBaseRevision?: number) =>
+        (ipcRenderer.invoke(SESSION_SAVE_PROJECT_CHANNEL, destination, uiMetadataJson, expectedBaseRevision) as Promise<number>).catch(
+          (err) => { throw classifySessionError(err) },
+        ),
       openWithJournal: (projectJson: string, journalPath: string, media?: Record<string, string>) =>
         (ipcRenderer.invoke(SESSION_OPEN_WITH_JOURNAL_CHANNEL, projectJson, journalPath, media) as Promise<number>).catch(
-          (err) => {
-            throw classifySessionError(err)
-          },
+          (err) => { throw classifySessionError(err) },
         ),
       checkJournal: (journalPath: string) =>
         ipcRenderer.invoke(SESSION_CHECK_JOURNAL_CHANNEL, journalPath) as Promise<JournalStatus>,
       recoverJournal: (journalPath: string, media?: Record<string, string>) =>
-        (ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_CHANNEL, journalPath, media) as Promise<number>).catch((err) => {
-          throw classifySessionError(err)
-        }),
+        (ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_CHANNEL, journalPath, media) as Promise<number>).catch(
+          (err) => { throw classifySessionError(err) },
+        ),
       recoverJournalSnapshot: (journalPath: string) =>
-        (ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL, journalPath) as Promise<string>).catch((err) => {
-          throw classifySessionError(err)
-        }),
+        (ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL, journalPath) as Promise<string>).catch(
+          (err) => { throw classifySessionError(err) },
+        ),
       discardJournal: (journalPath: string) =>
         ipcRenderer.invoke(SESSION_DISCARD_JOURNAL_CHANNEL, journalPath) as Promise<boolean>,
       closeSession: () => ipcRenderer.invoke(SESSION_CLOSE_CHANNEL) as Promise<void>,

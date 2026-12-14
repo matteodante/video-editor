@@ -54,6 +54,7 @@ import {
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
   SESSION_SAVE_PROJECT_CHANNEL,
+  SESSION_SET_ITEM_EXTENSION_OVERLAY_CHANNEL,
   SESSION_SNAPSHOT_CHANNEL,
   SESSION_UNDO_CHANNEL,
   STOP_CHANNEL,
@@ -629,31 +630,28 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     ipcMain.handle(ENGINE_START_AUDIO_CHANNEL, (_e, request: number, fromFrame?: number) => {
       host?.startAudio(request, fromFrame)
     })
-    ipcMain.handle(ENGINE_RAM_PREVIEW_CHANNEL, async (_e, from: number, end?: number, request?: number) => {
-      return (await host?.ramPreview(from, end, request)) ?? 0
-    })
-    ipcMain.handle(ENGINE_CACHE_STATUS_CHANNEL, async () => {
-      if (host) return host.cacheStatus()
-      return {
-        cachedRanges: [],
-        cachedFrames: 0,
-        budgetBytes: 0,
-        usedBytes: 0,
-        active: false,
-        state: 'idle',
-        currentFrame: null,
-        rangeStart: 0,
-        rangeEnd: 0,
-        totalFrames: 0,
-        version: 0,
-      }
-    })
-    ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => {
-      await host?.clearRamCache()
-    })
-    ipcMain.handle(ENGINE_CLOSE_CHANNEL, async () => {
-      await host?.close()
-    })
+    ipcMain.handle(ENGINE_RAM_PREVIEW_CHANNEL, async (_e, from: number, end?: number, request?: number) =>
+      (await host?.ramPreview(from, end, request)) ?? 0,
+    )
+    ipcMain.handle(ENGINE_CACHE_STATUS_CHANNEL, async () =>
+      host
+        ? host.cacheStatus()
+        : {
+            cachedRanges: [],
+            cachedFrames: 0,
+            budgetBytes: 0,
+            usedBytes: 0,
+            active: false,
+            state: 'idle',
+            currentFrame: null,
+            rangeStart: 0,
+            rangeEnd: 0,
+            totalFrames: 0,
+            version: 0,
+          },
+    )
+    ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => { await host?.clearRamCache() })
+    ipcMain.handle(ENGINE_CLOSE_CHANNEL, async () => { await host?.close() })
     ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) =>
       host?.documentSnapshot(c.text, c.revision, mergeMedia(c.media)),
     )
@@ -675,13 +673,18 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.redo(compositionId)
     })
-    ipcMain.handle(SESSION_REVISION_CHANNEL, async () => {
-      return host ? host.revision() : 0
-    })
+    ipcMain.handle(SESSION_REVISION_CHANNEL, async () => (host ? host.revision() : 0))
     ipcMain.handle(SESSION_QUERY_EXPRESSION_CHANNEL, async (_e, request: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.queryExpression(String(request))
     })
+    ipcMain.handle(
+      SESSION_SET_ITEM_EXTENSION_OVERLAY_CHANNEL,
+      async (_e, compositionId: string | null | undefined, itemId: string, key: string, valueJson: string | null) => {
+        if (!host) throw new Error('EngineHost is not initialized')
+        return host.setItemExtensionOverlay(compositionId ?? null, String(itemId), String(key), valueJson ?? null)
+      },
+    )
     ipcMain.handle(SESSION_PROJECT_JSON_CHANNEL, async () => {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.projectJson()
@@ -694,44 +697,36 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       SESSION_SAVE_PROJECT_CHANNEL,
       async (_e, destination: string, uiMetadataJson?: string, expectedBaseRevision?: number) => {
         if (!host) throw new Error('EngineHost is not initialized')
-        const safeDestination = await requireWorkspaceSessionPath(destination)
-        return host.saveProject(safeDestination, uiMetadataJson, expectedBaseRevision)
+        return host.saveProject(await requireWorkspaceSessionPath(destination), uiMetadataJson, expectedBaseRevision)
       },
     )
     ipcMain.handle(
       SESSION_OPEN_WITH_JOURNAL_CHANNEL,
       async (_e, projectJson: string, journalPath: string, media?: Record<string, string>) => {
         if (!host) throw new Error('EngineHost is not initialized')
-        const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
-        return host.openWithJournal(projectJson, safeJournalPath, media ? mergeMedia(media) : undefined)
+        return host.openWithJournal(projectJson, await requireWorkspaceSessionPath(journalPath), media ? mergeMedia(media) : undefined)
       },
     )
     ipcMain.handle(SESSION_CHECK_JOURNAL_CHANNEL, async (_e, journalPath: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
-      const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
-      return host.checkJournal(safeJournalPath)
+      return host.checkJournal(await requireWorkspaceSessionPath(journalPath))
     })
     ipcMain.handle(
       SESSION_RECOVER_JOURNAL_CHANNEL,
       async (_e, journalPath: string, media?: Record<string, string>) => {
         if (!host) throw new Error('EngineHost is not initialized')
-        const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
-        return host.recoverJournal(safeJournalPath, media ? mergeMedia(media) : undefined)
+        return host.recoverJournal(await requireWorkspaceSessionPath(journalPath), media ? mergeMedia(media) : undefined)
       },
     )
     ipcMain.handle(SESSION_RECOVER_JOURNAL_SNAPSHOT_CHANNEL, async (_e, journalPath: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
-      const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
-      return host.recoverJournalSnapshot(safeJournalPath)
+      return host.recoverJournalSnapshot(await requireWorkspaceSessionPath(journalPath))
     })
     ipcMain.handle(SESSION_DISCARD_JOURNAL_CHANNEL, async (_e, journalPath: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
-      const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
-      return host.discardJournal(safeJournalPath)
+      return host.discardJournal(await requireWorkspaceSessionPath(journalPath))
     })
-    ipcMain.handle(SESSION_CLOSE_CHANNEL, async () => {
-      await host?.closeSession()
-    })
+    ipcMain.handle(SESSION_CLOSE_CHANNEL, async () => { await host?.closeSession() })
     ipcMain.handle(VIEWPORT_ATTACH_CHANNEL, async (_e, req: ViewportAttachRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.attachViewport(req.viewportKey as ViewportKey, req.width, req.height, req.ring)

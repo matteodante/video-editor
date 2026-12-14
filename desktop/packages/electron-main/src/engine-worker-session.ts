@@ -117,6 +117,18 @@ export function handleSessionMessage(
       reply({ type: 'queryExpressionResult', answer: state.session.queryExpression(String(msg.request ?? '')) })
       return true
     }
+    case 'setItemExtensionOverlay': {
+      if (!state.session || typeof state.session.setItemExtensionOverlay !== 'function') {
+        throw new Error('setItemExtensionOverlay: the engine session is not open')
+      }
+      const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
+      const itemId = String(msg.itemId ?? '')
+      const key = String(msg.key ?? '')
+      const valueJson = typeof msg.valueJson === 'string' ? msg.valueJson : undefined
+      state.session.setItemExtensionOverlay(compId, itemId, key, valueJson)
+      reply({ type: 'setItemExtensionOverlayResult' })
+      return true
+    }
     case 'saveProject': {
       const destination = String(msg.destination ?? '')
       const uiMetadataJson =

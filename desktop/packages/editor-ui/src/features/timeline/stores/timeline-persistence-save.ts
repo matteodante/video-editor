@@ -517,16 +517,11 @@ export async function saveTimeline(
     const persistenceSnapshot = captureTimelinePersistenceSnapshot()
     const rootTimeline = persistenceSnapshot.rootTimeline
 
-    const itemsState = {
-      items: rootTimeline.items,
-      tracks: rootTimeline.tracks,
-    }
+    const itemsState = { items: rootTimeline.items, tracks: rootTimeline.tracks }
     const transitionsState = { transitions: rootTimeline.transitions }
     const keyframesState = { keyframes: rootTimeline.keyframes }
     const currentFrame = persistenceSnapshot.currentFrame
-
     const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
-
     event.merge({
       itemCount: itemsState.items.length,
       trackCount: itemsState.tracks.length,
@@ -534,22 +529,15 @@ export async function saveTimeline(
       keyframeCount: keyframesState.keyframes.length,
       currentFrame,
     })
-
     const canonicalDoc = buildCanonicalProjectSnapshot()
     const liveProject = useProjectStore.getState().currentProject
     const project = await getProject(projectId)
-    if (isSaveSuperseded()) {
-      throw new TimelineSaveAbortedError(projectId)
-    }
-    if (!project) {
-      throw new Error(`Project not found: ${projectId}`)
-    }
-
+    if (isSaveSuperseded()) throw new TimelineSaveAbortedError(projectId)
+    if (!project) throw new Error(`Project not found: ${projectId}`)
     const effectiveMetadata =
       (canonicalDoc?.id === projectId ? canonicalDoc.metadata : undefined) ??
       (liveProject?.id === projectId ? liveProject.metadata : undefined) ??
       project.metadata
-
     event.merge({
       fps: effectiveMetadata?.fps,
       width: effectiveMetadata?.width,
@@ -695,6 +683,16 @@ export async function saveTimeline(
           markers: canonicalTimeline.markers ?? [],
           inPoint: canonicalTimeline.inPoint ?? null,
           outPoint: canonicalTimeline.outPoint ?? null,
+          ...(canonicalTimeline.compositions
+            ? {
+                compositions: canonicalTimeline.compositions.map((c) => ({
+                  ...c,
+                  markers: c.markers ?? [],
+                  inPoint: c.inPoint ?? null,
+                  outPoint: c.outPoint ?? null,
+                })),
+              }
+            : {}),
         },
       }
       const expectedBase =

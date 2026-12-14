@@ -99,7 +99,9 @@ fn execute_with_depth(
         | Command::SetMotionBlur { .. }
         | Command::AddTransition { .. }
         | Command::RemoveTransition { .. }
-        | Command::SetMarkers { .. } => timeline::exec(project, cmd, &mut delta)?,
+        | Command::SetMarkers { .. }
+        | Command::SetTimelineInOut { .. }
+        | Command::SetUiMeta { .. } => timeline::exec(project, cmd, &mut delta)?,
         Command::SetTracks { .. }
         | Command::InsertItems { .. }
         | Command::PatchItems { .. }
@@ -239,7 +241,8 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreMotionBlur { .. }
         | InverseOp::RemoveTransition { .. }
         | InverseOp::RestoreTransition { .. }
-        | InverseOp::RestoreMarkers { .. } => timeline::apply_inverse(project, inv, delta_command),
+        | InverseOp::RestoreMarkers { .. }
+        | InverseOp::RestoreUiMeta { .. } => timeline::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreKeyframes { .. } => keyframes::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreEffects { .. }
         | InverseOp::RestoreEffectParam { .. }

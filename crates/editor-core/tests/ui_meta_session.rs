@@ -1,0 +1,502 @@
+use editor_core::commands::{Command, DuplicateItemSpec, SessionError};
+use editor_core::project::Project;
+use editor_core::session::Session;
+use serde_json::{Value, json};
+
+fn rich_project_json() -> String {
+    r##"{
+        "schemaVersion": "2.1",
+        "id": "proj-123",
+        "name": "Aerial Cut",
+        "description": "Color graded master",
+        "createdAt": 1700000000000,
+        "updatedAt": 1700000005000,
+        "duration": 10.5,
+        "thumbnailId": "thumb-1",
+        "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000" },
+        "media": { "m-v": "/media/clip.mp4", "m-a": "/media/audio.wav" },
+        "timeline": {
+            "inPoint": 5,
+            "outPoint": 50,
+            "autoMark": "out",
+            "separatedVectorProperties": { "v1": ["position"] },
+            "tracks": [
+                {
+                    "id": "tv1",
+                    "name": "Video 1",
+                    "kind": "video",
+                    "height": 84,
+                    "color": "#3b82f6",
+                    "isGroup": false,
+                    "isCollapsed": false,
+                    "order": 0,
+                    "visible": true,
+                    "items": []
+                },
+                {
+                    "id": "ta1",
+                    "name": "Audio 1",
+                    "kind": "audio",
+                    "height": 64,
+                    "parentTrackId": "tv1",
+                    "order": 1,
+                    "visible": true,
+                    "items": []
+                }
+            ],
+            "items": [
+                {
+                    "id": "v1",
+                    "type": "video",
+                    "trackId": "tv1",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m-v",
+                    "label": "Hero Drone Shot",
+                    "sourceDuration": 120,
+                    "transcriptCaptions": { "enabled": true, "style": "clean" }
+                },
+                {
+                    "id": "a1",
+                    "type": "audio",
+                    "trackId": "ta1",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m-a",
+                    "label": "Voiceover",
+                    "sourceDuration": 240
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+                {
+                    "id": "comp-1",
+                    "name": "Title Overlay",
+                    "editorKind": "composite-2d",
+                    "fps": 30,
+                    "width": 1280,
+                    "height": 720,
+                    "durationInFrames": 90,
+                    "inPoint": 10,
+                    "outPoint": 40,
+                    "autoMark": "in",
+                    "separatedVectorProperties": { "ci1": ["scale"] },
+                    "tracks": [
+                        { "id": "ct1", "name": "Comp Track", "kind": "video", "height": 72, "order": 0, "visible": true, "items": [] }
+                    ],
+                    "items": [
+                        { "id": "ci1", "type": "image", "trackId": "ct1", "from": 0, "durationInFrames": 60, "mediaId": "m-v", "label": "Logo" }
+                    ],
+                    "transitions": [],
+                    "keyframes": []
+                }
+            ]
+        }
+    }"##
+    .to_owned()
+}
+
+#[test]
+fn session_from_json_and_to_json_roundtrip_all_ui_metadata_without_warnings() {
+    let input = rich_project_json();
+    let session = Session::from_json(&input, 1).expect("open session");
+    let out_str = session.to_json().expect("to_json");
+    let out: Value = serde_json::from_str(&out_str).expect("parse out");
+
+    assert_eq!(out["id"], "proj-123");
+    assert_eq!(out["name"], "Aerial Cut");
+    assert_eq!(out["description"], "Color graded master");
+    assert_eq!(out["createdAt"], 1700000000000i64);
+    assert_eq!(out["updatedAt"], 1700000005000i64);
+    assert_eq!(out["duration"], 10.5);
+    assert_eq!(out["thumbnailId"], "thumb-1");
+
+    assert_eq!(out["timeline"]["inPoint"], 5);
+    assert_eq!(out["timeline"]["outPoint"], 50);
+    assert_eq!(out["timeline"]["autoMark"], "out");
+    assert_eq!(
+        out["timeline"]["separatedVectorProperties"]["v1"],
+        json!(["position"])
+    );
+
+    assert_eq!(out["timeline"]["tracks"][0]["name"], "Video 1");
+    assert_eq!(out["timeline"]["tracks"][0]["kind"], "video");
+    assert_eq!(out["timeline"]["tracks"][0]["height"], 84);
+    assert_eq!(out["timeline"]["tracks"][0]["color"], "#3b82f6");
+    assert_eq!(out["timeline"]["tracks"][0]["isGroup"], false);
+    assert_eq!(out["timeline"]["tracks"][0]["isCollapsed"], false);
+    assert_eq!(out["timeline"]["tracks"][1]["kind"], "audio");
+    assert_eq!(out["timeline"]["tracks"][1]["parentTrackId"], "tv1");
+
+    assert_eq!(out["timeline"]["items"][0]["label"], "Hero Drone Shot");
+    assert_eq!(
+        out["timeline"]["items"][0]["transcriptCaptions"],
+        json!({ "enabled": true, "style": "clean" })
+    );
+    assert_eq!(out["timeline"]["items"][1]["label"], "Voiceover");
+    assert_eq!(out["timeline"]["items"][1]["sourceDuration"], 240);
+
+    let comp = &out["timeline"]["compositions"][0];
+    assert_eq!(comp["name"], "Title Overlay");
+    assert_eq!(comp["editorKind"], "composite-2d");
+    assert_eq!(comp["inPoint"], 10);
+    assert_eq!(comp["outPoint"], 40);
+    assert_eq!(comp["autoMark"], "in");
+    assert_eq!(comp["separatedVectorProperties"]["ci1"], json!(["scale"]));
+    assert_eq!(comp["tracks"][0]["name"], "Comp Track");
+    assert_eq!(comp["items"][0]["label"], "Logo");
+
+    let reparsed = Project::parse(&out_str).expect("reparse output");
+    assert!(
+        reparsed.warnings.is_empty(),
+        "unexpected parse warnings: {:?}",
+        reparsed.warnings
+    );
+}
+
+#[test]
+fn set_timeline_in_out_and_set_ui_meta_validate_and_undo_redo_cleanly() {
+    let prior = rich_project_json();
+    let mut session = Session::from_json(&prior, 1).expect("open");
+
+    let err = session
+        .apply(
+            Command::SetTimelineInOut {
+                composition_id: None,
+                in_point: Some(30),
+                out_point: Some(20),
+                auto_mark: None,
+            },
+            Some(1),
+        )
+        .expect_err("in >= out must fail");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+
+    let err = session
+        .apply(
+            Command::SetTimelineInOut {
+                composition_id: None,
+                in_point: Some(10),
+                out_point: Some(20),
+                auto_mark: Some("bogus".into()),
+            },
+            Some(1),
+        )
+        .expect_err("invalid autoMark must fail");
+    assert!(matches!(err, SessionError::Invalid { .. }));
+
+    session
+        .apply(
+            Command::SetTimelineInOut {
+                composition_id: None,
+                in_point: None,
+                out_point: None,
+                auto_mark: None,
+            },
+            Some(1),
+        )
+        .expect("clear root in/out");
+    let after_clear: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(after_clear["timeline"].get("inPoint").is_none());
+    assert!(after_clear["timeline"].get("outPoint").is_none());
+    assert!(after_clear["timeline"].get("autoMark").is_none());
+
+    let saved = session
+        .saved_project_json(Some(&prior), None)
+        .expect("save over prior");
+    let saved_val: Value = serde_json::from_str(&saved).unwrap();
+    assert!(saved_val["timeline"].get("inPoint").is_none());
+    assert!(saved_val["timeline"].get("outPoint").is_none());
+    assert!(saved_val["timeline"].get("autoMark").is_none());
+
+    session.undo(None).expect("undo clear in/out");
+    let after_undo: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert_eq!(after_undo["timeline"]["inPoint"], 5);
+    assert_eq!(after_undo["timeline"]["outPoint"], 50);
+    assert_eq!(after_undo["timeline"]["autoMark"], "out");
+
+    session.redo(None).expect("redo clear in/out");
+    let after_redo: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(after_redo["timeline"].get("inPoint").is_none());
+
+    let missing_err = session
+        .apply(
+            Command::SetUiMeta {
+                composition_id: None,
+                tracks_json: Some(r#"[{"id":"no-such-track","name":"X"}]"#.into()),
+                items_json: None,
+                composition_json: None,
+                separated_vector_properties_json: None,
+            },
+            None,
+        )
+        .expect_err("missing track must fail");
+    assert!(matches!(missing_err, SessionError::NotFound { .. }));
+
+    session
+        .apply(
+            Command::SetUiMeta {
+                composition_id: Some("comp-1".into()),
+                tracks_json: Some(r#"[{"id":"ct1","name":"Renamed Track","height":96}]"#.into()),
+                items_json: Some(r#"{"ci1":{"label":"Updated Logo"}}"#.into()),
+                composition_json: Some(r#"{"name":"Lower Third","editorKind":"sequence"}"#.into()),
+                separated_vector_properties_json: Some(r#"{"ci1":["position","scale"]}"#.into()),
+            },
+            None,
+        )
+        .expect("apply setUiMeta on comp-1");
+    let updated: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let comp = &updated["timeline"]["compositions"][0];
+    assert_eq!(comp["name"], "Lower Third");
+    assert_eq!(comp["editorKind"], "sequence");
+    assert_eq!(comp["tracks"][0]["name"], "Renamed Track");
+    assert_eq!(comp["tracks"][0]["height"], 96);
+    assert_eq!(comp["items"][0]["label"], "Updated Logo");
+    assert_eq!(
+        comp["separatedVectorProperties"]["ci1"],
+        json!(["position", "scale"])
+    );
+
+    session.undo(Some("comp-1")).expect("undo setUiMeta");
+    let reverted: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let comp_rev = &reverted["timeline"]["compositions"][0];
+    assert_eq!(comp_rev["name"], "Title Overlay");
+    assert_eq!(comp_rev["editorKind"], "composite-2d");
+    assert_eq!(comp_rev["tracks"][0]["name"], "Comp Track");
+    assert_eq!(comp_rev["items"][0]["label"], "Logo");
+    assert_eq!(
+        comp_rev["separatedVectorProperties"]["ci1"],
+        json!(["scale"])
+    );
+}
+
+#[test]
+fn split_duplicate_and_delete_clone_prune_and_undo_ui_metadata() {
+    let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+
+    session
+        .apply(
+            Command::SplitClip {
+                composition_id: None,
+                item_id: "v1".into(),
+                split_frame: 25,
+                new_item_id: "v1-right".into(),
+            },
+            None,
+        )
+        .expect("split video");
+    let after_split: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let right_item = after_split["timeline"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "v1-right")
+        .expect("right half");
+    assert_eq!(right_item["label"], "Hero Drone Shot");
+    assert_eq!(
+        after_split["timeline"]["separatedVectorProperties"]["v1-right"],
+        json!(["position"])
+    );
+
+    session
+        .apply(
+            Command::DuplicateItems {
+                composition_id: None,
+                copies: vec![DuplicateItemSpec {
+                    source_id: "a1".into(),
+                    new_id: "a1-copy".into(),
+                    new_from: 70,
+                    new_track_id: "ta1".into(),
+                    new_linked_group_id: None,
+                    new_origin_id: None,
+                }],
+                copy_transitions: false,
+                copy_keyframes: true,
+            },
+            None,
+        )
+        .expect("duplicate audio");
+    let after_dup: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let dup_audio = after_dup["timeline"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "a1-copy")
+        .expect("duplicated audio");
+    assert_eq!(dup_audio["label"], "Voiceover");
+    assert_eq!(dup_audio["sourceDuration"], 240);
+
+    session
+        .apply(
+            Command::DeleteComposition {
+                id: "comp-1".into(),
+                composition_id: None,
+            },
+            None,
+        )
+        .expect("delete comp");
+    assert!(!session.ui_meta().compositions.contains_key("comp-1"));
+
+    session.undo(None).expect("undo delete comp");
+    let restored: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert_eq!(
+        restored["timeline"]["compositions"][0]["name"],
+        "Title Overlay"
+    );
+    assert_eq!(
+        restored["timeline"]["compositions"][0]["items"][0]["label"],
+        "Logo"
+    );
+
+    session.undo(None).expect("undo dup");
+    session.undo(None).expect("undo split");
+    let original: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(
+        original["timeline"]["separatedVectorProperties"]
+            .get("v1-right")
+            .is_none()
+    );
+}
+
+#[test]
+fn non_undoable_item_extension_overlay_never_bumps_revision_or_stacks_and_prevents_resurrection() {
+    let mut doc: Value = serde_json::from_str(&rich_project_json()).unwrap();
+    doc["timeline"]["items"][0]["shadowRemoval"] = json!({
+        "pending": [{ "attemptId": "a-disk", "jobId": "j-disk", "range": { "start": 0.0, "end": 1.0 }, "createdAt": 1 }]
+    });
+    let prior_str = doc.to_string();
+    let mut session = Session::from_json(&prior_str, 5).expect("open");
+    assert!(!session.is_dirty());
+    assert_eq!(session.revision(), 5);
+
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: None,
+                item_id: "v1".into(),
+                new_from: 10,
+                new_track_id: None,
+            },
+            Some(5),
+        )
+        .expect("move v1");
+    session
+        .undo(None)
+        .expect("undo move so redo stack is non-empty");
+    session.mark_clean();
+    assert_eq!(session.revision(), 7);
+    assert_eq!(session.undo_depth(None), 0);
+    assert_eq!(session.redo_depth(None), 1);
+
+    assert!(matches!(
+        session.set_item_extension_overlay(None, "missing", "ext.a", Some("1")),
+        Err(SessionError::NotFound { .. })
+    ));
+    assert!(matches!(
+        session.set_item_extension_overlay(None, "v1", "from", Some("99")),
+        Err(SessionError::Invalid { .. })
+    ));
+    assert!(matches!(
+        session.set_item_extension_overlay(None, "v1", "shadowRemoval.pieces", Some("[]")),
+        Err(SessionError::Invalid { .. })
+    ));
+    assert!(matches!(
+        session.set_item_extension_overlay(None, "v1", "ext.a", Some("{bad")),
+        Err(SessionError::Parse { .. })
+    ));
+    assert!(!session.is_dirty());
+
+    let pending_json = json!([
+        { "attemptId": "a1", "jobId": "j1", "range": { "start": 0.0, "end": 1.0 }, "createdAt": 10 },
+        { "attemptId": "a2", "jobId": "j2", "range": { "start": 1.0, "end": 2.0 }, "createdAt": 20 }
+    ])
+    .to_string();
+    session
+        .set_item_extension_overlay(None, "v1", "shadowRemoval.pending", Some(&pending_json))
+        .expect("set pending overlay");
+    assert!(session.is_dirty());
+    assert_eq!(session.revision(), 7, "overlay must not bump revision");
+    assert_eq!(session.undo_depth(None), 0, "overlay must not push undo");
+    assert_eq!(session.redo_depth(None), 1, "overlay must not clear redo");
+
+    let with_overlay: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert_eq!(
+        with_overlay["timeline"]["items"][0]["shadowRemoval"]["pending"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    session
+        .apply(
+            Command::PatchItems {
+                composition_id: None,
+                patches_json: json!([{
+                    "id": "v1",
+                    "shadowRemoval": {
+                        "pieces": [{
+                            "id": "p1",
+                            "jobId": "j1",
+                            "startFrame": 0,
+                            "frames": 30,
+                            "path": "cleaned/p1.mp4"
+                        }]
+                    }
+                }])
+                .to_string(),
+                repair_transitions: false,
+            },
+            Some(7),
+        )
+        .expect("settle j1 via patchItems");
+    let after_settle: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let remaining_pending = after_settle["timeline"]["items"][0]["shadowRemoval"]["pending"]
+        .as_array()
+        .expect("j2 should still be pending");
+    assert_eq!(remaining_pending.len(), 1);
+    assert_eq!(remaining_pending[0]["jobId"], "j2");
+
+    session
+        .set_item_extension_overlay(None, "v1", "shadowRemoval.pending", None)
+        .expect("clear pending");
+    let after_clear: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(
+        after_clear["timeline"]["items"][0]["shadowRemoval"]
+            .get("pending")
+            .is_none()
+    );
+
+    let saved = session
+        .saved_project_json(Some(&prior_str), None)
+        .expect("save over prior with stale disk pending");
+    let saved_val: Value = serde_json::from_str(&saved).unwrap();
+    assert!(
+        saved_val["timeline"]["items"][0]["shadowRemoval"]
+            .get("pending")
+            .is_none(),
+        "cleared pending overlay must not resurrect from prior disk JSON"
+    );
+
+    session
+        .set_item_extension_overlay(None, "v1", "customPlugin.badge", Some(r#"{"ok":true}"#))
+        .expect("set custom overlay");
+    session
+        .apply(
+            Command::RemoveItem {
+                composition_id: None,
+                item_id: "v1".into(),
+            },
+            None,
+        )
+        .expect("remove v1");
+    session.undo(None).expect("undo remove v1");
+    let after_remove_undo: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(
+        after_remove_undo["timeline"]["items"][0]
+            .get("customPlugin")
+            .is_none(),
+        "overlay should be pruned when its item is deleted"
+    );
+}

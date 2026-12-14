@@ -282,6 +282,24 @@ export class EngineHostMediaRpc extends EngineHostCore {
     return String(res.answer ?? 'null')
   }
 
+  async setItemExtensionOverlay(
+    compositionId: string | null | undefined,
+    itemId: string,
+    key: string,
+    valueJson: string | null,
+  ): Promise<void> {
+    await this.request(
+      {
+        type: 'setItemExtensionOverlay',
+        compositionId: compositionId ?? undefined,
+        itemId,
+        key,
+        valueJson: valueJson ?? undefined,
+      },
+      15000,
+    )
+  }
+
   async saveProject(
     destination: string,
     uiMetadataJson?: string,

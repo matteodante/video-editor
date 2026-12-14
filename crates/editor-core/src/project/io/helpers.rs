@@ -22,6 +22,70 @@ pub(super) fn to_metadata(v: &Value) -> MetadataValue {
 
 const LEGACY_TOP_LEVEL_METADATA_KEYS: [&str; 2] = ["particleSystem", "shapeModifiers"];
 
+pub(super) const TIMELINE_KEYS: &[&str] = &[
+    "tracks",
+    "items",
+    "transitions",
+    "keyframes",
+    "compositions",
+    "topLevelSequenceIds",
+    "markers",
+    "inPoint",
+    "outPoint",
+    "autoMark",
+    "separatedVectorProperties",
+    "masterBusDb",
+    "busAudioEq",
+    "audioBuses",
+    "cameras",
+    "lights",
+    "currentFrame",
+    "zoomLevel",
+    "scrollPosition",
+];
+
+pub(super) const COMPOSITION_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "editorKind",
+    "items",
+    "tracks",
+    "transitions",
+    "keyframes",
+    "fps",
+    "width",
+    "height",
+    "durationInFrames",
+    "backgroundColor",
+    "compositionControls",
+    "markers",
+    "inPoint",
+    "outPoint",
+    "autoMark",
+    "separatedVectorProperties",
+    "busAudioEq",
+    "cameras",
+    "lights",
+];
+
+pub(super) const LOTTIE_ITEM_KEYS: &[&str] = &[
+    "src",
+    "thumbnailUrl",
+    "frameRate",
+    "totalFrames",
+    "loop",
+    "reversed",
+    "loopMode",
+    "segmentStart",
+    "segmentEnd",
+    "speed",
+    "animationId",
+    "themeId",
+    "textOverrides",
+    "colorOverrides",
+    "slotOverrides",
+];
+
 pub(super) fn opt_metadata(map: &Map<String, Value>) -> Option<MetadataValue> {
     let mut base = map
         .get("metadata")

@@ -25,15 +25,31 @@ export function setCompositionDuration(compositionId: string, durationInFrames: 
   const next = Math.max(1, Math.round(durationInFrames))
   if (next === composition.durationInFrames) return
 
-  submitTyped(
-    'SET_COMPOSITION_DURATION',
+  const activeComp = getActiveSessionCompositionId()
+  const clampedRange = computeClampedCompositionRange(compositionId, next)
+  const commands: EditorCommand[] = [
     {
       op: 'updateComposition',
       id: compositionId,
-      composition_id: getActiveSessionCompositionId(),
+      composition_id: activeComp,
       duration_in_frames: next,
     },
+  ]
+  if (clampedRange) {
+    commands.push({
+      op: 'setTimelineInOut',
+      composition_id: compositionId,
+      in_point: clampedRange.inPoint,
+      out_point: clampedRange.outPoint,
+      auto_mark: clampedRange.autoMark,
+    })
+  }
+
+  submitTyped(
+    'SET_COMPOSITION_DURATION',
+    commands,
     {
+      crossScope: Boolean(clampedRange && activeComp !== compositionId),
       payload: { compositionId, durationInFrames },
       optimisticApply: () => {
         useCompositionsStore.getState().updateComposition(compositionId, { durationInFrames: next })
@@ -43,6 +59,24 @@ export function setCompositionDuration(compositionId: string, durationInFrames: 
       },
     },
   )
+}
+
+function computeClampedCompositionRange(
+  compositionId: string,
+  durationInFrames: number,
+): { inPoint: number; outPoint: number; autoMark: 'in' | 'out' | null } | null {
+  const isActive = getActiveCompositionId() === compositionId
+  const state = isActive ? useMarkersStore.getState() : null
+  const composition = isActive ? null : useCompositionsStore.getState().getComposition(compositionId)
+  const inPoint = isActive ? state!.inPoint : (composition?.inPoint ?? null)
+  const outPoint = isActive ? state!.outPoint : (composition?.outPoint ?? null)
+  if (inPoint === null || outPoint === null) return null
+  if (inPoint <= durationInFrames && outPoint <= durationInFrames) return null
+  return {
+    inPoint: Math.min(inPoint, Math.max(0, durationInFrames - 1)),
+    outPoint: Math.min(outPoint, durationInFrames),
+    autoMark: isActive ? state!.autoMark : null,
+  }
 }
 
 function sanitizeCompositionRange(compositionId: string, durationInFrames: number): void {
@@ -213,6 +247,23 @@ export function trimCompositionToActiveRegion(): boolean {
     id: compositionId,
     composition_id: compositionId,
     duration_in_frames: nextDuration,
+  })
+  commands.push({
+    op: 'setMarkers',
+    composition_id: compositionId,
+    markers: nextMarkers.map((m) => ({
+      id: m.id,
+      frame: m.frame,
+      color: m.color,
+      ...(m.label ? { label: m.label } : {}),
+    })),
+  })
+  commands.push({
+    op: 'setTimelineInOut',
+    composition_id: compositionId,
+    in_point: 0,
+    out_point: nextDuration,
+    auto_mark: null,
   })
 
   return submitTyped(

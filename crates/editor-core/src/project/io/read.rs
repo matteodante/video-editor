@@ -8,8 +8,8 @@ use super::super::{
 };
 use super::audio::{audio_bus, audio_eq_from_value, routing};
 use super::helpers::{
-    flag, hex_colour, number, object, parse_timeline_markers, required_number, string,
-    warn_unknown_keys,
+    COMPOSITION_KEYS, TIMELINE_KEYS, flag, hex_colour, number, object, parse_timeline_markers,
+    required_number, string, warn_unknown_keys,
 };
 use super::items::{item, parse_extrusion};
 use super::keyframes::parse_item_keyframes_with_warnings;
@@ -36,26 +36,6 @@ const METADATA_KEYS: &[&str] = &[
     "colorManagement",
 ];
 
-const TIMELINE_KEYS: &[&str] = &[
-    "tracks",
-    "items",
-    "transitions",
-    "keyframes",
-    "compositions",
-    "topLevelSequenceIds",
-    "markers",
-    "inPoint",
-    "outPoint",
-    "masterBusDb",
-    "busAudioEq",
-    "audioBuses",
-    "cameras",
-    "lights",
-    "currentFrame",
-    "zoomLevel",
-    "scrollPosition",
-];
-
 const TRACK_KEYS: &[&str] = &[
     "id",
     "name",
@@ -80,28 +60,6 @@ const TRACK_KEYS: &[&str] = &[
     "isGroup",
     "isCollapsed",
     "parentTrackId",
-];
-
-const COMPOSITION_KEYS: &[&str] = &[
-    "id",
-    "name",
-    "editorKind",
-    "items",
-    "tracks",
-    "transitions",
-    "keyframes",
-    "fps",
-    "width",
-    "height",
-    "durationInFrames",
-    "backgroundColor",
-    "compositionControls",
-    "markers",
-    "inPoint",
-    "outPoint",
-    "busAudioEq",
-    "cameras",
-    "lights",
 ];
 
 const TRANSITION_KEYS: &[&str] = &[

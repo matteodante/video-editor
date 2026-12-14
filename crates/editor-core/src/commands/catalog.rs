@@ -788,4 +788,18 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         params: "{ itemId, effectsJson: string, compositionId? }",
         mutates_timeline: false,
     },
+    CommandMeta {
+        name: "setTimelineInOut",
+        domain: "timeline",
+        description: "Set or clear timeline or composition in/out points and auto-mark flag",
+        params: "{ inPoint?: number | null, outPoint?: number | null, autoMark?: \"in\" | \"out\" | null, compositionId? }",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setUiMeta",
+        domain: "timeline",
+        description: "Patch persisted UI display metadata for tracks, items, compositions, or separated vector properties",
+        params: "{ tracksJson?: string, itemsJson?: string, compositionJson?: string, separatedVectorPropertiesJson?: string, compositionId? }",
+        mutates_timeline: false,
+    },
 ];

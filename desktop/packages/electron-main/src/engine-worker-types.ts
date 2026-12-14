@@ -79,6 +79,12 @@ export interface NativeSession {
   revision(): number
   projectJson(): string
   queryExpression?(requestJson: string): string
+  setItemExtensionOverlay?(
+    compositionId: string | undefined,
+    itemId: string,
+    key: string,
+    valueJson?: string,
+  ): void
   saveProject(destination: string, uiMetadataJson?: string, expectedBaseRevision?: number): number
   close(): void
 }

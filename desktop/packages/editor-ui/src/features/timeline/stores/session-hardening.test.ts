@@ -396,26 +396,30 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(useMarkersStore.getState().inPoint).toBe(30)
 
     await useSessionStore.getState().undo()
-    expect(undoSpy).not.toHaveBeenCalled()
+    expect(undoSpy).toHaveBeenCalledTimes(1)
     expect(useMarkersStore.getState().inPoint).toBeNull()
     expect(useItemsStore.getState().itemById['v1']?.from).toBe(24)
 
     await useSessionStore.getState().undo()
-    expect(undoSpy).not.toHaveBeenCalled()
+    expect(undoSpy).toHaveBeenCalledTimes(2)
     expect(useMarkersStore.getState().markers).toHaveLength(0)
+    expect(useItemsStore.getState().itemById['v1']?.from).toBe(24)
 
     await useSessionStore.getState().undo()
-    expect(undoSpy).toHaveBeenCalledTimes(1)
+    expect(undoSpy).toHaveBeenCalledTimes(3)
+    expect(useItemsStore.getState().itemById['v1']?.from).toBe(0)
 
     await useSessionStore.getState().redo()
     expect(redoSpy).toHaveBeenCalledTimes(1)
+    expect(useItemsStore.getState().itemById['v1']?.from).toBe(24)
 
     await useSessionStore.getState().redo()
-    expect(redoSpy).toHaveBeenCalledTimes(1)
+    expect(redoSpy).toHaveBeenCalledTimes(2)
     expect(useMarkersStore.getState().markers).toHaveLength(1)
     expect(useMarkersStore.getState().markers[0]?.label).toBe('Mark 1')
 
     await useSessionStore.getState().redo()
+    expect(redoSpy).toHaveBeenCalledTimes(3)
     expect(useMarkersStore.getState().inPoint).toBe(30)
   })
 

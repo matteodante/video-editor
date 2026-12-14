@@ -5,7 +5,14 @@ use crate::commands::{
     execute,
 };
 use crate::project::Project;
-use crate::project::io::{ShadowRemovalDiff, ShadowRemovalMap};
+use crate::project::io::{
+    ShadowRemovalDiff, ShadowRemovalMap, apply_set_ui_meta, extract_ui_meta_from_project_json,
+    save_session_project_json, serialize_session_project, update_ui_meta_from_composition_json,
+    update_ui_meta_from_insert_items_json, update_ui_meta_from_item_keyframes_json,
+    update_ui_meta_from_patch_items_json, update_ui_meta_from_tracks_json,
+    validate_extension_overlay,
+};
+use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, item_exists_in_project};
 
 const DEFAULT_MAX_HISTORY: usize = 500;
 
@@ -18,6 +25,8 @@ pub struct Session {
     max_history: usize,
     dirty: bool,
     shadow_removals: ShadowRemovalMap,
+    ui_meta: SessionUiMeta,
+    extension_overlays: ExtensionOverlayMap,
 }
 
 impl Session {
@@ -30,6 +39,8 @@ impl Session {
             max_history: DEFAULT_MAX_HISTORY,
             dirty: false,
             shadow_removals: ShadowRemovalMap::default(),
+            ui_meta: SessionUiMeta::default(),
+            extension_overlays: ExtensionOverlayMap::default(),
         }
     }
 
@@ -47,11 +58,17 @@ impl Session {
         let project = Project::parse(json).map_err(|e| SessionError::Parse { reason: e.0 })?;
         let mut session = Self::new(project, initial_revision);
         session.shadow_removals = ShadowRemovalMap::from_project_json(json);
+        session.ui_meta = extract_ui_meta_from_project_json(json);
+        session.ui_meta.prune_missing(&session.project);
         Ok(session)
     }
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    pub fn ui_meta(&self) -> &SessionUiMeta {
+        &self.ui_meta
     }
 
     pub fn revision(&self) -> u64 {
@@ -70,10 +87,60 @@ impl Session {
         self.project.media.extend(extra);
     }
 
+    pub fn set_item_extension_overlay(
+        &mut self,
+        composition_id: Option<&str>,
+        item_id: &str,
+        key: &str,
+        value_json: Option<&str>,
+    ) -> Result<(), SessionError> {
+        if let Some(cid) = composition_id
+            && !self.project.compositions.contains_key(cid)
+        {
+            return Err(SessionError::NotFound {
+                what: format!("composition `{cid}`"),
+            });
+        }
+        if !item_exists_in_project(&self.project, composition_id, item_id) {
+            return Err(SessionError::NotFound {
+                what: format!("item `{item_id}`"),
+            });
+        }
+        let normalized = validate_extension_overlay(key, value_json)?;
+        if self
+            .extension_overlays
+            .set(composition_id, item_id, key, normalized)
+        {
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
     pub fn to_json(&self) -> Result<String, SessionError> {
-        self.shadow_removals
-            .serialize_project(&self.project)
-            .map_err(|reason| SessionError::Parse { reason })
+        serialize_session_project(
+            &self.project,
+            &self.shadow_removals,
+            &self.ui_meta,
+            &self.extension_overlays,
+        )
+        .map_err(|reason| SessionError::Parse { reason })
+    }
+
+    pub fn saved_project_json(
+        &self,
+        prior: Option<&str>,
+        editor: Option<&str>,
+    ) -> Result<String, SessionError> {
+        save_session_project_json(
+            &self.project,
+            &self.shadow_removals,
+            &self.ui_meta,
+            &self.extension_overlays,
+            prior,
+            editor,
+            self.revision,
+        )
+        .map_err(|reason| SessionError::Parse { reason })
     }
 
     pub fn catalog() -> &'static [crate::commands::CommandMeta] {
@@ -135,6 +202,24 @@ impl Session {
             } else {
                 ShadowRemovalDiff::default()
             };
+        let old_ui_meta = if !self.ui_meta.is_empty() || command_can_add_ui_meta(&cmd) {
+            let before = self.ui_meta.clone();
+            update_ui_meta(
+                &mut self.ui_meta,
+                &mut self.extension_overlays,
+                &cmd,
+                &undo_op,
+                &delta,
+                &self.project,
+            );
+            self.ui_meta.diff_to_revert(&before)
+        } else {
+            if !self.extension_overlays.is_empty() {
+                sync_extension_overlays_on_command(&mut self.extension_overlays, &cmd);
+                self.extension_overlays.prune_missing(&self.project);
+            }
+            None
+        };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -146,6 +231,7 @@ impl Session {
             cmd_replay: cmd,
             delta: delta.clone(),
             old_shadow_removals,
+            old_ui_meta,
         };
         let stack = self.undo_stacks.entry(comp_key.clone()).or_default();
         stack.push(pair);
@@ -184,6 +270,12 @@ impl Session {
         if !pair.old_shadow_removals.is_empty() {
             self.shadow_removals.apply_diff(&pair.old_shadow_removals);
         }
+        if let Some(diff) = &pair.old_ui_meta {
+            self.ui_meta.apply_diff(diff);
+        }
+        if !self.extension_overlays.is_empty() {
+            self.extension_overlays.prune_missing(&self.project);
+        }
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -219,6 +311,24 @@ impl Session {
         } else {
             ShadowRemovalDiff::default()
         };
+        let old_ui_meta = if !self.ui_meta.is_empty() || command_can_add_ui_meta(&pair.cmd_replay) {
+            let before = self.ui_meta.clone();
+            update_ui_meta(
+                &mut self.ui_meta,
+                &mut self.extension_overlays,
+                &pair.cmd_replay,
+                &undo_op,
+                &delta,
+                &self.project,
+            );
+            self.ui_meta.diff_to_revert(&before)
+        } else {
+            if !self.extension_overlays.is_empty() {
+                sync_extension_overlays_on_command(&mut self.extension_overlays, &pair.cmd_replay);
+                self.extension_overlays.prune_missing(&self.project);
+            }
+            None
+        };
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -227,6 +337,7 @@ impl Session {
             cmd_replay: pair.cmd_replay,
             delta: delta.clone(),
             old_shadow_removals,
+            old_ui_meta,
         };
         let stack = self.undo_stacks.entry(comp_key).or_default();
         stack.push(next_pair);
@@ -245,6 +356,197 @@ fn command_can_add_shadow_removals(cmd: &Command) -> bool {
         | Command::UpsertComposition { .. } => true,
         Command::Batch { commands, .. } => commands.iter().any(command_can_add_shadow_removals),
         _ => false,
+    }
+}
+
+fn command_can_add_ui_meta(cmd: &Command) -> bool {
+    match cmd {
+        Command::SetTimelineInOut { .. }
+        | Command::SetUiMeta { .. }
+        | Command::SetTracks { .. }
+        | Command::InsertItems { .. }
+        | Command::PatchItems { .. }
+        | Command::UpsertComposition { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_can_add_ui_meta),
+        _ => false,
+    }
+}
+
+fn update_ui_meta(
+    ui_meta: &mut SessionUiMeta,
+    overlays: &mut ExtensionOverlayMap,
+    cmd: &Command,
+    undo_op: &InverseOp,
+    delta: &SessionDelta,
+    project: &Project,
+) {
+    apply_ui_meta_step(ui_meta, overlays, cmd, undo_op, project);
+    for (src_id, new_id) in &delta.split_origins {
+        ui_meta.clone_for_split(delta.composition_id.as_deref(), src_id, new_id);
+    }
+    ui_meta.prune_missing(project);
+    overlays.prune_missing(project);
+}
+
+fn apply_ui_meta_step(
+    ui_meta: &mut SessionUiMeta,
+    overlays: &mut ExtensionOverlayMap,
+    cmd: &Command,
+    undo_op: &InverseOp,
+    project: &Project,
+) {
+    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, undo_op)
+    {
+        for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
+            apply_ui_meta_step(ui_meta, overlays, sub_cmd, sub_undo, project);
+        }
+        return;
+    }
+    match cmd {
+        Command::SetTimelineInOut {
+            composition_id,
+            in_point,
+            out_point,
+            auto_mark,
+        } => {
+            ui_meta.set_in_out(
+                composition_id.as_deref(),
+                *in_point,
+                *out_point,
+                auto_mark.clone(),
+            );
+        }
+        Command::SetUiMeta {
+            composition_id,
+            tracks_json,
+            items_json,
+            composition_json,
+            separated_vector_properties_json,
+        } => {
+            apply_set_ui_meta(
+                ui_meta,
+                composition_id.as_deref(),
+                tracks_json.as_deref(),
+                items_json.as_deref(),
+                composition_json.as_deref(),
+                separated_vector_properties_json.as_deref(),
+            );
+        }
+        Command::SetTracks {
+            composition_id,
+            tracks_json,
+            ..
+        } => {
+            update_ui_meta_from_tracks_json(ui_meta, composition_id.as_deref(), tracks_json);
+        }
+        Command::InsertItems {
+            composition_id,
+            items_json,
+            ..
+        } => {
+            update_ui_meta_from_insert_items_json(ui_meta, composition_id.as_deref(), items_json);
+        }
+        Command::PatchItems {
+            composition_id,
+            patches_json,
+            ..
+        } => {
+            update_ui_meta_from_patch_items_json(
+                ui_meta,
+                overlays,
+                composition_id.as_deref(),
+                patches_json,
+            );
+        }
+        Command::UpsertComposition {
+            composition_json, ..
+        } => {
+            update_ui_meta_from_composition_json(ui_meta, composition_json);
+        }
+        Command::SetItemKeyframes {
+            composition_id,
+            item_id,
+            keyframes_json,
+        } => {
+            update_ui_meta_from_item_keyframes_json(
+                ui_meta,
+                composition_id.as_deref(),
+                item_id,
+                keyframes_json.as_deref(),
+            );
+        }
+        Command::SetKeyframe {
+            composition_id,
+            item_id,
+            property,
+            ..
+        } => {
+            if matches!(property.as_str(), "position" | "scale" | "anchor") {
+                ui_meta.clear_separated_vector_property(
+                    composition_id.as_deref(),
+                    item_id,
+                    property,
+                );
+            }
+        }
+        Command::DuplicateItems {
+            composition_id,
+            copies,
+            ..
+        } => {
+            for copy in copies {
+                ui_meta.clone_for_duplicate(
+                    composition_id.as_deref(),
+                    &copy.source_id,
+                    &copy.new_id,
+                );
+            }
+        }
+        Command::DeleteSourceRanges { composition_id, .. } => {
+            ui_meta.inherit_by_origin(composition_id.as_deref(), project);
+        }
+        _ => {}
+    }
+    match undo_op {
+        InverseOp::RestoreSplit {
+            composition_id,
+            left_item_id,
+            right_item_id,
+            ..
+        } => ui_meta.clone_for_split(composition_id.as_deref(), left_item_id, right_item_id),
+        InverseOp::RestoreNleEdit {
+            composition_id,
+            undo,
+        } => {
+            for (src_id, new_id) in &undo.split_origins {
+                ui_meta.clone_for_split(composition_id.as_deref(), src_id, new_id);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn sync_extension_overlays_on_command(overlays: &mut ExtensionOverlayMap, cmd: &Command) {
+    match cmd {
+        Command::Batch { commands, .. } => {
+            for sub in commands {
+                sync_extension_overlays_on_command(overlays, sub);
+            }
+        }
+        Command::PatchItems {
+            composition_id,
+            patches_json,
+            ..
+        } => {
+            let mut scratch = SessionUiMeta::default();
+            update_ui_meta_from_patch_items_json(
+                &mut scratch,
+                overlays,
+                composition_id.as_deref(),
+                patches_json,
+            );
+        }
+        _ => {}
     }
 }
 

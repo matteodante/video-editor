@@ -499,6 +499,9 @@ pub(crate) enum InverseOp {
         composition_id: Option<String>,
         markers: Vec<crate::project::TimelineMarker>,
     },
+    RestoreUiMeta {
+        composition_id: Option<String>,
+    },
     RestorePatchedSections {
         composition_id: Option<String>,
         root_metadata: Option<(u32, u32, f64, [u8; 3])>,
@@ -587,4 +590,5 @@ pub(crate) struct InversePair {
     pub cmd_replay: Command,
     pub delta: SessionDelta,
     pub old_shadow_removals: crate::project::io::ShadowRemovalDiff,
+    pub old_ui_meta: Option<Box<crate::ui_meta::UiMetaDiff>>,
 }

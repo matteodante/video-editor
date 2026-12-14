@@ -22,14 +22,29 @@ export function setScrollPosition(position: number): void {
 }
 
 export function clearTimeline(): void {
+  const compositionId = getActiveSessionCompositionId()
   submitTyped(
     'CLEAR_TIMELINE',
-    {
-      op: 'setTracks',
-      composition_id: getActiveSessionCompositionId(),
-      tracks_json: '[]',
-      prune_orphans: true,
-    },
+    [
+      {
+        op: 'setTracks',
+        composition_id: compositionId,
+        tracks_json: '[]',
+        prune_orphans: true,
+      },
+      {
+        op: 'setMarkers',
+        composition_id: compositionId,
+        markers: [],
+      },
+      {
+        op: 'setTimelineInOut',
+        composition_id: compositionId,
+        in_point: null,
+        out_point: null,
+        auto_mark: null,
+      },
+    ],
     {
       optimisticApply: () => {
         useItemsStore.getState().setItems([])

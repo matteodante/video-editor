@@ -72,7 +72,7 @@ English-only stdio server exposing 8 native Rust tools (zero external `ffmpeg`/`
 
 | Tool | Role |
 |---|---|
-| `catalog` | Lists capabilities, all 111 Session commands (incl. `insertItems`, `patchItems`, `setMarkers` with `params`), 12 `cliSubcommands`, 67 GPU/warp effects, 44 transitions, and 6 layer styles (`editor catalog --json`). |
+| `catalog` | Lists capabilities, all 113 Session commands (incl. `insertItems`, `patchItems`, `setMarkers`, `setTimelineInOut`, `setUiMeta` with `params`), 12 `cliSubcommands`, 67 GPU/warp effects, 44 transitions, and 6 layer styles (`editor catalog --json`). |
 | `search` | Searches guides, capabilities, Rust commands (+ `params`), `cli` subcommands, GPU/warp effects, transitions, layer styles, and SDK reference. |
 | `probe` | Inspects media metadata (`editor probe`). |
 | `beats` | Detects music beats via native 16 kHz PCM decode and inserts sorted markers. |

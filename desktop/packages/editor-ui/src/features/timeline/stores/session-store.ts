@@ -40,6 +40,7 @@ import {
   composeUiUndoRedo,
   getSessionBridge,
   mergeDisplayMeta,
+  needsUiCompanionForCommand,
   packTypedCommand,
   projectSessionOrThrow,
   resolveBaseRevisionWithGuard,
@@ -322,6 +323,13 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
 
       const activeComp = activeCompositionArg(get().activeContextKey)
       const finalCmd = packTypedCommand(list, activeComp, Boolean(options?.crossScope))
+      const bridge = getSessionBridge()
+      const trackUiCompanion = needsUiCompanionForCommand(
+        finalCmd,
+        beforeUi,
+        afterUi,
+        Boolean(bridge && get().sessionOpen),
+      )
 
       const resolvedMedia =
         options?.media ??
@@ -331,9 +339,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         })()
 
       const afterCommitUi =
-        options?.afterCommitUi || uiChanged
+        options?.afterCommitUi || trackUiCompanion
           ? () => {
-              if (uiChanged) applyMarkerInOutSnapshot(afterUi)
+              if (trackUiCompanion) applyMarkerInOutSnapshot(afterUi)
               options?.afterCommitUi?.()
             }
           : undefined
@@ -346,25 +354,18 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         ) {
           runtime.projectionStale = true
           reprojectWhenSettled()
-          if (options?.onRefusal) {
-            options.onRefusal(err)
-          } else {
-            notifyRefusedChange(err)
-          }
+          if (options?.onRefusal) options.onRefusal(err)
+          else notifyRefusedChange(err)
         }
       }
 
-      const bridge = getSessionBridge()
       if (bridge && !get().sessionOpen) {
         const afterDoc = buildCanonicalProjectSnapshot()
         const cmdEpoch = ++runtime.mutationEpoch
         const clearedRedo = get().redoEntries
         const entry = pushLabelEntry(meta)
         const leftRedo = get().redoEntries
-        set({
-          ...(afterDoc ? { lastCommittedDoc: afterDoc } : {}),
-          revision: get().revision + 1,
-        })
+        set({ ...(afterDoc ? { lastCommittedDoc: afterDoc } : {}), revision: get().revision + 1 })
         const ticket = ++runtime.editsWithoutSession
         const queuedGen = runtime.sessionGeneration
         const queuedAtRefusalEpoch = runtime.refusalEpoch
@@ -373,26 +374,22 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         if (tracksAuthoritative) runtime.pendingAuthoritativeCommands += 1
         void enqueueBridgeTask(async () => {
           try {
-          if (queuedGen !== runtime.sessionGeneration) return
-          if (!get().sessionOpen) {
-            if (runtime.refusedOpen && afterDoc && ticket === runtime.editsWithoutSession) {
-              await reopenRefusedSession(bridge, afterDoc)
+            if (queuedGen !== runtime.sessionGeneration) return
+            if (!get().sessionOpen) {
+              if (runtime.refusedOpen && afterDoc && ticket === runtime.editsWithoutSession) {
+                await reopenRefusedSession(bridge, afterDoc)
+              }
+              return
             }
-            return
-          }
-          if (
-            queuedAtRefusalEpoch !== runtime.refusalEpoch &&
-            runtime.lastAcceptedDoc &&
-            commandReferencesMissingTarget(
-              finalCmd,
-              runtime.lastAcceptedDoc,
-              activeCompositionArg(get().activeContextKey),
-            )
-          ) {
-            dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
-            runtime.projectionStale = true
-            return
-          }
+            if (
+              queuedAtRefusalEpoch !== runtime.refusalEpoch &&
+              runtime.lastAcceptedDoc &&
+              commandReferencesMissingTarget(finalCmd, runtime.lastAcceptedDoc, activeCompositionArg(get().activeContextKey))
+            ) {
+              dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+              runtime.projectionStale = true
+              return
+            }
           const startRecoveryEpoch = runtime.recoveryEpoch
           let delta: SessionDelta
           try {
@@ -502,7 +499,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
           undefined,
           options?.seed,
           afterCommitUi,
-          uiChanged ? beforeUi : undefined,
+          trackUiCompanion ? beforeUi : undefined,
           undefined,
           Boolean(options?.optimisticApply),
         )

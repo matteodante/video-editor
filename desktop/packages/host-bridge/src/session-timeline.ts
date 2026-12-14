@@ -528,6 +528,21 @@ export type TimelineEditorCommand =
       }[]
     }
   | {
+      readonly op: 'setTimelineInOut'
+      readonly composition_id?: string | null
+      readonly in_point?: number | null
+      readonly out_point?: number | null
+      readonly auto_mark?: 'in' | 'out' | null
+    }
+  | {
+      readonly op: 'setUiMeta'
+      readonly composition_id?: string | null
+      readonly tracks_json?: string | null
+      readonly items_json?: string | null
+      readonly composition_json?: string | null
+      readonly separated_vector_properties_json?: string | null
+    }
+  | {
       readonly op: 'deleteSourceRanges'
       readonly composition_id?: string | null
       readonly item_id?: string

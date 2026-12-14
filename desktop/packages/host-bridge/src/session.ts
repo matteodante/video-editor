@@ -152,6 +152,8 @@ export const EDITOR_COMMAND_OPS = [
   'setMediaPath',
   'removeMediaPath',
   'setMarkers',
+  'setTimelineInOut',
+  'setUiMeta',
   'addAudioBus',
   'removeAudioBus',
   'updateMixerStrip',
@@ -336,6 +338,12 @@ export interface SessionBridge {
   ): Promise<EvaluatedItemAtFrame | null>
   /** A Motion Graphics Template package of a composition, as `importTemplatePackage` reads it. */
   templatePackage?(compositionId: string, name: string): Promise<string>
+  setItemExtensionOverlay?(
+    compositionId: string | null | undefined,
+    itemId: string,
+    key: string,
+    valueJson: string | null,
+  ): Promise<void>
   onDelta(listener: (delta: SessionDelta) => void): () => void
   onRecovered?(listener: (event: SessionRecoveredEvent) => void): () => void
 }

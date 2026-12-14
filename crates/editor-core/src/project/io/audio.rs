@@ -58,6 +58,7 @@ const AUDIO_ITEM_KEYS: &[&str] = &[
     "compositionId",
     "metadata",
     "audioChannelMap",
+    "transcriptCaptions",
 ];
 
 /// A strip's `pan`, `outputBusId`, `sends` and `automation` (the mixer fields of tracks and buses).

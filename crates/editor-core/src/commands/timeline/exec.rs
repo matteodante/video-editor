@@ -692,6 +692,68 @@ pub(in crate::commands) fn exec(
                 markers: old_markers,
             })
         }
+        Command::SetTimelineInOut {
+            composition_id,
+            in_point,
+            out_point,
+            auto_mark,
+        } => {
+            let _ = timeline_mut(project, composition_id.as_deref())?;
+            if let Some(i) = *in_point
+                && i < 0
+            {
+                return Err(SessionError::Invalid {
+                    reason: "inPoint must be >= 0".into(),
+                });
+            }
+            if let Some(o) = *out_point
+                && o < 0
+            {
+                return Err(SessionError::Invalid {
+                    reason: "outPoint must be >= 0".into(),
+                });
+            }
+            if let (Some(i), Some(o)) = (*in_point, *out_point)
+                && i >= o
+            {
+                return Err(SessionError::Invalid {
+                    reason: "inPoint must be less than outPoint".into(),
+                });
+            }
+            if let Some(mark) = auto_mark.as_deref()
+                && !matches!(mark, "in" | "out")
+            {
+                return Err(SessionError::Invalid {
+                    reason: "autoMark must be \"in\" or \"out\"".into(),
+                });
+            }
+            delta.changes.push(ChangeKind::Metadata);
+            Ok(InverseOp::RestoreUiMeta {
+                composition_id: composition_id.clone(),
+            })
+        }
+        Command::SetUiMeta {
+            composition_id,
+            tracks_json,
+            items_json,
+            composition_json,
+            separated_vector_properties_json,
+        } => {
+            let _ = timeline_mut(project, composition_id.as_deref())?;
+            let affected = crate::project::io::validate_set_ui_meta(
+                project,
+                composition_id.as_deref(),
+                tracks_json.as_deref(),
+                items_json.as_deref(),
+                composition_json.as_deref(),
+                separated_vector_properties_json.as_deref(),
+            )?;
+            delta.changes.push(ChangeKind::Metadata);
+            delta.affected_item_ids.extend(affected);
+            Ok(InverseOp::RestoreUiMeta {
+                composition_id: composition_id.clone(),
+            })
+        }
         _ => Err(SessionError::Invalid {
             reason: "unsupported timeline command".into(),
         }),
