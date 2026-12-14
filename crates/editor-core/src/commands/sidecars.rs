@@ -1,0 +1,277 @@
+use crate::commands::{Command, InverseOp};
+use crate::project::Project;
+use crate::project::io::{
+    ShadowRemovalMap, apply_set_ui_meta, update_ui_meta_from_composition_json,
+    update_ui_meta_from_imported_template, update_ui_meta_from_insert_items_json,
+    update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
+    update_ui_meta_from_tracks_json,
+};
+use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta};
+
+pub(crate) fn command_can_add_shadow_removals(cmd: &Command) -> bool {
+    match cmd {
+        Command::InsertItems { .. }
+        | Command::PatchItems { .. }
+        | Command::UpsertComposition { .. }
+        | Command::ImportTemplatePackage { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_can_add_shadow_removals),
+        _ => false,
+    }
+}
+
+pub(crate) fn command_can_add_ui_meta(cmd: &Command) -> bool {
+    match cmd {
+        Command::SetTimelineInOut { .. }
+        | Command::SetUiMeta { .. }
+        | Command::SetTracks { .. }
+        | Command::InsertItems { .. }
+        | Command::PatchItems { .. }
+        | Command::UpsertComposition { .. }
+        | Command::ImportTemplatePackage { .. } => true,
+        Command::Batch { commands, .. } => commands.iter().any(command_can_add_ui_meta),
+        _ => false,
+    }
+}
+
+pub(crate) fn apply_ui_meta_step(
+    ui_meta: &mut SessionUiMeta,
+    overlays: &mut ExtensionOverlayMap,
+    cmd: &Command,
+    undo_op: &InverseOp,
+    project: &Project,
+) {
+    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, undo_op)
+    {
+        for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
+            apply_ui_meta_step(ui_meta, overlays, sub_cmd, sub_undo, project);
+        }
+        return;
+    }
+    match cmd {
+        Command::SetTimelineInOut {
+            composition_id,
+            in_point,
+            out_point,
+            auto_mark,
+        } => {
+            ui_meta.set_in_out(
+                composition_id.as_deref(),
+                *in_point,
+                *out_point,
+                auto_mark.clone(),
+            );
+        }
+        Command::SetUiMeta {
+            composition_id,
+            tracks_json,
+            items_json,
+            composition_json,
+            separated_vector_properties_json,
+        } => {
+            apply_set_ui_meta(
+                ui_meta,
+                composition_id.as_deref(),
+                tracks_json.as_deref(),
+                items_json.as_deref(),
+                composition_json.as_deref(),
+                separated_vector_properties_json.as_deref(),
+            );
+        }
+        Command::SetTracks {
+            composition_id,
+            tracks_json,
+            ..
+        } => {
+            update_ui_meta_from_tracks_json(ui_meta, composition_id.as_deref(), tracks_json);
+        }
+        Command::InsertItems {
+            composition_id,
+            items_json,
+            ..
+        } => {
+            update_ui_meta_from_insert_items_json(ui_meta, composition_id.as_deref(), items_json);
+        }
+        Command::PatchItems {
+            composition_id,
+            patches_json,
+            ..
+        } => {
+            update_ui_meta_from_patch_items_json(
+                ui_meta,
+                overlays,
+                composition_id.as_deref(),
+                patches_json,
+            );
+        }
+        Command::UpsertComposition {
+            composition_json, ..
+        } => {
+            update_ui_meta_from_composition_json(ui_meta, composition_json);
+        }
+        Command::ImportTemplatePackage { package_json } => {
+            if let InverseOp::RemoveImportedTemplate { compositions, .. } = undo_op {
+                update_ui_meta_from_imported_template(ui_meta, package_json, compositions);
+            }
+        }
+        Command::SetItemKeyframes {
+            composition_id,
+            item_id,
+            keyframes_json,
+        } => {
+            update_ui_meta_from_item_keyframes_json(
+                ui_meta,
+                composition_id.as_deref(),
+                item_id,
+                keyframes_json.as_deref(),
+            );
+        }
+        Command::SetKeyframe {
+            composition_id,
+            item_id,
+            property,
+            ..
+        } => {
+            if matches!(property.as_str(), "position" | "scale" | "anchor") {
+                ui_meta.clear_separated_vector_property(
+                    composition_id.as_deref(),
+                    item_id,
+                    property,
+                );
+            }
+        }
+        Command::DuplicateItems {
+            composition_id,
+            copies,
+            ..
+        } => {
+            for copy in copies {
+                ui_meta.clone_for_duplicate(
+                    composition_id.as_deref(),
+                    &copy.source_id,
+                    &copy.new_id,
+                );
+            }
+        }
+        Command::DeleteSourceRanges { composition_id, .. } => {
+            ui_meta.inherit_by_origin(composition_id.as_deref(), project);
+        }
+        _ => {}
+    }
+    match undo_op {
+        InverseOp::RestoreSplit {
+            composition_id,
+            left_item_id,
+            right_item_id,
+            ..
+        } => ui_meta.clone_for_split(composition_id.as_deref(), left_item_id, right_item_id),
+        InverseOp::RestoreNleEdit {
+            composition_id,
+            undo,
+        } => {
+            for (src_id, new_id) in &undo.split_origins {
+                ui_meta.clone_for_split(composition_id.as_deref(), src_id, new_id);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn sync_extension_overlays_on_command(
+    overlays: &mut ExtensionOverlayMap,
+    cmd: &Command,
+) {
+    match cmd {
+        Command::Batch { commands, .. } => {
+            for sub in commands {
+                sync_extension_overlays_on_command(overlays, sub);
+            }
+        }
+        Command::PatchItems {
+            composition_id,
+            patches_json,
+            ..
+        } => {
+            let mut scratch = SessionUiMeta::default();
+            update_ui_meta_from_patch_items_json(
+                &mut scratch,
+                overlays,
+                composition_id.as_deref(),
+                patches_json,
+            );
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn apply_shadow_removals_step(
+    map: &mut ShadowRemovalMap,
+    cmd: &Command,
+    undo_op: &InverseOp,
+    project: &Project,
+    overlaid_comp_ids: &[String],
+) {
+    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, undo_op)
+    {
+        for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
+            apply_shadow_removals_step(map, sub_cmd, sub_undo, project, overlaid_comp_ids);
+        }
+        return;
+    }
+    match cmd {
+        Command::InsertItems {
+            composition_id,
+            items_json,
+            ..
+        } => map.update_from_items_json(composition_id.as_deref(), items_json),
+        Command::PatchItems {
+            composition_id,
+            patches_json,
+            ..
+        } => map.update_from_patch_items_json(composition_id.as_deref(), patches_json),
+        Command::UpsertComposition {
+            composition_json, ..
+        } => {
+            let is_overlaid = matches!(
+                undo_op,
+                InverseOp::RestoreUpsertedComposition { id, .. }
+                    if overlaid_comp_ids.iter().any(|oid| oid == id)
+            );
+            if !is_overlaid {
+                map.update_from_composition_json(composition_json);
+            }
+        }
+        Command::DuplicateItems {
+            composition_id,
+            copies,
+            ..
+        } => {
+            for copy in copies {
+                map.clone_for_split(composition_id.as_deref(), &copy.source_id, &copy.new_id);
+            }
+        }
+        Command::DeleteSourceRanges { composition_id, .. } => {
+            map.inherit_by_origin(composition_id.as_deref(), project);
+        }
+        _ => {}
+    }
+    match undo_op {
+        InverseOp::RestoreSplit {
+            composition_id,
+            left_item_id,
+            right_item_id,
+            ..
+        } => map.clone_for_split(composition_id.as_deref(), left_item_id, right_item_id),
+        InverseOp::RestoreNleEdit {
+            composition_id,
+            undo,
+        } => {
+            for (src_id, new_id) in &undo.split_origins {
+                map.clone_for_split(composition_id.as_deref(), src_id, new_id);
+            }
+            if !undo.join_merges.is_empty() {
+                map.merge_for_join(composition_id.as_deref(), &undo.join_merges);
+            }
+        }
+        _ => {}
+    }
+}

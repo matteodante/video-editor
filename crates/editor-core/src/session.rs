@@ -1,6 +1,13 @@
 use std::collections::HashMap;
 
-use crate::commands::dispatch::{collect_command_scopes, collect_undo_replaced_compositions};
+use crate::commands::dispatch::sidecars::{
+    apply_shadow_removals_step, apply_ui_meta_step, command_can_add_shadow_removals,
+    command_can_add_ui_meta, sync_extension_overlays_on_command,
+};
+use crate::commands::dispatch::{
+    collect_command_scopes, collect_existing_replaced_compositions,
+    collect_undo_replaced_compositions,
+};
 use crate::commands::types::{CompStackSnapshot, RedoCompositionSnapshot, RedoCompositionState};
 use crate::commands::{
     COMMAND_CATALOG, Command, InverseOp, InversePair, SessionDelta, SessionError, apply_inverse,
@@ -8,11 +15,8 @@ use crate::commands::{
 };
 use crate::project::Project;
 use crate::project::io::{
-    ShadowRemovalDiff, ShadowRemovalMap, apply_set_ui_meta, extract_ui_meta_from_project_json,
-    save_session_project_json, serialize_session_project, update_ui_meta_from_composition_json,
-    update_ui_meta_from_imported_template, update_ui_meta_from_insert_items_json,
-    update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
-    update_ui_meta_from_tracks_json, validate_extension_overlay,
+    ShadowRemovalDiff, ShadowRemovalMap, extract_ui_meta_from_project_json,
+    save_session_project_json, serialize_session_project, validate_extension_overlay,
 };
 use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, UiMetaDiff, item_exists_in_project};
 
@@ -204,6 +208,7 @@ impl Session {
         let mut deleted_comp_ids = Vec::new();
         collect_command_scopes(&cmd, &undo_op, &mut touched_scopes, &mut deleted_comp_ids);
         let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
+        let preserved_undo_depths = self.record_preserved_undo_depths(&undo_op, &comp_key);
         let pair = InversePair {
             undo: undo_op,
             cmd_replay: cmd,
@@ -211,6 +216,7 @@ impl Session {
             old_shadow_removals,
             old_ui_meta,
             stashed_comp_stacks: stashed,
+            preserved_undo_depths,
             redo_state: None,
         };
         self.push_undo(comp_key.clone(), pair);
@@ -241,6 +247,7 @@ impl Session {
                         comp: comp.clone(),
                         ui_meta: self.ui_meta.snapshot_composition(cid),
                         extension_overlays: self.extension_overlays.snapshot_composition(cid),
+                        was_removed: false,
                     })
             })
             .collect();
@@ -276,9 +283,25 @@ impl Session {
 
         let mut redo_state = RedoCompositionState::default();
         if !pre_undo_comps.is_empty() {
-            let replaced_ids: Vec<String> = pre_undo_comps.iter().map(|s| s.id.clone()).collect();
-            redo_state.comp_stacks = self.take_comp_stacks(&replaced_ids, &comp_key);
-            redo_state.compositions = pre_undo_comps;
+            let mut split_targets = Vec::with_capacity(pre_undo_comps.len());
+            for mut snap in pre_undo_comps {
+                let removed = !self.project.compositions.contains_key(&snap.id);
+                snap.was_removed = removed;
+                if !removed {
+                    snap.extension_overlays = ExtensionOverlayMap::default();
+                }
+                let keep_depth = if removed {
+                    0
+                } else {
+                    pair.preserved_undo_depths
+                        .iter()
+                        .find(|(id, _)| id == &snap.id)
+                        .map_or(0, |(_, depth)| *depth)
+                };
+                split_targets.push((snap.id.clone(), keep_depth));
+                redo_state.compositions.push(snap);
+            }
+            redo_state.comp_stacks = self.take_comp_stacks_from(&split_targets, &comp_key);
         }
         if let Some(before_shadow) = shadow_before_undo {
             redo_state.shadow_removals = self.shadow_removals.diff_to_revert(&before_shadow);
@@ -306,6 +329,17 @@ impl Session {
             .get_mut(&comp_key)
             .and_then(Vec::pop)
             .ok_or(SessionError::EmptyStack)?;
+        let existed_before_redo: Vec<String> = pair
+            .redo_state
+            .as_ref()
+            .map(|rs| {
+                rs.compositions
+                    .iter()
+                    .filter(|s| self.project.compositions.contains_key(&s.id))
+                    .map(|s| s.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         let project_before_redo = pair
             .redo_state
             .as_ref()
@@ -345,6 +379,7 @@ impl Session {
             &undo_op,
             pair.redo_state.as_deref(),
             &overlaid_comp_ids,
+            &existed_before_redo,
         );
 
         let mut touched_scopes = Vec::new();
@@ -355,6 +390,8 @@ impl Session {
             &mut touched_scopes,
             &mut deleted_comp_ids,
         );
+        let preserved_undo_depths = self.record_preserved_undo_depths(&undo_op, &comp_key);
+        let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
         for scope in touched_scopes {
             if scope != comp_key
                 && !scope
@@ -367,7 +404,6 @@ impl Session {
         if let Some(rs) = pair.redo_state {
             self.restore_comp_stacks(rs.comp_stacks, &comp_key);
         }
-        let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
 
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
@@ -379,6 +415,7 @@ impl Session {
             old_shadow_removals,
             old_ui_meta,
             stashed_comp_stacks: stashed,
+            preserved_undo_depths,
             redo_state: None,
         };
         self.push_undo(comp_key, next_pair);
@@ -400,24 +437,59 @@ impl Session {
         Ok(())
     }
 
+    fn record_preserved_undo_depths(
+        &self,
+        undo_op: &InverseOp,
+        active_key: &Option<String>,
+    ) -> Vec<(String, usize)> {
+        let mut existing = Vec::new();
+        collect_existing_replaced_compositions(undo_op, &mut existing);
+        existing
+            .into_iter()
+            .filter_map(|cid| {
+                let key = Some(cid.clone());
+                if &key == active_key {
+                    return None;
+                }
+                let depth = self.undo_stacks.get(&key).map_or(0, Vec::len);
+                (depth > 0).then_some((cid, depth))
+            })
+            .collect()
+    }
+
     fn take_comp_stacks(
         &mut self,
         comp_ids: &[String],
         active_key: &Option<String>,
     ) -> Vec<CompStackSnapshot> {
+        let targets: Vec<(String, usize)> = comp_ids.iter().map(|id| (id.clone(), 0)).collect();
+        self.take_comp_stacks_from(&targets, active_key)
+    }
+
+    fn take_comp_stacks_from(
+        &mut self,
+        targets: &[(String, usize)],
+        active_key: &Option<String>,
+    ) -> Vec<CompStackSnapshot> {
         let mut out = Vec::new();
-        for cid in comp_ids {
+        for (cid, keep_depth) in targets {
             let key = Some(cid.clone());
-            let undo = if &key != active_key {
+            if &key == active_key {
+                continue;
+            }
+            let undo = if *keep_depth == 0 {
                 self.undo_stacks.remove(&key).unwrap_or_default()
+            } else if let Some(stack) = self.undo_stacks.get_mut(&key) {
+                let split_at = (*keep_depth).min(stack.len());
+                let taken = stack.split_off(split_at);
+                if stack.is_empty() {
+                    self.undo_stacks.remove(&key);
+                }
+                taken
             } else {
                 Vec::new()
             };
-            let redo = if &key != active_key {
-                self.redo_stacks.remove(&key).unwrap_or_default()
-            } else {
-                Vec::new()
-            };
+            let redo = self.redo_stacks.remove(&key).unwrap_or_default();
             if !undo.is_empty() || !redo.is_empty() {
                 out.push(CompStackSnapshot {
                     id: cid.clone(),
@@ -439,7 +511,12 @@ impl Session {
                 continue;
             }
             if !stack.undo.is_empty() {
-                self.undo_stacks.insert(key.clone(), stack.undo);
+                let dst = self.undo_stacks.entry(key.clone()).or_default();
+                dst.extend(stack.undo);
+                if dst.len() > self.max_history {
+                    let excess = dst.len() - self.max_history;
+                    dst.drain(..excess);
+                }
             }
             if !stack.redo.is_empty() {
                 self.redo_stacks.insert(key, stack.redo);
@@ -452,7 +529,7 @@ impl Session {
         cmd: &Command,
         undo_op: &InverseOp,
     ) -> (ShadowRemovalDiff, Option<Box<UiMetaDiff>>) {
-        self.sync_sidecars_with_redo(cmd, undo_op, None, &[])
+        self.sync_sidecars_with_redo(cmd, undo_op, None, &[], &[])
     }
 
     fn sync_sidecars_with_redo(
@@ -461,6 +538,7 @@ impl Session {
         undo_op: &InverseOp,
         redo_state: Option<&RedoCompositionState>,
         overlaid_comp_ids: &[String],
+        existed_before_redo: &[String],
     ) -> (ShadowRemovalDiff, Option<Box<UiMetaDiff>>) {
         let has_redo_shadow = redo_state.is_some_and(|rs| !rs.shadow_removals.is_empty());
         let has_redo_comps = !overlaid_comp_ids.is_empty();
@@ -500,8 +578,12 @@ impl Session {
                     for snap in &rs.compositions {
                         if overlaid_comp_ids.iter().any(|id| id == &snap.id) {
                             self.ui_meta.restore_composition(&snap.id, &snap.ui_meta);
-                            self.extension_overlays
-                                .restore_composition(&snap.id, &snap.extension_overlays);
+                            if snap.was_removed
+                                && !existed_before_redo.iter().any(|id| id == &snap.id)
+                            {
+                                self.extension_overlays
+                                    .restore_composition(&snap.id, &snap.extension_overlays);
+                            }
                         }
                     }
                 }
@@ -511,16 +593,6 @@ impl Session {
             } else {
                 if !self.extension_overlays.is_empty() {
                     sync_extension_overlays_on_command(&mut self.extension_overlays, cmd);
-                }
-                if let Some(rs) = redo_state {
-                    for snap in &rs.compositions {
-                        if overlaid_comp_ids.iter().any(|id| id == &snap.id) {
-                            self.extension_overlays
-                                .restore_composition(&snap.id, &snap.extension_overlays);
-                        }
-                    }
-                }
-                if !self.extension_overlays.is_empty() {
                     self.extension_overlays.prune_missing(&self.project);
                 }
                 None
@@ -535,271 +607,6 @@ impl Session {
             let excess = stack.len() - self.max_history;
             stack.drain(..excess);
         }
-    }
-}
-
-fn command_can_add_shadow_removals(cmd: &Command) -> bool {
-    match cmd {
-        Command::InsertItems { .. }
-        | Command::PatchItems { .. }
-        | Command::UpsertComposition { .. }
-        | Command::ImportTemplatePackage { .. } => true,
-        Command::Batch { commands, .. } => commands.iter().any(command_can_add_shadow_removals),
-        _ => false,
-    }
-}
-
-fn command_can_add_ui_meta(cmd: &Command) -> bool {
-    match cmd {
-        Command::SetTimelineInOut { .. }
-        | Command::SetUiMeta { .. }
-        | Command::SetTracks { .. }
-        | Command::InsertItems { .. }
-        | Command::PatchItems { .. }
-        | Command::UpsertComposition { .. }
-        | Command::ImportTemplatePackage { .. } => true,
-        Command::Batch { commands, .. } => commands.iter().any(command_can_add_ui_meta),
-        _ => false,
-    }
-}
-
-fn apply_ui_meta_step(
-    ui_meta: &mut SessionUiMeta,
-    overlays: &mut ExtensionOverlayMap,
-    cmd: &Command,
-    undo_op: &InverseOp,
-    project: &Project,
-) {
-    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, undo_op)
-    {
-        for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
-            apply_ui_meta_step(ui_meta, overlays, sub_cmd, sub_undo, project);
-        }
-        return;
-    }
-    match cmd {
-        Command::SetTimelineInOut {
-            composition_id,
-            in_point,
-            out_point,
-            auto_mark,
-        } => {
-            ui_meta.set_in_out(
-                composition_id.as_deref(),
-                *in_point,
-                *out_point,
-                auto_mark.clone(),
-            );
-        }
-        Command::SetUiMeta {
-            composition_id,
-            tracks_json,
-            items_json,
-            composition_json,
-            separated_vector_properties_json,
-        } => {
-            apply_set_ui_meta(
-                ui_meta,
-                composition_id.as_deref(),
-                tracks_json.as_deref(),
-                items_json.as_deref(),
-                composition_json.as_deref(),
-                separated_vector_properties_json.as_deref(),
-            );
-        }
-        Command::SetTracks {
-            composition_id,
-            tracks_json,
-            ..
-        } => {
-            update_ui_meta_from_tracks_json(ui_meta, composition_id.as_deref(), tracks_json);
-        }
-        Command::InsertItems {
-            composition_id,
-            items_json,
-            ..
-        } => {
-            update_ui_meta_from_insert_items_json(ui_meta, composition_id.as_deref(), items_json);
-        }
-        Command::PatchItems {
-            composition_id,
-            patches_json,
-            ..
-        } => {
-            update_ui_meta_from_patch_items_json(
-                ui_meta,
-                overlays,
-                composition_id.as_deref(),
-                patches_json,
-            );
-        }
-        Command::UpsertComposition {
-            composition_json, ..
-        } => {
-            update_ui_meta_from_composition_json(ui_meta, composition_json);
-        }
-        Command::ImportTemplatePackage { package_json } => {
-            if let InverseOp::RemoveImportedTemplate { compositions, .. } = undo_op {
-                update_ui_meta_from_imported_template(ui_meta, package_json, compositions);
-            }
-        }
-        Command::SetItemKeyframes {
-            composition_id,
-            item_id,
-            keyframes_json,
-        } => {
-            update_ui_meta_from_item_keyframes_json(
-                ui_meta,
-                composition_id.as_deref(),
-                item_id,
-                keyframes_json.as_deref(),
-            );
-        }
-        Command::SetKeyframe {
-            composition_id,
-            item_id,
-            property,
-            ..
-        } => {
-            if matches!(property.as_str(), "position" | "scale" | "anchor") {
-                ui_meta.clear_separated_vector_property(
-                    composition_id.as_deref(),
-                    item_id,
-                    property,
-                );
-            }
-        }
-        Command::DuplicateItems {
-            composition_id,
-            copies,
-            ..
-        } => {
-            for copy in copies {
-                ui_meta.clone_for_duplicate(
-                    composition_id.as_deref(),
-                    &copy.source_id,
-                    &copy.new_id,
-                );
-            }
-        }
-        Command::DeleteSourceRanges { composition_id, .. } => {
-            ui_meta.inherit_by_origin(composition_id.as_deref(), project);
-        }
-        _ => {}
-    }
-    match undo_op {
-        InverseOp::RestoreSplit {
-            composition_id,
-            left_item_id,
-            right_item_id,
-            ..
-        } => ui_meta.clone_for_split(composition_id.as_deref(), left_item_id, right_item_id),
-        InverseOp::RestoreNleEdit {
-            composition_id,
-            undo,
-        } => {
-            for (src_id, new_id) in &undo.split_origins {
-                ui_meta.clone_for_split(composition_id.as_deref(), src_id, new_id);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn sync_extension_overlays_on_command(overlays: &mut ExtensionOverlayMap, cmd: &Command) {
-    match cmd {
-        Command::Batch { commands, .. } => {
-            for sub in commands {
-                sync_extension_overlays_on_command(overlays, sub);
-            }
-        }
-        Command::PatchItems {
-            composition_id,
-            patches_json,
-            ..
-        } => {
-            let mut scratch = SessionUiMeta::default();
-            update_ui_meta_from_patch_items_json(
-                &mut scratch,
-                overlays,
-                composition_id.as_deref(),
-                patches_json,
-            );
-        }
-        _ => {}
-    }
-}
-
-fn apply_shadow_removals_step(
-    map: &mut ShadowRemovalMap,
-    cmd: &Command,
-    undo_op: &InverseOp,
-    project: &Project,
-    overlaid_comp_ids: &[String],
-) {
-    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, undo_op)
-    {
-        for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
-            apply_shadow_removals_step(map, sub_cmd, sub_undo, project, overlaid_comp_ids);
-        }
-        return;
-    }
-    match cmd {
-        Command::InsertItems {
-            composition_id,
-            items_json,
-            ..
-        } => map.update_from_items_json(composition_id.as_deref(), items_json),
-        Command::PatchItems {
-            composition_id,
-            patches_json,
-            ..
-        } => map.update_from_patch_items_json(composition_id.as_deref(), patches_json),
-        Command::UpsertComposition {
-            composition_json, ..
-        } => {
-            let is_overlaid = matches!(
-                undo_op,
-                InverseOp::RestoreUpsertedComposition { id, .. }
-                    if overlaid_comp_ids.iter().any(|oid| oid == id)
-            );
-            if !is_overlaid {
-                map.update_from_composition_json(composition_json);
-            }
-        }
-        Command::DuplicateItems {
-            composition_id,
-            copies,
-            ..
-        } => {
-            for copy in copies {
-                map.clone_for_split(composition_id.as_deref(), &copy.source_id, &copy.new_id);
-            }
-        }
-        Command::DeleteSourceRanges { composition_id, .. } => {
-            map.inherit_by_origin(composition_id.as_deref(), project);
-        }
-        _ => {}
-    }
-    match undo_op {
-        InverseOp::RestoreSplit {
-            composition_id,
-            left_item_id,
-            right_item_id,
-            ..
-        } => map.clone_for_split(composition_id.as_deref(), left_item_id, right_item_id),
-        InverseOp::RestoreNleEdit {
-            composition_id,
-            undo,
-        } => {
-            for (src_id, new_id) in &undo.split_origins {
-                map.clone_for_split(composition_id.as_deref(), src_id, new_id);
-            }
-            if !undo.join_merges.is_empty() {
-                map.merge_for_join(composition_id.as_deref(), &undo.join_merges);
-            }
-        }
-        _ => {}
     }
 }
 

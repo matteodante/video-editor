@@ -625,6 +625,7 @@ pub(crate) struct RedoCompositionSnapshot {
     pub comp: Composition,
     pub ui_meta: crate::ui_meta::CompositionUiMetaSnapshot,
     pub extension_overlays: crate::ui_meta::ExtensionOverlayMap,
+    pub was_removed: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -642,5 +643,6 @@ pub(crate) struct InversePair {
     pub old_shadow_removals: crate::project::io::ShadowRemovalDiff,
     pub old_ui_meta: Option<Box<crate::ui_meta::UiMetaDiff>>,
     pub stashed_comp_stacks: Vec<CompStackSnapshot>,
+    pub preserved_undo_depths: Vec<(String, usize)>,
     pub redo_state: Option<Box<RedoCompositionState>>,
 }

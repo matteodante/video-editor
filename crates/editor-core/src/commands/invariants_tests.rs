@@ -16,6 +16,7 @@ use crate::project::{Project, SCHEMA_VERSION, TimelineMarker};
 use crate::session::Session;
 use crate::template::ControlValue;
 use crate::timeline::speed::{Ease, SpeedKey};
+use crate::transcript::SourceRange;
 
 fn base_project_json() -> String {
     json!({
@@ -942,7 +943,6 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
         )
         .expect("add bus-1");
 
-    // nle_trim: InsertEdit creating a track colliding with an existing audio bus must fail & rollback.
     let rev = session.revision();
     let bad_nle = session.apply(
         Command::InsertEdit(Box::new(EditArgs {
@@ -984,7 +984,6 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
     assert_eq!(session.revision(), rev);
     assert!(session.project().timeline.layer("ins-v1").is_none());
 
-    // effects: unsupported effect kind or mismatched param type must fail before saving.
     let bad_fx_kind = session.apply(
         Command::AddEffect {
             composition_id: None,
@@ -1033,7 +1032,6 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
     );
     assert!(matches!(bad_upd, Err(SessionError::Invalid { .. })));
 
-    // composition: NaN fps and self-cycle via AddLayer must fail & rollback.
     assert!(
         session
             .apply(
@@ -1103,7 +1101,6 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
             .is_none()
     );
 
-    // multicam: FlattenMulticam targeting a track id that collides with an audio bus must rollback.
     session
         .apply(
             Command::CreateMulticamSequence {
@@ -1213,7 +1210,6 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
         )
         .expect("flatten multicam");
 
-    // templates: promote control + override + import package + undo/redo preserves inner edits.
     session
         .apply(
             Command::AddLayer {
@@ -1300,5 +1296,419 @@ fn nle_effects_composition_multicam_and_templates_enforce_reopenable_invariants(
             .is_some()
     );
 
+    assert_reopenable(&session);
+}
+
+#[test]
+fn redo_preserves_live_extension_overlays_for_existing_compositions() {
+    let doc = json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "id": "p-overlay-redo",
+        "name": "OverlayRedo",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0.0 }],
+            "items": [],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [{
+                "id": "comp-b",
+                "name": "Seq B",
+                "editorKind": "sequence",
+                "fps": 30,
+                "width": 1280,
+                "height": 720,
+                "durationInFrames": 120,
+                "tracks": [{ "id": "bt1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0.0 }],
+                "items": [{
+                    "id": "bv1",
+                    "type": "video",
+                    "trackId": "bt1",
+                    "from": 0,
+                    "durationInFrames": 120,
+                    "mediaId": "m1",
+                    "sourceStart": 0,
+                    "sourceDuration": 120,
+                    "sourceFps": 30
+                }],
+                "transitions": [],
+                "keyframes": []
+            }]
+        },
+        "media": { "m1": "/media/clip1.mp4" }
+    })
+    .to_string();
+
+    let mut session = Session::from_json(&doc, 1).expect("open");
+    session
+        .apply(
+            Command::DeleteSourceRanges {
+                composition_id: Some("comp-b".into()),
+                item_id: "bv1".into(),
+                ranges: vec![SourceRange {
+                    start: 3.0,
+                    end: 4.0,
+                }],
+                cuts: Vec::new(),
+                ripple_track_ids: Vec::new(),
+                locked_track_ids: Vec::new(),
+            },
+            None,
+        )
+        .expect("trim tail via deleteSourceRanges");
+    session
+        .undo(Some("comp-b"))
+        .expect("undo deleteSourceRanges");
+
+    let pending_json = json!([{
+        "attemptId": "att-paid-1",
+        "jobId": "job-paid-1",
+        "range": { "start": 0.0, "end": 1.0 },
+        "createdAt": 100
+    }])
+    .to_string();
+    session
+        .set_item_extension_overlay(
+            Some("comp-b"),
+            "bv1",
+            "shadowRemoval.pending",
+            Some(&pending_json),
+        )
+        .expect("set pending overlay after undo");
+
+    session
+        .redo(Some("comp-b"))
+        .expect("redo deleteSourceRanges");
+    let after_add_redo = session.to_json().expect("json after add redo");
+    assert!(
+        after_add_redo.contains("att-paid-1"),
+        "pending overlay added before redo must survive redo on still-existing composition"
+    );
+
+    session
+        .undo(Some("comp-b"))
+        .expect("second undo deleteSourceRanges");
+    session
+        .set_item_extension_overlay(Some("comp-b"), "bv1", "shadowRemoval.pending", None)
+        .expect("clear pending overlay after second undo");
+    session
+        .redo(Some("comp-b"))
+        .expect("second redo deleteSourceRanges");
+    let after_clear_redo = session.to_json().expect("json after clear redo");
+    assert!(
+        !after_clear_redo.contains("att-paid-1"),
+        "pending overlay cleared before redo must stay cleared and never resurrect"
+    );
+
+    let updated_comp_b = json!({
+        "id": "comp-b",
+        "name": "Seq B Updated",
+        "editorKind": "sequence",
+        "fps": 30,
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120,
+        "tracks": [{ "id": "bt1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0.0 }],
+        "items": [{
+            "id": "bv1",
+            "type": "video",
+            "trackId": "bt1",
+            "from": 10,
+            "durationInFrames": 90,
+            "mediaId": "m1",
+            "sourceStart": 0,
+            "sourceDuration": 120,
+            "sourceFps": 30
+        }],
+        "transitions": [],
+        "keyframes": []
+    })
+    .to_string();
+    session
+        .apply(
+            Command::UpsertComposition {
+                composition_json: updated_comp_b,
+                composition_id: None,
+            },
+            None,
+        )
+        .expect("upsert existing comp-b");
+    session.undo(None).expect("undo upsert existing comp-b");
+    let pending_json_2 = json!([{
+        "attemptId": "att-paid-2",
+        "jobId": "job-paid-2",
+        "range": { "start": 0.0, "end": 1.0 },
+        "createdAt": 200
+    }])
+    .to_string();
+    session
+        .set_item_extension_overlay(
+            Some("comp-b"),
+            "bv1",
+            "shadowRemoval.pending",
+            Some(&pending_json_2),
+        )
+        .expect("set pending overlay before upsert redo");
+    session.redo(None).expect("redo upsert existing comp-b");
+    let after_upsert_redo = session.to_json().expect("json after upsert redo");
+    assert!(
+        after_upsert_redo.contains("att-paid-2"),
+        "pending overlay must survive redo of upsertComposition on still-existing composition"
+    );
+    assert_reopenable(&session);
+}
+
+#[test]
+fn upsert_existing_composition_undo_preserves_preexisting_comp_stack() {
+    let mut session = Session::from_json(&base_project_json(), 1).expect("open");
+    let initial_b = json!({
+        "id": "seq-b",
+        "name": "Seq B",
+        "editorKind": "sequence",
+        "fps": 30,
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120,
+        "tracks": [{ "id": "bt1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0.0 }],
+        "items": [{
+            "id": "bc1",
+            "type": "video",
+            "trackId": "bt1",
+            "from": 0,
+            "durationInFrames": 30,
+            "mediaId": "m1"
+        }],
+        "transitions": [],
+        "keyframes": []
+    })
+    .to_string();
+    session
+        .apply(
+            Command::UpsertComposition {
+                composition_json: initial_b,
+                composition_id: None,
+            },
+            None,
+        )
+        .expect("create seq-b");
+
+    for next_from in [10, 20, 30] {
+        session
+            .apply(
+                Command::MoveItem {
+                    composition_id: Some("seq-b".into()),
+                    item_id: "bc1".into(),
+                    new_from: next_from,
+                    new_track_id: None,
+                },
+                None,
+            )
+            .expect("pre-upsert move in seq-b");
+    }
+    assert_eq!(session.undo_depth(Some("seq-b")), 3);
+
+    let replaced_b = json!({
+        "id": "seq-b",
+        "name": "Seq B Replaced",
+        "editorKind": "sequence",
+        "fps": 30,
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 180,
+        "tracks": [{ "id": "bt1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0.0 }],
+        "items": [{
+            "id": "bc1",
+            "type": "video",
+            "trackId": "bt1",
+            "from": 30,
+            "durationInFrames": 30,
+            "mediaId": "m1"
+        }],
+        "transitions": [],
+        "keyframes": []
+    })
+    .to_string();
+    session
+        .apply(
+            Command::UpsertComposition {
+                composition_json: replaced_b,
+                composition_id: None,
+            },
+            None,
+        )
+        .expect("upsert existing seq-b from root");
+    assert_eq!(session.undo_depth(Some("seq-b")), 3);
+
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: Some("seq-b".into()),
+                item_id: "bc1".into(),
+                new_from: 40,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("post-upsert edit 1");
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: Some("seq-b".into()),
+                item_id: "bc1".into(),
+                new_from: 50,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("post-upsert edit 2");
+    session
+        .undo(Some("seq-b"))
+        .expect("undo post-upsert edit 2");
+    assert_eq!(session.undo_depth(Some("seq-b")), 4);
+    assert_eq!(session.redo_depth(Some("seq-b")), 1);
+
+    session
+        .undo(None)
+        .expect("undo upsert existing seq-b from root");
+    assert_eq!(session.undo_depth(Some("seq-b")), 3);
+    assert_eq!(session.redo_depth(Some("seq-b")), 0);
+    assert_eq!(
+        session.project().compositions["seq-b"]
+            .timeline
+            .layer("bc1")
+            .expect("bc1")
+            .from,
+        30
+    );
+
+    session
+        .redo(None)
+        .expect("redo upsert existing seq-b from root");
+    assert_eq!(session.undo_depth(Some("seq-b")), 4);
+    assert_eq!(session.redo_depth(Some("seq-b")), 1);
+    assert_eq!(
+        session.project().compositions["seq-b"]
+            .timeline
+            .layer("bc1")
+            .expect("bc1")
+            .from,
+        40
+    );
+
+    session
+        .undo(None)
+        .expect("second undo upsert existing seq-b from root");
+    assert_eq!(session.undo_depth(Some("seq-b")), 3);
+    assert_eq!(session.redo_depth(Some("seq-b")), 0);
+
+    session
+        .undo(Some("seq-b"))
+        .expect("pre-existing undo entry 3 still works");
+    assert_eq!(
+        session.project().compositions["seq-b"]
+            .timeline
+            .layer("bc1")
+            .expect("bc1")
+            .from,
+        20
+    );
+    assert_eq!(session.undo_depth(Some("seq-b")), 2);
+    assert_reopenable(&session);
+}
+
+#[test]
+fn delete_composition_undo_redo_undo_preserves_subcomp_undo_and_redo_stacks() {
+    let mut session = Session::from_json(&base_project_json(), 1).expect("open");
+    let seq_b = json!({
+        "id": "seq-del",
+        "name": "Deletable",
+        "editorKind": "sequence",
+        "fps": 30,
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120,
+        "tracks": [{ "id": "dt1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0.0 }],
+        "items": [{
+            "id": "dc1",
+            "type": "video",
+            "trackId": "dt1",
+            "from": 0,
+            "durationInFrames": 30,
+            "mediaId": "m1"
+        }],
+        "transitions": [],
+        "keyframes": []
+    })
+    .to_string();
+    session
+        .apply(
+            Command::UpsertComposition {
+                composition_json: seq_b,
+                composition_id: None,
+            },
+            None,
+        )
+        .expect("create seq-del");
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: Some("seq-del".into()),
+                item_id: "dc1".into(),
+                new_from: 12,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("move 1");
+    session
+        .apply(
+            Command::MoveItem {
+                composition_id: Some("seq-del".into()),
+                item_id: "dc1".into(),
+                new_from: 24,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("move 2");
+    session.undo(Some("seq-del")).expect("undo move 2");
+    assert_eq!(session.undo_depth(Some("seq-del")), 1);
+    assert_eq!(session.redo_depth(Some("seq-del")), 1);
+
+    session
+        .apply(
+            Command::DeleteComposition {
+                id: "seq-del".into(),
+                composition_id: None,
+            },
+            None,
+        )
+        .expect("delete seq-del");
+    assert_eq!(session.undo_depth(Some("seq-del")), 0);
+    assert_eq!(session.redo_depth(Some("seq-del")), 0);
+
+    session.undo(None).expect("undo delete seq-del");
+    assert_eq!(session.undo_depth(Some("seq-del")), 1);
+    assert_eq!(session.redo_depth(Some("seq-del")), 1);
+
+    session.redo(None).expect("redo delete seq-del");
+    assert_eq!(session.undo_depth(Some("seq-del")), 0);
+    assert_eq!(session.redo_depth(Some("seq-del")), 0);
+
+    session.undo(None).expect("second undo delete seq-del");
+    assert_eq!(session.undo_depth(Some("seq-del")), 1);
+    assert_eq!(session.redo_depth(Some("seq-del")), 1);
+
+    session
+        .redo(Some("seq-del"))
+        .expect("redo move 2 still works after delete->undo->redo->undo");
+    assert_eq!(
+        session.project().compositions["seq-del"]
+            .timeline
+            .layer("dc1")
+            .expect("dc1")
+            .from,
+        24
+    );
     assert_reopenable(&session);
 }

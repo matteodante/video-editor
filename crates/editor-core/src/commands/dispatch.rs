@@ -355,6 +355,39 @@ pub(crate) fn collect_undo_replaced_compositions(inv: &InverseOp, out: &mut Vec<
     }
 }
 
+pub(crate) fn collect_existing_replaced_compositions(inv: &InverseOp, out: &mut Vec<String>) {
+    let mut push_unique = |id: &str| {
+        if !out.iter().any(|existing| existing == id) {
+            out.push(id.to_owned());
+        }
+    };
+    match inv {
+        InverseOp::RestoreUpsertedComposition {
+            id, old: Some(_), ..
+        } => push_unique(id),
+        InverseOp::RestoreMulticam(snap) => {
+            for (id, prev) in &snap.removed_compositions {
+                if prev.is_some() {
+                    push_unique(id);
+                }
+            }
+        }
+        InverseOp::RestorePatchedSections { compositions, .. } => {
+            for (id, prev) in compositions {
+                if prev.is_some() {
+                    push_unique(id);
+                }
+            }
+        }
+        InverseOp::RestoreBatch { steps, .. } => {
+            for (sub, _) in steps {
+                collect_existing_replaced_compositions(sub, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn collect_command_scopes(
     cmd: &Command,
     undo: &InverseOp,
@@ -537,6 +570,9 @@ fn check_batch_scope(
     }
     Ok(())
 }
+
+#[path = "sidecars.rs"]
+pub(crate) mod sidecars;
 
 #[cfg(test)]
 #[path = "invariants_tests.rs"]
