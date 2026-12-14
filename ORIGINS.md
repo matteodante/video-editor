@@ -26,6 +26,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |
 | `crates/editor-core/src/commands/timeline/` | `v2` | timeline track, layer, split, trim, transform, and transition commands, inverse undo/redo handlers, and unit tests (`mod.rs`, `exec.rs`, `inverse.rs`, `items.rs`, `split.rs`, `transitions.rs`, `tests.rs`) |
 | `crates/editor-core/tests/mixer_commands.rs` | `v2` | the mixer commands end to end: buses, sends, undo, automation, multichannel clip mapping |
+| `crates/editor-core/tests/schema_roundtrip.rs` | `v2` | schema `2.1` full item/property round-trip through `patchItems`, `Session::to_json`, `Project::parse`, undo/redo, and structure-command timeline invariant enforcement |
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |

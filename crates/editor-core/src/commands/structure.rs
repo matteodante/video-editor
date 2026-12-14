@@ -21,7 +21,7 @@ use crate::project::io::{
 use crate::project::types::{Camera3D, Content, ExtrusionSettings, Item, Light3D, Track};
 use crate::project::{Project, Timeline};
 use crate::transitions::{Timing, Transition, is_supported_transition};
-use editor_types::property::{ExpressionControlKind, PropertyValue};
+use editor_types::property::{ExpressionControlKind, PropertyId, PropertyValue};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
@@ -76,6 +76,85 @@ fn invalid(reason: impl Into<String>) -> SessionError {
 
 fn not_found(what: impl Into<String>) -> SessionError {
     SessionError::NotFound { what: what.into() }
+}
+
+fn validate_timeline_invariants(tl: &Timeline) -> Result<(), SessionError> {
+    let untracked =
+        |id: &str| tl.adjustments.iter().any(|a| a.id == id) || tl.audio.iter().any(|a| a.id == id);
+    for (id, b) in tl
+        .layers
+        .iter()
+        .map(|l| (&l.id, &l.parent))
+        .chain(tl.masks.iter().map(|m| (&m.id, &m.parent)))
+        .chain(tl.controllers.iter().map(|c| (&c.id, &c.parent)))
+    {
+        if let Some(p) = b.as_ref().and_then(|b| b.parent.as_deref())
+            && untracked(p)
+        {
+            return Err(invalid(format!("item `{id}` has unsupported parent `{p}`")));
+        }
+    }
+    for (id, k) in &tl.keyframes {
+        let bad_link = k
+            .links
+            .iter()
+            .any(|l| l.enabled && untracked(&l.source_item));
+        let bad_expr = k.expressions.iter().any(|e| {
+            e.enabled
+                && e.references()
+                    .items
+                    .iter()
+                    .any(|(c, s)| c.is_none() && untracked(s))
+        });
+        if bad_link || bad_expr {
+            return Err(invalid(format!(
+                "item `{id}` reads an adjustment or audio item in a link or expression"
+            )));
+        }
+    }
+    for l in &tl.layers {
+        if let Content::Video {
+            clip,
+            embedded_audio: ea,
+            ..
+        } = &l.content
+            && let Some(curve) = &clip.timing.speed_curve
+            && (curve.keys.len() > 1
+                || curve
+                    .keys
+                    .first()
+                    .is_some_and(|k| (k.speed - clip.timing.speed.unwrap_or(1.0)).abs() > 1e-6))
+        {
+            let tr = tl.tracks.iter().find(|t| t.id == l.track_id);
+            let has_kf = tl
+                .keyframes
+                .get(&l.id)
+                .is_some_and(|k| !k.lane(&PropertyId::Volume).is_empty());
+            if !(tr.is_some_and(|t| t.muted)
+                || ea.muted
+                || (!has_kf && ea.volume + tr.map_or(0.0, |t| t.volume) <= -59.9))
+            {
+                return Err(invalid(format!(
+                    "video item `{}` has `speedCurve` with unmuted audio",
+                    l.id
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn commit_validated(
+    project: &mut Project,
+    composition_id: Option<&str>,
+    inv: InverseOp,
+    cmd_name: &str,
+) -> Result<InverseOp, SessionError> {
+    if let Err(err) = validate_timeline_invariants(timeline_mut(project, composition_id)?) {
+        let _ = apply_inverse(project, &inv, cmd_name);
+        return Err(err);
+    }
+    Ok(inv)
 }
 
 fn make_delta(
@@ -465,18 +544,75 @@ fn exec_set_tracks(
 
     recompute_timeline_derived(tl);
     delta.changes.push(ChangeKind::Tracks);
-    Ok(InverseOp::RestoreTracksAndOrphans(Box::new(
-        TracksAndOrphansUndo {
-            composition_id: composition_id.map(str::to_owned),
-            old_tracks,
-            removed_items,
-            removed_cameras,
-            removed_lights,
-            removed_keyframes,
-            removed_extrusions,
-            old_transitions,
-        },
-    )))
+    let inv = InverseOp::RestoreTracksAndOrphans(Box::new(TracksAndOrphansUndo {
+        composition_id: composition_id.map(str::to_owned),
+        old_tracks,
+        removed_items,
+        removed_cameras,
+        removed_lights,
+        removed_keyframes,
+        removed_extrusions,
+        old_transitions,
+    }));
+    commit_validated(project, composition_id, inv, "setTracks")
+}
+
+fn prepare_item_updates(tl: &Timeline, items: &mut [Item]) -> Result<bool, SessionError> {
+    let mut has_comp_ref = false;
+    for item in items.iter() {
+        let (from, end) = item.span();
+        if from < 0 || end <= from {
+            return Err(invalid(format!(
+                "item `{}` requires non-negative `from` and positive `durationInFrames`",
+                item.id()
+            )));
+        }
+        if !tl.tracks.iter().any(|t| t.id == item.track_id()) {
+            return Err(not_found(format!("track `{}`", item.track_id())));
+        }
+        if matches!(item, Item::Image(l) if matches!(l.content, Content::Composition { .. }))
+            || matches!(item, Item::Audio(a) if a.composition_id.is_some())
+        {
+            has_comp_ref = true;
+        }
+    }
+    for item in items {
+        keep_engine_owned_item_against_timeline(tl, item);
+    }
+    Ok(has_comp_ref)
+}
+
+fn finish_item_updates(
+    project: &mut Project,
+    mut undo: UpsertedItemsUndo,
+    has_comp_ref: bool,
+    repair_transitions: bool,
+    changed_ids: &[String],
+    cmd_name: &str,
+    delta: &mut SessionDelta,
+) -> Result<InverseOp, SessionError> {
+    let check_err = if has_comp_ref && let Err(e) = project.refuse_cycles() {
+        Some(invalid(e.0))
+    } else {
+        validate_timeline_invariants(timeline_mut(project, undo.composition_id.as_deref())?).err()
+    };
+    if let Some(err) = check_err {
+        let rollback = InverseOp::RestoreUpsertedItems(Box::new(undo));
+        let _ = apply_inverse(project, &rollback, cmd_name);
+        return Err(err);
+    }
+    if repair_transitions {
+        let (before_tr, breakages) =
+            repair_timeline_transitions(project, undo.composition_id.as_deref(), changed_ids)?;
+        delta.transition_breakages.extend(breakages);
+        if before_tr.is_some() {
+            delta.changes.push(ChangeKind::Transitions);
+            undo.old_transitions = before_tr;
+        }
+    }
+    recompute_timeline_derived(timeline_mut(project, undo.composition_id.as_deref())?);
+    delta.changes.push(ChangeKind::Items);
+    Ok(InverseOp::RestoreUpsertedItems(Box::new(undo)))
 }
 
 fn exec_upsert_items(
@@ -488,34 +624,8 @@ fn exec_upsert_items(
 ) -> Result<InverseOp, SessionError> {
     let mut parsed =
         parse_items_json(items_json).map_err(|e| SessionError::Parse { reason: e.0 })?;
-    let mut has_comp_ref = false;
-    {
-        let tl = timeline_mut(project, composition_id)?;
-        for item in &parsed.items {
-            let (from, end) = item.span();
-            if from < 0 || end <= from {
-                return Err(invalid(format!(
-                    "item `{}` requires non-negative `from` and positive `durationInFrames`",
-                    item.id()
-                )));
-            }
-            if !tl.tracks.iter().any(|t| t.id == item.track_id()) {
-                return Err(not_found(format!("track `{}`", item.track_id())));
-            }
-            match item {
-                Item::Image(l) if matches!(l.content, Content::Composition { .. }) => {
-                    has_comp_ref = true;
-                }
-                Item::Audio(a) if a.composition_id.is_some() => {
-                    has_comp_ref = true;
-                }
-                _ => {}
-            }
-        }
-        for item in &mut parsed.items {
-            keep_engine_owned_item_against_timeline(tl, item);
-        }
-    }
+    let has_comp_ref =
+        prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
 
     let mut prior_items = Vec::with_capacity(parsed.items.len());
     let mut prior_extrusions = Vec::new();
@@ -540,43 +650,20 @@ fn exec_upsert_items(
         }
     }
 
-    if has_comp_ref && let Err(e) = project.refuse_cycles() {
-        let rollback = InverseOp::RestoreUpsertedItems(Box::new(UpsertedItemsUndo {
-            composition_id: composition_id.map(str::to_owned),
-            items: prior_items,
-            extrusions: prior_extrusions,
-            old_transitions: None,
-        }));
-        let _ = apply_inverse(project, &rollback, "upsertItems");
-        return Err(invalid(e.0));
-    }
-
-    let old_transitions = if repair_transitions {
-        let (before_tr, breakages) =
-            repair_timeline_transitions(project, composition_id, &changed_ids)?;
-        if !breakages.is_empty() {
-            delta.transition_breakages.extend(breakages);
-        }
-        if before_tr.is_some() {
-            delta.changes.push(ChangeKind::Transitions);
-        }
-        before_tr
-    } else {
-        None
-    };
-
-    let tl = timeline_mut(project, composition_id)?;
-    recompute_timeline_derived(tl);
-    delta.changes.push(ChangeKind::Items);
-
-    Ok(InverseOp::RestoreUpsertedItems(Box::new(
+    finish_item_updates(
+        project,
         UpsertedItemsUndo {
             composition_id: composition_id.map(str::to_owned),
             items: prior_items,
             extrusions: prior_extrusions,
-            old_transitions,
+            old_transitions: None,
         },
-    )))
+        has_comp_ref,
+        repair_transitions,
+        &changed_ids,
+        "upsertItems",
+        delta,
+    )
 }
 
 fn exec_patch_items(
@@ -595,34 +682,8 @@ fn exec_patch_items(
         })?
     };
     let old_spans = parsed.old_spans;
-    let mut has_comp_ref = false;
-    {
-        let tl = timeline_mut(project, composition_id)?;
-        for item in &parsed.items {
-            let (from, end) = item.span();
-            if from < 0 || end <= from {
-                return Err(invalid(format!(
-                    "item `{}` requires non-negative `from` and positive `durationInFrames`",
-                    item.id()
-                )));
-            }
-            if !tl.tracks.iter().any(|t| t.id == item.track_id()) {
-                return Err(not_found(format!("track `{}`", item.track_id())));
-            }
-            match item {
-                Item::Image(l) if matches!(l.content, Content::Composition { .. }) => {
-                    has_comp_ref = true;
-                }
-                Item::Audio(a) if a.composition_id.is_some() => {
-                    has_comp_ref = true;
-                }
-                _ => {}
-            }
-        }
-        for item in &mut parsed.items {
-            keep_engine_owned_item_against_timeline(tl, item);
-        }
-    }
+    let has_comp_ref =
+        prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
 
     let mut prior_items = Vec::with_capacity(parsed.items.len());
     let mut prior_extrusions = Vec::new();
@@ -650,43 +711,20 @@ fn exec_patch_items(
         }
     }
 
-    if has_comp_ref && let Err(e) = project.refuse_cycles() {
-        let rollback = InverseOp::RestoreUpsertedItems(Box::new(UpsertedItemsUndo {
-            composition_id: composition_id.map(str::to_owned),
-            items: prior_items,
-            extrusions: prior_extrusions,
-            old_transitions: None,
-        }));
-        let _ = apply_inverse(project, &rollback, "patchItems");
-        return Err(invalid(e.0));
-    }
-
-    let old_transitions = if repair_transitions {
-        let (before_tr, breakages) =
-            repair_timeline_transitions(project, composition_id, &changed_ids)?;
-        if !breakages.is_empty() {
-            delta.transition_breakages.extend(breakages);
-        }
-        if before_tr.is_some() {
-            delta.changes.push(ChangeKind::Transitions);
-        }
-        before_tr
-    } else {
-        None
-    };
-
-    let tl = timeline_mut(project, composition_id)?;
-    recompute_timeline_derived(tl);
-    delta.changes.push(ChangeKind::Items);
-
-    Ok(InverseOp::RestoreUpsertedItems(Box::new(
+    finish_item_updates(
+        project,
         UpsertedItemsUndo {
             composition_id: composition_id.map(str::to_owned),
             items: prior_items,
             extrusions: prior_extrusions,
-            old_transitions,
+            old_transitions: None,
         },
-    )))
+        has_comp_ref,
+        repair_transitions,
+        &changed_ids,
+        "patchItems",
+        delta,
+    )
 }
 
 fn exec_remove_items(
@@ -848,11 +886,12 @@ fn exec_move_items(
         delta.changes.push(ChangeKind::Transitions);
     }
 
-    Ok(InverseOp::RestoreMovedItems(Box::new(MovedItemsUndo {
+    let inv = InverseOp::RestoreMovedItems(Box::new(MovedItemsUndo {
         composition_id: composition_id.map(str::to_owned),
         moves: old_moves,
         old_transitions,
-    })))
+    }));
+    commit_validated(project, composition_id, inv, "moveItems")
 }
 
 fn exec_duplicate_items(
@@ -1075,14 +1114,13 @@ fn exec_duplicate_items(
         delta.changes.push(ChangeKind::Items);
     }
 
-    Ok(InverseOp::RemoveDuplicatedItems(Box::new(
-        DuplicatedItemsUndo {
-            composition_id: composition_id.map(str::to_owned),
-            item_ids: created_item_ids,
-            transition_ids: created_transition_ids,
-            keyframe_item_ids: created_keyframe_ids,
-        },
-    )))
+    let inv = InverseOp::RemoveDuplicatedItems(Box::new(DuplicatedItemsUndo {
+        composition_id: composition_id.map(str::to_owned),
+        item_ids: created_item_ids,
+        transition_ids: created_transition_ids,
+        keyframe_item_ids: created_keyframe_ids,
+    }));
+    commit_validated(project, composition_id, inv, "duplicateItems")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2042,5 +2080,35 @@ mod tests {
             ),
             Err(SessionError::Invalid { .. })
         ));
+    }
+
+    #[test]
+    fn patch_items_rejects_unmuted_speed_curve_and_rolls_back_cleanly() {
+        let mut s = Session::from_json(BASE_DOC, 1).expect("open");
+        let before = s.to_json().expect("before");
+        let patch = |p: &str| Command::PatchItems {
+            composition_id: None,
+            patches_json: p.into(),
+            repair_transitions: false,
+        };
+        let curve = r#"{"keys":[{"frame":0,"speed":1.0},{"frame":30,"speed":2.0}]}"#;
+        let bad = format!(r#"[{{"id":"c1","speedCurve":{curve}}}]"#);
+        assert!(matches!(
+            s.apply(patch(&bad), None),
+            Err(SessionError::Invalid { .. })
+        ));
+        assert!(!s.is_dirty() && s.revision() == 1);
+        assert_eq!(s.to_json().expect("unchanged"), before);
+
+        let constant = r#"[{"id":"c1","speedCurve":{"keys":[{"frame":0,"speed":1.0}]}}]"#;
+        s.apply(patch(constant), None).expect("constant curve");
+        Project::parse(&s.to_json().expect("const json")).expect("const parseable");
+
+        let muted = format!(r#"[{{"id":"c1","embeddedAudioMuted":true,"speedCurve":{curve}}}]"#);
+        s.apply(patch(&muted), None).expect("muted curve");
+        Project::parse(&s.to_json().expect("muted json")).expect("muted parseable");
+        s.undo(None).expect("undo muted");
+        s.undo(None).expect("undo constant");
+        assert_eq!(s.to_json().expect("restored"), before);
     }
 }
