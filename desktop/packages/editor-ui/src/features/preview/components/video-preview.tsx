@@ -1517,7 +1517,7 @@ const PreviewBase = memo(function PreviewBase({
                 totalFrames={effectiveTotalFrames}
                 playingControlRef={playingControlRef}
                 onResized={() => {
-                  if (!usePlaybackStore.getState().isPlaying && !usePreviewCacheStore.getState().active) redraw.current?.()
+                  if (!openInFlightRef.current && opened.current?.host === host && opened.current?.box === box && !usePlaybackStore.getState().isPlaying && !usePreviewCacheStore.getState().active) redraw.current?.()
                 }}
                 onPresented={onPresented}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
