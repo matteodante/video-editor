@@ -699,3 +699,82 @@ fn import_template_package_populates_ui_meta_in_one_undo_step() {
             .all(|c| c["id"] != "comp-1-2")
     );
 }
+
+#[test]
+fn import_template_package_multi_comp_preserves_order_and_meta() {
+    let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+    let pkg = json!({
+        "format": "video-editor-template",
+        "version": 1,
+        "name": "Hero Title Card",
+        "root": "title-card",
+        "compositions": [
+            {
+                "id": "title-card",
+                "name": "title-card",
+                "fps": 30,
+                "width": 1280,
+                "height": 720,
+                "durationInFrames": 90,
+                "tracks": [{ "id": "t-root", "name": "Card Track", "kind": "video", "order": 0, "visible": true, "items": [] }],
+                "items": [{ "id": "ci-badge", "type": "composition", "compositionId": "badge", "compositionWidth": 400, "compositionHeight": 200, "trackId": "t-root", "from": 0, "durationInFrames": 90, "label": "Badge Instance" }],
+                "transitions": [],
+                "keyframes": []
+            },
+            {
+                "id": "badge",
+                "name": "Badge Subcomp",
+                "fps": 30,
+                "width": 400,
+                "height": 200,
+                "durationInFrames": 90,
+                "tracks": [{ "id": "t-badge", "name": "Badge Track", "kind": "video", "order": 0, "visible": true, "items": [] }],
+                "items": [{ "id": "txt-badge", "type": "text", "trackId": "t-badge", "from": 0, "durationInFrames": 90, "text": "NEW", "label": "Badge Label" }],
+                "transitions": [],
+                "keyframes": []
+            }
+        ],
+        "media": {}
+    })
+    .to_string();
+
+    session
+        .apply(
+            Command::ImportTemplatePackage { package_json: pkg },
+            Some(1),
+        )
+        .expect("import multi-comp template");
+    assert_eq!(session.undo_depth(None), 1);
+
+    let out: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let comps = out["timeline"]["compositions"].as_array().unwrap();
+    let root = comps
+        .iter()
+        .find(|c| c["id"] == "title-card")
+        .expect("root comp");
+    let badge = comps
+        .iter()
+        .find(|c| c["id"] == "badge")
+        .expect("badge comp");
+
+    assert_eq!(root["name"], "Hero Title Card");
+    assert_eq!(root["editorKind"], "composite-2d");
+    assert_eq!(root["tracks"][0]["name"], "Card Track");
+    assert_eq!(root["items"][0]["label"], "Badge Instance");
+
+    assert_eq!(badge["name"], "Badge Subcomp");
+    assert_eq!(badge["editorKind"], "composite-2d");
+    assert_eq!(badge["tracks"][0]["name"], "Badge Track");
+    assert_eq!(badge["items"][0]["label"], "Badge Label");
+
+    session.undo(None).expect("single undo removes both comps");
+    assert_eq!(session.undo_depth(None), 0);
+    let undone: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(
+        undone["timeline"]["compositions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"] != "title-card" && c["id"] != "badge")
+    );
+}
