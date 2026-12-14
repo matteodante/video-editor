@@ -549,18 +549,31 @@ export async function applySmoothPlan(
     }
   }
 
-  // 6. Commit everything in ONE atomic Rust `Batch` (one undo step) + attach beat markers to the
-  // same undo entry so a single Ctrl+Z reverts the entire timeline and its beat markers.
   const transitionsBefore = useTransitionsStore.getState().transitions
-  const addFreshBeatMarkers = (): void => {
-    const markersStore = useMarkersStore.getState()
-    const taken = new Set(markersStore.markers.map((marker) => marker.frame))
-    for (const frame of beats) {
-      if (!taken.has(frame)) {
-        markersStore.addMarker(frame)
-        taken.add(frame)
-      }
+  const existingMarkers = useMarkersStore.getState().markers
+  const taken = new Set(existingMarkers.map((marker) => marker.frame))
+  const addedMarkers: Array<{ id: string; frame: number; color: string }> = []
+  for (const frame of beats) {
+    if (!taken.has(frame)) {
+      addedMarkers.push({ id: crypto.randomUUID(), frame, color: '#3B82F6' })
+      taken.add(frame)
     }
+  }
+  if (addedMarkers.length > 0) {
+    const mergedMarkers = [
+      ...existingMarkers.map((marker) => ({
+        id: marker.id,
+        frame: marker.frame,
+        color: marker.color,
+        ...(marker.label ? { label: marker.label } : {}),
+      })),
+      ...addedMarkers,
+    ].sort((a, b) => a.frame - b.frame || a.id.localeCompare(b.id))
+    commands.push({
+      op: 'setMarkers',
+      composition_id: compositionId,
+      markers: mergedMarkers,
+    })
   }
 
   const delta = await useSessionStore.getState().dispatchCommand(
@@ -570,10 +583,6 @@ export async function applySmoothPlan(
       commands,
     },
     { type: 'CLIPS_SMOOTH_EDIT_TIMELINE', payload: { songId, bars } },
-    undefined,
-    undefined,
-    undefined,
-    addFreshBeatMarkers,
   )
   if (delta) {
     useTimelineSettingsStore.getState().markDirty()

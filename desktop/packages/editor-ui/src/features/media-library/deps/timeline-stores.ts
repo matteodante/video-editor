@@ -22,5 +22,6 @@ export {
   removeProjectItems,
   renameCompoundClip,
   setTracks,
+  syncInactiveTranscriptCaptions,
   updateItem,
 } from './timeline-actions-contract'

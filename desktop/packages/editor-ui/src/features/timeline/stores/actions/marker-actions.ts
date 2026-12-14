@@ -90,18 +90,20 @@ function commitInOut(
   )
 }
 
-export function addMarker(frame: number, color = '#3B82F6', label = ''): void {
+export function addMarker(frame: number, color = '#3B82F6', label = ''): string {
+  const id = crypto.randomUUID()
   const current = useMarkersStore.getState().markers
   const next: ProjectMarker[] = [
     ...current,
     {
-      id: crypto.randomUUID(),
+      id,
       frame,
       color,
       label,
     },
   ]
   commitMarkers('ADD_MARKER', next, { frame, color, label })
+  return id
 }
 
 export function updateMarker(id: string, updates: Partial<Omit<ProjectMarker, 'id'>>): void {

@@ -8,9 +8,9 @@ use crate::project::Project;
 use crate::project::io::{
     ShadowRemovalDiff, ShadowRemovalMap, apply_set_ui_meta, extract_ui_meta_from_project_json,
     save_session_project_json, serialize_session_project, update_ui_meta_from_composition_json,
-    update_ui_meta_from_insert_items_json, update_ui_meta_from_item_keyframes_json,
-    update_ui_meta_from_patch_items_json, update_ui_meta_from_tracks_json,
-    validate_extension_overlay,
+    update_ui_meta_from_imported_template, update_ui_meta_from_insert_items_json,
+    update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
+    update_ui_meta_from_tracks_json, validate_extension_overlay,
 };
 use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, item_exists_in_project};
 
@@ -351,7 +351,8 @@ fn command_can_add_shadow_removals(cmd: &Command) -> bool {
     match cmd {
         Command::InsertItems { .. }
         | Command::PatchItems { .. }
-        | Command::UpsertComposition { .. } => true,
+        | Command::UpsertComposition { .. }
+        | Command::ImportTemplatePackage { .. } => true,
         Command::Batch { commands, .. } => commands.iter().any(command_can_add_shadow_removals),
         _ => false,
     }
@@ -364,7 +365,8 @@ fn command_can_add_ui_meta(cmd: &Command) -> bool {
         | Command::SetTracks { .. }
         | Command::InsertItems { .. }
         | Command::PatchItems { .. }
-        | Command::UpsertComposition { .. } => true,
+        | Command::UpsertComposition { .. }
+        | Command::ImportTemplatePackage { .. } => true,
         Command::Batch { commands, .. } => commands.iter().any(command_can_add_ui_meta),
         _ => false,
     }
@@ -456,6 +458,11 @@ fn apply_ui_meta_step(
             composition_json, ..
         } => {
             update_ui_meta_from_composition_json(ui_meta, composition_json);
+        }
+        Command::ImportTemplatePackage { package_json } => {
+            if let InverseOp::RemoveImportedTemplate { compositions, .. } = undo_op {
+                update_ui_meta_from_imported_template(ui_meta, package_json, compositions);
+            }
         }
         Command::SetItemKeyframes {
             composition_id,

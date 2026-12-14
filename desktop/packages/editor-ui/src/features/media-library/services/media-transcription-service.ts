@@ -70,9 +70,8 @@ import { useProjectStore } from '@/features/media-library/deps/projects'
 import {
   commitTimelineItems,
   removeTimelineItemsExact,
+  syncInactiveTranscriptCaptions,
   updateItem,
-  useCompositionNavigationStore,
-  useCompositionsStore,
   useItemsStore,
   useTimelineSettingsStore,
   useTranscriptIgnoreStore,
@@ -850,37 +849,9 @@ class MediaTranscriptionService {
       updatedClipCount += 1
     }
 
-    const compositionsState = useCompositionsStore.getState()
-    for (const composition of compositionsState.compositions) {
-      const synced = syncTranscriptCaptionItems(
-        composition.items,
-        mediaId,
-        transcript,
-        sourceCues,
-      )
-      if (synced.updatedClipCount === 0) continue
-      compositionsState.updateComposition(composition.id, { items: synced.items })
-      updatedClipCount += synced.updatedClipCount
-    }
-
-    const navigationState = useCompositionNavigationStore.getState()
-    let updatedStashedClipCount = 0
-    const syncStash = <T extends { items: TimelineItem[] }>(stash: T): T => {
-      const synced = syncTranscriptCaptionItems(stash.items, mediaId, transcript, sourceCues)
-      updatedStashedClipCount += synced.updatedClipCount
-      return synced.updatedClipCount > 0 ? { ...stash, items: synced.items } : stash
-    }
-    const nextStashStack = navigationState.stashStack.map(syncStash)
-    const nextMainHolder = navigationState.mainHolder
-      ? syncStash(navigationState.mainHolder)
-      : null
-    if (updatedStashedClipCount > 0) {
-      useCompositionNavigationStore.setState({
-        stashStack: nextStashStack,
-        mainHolder: nextMainHolder,
-      })
-      updatedClipCount += updatedStashedClipCount
-    }
+    updatedClipCount += syncInactiveTranscriptCaptions((scopeItems) =>
+      syncTranscriptCaptionItems(scopeItems, mediaId, transcript, sourceCues),
+    )
 
     return updatedClipCount
   }

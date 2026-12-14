@@ -643,3 +643,59 @@ fn duplicate_items_preserves_transcript_captions_while_split_omits_them() {
     assert_eq!(right["label"], "Hero Drone Shot");
     assert!(right.get("transcriptCaptions").is_none());
 }
+
+#[test]
+fn import_template_package_populates_ui_meta_in_one_undo_step() {
+    let mut session = Session::from_json(&rich_project_json(), 1).expect("open");
+    let pkg = json!({
+        "format": "video-editor-template",
+        "version": 1,
+        "name": "Imported Lower Third",
+        "root": "comp-1",
+        "compositions": [{
+            "id": "comp-1",
+            "name": "comp-1",
+            "fps": 30,
+            "width": 1280,
+            "height": 720,
+            "durationInFrames": 90,
+            "tracks": [{ "id": "t-tpl", "name": "Title Track", "kind": "video", "order": 0, "visible": true, "items": [] }],
+            "items": [{ "id": "txt-1", "type": "text", "trackId": "t-tpl", "from": 0, "durationInFrames": 90, "text": "Hello", "label": "Title Layer" }],
+            "transitions": [],
+            "keyframes": []
+        }],
+        "media": {}
+    })
+    .to_string();
+
+    session
+        .apply(
+            Command::ImportTemplatePackage { package_json: pkg },
+            Some(1),
+        )
+        .expect("import template");
+    assert_eq!(session.undo_depth(None), 1);
+
+    let out: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    let imported = out["timeline"]["compositions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "comp-1-2")
+        .expect("renamed imported comp");
+    assert_eq!(imported["name"], "Imported Lower Third");
+    assert_eq!(imported["editorKind"], "composite-2d");
+    assert_eq!(imported["tracks"][0]["name"], "Title Track");
+    assert_eq!(imported["items"][0]["label"], "Title Layer");
+
+    session.undo(None).expect("single undo removes template");
+    assert_eq!(session.undo_depth(None), 0);
+    let undone: Value = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+    assert!(
+        undone["timeline"]["compositions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"] != "comp-1-2")
+    );
+}

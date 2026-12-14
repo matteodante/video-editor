@@ -228,6 +228,7 @@ describe('template controls through the session', () => {
     const rootId = await importTemplatePackage(packageJson, 'Imported third')
     expect(rootId).toBe('tpl-2')
     await useSessionStore.getState().flush()
+    expect(useSessionStore.getState().undoDepth).toBe(1)
     const imported = useCompositionsStore.getState().getComposition('tpl-2')
     expect(imported?.editorKind).toBe('composite-2d')
     expect(imported?.name).toBe('Imported third')

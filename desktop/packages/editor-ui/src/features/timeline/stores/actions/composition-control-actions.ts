@@ -15,7 +15,6 @@ import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { useCompositionsStore } from '../compositions-store'
 import { useSessionStore } from '../session-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { recordUi, submitTyped } from './shared'
 
 export interface AddCompositionControlInput {
   name: string
@@ -132,11 +131,26 @@ export async function importTemplatePackage(
   if (useCompositionNavigationStore.getState().activeCompositionId !== null) {
     useCompositionNavigationStore.getState().switchToSequence(null)
   }
+  const displayName = name.trim()
+  let namedPackageJson = packageJson
+  if (displayName) {
+    try {
+      const parsed = JSON.parse(packageJson) as Record<string, unknown>
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        namedPackageJson = JSON.stringify({ ...parsed, name: displayName })
+      }
+    } catch {
+      namedPackageJson = packageJson
+    }
+  }
   let compositionIds: readonly string[]
   try {
     const delta = await useSessionStore
       .getState()
-      .dispatchCommand({ op: 'importTemplatePackage', package_json: packageJson }, { type: 'IMPORT_TEMPLATE_PACKAGE' })
+      .dispatchCommand(
+        { op: 'importTemplatePackage', package_json: namedPackageJson },
+        { type: 'IMPORT_TEMPLATE_PACKAGE' },
+      )
     compositionIds = delta?.affectedItemIds ?? []
   } catch (error) {
     toast.error(i18n.t('templates.errors.importFailed'), {
@@ -146,38 +160,19 @@ export async function importTemplatePackage(
   }
   const rootId = compositionIds[0]
   if (!rootId) return null
-  const displayName = name.trim()
-  const applyTemplateNames = () => {
-    const store = useCompositionsStore.getState()
-    for (const id of compositionIds) {
-      if (!store.getComposition(id)) continue
+  const store = useCompositionsStore.getState()
+  for (const id of compositionIds) {
+    const comp = store.getComposition(id)
+    if (!comp) continue
+    const wantName = id === rootId && displayName ? displayName : comp.name
+    if (comp.editorKind !== 'composite-2d' || comp.name !== wantName) {
       store.updateComposition(id, {
         editorKind: 'composite-2d',
         ...(id === rootId && displayName ? { name: displayName } : {}),
       })
     }
-    useTimelineSettingsStore.getState().markDirty()
   }
-  const store = useCompositionsStore.getState()
-  const commands: EditorCommand[] = compositionIds
-    .filter((id) => Boolean(store.getComposition(id)))
-    .map((id) => ({
-      op: 'setUiMeta',
-      composition_id: id,
-      composition_json: JSON.stringify({
-        editorKind: 'composite-2d',
-        ...(id === rootId && displayName ? { name: displayName } : {}),
-      }),
-    }))
-  if (commands.length > 0 && useSessionStore.getState().sessionOpen) {
-    submitTyped('NAME_IMPORTED_TEMPLATE', commands, {
-      crossScope: true,
-      payload: { compositionId: rootId },
-      optimisticApply: applyTemplateNames,
-    })
-  } else {
-    recordUi('NAME_IMPORTED_TEMPLATE', applyTemplateNames, { compositionId: rootId })
-  }
+  useTimelineSettingsStore.getState().markDirty()
   return rootId
 }
 

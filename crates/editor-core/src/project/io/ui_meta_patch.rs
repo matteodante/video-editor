@@ -165,6 +165,52 @@ fn prune_settled_shadow_pending_overlay(
     }
 }
 
+pub(crate) fn update_ui_meta_from_imported_template(
+    ui_meta: &mut SessionUiMeta,
+    package_json: &str,
+    imported_ids: &[String],
+) {
+    let Ok(val) = serde_json::from_str::<Value>(package_json) else {
+        return;
+    };
+    let Some(root_obj) = val.as_object() else {
+        return;
+    };
+    let pkg_name = root_obj
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let pkg_root = root_obj.get("root").and_then(Value::as_str);
+    let Some(comps) = root_obj.get("compositions").and_then(Value::as_array) else {
+        return;
+    };
+    let mut ordered: Vec<(&str, &Map<String, Value>)> = comps
+        .iter()
+        .filter_map(|entry| {
+            let obj = entry.as_object()?;
+            let id = obj.get("id").and_then(Value::as_str)?;
+            Some((id, obj))
+        })
+        .collect();
+    ordered.sort_by(|a, b| a.0.cmp(b.0));
+    for ((orig_id, obj), fresh_id) in ordered.into_iter().zip(imported_ids.iter()) {
+        let mut cmeta = extract_composition_meta(obj);
+        cmeta.editor_kind = Some(
+            cmeta
+                .editor_kind
+                .unwrap_or_else(|| "composite-2d".to_owned()),
+        );
+        if pkg_root == Some(orig_id)
+            && let Some(name) = pkg_name
+        {
+            cmeta.name = Some(name.to_owned());
+        }
+        ui_meta.compositions.insert(fresh_id.clone(), cmeta);
+        extract_timeline_collections(obj, Some(fresh_id), ui_meta);
+    }
+}
+
 pub(crate) fn update_ui_meta_from_composition_json(
     ui_meta: &mut SessionUiMeta,
     composition_json: &str,

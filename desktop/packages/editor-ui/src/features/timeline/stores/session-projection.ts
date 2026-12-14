@@ -412,14 +412,16 @@ export function projectSessionJsonToStores(
 
   const mergeTrack = (track: TimelineTrack): TimelineTrack => {
     const meta = displayMeta?.tracksById[track.id]
-    const kind =
-      track.name !== undefined
-        ? (track.kind ?? meta?.kind ?? 'video')
-        : (meta?.kind ?? track.kind ?? 'video')
-    const color = track.color ?? meta?.color
-    const isGroup = track.isGroup ?? meta?.isGroup
-    const isCollapsed = track.isCollapsed ?? meta?.isCollapsed
-    const parentTrackId = track.parentTrackId ?? meta?.parentTrackId
+    const hasRustMeta = track.name !== undefined
+    const kind = hasRustMeta
+      ? (track.kind ?? meta?.kind ?? 'video')
+      : (meta?.kind ?? track.kind ?? 'video')
+    const color = hasRustMeta ? track.color : (track.color ?? meta?.color)
+    const isGroup = hasRustMeta ? track.isGroup : (track.isGroup ?? meta?.isGroup)
+    const isCollapsed = hasRustMeta ? track.isCollapsed : (track.isCollapsed ?? meta?.isCollapsed)
+    const parentTrackId = hasRustMeta
+      ? track.parentTrackId
+      : (track.parentTrackId ?? meta?.parentTrackId)
     return {
       ...track,
       name: track.name ?? meta?.name ?? track.id,

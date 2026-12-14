@@ -17,6 +17,7 @@ import { getSynchronizedLinkedItems } from '../../../utils/linked-items'
 import { smoothEditClip } from '@/studio/smooth-edit/action'
 import { applySmoothPlan } from '@/studio/smooth-edit/timeline'
 import { useMarkersStore } from '../../markers-store'
+import { projectSessionJsonToStores } from '../../session-projection'
 
 function makeTrack(id = 'track-v1', kind: 'video' | 'audio' = 'video', order = 0): TimelineTrack {
   return {
@@ -56,18 +57,49 @@ function installDispatchSpy(
   response: (cmd: EditorCommand) => { items: unknown[]; keyframes?: unknown[] },
 ): EditorCommand[] {
   const sent: EditorCommand[] = []
-  let latest = { items: [] as unknown[], keyframes: [] as unknown[] }
+  let latest = { items: [] as unknown[], keyframes: [] as unknown[], markers: [] as unknown[] }
+  let prevMarkers: unknown[] = []
   let rev = 1
+  const extractMarkers = (cmd: EditorCommand): unknown[] | undefined => {
+    if (cmd.op === 'setMarkers') return [...cmd.markers]
+    if (cmd.op === 'batch') {
+      let found: unknown[] | undefined
+      for (const sub of cmd.commands) {
+        const m = extractMarkers(sub)
+        if (m !== undefined) found = m
+      }
+      return found
+    }
+    return undefined
+  }
   const bridge = {
     applyCommand: async (command: EditorCommand) => {
       sent.push(command)
-      latest = { keyframes: [], ...response(command) }
+      const nextMarkers = extractMarkers(command)
+      prevMarkers = latest.markers
+      latest = {
+        keyframes: [],
+        ...response(command),
+        markers: nextMarkers ?? latest.markers,
+      }
       rev += 1
       return {
         revision: rev,
         command: command.op,
         compositionId: null,
         changes: ['items', 'keyframes'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    },
+    undo: async () => {
+      latest = { ...latest, markers: prevMarkers }
+      rev += 1
+      return {
+        revision: rev,
+        command: 'undo',
+        compositionId: null,
+        changes: ['items'],
         affectedItemIds: [],
         affectedFrameRanges: [],
       }
@@ -90,6 +122,7 @@ function installDispatchSpy(
           items: latest.items,
           transitions: [],
           keyframes: latest.keyframes,
+          markers: latest.markers,
         },
       }),
     onDelta: () => () => {},
@@ -521,22 +554,20 @@ describe('authoritative Rust editorial action dispatch & projection', () => {
     useItemsStore.getState().setItems([v1, v2, song])
     const planSent = installDispatchSpy(() => ({ items: [v1, v2, song] }))
     const bridge = window.editorHost!.session!
-    ;(bridge as unknown as { undo: () => Promise<unknown> }).undo = async () => ({
-      revision: 99,
-      command: 'undo',
-      compositionId: null,
-      changes: ['items'],
-      affectedItemIds: [],
-      affectedFrameRanges: [],
-    })
 
     const undoBeforePlan = useSessionStore.getState().undoDepth
     const beats = [0, 15, 30, 45, 60, 75, 90, 105, 120]
     await applySmoothPlan('song-1', beats, 1, { crossfade: false })
     expect(planSent).toHaveLength(1)
     expect(planSent[0]?.op).toBe('batch')
+    if (planSent[0]?.op === 'batch') {
+      expect(planSent[0].commands.some((cmd) => cmd.op === 'setMarkers')).toBe(true)
+    }
     expect(useSessionStore.getState().undoDepth).toBe(undoBeforePlan + 1)
-    expect(useMarkersStore.getState().markers.length).toBeGreaterThan(0)
+    expect(useMarkersStore.getState().markers).toHaveLength(beats.length)
+
+    projectSessionJsonToStores(await bridge.projectJson(), null)
+    expect(useMarkersStore.getState().markers).toHaveLength(beats.length)
 
     await useSessionStore.getState().undo()
     expect(useSessionStore.getState().undoDepth).toBe(undoBeforePlan)

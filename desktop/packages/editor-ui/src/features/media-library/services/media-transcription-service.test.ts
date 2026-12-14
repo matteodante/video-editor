@@ -65,6 +65,7 @@ vi.mock('@/features/media-library/deps/projects', () => ({
 vi.mock('@/features/media-library/deps/timeline-stores', () => ({
   commitTimelineItems: vi.fn(),
   removeTimelineItemsExact: vi.fn(),
+  syncInactiveTranscriptCaptions: vi.fn(() => 0),
   updateItem: vi.fn(),
   useItemsStore: { getState: () => ({ items: [], tracks: [] }) },
   useCompositionsStore: { getState: () => ({ compositions: [], updateComposition: vi.fn() }) },

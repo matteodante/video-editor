@@ -42,8 +42,8 @@ pub(crate) use ui_meta_io::{
     validate_extension_overlay,
 };
 pub(crate) use ui_meta_patch::{
-    apply_set_ui_meta, update_ui_meta_from_composition_json, update_ui_meta_from_insert_items_json,
-    update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
-    update_ui_meta_from_tracks_json, validate_set_ui_meta,
+    apply_set_ui_meta, update_ui_meta_from_composition_json, update_ui_meta_from_imported_template,
+    update_ui_meta_from_insert_items_json, update_ui_meta_from_item_keyframes_json,
+    update_ui_meta_from_patch_items_json, update_ui_meta_from_tracks_json, validate_set_ui_meta,
 };
 pub use write::serialize_project;

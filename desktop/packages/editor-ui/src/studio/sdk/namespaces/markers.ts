@@ -110,11 +110,7 @@ function add(input: MarkerAddInput): MarkerId {
   const label = optionalLabel(input.label, 'label', method)
   const color = optionalColour(input.color, 'color', method)
 
-  return transaction('MARKERS_ADD', () => {
-    addMarker(frame, color, label)
-    const markers = useMarkersStore.getState().markers
-    return markers[markers.length - 1]!.id
-  }).value
+  return transaction('MARKERS_ADD', () => addMarker(frame, color, label)).value
 }
 
 /** Mark the beats of a clip's audio; `markBeats` is the one undo step. */

@@ -3,6 +3,8 @@ import type { ShadowPendingClean, ShadowPiece } from '@/types/extensions-data'
 import type { Project } from '@/types/project'
 import type { VideoItem } from '@/types/timeline'
 import { useProjectStore } from '@/features/timeline/deps/projects'
+import { createMarkersApi } from '@/studio/sdk/namespaces/markers'
+import { syncInactiveTranscriptCaptions } from '@/features/media-library/deps/timeline-stores'
 import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
 import { renameCompoundClip } from './actions/composition-lifecycle-actions'
 import { setVectorDimensionsSeparated } from './actions/keyframe-actions'
@@ -12,6 +14,7 @@ import {
   setInOutPoints,
   setInOutPointsWithoutHistory,
 } from './actions/marker-actions'
+import { setTracks } from './actions/track-actions'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { useCompositionsStore } from './compositions-store'
 import { useItemsStore } from './items-store'
@@ -465,5 +468,135 @@ describe('shadowRemoval runtime metadata across session projection', () => {
 
     await hydrateTimelineStoresFromProject(JSON.parse(separatedJson) as Project)
     expect(useKeyframesStore.getState().keyframesByItemId['clip-1']?.separatedVectorProperties).toEqual(['scale'])
+  })
+
+  it('returns the new marker id from studio.markers.add() when inserting earlier than existing markers', async () => {
+    useItemsStore.getState().setItems([makeClip({ id: 'clip-1', trackId: 't1', from: 0, durationInFrames: 200 })])
+    useMarkersStore.getState().setMarkers([])
+    installTestSessionBridge()
+
+    const api = createMarkersApi()
+    const idLate = api.add({ frame: 100, label: 'Late' })
+    const idEarly = api.add({ frame: 10, label: 'Early' })
+    await useSessionStore.getState().flush()
+
+    expect(idEarly).not.toBe(idLate)
+    expect(api.list().find((m) => m.id === idEarly)?.frame).toBe(10)
+    expect(api.list().find((m) => m.id === idLate)?.frame).toBe(100)
+
+    api.remove(idEarly)
+    await useSessionStore.getState().flush()
+    expect(api.list().map((m) => m.id)).toEqual([idLate])
+  })
+
+  it('does not resurrect cleared parentTrackId or color from displayMeta across ungroup/undo/redo and group/undo', async () => {
+    const grp = makeTimelineTrack({
+      id: 'grp-1',
+      name: 'Group 1',
+      kind: 'video',
+      order: 0,
+      isGroup: true,
+      isCollapsed: false,
+    })
+    const child = makeTimelineTrack({
+      id: 't1',
+      name: 'Layer 1',
+      kind: 'video',
+      order: 1,
+      color: '#ff0000',
+      parentTrackId: 'grp-1',
+    })
+    useItemsStore.getState().setTracks([grp, child])
+    useItemsStore.getState().setItems([])
+    installTestSessionBridge()
+
+    const ungroupedChild = makeTimelineTrack({
+      id: 't1',
+      name: 'Layer 1',
+      kind: 'video',
+      order: 0,
+    })
+    setTracks([ungroupedChild])
+    await useSessionStore.getState().flush()
+    expect(useItemsStore.getState().tracks[0]?.parentTrackId).toBeUndefined()
+    expect(useItemsStore.getState().tracks[0]?.color).toBeUndefined()
+
+    await useSessionStore.getState().undo()
+    expect(useItemsStore.getState().tracks.find((t) => t.id === 't1')?.parentTrackId).toBe('grp-1')
+    expect(useItemsStore.getState().tracks.find((t) => t.id === 't1')?.color).toBe('#ff0000')
+
+    await useSessionStore.getState().redo()
+    expect(useItemsStore.getState().tracks).toHaveLength(1)
+    expect(useItemsStore.getState().tracks[0]?.parentTrackId).toBeUndefined()
+    expect(useItemsStore.getState().tracks[0]?.color).toBeUndefined()
+
+    const freshGroup = makeTimelineTrack({
+      id: 'grp-2',
+      name: 'Group 2',
+      kind: 'video',
+      order: 0,
+      isGroup: true,
+      isCollapsed: false,
+    })
+    setTracks([freshGroup, { ...ungroupedChild, order: 1, parentTrackId: 'grp-2' }])
+    await useSessionStore.getState().flush()
+    expect(useItemsStore.getState().tracks.find((t) => t.id === 't1')?.parentTrackId).toBe('grp-2')
+
+    await useSessionStore.getState().undo()
+    expect(useItemsStore.getState().tracks).toHaveLength(1)
+    expect(useItemsStore.getState().tracks[0]?.parentTrackId).toBeUndefined()
+  })
+
+  it('syncs inactive subcomposition transcriptCaptions to Rust Session so projections keep them', async () => {
+    useCompositionsStore.getState().setCompositions([
+      {
+        id: 'comp-sub',
+        name: 'Sub',
+        editorKind: 'sequence',
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationInFrames: 90,
+        tracks: [makeTimelineTrack({ id: 'ct1', name: 'V1', kind: 'video', order: 0 })],
+        items: [
+          makeClip({
+            id: 'sub-clip',
+            trackId: 'ct1',
+            transcriptCaptions: {
+              type: 'transcript',
+              mediaId: 'm1',
+              enabled: true,
+              updatedAt: 1,
+              cues: [{ id: 'c1', startSeconds: 0, endSeconds: 1, text: 'old' }],
+            },
+          }),
+        ],
+        transitions: [],
+        keyframes: [],
+      },
+    ])
+    useItemsStore.getState().setItems([])
+    installTestSessionBridge()
+
+    const updated = syncInactiveTranscriptCaptions((scopeItems) => ({
+      updatedClipCount: scopeItems.length,
+      items: scopeItems.map((item) => ({
+        ...item,
+        transcriptCaptions: {
+          type: 'transcript' as const,
+          mediaId: 'm1',
+          enabled: true,
+          updatedAt: 2,
+          cues: [{ id: 'c1', startSeconds: 0, endSeconds: 1, text: 'fresh' }],
+        },
+      })),
+    }))
+    expect(updated).toBe(1)
+    await useSessionStore.getState().flush()
+
+    const rustJson = await window.editorHost!.session!.projectJson()
+    projectSessionJsonToStores(rustJson, captureUiDisplayMeta())
+    const subClip = useCompositionsStore.getState().getComposition('comp-sub')?.items[0] as VideoItem
+    expect(subClip?.transcriptCaptions?.cues[0]?.text).toBe('fresh')
   })
 })
