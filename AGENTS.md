@@ -36,9 +36,9 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these principles:
 
-- **Rust single source of truth & codegen**: Route timeline, editorial, and persisted UI-metadata (`SessionUiMeta`) edits through typed Rust `Session` commands with `validate_timeline` + rollback. Run `cargo xtask gen-types` after changing Rust `Command`s (never hand-edit `session-commands.generated.ts`).
-- **Thin UI projection & explicit overlays**: Keep UI derived from Rust snapshots/deltas. Transient data belongs in `runtime-media-overlay.ts` or non-undoable `setItemExtensionOverlay`; keep synchronous `optimisticApply` inside the frozen `actions/` allowlist and media caches on `WorkspaceFs` (never OPFS/IndexedDB).
-- **Round-trip tests & lean code**: Test command -> save -> `Project::parse` reloads and `baseRevision` rejections (`test-helpers.ts`), stay under file-line ratchets, and delete dead code (`knip` + `cargo-machete`) instead of adding ignores or `#[allow(dead_code)]`.
+- **Rust single source of truth & codegen**: Route timeline, editorial, and persisted UI-metadata (`SessionUiMeta`) edits through typed Rust `Session` commands; new mutators must end with `validate_timeline` + rollback. Run `cargo xtask gen-types` after changing Rust `Command`s (never hand-edit `session-commands.generated.ts`).
+- **Thin UI projection & clear state ownership**: Keep UI derived from Rust snapshots/deltas. Persisted non-undoable extension metadata uses `setItemExtensionOverlay`; runtime-only data stays in `runtime-media-overlay.ts`. Keep direct store mutators (`_updateItem` etc.) frozen inside `DIRECT_MUTATOR_UI_ALLOWLIST` (`actions/`) and media caches on `WorkspaceFs` (never OPFS/IndexedDB).
+- **Round-trip tests & lean code**: Test command -> save -> `Project::parse` reloads and `baseRevision` rejections (`test-helpers.ts`), stay under file-line ratchets (900 Rust / 800 TS), and delete dead code (`check:knip` + unused crates via `cargo-machete`) instead of adding ignores or `#[allow(dead_code)]`.
 
 ## Cross-cutting change map
 
@@ -65,7 +65,7 @@ Mechanical guardrails live in `xtask` and `check-boundaries.mjs`. Follow these p
 cargo test -p <crate> <test_name>                        # fast Rust iteration
 npx --prefix desktop vitest run <path>                  # fast UI iteration
 cargo xtask gen-types                                   # regenerate TS EditorCommand types from Rust Command AST
-cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete, editor-cli, TS/knip, Vitest, MCP
+cargo xtask verify                                      # fmt, clippy -D warnings, tests, check-boundaries, cargo-machete (if installed), editor-cli, TS, Vitest, MCP
 npm --prefix desktop run check                          # TypeScript + Vitest + AST boundary check
 npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
