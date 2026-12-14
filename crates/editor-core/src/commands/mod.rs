@@ -6,7 +6,7 @@ use editor_types::property::PropertyId;
 
 pub use catalog::{COMMAND_CATALOG, CommandMeta};
 pub use dispatch::apply_compat_json_patch_preview;
-pub(crate) use dispatch::{apply_inverse, execute};
+pub(crate) use dispatch::{apply_inverse, execute, validate_timeline_invariants};
 pub use io::normalize_command_json;
 pub use types::{
     ChangeKind, CommandPropertyValue, CropPatch, DuplicateItemSpec, EffectParamValue,
@@ -20,7 +20,7 @@ pub mod audio;
 pub mod camera_track;
 mod catalog;
 pub mod composition;
-mod dispatch;
+pub(crate) mod dispatch;
 pub mod effects;
 mod io;
 pub mod keyframes;
@@ -35,7 +35,7 @@ pub mod text;
 pub mod timeline;
 pub mod track;
 pub mod transcript;
-mod types;
+pub(crate) mod types;
 
 pub use camera_track::{GroundPlaneSpawnKind, GroundPlaneSpawnSpec, SolvedCameraKeyframe};
 pub use nle_trim::{

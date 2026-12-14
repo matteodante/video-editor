@@ -106,6 +106,81 @@ pub enum AudioPluginFormat {
     BuiltinTest,
 }
 
+mod u32_map {
+    use serde::de::{MapAccess, Visitor};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+    use std::fmt;
+
+    struct U32Key(u32);
+
+    impl<'de> Deserialize<'de> for U32Key {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct KeyVisitor;
+
+            impl Visitor<'_> for KeyVisitor {
+                type Value = U32Key;
+
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.write_str("a u32 integer or decimal u32 string")
+                }
+
+                fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Self::Value, E> {
+                    u32::try_from(value)
+                        .map(U32Key)
+                        .map_err(|_| E::custom(format!("parameter id `{value}` out of u32 range")))
+                }
+
+                fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Self::Value, E> {
+                    u32::try_from(value)
+                        .map(U32Key)
+                        .map_err(|_| E::custom(format!("parameter id `{value}` out of u32 range")))
+                }
+
+                fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                    value
+                        .parse::<u32>()
+                        .map(U32Key)
+                        .map_err(|_| E::custom(format!("invalid u32 parameter id `{value}`")))
+                }
+            }
+
+            deserializer.deserialize_any(KeyVisitor)
+        }
+    }
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<u32, f64>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        map.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<u32, f64>, D::Error> {
+        struct MapVisitor;
+
+        impl<'de> Visitor<'de> for MapVisitor {
+            type Value = BTreeMap<u32, f64>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a map of u32 parameter ids to f64 values")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((U32Key(key), val)) = access.next_entry::<U32Key, f64>()? {
+                    out.insert(key, val);
+                }
+                Ok(out)
+            }
+        }
+
+        deserializer.deserialize_map(MapVisitor)
+    }
+}
+
 /// One out-of-process third-party (or built-in test) audio plugin insert slot on a track or submix
 /// bus strip. Parameters map plugin parameter IDs to normalized/plain scalar values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,7 +196,7 @@ pub struct AudioPluginSlot {
     pub bypassed: bool,
     #[serde(default)]
     pub reported_latency_samples: u32,
-    #[serde(default)]
+    #[serde(default, with = "u32_map")]
     pub parameters: BTreeMap<u32, f64>,
 }
 

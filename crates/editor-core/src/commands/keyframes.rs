@@ -1,6 +1,6 @@
 use super::{
     ChangeKind, Command, CommandPropertyValue, InverseOp, SessionDelta, SessionError,
-    dispatch::validate_timeline_invariants, parse_property_id, timeline_mut,
+    parse_property_id, timeline_mut,
 };
 use crate::graph::{Expression, Link};
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
@@ -109,10 +109,6 @@ pub(super) fn exec(
                     property: prop_id,
                     keyframes: vec![kf],
                 });
-            }
-            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
-                restore_keyframes(tl, item_id, old);
-                return Err(err);
             }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
@@ -246,10 +242,6 @@ pub(super) fn exec(
                     }
                 }
             }
-            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
-                restore_keyframes(tl, item_id, old);
-                return Err(err);
-            }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {
@@ -295,10 +287,6 @@ pub(super) fn exec(
                 enabled: *enabled,
                 offset: *offset_frames,
             });
-            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
-                restore_keyframes(tl, item_id, old);
-                return Err(err);
-            }
             if *enabled && has_property_link_cycle(tl, item_id, &target) {
                 restore_keyframes(tl, item_id, old);
                 return Err(SessionError::Invalid {
@@ -356,10 +344,6 @@ pub(super) fn exec(
             entry
                 .expressions
                 .push(Expression::new(target, source.clone(), *enabled));
-            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
-                restore_keyframes(tl, item_id, old);
-                return Err(err);
-            }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {

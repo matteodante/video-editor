@@ -16,9 +16,17 @@ pub(super) fn exec(
             width,
             height,
         } => {
-            if *fps <= 0.0 || *width <= 0.0 || *height <= 0.0 || *duration_in_frames <= 0 {
+            if id.is_empty()
+                || !fps.is_finite()
+                || *fps <= 0.0
+                || !width.is_finite()
+                || *width <= 0.0
+                || !height.is_finite()
+                || *height <= 0.0
+                || *duration_in_frames <= 0
+            {
                 return Err(SessionError::Invalid {
-                    reason: "composition requires positive fps, width, height, and duration".into(),
+                    reason: "composition requires non-empty id and positive finite fps, width, height, and duration".into(),
                 });
             }
             if project.compositions.contains_key(id) {
@@ -174,17 +182,6 @@ pub(super) fn exec(
                 crate::project::io::keep_engine_owned_composition(Some(prev_comp), &mut next_comp);
             }
             project.compositions.insert(id.clone(), next_comp);
-            if let Err(e) = project.refuse_cycles() {
-                match prev {
-                    Some(c) => {
-                        project.compositions.insert(id, c);
-                    }
-                    None => {
-                        project.compositions.remove(&id);
-                    }
-                }
-                return Err(SessionError::Invalid { reason: e.0 });
-            }
             delta.changes.push(ChangeKind::Composition);
             delta.affected_item_ids.push(id.clone());
             Ok(InverseOp::RestoreUpsertedComposition {

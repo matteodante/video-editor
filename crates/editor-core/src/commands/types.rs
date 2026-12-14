@@ -613,10 +613,34 @@ pub(crate) enum RemovedItemSnapshot {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct CompStackSnapshot {
+    pub id: String,
+    pub undo: Vec<InversePair>,
+    pub redo: Vec<InversePair>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RedoCompositionSnapshot {
+    pub id: String,
+    pub comp: Composition,
+    pub ui_meta: crate::ui_meta::CompositionUiMetaSnapshot,
+    pub extension_overlays: crate::ui_meta::ExtensionOverlayMap,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RedoCompositionState {
+    pub compositions: Vec<RedoCompositionSnapshot>,
+    pub shadow_removals: crate::project::io::ShadowRemovalDiff,
+    pub comp_stacks: Vec<CompStackSnapshot>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct InversePair {
     pub undo: InverseOp,
     pub cmd_replay: Command,
     pub delta: SessionDelta,
     pub old_shadow_removals: crate::project::io::ShadowRemovalDiff,
     pub old_ui_meta: Option<Box<crate::ui_meta::UiMetaDiff>>,
+    pub stashed_comp_stacks: Vec<CompStackSnapshot>,
+    pub redo_state: Option<Box<RedoCompositionState>>,
 }

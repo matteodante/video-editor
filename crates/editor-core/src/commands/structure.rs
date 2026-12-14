@@ -4,9 +4,7 @@
 
 use super::{
     ChangeKind, Command, DuplicateItemSpec, InverseOp, MoveItemTarget, RemovedItemSnapshot,
-    SessionDelta, SessionError, TransitionPropertySpec,
-    dispatch::validate_timeline_invariants,
-    invalid,
+    SessionDelta, SessionError, TransitionPropertySpec, invalid,
     nle_trim::repair_timeline_transitions,
     not_found,
     timeline::{
@@ -69,21 +67,6 @@ pub(crate) struct DuplicatedItemsUndo {
     pub item_ids: Vec<String>,
     pub transition_ids: Vec<String>,
     pub keyframe_item_ids: Vec<String>,
-}
-
-fn commit_validated(
-    project: &mut Project,
-    composition_id: Option<&str>,
-    inv: InverseOp,
-    cmd_name: &str,
-) -> Result<InverseOp, SessionError> {
-    if let Err(err) =
-        validate_timeline_invariants(timeline_mut(project, composition_id)?, composition_id)
-    {
-        let _ = apply_inverse(project, &inv, cmd_name);
-        return Err(err);
-    }
-    Ok(inv)
 }
 
 fn make_delta(
@@ -464,21 +447,21 @@ fn exec_set_tracks(
 
     recompute_timeline_derived(tl);
     delta.changes.push(ChangeKind::Tracks);
-    let inv = InverseOp::RestoreTracksAndOrphans(Box::new(TracksAndOrphansUndo {
-        composition_id: composition_id.map(str::to_owned),
-        old_tracks,
-        removed_items,
-        removed_cameras,
-        removed_lights,
-        removed_keyframes,
-        removed_extrusions,
-        old_transitions,
-    }));
-    commit_validated(project, composition_id, inv, "setTracks")
+    Ok(InverseOp::RestoreTracksAndOrphans(Box::new(
+        TracksAndOrphansUndo {
+            composition_id: composition_id.map(str::to_owned),
+            old_tracks,
+            removed_items,
+            removed_cameras,
+            removed_lights,
+            removed_keyframes,
+            removed_extrusions,
+            old_transitions,
+        },
+    )))
 }
 
-fn prepare_item_updates(tl: &Timeline, items: &mut [Item]) -> Result<bool, SessionError> {
-    let mut has_comp_ref = false;
+fn prepare_item_updates(tl: &Timeline, items: &mut [Item]) -> Result<(), SessionError> {
     for item in items.iter() {
         let (from, end) = item.span();
         if from < 0 || end <= from {
@@ -490,38 +473,20 @@ fn prepare_item_updates(tl: &Timeline, items: &mut [Item]) -> Result<bool, Sessi
         if !tl.tracks.iter().any(|t| t.id == item.track_id()) {
             return Err(not_found(format!("track `{}`", item.track_id())));
         }
-        if matches!(item, Item::Image(l) if matches!(l.content, Content::Composition { .. }))
-            || matches!(item, Item::Audio(a) if a.composition_id.is_some())
-        {
-            has_comp_ref = true;
-        }
     }
     for item in items {
         keep_engine_owned_item_against_timeline(tl, item);
     }
-    Ok(has_comp_ref)
+    Ok(())
 }
 
 fn finish_item_updates(
     project: &mut Project,
     mut undo: ItemsUndo,
-    has_comp_ref: bool,
     repair_transitions: bool,
     changed_ids: &[String],
-    cmd_name: &str,
     delta: &mut SessionDelta,
 ) -> Result<InverseOp, SessionError> {
-    let check_err = if has_comp_ref && let Err(e) = project.refuse_cycles() {
-        Some(invalid(e.0))
-    } else {
-        let comp_id = undo.composition_id.as_deref();
-        validate_timeline_invariants(timeline_mut(project, comp_id)?, comp_id).err()
-    };
-    if let Some(err) = check_err {
-        let rollback = InverseOp::RestoreItems(Box::new(undo));
-        let _ = apply_inverse(project, &rollback, cmd_name);
-        return Err(err);
-    }
     if repair_transitions {
         let (before_tr, breakages) =
             repair_timeline_transitions(project, undo.composition_id.as_deref(), changed_ids)?;
@@ -552,7 +517,7 @@ fn exec_insert_items(
     delta: &mut SessionDelta,
 ) -> Result<InverseOp, SessionError> {
     let mut parsed = parse_items_json(items_json).map_err(map_items_parse_err)?;
-    let has_comp_ref = {
+    {
         let tl = timeline_mut(project, composition_id)?;
         for item in &parsed.items {
             if has_item_id(tl, item.id()) {
@@ -562,8 +527,8 @@ fn exec_insert_items(
                 )));
             }
         }
-        prepare_item_updates(tl, &mut parsed.items)?
-    };
+        prepare_item_updates(tl, &mut parsed.items)?;
+    }
 
     let mut prior_items = Vec::with_capacity(parsed.items.len());
     let mut prior_extrusions = Vec::new();
@@ -593,10 +558,8 @@ fn exec_insert_items(
             extrusions: prior_extrusions,
             old_transitions: None,
         },
-        has_comp_ref,
         repair_transitions,
         &changed_ids,
-        "insertItems",
         delta,
     )
 }
@@ -613,8 +576,7 @@ fn exec_patch_items(
         parse_patched_items_json(tl, patches_json).map_err(map_items_parse_err)?
     };
     let old_spans = parsed.old_spans;
-    let has_comp_ref =
-        prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
+    prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
 
     let mut prior_items = Vec::with_capacity(parsed.items.len());
     let mut prior_extrusions = Vec::new();
@@ -650,10 +612,8 @@ fn exec_patch_items(
             extrusions: prior_extrusions,
             old_transitions: None,
         },
-        has_comp_ref,
         repair_transitions,
         &changed_ids,
-        "patchItems",
         delta,
     )
 }
@@ -817,12 +777,11 @@ fn exec_move_items(
         delta.changes.push(ChangeKind::Transitions);
     }
 
-    let inv = InverseOp::RestoreMovedItems(Box::new(MovedItemsUndo {
+    Ok(InverseOp::RestoreMovedItems(Box::new(MovedItemsUndo {
         composition_id: composition_id.map(str::to_owned),
         moves: old_moves,
         old_transitions,
-    }));
-    commit_validated(project, composition_id, inv, "moveItems")
+    })))
 }
 
 fn exec_duplicate_items(
@@ -1045,13 +1004,14 @@ fn exec_duplicate_items(
         delta.changes.push(ChangeKind::Items);
     }
 
-    let inv = InverseOp::RemoveDuplicatedItems(Box::new(DuplicatedItemsUndo {
-        composition_id: composition_id.map(str::to_owned),
-        item_ids: created_item_ids,
-        transition_ids: created_transition_ids,
-        keyframe_item_ids: created_keyframe_ids,
-    }));
-    commit_validated(project, composition_id, inv, "duplicateItems")
+    Ok(InverseOp::RemoveDuplicatedItems(Box::new(
+        DuplicatedItemsUndo {
+            composition_id: composition_id.map(str::to_owned),
+            item_ids: created_item_ids,
+            transition_ids: created_transition_ids,
+            keyframe_item_ids: created_keyframe_ids,
+        },
+    )))
 }
 
 #[allow(clippy::too_many_arguments)]

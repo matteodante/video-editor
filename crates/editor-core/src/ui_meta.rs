@@ -98,6 +98,14 @@ impl CompositionDisplayMeta {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompositionUiMetaSnapshot {
+    pub composition: Option<CompositionDisplayMeta>,
+    pub tracks: Vec<(String, TrackDisplayMeta)>,
+    pub items: Vec<(String, ItemDisplayMeta)>,
+    pub separated_vector_properties: Vec<(String, Vec<String>)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionUiMeta {
     pub envelope: ProjectEnvelopeMeta,
     pub root_in_out: TimelineInOutMeta,
@@ -339,6 +347,63 @@ impl SessionUiMeta {
             &diff.separated_vector_properties,
         );
     }
+
+    pub fn snapshot_composition(&self, comp_id: &str) -> CompositionUiMetaSnapshot {
+        let scope = Some(comp_id);
+        CompositionUiMetaSnapshot {
+            composition: self.compositions.get(comp_id).cloned(),
+            tracks: self
+                .tracks
+                .iter()
+                .filter(|((cid, _), _)| cid.as_deref() == scope)
+                .map(|((_, tid), meta)| (tid.clone(), meta.clone()))
+                .collect(),
+            items: self
+                .items
+                .iter()
+                .filter(|((cid, _), _)| cid.as_deref() == scope)
+                .map(|((_, iid), meta)| (iid.clone(), meta.clone()))
+                .collect(),
+            separated_vector_properties: self
+                .separated_vector_properties
+                .iter()
+                .filter(|((cid, _), _)| cid.as_deref() == scope)
+                .map(|((_, iid), props)| (iid.clone(), props.clone()))
+                .collect(),
+        }
+    }
+
+    pub fn restore_composition(&mut self, comp_id: &str, snap: &CompositionUiMetaSnapshot) {
+        let scope = Some(comp_id);
+        self.compositions.remove(comp_id);
+        self.tracks.retain(|(cid, _), _| cid.as_deref() != scope);
+        self.items.retain(|(cid, _), _| cid.as_deref() != scope);
+        self.separated_vector_properties
+            .retain(|(cid, _), _| cid.as_deref() != scope);
+        if let Some(meta) = &snap.composition
+            && !meta.is_empty()
+        {
+            self.compositions.insert(comp_id.to_owned(), meta.clone());
+        }
+        for (tid, meta) in &snap.tracks {
+            if !meta.is_empty() {
+                self.tracks
+                    .insert((Some(comp_id.to_owned()), tid.clone()), meta.clone());
+            }
+        }
+        for (iid, meta) in &snap.items {
+            if !meta.is_empty() {
+                self.items
+                    .insert((Some(comp_id.to_owned()), iid.clone()), meta.clone());
+            }
+        }
+        for (iid, props) in &snap.separated_vector_properties {
+            if !props.is_empty() {
+                self.separated_vector_properties
+                    .insert((Some(comp_id.to_owned()), iid.clone()), props.clone());
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -407,6 +472,24 @@ impl ExtensionOverlayMap {
                 (cid.as_deref() == comp_id && iid == item_id).then_some((key.as_str(), entry))
             })
             .collect()
+    }
+
+    pub fn snapshot_composition(&self, comp_id: &str) -> Self {
+        let entries = self
+            .entries
+            .iter()
+            .filter(|(((cid, _), _), _)| cid.as_deref() == Some(comp_id))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        Self { entries }
+    }
+
+    pub fn restore_composition(&mut self, comp_id: &str, snap: &Self) {
+        self.entries
+            .retain(|((cid, _), _), _| cid.as_deref() != Some(comp_id));
+        for (k, v) in &snap.entries {
+            self.entries.insert(k.clone(), v.clone());
+        }
     }
 }
 

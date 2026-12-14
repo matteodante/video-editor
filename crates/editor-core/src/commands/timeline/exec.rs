@@ -6,8 +6,7 @@ use super::items::{
 use super::split::split_item;
 use super::transitions::build_transition;
 use crate::commands::{
-    ChangeKind, Command, InverseOp, SessionDelta, SessionError, TrackSnapshot,
-    dispatch::validate_timeline_invariants, timeline_mut,
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, TrackSnapshot, timeline_mut,
 };
 use crate::project::types::Track;
 use crate::project::{Content, MotionBlurSpec, Project};
@@ -53,10 +52,6 @@ pub(in crate::commands) fn exec(
                 routing: Default::default(),
                 audio_eq: None,
             });
-            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
-                tl.tracks.pop();
-                return Err(err);
-            }
             delta.changes.push(ChangeKind::Tracks);
             delta.affected_item_ids.push(id.clone());
             Ok(InverseOp::RemoveTrack {
@@ -168,20 +163,6 @@ pub(in crate::commands) fn exec(
                 }
                 old
             };
-            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
-                if let Some(tr) = tl.tracks.iter_mut().find(|t| t.id == old.id) {
-                    tr.order = old.order;
-                    tr.visible = old.visible;
-                    tr.solo = old.solo;
-                    tr.muted = old.muted;
-                    tr.volume = old.volume;
-                    tr.locked = old.locked;
-                    tr.sync_locked = old.sync_locked;
-                    tr.routing = old.routing;
-                    tr.audio_eq = old.audio_eq;
-                }
-                return Err(err);
-            }
             delta.changes.push(ChangeKind::Tracks);
             delta.affected_item_ids.push(id.clone());
             Ok(InverseOp::RestoreTrackProps {

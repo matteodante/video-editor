@@ -3,9 +3,8 @@
 //! [`crate::audio::mixer`]); a strip id names a root track or a bus, which share one namespace.
 
 use super::{
-    ChangeKind, Command, InverseOp, SessionDelta, SessionError,
-    dispatch::validate_timeline_invariants, invalid, keyframes::parse_easing, not_found,
-    timeline::has_item_id, timeline_mut,
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, invalid, keyframes::parse_easing,
+    not_found, timeline::has_item_id, timeline_mut,
 };
 use crate::audio::mixer::{
     AudioBus, AudioPluginSlot, AudioSend, AutomationLane, FADER_MAX_DB, FADER_MIN_DB, Routing,
@@ -357,10 +356,6 @@ pub(super) fn exec(
             }
             if let Some(out) = output_bus_id {
                 r.output = out.clone();
-            }
-            if let Err(err) = validate_timeline_invariants(&project.timeline, None) {
-                let _ = apply_inverse(project, &inverse, "updateMixerStrip");
-                return Err(err);
             }
             mixer_delta(delta, &[strip_id]);
             Ok(inverse)

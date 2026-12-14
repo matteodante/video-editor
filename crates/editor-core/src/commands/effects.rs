@@ -6,6 +6,69 @@ use crate::project::{LayerStyle, MaskBooleanMode, Project};
 use editor_types::layer::LayerStyleKind;
 use std::collections::{BTreeMap, HashSet};
 
+fn is_supported_effect_kind(kind: &str) -> bool {
+    crate::effects::EFFECTS.contains(&kind)
+        || matches!(
+            kind,
+            "gpu-puppet" | "gpu-puppet-pin" | "gpu-mesh-warp" | "gpu-bezier-warp" | "gpu-liquify"
+        )
+        || kind.strip_prefix("ofx.").is_some_and(|id| !id.is_empty())
+        || kind.strip_prefix("wasm.").is_some_and(|id| !id.is_empty())
+}
+
+fn effect_param_fits_kind(kind: &str, key: &str, param: &Param) -> bool {
+    if matches!(
+        kind,
+        "gpu-puppet" | "gpu-puppet-pin" | "gpu-mesh-warp" | "gpu-bezier-warp" | "gpu-liquify"
+    ) || kind.starts_with("ofx.")
+        || kind.starts_with("wasm.")
+    {
+        return true;
+    }
+    match (param, key) {
+        (Param::Bool(_), "wrap" | "preserveTransparency") => true,
+        (Param::Text(_), "layer" | "horizontalSource" | "verticalSource" | "channel") => true,
+        (
+            Param::Number(_),
+            "wrap"
+            | "preserveTransparency"
+            | "layer"
+            | "horizontalSource"
+            | "verticalSource"
+            | "channel",
+        ) => false,
+        (
+            Param::Bool(_),
+            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask" | "animate"
+            | "originalColors" | "inverted" | "matchSourceColor" | "transparentBg" | "edgeDetect",
+        ) => true,
+        (
+            Param::Text(_),
+            "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize" | "lutData"
+            | "skyColor" | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
+            | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor" | "direction" | "method"
+            | "mode" | "palette" | "pattern" | "charset" | "glowColor" | "colorBack"
+            | "colorShadow" | "colorHighlight" | "distortionShape" | "colorFront" | "grid" | "type"
+            | "dotStyle" | "style" | "charSet" | "customChars" | "font" | "textColor" | "inkColor"
+            | "paperColor" | "order" | "orientation",
+        ) => true,
+        (
+            Param::Number(_),
+            "invert" | "horizontal" | "vertical" | "invertMask" | "showMask" | "animate"
+            | "originalColors" | "inverted" | "matchSourceColor" | "transparentBg" | "edgeDetect"
+            | "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize" | "lutData"
+            | "skyColor" | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
+            | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor" | "direction" | "method"
+            | "mode" | "palette" | "pattern" | "charset" | "glowColor" | "colorBack"
+            | "colorShadow" | "colorHighlight" | "distortionShape" | "colorFront" | "grid" | "type"
+            | "dotStyle" | "style" | "charSet" | "customChars" | "font" | "textColor" | "inkColor"
+            | "paperColor" | "order" | "orientation",
+        ) => false,
+        (Param::Number(_), _) => true,
+        _ => false,
+    }
+}
+
 fn effect_param_from_value(param: &str, value: &EffectParamValue) -> Result<Param, SessionError> {
     match value {
         EffectParamValue::Number(v) => {
@@ -44,6 +107,11 @@ pub(super) fn exec(
                     reason: "effect `kind` must be non-empty".into(),
                 });
             }
+            if !is_supported_effect_kind(kind) {
+                return Err(SessionError::Invalid {
+                    reason: format!("unsupported effect kind `{kind}`"),
+                });
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             if list.iter().any(|e| e.id == *effect_id) {
@@ -54,7 +122,15 @@ pub(super) fn exec(
             let old_effects = list.clone();
             let mut param_map = BTreeMap::new();
             for (k, v) in params {
-                param_map.insert(k.clone(), effect_param_from_value(k, v)?);
+                let parsed = effect_param_from_value(k, v)?;
+                if !effect_param_fits_kind(kind, k, &parsed) {
+                    return Err(SessionError::Invalid {
+                        reason: format!(
+                            "effect `{kind}` does not accept parameter `{k}` with this value type"
+                        ),
+                    });
+                }
+                param_map.insert(k.clone(), parsed);
             }
             list.push(Effect {
                 id: effect_id.clone(),
@@ -109,6 +185,14 @@ pub(super) fn exec(
                 .ok_or_else(|| SessionError::NotFound {
                     what: format!("effect `{effect_id}` on `{item_id}`"),
                 })?;
+            if !effect_param_fits_kind(&eff.kind, param, &parsed_value) {
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "effect `{}` does not accept parameter `{param}` with this value type",
+                        eff.kind
+                    ),
+                });
+            }
             let old_value = eff.params.insert(param.clone(), parsed_value);
             delta.changes.push(ChangeKind::Effects);
             delta.affected_item_ids.push(item_id.clone());

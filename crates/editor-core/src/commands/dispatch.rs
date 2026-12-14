@@ -70,10 +70,17 @@ fn execute_with_depth(
                     }
                 }
             }
-            InverseOp::RestoreBatch {
+            let inv = InverseOp::RestoreBatch {
                 composition_id: composition_id.clone(),
                 steps,
+            };
+            if depth == 0
+                && let Err(err) = validate_command_result(project, cmd, &inv)
+            {
+                *project = project_snapshot;
+                return Err(err);
             }
+            return Ok((inv, delta));
         }
         Command::AddTrack { .. }
         | Command::RemoveTrack { .. }
@@ -188,10 +195,122 @@ fn execute_with_depth(
         | Command::SwitchMulticamAngle { .. }
         | Command::FlattenMulticam { .. } => multicam::exec(project, cmd, &mut delta)?,
     };
+    if depth == 0
+        && let Err(err) = validate_command_result(project, cmd, &inv)
+    {
+        let _ = apply_inverse(project, &inv, &delta.command);
+        return Err(err);
+    }
     Ok((inv, delta))
 }
 
-pub(in crate::commands) fn validate_timeline_invariants(
+fn push_unique_scope(scopes: &mut Vec<Option<String>>, scope: Option<&str>) {
+    let owned = scope.map(str::to_owned);
+    if !scopes.contains(&owned) {
+        scopes.push(owned);
+    }
+}
+
+fn collect_validation_targets(
+    cmd: &Command,
+    inv: &InverseOp,
+    scopes: &mut Vec<Option<String>>,
+    check_cycles: &mut bool,
+) {
+    if let (Command::Batch { commands, .. }, InverseOp::RestoreBatch { steps, .. }) = (cmd, inv) {
+        for (sub_cmd, (sub_inv, _)) in commands.iter().zip(steps.iter()) {
+            collect_validation_targets(sub_cmd, sub_inv, scopes, check_cycles);
+        }
+        return;
+    }
+    push_unique_scope(scopes, cmd.composition_id());
+    match cmd {
+        Command::CreateComposition { id, .. } => {
+            push_unique_scope(scopes, Some(id));
+            *check_cycles = true;
+        }
+        Command::UpdateComposition { id, .. } => {
+            push_unique_scope(scopes, Some(id));
+        }
+        Command::UpsertComposition { .. } => {
+            if let InverseOp::RestoreUpsertedComposition { id, .. } = inv {
+                push_unique_scope(scopes, Some(id));
+            }
+            *check_cycles = true;
+        }
+        Command::ImportTemplatePackage { .. } => {
+            if let InverseOp::RemoveImportedTemplate { compositions, .. } = inv {
+                for cid in compositions {
+                    push_unique_scope(scopes, Some(cid));
+                }
+            }
+            *check_cycles = true;
+        }
+        Command::CreateMulticamSequence { sequence_id, .. } => {
+            push_unique_scope(scopes, Some(sequence_id));
+            *check_cycles = true;
+        }
+        Command::FlattenMulticam { .. } => {
+            *check_cycles = true;
+        }
+        Command::DeleteSourceRanges { .. } => {
+            if let InverseOp::RestorePatchedSections {
+                root_timeline,
+                compositions,
+                ..
+            } = inv
+            {
+                if root_timeline.is_some() {
+                    push_unique_scope(scopes, None);
+                }
+                for (cid, _) in compositions {
+                    push_unique_scope(scopes, Some(cid));
+                }
+            }
+        }
+        Command::AddLayer { spec, .. } => {
+            if matches!(spec.payload, super::NewLayerKind::Composition { .. }) {
+                *check_cycles = true;
+            }
+        }
+        Command::InsertItems { .. }
+        | Command::PatchItems { .. }
+        | Command::DuplicateItems { .. }
+        | Command::InsertEdit(_)
+        | Command::OverwriteEdit(_) => {
+            *check_cycles = true;
+        }
+        _ => {}
+    }
+}
+
+fn validate_command_result(
+    project: &Project,
+    cmd: &Command,
+    inv: &InverseOp,
+) -> Result<(), SessionError> {
+    let mut scopes: Vec<Option<String>> = Vec::new();
+    let mut check_cycles = false;
+    collect_validation_targets(cmd, inv, &mut scopes, &mut check_cycles);
+    for scope in scopes {
+        match scope.as_deref() {
+            None => validate_timeline_invariants(&project.timeline, None)?,
+            Some(cid) => {
+                if let Some(comp) = project.compositions.get(cid) {
+                    validate_timeline_invariants(&comp.timeline, Some(cid))?;
+                }
+            }
+        }
+    }
+    if check_cycles {
+        project
+            .refuse_cycles()
+            .map_err(|e| SessionError::Invalid { reason: e.0 })?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_timeline_invariants(
     tl: &crate::project::Timeline,
     composition_id: Option<&str>,
 ) -> Result<(), SessionError> {
@@ -200,6 +319,75 @@ pub(in crate::commands) fn validate_timeline_invariants(
         |id| format!("composition `{id}`"),
     );
     crate::project::validate_timeline(tl, &what).map_err(|e| SessionError::Invalid { reason: e.0 })
+}
+
+pub(crate) fn collect_undo_replaced_compositions(inv: &InverseOp, out: &mut Vec<String>) {
+    let mut push_unique = |id: &str| {
+        if !out.iter().any(|existing| existing == id) {
+            out.push(id.to_owned());
+        }
+    };
+    match inv {
+        InverseOp::RemoveComposition { id }
+        | InverseOp::RestoreUpsertedComposition { id, .. }
+        | InverseOp::RestoreComposition { id, .. } => push_unique(id),
+        InverseOp::RemoveImportedTemplate { compositions, .. } => {
+            for id in compositions {
+                push_unique(id);
+            }
+        }
+        InverseOp::RestoreMulticam(snap) => {
+            for (id, _) in &snap.removed_compositions {
+                push_unique(id);
+            }
+        }
+        InverseOp::RestorePatchedSections { compositions, .. } => {
+            for (id, _) in compositions {
+                push_unique(id);
+            }
+        }
+        InverseOp::RestoreBatch { steps, .. } => {
+            for (sub, _) in steps {
+                collect_undo_replaced_compositions(sub, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn collect_command_scopes(
+    cmd: &Command,
+    undo: &InverseOp,
+    touched: &mut Vec<Option<String>>,
+    deleted: &mut Vec<String>,
+) {
+    touched.push(cmd.composition_id().map(str::to_owned));
+    match cmd {
+        Command::Batch { commands, .. } => {
+            if let InverseOp::RestoreBatch { steps, .. } = undo {
+                for (sub_cmd, (sub_undo, _)) in commands.iter().zip(steps.iter()) {
+                    collect_command_scopes(sub_cmd, sub_undo, touched, deleted);
+                }
+            } else {
+                for sub_cmd in commands {
+                    collect_command_scopes(sub_cmd, undo, touched, deleted);
+                }
+            }
+        }
+        Command::UpdateComposition { id, .. } => {
+            touched.push(Some(id.clone()));
+        }
+        Command::DeleteComposition { id, .. } => {
+            touched.push(Some(id.clone()));
+            deleted.push(id.clone());
+        }
+        Command::UpsertComposition { .. } => {
+            if let InverseOp::RestoreUpsertedComposition { id, .. } = undo {
+                touched.push(Some(id.clone()));
+            }
+        }
+        _ => {}
+    }
 }
 
 pub fn apply_compat_json_patch_preview(
@@ -349,3 +537,7 @@ fn check_batch_scope(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "invariants_tests.rs"]
+mod invariants_tests;
