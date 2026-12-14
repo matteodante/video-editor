@@ -1053,6 +1053,54 @@ test('MCP provider guard refuses generic CLI fallback when stabilization or cust
     })
     assert.doesNotThrow(() => assertGenericCliFallbackAllowed(plainProject, 'export'))
 
+    const noneColorProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
+    noneColorProject.timeline.items[0].inputColor = 'none'
+    assert.deepEqual(inspectHostProviderRequirements(noneColorProject), {
+      stabilizationClipIds: [],
+      customInputColors: [],
+    })
+    assert.doesNotThrow(() => assertGenericCliFallbackAllowed(noneColorProject, 'export'))
+    noneColorProject.timeline.items[0].inputColor = 'NONE'
+    assert.deepEqual(inspectHostProviderRequirements(noneColorProject), {
+      stabilizationClipIds: [],
+      customInputColors: [],
+    })
+
+    const fixturePath = path.join(
+      repoRoot,
+      'crates',
+      'editor-engine',
+      'tests',
+      'fixtures',
+      'testsrc2-256x144-30fps.mp4',
+    )
+    if (existsSync(fixturePath)) {
+      const cliNoneProject = makeBaseProject({ m0: fixturePath })
+      cliNoneProject.metadata.width = 64
+      cliNoneProject.metadata.height = 64
+      cliNoneProject.timeline.items[0].durationInFrames = 4
+      cliNoneProject.timeline.items[0].sourceWidth = 256
+      cliNoneProject.timeline.items[0].sourceHeight = 144
+      cliNoneProject.timeline.items[0].sourceDuration = 30
+      cliNoneProject.timeline.items[0].inputColor = 'none'
+      const nonePath = path.join(workDir, 'none-color.json')
+      await fs.writeFile(nonePath, JSON.stringify(cliNoneProject, null, 2), 'utf8')
+      const frameRes = await handleToolCall('frame', { projectPath: nonePath, frame: 0 })
+      assert.equal(frameRes.content[0].type, 'image')
+      const noneOut = path.join(workDir, 'none-out.mp4')
+      const exportRes = await handleToolCall('export', {
+        projectPath: nonePath,
+        outPath: noneOut,
+        codec: 'av1',
+        audioCodec: 'none',
+        from: 0,
+        to: 2,
+      })
+      const exportMeta = JSON.parse(exportRes.content[0].text)
+      assert.equal(exportMeta.status, 'completed')
+      assert.equal(existsSync(noneOut), true)
+    }
+
     const hiddenProject = makeBaseProject({ m0: path.join(workDir, 'clip.mp4') })
     hiddenProject.timeline.tracks[0].visible = false
     hiddenProject.timeline.items[0].stabilization = { enabled: true }

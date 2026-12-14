@@ -46,24 +46,29 @@ fn ensure_destination_not_input_source_refuses_direct_and_symlink_match() {
     let mut files = HashMap::new();
     files.insert("m1".to_string(), src.clone());
 
-    let err =
-        ensure_destination_not_input_source(&src, &project, &files, false, "mp4").unwrap_err();
+    let err = ensure_destination_not_input_source(&src, &project, &files, false, "mp4", None)
+        .unwrap_err();
     assert!(err.contains("refusing to overwrite input source"));
 
     let alt = dir.join(".").join("input.mp4");
-    assert!(ensure_destination_not_input_source(&alt, &project, &files, false, "mp4").is_err());
+    assert!(
+        ensure_destination_not_input_source(&alt, &project, &files, false, "mp4", None).is_err()
+    );
 
     #[cfg(unix)]
     {
         let link = dir.join("alias.mp4");
         std::os::unix::fs::symlink(&src, &link).unwrap();
         assert!(
-            ensure_destination_not_input_source(&link, &project, &files, false, "mp4").is_err()
+            ensure_destination_not_input_source(&link, &project, &files, false, "mp4", None)
+                .is_err()
         );
     }
 
     let safe = dir.join("output.mp4");
-    assert!(ensure_destination_not_input_source(&safe, &project, &files, false, "mp4").is_ok());
+    assert!(
+        ensure_destination_not_input_source(&safe, &project, &files, false, "mp4", None).is_ok()
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -493,6 +498,208 @@ fn strict_export_guards_providers_shadow_pieces_audio_and_preserves_existing_mas
         .filter(|e| e.file_name().to_string_lossy().contains(".export-tmp-"))
         .collect();
     assert!(left_tmps.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn png_sequence_export_refuses_to_overwrite_input_source_at_later_frame() {
+    use crate::export::{
+        ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_alpha_hooks,
+    };
+    use editor_gpu::device::Gpu;
+    use std::sync::atomic::AtomicBool;
+
+    let Ok(gpu) = Gpu::new(true) else {
+        return;
+    };
+
+    let dir = std::env::temp_dir().join(format!(
+        "editor-export-safety-seq-overwrite-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let seq_dir = dir.join("seq");
+    std::fs::create_dir_all(&seq_dir).unwrap();
+
+    let src_frame3 = seq_dir.join("shot_000003.png");
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, 2, 2);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer.write_image_data(&[255u8; 16]).unwrap();
+    }
+    std::fs::write(&src_frame3, &png_bytes).unwrap();
+
+    let doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 64, "height": 64, "fps": 30 },
+        "media": { "img1": src_frame3.to_string_lossy() },
+        "timeline": {
+            "tracks": [{ "id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false }],
+            "items": [{
+                "id": "clip-img", "type": "image", "trackId": "t1", "mediaId": "img1",
+                "from": 0, "durationInFrames": 6
+            }]
+        }
+    })
+    .to_string();
+    let project = RenderProject::parse(&doc).unwrap();
+    let mut files = HashMap::new();
+    files.insert("img1".to_string(), src_frame3.clone());
+
+    let out = seq_dir.join("shot.png");
+    assert!(
+        ensure_destination_not_input_source(&out, &project, &files, true, "png", Some(2)).is_ok()
+    );
+    assert!(
+        ensure_destination_not_input_source(&out, &project, &files, true, "png", Some(6)).is_err()
+    );
+
+    #[cfg(unix)]
+    {
+        let ext_src = dir.join("external.png");
+        std::fs::write(&ext_src, &png_bytes).unwrap();
+        let sym_frame2 = seq_dir.join("shot_000002.png");
+        std::os::unix::fs::symlink(&ext_src, &sym_frame2).unwrap();
+        let mut sym_files = HashMap::new();
+        sym_files.insert("img1".to_string(), ext_src);
+        let sym_doc = serde_json::json!({
+            "schemaVersion": "2.1",
+            "id": "p",
+            "name": "p",
+            "metadata": { "width": 64, "height": 64, "fps": 30 },
+            "media": {},
+            "timeline": { "tracks": [], "items": [] }
+        })
+        .to_string();
+        let sym_proj = RenderProject::parse(&sym_doc).unwrap();
+        assert!(
+            ensure_destination_not_input_source(&out, &sym_proj, &sym_files, true, "png", Some(6))
+                .is_err()
+        );
+    }
+
+    let opts = ExportOptions {
+        codec: ExportCodec::PngSequence8,
+        audio_codec: ExportAudioCodec::None,
+        bits_per_pixel: 0.2,
+        bit_rate: None,
+        audio_bit_rate: 128_000,
+        size: Some((64, 64)),
+        hdr: None,
+    };
+    let cancel = AtomicBool::new(false);
+    let hooks = ExportHooks::default();
+    let err = export_project_with_alpha_hooks(
+        &gpu,
+        &project,
+        files,
+        0..6,
+        &out,
+        &opts,
+        editor_types::AlphaMode::Straight,
+        &hooks,
+        &cancel,
+        |_| {},
+    )
+    .unwrap_err();
+    assert!(err.contains("refusing to overwrite input source"));
+    assert_eq!(std::fs::read(&src_frame3).unwrap(), png_bytes);
+    assert!(!seq_dir.join("shot_000000.png").exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn motion_blur_strict_export_fails_on_unreadable_shadow_piece_while_preview_succeeds() {
+    use crate::export::{
+        ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_alpha_hooks,
+    };
+    use editor_gpu::device::Gpu;
+    use std::sync::atomic::AtomicBool;
+
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    if !fixture.is_file() {
+        return;
+    }
+    let Ok(gpu) = Gpu::new(true) else {
+        return;
+    };
+
+    let dir = std::env::temp_dir().join(format!(
+        "editor-export-safety-mb-shadow-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let shadow_dir = dir.join("shadow");
+    std::fs::create_dir_all(&shadow_dir).unwrap();
+    let corrupt_piece = shadow_dir.join("corrupt-mb.mp4");
+    std::fs::write(&corrupt_piece, b"not-a-valid-mp4-stream-at-all").unwrap();
+    let master = dir.join("master.mp4");
+    std::fs::write(&master, b"previous-good-master").unwrap();
+
+    let mb_doc = serde_json::json!({
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 64, "height": 64, "fps": 30 },
+        "media": { "v1": fixture.to_string_lossy() },
+        "timeline": {
+            "tracks": [{ "id": "t1", "name": "V1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false }],
+            "items": [{
+                "id": "clip-mb-shadow", "type": "video", "trackId": "t1", "mediaId": "v1",
+                "from": 0, "durationInFrames": 6, "sourceStart": 0, "sourceEnd": 6, "sourceFps": 30,
+                "motionBlur": { "enabled": true, "shutterDegrees": 180, "samples": 4 },
+                "shadowRemoval": {
+                    "pieces": [{ "jobId": "job-corrupt", "startFrame": 0, "frames": 6, "path": "shadow/corrupt-mb.mp4" }],
+                    "ranges": [{ "jobId": "job-corrupt", "startFrame": 0, "endFrame": 6 }]
+                }
+            }]
+        }
+    })
+    .to_string();
+    let project = RenderProject::parse(&mb_doc).unwrap();
+    let mut files = HashMap::new();
+    files.insert("v1".to_string(), fixture);
+    files.insert("shadow/corrupt-mb.mp4".to_string(), corrupt_piece);
+
+    let preview_api = crate::api::EngineApi::open(&mb_doc, files.clone()).unwrap();
+    assert!(preview_api.render_frame_rgba(&gpu, 1, false).is_ok());
+
+    let opts = ExportOptions {
+        codec: ExportCodec::Av1,
+        audio_codec: ExportAudioCodec::None,
+        bits_per_pixel: 0.2,
+        bit_rate: Some(400_000),
+        audio_bit_rate: 128_000,
+        size: Some((64, 64)),
+        hdr: None,
+    };
+    let cancel = AtomicBool::new(false);
+    let hooks = ExportHooks::default();
+    let err = export_project_with_alpha_hooks(
+        &gpu,
+        &project,
+        files,
+        0..3,
+        &master,
+        &opts,
+        editor_types::AlphaMode::None,
+        &hooks,
+        &cancel,
+        |_| {},
+    )
+    .unwrap_err();
+    assert!(err.contains("clip-mb-shadow") && err.contains("shadow"));
+    assert_eq!(std::fs::read(&master).unwrap(), b"previous-good-master");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

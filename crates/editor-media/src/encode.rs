@@ -1106,13 +1106,13 @@ impl VideoEncoder {
             ff::avio_closep(&mut (*self.output).pb);
         }
         self.header_written = false;
+        self.complete = true;
         let out_path = if let Some(final_path) = self.final_path.take() {
             io::replace_file_atomically(&self.path, &final_path)?;
             final_path
         } else {
             self.path.clone()
         };
-        self.complete = true;
         let bytes = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         Ok(EncodeSummary {
             path: out_path,

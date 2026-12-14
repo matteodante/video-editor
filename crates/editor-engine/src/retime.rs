@@ -11,8 +11,7 @@ use editor_gpu::effects::flow::{FlowDetail, FlowEdges, FlowSize, GapFlow, Optica
 use editor_gpu::pool::TexturePool;
 use editor_gpu::working::{self, WorkingFormat};
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
@@ -91,8 +90,7 @@ impl RetimeState {
             let blur = VectorBlur::new(device, working, frame_size, flow.flow_size);
             self.passes.push((key, (flow, blur)));
         }
-        let idx = self.passes.len().saturating_sub(1);
-        &self.passes[idx].1
+        &self.passes[self.passes.len().saturating_sub(1)].1
     }
 
     fn get_or_measure_gap(
@@ -319,6 +317,7 @@ impl RetimePasses {
         shadow_pieces: &[ShadowPiece],
         shadow_ranges: &[ShadowRange],
         mb: &MotionBlurSpec,
+        strict_export: bool,
     ) -> Result<Option<RetimedFrame>, String> {
         let source_fps = clip.source_fps.unwrap_or(project_fps).max(1.0);
         let source_rate = to_rate(source_fps);
@@ -371,6 +370,7 @@ impl RetimePasses {
                 shadow_ranges,
                 source_fps,
                 seconds,
+                strict_export,
             )?
             else {
                 return Ok(None);

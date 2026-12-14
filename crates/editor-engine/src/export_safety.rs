@@ -199,16 +199,92 @@ pub(crate) fn collect_project_source_paths(
     paths
 }
 
+fn strip_prefix_os<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        if s.len() >= prefix.len()
+            && s.is_char_boundary(prefix.len())
+            && s[..prefix.len()].eq_ignore_ascii_case(prefix)
+        {
+            return Some(&s[prefix.len()..]);
+        }
+        None
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        s.strip_prefix(prefix)
+    }
+}
+
+fn strip_suffix_os<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        if s.len() >= suffix.len() {
+            let split = s.len() - suffix.len();
+            if s.is_char_boundary(split) && s[split..].eq_ignore_ascii_case(suffix) {
+                return Some(&s[..split]);
+            }
+        }
+        None
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        s.strip_suffix(suffix)
+    }
+}
+
+fn sequence_pattern(out: &Path, seq_ext: &str) -> (PathBuf, String, String) {
+    let has_ext = out
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(seq_ext));
+    if has_ext {
+        let parent = out.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+        let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
+        if let Some((prefix, suffix)) = stem.split_once("%06d") {
+            return (parent, prefix.to_string(), suffix.to_string());
+        }
+        if let Some((prefix, suffix)) = stem.split_once("######") {
+            return (parent, prefix.to_string(), suffix.to_string());
+        }
+        (parent, format!("{stem}_"), String::new())
+    } else {
+        (out.to_path_buf(), "frame_".to_string(), String::new())
+    }
+}
+
+fn parse_sequence_frame_index(
+    candidate: &Path,
+    prefix: &str,
+    suffix: &str,
+    seq_ext: &str,
+) -> Option<usize> {
+    let ext = candidate.extension().and_then(|e| e.to_str())?;
+    if !ext.eq_ignore_ascii_case(seq_ext) {
+        return None;
+    }
+    let stem = candidate.file_stem().and_then(|s| s.to_str())?;
+    let after_prefix = strip_prefix_os(stem, prefix)?;
+    let digits = strip_suffix_os(after_prefix, suffix)?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<usize>().ok()
+}
+
 pub(crate) fn ensure_destination_not_input_source(
     out: &Path,
     project: &RenderProject,
     files: &HashMap<String, PathBuf>,
     is_image_sequence: bool,
     seq_ext: &str,
+    frame_count: Option<usize>,
 ) -> Result<(), String> {
     let sources = collect_project_source_paths(project, files);
-    let seq_frame0 = is_image_sequence.then(|| sequence_frame_path(out, 0, seq_ext));
+    let seq_frame0 = (is_image_sequence && frame_count.is_none_or(|n| n > 0))
+        .then(|| sequence_frame_path(out, 0, seq_ext));
     let seq_wav = is_image_sequence.then(|| sequence_audio_sidecar_path(out, seq_ext));
+    let seq_pat = is_image_sequence.then(|| sequence_pattern(out, seq_ext));
     for src in &sources {
         let mut collides = same_file_path_or_identity(out, src);
         if !collides && let Some(ref frame0) = seq_frame0 {
@@ -217,12 +293,46 @@ pub(crate) fn ensure_destination_not_input_source(
         if !collides && let Some(ref wav) = seq_wav {
             collides = same_file_path_or_identity(wav, src);
         }
+        if !collides
+            && let Some((_, ref prefix, ref suffix)) = seq_pat
+            && let Some(idx) = parse_sequence_frame_index(src, prefix, suffix, seq_ext)
+            && frame_count.is_none_or(|n| idx < n)
+        {
+            collides = same_file_path_or_identity(&sequence_frame_path(out, idx, seq_ext), src);
+        }
         if collides {
             return Err(format!(
                 "refusing to overwrite input source file `{}` with export destination `{}`",
                 src.display(),
                 out.display()
             ));
+        }
+    }
+    if let Some((ref seq_dir, ref prefix, ref suffix)) = seq_pat
+        && seq_dir.is_dir()
+        && let Ok(entries) = std::fs::read_dir(seq_dir)
+    {
+        for entry in entries.flatten() {
+            let cand = entry.path();
+            let Some(idx) = parse_sequence_frame_index(&cand, prefix, suffix, seq_ext) else {
+                continue;
+            };
+            if !frame_count.is_none_or(|n| idx < n) {
+                continue;
+            }
+            if !same_file_path_or_identity(&sequence_frame_path(out, idx, seq_ext), &cand) {
+                continue;
+            }
+            for src in &sources {
+                if same_file_path_or_identity(&cand, src) {
+                    return Err(format!(
+                        "refusing to overwrite input source file `{}` with export destination `{}` (sequence frame `{}`)",
+                        src.display(),
+                        out.display(),
+                        cand.display(),
+                    ));
+                }
+            }
         }
     }
     Ok(())
@@ -275,6 +385,11 @@ pub(crate) fn prepare_queue_spec(
     let is_seq = codec.is_some_and(ExportCodec::is_image_sequence);
     let seq_ext = codec.map_or("png", ExportCodec::default_extension);
     let parsed_project = RenderProject::parse(&spec.project_json).ok();
+    let frame_count = match (spec.from_frame, spec.to_frame) {
+        (Some(f), Some(t)) => Some(t.saturating_sub(f).max(0) as usize),
+        (None, Some(t)) => Some(t.max(0) as usize),
+        _ => None,
+    };
     let check_not_source = |out: &Path| -> Result<(), String> {
         if let Some(ref project) = parsed_project {
             let mut merged: HashMap<String, PathBuf> = project
@@ -283,7 +398,14 @@ pub(crate) fn prepare_queue_spec(
                 .map(|(k, v)| (k.clone(), PathBuf::from(v)))
                 .collect();
             merged.extend(spec.media_files.clone());
-            ensure_destination_not_input_source(out, project, &merged, is_seq, seq_ext)?;
+            ensure_destination_not_input_source(
+                out,
+                project,
+                &merged,
+                is_seq,
+                seq_ext,
+                frame_count,
+            )?;
         } else {
             for src in spec.media_files.values() {
                 if !src.as_os_str().is_empty() && same_file_path_or_identity(out, src) {

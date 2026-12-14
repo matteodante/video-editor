@@ -216,11 +216,17 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         .into_iter()
         .map(|(k, v)| (k, PathBuf::from(v)))
         .collect();
+    let frame_count = match (req.from_frame, req.to_frame) {
+        (Some(f), Some(t)) => Some(t.saturating_sub(f).max(0) as usize),
+        (None, Some(t)) => Some(t.max(0) as usize),
+        _ => None,
+    };
     editor_engine::export::validate_destination_not_input_source(
         &out_path,
         &project,
         &media_files,
         codec,
+        frame_count,
     )
     .map_err(reason)?;
     if !req.overwrite.unwrap_or(false) && !codec.is_image_sequence() && out_path.exists() {

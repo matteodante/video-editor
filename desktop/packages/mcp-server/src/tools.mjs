@@ -159,7 +159,7 @@ function loadNativeAddon(absPath) {
 let cachedAddonError = null
 let cachedAddonPath = undefined
 
-const BUILTIN_INPUT_COLOR_SPACES = new Set(['rec709', 'srgb', 'rec2020-hlg', 'rec2020-pq'])
+const BUILTIN_INPUT_COLOR_SPACES = new Set(['none', 'rec709', 'srgb', 'rec2020-hlg', 'rec2020-pq'])
 
 function tryLoadAddon() {
   const addonPath = process.env.EDITOR_ADDON_PATH || ''

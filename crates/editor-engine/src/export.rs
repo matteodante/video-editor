@@ -651,6 +651,7 @@ pub fn validate_destination_not_input_source(
     project: &RenderProject,
     files: &HashMap<String, PathBuf>,
     codec: ExportCodec,
+    frame_count: Option<usize>,
 ) -> Result<(), String> {
     safety::ensure_destination_not_input_source(
         out,
@@ -658,6 +659,7 @@ pub fn validate_destination_not_input_source(
         files,
         codec.is_image_sequence(),
         codec.default_extension(),
+        frame_count,
     )
 }
 
@@ -751,12 +753,14 @@ pub fn export_project_with_alpha_hooks(
                 size.0, size.1
             ));
         }
+        let frame_count = Some(range.end.saturating_sub(range.start).max(0) as usize);
         safety::ensure_destination_not_input_source(
             out,
             project,
             &files,
             options.codec.is_image_sequence(),
             options.codec.default_extension(),
+            frame_count,
         )?;
         safety::validate_strict_export_providers(project, range.clone(), hooks)?;
         safety::validate_strict_shadow_pieces(project, range.clone(), &files)?;

@@ -119,13 +119,13 @@ pub fn replace_file_atomically(tmp_path: &Path, final_path: &Path) -> Result<(),
                     std::thread::sleep(Duration::from_millis(15 * (attempt as u64 + 1)));
                     continue;
                 }
-                let _ = std::fs::remove_file(tmp_path);
                 return Err(plain(
                     "replace_file_atomically",
                     format!(
-                        "rename {} -> {}: {err}",
+                        "rename {} -> {} failed ({err}); completed export preserved at {}",
                         tmp_path.display(),
-                        final_path.display()
+                        final_path.display(),
+                        tmp_path.display(),
                     ),
                 ));
             }
@@ -237,6 +237,72 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".export-tmp-"))
             .collect();
         assert!(left_tmps.is_empty(), "no temp files remain after commit");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_file_atomically_preserves_completed_temp_file_when_rename_fails() {
+        use crate::encode::{EncodeBackend, EncodeSettings, VideoEncoder};
+        use editor_types::{AlphaMode, ColorInfo, Matrix, Primaries, Range, Rational, Transfer};
+
+        let dir =
+            std::env::temp_dir().join(format!("editor-media-preserve-tmp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let blocked_dest = dir.join("blocked.mp4");
+        std::fs::create_dir_all(&blocked_dest).unwrap();
+        std::fs::write(blocked_dest.join("sentinel"), b"keep").unwrap();
+
+        let raw_tmp = temp_export_path(&blocked_dest).unwrap();
+        std::fs::write(&raw_tmp, b"finished-bytes").unwrap();
+        let err = replace_file_atomically(&raw_tmp, &blocked_dest).unwrap_err();
+        assert!(err.message.contains(&raw_tmp.display().to_string()));
+        assert_eq!(std::fs::read(&raw_tmp).unwrap(), b"finished-bytes");
+        let _ = std::fs::remove_file(&raw_tmp);
+
+        let settings = EncodeSettings {
+            backend: EncodeBackend::Software,
+            codec: EncodeCodec::Av1,
+            width: 64,
+            height: 64,
+            frame_rate: Rational::new(30, 1).unwrap(),
+            bit_rate: 500_000,
+            color: ColorInfo {
+                primaries: Primaries::Bt709,
+                transfer: Transfer::Bt709,
+                matrix: Matrix::Bt709,
+                range: Range::Limited,
+            },
+            gop_size: None,
+            max_b_frames: None,
+            audio: None,
+        };
+        let mut enc = VideoEncoder::create_transactional(
+            &blocked_dest,
+            &settings,
+            None,
+            AlphaMode::None,
+            true,
+        )
+        .unwrap();
+        let rgba = vec![0.25_f32; 64 * 64 * 4];
+        enc.send_rgba_f32(&rgba, 64, 64, 0, AlphaMode::None)
+            .unwrap();
+        let finish_err = enc.finish().unwrap_err();
+        assert!(finish_err.message.contains("preserved at"));
+        let preserved: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".export-tmp-"))
+            .collect();
+        assert_eq!(preserved.len(), 1);
+        assert!(std::fs::metadata(preserved[0].path()).unwrap().len() > 0);
+        assert!(
+            finish_err
+                .message
+                .contains(&preserved[0].path().display().to_string())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

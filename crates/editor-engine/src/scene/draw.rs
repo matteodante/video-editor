@@ -1,6 +1,6 @@
 use super::kits::VideoStageRequest;
 use super::look::{apply_inline_look, color_kit_hash};
-use super::shadow::fetch_video_source_frame_mode;
+use super::shadow::fetch_video_source_frame;
 use super::{FrameDrawer, Source};
 use crate::color_kit::{OutputTarget, Signal};
 use crate::text::{Faces, face_for, paint};
@@ -256,6 +256,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         shadow_pieces,
                         shadow_ranges,
                         mb,
+                        omit_guide_layers,
                     )?
                     else {
                         return Ok(());
@@ -268,7 +269,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     signal = retimed.signal;
                 } else {
                     let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
-                    let Some(video) = fetch_video_source_frame_mode(
+                    let Some(video) = fetch_video_source_frame(
                         kit,
                         encoder,
                         &layer.id,

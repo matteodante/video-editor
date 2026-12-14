@@ -133,32 +133,6 @@ pub(crate) fn fetch_video_source_frame(
     shadow_ranges: &[ShadowRange],
     source_fps: f64,
     seconds: f64,
-) -> Result<Option<VideoFrame>, String> {
-    fetch_video_source_frame_mode(
-        kit,
-        encoder,
-        layer_id,
-        media_id,
-        orig_path,
-        shadow_pieces,
-        shadow_ranges,
-        source_fps,
-        seconds,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn fetch_video_source_frame_mode(
-    kit: &VideoKit<'_>,
-    encoder: &mut wgpu::CommandEncoder,
-    layer_id: &str,
-    media_id: &str,
-    orig_path: Option<&Path>,
-    shadow_pieces: &[ShadowPiece],
-    shadow_ranges: &[ShadowRange],
-    source_fps: f64,
-    seconds: f64,
     strict_export: bool,
 ) -> Result<Option<VideoFrame>, String> {
     if !shadow_pieces.is_empty() {

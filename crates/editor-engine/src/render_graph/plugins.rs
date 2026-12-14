@@ -894,3 +894,43 @@ pub fn shared_wasm_plugin_pool() -> Arc<Mutex<Option<WasmPluginPool>>> {
 #[cfg(test)]
 #[path = "plugins_tests.rs"]
 mod wasm_pool_tests;
+
+#[cfg(test)]
+mod strict_wasm_tests {
+    use super::*;
+    use editor_plugins::BUILTIN_WASM_TINT_GAIN_ID;
+
+    #[test]
+    fn wasm_trap_bypasses_in_preview_but_fails_loudly_in_strict_export() {
+        let mut limits = WasmPoolLimits::default();
+        limits.sandbox.max_fuel_per_frame = 1_000;
+        let mut pool = WasmPluginPool::new(limits).unwrap();
+        let input = vec![0.5_f32; 64 * 64 * 4];
+        let mut out = vec![0.0_f32; input.len()];
+        let mut spec = WasmNodeRenderSpec {
+            instance_id: "layer-1:wasm-trap".into(),
+            plugin_id: BUILTIN_WASM_TINT_GAIN_ID.into(),
+            bypassed: false,
+            time_sec: 0.0,
+            width: 64,
+            height: 64,
+            parameters: BTreeMap::new(),
+        };
+        let preview = pool.apply_rgba_f32(&spec, &input, &mut out).unwrap();
+        assert!(matches!(
+            preview,
+            WasmRenderOutcome::TrappedAndBypassed { .. }
+        ));
+        assert_eq!(out, input);
+        let err = pool
+            .apply_rgba_f32_strict(&spec, &input, &mut out)
+            .unwrap_err();
+        let msg = err.to_string().to_lowercase();
+        assert!(msg.contains("fuel") || msg.contains("trap"));
+        spec.bypassed = true;
+        assert_eq!(
+            pool.apply_rgba_f32_strict(&spec, &input, &mut out).unwrap(),
+            WasmRenderOutcome::Bypassed
+        );
+    }
+}
