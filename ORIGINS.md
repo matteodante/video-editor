@@ -180,6 +180,22 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/apps/standalone/src/fonts/` | `v2` | Space Grotesk UI subset, SIL OFL 1.1 in the same folder |
 | `desktop/packages/electron-main/src/viewer-ipc.ts` | `v2` | IPC channels and handlers for the keyed media viewers (`source`, `trim-in`, `trim-out`) |
 | `desktop/packages/electron-main/test/media-viewers.test.ts` | `v2` | media viewer generations, routing and lifecycle across program reopen and worker exit |
+| `desktop/packages/host-bridge/src/session-audio.ts` | `v2` | audio mixer, channel-strip DSP, loudness normalization, and audio plugin `EditorCommand` types |
+| `desktop/packages/host-bridge/src/session-errors.ts` | `v2` | typed `SessionError` subclasses, IPC prefix stripping, and error classification helpers |
+| `desktop/packages/host-bridge/src/session-timeline.ts` | `v2` | core timeline, editorial, keyframe, expression, template, and structural `EditorCommand` types |
+| `desktop/packages/host-bridge/src/session-vfx-3d.ts` | `v2` | tracking, text animator, 3D scene/camera/lights/extrusion, and multicam `EditorCommand` types |
+| `desktop/packages/electron-main/src/engine-host-env.ts` | `v2` | Windows DLL and plugin worker binary environment resolution plus `EngineHost` types and constants |
+| `desktop/packages/electron-main/src/engine-host-core.ts` | `v2` | Electron `utilityProcess` worker lifecycle, RPC request/timeout framing, crash backoff, and shutdown |
+| `desktop/packages/electron-main/src/engine-host-media-rpc.ts` | `v2` | `EngineHost` RPC methods for authoritative sessions, journals, media probing, transcription, captions, and export |
+| `desktop/packages/electron-main/src/engine-host-bridge-rpc.ts` | `v2` | `EngineHost` RPC methods for render queue, color match, audio/OFX/WASM plugins, interchange, multicam, tracking, and roto |
+| `desktop/packages/electron-main/src/engine-host-viewers.ts` | `v2` | `EngineHost` keyed media viewer lifecycle, frame routing, transport commands, and crash recovery reopen |
+| `desktop/packages/electron-main/src/engine-host-frames.ts` | `v2` | main-process `SurfaceTable` registry, program and scope frame delivery, GPU slot release, and diagnostics builder |
+| `desktop/packages/electron-main/src/engine-host-transport.ts` | `v2` | `EngineHost` playback transport, RAM cache, scopes, audio monitor/mixer live overrides, snapshot/patch queuing, and extra viewports |
+| `desktop/packages/electron-main/src/engine-worker-types.ts` | `v2` | native addon N-API interfaces and per-worker mutable state container for `engine-worker` |
+| `desktop/packages/electron-main/src/engine-worker-playback.ts` | `v2` | `engine-worker` message handlers for program playback, cache polling, scopes, viewports, media viewers, and diagnostics |
+| `desktop/packages/electron-main/src/engine-worker-session.ts` | `v2` | `engine-worker` message handlers for authoritative `NativeSession` commands, undo/redo, snapshots, saves, and journals |
+| `desktop/packages/electron-main/src/engine-worker-media-export.ts` | `v2` | `engine-worker` message handlers for media probing, proxies, waveforms, transcription, export, collect, and render queue with sidecar manifest |
+| `desktop/packages/electron-main/src/engine-worker-plugins-vfx.ts` | `v2` | `engine-worker` message handlers for shot color match, audio/OFX/WASM plugins, interchange, multicam, tracking, and AI roto |
 | `desktop/knip.json` | `v2` | dead-file and unused-dependency ratchet configuration for `npm run check:knip` |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only 8-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`, `cli`) |
 | `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
@@ -213,6 +229,15 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-refusal.test.tsx` | `v2` | a refused project: the recorded reason, refused trims, drags and source edits, and the session opening once the offending clip goes |
 | `desktop/packages/editor-ui/src/types/layer-style.ts` | `v2` | layer style model mirroring Rust `LayerStyle` defaults, clamps, colour form, and `layerStyle:` lane keys |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/layer-style-actions.ts` | `v2` | layer style add/edit/remove and composition time remap actions over the item update path |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-parenting-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-mutation-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-link-reverse-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-move-delete-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/item-duplicate-actions.ts` | `freecut` | split from `item-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-lifecycle-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-precomp-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-dissolve-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/composition-navigation-actions.ts` | `freecut` | split from `composition-actions.ts` (FreeCut MIT), migrated to typed Rust `Session` commands in v2 |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/source-edit-command.ts` | `v2` | builds `insertEdit` / `overwriteEdit` session commands from Source Monitor marks, timeline marks, targets, sync-lock and track locks |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/source-edit-command.test.ts` | `v2` | 3-point, backtimed, 4-point and fit-to-fill edit payloads |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/source-edit-actions.test.ts` | `v2` | insert and overwrite dispatch with seeded display metadata |
