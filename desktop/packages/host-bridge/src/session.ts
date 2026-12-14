@@ -239,6 +239,7 @@ export interface SessionRecoveredEvent {
   readonly compositionDepths?: Readonly<Record<string, CompositionHistoryDepth>>
   readonly fallback?: boolean
   readonly partialRecovery?: boolean
+  readonly recoveryTimedOut?: boolean
   readonly recoveryWarning?: string
   readonly quarantinedJournalPath?: string
 }

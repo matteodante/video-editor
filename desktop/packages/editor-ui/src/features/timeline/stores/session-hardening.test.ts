@@ -1671,6 +1671,20 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     })
     expect(useSessionStore.getState().undoDepth).toBe(0)
     expect(warningSpy).toHaveBeenCalledWith(i18n.t('editor.recovery.workerFallback'))
+
+    warningSpy.mockClear()
+    const revBeforeTimeout = useSessionStore.getState().revision
+    useSessionStore.getState().onSessionRecovered({
+      revision: 0,
+      projectJson: '',
+      undoDepth: 0,
+      redoDepth: 0,
+      recoveryTimedOut: true,
+      recoveryWarning: 'recoverJournal timed out after 15000ms',
+    })
+    expect(useSessionStore.getState().sessionOpen).toBe(false)
+    expect(useSessionStore.getState().revision).toBe(revBeforeTimeout)
+    expect(warningSpy).toHaveBeenCalledWith(i18n.t('editor.recovery.workerFallback'))
     warningSpy.mockRestore()
   })
 })

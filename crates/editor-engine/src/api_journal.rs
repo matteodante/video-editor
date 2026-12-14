@@ -3,7 +3,7 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use editor_core::journal::decode_journal_bytes;
+use editor_core::journal::{decode_journal_bytes, decode_journal_prefix_bytes};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournalRecoveryNotice {
@@ -214,28 +214,6 @@ fn write_divergent_backup(path: &Path, bytes: &[u8], base_rev: u64) -> Result<Pa
     Ok(backup_path)
 }
 
-pub fn preserve_divergent_journal(
-    path: &Path,
-    new_revision: u64,
-) -> Result<Option<PathBuf>, String> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("read existing journal {}: {e}", path.display())),
-    };
-    let Ok(decoded) = decode_journal_bytes(&bytes) else {
-        return Ok(None);
-    };
-    let has_unsaved = !decoded.records.is_empty() || decoded.ignored_truncated_tail;
-    if !has_unsaved
-        || decoded.header.base_revision == 0
-        || new_revision <= decoded.header.base_revision
-    {
-        return Ok(None);
-    }
-    write_divergent_backup(path, &bytes, decoded.header.base_revision).map(Some)
-}
-
 pub(crate) fn preserve_journal_before_reinit(
     path: &Path,
     new_revision: u64,
@@ -269,6 +247,22 @@ pub(crate) fn preserve_journal_before_reinit(
             }))
         }
         Err(decode_err) => {
+            if let Ok(prefix) = decode_journal_prefix_bytes(&bytes)
+                && !prefix.decoded.records.is_empty()
+                && prefix.decoded.header.base_revision > 0
+                && new_revision > prefix.decoded.header.base_revision
+            {
+                let backup =
+                    write_divergent_backup(path, &bytes, prefix.decoded.header.base_revision)?;
+                return Ok(Some(JournalRecoveryNotice {
+                    partial_recovery: false,
+                    reason: Some(format!(
+                        "preserved partially corrupt divergent journal (base revision {}) before reinitializing at revision {new_revision}: {decode_err}",
+                        prefix.decoded.header.base_revision
+                    )),
+                    quarantined_path: Some(backup),
+                }));
+            }
             let quarantined = quarantine_journal_bytes(path, &bytes)?;
             Ok(Some(JournalRecoveryNotice {
                 partial_recovery: false,
@@ -304,12 +298,26 @@ pub fn find_divergent_journal_backup(path: &Path) -> Option<(PathBuf, u64, usize
         let Ok(bytes) = std::fs::read(&candidate) else {
             continue;
         };
-        let Ok(decoded) = decode_journal_bytes(&bytes) else {
-            continue;
+        let (base_revision, entry_count) = match decode_journal_bytes(&bytes) {
+            Ok(decoded) => {
+                if decoded.records.is_empty() && !decoded.ignored_truncated_tail {
+                    continue;
+                }
+                (decoded.header.base_revision, decoded.records.len())
+            }
+            Err(_) => {
+                let Ok(prefix) = decode_journal_prefix_bytes(&bytes) else {
+                    continue;
+                };
+                if prefix.decoded.records.is_empty() {
+                    continue;
+                }
+                (
+                    prefix.decoded.header.base_revision,
+                    prefix.decoded.records.len(),
+                )
+            }
         };
-        if decoded.records.is_empty() && !decoded.ignored_truncated_tail {
-            continue;
-        }
         let modified = entry
             .metadata()
             .and_then(|m| m.modified())
@@ -322,13 +330,7 @@ pub fn find_divergent_journal_backup(path: &Path) -> Option<(PathBuf, u64, usize
             }
         };
         if is_newer {
-            best = Some((
-                modified,
-                name_owned,
-                candidate,
-                decoded.header.base_revision,
-                decoded.records.len(),
-            ));
+            best = Some((modified, name_owned, candidate, base_revision, entry_count));
         }
     }
     best.map(|(_, _, p, rev, count)| (p, rev, count))
@@ -480,26 +482,8 @@ mod tests {
     }
 
     fn base_project_json() -> String {
-        r##"{
-  "schemaVersion": "2.1",
-  "revision": 1,
-  "id": "proj-j",
-  "name": "Journal Safety",
-  "metadata": { "width": 1280, "height": 720, "fps": 30 },
-  "timeline": {
-    "inPoint": 5,
-    "outPoint": 50,
-    "autoMark": "out",
-    "markers": [{ "id": "m0", "frame": 10, "label": "Start", "color": "#112233" }],
-    "separatedVectorProperties": { "s0": ["position"] },
-    "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "height": 72, "visible": true, "order": 0, "items": [] }],
-    "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 60, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff", "label": "Shape 0" }],
-    "transitions": [],
-    "keyframes": [],
-    "compositions": []
-  }
-}"##
-        .to_owned()
+        r##"{"schemaVersion":"2.1","revision":1,"id":"proj-j","name":"Journal Safety","metadata":{"width":1280,"height":720,"fps":30},"timeline":{"inPoint":5,"outPoint":50,"autoMark":"out","markers":[{"id":"m0","frame":10,"label":"Start","color":"#112233"}],"separatedVectorProperties":{"s0":["position"]},"tracks":[{"id":"t0","name":"V1","kind":"video","height":72,"visible":true,"order":0,"items":[]}],"items":[{"id":"s0","trackId":"t0","from":0,"durationInFrames":60,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff","label":"Shape 0"}],"transitions":[],"keyframes":[],"compositions":[]}}"##
+            .to_owned()
     }
 
     #[test]
@@ -780,23 +764,7 @@ mod tests {
         )
         .expect("set ui meta");
 
-        let stale_renderer_overlay = r##"{
-  "id": "proj-j",
-  "name": "Journal Safety Renamed",
-  "updatedAt": 1700009999000,
-  "thumbnailId": "project:proj-j:cover",
-  "timeline": {
-    "zoomLevel": 3.25,
-    "scrollPosition": 240,
-    "inPoint": 5,
-    "outPoint": 50,
-    "autoMark": "out",
-    "markers": [{ "id": "m0", "frame": 10, "label": "Stale", "color": "#112233" }],
-    "separatedVectorProperties": { "s0": ["position"] },
-    "tracks": [{ "id": "t0", "name": "Stale V1", "height": 64 }],
-    "items": [{ "id": "s0", "label": "Stale Shape" }]
-  }
-}"##;
+        let stale_renderer_overlay = r##"{"id":"proj-j","name":"Journal Safety Renamed","updatedAt":1700009999000,"thumbnailId":"project:proj-j:cover","timeline":{"zoomLevel":3.25,"scrollPosition":240,"inPoint":5,"outPoint":50,"autoMark":"out","markers":[{"id":"m0","frame":10,"label":"Stale","color":"#112233"}],"separatedVectorProperties":{"s0":["position"]},"tracks":[{"id":"t0","name":"Stale V1","height":64}],"items":[{"id":"s0","label":"Stale Shape"}]}}"##;
 
         let saved_rev = api
             .save_project_checked(&dest, Some(1), Some(stale_renderer_overlay))
@@ -864,6 +832,41 @@ mod tests {
         let reparsed = editor_core::project::Project::parse(&saved_str).expect("Project::parse");
         assert_eq!(reparsed.timeline.markers().len(), 1);
         assert_eq!(reparsed.timeline.markers()[0].id, "m-new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_prefix_journal_with_newer_disk_revision_writes_and_discovers_conflict_backup() {
+        let dir = temp_dir("corrupt-divergent");
+        let jpath = dir.join("session.journal.ndjson");
+        let mut api = EngineApi::open_with_journal(&base_project_json(), &jpath, HashMap::new())
+            .expect("open v1");
+        api.apply(set_width_cmd(2560), Some(1))
+            .expect("valid prefix edit");
+        drop(api);
+        let mut raw = std::fs::read(&jpath).expect("read journal");
+        raw.extend_from_slice(b"deadbeef\t{corrupt internal line}\n");
+        raw.extend_from_slice(b"00000000\t{\"kind\":\"undo\",\"seq\":3}\n");
+        std::fs::write(&jpath, &raw).expect("write partially corrupt journal");
+
+        let newer_doc = base_project_json().replace("\"revision\":1,", "\"revision\":5,");
+        let reopened =
+            EngineApi::open_with_journal(&newer_doc, &jpath, HashMap::new()).expect("open v5");
+        let notice = reopened
+            .last_journal_notice()
+            .expect("divergent corrupt backup notice");
+        let (backup_path, base_rev, count) =
+            find_divergent_journal_backup(&jpath).expect("find_divergent_journal_backup");
+        assert_eq!(base_rev, 1);
+        assert_eq!(count, 1);
+        assert_eq!(
+            notice.quarantined_path.as_deref(),
+            Some(backup_path.as_path())
+        );
+        assert_eq!(std::fs::read(&backup_path).expect("read backup"), raw);
+        let recovered =
+            EngineApi::recover_from_journal(&backup_path, HashMap::new()).expect("recover backup");
+        assert_eq!(recovered.session().project().width, 2560);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

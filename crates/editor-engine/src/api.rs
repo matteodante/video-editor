@@ -26,7 +26,7 @@ use api_journal::{
 use api_journal::{JournalAppendTarget, append_record_to_target};
 pub use api_journal::{
     JournalRecoveryNotice, acquire_project_lock, atomic_write, find_divergent_journal_backup,
-    preserve_divergent_journal, quarantine_journal_bytes, write_project_json_checked,
+    quarantine_journal_bytes, write_project_json_checked,
 };
 
 #[cfg(test)]

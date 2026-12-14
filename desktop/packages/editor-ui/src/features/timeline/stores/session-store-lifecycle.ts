@@ -265,6 +265,11 @@ export function createSessionLifecycleActions(ctx: SessionActionContext): Sessio
     },
 
     onSessionRecovered: (event) => {
+      if (event.recoveryTimedOut) {
+        set({ sessionOpen: false })
+        notifySessionRecoveryEvent(event)
+        return
+      }
       const currentMeta = get().displayMeta
       const projected = projectSessionOrThrow(event.projectJson, currentMeta)
       runtime.mutationEpoch += 1

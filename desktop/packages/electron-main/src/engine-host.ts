@@ -206,6 +206,14 @@ export class EngineHost extends EngineHostTransportBase {
               },
               'error',
             )
+            this.options.onSessionRecovered?.({
+              revision: 0,
+              projectJson: '',
+              undoDepth: 0,
+              redoDepth: 0,
+              recoveryTimedOut: true,
+              recoveryWarning: recoverErr.message,
+            })
             throw recoverErr
           }
           fallback = true

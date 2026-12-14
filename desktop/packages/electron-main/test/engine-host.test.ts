@@ -1938,7 +1938,13 @@ describe('EngineHost media viewers', () => {
     const fresh = forkedChildren[1]!
     expect(fresh.posted.some((m) => m.type === 'recoverJournal')).toBe(true)
     expect(fresh.posted.some((m) => m.type === 'openWithJournal')).toBe(false)
-    expect(recoveredEvents).toHaveLength(0)
+    expect(recoveredEvents).toEqual([
+      expect.objectContaining({
+        recoveryTimedOut: true,
+        projectJson: '',
+        recoveryWarning: expect.any(String),
+      }),
+    ])
     expect(commandErrors.some((e) => e.cmd === 'recover')).toBe(true)
     expect(diag.some((d) => d.event === 'worker.recover_timeout')).toBe(true)
 

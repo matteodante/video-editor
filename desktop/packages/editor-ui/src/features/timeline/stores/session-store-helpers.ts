@@ -564,6 +564,14 @@ export function notifyPartialJournalRecovered(reason: string | null | undefined)
 }
 
 export function notifySessionRecoveryEvent(event: SessionRecoveredEvent): void {
+  if (event.recoveryTimedOut) {
+    console.warn(
+      '[useSessionStore] worker recovery timed out; journal preserved on disk:',
+      event.recoveryWarning ?? 'recovery timeout',
+    )
+    toast.warning(i18n.t('editor.recovery.workerFallback'))
+    return
+  }
   if (event.fallback) {
     console.warn(
       '[useSessionStore] worker recovery fell back to saved project:',
