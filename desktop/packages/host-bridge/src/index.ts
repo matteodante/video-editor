@@ -1103,6 +1103,8 @@ export interface StreamInfo {
   frames: number
   width: number
   height: number
+  projectWidth?: number
+  projectHeight?: number
   rate: { num: number; den: number }
   preroll: number
   /** The frames are extended-range (`rgbaf16`, extended sRGB): the viewport presents them on an HDR canvas. */
@@ -1119,9 +1121,7 @@ export interface EngineFrame {
   open(): VideoFrame
 }
 
-// ---------------------------------------------------------------------------
 // Out-of-process Audio Plugins (CLAP / VST3 / AU) & Native Plugin Windows
-// ---------------------------------------------------------------------------
 
 export interface AudioPluginParamInfo {
   readonly id: number

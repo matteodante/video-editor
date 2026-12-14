@@ -24,7 +24,9 @@ import {
   clearViewportTables,
   deliverProgramFrame,
   deliverScopeFrame,
+  notifySlotsDrained,
   setViewportTable,
+  waitForInFlightSlotsDrain,
   type FrameDeliveryHostView,
 } from './engine-host-frames'
 import { EngineHostTransportBase } from './engine-host-transport'
@@ -295,24 +297,33 @@ export class EngineHost extends EngineHostTransportBase {
     this.openInFlight = true
     this.activeOpenGeneration = 0
     this.activeInfo = null
-    this.forgetSlotsOut()
-    clearViewportTables(this.frameState)
-    if (!options.fromRecovery) {
-      this.lastRequest = 0
-    }
     const openedSnapshotVersion = this.snapshotVersion
     const openedRevision = params.revision
     const openStartedAt = absNow()
-    this.options.onDiag?.('engine', 'open.start', {
-      revision: params.revision,
-      ring: params.ring,
-      width: params.playerWidth,
-      height: params.playerHeight,
-      quality: params.quality ?? 1,
-      mediaCount: Object.keys(params.media).length,
-      fromRecovery: options.fromRecovery,
-    })
     try {
+      if (
+        !options.fromRecovery &&
+        (this.frameState.inFlightSlots.size > 0 || this.frameState.scopeSlotsOut.size > 0)
+      ) {
+        await waitForInFlightSlotsDrain(this.frameState, 250)
+      }
+      if (!options.fromRecovery) {
+        if (this.shuttingDown) {
+          throw new Error('EngineHost is shutting down')
+        }
+        this.lastRequest = 0
+      }
+      this.forgetSlotsOut()
+      clearViewportTables(this.frameState)
+      this.options.onDiag?.('engine', 'open.start', {
+        revision: params.revision,
+        ring: params.ring,
+        width: params.playerWidth,
+        height: params.playerHeight,
+        quality: params.quality ?? 1,
+        mediaCount: Object.keys(params.media).length,
+        fromRecovery: options.fromRecovery,
+      })
       const res = await this.request({ type: 'open', ...params }, 30000, options.fromRecovery)
       if (res.closedReport) this.options.onClosedReport?.(res.closedReport as EngineClosedReport)
       const info = res.info as EnginePlaybackInfo
@@ -519,6 +530,12 @@ export class EngineHost extends EngineHostTransportBase {
     const child = this.child
     this.activeOpenGeneration = 0
     this.activeInfo = null
+    if (this.frameState.inFlightSlots.size > 0 || this.frameState.scopeSlotsOut.size > 0) {
+      await waitForInFlightSlotsDrain(this.frameState, 250)
+      if (this.openCalls !== calls || this.shuttingDown || this.child !== child || !this.workerReady) {
+        return
+      }
+    }
     this.forgetSlotsOut()
     clearViewportTables(this.frameState)
     this.options.onCacheStatus?.(this.emptyCacheStatus())
@@ -558,5 +575,6 @@ export class EngineHost extends EngineHostTransportBase {
   private forgetSlotsOut(): void {
     this.frameState.inFlightSlots.clear()
     this.frameState.scopeSlotsOut.clear()
+    notifySlotsDrained(this.frameState)
   }
 }

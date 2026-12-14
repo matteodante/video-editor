@@ -20,7 +20,7 @@ export const RAW_NETWORK_ALLOWLIST_CAP = 10
 export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
 export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
 export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 0
-export const LARGE_TS_FILE_CAPS_CAP = 77
+export const LARGE_TS_FILE_CAPS_CAP = 76
 export const LARGE_EXTENSION_FILE_CAPS_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
@@ -93,7 +93,6 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/audio-eq-curve-editor.tsx', 810],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/index.tsx', 1271],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 985],
-  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx', 810],
   ['packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/index.tsx', 839],
   ['packages/editor-ui/src/features/editor/components/settings-dialog.tsx', 1122],
   ['packages/editor-ui/src/features/editor/components/text-animator/text-animator-panel.tsx', 931],
@@ -113,7 +112,7 @@ const LARGE_TS_FILE_CAPS = new Map([
   ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1434],
   ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
   ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
-  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1603],
+  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1351],
   ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 845],
   ['packages/editor-ui/src/features/settings/components/hotkey-editor.tsx', 1599],
   ['packages/editor-ui/src/features/timeline/components/filler-removal-dialog.tsx', 986],

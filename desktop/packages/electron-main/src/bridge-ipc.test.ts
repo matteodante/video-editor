@@ -762,4 +762,71 @@ describe('engine-worker camera/multicam forwarding (GPU2-03) and persistent side
       await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'closed', id: 14 })))
     })
   })
+
+  it('flags playbackNeedsReopen on sessionDelta when syncFromSession rejects a canvas size change', async () => {
+    const { handleSessionMessage } = await import('./engine-worker-session')
+    const posted: Array<Record<string, unknown>> = []
+    const replies: Array<Record<string, unknown>> = []
+    const ctx = {
+      addon: {},
+      port: { postMessage: (msg: Record<string, unknown>) => posted.push(msg) },
+      state: {
+        generation: 7,
+        activeCompositionId: null,
+        session: {
+          applyCommand: () =>
+            JSON.stringify({
+              revision: 2,
+              command: 'setProjectMetadata',
+              compositionId: null,
+              changes: ['metadata'],
+              affectedItemIds: [],
+              affectedFrameRanges: [],
+            }),
+          undo: () =>
+            JSON.stringify({
+              revision: 3,
+              command: 'undo',
+              compositionId: null,
+              changes: ['metadata'],
+              affectedItemIds: [],
+              affectedFrameRanges: [],
+            }),
+        },
+        playback: {
+          syncFromSession: () => {
+            throw new Error(
+              "the project's size changed from 1080x1920 to 1920x1080: a playback is opened again for that",
+            )
+          },
+        },
+      },
+    }
+
+    handleSessionMessage(
+      ctx as never,
+      { type: 'applyCommand', commandJson: '{"op":"setProjectMetadata","width":1920,"height":1080}', sessionEpoch: 1 },
+      (payload) => replies.push(payload),
+    )
+    expect(posted[0]).toMatchObject({
+      type: 'sessionDelta',
+      openGeneration: 7,
+      delta: { revision: 2, playbackNeedsReopen: true },
+    })
+    expect(replies[0]).toMatchObject({
+      type: 'applyCommandResult',
+      delta: { revision: 2, playbackNeedsReopen: true },
+    })
+
+    handleSessionMessage(
+      ctx as never,
+      { type: 'undo', sessionEpoch: 1 },
+      (payload) => replies.push(payload),
+    )
+    expect(posted[1]).toMatchObject({
+      type: 'sessionDelta',
+      openGeneration: 7,
+      delta: { revision: 3, playbackNeedsReopen: true },
+    })
+  })
 })

@@ -1,4 +1,5 @@
 import type { EditorCommand } from '@editor/host-bridge'
+import { useProjectStore } from '@/features/editor/deps/projects'
 import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import type { Project } from '@/types/project'
 
@@ -68,22 +69,39 @@ export async function commitProjectMetadataChange({
     return null
   }
 
-  const updatedProject = await updateProject(project.id, updates)
-  useSessionStore.getState().runInTransaction('project-metadata', command, () => {
+  const bg =
+    updates.backgroundColor !== undefined
+      ? parseHexRgb(normalizeColor(updates.backgroundColor))
+      : undefined
+  const metaCmd: EditorCommand = {
+    op: 'setProjectMetadata',
+    ...(updates.width !== undefined ? { width: updates.width } : {}),
+    ...(updates.height !== undefined ? { height: updates.height } : {}),
+    ...(updates.fps !== undefined ? { fps: updates.fps } : {}),
+    ...(bg !== undefined ? { background: bg } : {}),
+  }
+
+  const session = useSessionStore.getState()
+  if (session.sessionOpen) {
+    const delta = await session.dispatchCommand(metaCmd, command)
+    if (!delta) {
+      return null
+    }
+    const updatedProject = useProjectStore.getState().currentProject ?? {
+      ...project,
+      metadata: { ...project.metadata, ...updates },
+      updatedAt: Date.now(),
+    }
     onApplied?.(updatedProject)
     markDirty()
-    const bg =
-      updates.backgroundColor !== undefined
-        ? parseHexRgb(normalizeColor(updates.backgroundColor))
-        : undefined
-    const metaCmd: EditorCommand = {
-      op: 'setProjectMetadata',
-      ...(updates.width !== undefined ? { width: updates.width } : {}),
-      ...(updates.height !== undefined ? { height: updates.height } : {}),
-      ...(updates.fps !== undefined ? { fps: updates.fps } : {}),
-      ...(bg !== undefined ? { background: bg } : {}),
-    }
-    useSessionStore.getState().submitTypedCommand(metaCmd, command)
+    return updatedProject
+  }
+
+  const updatedProject = await updateProject(project.id, updates)
+  session.runInTransaction('project-metadata', command, () => {
+    onApplied?.(updatedProject)
+    markDirty()
+    session.submitTypedCommand(metaCmd, command)
   })
   return updatedProject
 }

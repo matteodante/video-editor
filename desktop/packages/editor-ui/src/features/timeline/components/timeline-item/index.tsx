@@ -98,6 +98,7 @@ export const TimelineItem = memo(function TimelineItem({
     caption,
     reverseMenuShowsUnreverse,
     itemColorClasses,
+    delegatedSpeed,
   } = useItemMetadata(item)
 
   const activeTool = useSelectionStore((s) => s.activeTool)
@@ -264,10 +265,8 @@ export const TimelineItem = memo(function TimelineItem({
   } = editPreviewShifts
 
   const stretchFeedback = isStretching ? getVisualFeedback() : null
-
   const isRateStretchItem = isRateStretchableItem(previewBaseItem)
-
-  const currentSpeed = previewBaseItem.speed || 1
+  const currentSpeed = delegatedSpeed ?? previewBaseItem.speed ?? 1
 
   const { draggedTransition, transitionDropGhost, transitionDropHitWidth } =
     useTransitionDropPreview({ itemId: item.id, previewBaseItem })

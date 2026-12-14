@@ -421,6 +421,8 @@ impl EnginePlayback {
             frames: spec.frames as u32,
             width: size.0,
             height: size.1,
+            project_width: Some(spec.size.0),
+            project_height: Some(spec.size.1),
             rate_num: spec.rate.num as u32,
             rate_den: spec.rate.den as u32,
             ring,
@@ -547,6 +549,8 @@ impl EnginePlayback {
             frames,
             width: size.0,
             height: size.1,
+            project_width: Some(setup.project.width),
+            project_height: Some(setup.project.height),
             rate_num: rate.0,
             rate_den: rate.1,
             ring,
@@ -631,6 +635,8 @@ impl EnginePlayback {
             frames: setup.frames as u32,
             width: size.0,
             height: size.1,
+            project_width: None,
+            project_height: None,
             rate_num: rate.num as u32,
             rate_den: rate.den as u32,
             ring,
@@ -1484,18 +1490,7 @@ impl EnginePlayback {
 
     #[napi(getter)]
     pub fn info(&self) -> PlaybackInfo {
-        PlaybackInfo {
-            frames: self.info.frames,
-            width: self.info.width,
-            height: self.info.height,
-            rate_num: self.info.rate_num,
-            rate_den: self.info.rate_den,
-            ring: self.info.ring,
-            pixel_format: self.info.pixel_format.clone(),
-            adapter: self.info.adapter.clone(),
-            surface_ids: self.info.surface_ids.clone(),
-            scope_surface_ids: self.info.scope_surface_ids.clone(),
-        }
+        self.info.clone()
     }
 
     #[napi(getter)]

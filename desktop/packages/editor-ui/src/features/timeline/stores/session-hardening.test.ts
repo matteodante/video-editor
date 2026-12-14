@@ -1687,4 +1687,88 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(warningSpy).toHaveBeenCalledWith(i18n.t('editor.recovery.workerFallback'))
     warningSpy.mockRestore()
   })
+
+  it('commits setProjectMetadata to Rust before projecting projectStore metadata without bypassing saveProject via updateProject', async () => {
+    installTestSessionBridge()
+    useProjectStore.setState((state) => ({
+      currentProject: state.currentProject
+        ? {
+            ...state.currentProject,
+            metadata: {
+              ...state.currentProject.metadata,
+              width: 1080,
+              height: 1920,
+              workingFormat: 'float32',
+            },
+          }
+        : null,
+    }))
+    const updateProjectSpy = vi.fn(async () => useProjectStore.getState().currentProject!)
+    const markDirtySpy = vi.fn()
+
+    const cur = useProjectStore.getState().currentProject!
+    const updated = await commitProjectMetadataChange({
+      project: cur,
+      updates: { width: 1920, height: 1080 },
+      command: { type: 'UPDATE_PROJECT_METADATA', payload: { operation: 'swap' } },
+      updateProject: updateProjectSpy,
+      markDirty: markDirtySpy,
+    })
+
+    expect(updateProjectSpy).not.toHaveBeenCalled()
+    expect(markDirtySpy).toHaveBeenCalledTimes(1)
+    expect(updated?.metadata).toMatchObject({ width: 1920, height: 1080 })
+    expect(useProjectStore.getState().currentProject?.metadata).toMatchObject({
+      width: 1920,
+      height: 1080,
+    })
+  })
+
+  it('synchronizes playhead across Edit and Motion workspace switches for placed composite-2d clips', () => {
+    useCompositionNavigationStore.getState().resetToRoot()
+    useCompositionsStore.getState().setCompositions([
+      {
+        id: 'comp-sync',
+        name: 'Sync Comp',
+        editorKind: 'composite-2d',
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationInFrames: 90,
+        tracks: [makeTimelineTrack({ id: 'ct-1', name: 'V1', kind: 'video', order: 0 })],
+        items: [],
+        transitions: [],
+        keyframes: [],
+      },
+    ])
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([
+      {
+        id: 'wrap-sync',
+        type: 'composition',
+        trackId: 't1',
+        from: 10,
+        durationInFrames: 90,
+        label: 'Sync Comp',
+        compositionId: 'comp-sync',
+        compositionWidth: 1920,
+        compositionHeight: 1080,
+        sourceStart: 0,
+        speed: 1,
+      },
+    ])
+    useSelectionStore.getState().clearSelection()
+
+    usePlaybackStore.getState().setCurrentFrame(42)
+    useCompositionNavigationStore.getState().switchToSequence('comp-sync')
+    expect(usePlaybackStore.getState().currentFrame).toBe(32)
+
+    usePlaybackStore.getState().setCurrentFrame(60)
+    useCompositionNavigationStore.getState().switchToSequence(null)
+    expect(usePlaybackStore.getState().currentFrame).toBe(70)
+
+    usePlaybackStore.getState().setCurrentFrame(250)
+    useCompositionNavigationStore.getState().switchToSequence('comp-sync')
+    expect(usePlaybackStore.getState().currentFrame).toBe(60)
+  })
 })

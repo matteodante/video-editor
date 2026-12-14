@@ -176,6 +176,8 @@ export interface EnginePlaybackInfo {
   frames: number
   width: number
   height: number
+  projectWidth?: number | null
+  projectHeight?: number | null
   rateNum: number
   rateDen: number
   ring: number

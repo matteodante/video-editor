@@ -2056,6 +2056,7 @@ fn project_for_viewport_promotes_subcomposition_without_mutating_root() {
         (sub_view.width, sub_view.height, sub_view.fps),
         (720, 1280, 24.0)
     );
+    assert_eq!(sub_view.length_in_frames(), 48);
     assert!(sub_view.timeline.layer("sub-item").is_some());
     assert!(sub_view.timeline.layer("root-item").is_none());
     assert_eq!(

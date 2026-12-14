@@ -11,23 +11,30 @@ const VIEWER_KEYS = new Set(['source', 'trim-in', 'trim-out'])
 
 const absNow = () => performance.timeOrigin + performance.now()
 
-export function syncPlaybackWithSession(ctx: WorkerContext, extraMedia?: Record<string, string>): void {
+export function syncPlaybackWithSession(
+  ctx: WorkerContext,
+  extraMedia?: Record<string, string>,
+): { needsReopen: boolean } {
   const { state } = ctx
-  if (!state.playback || !state.session || typeof state.playback.syncFromSession !== 'function') return
+  if (!state.playback || !state.session || typeof state.playback.syncFromSession !== 'function') {
+    return { needsReopen: false }
+  }
   try {
     state.playback.syncFromSession(state.session, state.activeCompositionId ?? undefined, extraMedia)
+    return { needsReopen: false }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('size changed')) return
+    if (msg.includes('size changed')) return { needsReopen: true }
     if (state.activeCompositionId && msg.includes('is not there')) {
       state.activeCompositionId = null
       try {
         state.playback.syncFromSession(state.session, undefined, extraMedia)
       } catch (fallbackErr) {
         const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
-        if (!fallbackMsg.includes('size changed')) throw fallbackErr
+        if (fallbackMsg.includes('size changed')) return { needsReopen: true }
+        throw fallbackErr
       }
-      return
+      return { needsReopen: true }
     }
     throw err
   }

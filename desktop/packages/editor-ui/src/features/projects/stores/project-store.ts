@@ -159,6 +159,7 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           name: data.name ?? existingProject.name,
           description: data.description ?? existingProject.description,
           metadata: {
+            ...existingProject.metadata,
             width: data.width ?? existingProject.metadata.width,
             height: data.height ?? existingProject.metadata.height,
             fps: data.fps ?? existingProject.metadata.fps,

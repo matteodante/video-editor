@@ -16,7 +16,8 @@ use crate::audio_out::AudioOutput;
 use crate::color_kit::ColorConfigWarning;
 use crate::disk_cache::DiskCacheConfig;
 use crate::plan::ClipPlayback;
-use crate::ram_cache::{EvictPolicy, PreviewRamCache, RamPreviewState};
+use crate::player::EngineError;
+use crate::ram_cache::{EvictPolicy, MemoryBudget, PreviewRamCache, RamPreviewState};
 use crate::render_graph::Scene3dViewOptions;
 use crate::render_graph::multicam::MulticamGridLayout;
 use crate::reverse_audio::{ReverseAudio, ReverseClock};
@@ -236,6 +237,7 @@ pub struct Playback<P: FramePresenter> {
     ram_state: Arc<Mutex<RamPreviewTracker>>,
     frames: AtomicUsize,
     size: (u32, u32),
+    project_size: Option<(u32, u32)>,
     sink: AudioSink,
     /// The audio plan and files reverse play mixes from; `None` for a clip playback (no reverse play).
     audio_doc: Mutex<Option<AudioDoc>>,
@@ -271,4 +273,69 @@ impl Drop for Running {
     fn drop(&mut self) {
         LIVE_THREADS.fetch_sub(1, Ordering::Relaxed);
     }
+}
+
+fn check_project_size(opened: Option<(u32, u32)>, next: (u32, u32)) -> Result<(), EngineError> {
+    if let Some((opened_w, opened_h)) = opened
+        && next != (opened_w, opened_h)
+    {
+        return Err(EngineError(format!(
+            "the project's size changed from {opened_w}x{opened_h} to {}x{}: a playback is opened again for that",
+            next.0, next.1
+        )));
+    }
+    Ok(())
+}
+
+fn viewer_gop_config(
+    setup: &RenderProjectSetup,
+    render_size: (u32, u32),
+    total_frames: usize,
+    presenter_format: wgpu::TextureFormat,
+    budget: MemoryBudget,
+) -> Option<gop_cache::GopCacheConfig> {
+    let layers = setup.project.layers();
+    if setup.project.color_management.is_some() || layers.len() != 1 {
+        return None;
+    }
+    let layer = &layers[0];
+    if layer.effects.iter().any(|e| e.enabled) || layer.from != 0 {
+        return None;
+    }
+    let editor_core::project::Content::Video {
+        media_id,
+        clip,
+        input_color,
+        look,
+        stabilization,
+        motion_blur,
+        shadow_pieces,
+        shadow_ranges,
+        ..
+    } = &layer.content
+    else {
+        return None;
+    };
+    if clip.timing.reversed
+        || clip.timing.speed.is_some_and(|s| (s - 1.0).abs() > 1e-6)
+        || clip.timing.speed_curve.is_some()
+        || input_color.is_some()
+        || look.is_some()
+        || stabilization.is_some()
+        || motion_blur.is_some()
+        || !shadow_pieces.is_empty()
+        || !shadow_ranges.is_empty()
+    {
+        return None;
+    }
+    let path = setup.files.get(media_id.as_str())?.clone();
+    Some(gop_cache::GopCacheConfig {
+        path,
+        fps: setup.project.fps,
+        total_frames,
+        render_size,
+        cache_format: gop_cache::GopCacheConfig::cache_format_for(presenter_format),
+        max_bytes: budget.video_frame_cache_bytes,
+        surface_cap: budget.decoder_surface_cap,
+    })
 }

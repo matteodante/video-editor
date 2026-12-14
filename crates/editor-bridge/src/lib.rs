@@ -139,10 +139,13 @@ pub struct RamCacheStatusJs {
 }
 
 #[napi(object)]
+#[derive(Clone)]
 pub struct PlaybackInfo {
     pub frames: u32,
     pub width: u32,
     pub height: u32,
+    pub project_width: Option<u32>,
+    pub project_height: Option<u32>,
     pub rate_num: u32,
     pub rate_den: u32,
     pub ring: u32,

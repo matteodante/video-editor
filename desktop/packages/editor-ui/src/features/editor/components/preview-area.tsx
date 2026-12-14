@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from 'react'
 import { Columns2 } from 'lucide-react'
 import {
   VideoPreview,
@@ -286,7 +286,7 @@ export const PreviewArea = memo(function PreviewArea({
   const effectivePreviewPadding =
     workspace === 'color' ? Math.min(editorLayout.previewPadding, 12) : editorLayout.previewPadding
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = previewContainerRef.current
     if (!element) return
     let rafId: number | null = null

@@ -66,13 +66,14 @@ export function handleSessionMessage(
     case 'applyCommand': {
       const extraMedia = msg.media as Record<string, string> | undefined
       let deltaJson: string
+      let playbackNeedsReopen = false
       if (state.session) {
         deltaJson = state.session.applyCommand(
           String(msg.commandJson ?? ''),
           typeof msg.baseRevision === 'number' ? msg.baseRevision : undefined,
           extraMedia,
         )
-        syncPlaybackWithSession(ctx, extraMedia)
+        playbackNeedsReopen = syncPlaybackWithSession(ctx, extraMedia).needsReopen
       } else if (state.playback && typeof state.playback.applyCommand === 'function') {
         deltaJson = state.playback.applyCommand(
           String(msg.commandJson ?? ''),
@@ -83,6 +84,7 @@ export function handleSessionMessage(
         throw new Error('applyCommand: the engine session is not open')
       }
       const delta = JSON.parse(deltaJson) as Record<string, unknown>
+      if (playbackNeedsReopen) delta.playbackNeedsReopen = true
       const sessionEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined
       port.postMessage({ type: 'sessionDelta', openGeneration: state.generation, sessionEpoch, delta })
       reply({ type: 'applyCommandResult', delta })
@@ -91,15 +93,17 @@ export function handleSessionMessage(
     case 'undo': {
       const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
       let deltaJson: string
+      let playbackNeedsReopen = false
       if (state.session) {
         deltaJson = state.session.undo(compId)
-        syncPlaybackWithSession(ctx)
+        playbackNeedsReopen = syncPlaybackWithSession(ctx).needsReopen
       } else if (state.playback && typeof state.playback.undo === 'function') {
         deltaJson = state.playback.undo(compId)
       } else {
         throw new Error('undo: the engine session is not open')
       }
       const delta = JSON.parse(deltaJson) as Record<string, unknown>
+      if (playbackNeedsReopen) delta.playbackNeedsReopen = true
       const sessionEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined
       port.postMessage({ type: 'sessionDelta', openGeneration: state.generation, sessionEpoch, delta })
       reply({ type: 'undoResult', delta })
@@ -108,15 +112,17 @@ export function handleSessionMessage(
     case 'redo': {
       const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
       let deltaJson: string
+      let playbackNeedsReopen = false
       if (state.session) {
         deltaJson = state.session.redo(compId)
-        syncPlaybackWithSession(ctx)
+        playbackNeedsReopen = syncPlaybackWithSession(ctx).needsReopen
       } else if (state.playback && typeof state.playback.redo === 'function') {
         deltaJson = state.playback.redo(compId)
       } else {
         throw new Error('redo: the engine session is not open')
       }
       const delta = JSON.parse(deltaJson) as Record<string, unknown>
+      if (playbackNeedsReopen) delta.playbackNeedsReopen = true
       const sessionEpoch = typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined
       port.postMessage({ type: 'sessionDelta', openGeneration: state.generation, sessionEpoch, delta })
       reply({ type: 'redoResult', delta })
@@ -227,7 +233,21 @@ export function handleSessionMessage(
         state.session ??= new addon.EngineSession()
         rev = state.session.openWithJournal(projJson, nextJ, extraMedia)
         recoveryNotice = readRecoveryNotice(state.session)
-        syncPlaybackWithSession(ctx, extraMedia)
+        if (syncPlaybackWithSession(ctx, extraMedia).needsReopen) {
+          port.postMessage({
+            type: 'sessionDelta',
+            openGeneration: state.generation,
+            delta: {
+              revision: rev,
+              command: 'openWithJournal',
+              compositionId: state.activeCompositionId,
+              changes: ['metadata'],
+              affectedItemIds: [],
+              affectedFrameRanges: [],
+              playbackNeedsReopen: true,
+            },
+          })
+        }
       } else if (state.playback && typeof state.playback.openWithJournal === 'function') {
         rev = state.playback.openWithJournal(projJson, nextJ, extraMedia)
       } else {
@@ -277,7 +297,21 @@ export function handleSessionMessage(
         redoDepth = typeof state.session.redoDepth === 'function' ? state.session.redoDepth() : 0
         compositionDepths = readCompositionDepths(state.session, projectJson)
         recoveryNotice = readRecoveryNotice(state.session)
-        syncPlaybackWithSession(ctx, extraMedia)
+        if (syncPlaybackWithSession(ctx, extraMedia).needsReopen) {
+          port.postMessage({
+            type: 'sessionDelta',
+            openGeneration: state.generation,
+            delta: {
+              revision: rev,
+              command: 'recoverJournal',
+              compositionId: state.activeCompositionId,
+              changes: ['metadata'],
+              affectedItemIds: [],
+              affectedFrameRanges: [],
+              playbackNeedsReopen: true,
+            },
+          })
+        }
       } else if (state.playback && typeof state.playback.recoverJournal === 'function') {
         rev = state.playback.recoverJournal(nextJ, extraMedia)
         if (typeof state.playback.projectJson === 'function') {

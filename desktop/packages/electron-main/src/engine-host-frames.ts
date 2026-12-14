@@ -29,6 +29,7 @@ export interface ProgramFrameState {
   viewportTables: Map<ViewportKey, { table: NativeSurfaceTable; attachment: ViewportAttachment }>
   inFlightSlots: Map<string, InFlightSlotEntry>
   scopeSlotsOut: Map<string, () => void>
+  drainWaiters: Set<() => void>
   framesDelivered: number
   framesDroppedStaleReq: number
   framesDroppedStaleGen: number
@@ -58,6 +59,7 @@ export function createProgramFrameState(): ProgramFrameState {
     viewportTables: new Map(),
     inFlightSlots: new Map(),
     scopeSlotsOut: new Map(),
+    drainWaiters: new Set(),
     framesDelivered: 0,
     framesDroppedStaleReq: 0,
     framesDroppedStaleGen: 0,
@@ -67,6 +69,32 @@ export function createProgramFrameState(): ProgramFrameState {
     lastFrameRevision: null,
     lastFrameAt: null,
   }
+}
+
+export function notifySlotsDrained(state: ProgramFrameState): void {
+  if (state.inFlightSlots.size > 0 || state.scopeSlotsOut.size > 0) return
+  if (state.drainWaiters.size === 0) return
+  const waiters = [...state.drainWaiters]
+  state.drainWaiters.clear()
+  for (const resolve of waiters) resolve()
+}
+
+export function waitForInFlightSlotsDrain(state: ProgramFrameState, timeoutMs: number): Promise<void> {
+  if (state.inFlightSlots.size === 0 && state.scopeSlotsOut.size === 0) {
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      state.drainWaiters.delete(finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, timeoutMs)
+    state.drainWaiters.add(finish)
+  })
 }
 
 export function clearViewportTables(state: ProgramFrameState): void {
@@ -211,6 +239,7 @@ export function deliverProgramFrame(
     if (host.workerEpoch === workerEpoch && host.child === worker) {
       host.post(releaseMessageFor(viewportKey, openGen, slot, generation))
     }
+    notifySlotsDrained(state)
   }
   state.inFlightSlots.set(slotKey, { openGen, slot, generation, n, request, sentAt: receivedAt, release: sendRelease })
   const pixelFormat = entry.attachment.pixelFormat === 'rgbaf16' ? 'rgbaf16' : 'bgra'
@@ -277,6 +306,7 @@ export function deliverScopeFrame(
     if (host.workerEpoch === workerEpoch && host.child === worker) {
       host.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
     }
+    notifySlotsDrained(state)
   }
   state.scopeSlotsOut.set(slotKey, sendReleaseScope)
   sendEngineFrame(

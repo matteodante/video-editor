@@ -4,8 +4,11 @@ import { useEditorStore } from '@/shared/state/editor'
 import { commitPreviewFrameToCurrentFrame } from '@/shared/state/playback'
 import type { SnapTarget } from '../types/drag'
 import { useItemsStore } from '../stores/items-store'
+import { useCompositionsStore } from '../stores/compositions-store'
+import { useKeyframesStore } from '../stores/keyframes-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { rateStretchItem } from '../stores/actions'
+import { resolveSingleVideoMotionDelegate } from '../stores/actions/edit/motion-speed-sync'
 import { useSelectionStore } from '@/shared/state/selection'
 import { pixelsToTimeNow } from '@/features/timeline/utils/zoom-conversions'
 import { useSnapCalculator } from './use-snap-calculator'
@@ -565,14 +568,26 @@ export function useRateStretch(
       })
       setActiveSnapTarget(null)
 
-      const currentSpeed = currentItem.speed || 1
+      const delegate = resolveSingleVideoMotionDelegate(
+        currentItem,
+        useCompositionsStore.getState().compositionById,
+        useKeyframesStore.getState().keyframesByItemId,
+      )
+      const currentSpeed = delegate ? delegate.videoItem.speed || 1 : currentItem.speed || 1
       const isLoopingMedia = currentItem.type === 'image'
       magneticSnapTargetsRef.current = isLoopingMedia ? [] : getMagneticSnapTargets()
 
       let sourceDuration: number
       const sourceFps = currentItem.sourceFps ?? fps
       const sourceStart = currentItem.sourceStart ?? 0
-      if (currentItem.sourceEnd !== undefined) {
+      if (delegate) {
+        sourceDuration = timelineToSourceFrames(
+          currentItem.durationInFrames,
+          currentSpeed,
+          fps,
+          sourceFps,
+        )
+      } else if (currentItem.sourceEnd !== undefined) {
         sourceDuration = Math.max(1, currentItem.sourceEnd - sourceStart)
       } else if (currentItem.sourceDuration) {
         sourceDuration = currentItem.sourceDuration - sourceStart

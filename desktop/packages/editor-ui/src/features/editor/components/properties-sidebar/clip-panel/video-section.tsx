@@ -11,19 +11,16 @@ import type { CropSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
 import {
   applyAutoKeyframeOperations,
-  rateStretchItems,
   resetSpeedWithRipple,
+  resolveEffectiveItemSpeed,
+  setItemsSpeed,
   updateItem,
+  useCompositionsStore,
   useItemsStore,
   useKeyframesStore,
-  useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { useGizmoStore, useThrottledFrame } from '@/features/editor/deps/preview'
-import {
-  timelineToSourceFrames,
-  sourceToTimelineFrames,
-} from '@/features/editor/deps/timeline-utils'
 import {
   getAutoKeyframeOperation,
   getCropPropertyValue,
@@ -192,11 +189,13 @@ export function VideoSection({ items }: VideoSectionProps) {
     () =>
       items
         .filter(
-          (item): item is VideoItem | AudioItem => item.type === 'video' || item.type === 'audio',
+          (item): item is VideoItem | AudioItem | CompositionItem =>
+            item.type === 'video' || item.type === 'audio' || item.type === 'composition',
         )
         .map((item) => item.id),
     [items],
   )
+  const compositionById = useCompositionsStore((s) => s.compositionById)
 
   const itemKeyframes = useKeyframesStore(
     useShallow(
@@ -229,7 +228,11 @@ export function VideoSection({ items }: VideoSectionProps) {
     return map
   }, [cropItems, currentFrame, keyframesByItemId, sessionEvaluatedById])
 
-  const speed = getMixedValue(videoItems, (item) => item.speed, 1)
+  const speed = getMixedValue(
+    cropItems,
+    (item) => resolveEffectiveItemSpeed(item, compositionById, keyframesByItemId),
+    1,
+  )
   const openSpeedCurvePanel = useSpeedCurvePanelStore((s) => s.open)
   const speedCurveTarget = items.length === 1 ? (items[0] ?? null) : null
   const speedCurveDisabledReason =
@@ -237,15 +240,19 @@ export function VideoSection({ items }: VideoSectionProps) {
       ? t('editor.speedCurve.selectOneClip', {
           defaultValue: 'Select one clip to edit its speed curve.',
         })
-      : speedCurveTarget?.type !== 'video'
-        ? t('editor.speedCurve.unsupportedKind', {
-            defaultValue: 'This clip cannot have a speed curve.',
+      : speedCurveTarget?.type === 'composition'
+        ? t('editor.speedCurve.unsupportedComposition', {
+            defaultValue: 'A compound clip cannot have a speed curve.',
           })
-        : speedCurveTarget.isReversed === true
-          ? t('editor.speedCurve.unsupportedReversed', {
-              defaultValue: 'A reversed clip cannot have a speed curve.',
+        : speedCurveTarget?.type !== 'video'
+          ? t('editor.speedCurve.unsupportedKind', {
+              defaultValue: 'This clip cannot have a speed curve.',
             })
-          : null
+          : speedCurveTarget.isReversed === true
+            ? t('editor.speedCurve.unsupportedReversed', {
+                defaultValue: 'A reversed clip cannot have a speed curve.',
+              })
+            : null
   const fadeIn = getMixedValue(videoItems, (item) => item.fadeIn, 0)
   const fadeOut = getMixedValue(videoItems, (item) => item.fadeOut, 0)
   const cropLeft = getMixedValue(
@@ -306,41 +313,7 @@ export function VideoSection({ items }: VideoSectionProps) {
   const commitSpeedChange = useCallback(
     (newSpeed: number) => {
       setDraftSpeed(null)
-      const roundedSpeed = Math.round(newSpeed * 100) / 100
-      const clampedSpeed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed))
-
-      const { items: currentItems } = useItemsStore.getState()
-      const { fps } = useTimelineSettingsStore.getState()
-      const targets = currentItems
-        .filter(
-          (item: TimelineItem): item is VideoItem | AudioItem =>
-            (item.type === 'video' || item.type === 'audio') &&
-            rateStretchableIds.includes(item.id),
-        )
-        .map((item: VideoItem | AudioItem) => {
-          const currentSpeed = item.speed || 1
-          const sourceFps = item.sourceFps ?? fps
-          const effectiveSourceFrames =
-            item.sourceEnd !== undefined && item.sourceStart !== undefined
-              ? item.sourceEnd - item.sourceStart
-              : timelineToSourceFrames(item.durationInFrames, currentSpeed, fps, sourceFps)
-          const newDuration = Math.max(
-            1,
-            Math.round(sourceToTimelineFrames(effectiveSourceFrames, clampedSpeed, sourceFps, fps)),
-          )
-          return {
-            item_id: item.id,
-            new_from: Math.max(0, Math.round(item.from)),
-            new_duration: newDuration,
-            new_speed: clampedSpeed,
-            keep_speed_curve: false,
-          }
-        })
-
-      void rateStretchItems(targets, 'always', {
-        type: 'RATE_STRETCH_ITEM',
-        payload: { ids: rateStretchableIds, newSpeed: clampedSpeed },
-      })
+      void setItemsSpeed(rateStretchableIds, newSpeed)
     },
     [rateStretchableIds],
   )
@@ -552,97 +525,100 @@ export function VideoSection({ items }: VideoSectionProps) {
 
   return (
     <>
-      {videoItems.length > 0 && (
-        <PropertySection title={t('editor.videoSection.playback')} icon={Video} defaultOpen={true}>
-          <PropertyRow label={t('editor.videoSection.speed')}>
-            <div className="flex items-center gap-1 w-full">
-              <SliderInput
-                value={draftSpeed ?? speed}
-                onChange={commitSpeedChange}
-                onLiveChange={handleSpeedLiveChange}
-                min={MIN_SPEED}
-                max={MAX_SPEED}
-                step={0.01}
-                unit="x"
-                className="flex-1 min-w-0"
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 flex-shrink-0"
-                onClick={handleResetSpeed}
-                title={t('editor.videoSection.resetSpeed')}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-7 flex-shrink-0 px-2 text-[11px]"
-                disabled={speedCurveDisabledReason !== null}
-                title={speedCurveDisabledReason ?? undefined}
-                onClick={() => {
-                  if (!speedCurveTarget) return
-                  useSelectionStore.getState().setEditKeyframePanelOpen(false)
-                  openSpeedCurvePanel(speedCurveTarget.id)
-                }}
-              >
-                {t('editor.videoSection.speedCurve', { defaultValue: 'Curve…' })}
-              </Button>
-            </div>
-          </PropertyRow>
+      <PropertySection title={t('editor.videoSection.playback')} icon={Video} defaultOpen={true}>
+        <PropertyRow label={t('editor.videoSection.speed')}>
+          <div className="flex items-center gap-1 w-full">
+            <SliderInput
+              data-testid="video-speed-slider"
+              value={draftSpeed ?? speed}
+              onChange={commitSpeedChange}
+              onLiveChange={handleSpeedLiveChange}
+              min={MIN_SPEED}
+              max={MAX_SPEED}
+              step={0.01}
+              unit="x"
+              className="flex-1 min-w-0"
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 flex-shrink-0"
+              onClick={handleResetSpeed}
+              title={t('editor.videoSection.resetSpeed')}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-7 flex-shrink-0 px-2 text-[11px]"
+              disabled={speedCurveDisabledReason !== null}
+              title={speedCurveDisabledReason ?? undefined}
+              onClick={() => {
+                if (!speedCurveTarget) return
+                useSelectionStore.getState().setEditKeyframePanelOpen(false)
+                openSpeedCurvePanel(speedCurveTarget.id)
+              }}
+            >
+              {t('editor.videoSection.speedCurve', { defaultValue: 'Curve…' })}
+            </Button>
+          </div>
+        </PropertyRow>
 
-          <MotionBlurRows items={items} />
+        <MotionBlurRows items={items} />
 
-          <PropertyRow label={t('editor.videoSection.fadeIn')}>
-            <div className="flex items-center gap-1 w-full">
-              <SliderInput
-                value={fadeIn}
-                onChange={handleFadeInChange}
-                onLiveChange={handleFadeInLiveChange}
-                min={0}
-                max={5}
-                step={0.1}
-                unit="s"
-                className="flex-1 min-w-0"
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 flex-shrink-0"
-                onClick={handleResetFadeIn}
-                title={t('editor.videoSection.resetToZero')}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-          </PropertyRow>
+        {videoItems.length > 0 && (
+          <>
+            <PropertyRow label={t('editor.videoSection.fadeIn')}>
+              <div className="flex items-center gap-1 w-full">
+                <SliderInput
+                  value={fadeIn}
+                  onChange={handleFadeInChange}
+                  onLiveChange={handleFadeInLiveChange}
+                  min={0}
+                  max={5}
+                  step={0.1}
+                  unit="s"
+                  className="flex-1 min-w-0"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 flex-shrink-0"
+                  onClick={handleResetFadeIn}
+                  title={t('editor.videoSection.resetToZero')}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </PropertyRow>
 
-          <PropertyRow label={t('editor.videoSection.fadeOut')}>
-            <div className="flex items-center gap-1 w-full">
-              <SliderInput
-                value={fadeOut}
-                onChange={handleFadeOutChange}
-                onLiveChange={handleFadeOutLiveChange}
-                min={0}
-                max={5}
-                step={0.1}
-                unit="s"
-                className="flex-1 min-w-0"
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 flex-shrink-0"
-                onClick={handleResetFadeOut}
-                title={t('editor.videoSection.resetToZero')}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-          </PropertyRow>
-        </PropertySection>
-      )}
+            <PropertyRow label={t('editor.videoSection.fadeOut')}>
+              <div className="flex items-center gap-1 w-full">
+                <SliderInput
+                  value={fadeOut}
+                  onChange={handleFadeOutChange}
+                  onLiveChange={handleFadeOutLiveChange}
+                  min={0}
+                  max={5}
+                  step={0.1}
+                  unit="s"
+                  className="flex-1 min-w-0"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 flex-shrink-0"
+                  onClick={handleResetFadeOut}
+                  title={t('editor.videoSection.resetToZero')}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </PropertyRow>
+          </>
+        )}
+      </PropertySection>
 
       <PropertySection title={t('editor.videoSection.cropping')} icon={Crop} defaultOpen={true}>
         <PropertyRow label={t('editor.videoSection.cropLeft')}>

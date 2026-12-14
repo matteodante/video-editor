@@ -208,6 +208,102 @@ function findCompositionEntryItem(
   return items.find((item) => item.type === 'audio' && item.compositionId === compositionId) ?? null
 }
 
+function findSyncedCompositeWrapper(
+  items: readonly TimelineItem[],
+  compositionId: string,
+  selectedItemIds: readonly string[],
+  referenceFrame: number,
+): TimelineItem | null {
+  const visual = items.filter(
+    (item) => item.type === 'composition' && item.compositionId === compositionId,
+  )
+  const candidates =
+    visual.length > 0
+      ? visual
+      : items.filter((item) => item.type === 'audio' && item.compositionId === compositionId)
+  if (candidates.length === 0) return null
+  const selectedSet = new Set(selectedItemIds)
+  return (
+    candidates.find(
+      (item) =>
+        selectedSet.has(item.id) &&
+        referenceFrame >= item.from &&
+        referenceFrame < item.from + item.durationInFrames,
+    ) ??
+    candidates.find((item) => selectedSet.has(item.id)) ??
+    candidates.find(
+      (item) => referenceFrame >= item.from && referenceFrame < item.from + item.durationInFrames,
+    ) ??
+    candidates[0]!
+  )
+}
+
+function hasActiveTimeRemap(
+  wrapper: TimelineItem,
+  keyframesByItemId: Record<string, ItemKeyframes | undefined>,
+): boolean {
+  if (wrapper.type !== 'composition') return false
+  if (wrapper.timeRemap !== undefined) return true
+  const entry = keyframesByItemId[wrapper.id]
+  return Boolean(
+    entry?.properties.some((prop) => prop.property === 'timeRemap' && prop.keyframes.length > 0),
+  )
+}
+
+function wrapperSpeed(wrapper: TimelineItem): number {
+  return typeof wrapper.speed === 'number' && Number.isFinite(wrapper.speed) && wrapper.speed > 0
+    ? wrapper.speed
+    : 1
+}
+
+function wrapperSourceStart(wrapper: TimelineItem): number {
+  return typeof wrapper.sourceStart === 'number' && Number.isFinite(wrapper.sourceStart)
+    ? wrapper.sourceStart
+    : 0
+}
+
+function resolveCompositeLocalFrameFromParent(
+  parentItems: readonly TimelineItem[],
+  parentKeyframesByItemId: Record<string, ItemKeyframes | undefined>,
+  compositionId: string,
+  compositionDuration: number,
+  parentFrame: number,
+  selectedItemIds: readonly string[],
+): number | null {
+  const wrapper = findSyncedCompositeWrapper(parentItems, compositionId, selectedItemIds, parentFrame)
+  if (!wrapper || hasActiveTimeRemap(wrapper, parentKeyframesByItemId)) return null
+  if (parentFrame < wrapper.from || parentFrame >= wrapper.from + wrapper.durationInFrames) {
+    return null
+  }
+  const maxLocal = Math.max(0, Math.round(compositionDuration) - 1)
+  const mapped = Math.round(
+    wrapperSourceStart(wrapper) + (parentFrame - wrapper.from) * wrapperSpeed(wrapper),
+  )
+  return Math.max(0, Math.min(maxLocal, mapped))
+}
+
+function resolveParentFrameFromCompositeLocal(
+  parentItems: readonly TimelineItem[],
+  parentKeyframesByItemId: Record<string, ItemKeyframes | undefined>,
+  compositionId: string,
+  localFrame: number,
+  selectedItemIds: readonly string[],
+  savedParentFrame: number,
+): number | null {
+  const wrapper = findSyncedCompositeWrapper(
+    parentItems,
+    compositionId,
+    selectedItemIds,
+    savedParentFrame,
+  )
+  if (!wrapper || hasActiveTimeRemap(wrapper, parentKeyframesByItemId)) return null
+  const maxGlobal = wrapper.from + Math.max(0, wrapper.durationInFrames - 1)
+  const mapped = Math.round(
+    wrapper.from + (localFrame - wrapperSourceStart(wrapper)) / wrapperSpeed(wrapper),
+  )
+  return Math.max(wrapper.from, Math.min(maxGlobal, mapped))
+}
+
 const MAX_DEPTH = 16
 
 export const useCompositionNavigationStore = create<
@@ -372,6 +468,30 @@ export const useCompositionNavigationStore = create<
       return
     }
 
+    const outgoingFrame = usePlaybackStore.getState().currentFrame
+    const outgoingSelection = useSelectionStore.getState().selectedItemIds
+    const outgoingItems = useItemsStore.getState().items
+    const outgoingKeyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+    const outgoingComp =
+      currentTabId !== null
+        ? useCompositionsStore.getState().getComposition(currentTabId)
+        : undefined
+    const targetComp =
+      sequenceId !== null
+        ? useCompositionsStore.getState().getComposition(sequenceId)
+        : undefined
+    const syncedLocalFrame =
+      sequenceId !== null && targetComp?.editorKind === 'composite-2d'
+        ? resolveCompositeLocalFrameFromParent(
+            outgoingItems,
+            outgoingKeyframesByItemId,
+            sequenceId,
+            targetComp.durationInFrames,
+            outgoingFrame,
+            outgoingSelection,
+          )
+        : null
+
     useSequencesStore.getState().saveSequenceView(tabViewKey(currentTabId), captureSequenceView())
 
     get().resetToRoot()
@@ -396,5 +516,22 @@ export const useCompositionNavigationStore = create<
     }
 
     applySequenceView(useSequencesStore.getState().getSequenceView(tabViewKey(sequenceId)))
+
+    if (syncedLocalFrame !== null) {
+      usePlaybackStore.getState().setCurrentFrame(syncedLocalFrame)
+    } else if (currentTabId !== null && outgoingComp?.editorKind === 'composite-2d') {
+      const destState = useItemsStore.getState()
+      const syncedParentFrame = resolveParentFrameFromCompositeLocal(
+        destState.items,
+        useKeyframesStore.getState().keyframesByItemId,
+        currentTabId,
+        outgoingFrame,
+        useSelectionStore.getState().selectedItemIds,
+        usePlaybackStore.getState().currentFrame,
+      )
+      if (syncedParentFrame !== null) {
+        usePlaybackStore.getState().setCurrentFrame(syncedParentFrame)
+      }
+    }
   },
 }))

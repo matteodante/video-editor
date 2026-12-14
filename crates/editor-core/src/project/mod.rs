@@ -156,6 +156,9 @@ impl Project {
         }
         projected.bus_audio_eq = comp.bus_audio_eq.clone();
         projected.timeline = comp.timeline.clone();
+        if comp.duration_in_frames > 0 {
+            projected.timeline.last_end = projected.timeline.last_end.max(comp.duration_in_frames);
+        }
         Ok(projected)
     }
 

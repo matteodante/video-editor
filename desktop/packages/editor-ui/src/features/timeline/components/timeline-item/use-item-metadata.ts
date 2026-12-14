@@ -9,6 +9,8 @@ import {
   selectReplaceableCaptionClipIds,
 } from '../../stores/items-store-indexes'
 import { useKeyframesStore } from '../../stores/keyframes-store'
+import { useCompositionsStore } from '../../stores/compositions-store'
+import { resolveSingleVideoMotionDelegate } from '../../stores/actions/edit/motion-speed-sync'
 import {
   type TimelineItemOverlay,
   useTimelineItemOverlayStore,
@@ -41,6 +43,7 @@ export interface ItemMetadata {
   caption: CaptionDialogState
   reverseMenuShowsUnreverse: boolean
   itemColorClasses: string | undefined
+  delegatedSpeed: number | undefined
 }
 
 export function useItemMetadata(item: TimelineItemType): ItemMetadata {
@@ -136,6 +139,21 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
     [item.type],
   )
 
+  const delegatedSpeed = useCompositionsStore(
+    useCallback(
+      (s) => {
+        if (item.type !== 'composition') return undefined
+        const delegate = resolveSingleVideoMotionDelegate(
+          item,
+          s.compositionById,
+          itemKeyframes ? { [item.id]: itemKeyframes } : {},
+        )
+        return delegate ? (delegate.videoItem.speed ?? 1) : undefined
+      },
+      [item, itemKeyframes],
+    ),
+  )
+
   return {
     isBroken,
     isLinked,
@@ -148,5 +166,6 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
     caption,
     reverseMenuShowsUnreverse,
     itemColorClasses,
+    delegatedSpeed,
   }
 }

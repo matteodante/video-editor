@@ -31,7 +31,6 @@ import { usePowerWindowEditorStore } from '@/features/preview/stores/power-windo
 import { useSpatialEffectEditorStore } from '@/features/preview/stores/spatial-effect-editor-store'
 import { resolveGizmoWorldPreviewAsLocal } from '@/features/preview/utils/gizmo-world-preview'
 import {
-  buildMinimalSessionPatch,
   buildTimelineFromStores,
   refusedItemId,
   uiKeyframesToCanonical21,
@@ -45,6 +44,20 @@ import {
   useTransitionsStore,
   type CanonicalProjectDoc,
 } from '@/features/preview/deps/timeline-store'
+import {
+  createPreviewOpenSession,
+  type OpenedPreviewState,
+  type PreviewBox,
+  type PreviewDiagEmit,
+  type PreviewOpenSessionParams,
+} from './video-preview-open-session'
+
+export {
+  createPreviewOpenSession,
+  type OpenedPreviewState,
+  type PreviewBox,
+  type PreviewOpenSessionParams,
+}
 import { useProjectStore } from '@/features/preview/deps/projects-contract'
 import { useHdrCapabilities, useSettingsStore } from '@/features/preview/deps/settings'
 import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
@@ -101,8 +114,6 @@ const now = () => performance.timeOrigin + performance.now()
 const LIVE_KEYS = new Set(['x', 'y', 'width', 'height', 'anchorX', 'anchorY', 'rotation', 'opacity', 'cornerRadius'])
 
 const VIEW_ONLY = ['currentFrame', 'zoomLevel', 'scrollPosition'] as const
-
-const MAX_OPEN_RETRIES = 5
 
 export function resolveVideoPreviewSeekFrame(
   playback: Pick<
@@ -362,47 +373,6 @@ function useDocumentBuilder() {
       }),
     [],
   )
-}
-
-export interface PreviewBox {
-  width: number
-  height: number
-  scale: number
-  projectWidth: number
-  projectHeight: number
-  projectFps: number
-  quality: number
-  compositionId?: string | null
-  /** Open the HDR view (an extended-range ring); set only for a project whose config can show PQ. */
-  hdr?: boolean
-}
-
-export interface OpenedPreviewState {
-  host: HostBridge
-  box: PreviewBox
-}
-
-type PreviewDiagEmit = (
-  event: string,
-  data?: Record<string, unknown>,
-  level?: 'info' | 'warn' | 'error',
-) => void
-
-export interface PreviewOpenSessionParams {
-  host: HostBridge
-  box: PreviewBox
-  openEngine: NonNullable<HostBridge['engine']>['open']
-  openedRef: { current: OpenedPreviewState | null }
-  openInFlightRef: { current: Promise<void> | null }
-  buildDocument: () => CanonicalProjectDoc | null
-  isTimelineLoading: () => boolean
-  getActiveGizmoItemId: () => string | undefined
-  isInteractiveDrag?: () => boolean
-  getStreamInfoOnOpen: (info: StreamInfo & { generation: number }) => void
-  onRedraw: () => void
-  log: (line: string) => void
-  record: (kind: string, value: unknown) => void
-  emit?: PreviewDiagEmit
 }
 
 export interface PreviewTransportControllerParams {
@@ -677,234 +647,6 @@ export function getEffectivePreviewProjectConfig(
   return { effectiveProject, effectiveFps }
 }
 
-export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
-  const {
-    host,
-    box,
-    openEngine,
-    openedRef,
-    openInFlightRef,
-    buildDocument,
-    isTimelineLoading,
-    getActiveGizmoItemId,
-    isInteractiveDrag,
-    getStreamInfoOnOpen,
-    onRedraw,
-    log,
-    record,
-    emit,
-  } = params
-
-  let closed = false
-  let scheduled = false
-  let rafId: number | null = null
-  let pendingAfterOpen = false
-  let waitedForOpen: Promise<void> | null = null
-  let retryTimer: ReturnType<typeof setTimeout> | null = null
-  let openRetryCount = 0
-  let pointerSeq = 0
-  let latestMedia: Record<string, string> = {}
-  let revision = 0
-  let dragged: string | null = null
-  let draggedAt: unknown = null
-  let firstAt: unknown = null
-
-  let lastSyncedDoc: CanonicalProjectDoc | null = null
-  let wasInteractiveDrag = false
-
-  const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
-
-  const open = (text: string, rev: number, _doc: CanonicalProjectDoc) => {
-    emit?.('open.start', {
-      revision: rev,
-      width: box.width,
-      height: box.height,
-      scale: box.scale,
-      quality: box.quality,
-      mediaCount: Object.keys(latestMedia).length,
-    })
-    const requestPromise = openEngine(
-      text,
-      rev,
-      box.width,
-      box.height,
-      box.scale,
-      box.quality,
-      latestMedia,
-      undefined,
-      box.compositionId ?? undefined,
-      box.hdr ? true : undefined,
-    ).then(
-      (info) => {
-        if (openInFlightRef.current === requestPromise) {
-          openInFlightRef.current = null
-        }
-        if (closed) return
-        openedRef.current = { host, box }
-        openRetryCount = 0
-        emit?.('open.ok', {
-          generation: info.generation,
-          frames: info.frames,
-          width: info.width,
-          height: info.height,
-          rateNum: info.rate.num,
-          rateDen: info.rate.den,
-          preroll: info.preroll,
-        })
-        getStreamInfoOnOpen(info)
-        if (pendingAfterOpen) {
-          pendingAfterOpen = false
-          schedule()
-        }
-      },
-      (error: unknown) => {
-        if (openInFlightRef.current === requestPromise) {
-          openInFlightRef.current = null
-        }
-        if (closed) return
-        const message = error instanceof Error ? error.message : String(error)
-        log(`open failed: ${message}`)
-        emit?.('open.error', { message, retry: openRetryCount }, 'error')
-        openedRef.current = null
-        lastSyncedDoc = null
-        if (openRetryCount < MAX_OPEN_RETRIES) {
-          const delayMs = openRetryCount === 0 ? 16 : Math.min(500, 50 * 2 ** (openRetryCount - 1))
-          openRetryCount += 1
-          emit?.('open.retry', { attempt: openRetryCount, delayMs }, 'warn')
-          if (retryTimer !== null) clearTimeout(retryTimer)
-          retryTimer = setTimeout(() => {
-            retryTimer = null
-            if (!closed) schedule()
-          }, delayMs)
-        }
-      },
-    )
-    openInFlightRef.current = requestPromise
-  }
-
-  const push = () => {
-    scheduled = false
-    if (closed) return
-    if (isTimelineLoading()) return
-    if (openInFlightRef.current) {
-      pendingAfterOpen = true
-      const inFlight = openInFlightRef.current
-      if (waitedForOpen !== inFlight) {
-        waitedForOpen = inFlight
-        void inFlight.finally(() => {
-          if (!closed && pendingAfterOpen) {
-            pendingAfterOpen = false
-            schedule()
-          }
-        })
-      }
-      return
-    }
-    const file = buildDocument()
-    if (!file) return
-    latestMedia = ((file as { media?: Record<string, string> }).media) ?? {}
-    const active = getActiveGizmoItemId()
-    if (active) dragged = active
-    const item = dragged ? (file.timeline.items as TimelineItem[]).find((i) => i.id === dragged) : undefined
-    const at = (i: TimelineItem | undefined) => {
-      const live = (i as (TimelineItem & { livePreview?: { transform?: { x?: number; y?: number } } }) | undefined)?.livePreview?.transform
-      return i ? { x: live?.x ?? i.transform?.x, y: live?.y ?? i.transform?.y } : null
-    }
-    draggedAt = item ? { id: item.id, ...at(item) } : null
-    const first = at((file.timeline.items as TimelineItem[]).find((i) => i.id === 'v0'))
-    firstAt = first ? { x: first.x ?? 0, y: first.y ?? 0 } : null
-    if (!isOpenedForBox()) {
-      lastSyncedDoc = null
-    }
-    const sessionState = useSessionStore.getState()
-    const interactiveDrag = Boolean(isInteractiveDrag?.()) || sessionState.transactionDepth > 0
-    const committedDoc = sessionState.lastCommittedDoc
-    if (!interactiveDrag && wasInteractiveDrag) {
-      if (sessionState.hasPendingBridgeTasks) return
-      wasInteractiveDrag = false
-      lastSyncedDoc = file
-      if (isOpenedForBox() && host.document.clearPreviewPatch) {
-        host.document.clearPreviewPatch(box.compositionId ?? undefined)
-        onRedraw()
-        return
-      }
-    }
-    if (
-      lastSyncedDoc !== null &&
-      host.session &&
-      sessionState.sessionOpen &&
-      !interactiveDrag
-    ) {
-      lastSyncedDoc = file
-      return
-    }
-    if (interactiveDrag) {
-      wasInteractiveDrag = true
-    }
-
-    const patchBase = lastSyncedDoc ?? (interactiveDrag ? committedDoc : null)
-    const patch = patchBase ? buildMinimalSessionPatch(patchBase, file) : null
-    if (lastSyncedDoc && patch && patch.ops.length === 0) return
-
-    const before = revision
-    revision += 1
-    if (patch && isOpenedForBox()) {
-      host.document.patch(JSON.stringify(patch), revision, latestMedia)
-      record('push', { revision, at: now(), kind: 'patch', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
-    } else if (!isOpenedForBox()) {
-      open(JSON.stringify(file), revision, file)
-      record('push', { revision, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
-    } else if (!host.session || !sessionState.sessionOpen) {
-      host.document.snapshot(JSON.stringify(file), revision, latestMedia)
-      record('push', { revision, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
-    }
-    lastSyncedDoc = file
-    if (revision !== before && before !== 0 && isOpenedForBox()) onRedraw()
-  }
-
-  const schedule = () => {
-    if (scheduled || closed) return
-    scheduled = true
-    if (
-      (isInteractiveDrag?.() || useSessionStore.getState().transactionDepth > 0) &&
-      typeof requestAnimationFrame === 'function'
-    ) {
-      rafId = requestAnimationFrame(() => {
-        rafId = null
-        push()
-      })
-    } else {
-      queueMicrotask(push)
-    }
-  }
-
-  const notePointer = (event: MouseEvent) => {
-    pointerSeq += 1
-    record('pointer', { seq: pointerSeq, at: performance.timeOrigin + event.timeStamp, x: event.clientX, y: event.clientY })
-  }
-
-  const dispose = () => {
-    closed = true
-    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafId)
-      rafId = null
-    }
-    if (retryTimer !== null) {
-      clearTimeout(retryTimer)
-      retryTimer = null
-    }
-  }
-
-  return {
-    push,
-    schedule,
-    notePointer,
-    dispose,
-    getDragged: () => dragged,
-    getDraggedAt: () => draggedAt,
-  }
-}
-
 /**
  * Overlay rendered inside the Program Monitor when the engine refused to open the project,
  * explaining why there is no picture and offering to select the offending clip.
@@ -1175,8 +917,11 @@ const PreviewBase = memo(function PreviewBase({
     }
   }, [host])
 
+  const awaitingFitMeasurement =
+    zoom === -1 && (containerSize.width <= 0 || containerSize.height <= 0)
+
   useEffect(() => {
-    if (!host || box.width <= 0 || box.height <= 0) return
+    if (!host || awaitingFitMeasurement || box.width <= 0 || box.height <= 0) return
     const openEngine = host.engine?.open ?? gate?.open
     if (!openEngine) return
     const session = createPreviewOpenSession({
@@ -1280,6 +1025,11 @@ const PreviewBase = memo(function PreviewBase({
     })
     const unsubSessionDelta = host.session?.onDelta((delta) => {
       useSessionStore.getState().onSessionDelta(delta)
+      if (delta.playbackNeedsReopen) {
+        opened.current = null
+        session.schedule()
+        return
+      }
       redraw.current?.()
     })
     let prevMasterBusDb = usePlaybackStore.getState().masterBusDb
@@ -1322,7 +1072,7 @@ const PreviewBase = memo(function PreviewBase({
       unsubSessionDelta?.()
       for (const unsubscribe of unsubscribers) unsubscribe()
     }
-  }, [box, buildDocument, gate, host, log, record])
+  }, [awaitingFitMeasurement, box, buildDocument, gate, host, log, record])
 
   const totalFrames = useItemsStore((s) => s.maxItemEndFrame)
   const effectiveTotalFrames =

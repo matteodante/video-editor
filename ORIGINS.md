@@ -287,6 +287,8 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/features/media-library/services/media-transcription-service.test.ts` | `v2` | Vitest specs for native transcription: words and silences kept, download and over-budget prompts, cancel |
 | `desktop/packages/editor-ui/src/features/media-library/utils/caption-colours.test.ts` | `v2` | Vitest contract that every caption style gives colours the engine's project reader takes |
 | `desktop/packages/editor-ui/src/features/editor/deps/transcription-prompt-host.ts` | `v2` | editor-side import of the transcription prompt host |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/motion-speed-sync.ts` | `v2` | single-video Motion composition speed delegation and cross-scope duration/wrapper sync |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/motion-speed-sync.test.ts` | `v2` | Vitest specs for bidirectional Motion/Edit speed sync and multi-layer fallback |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/range-removal-actions.test.ts` | `v2` | Vitest specs for cutting source ranges through the engine's `deleteSourceRanges` (one dispatch per clip, refusals, partial results) |
 | `desktop/packages/editor-ui/src/features/timeline/utils/silence-removal-preview.test.ts` | `v2` | Vitest specs for the silence dialog's speech mode on engine pauses |
 | `desktop/packages/editor-ui/src/features/timeline/utils/transcript-edit-model.test.ts` | `v2` | Vitest specs for transcript pause collection and sentence indexing |
@@ -312,6 +314,7 @@ The SIL OFL 1.1 font subsets in `crates/editor-text/tests/fonts/` are third-part
 | `desktop/packages/editor-ui/src/main.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
+| `desktop/packages/editor-ui/src/features/preview/components/video-preview-open-session.ts` | `v2` | preview engine open/retry and session delta scheduling extracted from `video-preview.tsx` |
 | `desktop/packages/editor-ui/src/features/preview/components/source-viewer-picture.tsx` | `v2` | Source Monitor picture drawn by the keyed `source` viewer through `<VideoViewport/>` |
 | `desktop/packages/editor-ui/src/features/preview/components/trim-preview-overlay.tsx` | `v2` | 2-up dynamic trim preview over the program monitor: outgoing `trim-out` and incoming `trim-in` viewers side by side |
 | `desktop/packages/editor-ui/src/features/preview/components/trim-preview-overlay.test.ts` | `v2` | 2-up overlay labels, empty sides and viewer keys |

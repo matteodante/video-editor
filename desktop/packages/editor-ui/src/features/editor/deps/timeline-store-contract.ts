@@ -26,6 +26,8 @@ export {
 export {
   rateStretchItems,
   resetSpeedWithRipple,
+  resolveEffectiveItemSpeed,
+  setItemsSpeed,
 } from '@/features/timeline/stores/actions/item-edit-actions'
 export {
   addCompositionControl,

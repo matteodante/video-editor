@@ -4,15 +4,32 @@ import type {
 } from '@editor/host-bridge'
 import type { TimelineItem } from '@/types/timeline'
 import type { RateStretchOptions } from '@/studio/speed'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
+import { useCompositionsStore } from '../../compositions-store'
+import { useKeyframesStore } from '../../keyframes-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../../session-store'
 import { notifyRefusedChange } from '../../session-refusal'
 import { reportSessionTransitionBreakages } from '../shared'
 import { getSynchronizedLinkedItemsForEdit } from '../linked-edit'
-import { timelineToSourceFrames, sourceToTimelineFrames } from '../../../utils/source-calculations'
 import { isLinkedSelectionEnabled, lockedTrackIds, requestPostEditWarmForItems } from './shared'
+import {
+  buildMotionSyncedRateStretchCommand,
+  clampPlaybackSpeed,
+  computeSpeedTargetDuration,
+  resolveSingleVideoMotionDelegate,
+} from './motion-speed-sync'
+
+function sortAnchorIdsFirst(items: readonly TimelineItem[], itemIds: readonly string[]): string[] {
+  const typeRank = (id: string): number => {
+    const item = items.find((candidate) => candidate.id === id)
+    if (!item) return 2
+    return item.type === 'video' || item.type === 'composition' ? 0 : 1
+  }
+  return [...itemIds].sort((a, b) => typeRank(a) - typeRank(b))
+}
 
 export async function rateStretchItems(
   targets: readonly RateStretchTargetCommand[],
@@ -21,29 +38,28 @@ export async function rateStretchItems(
   options?: { throwOnRefusal?: boolean },
 ): Promise<void> {
   if (targets.length === 0) return
-  const items = useItemsStore.getState().items
-  const linkedEnabled = isLinkedSelectionEnabled()
-  const resolvedTargets: RateStretchTargetCommand[] = targets.map((target) => {
-    if (target.linked_item_ids !== undefined) return target
-    const synced = getSynchronizedLinkedItemsForEdit(items, target.item_id, linkedEnabled)
-    return {
-      ...target,
-      linked_item_ids: synced.filter((item) => item.id !== target.item_id).map((item) => item.id),
-    }
+  const { items, tracks } = useItemsStore.getState()
+  const activeCompId = getActiveSessionCompositionId() ?? null
+  const plan = buildMotionSyncedRateStretchCommand({
+    activeCompId,
+    items,
+    tracks,
+    targets,
+    rippleMode,
+    linkedEnabled: isLinkedSelectionEnabled(),
+    lockedTrackIds: lockedTrackIds(),
   })
   const transitionsBefore = useTransitionsStore.getState().transitions
   try {
-    const delta = await useSessionStore.getState().dispatchCommand(
-      {
-        op: 'rateStretch',
-        composition_id: getActiveSessionCompositionId(),
-        targets: resolvedTargets,
-        ripple_mode: rippleMode,
-        locked_track_ids: lockedTrackIds(),
-      },
-      meta,
-    )
+    const delta = await useSessionStore.getState().dispatchCommand(plan.command, meta)
     if (!delta) return
+    if (plan.nextActiveCompositionDuration !== undefined) {
+      const lastFrame = Math.max(0, plan.nextActiveCompositionDuration - 1)
+      const playback = usePlaybackStore.getState()
+      if (playback.currentFrame > lastFrame) {
+        playback.setCurrentFrame(lastFrame)
+      }
+    }
     useTimelineSettingsStore.getState().markDirty()
     requestPostEditWarmForItems(delta.affectedItemIds)
     reportSessionTransitionBreakages(delta, transitionsBefore)
@@ -51,6 +67,48 @@ export async function rateStretchItems(
     if (options?.throwOnRefusal) throw error
     notifyRefusedChange(error)
   }
+}
+
+export async function setItemsSpeed(
+  itemIds: readonly string[],
+  newSpeed: number,
+  options?: { throwOnRefusal?: boolean },
+): Promise<void> {
+  const clampedSpeed = clampPlaybackSpeed(newSpeed)
+  const { items } = useItemsStore.getState()
+  const { fps } = useTimelineSettingsStore.getState()
+  const linkedEnabled = isLinkedSelectionEnabled()
+  const processedIds = new Set<string>()
+  const targets: RateStretchTargetCommand[] = []
+
+  for (const id of sortAnchorIdsFirst(items, itemIds)) {
+    if (processedIds.has(id)) continue
+    const item = items.find((candidate) => candidate.id === id)
+    if (!item || (item.type !== 'video' && item.type !== 'audio' && item.type !== 'composition')) {
+      continue
+    }
+    const synchronized = getSynchronizedLinkedItemsForEdit(items, id, linkedEnabled)
+    for (const si of synchronized) processedIds.add(si.id)
+    targets.push({
+      item_id: item.id,
+      new_from: Math.max(0, Math.round(item.from)),
+      new_duration: computeSpeedTargetDuration(item, clampedSpeed, fps),
+      new_speed: clampedSpeed,
+      linked_item_ids: synchronized.filter((si) => si.id !== item.id).map((si) => si.id),
+      keep_speed_curve: false,
+    })
+  }
+
+  if (targets.length === 0) return
+  await rateStretchItems(
+    targets,
+    'always',
+    {
+      type: 'RATE_STRETCH_ITEM',
+      payload: { ids: [...itemIds], newSpeed: clampedSpeed },
+    },
+    options,
+  )
 }
 
 export async function rateStretchItem(
@@ -101,10 +159,23 @@ function buildResetSpeedTarget(
   const TOLERANCE = 0.01
   if (processedIds.has(id)) return null
   const item = items.find((i) => i.id === id)
-  if (!item || (item.type !== 'video' && item.type !== 'audio')) return null
+  if (!item || (item.type !== 'video' && item.type !== 'audio' && item.type !== 'composition')) {
+    return null
+  }
 
-  const currentSpeed = item.speed || 1
-  if (Math.abs(currentSpeed - 1) <= TOLERANCE && item.speedCurve === undefined) return null
+  const delegate =
+    item.type === 'composition'
+      ? resolveSingleVideoMotionDelegate(
+          item,
+          useCompositionsStore.getState().compositionById,
+          useKeyframesStore.getState().keyframesByItemId,
+        )
+      : null
+  const currentSpeed = delegate ? delegate.videoItem.speed || 1 : item.speed || 1
+  const hasCurve = delegate
+    ? delegate.videoItem.speedCurve !== undefined
+    : item.speedCurve !== undefined
+  if (Math.abs(currentSpeed - 1) <= TOLERANCE && !hasCurve) return null
 
   const synchronizedItems = getSynchronizedLinkedItemsForEdit(
     items,
@@ -113,20 +184,10 @@ function buildResetSpeedTarget(
   )
   for (const si of synchronizedItems) processedIds.add(si.id)
 
-  const sourceFps = item.sourceFps ?? fps
-  const effectiveSourceFrames =
-    item.sourceEnd !== undefined && item.sourceStart !== undefined
-      ? item.sourceEnd - item.sourceStart
-      : timelineToSourceFrames(item.durationInFrames, currentSpeed, fps, sourceFps)
-
-  const newDuration = Math.max(
-    1,
-    Math.round(sourceToTimelineFrames(effectiveSourceFrames, 1, sourceFps, fps)),
-  )
   return {
     item_id: id,
     new_from: Math.max(0, Math.round(item.from)),
-    new_duration: newDuration,
+    new_duration: computeSpeedTargetDuration(item, 1, fps),
     new_speed: 1,
     linked_item_ids: synchronizedItems.filter((si) => si.id !== id).map((si) => si.id),
     keep_speed_curve: false,
@@ -141,7 +202,7 @@ export async function resetSpeedWithRipple(
   const fps = useTimelineSettingsStore.getState().fps
   const processedIds = new Set<string>()
   const targets: RateStretchTargetCommand[] = []
-  for (const id of itemIds) {
+  for (const id of sortAnchorIdsFirst(items, itemIds)) {
     const target = buildResetSpeedTarget(items, id, fps, processedIds)
     if (target) targets.push(target)
   }

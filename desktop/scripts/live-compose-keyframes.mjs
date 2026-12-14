@@ -150,12 +150,23 @@ async function getSessionState(cdp) {
     );
     const compKeyframes = comps.flatMap((c) => c.keyframes ?? []);
     const rootKeyframes = doc.timeline?.keyframes ?? [];
+    const firstComp = comps[0] ?? null;
+    const innerVideo = firstComp?.items?.find((i) => i.type === 'video') ?? null;
+    const rootComp = rootItems.find((i) => i.type === 'composition') ?? null;
     return {
       rev,
+      metaWidth: doc.metadata?.width ?? null,
+      metaHeight: doc.metadata?.height ?? null,
       rootItemIds: rootItems.map((i) => i.id),
       rootItemTypes: rootItems.map((i) => i.type),
       compIds: comps.map((c) => c.id),
       compCount: comps.length,
+      compDuration: firstComp?.durationInFrames ?? null,
+      innerVideoId: innerVideo?.id ?? null,
+      innerVideoSpeed: innerVideo?.speed ?? null,
+      innerVideoDuration: innerVideo?.durationInFrames ?? null,
+      rootCompId: rootComp?.id ?? null,
+      rootCompDuration: rootComp?.durationInFrames ?? null,
       domItemIds,
       rootKeyframes,
       compKeyframes,
@@ -174,6 +185,29 @@ async function clickTestId(cdp, testId) {
     })()`),
   )
   await cdp.click(rect.x, rect.y, 1)
+}
+
+async function readSpeedSliderText(cdp) {
+  return waitFor('video-speed-slider visible', () =>
+    cdp.evalValue(`(() => {
+      const el = document.querySelector('[data-testid="video-speed-slider"]');
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2, text: (el.textContent || '').trim() } : null;
+    })()`),
+  )
+}
+
+async function setSpeedSliderValue(cdp, text) {
+  const slider = await readSpeedSliderText(cdp)
+  await cdp.click(slider.x, slider.y, 1)
+  await waitFor('video-speed-slider inline input', () =>
+    cdp.evalValue(`Boolean(document.querySelector('[data-testid="video-speed-slider"] input'))`),
+  )
+  await cdp.send('Input.insertText', { text })
+  await sleep(60)
+  await cdp.keyChord({ key: 'Enter', code: 'Enter', keyCode: 13 })
 }
 
 async function findDopesheetInput(cdp, labelPattern) {
@@ -323,8 +357,76 @@ async function main() {
           afterAnchorRev = afterAnchor.rev
         }
 
+        await cdp.evalValue(`window.__m3Seek?.(42)`)
+        await sleep(150)
+        await clickTestId(cdp, 'workspace-tab-edit')
+        await sleep(300)
+        const editFrameAfterMotionSwitch = await cdp.evalValue(`window.__m3Playhead?.() ?? -1`)
+        await cdp.evalValue(`window.__m3Seek?.(18)`)
+        await sleep(150)
+        await clickTestId(cdp, 'workspace-tab-motion')
+        await sleep(300)
+        const motionFrameAfterEditSwitch = await cdp.evalValue(`window.__m3Playhead?.() ?? -1`)
+
+        const beforeSpeedState = await getSessionState(cdp)
+        await cdp.evalValue(`window.__m3Select?.([${JSON.stringify(beforeSpeedState.innerVideoId)}])`)
+        await clickTestId(cdp, 'clip-tab-transform')
+        await setSpeedSliderValue(cdp, '1.5')
+        const afterMotionSpeed = await waitFor(
+          'Motion speed 1.5x synced inner clip, comp duration, and root wrapper',
+          async () => {
+            const s = await getSessionState(cdp)
+            return s.rev > beforeSpeedState.rev &&
+              s.innerVideoSpeed === 1.5 &&
+              s.compDuration === 60 &&
+              s.rootCompDuration === 60
+              ? s
+              : null
+          },
+          6000,
+        )
+
         await clickTestId(cdp, 'workspace-tab-edit')
         await sleep(250)
+        await cdp.evalValue(`window.__m3Select?.([${JSON.stringify(afterMotionSpeed.rootCompId)}])`)
+        await clickTestId(cdp, 'clip-tab-transform')
+        const editSpeedDisplayAfterMotion = (await readSpeedSliderText(cdp)).text
+
+        await setSpeedSliderValue(cdp, '2')
+        const afterEditSpeed = await waitFor(
+          'Edit speed 2.0x synced inner clip, comp duration, and root wrapper',
+          async () => {
+            const s = await getSessionState(cdp)
+            return s.rev > afterMotionSpeed.rev &&
+              s.innerVideoSpeed === 2 &&
+              s.compDuration === 45 &&
+              s.rootCompDuration === 45
+              ? s
+              : null
+          },
+          6000,
+        )
+
+        await clickTestId(cdp, 'workspace-tab-motion')
+        await sleep(250)
+        await cdp.evalValue(`window.__m3Select?.([${JSON.stringify(afterEditSpeed.innerVideoId)}])`)
+        await clickTestId(cdp, 'clip-tab-transform')
+        const motionSpeedDisplayAfterEdit = (await readSpeedSliderText(cdp)).text
+
+        await clickTestId(cdp, 'workspace-tab-edit')
+        await sleep(250)
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        const afterEditSpeedUndo = await waitFor(
+          'Edit undo reverted cross-scope speed change back to 1.5x and 60 frames',
+          async () => {
+            const s = await getSessionState(cdp)
+            return s.innerVideoSpeed === 1.5 && s.compDuration === 60 && s.rootCompDuration === 60
+              ? s
+              : null
+          },
+          6000,
+        )
+
         const mainBreadcrumb = await cdp.evalValue(`(() => {
           const btns = Array.from(document.querySelectorAll('button'));
           const btn = btns.find((b) => /Main Timeline|Timeline principale/i.test(b.textContent || ''));
@@ -369,7 +471,61 @@ async function main() {
         await cdp.capturePng('05-motion-after-undo-nonblack.png')
 
         await clickTestId(cdp, 'workspace-tab-edit')
-        await sleep(200)
+        await sleep(250)
+        await cdp.evalValue(`window.__m3Select?.([])`)
+        await sleep(150)
+        const swapBtn = await waitFor('Canvas Swap button', () =>
+          cdp.evalValue(`(() => {
+            const btns = Array.from(document.querySelectorAll('button'));
+            const btn = btns.find((b) => /^\\s*(Swap|Inverti|Scambia)\\s*$/i.test(b.textContent || ''));
+            if (!btn) return null;
+            btn.scrollIntoView({ block: 'center', inline: 'center' });
+            const r = btn.getBoundingClientRect();
+            return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+          })()`),
+        )
+        await cdp.click(swapBtn.x, swapBtn.y, 1)
+        const afterCanvasSwap = await waitFor(
+          'Project canvas swapped to 360x640 in Rust session',
+          async () => {
+            const s = await getSessionState(cdp)
+            return s.metaWidth === 360 && s.metaHeight === 640 ? s : null
+          },
+          6000,
+        )
+        await sleep(650)
+        await cdp.evalValue(`window.__m3Seek?.(25)`)
+        await sleep(250)
+        const canvasSwappedViewport = await measurePreviewViewport(cdp)
+        const canvasSwappedContainer = await cdp.evalValue(`(() => {
+          const el = document.querySelector('[data-player-container]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        })()`)
+        await cdp.capturePng('06-edit-after-canvas-swap.png')
+
+        await cdp.keyChord({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: CMD_MOD })
+        const afterCanvasUndo = await waitFor(
+          'Undo restored project canvas to 640x360 in Rust session',
+          async () => {
+            const s = await getSessionState(cdp)
+            return s.metaWidth === 640 && s.metaHeight === 360 ? s : null
+          },
+          6000,
+        )
+        await sleep(650)
+        await cdp.evalValue(`window.__m3Seek?.(10)`)
+        await sleep(250)
+        const canvasUndoViewport = await measurePreviewViewport(cdp)
+        const canvasUndoContainer = await cdp.evalValue(`(() => {
+          const el = document.querySelector('[data-player-container]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        })()`)
+        await cdp.capturePng('07-edit-after-canvas-undo.png')
+
         const saveBtn = await waitFor('toolbar Save button', () =>
           cdp.evalValue(`(() => {
             const direct = document.querySelector('button[data-testid="toolbar-save-btn"]');
@@ -402,7 +558,13 @@ async function main() {
         const missingCompErrors = liveEvents.filter(
           (e) =>
             e.ev === 'open.error' &&
-            String(e.d?.error ?? e.d?.msg ?? '').includes('is not there'),
+            String(e.d?.error ?? e.d?.msg ?? e.d?.message ?? '').includes('is not there'),
+        )
+        const engineFailures = liveEvents.filter((e) => e.ev === 'engine.failure')
+        const producerFails = liveEvents.filter(
+          (e) =>
+            e.ev === 'stderr' &&
+            String(e.d?.line ?? '').includes('producer_fail'),
         )
 
         return {
@@ -417,10 +579,38 @@ async function main() {
           afterOpacity20Rev: afterOpacity20.rev,
           afterAnchorRev,
           anchorTested: Boolean(anchorInput),
+          editFrameAfterMotionSwitch,
+          motionFrameAfterEditSwitch,
+          editSpeedDisplayAfterMotion,
+          motionSpeedDisplayAfterEdit,
+          afterMotionSpeedDur: {
+            comp: afterMotionSpeed.compDuration,
+            root: afterMotionSpeed.rootCompDuration,
+            inner: afterMotionSpeed.innerVideoSpeed,
+          },
+          afterEditSpeedDur: {
+            comp: afterEditSpeed.compDuration,
+            root: afterEditSpeed.rootCompDuration,
+            inner: afterEditSpeed.innerVideoSpeed,
+          },
+          afterEditSpeedUndoDur: {
+            comp: afterEditSpeedUndo.compDuration,
+            root: afterEditSpeedUndo.rootCompDuration,
+            inner: afterEditSpeedUndo.innerVideoSpeed,
+          },
           afterUndoState,
           postUndoEditViewport,
           postUndoMotionViewport,
+          afterCanvasSwapMeta: { width: afterCanvasSwap.metaWidth, height: afterCanvasSwap.metaHeight },
+          canvasSwappedViewport,
+          canvasSwappedContainer,
+          afterCanvasUndoMeta: { width: afterCanvasUndo.metaWidth, height: afterCanvasUndo.metaHeight },
+          canvasUndoViewport,
+          canvasUndoContainer,
           missingCompErrorCount: missingCompErrors.length,
+          engineFailureCount: engineFailures.length,
+          producerFailCount: producerFails.length,
+          firstProducerFail: producerFails[0]?.d?.line ?? null,
         }
       },
     })
@@ -441,6 +631,26 @@ async function main() {
       r.brightViewport20.meanLuma > r.verifyViewport0.meanLuma + 10
     const postUndoNonBlack =
       r.postUndoMotionViewport.nonBlackPct >= 5 && r.postUndoMotionViewport.lumaStdDev > 1.0
+    const playheadSyncedAcrossTabs =
+      r.editFrameAfterMotionSwitch === 42 && r.motionFrameAfterEditSwitch === 18
+    const speedSyncedAcrossTabs =
+      r.editSpeedDisplayAfterMotion === '1.50x' &&
+      r.motionSpeedDisplayAfterEdit === '2.00x' &&
+      r.afterMotionSpeedDur.comp === 60 &&
+      r.afterMotionSpeedDur.root === 60 &&
+      r.afterEditSpeedDur.comp === 45 &&
+      r.afterEditSpeedDur.root === 45 &&
+      r.afterEditSpeedUndoDur.inner === 1.5 &&
+      r.afterEditSpeedUndoDur.root === 60
+    const canvasSwappedNonBlack =
+      r.canvasSwappedViewport.nonBlackPct >= 5 &&
+      r.canvasSwappedViewport.lumaStdDev > 1.0 &&
+      Boolean(r.canvasSwappedContainer && r.canvasSwappedContainer.width < r.canvasSwappedContainer.height)
+    const canvasUndoNonBlack =
+      r.canvasUndoViewport.nonBlackPct >= 5 &&
+      r.canvasUndoViewport.lumaStdDev > 1.0 &&
+      Boolean(r.canvasUndoContainer && r.canvasUndoContainer.width > r.canvasUndoContainer.height)
+    const noEngineFailures = r.engineFailureCount === 0 && r.producerFailCount === 0
 
     const passed =
       cleanHost &&
@@ -449,8 +659,13 @@ async function main() {
       r.afterOpacity0Rev > r.afterCompoundRev &&
       r.afterOpacity20Rev > r.afterOpacity0Rev &&
       opacityAnimatedPixels &&
+      playheadSyncedAcrossTabs &&
+      speedSyncedAcrossTabs &&
       r.afterUndoState.compCount === 0 &&
       postUndoNonBlack &&
+      canvasSwappedNonBlack &&
+      canvasUndoNonBlack &&
+      noEngineFailures &&
       r.missingCompErrorCount === 0
 
     const summary = {
@@ -467,8 +682,22 @@ async function main() {
       lumaDimmedF0: r.dimmedViewport0.meanLuma,
       lumaBrightF20: r.brightViewport20.meanLuma,
       lumaVerifyF0: r.verifyViewport0.meanLuma,
+      playheadSyncedAcrossTabs,
+      editFrameAfterMotionSwitch: r.editFrameAfterMotionSwitch,
+      motionFrameAfterEditSwitch: r.motionFrameAfterEditSwitch,
+      speedSyncedAcrossTabs,
+      editSpeedDisplayAfterMotion: r.editSpeedDisplayAfterMotion,
+      motionSpeedDisplayAfterEdit: r.motionSpeedDisplayAfterEdit,
       postUndoNonBlack,
       postUndoMotionViewport: r.postUndoMotionViewport,
+      canvasSwappedNonBlack,
+      canvasSwappedContainer: r.canvasSwappedContainer,
+      canvasUndoNonBlack,
+      canvasUndoContainer: r.canvasUndoContainer,
+      noEngineFailures,
+      engineFailureCount: r.engineFailureCount,
+      producerFailCount: r.producerFailCount,
+      firstProducerFail: r.firstProducerFail,
       missingCompErrorCount: r.missingCompErrorCount,
       anchorTested: r.anchorTested,
     }

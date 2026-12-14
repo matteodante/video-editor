@@ -785,3 +785,103 @@ describe('RAM preview proxy-progress stability and full-project wrap-around', ()
     expect(usePreviewCacheStore.getState().pendingWrapEnd).toBeNull()
   })
 })
+
+describe('createPreviewOpenSession canvas resize race protection', () => {
+  beforeEach(() => {
+    resetStores()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('defers openEngine while session bridge tasks are pending and retries when open.ok project dimensions mismatch box', async () => {
+    useSessionStore.getState().resetSession()
+    useSessionStore.setState({ sessionOpen: true, hasPendingBridgeTasks: true })
+
+    const makeDoc = (): CanonicalProjectDoc =>
+      ({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: { tracks: [{ id: 't1' }], items: [], transitions: [], keyframes: [], compositions: [] },
+      }) as unknown as CanonicalProjectDoc
+
+    let openCount = 0
+    const openEngine = vi.fn(async () => {
+      openCount += 1
+      return {
+        frames: 30,
+        width: 640,
+        height: 360,
+        projectWidth: openCount === 1 ? 1080 : 1920,
+        projectHeight: openCount === 1 ? 1920 : 1080,
+        rate: { num: 30, den: 1 },
+        preroll: 2,
+        generation: openCount,
+      }
+    })
+    const host = {
+      playback: { play: vi.fn(), stop: vi.fn(), seek: vi.fn() },
+      document: { snapshot: vi.fn(), patch: vi.fn(), clearPreviewPatch: vi.fn() },
+      session: {
+        applyCommand: vi.fn(),
+        undo: vi.fn(),
+        redo: vi.fn(),
+        revision: vi.fn(),
+        projectJson: vi.fn(),
+        saveProject: vi.fn(),
+        openWithJournal: vi.fn(),
+        checkJournal: vi.fn(),
+        recoverJournal: vi.fn(),
+        discardJournal: vi.fn(),
+        onDelta: () => () => {},
+      },
+    } as unknown as HostBridge
+
+    const box: PreviewBox = {
+      width: 640,
+      height: 360,
+      scale: 1,
+      projectWidth: 1920,
+      projectHeight: 1080,
+      projectFps: 30,
+      quality: 1,
+    }
+    const openedRef: { current: OpenedPreviewState | null } = { current: null }
+    const openInFlightRef: { current: Promise<void> | null } = { current: null }
+    const streams: number[] = []
+
+    const session = createPreviewOpenSession({
+      host,
+      box,
+      openEngine,
+      openedRef,
+      openInFlightRef,
+      buildDocument: makeDoc,
+      isTimelineLoading: () => false,
+      getActiveGizmoItemId: () => undefined,
+      getStreamInfoOnOpen: (info) => streams.push(info.generation),
+      onRedraw: vi.fn(),
+      log: vi.fn(),
+      record: vi.fn(),
+    })
+
+    session.push()
+    expect(openEngine).toHaveBeenCalledTimes(0)
+    expect(openedRef.current).toBeNull()
+
+    useSessionStore.setState({ hasPendingBridgeTasks: false })
+    session.push()
+    expect(openEngine).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(openedRef.current).toBeNull()
+    expect(streams).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(20)
+    expect(openEngine).toHaveBeenCalledTimes(2)
+    expect(openedRef.current).toEqual({ host, box })
+    expect(streams).toEqual([2])
+    session.dispose()
+  })
+})

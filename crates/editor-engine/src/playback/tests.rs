@@ -758,3 +758,56 @@ fn audio_plan_error_surfaces_on_spawn_and_update() {
         "unexpected update error: {update_err}"
     );
 }
+
+#[test]
+fn update_rejects_canvas_size_change_synchronously_without_poisoning_producer() {
+    let gpu = Gpu::new(false).expect("gpu");
+    let json = r##"{
+        "schemaVersion": "2.1",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{
+                "id": "rect0", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                "type": "shape", "shapeType": "rectangle", "fillColor": "#33aa55"
+            }]
+        }
+    }"##;
+    let initial = Project::parse(json).expect("parse initial project");
+    let mut resized = initial.clone();
+    resized.width = 360;
+    resized.height = 640;
+
+    let playback = Playback::spawn_project(
+        gpu.clone(),
+        ProjectSetup {
+            project: initial.clone(),
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: Some((16, 16)),
+            stage_provider: None,
+            disk_cache: None,
+        },
+        BgraDummyPresenter::new(&gpu, 16),
+        |_| {},
+    )
+    .expect("spawn initial project");
+
+    let err = playback
+        .update(2, resized, HashMap::new())
+        .expect_err("size change must fail synchronously");
+    assert!(
+        err.to_string()
+            .contains("size changed from 640x360 to 360x640"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        playback.failure().is_none(),
+        "synchronous size rejection must not poison the producer: {:?}",
+        playback.failure()
+    );
+    playback
+        .update(3, initial, HashMap::new())
+        .expect("subsequent same-size update must still succeed");
+    assert!(playback.failure().is_none());
+}

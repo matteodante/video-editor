@@ -26,5 +26,7 @@ export {
   rateStretchItems,
   rateStretchItem,
   resetSpeedWithRipple,
+  setItemsSpeed,
 } from './edit/rate-stretch-actions'
+export { resolveEffectiveItemSpeed } from './edit/motion-speed-sync'
 export { insertFreezeFrame } from './edit/freeze-frame-actions'

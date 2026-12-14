@@ -3,7 +3,8 @@ use super::producer::{
 };
 use super::{
     AudioSink, ClipSetup, Delivered, Delivery, Message, Playback, ProjectSetup, RamPreviewTracker,
-    RenderProjectSetup, Running, ScopeDelivered, Shared, gop_cache,
+    RenderProjectSetup, Running, ScopeDelivered, Shared, check_project_size, gop_cache,
+    viewer_gop_config,
 };
 use crate::audio_out::{AudioOutput, AudioTelemetry};
 use crate::color_kit::ColorConfigWarning;
@@ -265,6 +266,7 @@ where
         // Playback draws Motion Graphics Template instances as their own compositions.
         // A media viewer's one-layer project carries no templates, so skip expansion on open.
         let setup = RenderProjectSetup::from_setup(setup, is_media_viewer, font_book);
+        let project_size = (setup.project.width, setup.project.height);
         let size = setup.render_size();
         if presenter.size() != size {
             return Err(EngineError(format!(
@@ -352,6 +354,7 @@ where
                 )
             },
         )?;
+        playback.project_size = Some(project_size);
         playback.sink = sink;
         playback.gop_state = gop_state;
         playback.stage_provider = stage_provider;
@@ -538,6 +541,7 @@ where
                     ram_state,
                     frames: AtomicUsize::new(frames),
                     size,
+                    project_size: None,
                     sink: AudioSink::Device,
                     audio_doc: Mutex::new(None),
                     reverse_audio: Mutex::new(None),
@@ -834,6 +838,7 @@ where
         project: Project,
         files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
+        check_project_size(self.project_size, (project.width, project.height))?;
         let project = project.into_render();
         let audio_plan = Arc::new(
             project
@@ -1166,57 +1171,4 @@ where
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
-}
-
-fn viewer_gop_config(
-    setup: &RenderProjectSetup,
-    render_size: (u32, u32),
-    total_frames: usize,
-    presenter_format: wgpu::TextureFormat,
-    budget: MemoryBudget,
-) -> Option<gop_cache::GopCacheConfig> {
-    let layers = setup.project.layers();
-    if setup.project.color_management.is_some() || layers.len() != 1 {
-        return None;
-    }
-    let layer = &layers[0];
-    if layer.effects.iter().any(|e| e.enabled) || layer.from != 0 {
-        return None;
-    }
-    let editor_core::project::Content::Video {
-        media_id,
-        clip,
-        input_color,
-        look,
-        stabilization,
-        motion_blur,
-        shadow_pieces,
-        shadow_ranges,
-        ..
-    } = &layer.content
-    else {
-        return None;
-    };
-    if clip.timing.reversed
-        || clip.timing.speed.is_some_and(|s| (s - 1.0).abs() > 1e-6)
-        || clip.timing.speed_curve.is_some()
-        || input_color.is_some()
-        || look.is_some()
-        || stabilization.is_some()
-        || motion_blur.is_some()
-        || !shadow_pieces.is_empty()
-        || !shadow_ranges.is_empty()
-    {
-        return None;
-    }
-    let path = setup.files.get(media_id.as_str())?.clone();
-    Some(gop_cache::GopCacheConfig {
-        path,
-        fps: setup.project.fps,
-        total_frames,
-        render_size,
-        cache_format: gop_cache::GopCacheConfig::cache_format_for(presenter_format),
-        max_bytes: budget.video_frame_cache_bytes,
-        surface_cap: budget.decoder_surface_cap,
-    })
 }

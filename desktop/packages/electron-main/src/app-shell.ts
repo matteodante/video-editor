@@ -582,9 +582,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
     ipcMain.handle(ENGINE_OPEN_CHANNEL, async (_event, req: EngineOpenRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
-      const safeJournalPath = req.journalPath
-        ? await requireWorkspaceSessionPath(req.journalPath)
-        : undefined
+      const safeJournalPath = req.journalPath ? await requireWorkspaceSessionPath(req.journalPath) : undefined
       const info = await host.open({
         project: req.text,
         revision: req.revision,
@@ -604,6 +602,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         frames: info.frames,
         width: info.width,
         height: info.height,
+        ...(typeof info.projectWidth === 'number' ? { projectWidth: info.projectWidth } : {}),
+        ...(typeof info.projectHeight === 'number' ? { projectHeight: info.projectHeight } : {}),
         rate: { num: info.rateNum, den: info.rateDen },
         preroll: Math.min(info.ring, preroll),
         hdr: info.pixelFormat === 'rgbaf16',

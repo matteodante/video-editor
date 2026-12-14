@@ -129,6 +129,7 @@ import {
   deliverProgramFrame,
   deliverScopeFrame,
   setViewportTable,
+  waitForInFlightSlotsDrain,
   type FrameDeliveryHostView,
 } from '../src/engine-host-frames'
 
@@ -474,5 +475,39 @@ describe('shared texture refcount release safety (frames + engine-host-frames)',
     await flushMicrotasks()
     expect(posted).toEqual([{ type: 'releaseScope', openGeneration: 1, slot: 1, generation: 4 }])
     expect(state.scopeSlotsOut.size).toBe(0)
+  })
+
+  it('wakes waitForInFlightSlotsDrain as soon as Chromium releases the final in-flight slot', async () => {
+    let releaseConsumer: (() => void) | null = null
+    sendBehavior = (_frame, _record, _tags, acquireConsumerRef) => {
+      releaseConsumer = acquireConsumerRef('program')
+      return Promise.resolve()
+    }
+    const { host, state, posted } = makeHostAndState()
+    deliverProgramFrame(host, state, {
+      viewportKey: 'program',
+      openGeneration: 1,
+      slot: 0,
+      generation: 5,
+      n: 20,
+      tick: 1,
+      revision: 1,
+      request: 4,
+    })
+    await flushMicrotasks()
+    expect(state.inFlightSlots.size).toBe(1)
+
+    let drained = false
+    const drainPromise = waitForInFlightSlotsDrain(state, 5000).then(() => {
+      drained = true
+    })
+    await flushMicrotasks()
+    expect(drained).toBe(false)
+
+    releaseConsumer!()
+    await drainPromise
+    expect(drained).toBe(true)
+    expect(state.inFlightSlots.size).toBe(0)
+    expect(posted).toEqual([{ type: 'release', openGeneration: 1, slot: 0, generation: 5 }])
   })
 })

@@ -503,18 +503,85 @@ export function projectSessionJsonToStores(
   if (activeCompId !== null && !activeComp) {
     useCompositionNavigationStore.getState().resetToRoot()
   }
-  const activeTracks = activeComp ? activeComp.tracks : (raw.timeline?.tracks ?? []).map(mergeTrack)
-  const activeItems = activeComp ? activeComp.items : (raw.timeline?.items ?? []).map(mergeItemAt(rootFps))
-  const activeTransitions = activeComp
-    ? activeComp.transitions
-    : ((raw.timeline?.transitions ?? []) as Transition[])
-  const activeKeyframes = activeComp
-    ? activeComp.keyframes
-    : mergeKeyframes(
-        raw.timeline?.keyframes ?? [],
-        new Set(activeItems.map((item) => item.id)),
-        raw.timeline?.separatedVectorProperties,
-      )
+  const rootTracks = (raw.timeline?.tracks ?? []).map(mergeTrack)
+  const rootItems = (raw.timeline?.items ?? []).map(mergeItemAt(rootFps))
+  const rootTransitions = (raw.timeline?.transitions ?? []) as Transition[]
+  const rootKeyframes = mergeKeyframes(
+    raw.timeline?.keyframes ?? [],
+    new Set(rootItems.map((item) => item.id)),
+    raw.timeline?.separatedVectorProperties,
+  )
+  const rootMarkers = Array.isArray(raw.timeline?.markers) ? raw.timeline.markers : []
+  const rootSanitized = sanitizeInOutPoints({
+    inPoint: typeof raw.timeline?.inPoint === 'number' ? raw.timeline.inPoint : null,
+    outPoint: typeof raw.timeline?.outPoint === 'number' ? raw.timeline.outPoint : null,
+    maxFrame: getActiveInOutMaxFrame(rootItems, rootFps),
+  })
+  const rootAutoMark: InOutAutoMark =
+    raw.timeline?.autoMark === 'in' || raw.timeline?.autoMark === 'out'
+      ? raw.timeline.autoMark
+      : null
+
+  const latestNav = useCompositionNavigationStore.getState()
+  if (latestNav.mainHolder !== null || latestNav.stashStack.length > 0) {
+    const hydratedCompById = new Map(hydratedComps.map((c) => [c.id, c]))
+    const rawCompById = new Map(rawComps.map((c) => [c.id, c]))
+    const syncStashedTimeline = <T extends NonNullable<typeof latestNav.mainHolder>>(stash: T): T => {
+      if (stash.compositionId === null) {
+        const nextAutoMark =
+          rootAutoMark ??
+          (stash.inPoint === rootSanitized.inPoint && stash.outPoint === rootSanitized.outPoint
+            ? stash.autoMark
+            : null)
+        return {
+          ...stash,
+          items: rootItems,
+          tracks: rootTracks,
+          transitions: rootTransitions,
+          keyframes: rootKeyframes,
+          busAudioEq: raw.timeline?.busAudioEq ?? undefined,
+          markers: rootMarkers,
+          inPoint: rootSanitized.inPoint,
+          outPoint: rootSanitized.outPoint,
+          autoMark: nextAutoMark,
+        }
+      }
+      const comp = hydratedCompById.get(stash.compositionId)
+      if (!comp) return stash
+      const rawComp = rawCompById.get(stash.compositionId)
+      const compAutoMark: InOutAutoMark =
+        rawComp?.autoMark === 'in' || rawComp?.autoMark === 'out'
+          ? rawComp.autoMark
+          : stash.inPoint === (comp.inPoint ?? null) && stash.outPoint === (comp.outPoint ?? null)
+            ? stash.autoMark
+            : null
+      return {
+        ...stash,
+        items: comp.items,
+        tracks: comp.tracks,
+        transitions: comp.transitions,
+        keyframes: comp.keyframes,
+        busAudioEq: comp.busAudioEq,
+        markers: comp.markers ?? [],
+        inPoint: comp.inPoint ?? null,
+        outPoint: comp.outPoint ?? null,
+        autoMark: compAutoMark,
+      }
+    }
+    useCompositionNavigationStore.setState({
+      ...(latestNav.mainHolder !== null
+        ? { mainHolder: syncStashedTimeline(latestNav.mainHolder) }
+        : {}),
+      ...(latestNav.stashStack.length > 0
+        ? { stashStack: latestNav.stashStack.map(syncStashedTimeline) }
+        : {}),
+    })
+  }
+
+  const activeTracks = activeComp ? activeComp.tracks : rootTracks
+  const activeItems = activeComp ? activeComp.items : rootItems
+  const activeTransitions = activeComp ? activeComp.transitions : rootTransitions
+  const activeKeyframes = activeComp ? activeComp.keyframes : rootKeyframes
 
   useItemsStore.getState().setTracks(activeTracks)
   useItemsStore.getState().setItems(activeItems)
