@@ -210,9 +210,9 @@ impl Session {
         let mut touched_scopes = Vec::new();
         let mut deleted_comp_ids = Vec::new();
         collect_command_scopes(&cmd, &undo_op, &mut touched_scopes, &mut deleted_comp_ids);
+        let preserved_comp_states = self.record_preserved_comp_states(&undo_op, &comp_key);
         let scope_prev_revs = self.advance_direct_scope_revisions(&cmd, &comp_key, self.revision);
         let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
-        let preserved_undo_depths = self.record_preserved_undo_depths(&undo_op, &comp_key);
         let pair = InversePair {
             undo: undo_op,
             cmd_replay: cmd,
@@ -220,7 +220,7 @@ impl Session {
             old_shadow_removals,
             old_ui_meta,
             stashed_comp_stacks: stashed,
-            preserved_undo_depths,
+            preserved_comp_states,
             redo_state: None,
             applied_revision: self.revision,
             scope_prev_revs,
@@ -243,15 +243,24 @@ impl Session {
             .ok_or(SessionError::EmptyStack)?;
         let mut removed_comps = Vec::new();
         collect_undo_removed_compositions(&pair.undo, &mut removed_comps);
+        let pre_undo_own_rev = self.scope_rev(&comp_key);
         for (scope, _) in &pair.scope_prev_revs {
+            if scope
+                .as_deref()
+                .is_some_and(|cid| !self.project.compositions.contains_key(cid))
+            {
+                continue;
+            }
             let actual_rev = self.scope_rev(scope);
             if actual_rev != pair.applied_revision {
                 let caused_by_removed_comp = scope == &comp_key
-                    && removed_comps.iter().any(|cid| {
-                        self.undo_stacks.get(&Some(cid.clone())).is_some_and(|st| {
-                            st.iter().any(|entry| entry.applied_revision == actual_rev)
-                        })
-                    });
+                    && !removed_comps.is_empty()
+                    && self.is_rev_chain_only_from_comps(
+                        scope,
+                        actual_rev,
+                        pair.applied_revision,
+                        &removed_comps,
+                    );
                 if !caused_by_removed_comp {
                     self.undo_stacks
                         .entry(comp_key)
@@ -322,18 +331,21 @@ impl Session {
                 if !removed {
                     snap.extension_overlays = ExtensionOverlayMap::default();
                 }
-                let keep_depth = if removed {
-                    0
+                let (keep_depth, keep_scope_rev) = if removed {
+                    (0, 0)
                 } else {
-                    pair.preserved_undo_depths
+                    pair.preserved_comp_states
                         .iter()
-                        .find(|(id, _)| id == &snap.id)
-                        .map_or(0, |(_, depth)| *depth)
+                        .find(|(id, _, _)| id == &snap.id)
+                        .map_or((0, 0), |(_, depth, rev)| (*depth, *rev))
                 };
-                split_targets.push((snap.id.clone(), keep_depth));
+                split_targets.push((snap.id.clone(), keep_depth, keep_scope_rev));
                 redo_state.compositions.push(snap);
             }
             redo_state.comp_stacks = self.take_comp_stacks_from(&split_targets, &comp_key);
+        }
+        if pre_undo_own_rev != pair.applied_revision {
+            redo_state.restored_own_scope_rev = Some(pre_undo_own_rev);
         }
         if let Some(before_shadow) = shadow_before_undo {
             redo_state.shadow_removals = self.shadow_removals.diff_to_revert(&before_shadow);
@@ -341,6 +353,7 @@ impl Session {
         pair.redo_state = if !redo_state.compositions.is_empty()
             || !redo_state.shadow_removals.is_empty()
             || !redo_state.comp_stacks.is_empty()
+            || redo_state.restored_own_scope_rev.is_some()
         {
             Some(Box::new(redo_state))
         } else {
@@ -451,7 +464,10 @@ impl Session {
             &mut touched_scopes,
             &mut deleted_comp_ids,
         );
-        let preserved_undo_depths = self.record_preserved_undo_depths(&undo_op, &comp_key);
+        let preserved_comp_states = self.record_preserved_comp_states(&undo_op, &comp_key);
+        let scope_token = pair.applied_revision;
+        let scope_prev_revs =
+            self.advance_direct_scope_revisions(&pair.cmd_replay, &comp_key, scope_token);
         let stashed = self.take_comp_stacks(&deleted_comp_ids, &comp_key);
         for scope in touched_scopes {
             if scope != comp_key
@@ -464,14 +480,14 @@ impl Session {
         }
         if let Some(rs) = pair.redo_state {
             self.restore_comp_stacks(rs.comp_stacks, &comp_key);
+            if let Some(own_rev) = rs.restored_own_scope_rev {
+                self.set_scope_rev(comp_key.clone(), own_rev);
+            }
         }
 
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
-        let scope_token = pair.applied_revision;
-        let scope_prev_revs =
-            self.advance_direct_scope_revisions(&pair.cmd_replay, &comp_key, scope_token);
         let next_pair = InversePair {
             undo: undo_op,
             cmd_replay: pair.cmd_replay,
@@ -479,7 +495,7 @@ impl Session {
             old_shadow_removals,
             old_ui_meta,
             stashed_comp_stacks: stashed,
-            preserved_undo_depths,
+            preserved_comp_states,
             redo_state: None,
             applied_revision: scope_token,
             scope_prev_revs,
@@ -500,13 +516,43 @@ impl Session {
         }
     }
 
-    fn sync_scope_rev_from_stack(&mut self, key: &Option<String>) {
-        let top_rev = self
-            .undo_stacks
-            .get(key)
-            .and_then(|s| s.last())
-            .map_or(0, |pair| pair.applied_revision);
-        self.set_scope_rev(key.clone(), top_rev);
+    fn is_rev_chain_only_from_comps(
+        &self,
+        scope: &Option<String>,
+        mut cur_rev: u64,
+        target_rev: u64,
+        allowed_comps: &[String],
+    ) -> bool {
+        let max_hops = self
+            .max_history
+            .saturating_mul(allowed_comps.len().max(1))
+            .saturating_add(1);
+        for _ in 0..max_hops {
+            if cur_rev == target_rev {
+                return true;
+            }
+            let prev = allowed_comps.iter().find_map(|cid| {
+                self.undo_stacks
+                    .get(&Some(cid.clone()))?
+                    .iter()
+                    .find_map(|entry| {
+                        (entry.applied_revision == cur_rev)
+                            .then(|| {
+                                entry
+                                    .scope_prev_revs
+                                    .iter()
+                                    .find(|(s, _)| s == scope)
+                                    .map(|(_, prev_rev)| *prev_rev)
+                            })
+                            .flatten()
+                    })
+            });
+            let Some(next_rev) = prev else {
+                return false;
+            };
+            cur_rev = next_rev;
+        }
+        cur_rev == target_rev
     }
 
     fn advance_direct_scope_revisions(
@@ -542,11 +588,11 @@ impl Session {
         Ok(())
     }
 
-    fn record_preserved_undo_depths(
+    fn record_preserved_comp_states(
         &self,
         undo_op: &InverseOp,
         active_key: &Option<String>,
-    ) -> Vec<(String, usize)> {
+    ) -> Vec<(String, usize, u64)> {
         let mut existing = Vec::new();
         collect_existing_replaced_compositions(undo_op, &mut existing);
         existing
@@ -557,7 +603,8 @@ impl Session {
                     return None;
                 }
                 let depth = self.undo_stacks.get(&key).map_or(0, Vec::len);
-                (depth > 0).then_some((cid, depth))
+                let scope_rev = self.scope_rev(&key);
+                (depth > 0 || scope_rev != 0).then_some((cid, depth, scope_rev))
             })
             .collect()
     }
@@ -567,17 +614,18 @@ impl Session {
         comp_ids: &[String],
         active_key: &Option<String>,
     ) -> Vec<CompStackSnapshot> {
-        let targets: Vec<(String, usize)> = comp_ids.iter().map(|id| (id.clone(), 0)).collect();
+        let targets: Vec<(String, usize, u64)> =
+            comp_ids.iter().map(|id| (id.clone(), 0, 0)).collect();
         self.take_comp_stacks_from(&targets, active_key)
     }
 
     fn take_comp_stacks_from(
         &mut self,
-        targets: &[(String, usize)],
+        targets: &[(String, usize, u64)],
         active_key: &Option<String>,
     ) -> Vec<CompStackSnapshot> {
         let mut out = Vec::new();
-        for (cid, keep_depth) in targets {
+        for (cid, keep_depth, keep_scope_rev) in targets {
             let key = Some(cid.clone());
             if &key == active_key {
                 continue;
@@ -596,7 +644,7 @@ impl Session {
                 Vec::new()
             };
             let redo = self.redo_stacks.remove(&key).unwrap_or_default();
-            self.sync_scope_rev_from_stack(&key);
+            self.set_scope_rev(key, *keep_scope_rev);
             if !undo.is_empty() || !redo.is_empty() || saved_scope_rev != 0 {
                 out.push(CompStackSnapshot {
                     id: cid.clone(),

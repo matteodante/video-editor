@@ -634,6 +634,7 @@ pub(crate) struct RedoCompositionState {
     pub compositions: Vec<RedoCompositionSnapshot>,
     pub shadow_removals: crate::project::io::ShadowRemovalDiff,
     pub comp_stacks: Vec<CompStackSnapshot>,
+    pub restored_own_scope_rev: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -644,7 +645,7 @@ pub(crate) struct InversePair {
     pub old_shadow_removals: crate::project::io::ShadowRemovalDiff,
     pub old_ui_meta: Option<Box<crate::ui_meta::UiMetaDiff>>,
     pub stashed_comp_stacks: Vec<CompStackSnapshot>,
-    pub preserved_undo_depths: Vec<(String, usize)>,
+    pub preserved_comp_states: Vec<(String, usize, u64)>,
     pub redo_state: Option<Box<RedoCompositionState>>,
     pub applied_revision: u64,
     pub scope_prev_revs: Vec<(Option<String>, u64)>,

@@ -2193,4 +2193,367 @@ fn cross_scope_history_handles_delete_restore_out_of_order_refusal_and_full_undo
     s_rev.redo(None).expect("redo root move");
     s_rev.redo(Some("c1")).expect("redo motion 0.5x");
     assert_eq!(s_rev.project().compositions["c1"].duration_in_frames, 400);
+
+    let nested_doc = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-nested-del",
+        "name": "NestedDel",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+            "items": [
+                {
+                    "id": "w1",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 100,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 100,
+                    "sourceFps": 30,
+                    "speed": 1
+                }
+            ],
+            "compositions": [
+                {
+                    "id": "c1",
+                    "name": "Outer",
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "durationInFrames": 100,
+                    "tracks": [{ "id": "ct1", "order": 0, "visible": true }],
+                    "items": [
+                        {
+                            "id": "w2",
+                            "type": "composition",
+                            "trackId": "ct1",
+                            "from": 0,
+                            "durationInFrames": 100,
+                            "compositionId": "c2",
+                            "compositionWidth": 1280,
+                            "compositionHeight": 720,
+                            "sourceStart": 0,
+                            "sourceDuration": 100,
+                            "sourceFps": 30,
+                            "speed": 1
+                        }
+                    ]
+                },
+                {
+                    "id": "c2",
+                    "name": "Inner",
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "durationInFrames": 100,
+                    "tracks": [{ "id": "ct2", "order": 0, "visible": true }],
+                    "items": [
+                        {
+                            "id": "v2",
+                            "type": "image",
+                            "trackId": "ct2",
+                            "from": 0,
+                            "durationInFrames": 100,
+                            "mediaId": "m2"
+                        }
+                    ]
+                }
+            ]
+        }
+    }"#;
+    let mut s_nested = Session::from_json(nested_doc, 1).expect("parse nested");
+    s_nested
+        .apply(
+            Command::Batch {
+                composition_id: None,
+                cross_scope: true,
+                commands: vec![
+                    Command::RemoveItems {
+                        composition_id: None,
+                        item_ids: vec!["w1".into()],
+                        repair_transitions: false,
+                    },
+                    Command::RemoveItems {
+                        composition_id: Some("c1".into()),
+                        item_ids: vec!["w2".into()],
+                        repair_transitions: false,
+                    },
+                    Command::DeleteComposition {
+                        composition_id: None,
+                        id: "c1".into(),
+                    },
+                    Command::DeleteComposition {
+                        composition_id: None,
+                        id: "c2".into(),
+                    },
+                ],
+            },
+            None,
+        )
+        .expect("delete nested comps");
+    s_nested.undo(None).expect("undo nested comp delete");
+    assert!(s_nested.project().compositions.contains_key("c1"));
+    assert!(s_nested.project().compositions.contains_key("c2"));
+    s_nested.redo(None).expect("redo nested comp delete");
+    s_nested.undo(None).expect("second undo nested comp delete");
+    assert!(s_nested.project().compositions.contains_key("c1"));
+
+    let two_comp_doc = r#"{
+        "schemaVersion": "2.1",
+        "id": "p-two-comps",
+        "name": "TwoComps",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "visible": true }],
+            "items": [
+                {
+                    "id": "orig-v",
+                    "type": "video",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "mediaId": "m1",
+                    "sourceStart": 0,
+                    "sourceEnd": 200,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                },
+                {
+                    "id": "w2",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 200,
+                    "durationInFrames": 200,
+                    "compositionId": "c2",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                }
+            ],
+            "compositions": [
+                {
+                    "id": "c2",
+                    "name": "Comp 2",
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "durationInFrames": 200,
+                    "tracks": [{ "id": "ct2", "order": 0, "visible": true }],
+                    "items": [
+                        {
+                            "id": "iv2",
+                            "type": "video",
+                            "trackId": "ct2",
+                            "from": 0,
+                            "durationInFrames": 200,
+                            "mediaId": "m2",
+                            "sourceStart": 0,
+                            "sourceEnd": 200,
+                            "sourceDuration": 200,
+                            "sourceFps": 30,
+                            "speed": 1
+                        }
+                    ]
+                }
+            ]
+        }
+    }"#;
+    let precomp_c1 = Command::Batch {
+        composition_id: None,
+        cross_scope: false,
+        commands: vec![
+            Command::UpsertComposition {
+                composition_id: None,
+                composition_json: r#"{
+                    "id": "c1",
+                    "name": "Comp 1",
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "durationInFrames": 200,
+                    "tracks": [{ "id": "ct1", "order": 0, "visible": true }],
+                    "items": [
+                        {
+                            "id": "iv1",
+                            "type": "video",
+                            "trackId": "ct1",
+                            "from": 0,
+                            "durationInFrames": 200,
+                            "mediaId": "m1",
+                            "sourceStart": 0,
+                            "sourceEnd": 200,
+                            "sourceDuration": 200,
+                            "sourceFps": 30,
+                            "speed": 1
+                        }
+                    ]
+                }"#
+                .into(),
+            },
+            Command::RemoveItems {
+                composition_id: None,
+                item_ids: vec!["orig-v".into()],
+                repair_transitions: false,
+            },
+            Command::InsertItems {
+                composition_id: None,
+                items_json: r#"[{
+                    "id": "w1",
+                    "type": "composition",
+                    "trackId": "t0",
+                    "from": 0,
+                    "durationInFrames": 200,
+                    "compositionId": "c1",
+                    "compositionWidth": 1280,
+                    "compositionHeight": 720,
+                    "sourceStart": 0,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 1
+                }]"#
+                .into(),
+                repair_transitions: false,
+            },
+        ],
+    };
+    let motion_speed_batch =
+        |comp: &str, inner: &str, wrapper: &str, dur: i64, speed: f64| Command::Batch {
+            composition_id: Some(comp.into()),
+            cross_scope: true,
+            commands: vec![
+                Command::RateStretch {
+                    composition_id: Some(comp.into()),
+                    targets: vec![editor_core::commands::RateStretchTarget {
+                        item_id: inner.into(),
+                        new_from: 0,
+                        new_duration: dur,
+                        new_speed: speed,
+                        linked_item_ids: Some(vec![]),
+                        keep_speed_curve: false,
+                    }],
+                    ripple_mode: editor_core::commands::RateStretchRippleMode::Always,
+                    locked_track_ids: vec![],
+                },
+                Command::UpdateComposition {
+                    composition_id: Some(comp.into()),
+                    id: comp.into(),
+                    duration_in_frames: Some(dur),
+                    width: None,
+                    height: None,
+                    fps: None,
+                    background: None,
+                },
+                Command::PatchItems {
+                    composition_id: None,
+                    patches_json: format!(
+                        r#"[{{"id":"{wrapper}","durationInFrames":{dur},"sourceDuration":{dur}}}]"#
+                    ),
+                    repair_transitions: false,
+                },
+            ],
+        };
+
+    let mut s_chain = Session::from_json(two_comp_doc, 1).expect("parse s_chain");
+    s_chain.apply(precomp_c1.clone(), None).expect("precomp c1");
+    s_chain
+        .apply(motion_speed_batch("c2", "iv2", "w2", 100, 2.0), None)
+        .expect("motion c2");
+    s_chain
+        .apply(motion_speed_batch("c1", "iv1", "w1", 100, 2.0), None)
+        .expect("motion c1");
+    assert!(
+        s_chain.undo(None).is_err(),
+        "precomp c1 undo must be refused when c2 also modified root in between"
+    );
+    s_chain.undo(Some("c1")).expect("undo c1 first");
+    s_chain.undo(Some("c2")).expect("undo c2 second");
+    s_chain.undo(None).expect("undo precomp c1 last");
+
+    let mut s_redo_motion = Session::from_json(two_comp_doc, 1).expect("parse s_redo_motion");
+    s_redo_motion.apply(precomp_c1, None).expect("precomp c1");
+    s_redo_motion
+        .apply(motion_speed_batch("c1", "iv1", "w1", 133, 1.5), None)
+        .expect("motion 1.5x");
+    s_redo_motion.undo(None).expect("undo precomp c1");
+    s_redo_motion.redo(None).expect("redo precomp c1");
+    s_redo_motion
+        .undo(Some("c1"))
+        .expect("undo motion 1.5x after redoing precomp c1");
+    assert_eq!(
+        s_redo_motion.project().compositions["c1"].duration_in_frames,
+        200
+    );
+    s_redo_motion
+        .undo(None)
+        .expect("undo precomp c1 after undoing motion 1.5x");
+
+    let upsert_c1 = Command::UpsertComposition {
+        composition_id: None,
+        composition_json: r#"{
+            "id": "c1",
+            "name": "Comp 1 Updated",
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "durationInFrames": 100,
+            "tracks": [{ "id": "ct0", "order": 0, "visible": true }],
+            "items": [
+                {
+                    "id": "inner-v",
+                    "type": "video",
+                    "trackId": "ct0",
+                    "from": 0,
+                    "durationInFrames": 100,
+                    "mediaId": "m-inner",
+                    "sourceStart": 0,
+                    "sourceEnd": 200,
+                    "sourceDuration": 200,
+                    "sourceFps": 30,
+                    "speed": 2
+                }
+            ]
+        }"#
+        .into(),
+    };
+    let mut s_upsert0 = Session::from_json(doc, 1).expect("parse s_upsert0");
+    s_upsert0
+        .apply(edit_2x_batch.clone(), None)
+        .expect("edit 2x");
+    s_upsert0
+        .apply(upsert_c1.clone(), None)
+        .expect("upsert c1 keep_depth=0");
+    s_upsert0.undo(None).expect("undo upsert c1");
+    s_upsert0
+        .undo(None)
+        .expect("undo edit 2x after upsert undo (keep_depth=0)");
+
+    let mut s_upsert1 = Session::from_json(doc, 1).expect("parse s_upsert1");
+    s_upsert1
+        .apply(
+            Command::MoveItem {
+                composition_id: Some("c1".into()),
+                item_id: "inner-v".into(),
+                new_from: 5,
+                new_track_id: None,
+            },
+            None,
+        )
+        .expect("motion edit before upsert");
+    s_upsert1.apply(edit_2x_batch, None).expect("edit 2x");
+    s_upsert1
+        .apply(upsert_c1, None)
+        .expect("upsert c1 keep_depth=1");
+    s_upsert1.undo(None).expect("undo upsert c1");
+    s_upsert1
+        .undo(None)
+        .expect("undo edit 2x after upsert undo (keep_depth=1)");
+    s_upsert1.undo(Some("c1")).expect("undo motion edit");
 }
