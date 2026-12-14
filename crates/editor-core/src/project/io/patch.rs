@@ -10,6 +10,7 @@ use super::write::project_to_value;
 use crate::audio::mixer::Routing;
 use crate::keyframes::ItemKeyframes;
 use crate::template::ControlValue;
+use crate::ui_meta::{apply_map_diff, diff_map, timeline_ref};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -489,32 +490,30 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
 
     match old {
         Some(prev) => {
-            let item_ids = |t: &Timeline| -> Vec<String> {
-                t.layers
-                    .iter()
-                    .map(|l| &l.id)
-                    .chain(t.audio.iter().map(|a| &a.id))
-                    .chain(t.masks.iter().map(|m| &m.id))
-                    .chain(t.controllers.iter().map(|c| &c.id))
-                    .chain(t.adjustments.iter().map(|a| &a.id))
-                    .chain(t.cameras.iter().map(|c| &c.id))
-                    .chain(t.lights.iter().map(|l| &l.id))
-                    .cloned()
-                    .collect()
-            };
-            let before: HashSet<String> = item_ids(prev).into_iter().collect();
+            let before: HashSet<&str> = prev
+                .layers
+                .iter()
+                .map(|l| l.id.as_str())
+                .chain(prev.audio.iter().map(|a| a.id.as_str()))
+                .chain(prev.masks.iter().map(|m| m.id.as_str()))
+                .chain(prev.controllers.iter().map(|c| c.id.as_str()))
+                .chain(prev.adjustments.iter().map(|a| a.id.as_str()))
+                .chain(prev.cameras.iter().map(|c| c.id.as_str()))
+                .chain(prev.lights.iter().map(|l| l.id.as_str()))
+                .collect();
             let next_ids: Vec<String> = layers
                 .iter()
-                .map(|l| &l.id)
-                .chain(audio.iter().map(|a| &a.id))
-                .chain(masks.iter().map(|m| &m.id))
-                .chain(controllers.iter().map(|c| &c.id))
-                .chain(adjustments.iter().map(|a| &a.id))
-                .chain(cameras.iter().map(|c| &c.id))
-                .chain(lights.iter().map(|l| &l.id))
-                .cloned()
+                .map(|l| l.id.as_str())
+                .chain(audio.iter().map(|a| a.id.as_str()))
+                .chain(masks.iter().map(|m| m.id.as_str()))
+                .chain(controllers.iter().map(|c| c.id.as_str()))
+                .chain(adjustments.iter().map(|a| a.id.as_str()))
+                .chain(cameras.iter().map(|c| c.id.as_str()))
+                .chain(lights.iter().map(|l| l.id.as_str()))
+                .filter(|id| before.contains(id))
+                .map(str::to_owned)
                 .collect();
-            for id in next_ids.into_iter().filter(|id| before.contains(id)) {
+            for id in next_ids {
                 let prev_controls = prev
                     .keyframes
                     .get(&id)
@@ -857,6 +856,10 @@ pub fn saved_project_json(
             serde_json::from_str(editor).map_err(|e| format!("parse ui metadata json: {e}"))?;
         merge_non_engine_metadata_overlay(&mut out, &editor);
     }
+    finalize_saved_project_json(out, revision)
+}
+
+pub(super) fn finalize_saved_project_json(mut out: Value, revision: u64) -> Result<String, String> {
     if let Some(obj) = out.as_object_mut() {
         obj.insert("revision".into(), json!(revision));
     }
@@ -1096,11 +1099,7 @@ fn merge_keyed_array(
 /// Deep-merges non-engine `shadowRemoval` fields (`mark`, `pending`, extra fields on `pieces` and
 /// `ranges`, and any future unknown keys) from `prior_val` into `out_obj["shadowRemoval"]` while
 /// keeping engine-owned `pieces`/`ranges` structure intact.
-pub(crate) fn merge_shadow_removal(
-    out_obj: &mut Map<String, Value>,
-    prior_val: &Value,
-    overwrite_ui: bool,
-) {
+fn merge_shadow_removal(out_obj: &mut Map<String, Value>, prior_val: &Value, overwrite_ui: bool) {
     if prior_val.is_null() {
         if overwrite_ui {
             let empty_engine = out_obj
@@ -1295,31 +1294,13 @@ impl ShadowRemovalMap {
     /// Computes the minimal per-key diff needed to revert `self` back to `before`.
     pub(crate) fn diff_to_revert(&self, before: &Self) -> ShadowRemovalDiff {
         let mut entries = Vec::new();
-        for (key, old_val) in &before.0 {
-            if self.0.get(key) != Some(old_val) {
-                entries.push((key.clone(), Some(old_val.clone())));
-            }
-        }
-        for key in self.0.keys() {
-            if !before.0.contains_key(key) {
-                entries.push((key.clone(), None));
-            }
-        }
+        diff_map(&self.0, &before.0, &mut entries);
         ShadowRemovalDiff(entries)
     }
 
     /// Replays a per-key diff onto `self`, touching only the recorded keys.
     pub(crate) fn apply_diff(&mut self, diff: &ShadowRemovalDiff) {
-        for (key, val) in &diff.0 {
-            match val {
-                Some(v) => {
-                    self.0.insert(key.clone(), v.clone());
-                }
-                None => {
-                    self.0.remove(key);
-                }
-            }
-        }
+        apply_map_diff(&mut self.0, &diff.0);
     }
 
     pub(crate) fn clone_for_split(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
@@ -1371,12 +1352,8 @@ impl ShadowRemovalMap {
     }
 
     pub(crate) fn inherit_by_origin(&mut self, comp_id: Option<&str>, project: &Project) {
-        let tl = match comp_id {
-            Some(cid) => match project.compositions.get(cid) {
-                Some(comp) => &comp.timeline,
-                None => return,
-            },
-            None => &project.timeline,
+        let Some(tl) = timeline_ref(project, comp_id) else {
+            return;
         };
         let comp_key = comp_id.map(str::to_owned);
         // Map surviving origin_id -> existing shadowRemoval entry in this timeline.
@@ -1408,44 +1385,16 @@ impl ShadowRemovalMap {
 
     pub(crate) fn prune_missing(&mut self, project: &Project) {
         self.0.retain(|(comp_id, item_id), _| {
-            let tl = match comp_id.as_deref() {
-                Some(cid) => match project.compositions.get(cid) {
-                    Some(comp) => &comp.timeline,
-                    None => return false,
-                },
-                None => &project.timeline,
-            };
-            tl.layers.iter().any(|l| {
-                l.id == *item_id && matches!(l.content, crate::project::Content::Video { .. })
+            timeline_ref(project, comp_id.as_deref()).is_some_and(|tl| {
+                tl.layers.iter().any(|l| {
+                    l.id == *item_id && matches!(l.content, crate::project::Content::Video { .. })
+                })
             })
         });
     }
 
     pub(crate) fn update_from_items_json(&mut self, comp_id: Option<&str>, items_json: &str) {
-        let Ok(val) = serde_json::from_str::<Value>(items_json) else {
-            return;
-        };
-        let Some(list) = val.as_array() else {
-            return;
-        };
-        let comp_key = comp_id.map(str::to_owned);
-        for entry in list {
-            let Some(obj) = entry.as_object() else {
-                continue;
-            };
-            let Some(id) = obj.get("id").and_then(Value::as_str) else {
-                continue;
-            };
-            let key = (comp_key.clone(), id.to_owned());
-            match obj.get("shadowRemoval").filter(|v| !v.is_null()) {
-                Some(sr) => {
-                    self.0.insert(key, sr.clone());
-                }
-                None => {
-                    self.0.remove(&key);
-                }
-            }
-        }
+        self.update_from_json_array(comp_id, items_json, true);
     }
 
     pub(crate) fn update_from_patch_items_json(
@@ -1453,7 +1402,16 @@ impl ShadowRemovalMap {
         comp_id: Option<&str>,
         patches_json: &str,
     ) {
-        let Ok(val) = serde_json::from_str::<Value>(patches_json) else {
+        self.update_from_json_array(comp_id, patches_json, false);
+    }
+
+    fn update_from_json_array(
+        &mut self,
+        comp_id: Option<&str>,
+        raw_json: &str,
+        clear_when_absent: bool,
+    ) {
+        let Ok(val) = serde_json::from_str::<Value>(raw_json) else {
             return;
         };
         let Some(list) = val.as_array() else {
@@ -1467,15 +1425,18 @@ impl ShadowRemovalMap {
             let Some(id) = obj.get("id").and_then(Value::as_str) else {
                 continue;
             };
-            // Only update or remove shadowRemoval when the patch explicitly mentions it.
-            let Some(sr_val) = obj.get("shadowRemoval") else {
-                continue;
-            };
             let key = (comp_key.clone(), id.to_owned());
-            if sr_val.is_null() {
-                self.0.remove(&key);
-            } else {
-                self.0.insert(key, sr_val.clone());
+            match obj.get("shadowRemoval") {
+                Some(sr) if !sr.is_null() => {
+                    self.0.insert(key, sr.clone());
+                }
+                Some(_) => {
+                    self.0.remove(&key);
+                }
+                None if clear_when_absent => {
+                    self.0.remove(&key);
+                }
+                None => {}
             }
         }
     }

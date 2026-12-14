@@ -919,7 +919,6 @@ impl TextPainter {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn fullscreen(
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,

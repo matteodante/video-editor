@@ -1,9 +1,11 @@
 //! The editorial commands' JSON interchange: the documented wire shapes (snake_case and camelCase) parse,
 //! round-trip, and sit in the command catalog.
 
+use std::collections::BTreeMap;
+
 use super::tests::{Edit, image_source, roll};
 use super::*;
-use crate::commands::{COMMAND_CATALOG, normalize_command_json};
+use crate::commands::{COMMAND_CATALOG, Command, normalize_command_json};
 
 #[test]
 fn commands_read_their_documented_json_and_round_trip() {

@@ -417,16 +417,12 @@ pub(super) fn apply_inverse(
             tl.keyframes.remove(item_id);
         }
     }
-    Ok(SessionDelta {
-        revision: 0,
-        command: delta_command.to_owned(),
-        composition_id: composition_id.clone(),
-        changes: vec![ChangeKind::Keyframes],
-        affected_item_ids: vec![item_id.clone()],
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    })
+    Ok(SessionDelta::with_changes(
+        delta_command,
+        composition_id.clone(),
+        vec![ChangeKind::Keyframes],
+        vec![item_id.clone()],
+    ))
 }
 
 pub(super) fn parse_easing(name: &str) -> Result<Easing, SessionError> {
@@ -480,6 +476,3 @@ fn to_property_value(
         },
     }
 }
-
-#[allow(dead_code)]
-fn _touch(_: ItemKeyframes) {}

@@ -145,7 +145,6 @@ pub(super) fn clamp_slide_delta(
 /// Inclusive `(min_delta, max_delta)` range a `slideTrim` commit accepts for `item_id` and its
 /// `linked_item_ids`, using the exact same neighbour, media, continuity-slip, transition, and
 /// keyframe clamping as `slideTrim`.
-#[allow(clippy::too_many_arguments)]
 pub fn slide_preview_bounds(
     project: &Project,
     composition_id: Option<&str>,

@@ -50,10 +50,6 @@ pub use text::{
 pub use track::{PointTrackBindTarget, PointTrackSource};
 pub use transcript::SourceRangeCutTarget;
 
-fn default_camera_solve_timeline_frames() -> bool {
-    true
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Command {
@@ -951,7 +947,7 @@ pub enum Command {
         keyframes: Vec<camera_track::SolvedCameraKeyframe>,
         #[serde(default)]
         spawn_target: Option<Box<camera_track::GroundPlaneSpawnSpec>>,
-        #[serde(default = "default_camera_solve_timeline_frames")]
+        #[serde(default = "default_true")]
         timeline_frames: bool,
     },
     CreateMulticamSequence {
@@ -1023,7 +1019,30 @@ pub(crate) fn parse_property_id(name: &str) -> Result<PropertyId, SessionError> 
     })
 }
 
-fn default_true() -> bool {
+pub(in crate::commands) fn invalid(reason: impl Into<String>) -> SessionError {
+    SessionError::Invalid {
+        reason: reason.into(),
+    }
+}
+
+pub(in crate::commands) fn not_found(what: impl Into<String>) -> SessionError {
+    SessionError::NotFound { what: what.into() }
+}
+
+pub(in crate::commands) fn check_floats_finite(
+    vals: &[f64],
+    field: &str,
+) -> Result<(), SessionError> {
+    if vals.iter().all(|x| x.is_finite()) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "`{field}` must contain only finite numbers"
+        )))
+    }
+}
+
+pub(in crate::commands) fn default_true() -> bool {
     true
 }
 

@@ -52,18 +52,17 @@ pub(crate) use transitions::NleUndo;
 pub(super) use transitions::{repair_cut_transitions, repair_timeline_transitions};
 pub(super) use window::retime_video;
 
-#[allow(unused_imports)]
-use draft::*;
-#[allow(unused_imports)]
-use plans::*;
-#[allow(unused_imports)]
-use slide::*;
-#[allow(unused_imports)]
-use transitions::*;
-#[allow(unused_imports)]
-use types::*;
-#[allow(unused_imports)]
-use window::*;
+use draft::{
+    IdAlloc, effective_linked_items, effective_locked_tracks, effective_origin_ids,
+    effective_roll_pairs, effective_sync_locked_tracks, item_track,
+};
+use plans::{
+    EdgeTrimRequest, EditMode, MemberRequest, RippleRequest, RollRequest, SplitItemsRequest,
+    plan_edge_trim, plan_edit, plan_ripple, plan_roll, plan_slip, plan_split_items,
+};
+use slide::plan_slide;
+use transitions::commit;
+use types::{Ctx, invalid, not_found, rate_of};
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -242,19 +241,7 @@ pub(super) fn exec(
             ..
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
-            let linked = match linked_item_ids {
-                Some(explicit) => {
-                    let mut out = Vec::with_capacity(explicit.len());
-                    for id in explicit {
-                        let track = item_track(tl, id)?;
-                        if !locked.iter().any(|l| l == &track) {
-                            out.push(id.clone());
-                        }
-                    }
-                    out
-                }
-                None => effective_linked_items(tl, item_id, &[], &locked, true),
-            };
+            let linked = resolve_linked_items(tl, item_id, linked_item_ids.as_deref(), &locked)?;
             plan_edge_trim(
                 tl,
                 &EdgeTrimRequest {
@@ -333,19 +320,7 @@ pub(super) fn exec(
             ..
         } => {
             let locked = effective_locked_tracks(tl, locked_track_ids);
-            let linked = match linked_item_ids {
-                Some(explicit) => {
-                    let mut out = Vec::with_capacity(explicit.len());
-                    for id in explicit {
-                        let track = item_track(tl, id)?;
-                        if !locked.iter().any(|l| l == &track) {
-                            out.push(id.clone());
-                        }
-                    }
-                    out
-                }
-                None => effective_linked_items(tl, item_id, &[], &locked, true),
-            };
+            let linked = resolve_linked_items(tl, item_id, linked_item_ids.as_deref(), &locked)?;
             editorial::plan_set_speed_curve(
                 tl,
                 &editorial::SetSpeedCurveRequest {
@@ -418,6 +393,27 @@ pub(super) fn exec(
     })
 }
 
+fn resolve_linked_items(
+    tl: &crate::project::Timeline,
+    item_id: &str,
+    linked_item_ids: Option<&[String]>,
+    locked: &[String],
+) -> Result<Vec<String>, SessionError> {
+    match linked_item_ids {
+        Some(explicit) => {
+            let mut out = Vec::with_capacity(explicit.len());
+            for id in explicit {
+                let track = item_track(tl, id)?;
+                if !locked.iter().any(|l| l == &track) {
+                    out.push(id.clone());
+                }
+            }
+            Ok(out)
+        }
+        None => Ok(effective_linked_items(tl, item_id, &[], locked, true)),
+    }
+}
+
 pub(super) fn apply_inverse(
     project: &mut Project,
     inv: &InverseOp,
@@ -433,16 +429,7 @@ pub(super) fn apply_inverse(
     let tl = timeline_mut(project, composition_id.as_deref())?;
     undo.restore(tl);
     recompute_timeline_derived(tl);
-    let mut delta = SessionDelta {
-        revision: 0,
-        command: delta_command.to_owned(),
-        composition_id: composition_id.clone(),
-        changes: Vec::new(),
-        affected_item_ids: Vec::new(),
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    };
+    let mut delta = SessionDelta::for_command(delta_command, composition_id.clone());
     undo.fill(&mut delta);
     Ok(delta)
 }

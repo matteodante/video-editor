@@ -1,7 +1,9 @@
 //! Atomic undoable Session commands that bake 2D Point, 4-Corner Planar, and Mask tracking
 //! curves directly into `PropertyRegistry` keyframes, `CornerPin`, and `MaskLayer` paths.
 
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, default_true, timeline_mut,
+};
 use crate::graph::Control;
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
 use crate::pin::CornerPin;
@@ -15,10 +17,6 @@ use crate::transforms::resolve_transform;
 use editor_types::layer::PathVertex;
 use editor_types::property::{ExpressionControlKind, PropertyId, PropertyValue};
 use serde::{Deserialize, Serialize};
-
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "camelCase")]
@@ -849,16 +847,12 @@ pub(super) fn apply_inverse(
         mask.shape = old_shape.clone();
         changes.push(ChangeKind::Effects);
     }
-    Ok(SessionDelta {
-        revision: 0,
-        command: delta_command.to_owned(),
-        composition_id: snap.composition_id.clone(),
+    Ok(SessionDelta::with_changes(
+        delta_command,
+        snap.composition_id.clone(),
         changes,
-        affected_item_ids: vec![snap.item_id.clone()],
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    })
+        vec![snap.item_id.clone()],
+    ))
 }
 
 #[cfg(test)]

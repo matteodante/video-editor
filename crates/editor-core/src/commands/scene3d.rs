@@ -1,6 +1,8 @@
 //! Undoable 2.5D / 3D scene commands (`setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `addNull3d`).
 
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
+};
 use crate::project::{
     AutoOrientMode, Camera3D, CameraDepthOfField, CameraNodeMode, Content, Layer, Project,
     Transform3D,
@@ -109,13 +111,7 @@ pub(crate) enum Scene3dUndo {
 }
 
 fn check_vec3_finite(v: [f64; 3], field: &str) -> Result<(), SessionError> {
-    if v.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(SessionError::Invalid {
-            reason: format!("`{field}` must contain only finite numbers"),
-        })
-    }
+    check_floats_finite(&v, field)
 }
 
 pub(super) fn exec(
@@ -625,14 +621,13 @@ pub(super) fn apply_inverse(
             layer.transform_3d = *old_transform_3d;
             layer.collapse_transformations = *old_collapse;
             Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Transforms],
-                affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: vec![(layer.from, layer.from + layer.duration_in_frames)],
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
+                ..SessionDelta::with_changes(
+                    delta_command,
+                    composition_id.clone(),
+                    vec![ChangeKind::Transforms],
+                    vec![item_id.clone()],
+                )
             })
         }
         Scene3dUndo::RemoveAddedCamera {
@@ -644,16 +639,12 @@ pub(super) fn apply_inverse(
             tl.cameras.retain(|c| c.id != *camera_id);
             tl.keyframes.remove(camera_id);
             tl.last_end = *old_last_end;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![camera_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items],
+                vec![camera_id.clone()],
+            ))
         }
         Scene3dUndo::RestoreCamera {
             composition_id,
@@ -668,14 +659,13 @@ pub(super) fn apply_inverse(
             }
             tl.last_end = *old_last_end;
             Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Transforms],
-                affected_item_ids: vec![camera.id.clone()],
                 affected_frame_ranges: vec![(camera.from, camera.from + camera.duration_in_frames)],
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
+                ..SessionDelta::with_changes(
+                    delta_command,
+                    composition_id.clone(),
+                    vec![ChangeKind::Transforms],
+                    vec![camera.id.clone()],
+                )
             })
         }
         Scene3dUndo::RemoveAddedNull3d {
@@ -688,16 +678,12 @@ pub(super) fn apply_inverse(
             tl.keyframes.remove(item_id);
             tl.extrusions.remove(item_id);
             tl.last_end = *old_last_end;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items],
+                vec![item_id.clone()],
+            ))
         }
     }
 }

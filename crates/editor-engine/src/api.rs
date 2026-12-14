@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use editor_core::commands::{Command, SessionDelta, SessionError};
 use editor_core::journal::{
-    JournalAction, JournalEntry, decode_journal_bytes, encode_clean_journal, encode_entry,
-    encode_header, encode_redo, encode_snapshot, encode_undo, recover_journal_bytes,
+    JournalAction, decode_journal_bytes, encode_clean_journal, encode_entry, encode_header,
+    encode_redo, encode_snapshot, encode_undo, recover_journal_bytes,
 };
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project, RenderProject};
@@ -962,8 +962,6 @@ impl EngineApi {
     }
 }
 
-pub(crate) fn _journal_entry_marker(_: JournalEntry) {}
-
 fn check_expected_revision(
     existing: Option<&str>,
     expected_base_revision: Option<u64>,
@@ -1144,7 +1142,7 @@ pub fn find_divergent_journal_backup(path: &Path) -> Option<(PathBuf, u64, usize
     best.map(|(_, _, p, rev, count)| (p, rev, count))
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

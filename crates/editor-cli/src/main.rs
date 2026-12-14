@@ -1682,10 +1682,6 @@ fn read_command_spec(spec: &str) -> Result<String, CliError> {
     }
 }
 
-fn normalize_command_json(val: serde_json::Value) -> serde_json::Value {
-    editor_core::commands::normalize_command_json(val)
-}
-
 fn apply_commands_to_file(
     project_file: &Path,
     command_spec: &str,
@@ -1737,8 +1733,9 @@ fn apply_commands_to_file(
         } else {
             Some(session.revision())
         };
-        let cmd: Command = serde_json::from_value(normalize_command_json(item_val))
-            .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
+        let cmd: Command =
+            serde_json::from_value(editor_core::commands::normalize_command_json(item_val))
+                .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
         validate_cli_command_ocio_pre(&cmd)?;
         let may_change_cm = cli_command_may_change_color_management(&cmd);
         let prev_cm = may_change_cm
@@ -1761,20 +1758,13 @@ fn apply_commands_to_file(
         deltas.push(delta);
     }
 
-    let serialized = session.to_json().map_err(structured_session_error)?;
-    let mut out_val: serde_json::Value = serde_json::from_str(&serialized)
-        .map_err(|e| CliError::from(format!("parse serialized project: {e}")))?;
-    editor_core::project::merge_non_engine_metadata(&mut out_val, &input_val);
-    if let Some(out_obj) = out_val.as_object_mut() {
-        out_obj.insert("revision".into(), serde_json::json!(session.revision()));
-    }
+    let formatted = session
+        .saved_project_json(Some(&raw_project), None)
+        .map_err(structured_session_error)?;
 
     let dest = target.as_path(project_file);
     if let Some(path) = dest {
-        let mut formatted = serde_json::to_string_pretty(&out_val)
-            .map_err(|e| CliError::from(format!("format project JSON: {e}")))?;
-        formatted.push('\n');
-        atomic_write_file(path, formatted.as_bytes()).map_err(CliError::from)?;
+        editor_engine::api::atomic_write(path, formatted.as_bytes()).map_err(CliError::from)?;
     }
 
     let last_delta = deltas
@@ -1821,52 +1811,6 @@ fn cli_command_may_change_color_management(cmd: &Command) -> bool {
         }
         _ => false,
     }
-}
-
-fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
-    }
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let stem = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("project.json");
-    let tmp_path = path.with_file_name(format!(".{stem}.tmp.{}.{nanos}", std::process::id()));
-    let write_res = (|| -> Result<(), String> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)
-            .map_err(|e| format!("create temp file {}: {e}", tmp_path.display()))?;
-        file.write_all(bytes)
-            .map_err(|e| format!("write temp file {}: {e}", tmp_path.display()))?;
-        file.sync_all()
-            .map_err(|e| format!("sync temp file {}: {e}", tmp_path.display()))?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(err);
-    }
-    if let Err(err) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!(
-            "rename {} -> {}: {err}",
-            tmp_path.display(),
-            path.display()
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

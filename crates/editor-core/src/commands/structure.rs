@@ -6,7 +6,9 @@ use super::{
     ChangeKind, Command, DuplicateItemSpec, InverseOp, MoveItemTarget, RemovedItemSnapshot,
     SessionDelta, SessionError, TransitionPropertySpec,
     dispatch::validate_timeline_invariants,
+    invalid,
     nle_trim::repair_timeline_transitions,
+    not_found,
     timeline::{
         has_item_id, parse_transition_direction, parse_transition_properties,
         parse_transition_timing, recompute_timeline_derived, remove_item_with_attachments,
@@ -69,16 +71,6 @@ pub(crate) struct DuplicatedItemsUndo {
     pub keyframe_item_ids: Vec<String>,
 }
 
-fn invalid(reason: impl Into<String>) -> SessionError {
-    SessionError::Invalid {
-        reason: reason.into(),
-    }
-}
-
-fn not_found(what: impl Into<String>) -> SessionError {
-    SessionError::NotFound { what: what.into() }
-}
-
 fn commit_validated(
     project: &mut Project,
     composition_id: Option<&str>,
@@ -100,16 +92,7 @@ fn make_delta(
     changes: Vec<ChangeKind>,
     affected_item_ids: Vec<String>,
 ) -> SessionDelta {
-    SessionDelta {
-        revision: 0,
-        command: command.to_owned(),
-        composition_id,
-        changes,
-        affected_item_ids,
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    }
+    SessionDelta::with_changes(command, composition_id, changes, affected_item_ids)
 }
 
 fn collect_track_item_ids(tl: &Timeline, removed_tracks: &HashSet<&str>) -> Vec<String> {

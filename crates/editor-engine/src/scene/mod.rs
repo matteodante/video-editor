@@ -111,24 +111,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(self.layers_with_diagnostics(encoder, frame, size, false)?.0)
     }
 
-    pub fn layers_for_export(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: i64,
-    ) -> Result<Vec<PlacedLayer>, String> {
-        let size = (self.project.width, self.project.height);
-        Ok(self.layers_with_diagnostics(encoder, frame, size, true)?.0)
-    }
-
-    pub fn layers_at_for_export(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: i64,
-        size: (u32, u32),
-    ) -> Result<Vec<PlacedLayer>, String> {
-        Ok(self.layers_with_diagnostics(encoder, frame, size, true)?.0)
-    }
-
     pub fn layers_with_diagnostics(
         &self,
         encoder: &mut wgpu::CommandEncoder,

@@ -34,7 +34,7 @@ pub(crate) fn update_ui_meta_from_tracks_json(
         };
         let key = (scope.clone(), id.to_owned());
         let existing = ui_meta.tracks.entry(key.clone()).or_default();
-        replace_track_meta_from_obj(existing, obj);
+        apply_track_meta_from_obj(existing, obj, true);
         if existing.is_empty() {
             ui_meta.tracks.remove(&key);
         }
@@ -344,7 +344,7 @@ pub(crate) fn apply_set_ui_meta(
         for (id, obj) in entries {
             let key = (scope.clone(), id);
             let existing = ui_meta.tracks.entry(key.clone()).or_default();
-            patch_track_meta_from_obj(existing, &obj);
+            apply_track_meta_from_obj(existing, &obj, false);
             if existing.is_empty() {
                 ui_meta.tracks.remove(&key);
             }
@@ -646,26 +646,11 @@ fn validate_opt_in_out_frame(val: Option<&Value>, key: &str) -> Result<Option<i6
     Ok(Some(frame))
 }
 
-fn replace_track_meta_from_obj(meta: &mut TrackDisplayMeta, obj: &Map<String, Value>) {
-    if let Some(v) = obj.get("name") {
-        meta.name = v.as_str().map(str::to_owned);
-    }
-    if let Some(v) = obj.get("kind") {
-        meta.kind = v.as_str().map(str::to_owned);
-    }
-    if let Some(v) = obj.get("height") {
-        meta.height = v.as_f64().filter(|n| n.is_finite() && *n > 0.0);
-    }
-    meta.color = obj.get("color").and_then(Value::as_str).map(str::to_owned);
-    meta.is_group = obj.get("isGroup").and_then(Value::as_bool);
-    meta.is_collapsed = obj.get("isCollapsed").and_then(Value::as_bool);
-    meta.parent_track_id = obj
-        .get("parentTrackId")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-}
-
-fn patch_track_meta_from_obj(meta: &mut TrackDisplayMeta, obj: &Map<String, Value>) {
+fn apply_track_meta_from_obj(
+    meta: &mut TrackDisplayMeta,
+    obj: &Map<String, Value>,
+    clear_absent: bool,
+) {
     if let Some(v) = obj.get("name") {
         meta.name = v.as_str().map(str::to_owned);
     }
@@ -677,15 +662,23 @@ fn patch_track_meta_from_obj(meta: &mut TrackDisplayMeta, obj: &Map<String, Valu
     }
     if let Some(v) = obj.get("color") {
         meta.color = v.as_str().map(str::to_owned);
+    } else if clear_absent {
+        meta.color = None;
     }
     if let Some(v) = obj.get("isGroup") {
         meta.is_group = v.as_bool();
+    } else if clear_absent {
+        meta.is_group = None;
     }
     if let Some(v) = obj.get("isCollapsed") {
         meta.is_collapsed = v.as_bool();
+    } else if clear_absent {
+        meta.is_collapsed = None;
     }
     if let Some(v) = obj.get("parentTrackId") {
         meta.parent_track_id = v.as_str().map(str::to_owned);
+    } else if clear_absent {
+        meta.parent_track_id = None;
     }
 }
 

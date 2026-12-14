@@ -1,6 +1,6 @@
 use super::Shared;
 use super::kits::ProjectKits;
-use crate::color_kit::{ColorConfigWarning, ColorKit, OutputTarget, Signal};
+use crate::color_kit::{ColorKit, OutputTarget, kit_for_or_fallback};
 use crate::lottie::LottieKit;
 use crate::plan::FramePlan;
 use crate::player::{EngineError, PICTURE, Passes, Player};
@@ -200,36 +200,12 @@ impl ProjectMaker<'_> {
         if wanted.is_some() && self.failed_color.as_ref() == wanted {
             return Ok(());
         }
-        let (kit, failed, warning) = match wanted {
-            None => (None, None, None),
-            Some(settings) => match ColorKit::new(self.device, settings) {
-                Ok(kit) => (Some(Arc::new(kit)), None, None),
-                Err(reason) => {
-                    eprintln!(
-                        "[color] falling back to unmanaged rendering for `{}`: {reason}",
-                        settings.config
-                    );
-                    (
-                        None,
-                        Some(settings.clone()),
-                        Some(ColorConfigWarning {
-                            config: settings.config.clone(),
-                            working_space: settings.working_space.clone(),
-                            reason,
-                        }),
-                    )
-                }
-            },
-        };
+        let resolved = kit_for_or_fallback(self.device, &self.project, self.videos);
+        let kit = resolved.kit.map(Arc::new);
+        let failed = resolved.warning.as_ref().and_then(|_| wanted.cloned());
         if let Some(shared) = self.shared {
-            shared.set_color_warning(warning);
+            shared.set_color_warning(resolved.warning);
         }
-        let accepts = |signal| {
-            kit.as_ref()
-                .is_some_and(|k: &Arc<ColorKit>| k.accepts(signal))
-        };
-        self.videos
-            .set_hdr_signals(accepts(Signal::Pq), accepts(Signal::Hlg));
         self.retime = crate::retime::RetimePasses::for_preview(self.kits().working);
         self.output = match &kit {
             Some(kit) if self.hdr_view && kit.renders(OutputTarget::Pq) => OutputTarget::Pq,

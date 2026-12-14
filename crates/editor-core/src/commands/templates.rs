@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, invalid, timeline_mut};
 use crate::graph::Control;
 use crate::project::{Content, Project};
 use crate::template::{self, ControlValue, PromotedControl};
@@ -22,12 +22,6 @@ pub struct PromotedControlSpec {
     pub property: String,
     #[serde(default)]
     pub default_value: Option<ControlValue>,
-}
-
-fn invalid(reason: impl Into<String>) -> SessionError {
-    SessionError::Invalid {
-        reason: reason.into(),
-    }
 }
 
 pub(super) fn exec(
@@ -293,16 +287,12 @@ pub(super) fn apply_inverse(
                     }
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RemoveImportedTemplate {
             compositions,
@@ -314,16 +304,12 @@ pub(super) fn apply_inverse(
             for id in media {
                 project.media.remove(id);
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: None,
-                changes: vec![ChangeKind::Composition, ChangeKind::Media],
-                affected_item_ids: compositions.clone(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                None,
+                vec![ChangeKind::Composition, ChangeKind::Media],
+                compositions.clone(),
+            ))
         }
         _ => Err(invalid("not a template inverse")),
     }

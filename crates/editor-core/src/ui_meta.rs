@@ -162,17 +162,6 @@ impl SessionUiMeta {
         }
     }
 
-    pub fn in_out(&self, comp_id: Option<&str>) -> TimelineInOutMeta {
-        match comp_id {
-            None => self.root_in_out.clone(),
-            Some(cid) => self
-                .compositions
-                .get(cid)
-                .map(|c| c.in_out.clone())
-                .unwrap_or_default(),
-        }
-    }
-
     pub fn set_separated_vector_properties(
         &mut self,
         comp_id: Option<&str>,
@@ -209,6 +198,20 @@ impl SessionUiMeta {
     }
 
     pub fn clone_for_split(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
+        self.clone_item_meta(comp_id, source_id, new_id, false);
+    }
+
+    pub fn clone_for_duplicate(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
+        self.clone_item_meta(comp_id, source_id, new_id, true);
+    }
+
+    fn clone_item_meta(
+        &mut self,
+        comp_id: Option<&str>,
+        source_id: &str,
+        new_id: &str,
+        keep_captions: bool,
+    ) {
         if source_id == new_id {
             return;
         }
@@ -219,28 +222,13 @@ impl SessionUiMeta {
             let cloned = ItemDisplayMeta {
                 label: src_meta.label.clone(),
                 source_duration: src_meta.source_duration,
-                transcript_captions_json: None,
+                transcript_captions_json: keep_captions
+                    .then(|| src_meta.transcript_captions_json.clone())
+                    .flatten(),
             };
             if !cloned.is_empty() {
                 self.items.insert(dst_key.clone(), cloned);
             }
-        }
-        if let Some(sep) = self.separated_vector_properties.get(&src_key).cloned() {
-            self.separated_vector_properties.insert(dst_key, sep);
-        }
-    }
-
-    pub fn clone_for_duplicate(&mut self, comp_id: Option<&str>, source_id: &str, new_id: &str) {
-        if source_id == new_id {
-            return;
-        }
-        let scope = comp_id.map(str::to_owned);
-        let src_key = (scope.clone(), source_id.to_owned());
-        let dst_key = (scope, new_id.to_owned());
-        if let Some(src_meta) = self.items.get(&src_key).cloned()
-            && !src_meta.is_empty()
-        {
-            self.items.insert(dst_key.clone(), src_meta);
         }
         if let Some(sep) = self.separated_vector_properties.get(&src_key).cloned() {
             self.separated_vector_properties.insert(dst_key, sep);
@@ -369,10 +357,6 @@ impl ExtensionOverlayMap {
         self.entries.is_empty()
     }
 
-    pub fn entries(&self) -> &BTreeMap<(ScopedId, String), OverlayEntry> {
-        &self.entries
-    }
-
     pub fn set(
         &mut self,
         comp_id: Option<&str>,
@@ -441,7 +425,10 @@ pub fn track_exists_in_project(project: &Project, comp_id: Option<&str>, track_i
     timeline_ref(project, comp_id).is_some_and(|tl| tl.tracks.iter().any(|t| t.id == track_id))
 }
 
-fn timeline_ref<'a>(project: &'a Project, comp_id: Option<&str>) -> Option<&'a Timeline> {
+pub(crate) fn timeline_ref<'a>(
+    project: &'a Project,
+    comp_id: Option<&str>,
+) -> Option<&'a Timeline> {
     match comp_id {
         None => Some(&project.timeline),
         Some(cid) => project.compositions.get(cid).map(|c| &c.timeline),
@@ -459,8 +446,11 @@ fn timeline_item_origins(tl: &Timeline) -> Vec<(&str, Option<&str>)> {
     out
 }
 
-fn diff_map<K, V>(after: &BTreeMap<K, V>, before: &BTreeMap<K, V>, out: &mut Vec<(K, Option<V>)>)
-where
+pub(crate) fn diff_map<K, V>(
+    after: &BTreeMap<K, V>,
+    before: &BTreeMap<K, V>,
+    out: &mut Vec<(K, Option<V>)>,
+) where
     K: Ord + Clone,
     V: PartialEq + Clone,
 {
@@ -474,7 +464,7 @@ where
     }
 }
 
-fn apply_map_diff<K, V>(map: &mut BTreeMap<K, V>, diff: &[(K, Option<V>)])
+pub(crate) fn apply_map_diff<K, V>(map: &mut BTreeMap<K, V>, diff: &[(K, Option<V>)])
 where
     K: Ord + Clone,
     V: Clone,

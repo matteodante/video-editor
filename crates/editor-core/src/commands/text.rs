@@ -1,4 +1,6 @@
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, default_true, timeline_mut,
+};
 use crate::keyframes::ItemKeyframes;
 use crate::project::{Content, Project};
 use crate::text_animator::{
@@ -36,10 +38,6 @@ pub struct TextPathSpec {
     pub first_margin: f64,
     #[serde(default)]
     pub last_margin: f64,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_100() -> f64 {
@@ -617,16 +615,12 @@ pub(super) fn apply_inverse(
                     tl.keyframes.remove(item_id);
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items, ChangeKind::Keyframes],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items, ChangeKind::Keyframes],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreTextPath {
             composition_id,
@@ -647,16 +641,12 @@ pub(super) fn apply_inverse(
                     tl.keyframes.remove(item_id);
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items, ChangeKind::Keyframes],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items, ChangeKind::Keyframes],
+                vec![item_id.clone()],
+            ))
         }
         _ => Err(SessionError::Invalid {
             reason: "unsupported text animator inverse op".into(),

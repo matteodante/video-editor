@@ -494,16 +494,12 @@ pub(super) fn apply_inverse(
     match inv {
         InverseOp::RemoveComposition { id } => {
             project.compositions.remove(id);
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: Some(id.clone()),
-                changes: vec![ChangeKind::Composition],
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                Some(id.clone()),
+                vec![ChangeKind::Composition],
+                Vec::new(),
+            ))
         }
         InverseOp::RestoreComposition {
             id,
@@ -511,16 +507,12 @@ pub(super) fn apply_inverse(
             comp,
         } => {
             project.compositions.insert(id.clone(), comp.clone());
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: scope_composition_id.clone(),
-                changes: vec![ChangeKind::Composition],
-                affected_item_ids: vec![id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                scope_composition_id.clone(),
+                vec![ChangeKind::Composition],
+                vec![id.clone()],
+            ))
         }
         InverseOp::RestoreCompositionMeta {
             id,
@@ -538,16 +530,12 @@ pub(super) fn apply_inverse(
                 comp.height = *height;
                 comp.background = *background;
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Composition],
-                affected_item_ids: vec![id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Composition],
+                vec![id.clone()],
+            ))
         }
         InverseOp::RestoreUpsertedComposition {
             id,
@@ -562,16 +550,12 @@ pub(super) fn apply_inverse(
                     project.compositions.remove(id);
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Composition],
-                affected_item_ids: vec![id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Composition],
+                vec![id.clone()],
+            ))
         }
         InverseOp::RestoreAudioBusState {
             composition_id,
@@ -591,16 +575,12 @@ pub(super) fn apply_inverse(
                     }
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Metadata],
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Metadata],
+                Vec::new(),
+            ))
         }
         InverseOp::RestoreTimeRemap {
             composition_id,
@@ -620,16 +600,12 @@ pub(super) fn apply_inverse(
                     tl.keyframes.remove(item_id);
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items, ChangeKind::Keyframes],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items, ChangeKind::Keyframes],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreProjectMetadata {
             width,
@@ -647,16 +623,12 @@ pub(super) fn apply_inverse(
             project.master_bus_db = *master_bus_db;
             project.working_format = *working_format;
             project.color_management = color_management.clone();
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: None,
-                changes: vec![ChangeKind::Metadata],
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                None,
+                vec![ChangeKind::Metadata],
+                Vec::new(),
+            ))
         }
         InverseOp::RestoreMediaPath { media_id, old_path } => {
             match old_path {
@@ -667,16 +639,12 @@ pub(super) fn apply_inverse(
                     project.media.remove(media_id);
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: None,
-                changes: vec![ChangeKind::Media],
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                None,
+                vec![ChangeKind::Media],
+                Vec::new(),
+            ))
         }
         InverseOp::RestorePatchedSections {
             composition_id,
@@ -711,16 +679,12 @@ pub(super) fn apply_inverse(
                     }
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items],
+                Vec::new(),
+            ))
         }
         _ => Err(SessionError::Invalid {
             reason: "unsupported composition inverse op".into(),

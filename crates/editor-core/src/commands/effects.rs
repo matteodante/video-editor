@@ -366,16 +366,12 @@ pub(super) fn apply_inverse(
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let list = find_effects_mut(tl, item_id)?;
             *list = old_effects.clone();
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Effects],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreEffectParam {
             composition_id,
@@ -400,16 +396,12 @@ pub(super) fn apply_inverse(
                     eff.params.remove(param);
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Effects],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreEffectEnabled {
             composition_id,
@@ -426,16 +418,12 @@ pub(super) fn apply_inverse(
                     what: format!("effect `{effect_id}` on `{item_id}`"),
                 })?;
             eff.enabled = *old_enabled;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Effects],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreMaskExpansion {
             composition_id,
@@ -451,16 +439,12 @@ pub(super) fn apply_inverse(
                     what: format!("mask `{item_id}`"),
                 })?;
             mask.expansion = *old_expansion;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Effects],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreMaskBooleanMode {
             composition_id,
@@ -476,16 +460,12 @@ pub(super) fn apply_inverse(
                     what: format!("mask `{item_id}`"),
                 })?;
             mask.boolean_mode = *old_mode;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Effects],
+                vec![item_id.clone()],
+            ))
         }
         InverseOp::RestoreLayerStyles {
             composition_id,
@@ -501,16 +481,12 @@ pub(super) fn apply_inverse(
                     what: format!("layer `{item_id}`"),
                 })?;
             layer.layer_styles = old_styles.clone();
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Effects],
+                vec![item_id.clone()],
+            ))
         }
         _ => Err(SessionError::Invalid {
             reason: "unsupported effects inverse op".into(),

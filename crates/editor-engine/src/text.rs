@@ -810,7 +810,6 @@ fn motion_affine(
     ]
 }
 
-#[allow(clippy::too_many_arguments)]
 fn paint_with_motion(
     frame: &TextFrame,
     style: &TextStyle,
@@ -1148,7 +1147,6 @@ fn transform_verbs_affine(verbs: Vec<PathVerb>, m: [f64; 6]) -> Vec<PathVerb> {
         .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn paint_with_animators(
     frame: &TextFrame,
     style: &TextStyle,

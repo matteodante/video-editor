@@ -1900,7 +1900,6 @@ fn cpu_f64_smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cpu_f64_hue_curves_oracle(
     rgb: [f64; 3],
     hue_vs_sat: &[f64; 257],

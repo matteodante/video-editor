@@ -12,7 +12,7 @@ use crate::project::io::{
     update_ui_meta_from_item_keyframes_json, update_ui_meta_from_patch_items_json,
     update_ui_meta_from_tracks_json, validate_extension_overlay,
 };
-use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, item_exists_in_project};
+use crate::ui_meta::{ExtensionOverlayMap, SessionUiMeta, UiMetaDiff, item_exists_in_project};
 
 const DEFAULT_MAX_HISTORY: usize = 500;
 
@@ -194,31 +194,7 @@ impl Session {
         }
         let comp_key = cmd.composition_id().map(str::to_owned);
         let (undo_op, mut delta) = execute(&mut self.project, &cmd)?;
-        let old_shadow_removals =
-            if !self.shadow_removals.is_empty() || command_can_add_shadow_removals(&cmd) {
-                let before = self.shadow_removals.clone();
-                update_shadow_removals(&mut self.shadow_removals, &cmd, &undo_op, &self.project);
-                self.shadow_removals.diff_to_revert(&before)
-            } else {
-                ShadowRemovalDiff::default()
-            };
-        let old_ui_meta = if !self.ui_meta.is_empty() || command_can_add_ui_meta(&cmd) {
-            let before = self.ui_meta.clone();
-            update_ui_meta(
-                &mut self.ui_meta,
-                &mut self.extension_overlays,
-                &cmd,
-                &undo_op,
-                &self.project,
-            );
-            self.ui_meta.diff_to_revert(&before)
-        } else {
-            if !self.extension_overlays.is_empty() {
-                sync_extension_overlays_on_command(&mut self.extension_overlays, &cmd);
-                self.extension_overlays.prune_missing(&self.project);
-            }
-            None
-        };
+        let (old_shadow_removals, old_ui_meta) = self.sync_sidecars(&cmd, &undo_op);
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -232,12 +208,7 @@ impl Session {
             old_shadow_removals,
             old_ui_meta,
         };
-        let stack = self.undo_stacks.entry(comp_key.clone()).or_default();
-        stack.push(pair);
-        if stack.len() > self.max_history {
-            let excess = stack.len() - self.max_history;
-            stack.drain(..excess);
-        }
+        self.push_undo(comp_key.clone(), pair);
         self.redo_stacks.remove(&comp_key);
         for scope in touched_scopes {
             self.redo_stacks.remove(&scope);
@@ -296,37 +267,7 @@ impl Session {
                 return Err(err);
             }
         };
-        let old_shadow_removals = if !self.shadow_removals.is_empty()
-            || command_can_add_shadow_removals(&pair.cmd_replay)
-        {
-            let before = self.shadow_removals.clone();
-            update_shadow_removals(
-                &mut self.shadow_removals,
-                &pair.cmd_replay,
-                &undo_op,
-                &self.project,
-            );
-            self.shadow_removals.diff_to_revert(&before)
-        } else {
-            ShadowRemovalDiff::default()
-        };
-        let old_ui_meta = if !self.ui_meta.is_empty() || command_can_add_ui_meta(&pair.cmd_replay) {
-            let before = self.ui_meta.clone();
-            update_ui_meta(
-                &mut self.ui_meta,
-                &mut self.extension_overlays,
-                &pair.cmd_replay,
-                &undo_op,
-                &self.project,
-            );
-            self.ui_meta.diff_to_revert(&before)
-        } else {
-            if !self.extension_overlays.is_empty() {
-                sync_extension_overlays_on_command(&mut self.extension_overlays, &pair.cmd_replay);
-                self.extension_overlays.prune_missing(&self.project);
-            }
-            None
-        };
+        let (old_shadow_removals, old_ui_meta) = self.sync_sidecars(&pair.cmd_replay, &undo_op);
         self.revision = self.revision.saturating_add(1);
         self.dirty = true;
         delta.revision = self.revision;
@@ -337,13 +278,50 @@ impl Session {
             old_shadow_removals,
             old_ui_meta,
         };
+        self.push_undo(comp_key, next_pair);
+        Ok(delta)
+    }
+
+    fn sync_sidecars(
+        &mut self,
+        cmd: &Command,
+        undo_op: &InverseOp,
+    ) -> (ShadowRemovalDiff, Option<Box<UiMetaDiff>>) {
+        let old_shadow_removals =
+            if !self.shadow_removals.is_empty() || command_can_add_shadow_removals(cmd) {
+                let before = self.shadow_removals.clone();
+                update_shadow_removals(&mut self.shadow_removals, cmd, undo_op, &self.project);
+                self.shadow_removals.diff_to_revert(&before)
+            } else {
+                ShadowRemovalDiff::default()
+            };
+        let old_ui_meta = if !self.ui_meta.is_empty() || command_can_add_ui_meta(cmd) {
+            let before = self.ui_meta.clone();
+            update_ui_meta(
+                &mut self.ui_meta,
+                &mut self.extension_overlays,
+                cmd,
+                undo_op,
+                &self.project,
+            );
+            self.ui_meta.diff_to_revert(&before)
+        } else {
+            if !self.extension_overlays.is_empty() {
+                sync_extension_overlays_on_command(&mut self.extension_overlays, cmd);
+                self.extension_overlays.prune_missing(&self.project);
+            }
+            None
+        };
+        (old_shadow_removals, old_ui_meta)
+    }
+
+    fn push_undo(&mut self, comp_key: Option<String>, pair: InversePair) {
         let stack = self.undo_stacks.entry(comp_key).or_default();
-        stack.push(next_pair);
+        stack.push(pair);
         if stack.len() > self.max_history {
             let excess = stack.len() - self.max_history;
             stack.drain(..excess);
         }
-        Ok(delta)
     }
 }
 

@@ -221,7 +221,6 @@ pub fn execute_scene_3d(
 }
 
 /// Executes a 3D-capable scene reusing a caller-owned [`Scene3dRenderer`] across frames.
-#[allow(clippy::too_many_arguments)]
 pub fn execute_scene_3d_with_renderer(
     drawer: &FrameDrawer<'_, '_>,
     renderer: &Scene3dRenderer,

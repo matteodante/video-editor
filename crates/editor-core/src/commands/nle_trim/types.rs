@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use num_traits::{Signed, ToPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::SessionError;
+pub(super) use crate::commands::{SessionError, default_true, invalid, not_found};
 use crate::time::{Fraction, Rate, exact_speed, fraction_to_f64, to_rate};
 
 /// Largest frame number or delta an editorial command accepts (about 297 years at 30 fps).
@@ -66,10 +66,6 @@ pub enum FitMode {
     Trim,
     /// Keep both ranges and change the clip speed so the source range fills the record range.
     FitToFill,
-}
-
-pub(super) fn default_true() -> bool {
-    true
 }
 
 /// A missing target track that `insertEdit` or `overwriteEdit` creates atomically in the same
@@ -189,16 +185,6 @@ pub struct AttachedCaption {
     pub caption_id: String,
     #[serde(alias = "clip_id")]
     pub clip_id: String,
-}
-
-pub(super) fn invalid(reason: impl Into<String>) -> SessionError {
-    SessionError::Invalid {
-        reason: reason.into(),
-    }
-}
-
-pub(super) fn not_found(what: impl Into<String>) -> SessionError {
-    SessionError::NotFound { what: what.into() }
 }
 
 #[derive(Clone, Copy, Debug)]

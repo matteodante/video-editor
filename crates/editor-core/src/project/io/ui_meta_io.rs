@@ -3,7 +3,8 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 
 use super::patch::{
-    ShadowRemovalMap, merge_non_engine_metadata, merge_non_engine_metadata_overlay,
+    ShadowRemovalMap, finalize_saved_project_json, merge_non_engine_metadata,
+    merge_non_engine_metadata_overlay,
 };
 use super::write::project_to_value;
 use crate::commands::SessionError;
@@ -131,17 +132,8 @@ fn extract_envelope(obj: &Map<String, Value>) -> ProjectEnvelopeMeta {
 }
 
 pub(super) fn parse_timestamp(val: &Value) -> Option<EnvelopeTimestamp> {
-    if let Some(n) = val.as_i64() {
+    if let Some(n) = value_to_i64(val) {
         return Some(EnvelopeTimestamp::Int(n));
-    }
-    if let Some(u) = val.as_u64().and_then(|u| i64::try_from(u).ok()) {
-        return Some(EnvelopeTimestamp::Int(u));
-    }
-    if let Some(f) = val.as_f64()
-        && f.is_finite()
-        && f.fract() == 0.0
-    {
-        return Some(EnvelopeTimestamp::Int(f as i64));
     }
     val.as_str().map(|s| EnvelopeTimestamp::Text(s.to_owned()))
 }
@@ -269,7 +261,7 @@ pub(crate) fn save_session_project_json(
     let mut out = serialize_session_project_value(project, shadow_removals, ui_meta, overlays);
     if let Some(prior_val) = prior.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
         merge_non_engine_metadata(&mut out, &prior_val);
-        enforce_ui_meta_over_prior(&mut out, ui_meta);
+        apply_ui_meta(&mut out, ui_meta, true);
         apply_extension_overlays(&mut out, overlays);
     }
     if let Some(editor_str) = editor {
@@ -278,13 +270,7 @@ pub(crate) fn save_session_project_json(
         merge_non_engine_metadata_overlay(&mut out, &editor_val);
         apply_extension_overlays(&mut out, overlays);
     }
-    if let Some(obj) = out.as_object_mut() {
-        obj.insert("revision".into(), json!(revision));
-    }
-    let mut formatted =
-        serde_json::to_string_pretty(&out).map_err(|e| format!("format project json: {e}"))?;
-    formatted.push('\n');
-    Ok(formatted)
+    finalize_saved_project_json(out, revision)
 }
 
 fn serialize_session_project_value(
@@ -295,56 +281,24 @@ fn serialize_session_project_value(
 ) -> Value {
     let mut root = project_to_value(project);
     shadow_removals.apply_to_value(&mut root);
-    apply_ui_meta(&mut root, ui_meta);
+    apply_ui_meta(&mut root, ui_meta, false);
     apply_extension_overlays(&mut root, overlays);
     root
 }
 
-fn apply_ui_meta(root: &mut Value, ui_meta: &SessionUiMeta) {
+fn apply_ui_meta(root: &mut Value, ui_meta: &SessionUiMeta, remove_absent: bool) {
     let Some(root_obj) = root.as_object_mut() else {
         return;
     };
     apply_envelope(root_obj, &ui_meta.envelope);
     if let Some(tl) = root_obj.get_mut("timeline").and_then(Value::as_object_mut) {
-        apply_in_out(tl, &ui_meta.root_in_out, false);
-        apply_timeline_meta(tl, None, ui_meta, false);
-        if let Some(comps) = tl.get_mut("compositions").and_then(Value::as_array_mut) {
-            for comp in comps {
-                let Some(comp_obj) = comp.as_object_mut() else {
-                    continue;
-                };
-                let Some(cid) = comp_obj
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                else {
-                    continue;
-                };
-                if let Some(cmeta) = ui_meta.compositions.get(&cid) {
-                    if let Some(name) = &cmeta.name {
-                        comp_obj.insert("name".into(), Value::String(name.clone()));
-                    }
-                    if let Some(kind) = &cmeta.editor_kind {
-                        comp_obj.insert("editorKind".into(), Value::String(kind.clone()));
-                    }
-                    apply_in_out(comp_obj, &cmeta.in_out, false);
-                }
-                apply_timeline_meta(comp_obj, Some(&cid), ui_meta, false);
-            }
+        apply_in_out(tl, &ui_meta.root_in_out, remove_absent);
+        if remove_absent {
+            enforce_separated_vector_properties(tl, None, ui_meta);
         }
-    }
-}
-
-fn enforce_ui_meta_over_prior(root: &mut Value, ui_meta: &SessionUiMeta) {
-    let Some(root_obj) = root.as_object_mut() else {
-        return;
-    };
-    apply_envelope(root_obj, &ui_meta.envelope);
-    if let Some(tl) = root_obj.get_mut("timeline").and_then(Value::as_object_mut) {
-        apply_in_out(tl, &ui_meta.root_in_out, true);
-        enforce_separated_vector_properties(tl, None, ui_meta);
-        apply_timeline_meta(tl, None, ui_meta, true);
+        apply_timeline_meta(tl, None, ui_meta, remove_absent);
         if let Some(comps) = tl.get_mut("compositions").and_then(Value::as_array_mut) {
+            let empty_in_out = TimelineInOutMeta::default();
             for comp in comps {
                 let Some(comp_obj) = comp.as_object_mut() else {
                     continue;
@@ -356,12 +310,6 @@ fn enforce_ui_meta_over_prior(root: &mut Value, ui_meta: &SessionUiMeta) {
                 else {
                     continue;
                 };
-                let empty_in_out = TimelineInOutMeta::default();
-                let in_out = ui_meta
-                    .compositions
-                    .get(&cid)
-                    .map_or(&empty_in_out, |c| &c.in_out);
-                apply_in_out(comp_obj, in_out, true);
                 if let Some(cmeta) = ui_meta.compositions.get(&cid) {
                     if let Some(name) = &cmeta.name {
                         comp_obj.insert("name".into(), Value::String(name.clone()));
@@ -369,9 +317,14 @@ fn enforce_ui_meta_over_prior(root: &mut Value, ui_meta: &SessionUiMeta) {
                     if let Some(kind) = &cmeta.editor_kind {
                         comp_obj.insert("editorKind".into(), Value::String(kind.clone()));
                     }
+                    apply_in_out(comp_obj, &cmeta.in_out, remove_absent);
+                } else if remove_absent {
+                    apply_in_out(comp_obj, &empty_in_out, true);
                 }
-                enforce_separated_vector_properties(comp_obj, Some(&cid), ui_meta);
-                apply_timeline_meta(comp_obj, Some(&cid), ui_meta, true);
+                if remove_absent {
+                    enforce_separated_vector_properties(comp_obj, Some(&cid), ui_meta);
+                }
+                apply_timeline_meta(comp_obj, Some(&cid), ui_meta, remove_absent);
             }
         }
     }
@@ -408,34 +361,42 @@ fn timestamp_to_value(ts: &EnvelopeTimestamp) -> Value {
     }
 }
 
+fn apply_opt_field(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    value: Option<Value>,
+    remove_absent: bool,
+) {
+    match value {
+        Some(v) => {
+            obj.insert(key.into(), v);
+        }
+        None if remove_absent => {
+            obj.remove(key);
+        }
+        None => {}
+    }
+}
+
 fn apply_in_out(obj: &mut Map<String, Value>, in_out: &TimelineInOutMeta, remove_absent: bool) {
-    match in_out.in_point {
-        Some(v) => {
-            obj.insert("inPoint".into(), json!(v));
-        }
-        None if remove_absent => {
-            obj.remove("inPoint");
-        }
-        None => {}
-    }
-    match in_out.out_point {
-        Some(v) => {
-            obj.insert("outPoint".into(), json!(v));
-        }
-        None if remove_absent => {
-            obj.remove("outPoint");
-        }
-        None => {}
-    }
-    match &in_out.auto_mark {
-        Some(v) => {
-            obj.insert("autoMark".into(), Value::String(v.clone()));
-        }
-        None if remove_absent => {
-            obj.remove("autoMark");
-        }
-        None => {}
-    }
+    apply_opt_field(
+        obj,
+        "inPoint",
+        in_out.in_point.map(|v| json!(v)),
+        remove_absent,
+    );
+    apply_opt_field(
+        obj,
+        "outPoint",
+        in_out.out_point.map(|v| json!(v)),
+        remove_absent,
+    );
+    apply_opt_field(
+        obj,
+        "autoMark",
+        in_out.auto_mark.clone().map(Value::String),
+        remove_absent,
+    );
 }
 
 fn apply_timeline_meta(
@@ -468,42 +429,30 @@ fn apply_timeline_meta(
             if let Some(height) = tmeta.height {
                 obj.insert("height".into(), f64_to_json_number(height));
             }
-            match &tmeta.color {
-                Some(color) => {
-                    obj.insert("color".into(), Value::String(color.clone()));
-                }
-                None if remove_absent => {
-                    obj.remove("color");
-                }
-                None => {}
-            }
-            match tmeta.is_group {
-                Some(is_group) => {
-                    obj.insert("isGroup".into(), Value::Bool(is_group));
-                }
-                None if remove_absent => {
-                    obj.remove("isGroup");
-                }
-                None => {}
-            }
-            match tmeta.is_collapsed {
-                Some(is_collapsed) => {
-                    obj.insert("isCollapsed".into(), Value::Bool(is_collapsed));
-                }
-                None if remove_absent => {
-                    obj.remove("isCollapsed");
-                }
-                None => {}
-            }
-            match &tmeta.parent_track_id {
-                Some(parent) => {
-                    obj.insert("parentTrackId".into(), Value::String(parent.clone()));
-                }
-                None if remove_absent => {
-                    obj.remove("parentTrackId");
-                }
-                None => {}
-            }
+            apply_opt_field(
+                obj,
+                "color",
+                tmeta.color.clone().map(Value::String),
+                remove_absent,
+            );
+            apply_opt_field(
+                obj,
+                "isGroup",
+                tmeta.is_group.map(Value::Bool),
+                remove_absent,
+            );
+            apply_opt_field(
+                obj,
+                "isCollapsed",
+                tmeta.is_collapsed.map(Value::Bool),
+                remove_absent,
+            );
+            apply_opt_field(
+                obj,
+                "parentTrackId",
+                tmeta.parent_track_id.clone().map(Value::String),
+                remove_absent,
+            );
         }
     }
     let mut item_ids: HashSet<String> = HashSet::new();

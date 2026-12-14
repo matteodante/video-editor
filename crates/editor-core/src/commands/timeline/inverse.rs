@@ -449,14 +449,5 @@ fn make_delta(
     change: ChangeKind,
     affected_item_ids: Vec<String>,
 ) -> SessionDelta {
-    SessionDelta {
-        revision: 0,
-        command: command.to_owned(),
-        composition_id,
-        changes: vec![change],
-        affected_item_ids,
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    }
+    SessionDelta::with_changes(command, composition_id, vec![change], affected_item_ids)
 }

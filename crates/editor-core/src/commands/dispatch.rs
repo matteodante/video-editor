@@ -19,16 +19,8 @@ fn execute_with_depth(
     cmd: &Command,
     depth: usize,
 ) -> Result<(InverseOp, SessionDelta), SessionError> {
-    let mut delta = SessionDelta {
-        revision: 0,
-        command: cmd.catalog_name().to_owned(),
-        composition_id: cmd.composition_id().map(str::to_owned),
-        changes: Vec::new(),
-        affected_item_ids: Vec::new(),
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    };
+    let mut delta =
+        SessionDelta::for_command(cmd.catalog_name(), cmd.composition_id().map(str::to_owned));
     let inv = match cmd {
         Command::Batch {
             composition_id,
@@ -297,16 +289,7 @@ pub(crate) fn apply_inverse(
             steps,
         } => {
             let project_snapshot = project.clone();
-            let mut delta = SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: Vec::new(),
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            };
+            let mut delta = SessionDelta::for_command(delta_command, composition_id.clone());
             let mut step_ids: Vec<Vec<String>> = Vec::with_capacity(steps.len());
             for (sub_inv, sub_name) in steps.iter().rev() {
                 let sub_delta = match apply_inverse(project, sub_inv, sub_name) {

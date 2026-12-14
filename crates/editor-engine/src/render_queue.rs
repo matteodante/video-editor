@@ -14,7 +14,6 @@ use editor_gpu::device::Gpu;
 use editor_types::{AlphaMode, RenderQueueJobStatus};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -294,7 +293,6 @@ struct RenderQueueInner {
     state: Mutex<QueueState>,
     wake: Condvar,
     next_id: AtomicU64,
-    write_seq: AtomicU64,
 }
 
 impl RenderQueueInner {
@@ -308,51 +306,9 @@ impl RenderQueueInner {
     }
 
     fn persist_snapshot(&self, snapshot: &PersistedRenderQueue) -> Result<(), String> {
-        if let Some(parent) = self.store_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("create render queue dir {}: {e}", parent.display()))?;
-        }
-        let seq = self.write_seq.fetch_add(1, Ordering::Relaxed);
-        let file_name = self
-            .store_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("render-queue.json");
-        let tmp_path = self
-            .store_path
-            .with_file_name(format!("{file_name}.tmp.{}.{seq}", std::process::id()));
         let json = serde_json::to_vec_pretty(snapshot)
             .map_err(|e| format!("serialize render queue: {e}"))?;
-        {
-            let mut file = std::fs::File::create(&tmp_path)
-                .map_err(|e| format!("create render queue temp {}: {e}", tmp_path.display()))?;
-            file.write_all(&json)
-                .map_err(|e| format!("write render queue temp: {e}"))?;
-            file.sync_all()
-                .map_err(|e| format!("sync render queue temp: {e}"))?;
-        }
-        if let Err(first_err) = std::fs::rename(&tmp_path, &self.store_path) {
-            // Windows rename may fail when replacing an existing destination file.
-            if self.store_path.exists() {
-                let _ = std::fs::remove_file(&self.store_path);
-                if let Err(second_err) = std::fs::rename(&tmp_path, &self.store_path) {
-                    let _ = std::fs::remove_file(&tmp_path);
-                    return Err(format!(
-                        "replace render queue {}: {first_err} / {second_err}",
-                        self.store_path.display()
-                    ));
-                }
-            } else {
-                let _ = std::fs::remove_file(&tmp_path);
-                return Err(format!(
-                    "rename render queue {}: {first_err}",
-                    self.store_path.display()
-                ));
-            }
-        }
-        Ok(())
+        crate::api::atomic_write(&self.store_path, &json)
     }
 
     fn persist_from_locked(&self, st: &QueueState) -> Result<(), String> {
@@ -435,7 +391,6 @@ impl RenderQueue {
             }),
             wake: Condvar::new(),
             next_id: AtomicU64::new(max_seq + 1),
-            write_seq: AtomicU64::new(1),
         });
         if dirty {
             let guard = inner

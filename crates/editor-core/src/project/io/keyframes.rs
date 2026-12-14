@@ -1,7 +1,7 @@
 use super::helpers::{
     hex_colour_alpha, metadata_to_value, parse_vertex_list, path_vertices_to_value, to_metadata,
 };
-use crate::graph::{Binding, Expression, Link};
+use crate::graph::{Expression, Link};
 use crate::keyframes::{
     Bezier, Easing, EasingConfig, ItemKeyframes, KeyframeLane, Spatial, Spring, TemporalHandle,
     UnifiedKeyframe, sanitize_spring_params,
@@ -1070,6 +1070,3 @@ pub(super) fn motion_modifiers_to_value(mods: &[MotionModifier]) -> Value {
             .collect(),
     )
 }
-
-#[allow(dead_code)]
-fn _keep_binding_import(_: &Binding) {}

@@ -9,7 +9,7 @@
 
 use crate::playback::Running;
 use crate::player::PICTURE;
-use crate::source::{Decoder, Frame, Policy, backend_for, import};
+use crate::source::{Decoder, Frame, backend_for, import};
 use crate::video::preview_reduction_factor;
 use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::{Compositor, Picture};
@@ -1116,10 +1116,6 @@ impl Drop for ViewerGopCache {
         let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
     }
 }
-
-/// Ensures `Policy` stays referenced if future callers pass decode policies into `ViewerGopCache`.
-#[allow(dead_code)]
-const _DEFAULT_POLICY: Policy = Policy::Fallback;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

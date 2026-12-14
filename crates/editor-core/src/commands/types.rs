@@ -255,6 +255,34 @@ pub struct SessionDelta {
     pub split_origins: Vec<(String, String)>,
 }
 
+impl SessionDelta {
+    pub(crate) fn for_command(command: &str, composition_id: Option<String>) -> Self {
+        Self {
+            revision: 0,
+            command: command.to_owned(),
+            composition_id,
+            changes: Vec::new(),
+            affected_item_ids: Vec::new(),
+            affected_frame_ranges: Vec::new(),
+            transition_breakages: Vec::new(),
+            split_origins: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_changes(
+        command: &str,
+        composition_id: Option<String>,
+        changes: Vec<ChangeKind>,
+        affected_item_ids: Vec<String>,
+    ) -> Self {
+        Self {
+            changes,
+            affected_item_ids,
+            ..Self::for_command(command, composition_id)
+        }
+    }
+}
+
 /// Why an edit removed a transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

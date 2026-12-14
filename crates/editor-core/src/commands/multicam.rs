@@ -5,7 +5,11 @@
 //!   with frame-exact `sourceStart`/`sourceEnd` adjusted by `sync_offset_frames` and
 //!   continuous audio preservation.
 
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError,
+    timeline::{has_item_id, recompute_timeline_derived as recompute_last_end},
+    timeline_mut,
+};
 use crate::multicam::{MulticamAngle, MulticamAudioMode, MulticamSequence, MulticamSyncMethod};
 use crate::project::types::{AudioItem, Track};
 use crate::project::{
@@ -31,36 +35,6 @@ pub(crate) struct MulticamSwitchSnapshot {
     pub composition_id: Option<String>,
     pub item_id: String,
     pub old_metadata: Option<MetadataValue>,
-}
-
-fn recompute_last_end(tl: &mut Timeline) {
-    let mut last = 0_i64;
-    for l in &tl.layers {
-        last = last.max(l.from.saturating_add(l.duration_in_frames));
-    }
-    for m in &tl.masks {
-        last = last.max(m.from.saturating_add(m.duration_in_frames));
-    }
-    for c in &tl.controllers {
-        last = last.max(c.from.saturating_add(c.duration_in_frames));
-    }
-    for a in &tl.adjustments {
-        last = last.max(a.from.saturating_add(a.duration_in_frames));
-    }
-    for a in &tl.audio {
-        last = last.max(a.from.saturating_add(a.duration_in_frames));
-    }
-    for c in &tl.cameras {
-        last = last.max(c.from.saturating_add(c.duration_in_frames));
-    }
-    for l in &tl.lights {
-        last = last.max(l.from.saturating_add(l.duration_in_frames));
-    }
-    tl.last_end = last;
-}
-
-fn has_item_id(tl: &Timeline, id: &str) -> bool {
-    super::timeline::has_item_id(tl, id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -822,16 +796,12 @@ pub(super) fn apply_inverse(
                     }
                 }
             }
-            Ok(SessionDelta {
-                revision: 0,
-                command: format!("undo:{delta_command}"),
-                composition_id: snap.composition_id.clone(),
+            Ok(SessionDelta::with_changes(
+                &format!("undo:{delta_command}"),
+                snap.composition_id.clone(),
                 changes,
-                affected_item_ids: Vec::new(),
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+                Vec::new(),
+            ))
         }
         InverseOp::RestoreMulticamSwitch(snap) => {
             let tl = timeline_mut(project, snap.composition_id.as_deref())?;
@@ -844,17 +814,16 @@ pub(super) fn apply_inverse(
                 })?;
             layer.metadata = snap.old_metadata.clone();
             Ok(SessionDelta {
-                revision: 0,
-                command: format!("undo:{delta_command}"),
-                composition_id: snap.composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![snap.item_id.clone()],
                 affected_frame_ranges: vec![(
                     layer.from,
                     layer.from.saturating_add(layer.duration_in_frames),
                 )],
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
+                ..SessionDelta::with_changes(
+                    &format!("undo:{delta_command}"),
+                    snap.composition_id.clone(),
+                    vec![ChangeKind::Items],
+                    vec![snap.item_id.clone()],
+                )
             })
         }
         _ => Err(SessionError::Invalid {

@@ -1,7 +1,9 @@
 //! Undoable 3D lighting, vector/text extrusion, and glTF/GLB model commands
 //! (`addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`).
 
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
+};
 use crate::keyframes::ItemKeyframes;
 use crate::project::{
     AutoOrientMode, Content, ExtrusionBevelStyle, ExtrusionMaterial, ExtrusionSettings,
@@ -127,23 +129,11 @@ pub(crate) enum Scene3dLightsUndo {
 }
 
 fn check_vec3_finite(v: [f64; 3], field: &str) -> Result<(), SessionError> {
-    if v.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(SessionError::Invalid {
-            reason: format!("`{field}` must contain only finite numbers"),
-        })
-    }
+    check_floats_finite(&v, field)
 }
 
 fn check_vec4_finite(v: [f64; 4], field: &str) -> Result<(), SessionError> {
-    if v.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(SessionError::Invalid {
-            reason: format!("`{field}` must contain only finite numbers"),
-        })
-    }
+    check_floats_finite(&v, field)
 }
 
 fn apply_material_spec(
@@ -666,16 +656,12 @@ pub(super) fn apply_inverse(
             tl.lights.retain(|l| l.id != *light_id);
             tl.keyframes.remove(light_id);
             tl.last_end = *old_last_end;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![light_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items],
+                vec![light_id.clone()],
+            ))
         }
         Scene3dLightsUndo::RestoreLight {
             composition_id,
@@ -690,14 +676,13 @@ pub(super) fn apply_inverse(
             }
             tl.last_end = *old_last_end;
             Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Transforms],
-                affected_item_ids: vec![light.id.clone()],
                 affected_frame_ranges: vec![(light.from, light.from + light.duration_in_frames)],
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
+                ..SessionDelta::with_changes(
+                    delta_command,
+                    composition_id.clone(),
+                    vec![ChangeKind::Transforms],
+                    vec![light.id.clone()],
+                )
             })
         }
         Scene3dLightsUndo::ReinsertLight {
@@ -716,14 +701,13 @@ pub(super) fn apply_inverse(
             }
             tl.last_end = *old_last_end;
             Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![light_id],
                 affected_frame_ranges: vec![(light.from, light.from + light.duration_in_frames)],
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
+                ..SessionDelta::with_changes(
+                    delta_command,
+                    composition_id.clone(),
+                    vec![ChangeKind::Items],
+                    vec![light_id],
+                )
             })
         }
         Scene3dLightsUndo::RestoreExtrusion {
@@ -749,14 +733,13 @@ pub(super) fn apply_inverse(
                 }
             }
             Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Effects],
-                affected_item_ids: vec![item_id.clone()],
                 affected_frame_ranges: vec![(from, from + dur)],
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
+                ..SessionDelta::with_changes(
+                    delta_command,
+                    composition_id.clone(),
+                    vec![ChangeKind::Effects],
+                    vec![item_id.clone()],
+                )
             })
         }
         Scene3dLightsUndo::RemoveAddedGltfModel {
@@ -769,16 +752,12 @@ pub(super) fn apply_inverse(
             tl.keyframes.remove(item_id);
             tl.extrusions.remove(item_id);
             tl.last_end = *old_last_end;
-            Ok(SessionDelta {
-                revision: 0,
-                command: delta_command.to_owned(),
-                composition_id: composition_id.clone(),
-                changes: vec![ChangeKind::Items],
-                affected_item_ids: vec![item_id.clone()],
-                affected_frame_ranges: Vec::new(),
-                transition_breakages: Vec::new(),
-                split_origins: Vec::new(),
-            })
+            Ok(SessionDelta::with_changes(
+                delta_command,
+                composition_id.clone(),
+                vec![ChangeKind::Items],
+                vec![item_id.clone()],
+            ))
         }
     }
 }

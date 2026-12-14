@@ -4,12 +4,12 @@
 
 use super::{
     ChangeKind, Command, InverseOp, SessionDelta, SessionError,
-    dispatch::validate_timeline_invariants, keyframes::parse_easing, timeline::has_item_id,
-    timeline_mut,
+    dispatch::validate_timeline_invariants, invalid, keyframes::parse_easing, not_found,
+    timeline::has_item_id, timeline_mut,
 };
 use crate::audio::mixer::{
-    AudioBus, AudioSend, AutomationLane, FADER_MAX_DB, FADER_MIN_DB, Routing, SEND_MAX_DB,
-    SEND_MIN_DB, record, would_loop,
+    AudioBus, AudioPluginSlot, AudioSend, AutomationLane, FADER_MAX_DB, FADER_MIN_DB, Routing,
+    SEND_MAX_DB, SEND_MIN_DB, record, would_loop,
 };
 use crate::audio_dsp::normalize_dsp_order;
 use crate::keyframes::{ItemKeyframes, KeyframeLane, UnifiedKeyframe};
@@ -66,16 +66,6 @@ impl TrackMix {
             routing: t.routing.clone(),
         }
     }
-}
-
-fn invalid(reason: impl Into<String>) -> SessionError {
-    SessionError::Invalid {
-        reason: reason.into(),
-    }
-}
-
-fn not_found(what: impl Into<String>) -> SessionError {
-    SessionError::NotFound { what: what.into() }
 }
 
 fn finite(v: f64, what: &str) -> Result<f64, SessionError> {
@@ -142,11 +132,71 @@ fn strip_snapshot(tl: &Timeline, s: &Strip) -> InverseOp {
     }
 }
 
+fn channel_map_delta(delta: &mut SessionDelta, item_id: &str, added: &[String], has_tracks: bool) {
+    delta.changes.push(ChangeKind::Items);
+    if has_tracks {
+        delta.changes.push(ChangeKind::Tracks);
+    }
+    delta.affected_item_ids.push(item_id.to_owned());
+    delta.affected_item_ids.extend(added.iter().cloned());
+}
+
 fn mixer_delta(delta: &mut SessionDelta, ids: &[&str]) {
     delta.changes.push(ChangeKind::Tracks);
     delta
         .affected_item_ids
         .extend(ids.iter().map(|s| (*s).to_owned()));
+}
+
+fn validate_sidechain(
+    tl: &Timeline,
+    strip_id: &str,
+    sidechain: Option<&str>,
+) -> Result<(), SessionError> {
+    let _ = strip(tl, strip_id)?;
+    if let Some(sc_id) = sidechain
+        && !sc_id.trim().is_empty()
+    {
+        if sc_id == strip_id {
+            return Err(invalid(
+                "a strip cannot sidechain its compressor from itself",
+            ));
+        }
+        let _ = strip(tl, sc_id)?;
+    }
+    Ok(())
+}
+
+fn finite_opt(v: Option<f64>, what: &str) -> Result<Option<f64>, SessionError> {
+    v.map(|x| finite(x, what)).transpose()
+}
+
+fn plugin_slot_mut<'a>(
+    r: &'a mut Routing,
+    strip_id: &str,
+    slot_id: &str,
+) -> Result<&'a mut AudioPluginSlot, SessionError> {
+    r.plugins
+        .iter_mut()
+        .find(|p| p.id == slot_id)
+        .ok_or_else(|| not_found(format!("plugin slot `{slot_id}` on `{strip_id}`")))
+}
+
+fn edit_strip_routing(
+    tl: &mut Timeline,
+    strip_id: &str,
+    delta: &mut SessionDelta,
+    edit: impl FnOnce(&mut Routing) -> Result<(), SessionError>,
+) -> Result<InverseOp, SessionError> {
+    let s = strip(tl, strip_id)?;
+    let inverse = strip_snapshot(tl, &s);
+    edit(routing_mut(tl, &s))?;
+    mixer_delta(delta, &[strip_id]);
+    Ok(inverse)
+}
+
+fn parse_lane(lane: &str) -> Result<AutomationLane, SessionError> {
+    AutomationLane::parse(lane).ok_or_else(|| invalid(format!("unknown automation lane `{lane}`")))
 }
 
 fn lane_keyframes(
@@ -276,37 +326,30 @@ pub(super) fn exec(
                 return Err(invalid("rename tracks in the timeline, not the mixer"));
             }
             let inverse = strip_snapshot(tl, &s);
-            let volume = volume
-                .map(|v| finite(v, "strip volume").map(|v| v.clamp(FADER_MIN_DB, FADER_MAX_DB)))
-                .transpose()?;
-            let pan = pan
-                .map(|p| finite(p, "strip pan").map(|p| p.clamp(-1.0, 1.0)))
-                .transpose()?;
-            match s {
+            let volume =
+                finite_opt(*volume, "strip volume")?.map(|v| v.clamp(FADER_MIN_DB, FADER_MAX_DB));
+            let pan = finite_opt(*pan, "strip pan")?.map(|p| p.clamp(-1.0, 1.0));
+            let (strip_volume, strip_muted) = match s {
                 Strip::Track(i) => {
                     let t = &mut tl.tracks[i];
-                    if let Some(v) = volume {
-                        t.volume = v;
-                    }
-                    if let Some(m) = muted {
-                        t.muted = *m;
-                    }
                     if let Some(so) = solo {
                         t.solo = *so;
                     }
+                    (&mut t.volume, &mut t.muted)
                 }
                 Strip::Bus(i) => {
                     let b = &mut tl.audio_buses[i];
-                    if let Some(v) = volume {
-                        b.volume = v;
-                    }
-                    if let Some(m) = muted {
-                        b.muted = *m;
-                    }
                     if let Some(n) = name {
                         b.name = n.clone();
                     }
+                    (&mut b.volume, &mut b.muted)
                 }
+            };
+            if let Some(v) = volume {
+                *strip_volume = v;
+            }
+            if let Some(m) = muted {
+                *strip_muted = *m;
             }
             let r = routing_mut(tl, &s);
             if let Some(p) = pan {
@@ -332,9 +375,8 @@ pub(super) fn exec(
             let s = strip(tl, strip_id)?;
             check_route(tl, strip_id, matches!(s, Strip::Bus(_)), bus_id)?;
             let inverse = strip_snapshot(tl, &s);
-            let level = level_db
-                .map(|l| finite(l, "send level").map(|l| l.clamp(SEND_MIN_DB, SEND_MAX_DB)))
-                .transpose()?;
+            let level =
+                finite_opt(*level_db, "send level")?.map(|l| l.clamp(SEND_MIN_DB, SEND_MAX_DB));
             let r = routing_mut(tl, &s);
             match r.sends.iter_mut().find(|x| x.bus_id == *bus_id) {
                 Some(send) => {
@@ -355,16 +397,15 @@ pub(super) fn exec(
             Ok(inverse)
         }
         Command::RemoveAudioSend { strip_id, bus_id } => {
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let r = routing_mut(tl, &s);
-            let before = r.sends.len();
-            r.sends.retain(|x| x.bus_id != *bus_id);
-            if r.sends.len() == before {
-                return Err(not_found(format!("a send from `{strip_id}` to `{bus_id}`")));
-            }
-            mixer_delta(delta, &[strip_id, bus_id]);
+            let inverse = edit_strip_routing(&mut project.timeline, strip_id, delta, |r| {
+                let before = r.sends.len();
+                r.sends.retain(|x| x.bus_id != *bus_id);
+                if r.sends.len() == before {
+                    return Err(not_found(format!("a send from `{strip_id}` to `{bus_id}`")));
+                }
+                Ok(())
+            })?;
+            delta.affected_item_ids.push(bus_id.clone());
             Ok(inverse)
         }
         Command::SetAutomation {
@@ -372,15 +413,12 @@ pub(super) fn exec(
             lane,
             keyframes,
         } => {
-            let kind = AutomationLane::parse(lane)
-                .ok_or_else(|| invalid(format!("unknown automation lane `{lane}`")))?;
+            let kind = parse_lane(lane)?;
             let fresh = lane_keyframes(keyframes, kind)?;
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            *routing_mut(tl, &s).automation.lane_mut(kind) = fresh;
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |r| {
+                *r.automation.lane_mut(kind) = fresh;
+                Ok(())
+            })
         }
         Command::RecordAutomation {
             strip_id,
@@ -388,8 +426,7 @@ pub(super) fn exec(
             points,
             guard_frames,
         } => {
-            let kind = AutomationLane::parse(lane)
-                .ok_or_else(|| invalid(format!("unknown automation lane `{lane}`")))?;
+            let kind = parse_lane(lane)?;
             if points.is_empty() {
                 return Err(invalid("a recorded pass needs at least one point"));
             }
@@ -432,69 +469,45 @@ pub(super) fn exec(
         } => map_clip_channels(project, composition_id.as_deref(), item_id, targets, delta),
         Command::SetStripDsp { strip_id, dsp } => {
             let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            if let Some(sc_id) = dsp.compressor.sidechain_strip_id.as_deref()
-                && !sc_id.trim().is_empty()
-            {
-                if sc_id == strip_id {
-                    return Err(invalid(
-                        "a strip cannot sidechain its compressor from itself",
-                    ));
-                }
-                let _ = strip(tl, sc_id)?;
-            }
-            let inverse = strip_snapshot(tl, &s);
-            let mut next = (**dsp).clone();
-            next.sanitize();
-            routing_mut(tl, &s).dsp = next;
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            validate_sidechain(tl, strip_id, dsp.compressor.sidechain_strip_id.as_deref())?;
+            edit_strip_routing(tl, strip_id, delta, |routing| {
+                let mut next = (**dsp).clone();
+                next.sanitize();
+                routing.dsp = next;
+                Ok(())
+            })
         }
         Command::UpdateStripDsp { strip_id, patch } => {
             let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            if let Some(comp) = &patch.compressor
-                && let Some(sc_id) = comp.sidechain_strip_id.as_deref()
-                && !sc_id.trim().is_empty()
-            {
-                if sc_id == strip_id {
-                    return Err(invalid(
-                        "a strip cannot sidechain its compressor from itself",
-                    ));
-                }
-                let _ = strip(tl, sc_id)?;
-            }
-            let inverse = strip_snapshot(tl, &s);
-            routing_mut(tl, &s).dsp.apply_patch(patch);
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            let sc_id = patch
+                .compressor
+                .as_ref()
+                .and_then(|c| c.sidechain_strip_id.as_deref());
+            validate_sidechain(tl, strip_id, sc_id)?;
+            edit_strip_routing(tl, strip_id, delta, |routing| {
+                routing.dsp.apply_patch(patch);
+                Ok(())
+            })
         }
         Command::BypassStripDsp {
             strip_id,
             bypass,
             processor,
-        } => {
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let dsp = &mut routing_mut(tl, &s).dsp;
+        } => edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
             match processor {
-                None => dsp.bypass = *bypass,
-                Some(kind) => dsp.set_processor_enabled(*kind, !*bypass),
+                None => routing.dsp.bypass = *bypass,
+                Some(kind) => routing.dsp.set_processor_enabled(*kind, !*bypass),
             }
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
-        }
+            Ok(())
+        }),
         Command::ReorderStripDsp { strip_id, order } => {
             if order.is_empty() {
                 return Err(invalid("DSP order must list at least one processor"));
             }
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            routing_mut(tl, &s).dsp.order = normalize_dsp_order(order);
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
+                routing.dsp.order = normalize_dsp_order(order);
+                Ok(())
+            })
         }
         Command::NormalizeStripLoudness {
             strip_id,
@@ -505,28 +518,22 @@ pub(super) fn exec(
         } => {
             let target = finite(*target_lufs, "targetLufs")?;
             let measured = finite(*measured_lufs, "measuredLufs")?;
-            let tp_limit = true_peak_limit_dbtp
-                .map(|v| finite(v, "truePeakLimitDbtp"))
-                .transpose()?;
-            let measured_tp = measured_true_peak_dbtp
-                .map(|v| finite(v, "measuredTruePeakDbtp"))
-                .transpose()?;
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let ln = &mut routing_mut(tl, &s).dsp.loudness_normalizer;
-            ln.enabled = true;
-            ln.target_lufs = target;
-            ln.measured_lufs = Some(measured);
-            if let Some(lim) = tp_limit {
-                ln.true_peak_limit_dbtp = lim;
-            }
-            if let Some(tp) = measured_tp {
-                ln.measured_true_peak_dbtp = Some(tp);
-            }
-            ln.sanitize();
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            let tp_limit = finite_opt(*true_peak_limit_dbtp, "truePeakLimitDbtp")?;
+            let measured_tp = finite_opt(*measured_true_peak_dbtp, "measuredTruePeakDbtp")?;
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
+                let ln = &mut routing.dsp.loudness_normalizer;
+                ln.enabled = true;
+                ln.target_lufs = target;
+                ln.measured_lufs = Some(measured);
+                if let Some(lim) = tp_limit {
+                    ln.true_peak_limit_dbtp = lim;
+                }
+                if let Some(tp) = measured_tp {
+                    ln.measured_true_peak_dbtp = Some(tp);
+                }
+                ln.sanitize();
+                Ok(())
+            })
         }
         Command::AddAudioPlugin {
             strip_id,
@@ -539,59 +546,46 @@ pub(super) fn exec(
             if slot.plugin_id.trim().is_empty() {
                 return Err(invalid("pluginId must not be empty"));
             }
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            if routing_mut(tl, &s)
-                .plugins
-                .iter()
-                .any(|existing| existing.id == slot.id)
-            {
-                return Err(invalid(format!(
-                    "plugin slot `{}` already exists on `{strip_id}`",
-                    slot.id
-                )));
-            }
-            let inverse = strip_snapshot(tl, &s);
-            let mut next = slot.clone();
-            next.sanitize();
-            let plugins = &mut routing_mut(tl, &s).plugins;
-            let at = index.unwrap_or(plugins.len()).min(plugins.len());
-            plugins.insert(at, next);
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
+                if routing
+                    .plugins
+                    .iter()
+                    .any(|existing| existing.id == slot.id)
+                {
+                    return Err(invalid(format!(
+                        "plugin slot `{}` already exists on `{strip_id}`",
+                        slot.id
+                    )));
+                }
+                let mut next = slot.clone();
+                next.sanitize();
+                let at = index
+                    .unwrap_or(routing.plugins.len())
+                    .min(routing.plugins.len());
+                routing.plugins.insert(at, next);
+                Ok(())
+            })
         }
         Command::RemoveAudioPlugin { strip_id, slot_id } => {
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let plugins = &mut routing_mut(tl, &s).plugins;
-            let before = plugins.len();
-            plugins.retain(|p| p.id != *slot_id);
-            if plugins.len() == before {
-                return Err(not_found(format!(
-                    "plugin slot `{slot_id}` on `{strip_id}`"
-                )));
-            }
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
+                let before = routing.plugins.len();
+                routing.plugins.retain(|p| p.id != *slot_id);
+                if routing.plugins.len() == before {
+                    return Err(not_found(format!(
+                        "plugin slot `{slot_id}` on `{strip_id}`"
+                    )));
+                }
+                Ok(())
+            })
         }
         Command::BypassAudioPlugin {
             strip_id,
             slot_id,
             bypassed,
-        } => {
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let slot = routing_mut(tl, &s)
-                .plugins
-                .iter_mut()
-                .find(|p| p.id == *slot_id)
-                .ok_or_else(|| not_found(format!("plugin slot `{slot_id}` on `{strip_id}`")))?;
-            slot.bypassed = *bypassed;
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
-        }
+        } => edit_strip_routing(&mut project.timeline, strip_id, delta, |r| {
+            plugin_slot_mut(r, strip_id, slot_id)?.bypassed = *bypassed;
+            Ok(())
+        }),
         Command::SetAudioPluginParam {
             strip_id,
             slot_id,
@@ -599,34 +593,26 @@ pub(super) fn exec(
             value,
         } => {
             let val = finite(*value, "plugin parameter value")?;
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let slot = routing_mut(tl, &s)
-                .plugins
-                .iter_mut()
-                .find(|p| p.id == *slot_id)
-                .ok_or_else(|| not_found(format!("plugin slot `{slot_id}` on `{strip_id}`")))?;
-            slot.parameters.insert(*param_id, val);
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |r| {
+                plugin_slot_mut(r, strip_id, slot_id)?
+                    .parameters
+                    .insert(*param_id, val);
+                Ok(())
+            })
         }
         Command::ReorderAudioPlugins { strip_id, order } => {
-            let tl = &mut project.timeline;
-            let s = strip(tl, strip_id)?;
-            let inverse = strip_snapshot(tl, &s);
-            let plugins = &mut routing_mut(tl, &s).plugins;
-            let mut reordered = Vec::with_capacity(plugins.len());
-            let mut remaining = std::mem::take(plugins);
-            for id in order {
-                if let Some(pos) = remaining.iter().position(|p| p.id == *id) {
-                    reordered.push(remaining.remove(pos));
+            edit_strip_routing(&mut project.timeline, strip_id, delta, |routing| {
+                let mut reordered = Vec::with_capacity(routing.plugins.len());
+                let mut remaining = std::mem::take(&mut routing.plugins);
+                for id in order {
+                    if let Some(pos) = remaining.iter().position(|p| p.id == *id) {
+                        reordered.push(remaining.remove(pos));
+                    }
                 }
-            }
-            reordered.extend(remaining);
-            *plugins = reordered;
-            mixer_delta(delta, &[strip_id]);
-            Ok(inverse)
+                reordered.extend(remaining);
+                routing.plugins = reordered;
+                Ok(())
+            })
         }
         _ => Err(invalid(format!(
             "`{}` is not a mixer command",
@@ -696,11 +682,8 @@ fn map_clip_channels(
     }
     // An audio clip plays the first target itself; a video clip's own audio falls silent and every target
     // becomes a new audio clip.
-    let fresh_targets = if audio_index.is_some() {
-        &targets[1..]
-    } else {
-        targets
-    };
+    let fresh_offset = usize::from(audio_index.is_some());
+    let fresh_targets = &targets[fresh_offset..];
     let mut new_ids: Vec<String> = Vec::with_capacity(fresh_targets.len());
     for t in fresh_targets {
         let id = t.new_item_id.clone().ok_or_else(|| {
@@ -750,16 +733,6 @@ fn map_clip_channels(
         added_tracks.push(track_id);
     }
 
-    let volume_lane = |tl: &Timeline, id: &str| -> Option<ItemKeyframes> {
-        let lane = tl.keyframes.get(id)?.lane(&PropertyId::Volume);
-        (!lane.is_empty()).then(|| ItemKeyframes {
-            lanes: vec![KeyframeLane {
-                property: PropertyId::Volume,
-                keyframes: lane.to_vec(),
-            }],
-            ..ItemKeyframes::default()
-        })
-    };
     let (template, old) = match (audio_index, video_index) {
         (Some(i), _) => {
             let item = &mut tl.audio[i];
@@ -815,13 +788,23 @@ fn map_clip_channels(
         }
         (None, None) => return Err(not_found(format!("clip `{item_id}`"))),
     };
-    let lane = volume_lane(tl, item_id);
-    let fresh_maps = if audio_index.is_some() {
-        &maps[1..]
-    } else {
-        &maps[..]
-    };
-    for ((t, map), id) in fresh_targets.iter().zip(fresh_maps).zip(&new_ids) {
+    let lane = tl
+        .keyframes
+        .get(item_id)
+        .map(|k| k.lane(&PropertyId::Volume))
+        .filter(|lane| !lane.is_empty())
+        .map(|lane| ItemKeyframes {
+            lanes: vec![KeyframeLane {
+                property: PropertyId::Volume,
+                keyframes: lane.to_vec(),
+            }],
+            ..ItemKeyframes::default()
+        });
+    for ((t, map), id) in fresh_targets
+        .iter()
+        .zip(&maps[fresh_offset..])
+        .zip(&new_ids)
+    {
         let mut item = template.clone();
         item.id = id.clone();
         item.track_id = t.track_id.clone();
@@ -831,12 +814,7 @@ fn map_clip_channels(
             tl.keyframes.insert(id.clone(), k.clone());
         }
     }
-    delta.changes.push(ChangeKind::Items);
-    if !added_tracks.is_empty() {
-        delta.changes.push(ChangeKind::Tracks);
-    }
-    delta.affected_item_ids.push(item_id.to_owned());
-    delta.affected_item_ids.extend(new_ids.iter().cloned());
+    channel_map_delta(delta, item_id, &new_ids, !added_tracks.is_empty());
     delta
         .affected_frame_ranges
         .push((template.from, template.from + template.duration_in_frames));
@@ -856,16 +834,7 @@ pub(super) fn apply_inverse(
     inv: &InverseOp,
     delta_command: &str,
 ) -> Result<SessionDelta, SessionError> {
-    let mut delta = SessionDelta {
-        revision: 0,
-        command: delta_command.to_owned(),
-        composition_id: None,
-        changes: Vec::new(),
-        affected_item_ids: Vec::new(),
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    };
+    let mut delta = SessionDelta::for_command(delta_command, None);
     match inv {
         InverseOp::RestoreMixer { buses, tracks } => {
             let tl = &mut project.timeline;
@@ -918,12 +887,7 @@ pub(super) fn apply_inverse(
             }
             tl.tracks.retain(|t| !added_tracks.contains(&t.id));
             delta.composition_id = composition_id.clone();
-            delta.changes.push(ChangeKind::Items);
-            if !added_tracks.is_empty() {
-                delta.changes.push(ChangeKind::Tracks);
-            }
-            delta.affected_item_ids.push(item_id.clone());
-            delta.affected_item_ids.extend(added_items.iter().cloned());
+            channel_map_delta(&mut delta, item_id, added_items, !added_tracks.is_empty());
         }
         _ => return Err(invalid("not a mixer inverse")),
     }

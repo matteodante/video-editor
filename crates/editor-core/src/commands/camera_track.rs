@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, timeline_mut};
+use super::{
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError, check_floats_finite, timeline_mut,
+};
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
 use crate::project::{
     AutoOrientMode, Camera3D, CameraNodeMode, Content, Layer, MaskShapeKind, MetadataValue,
@@ -97,13 +99,7 @@ pub(crate) struct CameraSolveUndoSnapshot {
 }
 
 fn check_vec3_finite(v: [f64; 3], field: &str) -> Result<(), SessionError> {
-    if v.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(SessionError::Invalid {
-            reason: format!("`{field}` must contain only finite numbers"),
-        })
-    }
+    check_floats_finite(&v, field)
 }
 
 fn replace_lane(
@@ -569,20 +565,16 @@ pub(super) fn apply_inverse(
     }
     tl.last_end = snap.old_last_end;
 
-    Ok(SessionDelta {
-        revision: 0,
-        command: delta_command.to_owned(),
-        composition_id: snap.composition_id.clone(),
-        changes: vec![
+    Ok(SessionDelta::with_changes(
+        delta_command,
+        snap.composition_id.clone(),
+        vec![
             ChangeKind::Items,
             ChangeKind::Transforms,
             ChangeKind::Keyframes,
         ],
-        affected_item_ids: affected,
-        affected_frame_ranges: Vec::new(),
-        transition_breakages: Vec::new(),
-        split_origins: Vec::new(),
-    })
+        affected,
+    ))
 }
 
 #[cfg(test)]

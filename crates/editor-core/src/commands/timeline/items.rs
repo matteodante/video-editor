@@ -675,25 +675,25 @@ pub(super) fn set_raw_transform(
 pub(crate) fn recompute_timeline_derived(tl: &mut Timeline) {
     let mut end = 0i64;
     for l in &tl.layers {
-        end = end.max(l.from + l.duration_in_frames);
+        end = end.max(l.from.saturating_add(l.duration_in_frames));
     }
     for m in &tl.masks {
-        end = end.max(m.from + m.duration_in_frames);
+        end = end.max(m.from.saturating_add(m.duration_in_frames));
     }
     for c in &tl.controllers {
-        end = end.max(c.from + c.duration_in_frames);
+        end = end.max(c.from.saturating_add(c.duration_in_frames));
     }
     for a in &tl.adjustments {
-        end = end.max(a.from + a.duration_in_frames);
+        end = end.max(a.from.saturating_add(a.duration_in_frames));
     }
     for a in &tl.audio {
-        end = end.max(a.from + a.duration_in_frames);
+        end = end.max(a.from.saturating_add(a.duration_in_frames));
     }
     for c in &tl.cameras {
-        end = end.max(c.from + c.duration_in_frames);
+        end = end.max(c.from.saturating_add(c.duration_in_frames));
     }
     for l in &tl.lights {
-        end = end.max(l.from + l.duration_in_frames);
+        end = end.max(l.from.saturating_add(l.duration_in_frames));
     }
     tl.last_end = end;
     tl.windows = resolve_windows(&tl.transitions, &|id| {

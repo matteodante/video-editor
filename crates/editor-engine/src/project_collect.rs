@@ -374,54 +374,6 @@ fn discover_sidecars_for(media_path: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn atomic_write_text(path: &Path, text: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("create dir `{}`: {e}", parent.display()))?;
-    }
-    let seq = crate::proxy::next_tmp_seq();
-    let file_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("project");
-    let tmp = path.with_file_name(format!("{file_name}.tmp.{}.{seq}", std::process::id()));
-    let write_res = (|| -> Result<(), String> {
-        let mut f =
-            fs::File::create(&tmp).map_err(|e| format!("create temp `{}`: {e}", tmp.display()))?;
-        f.write_all(text.as_bytes())
-            .map_err(|e| format!("write temp `{}`: {e}", tmp.display()))?;
-        f.sync_all()
-            .map_err(|e| format!("sync temp `{}`: {e}", tmp.display()))?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-    let max_attempts: usize = if cfg!(windows) { 6 } else { 1 };
-    for attempt in 0..max_attempts {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(err) => {
-                let transient = cfg!(windows)
-                    && (err.kind() == std::io::ErrorKind::PermissionDenied
-                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)));
-                if transient && attempt + 1 < max_attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1)));
-                    continue;
-                }
-                let _ = fs::remove_file(&tmp);
-                return Err(format!(
-                    "rename `{}` -> `{}`: {err}",
-                    tmp.display(),
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Resolves every relative path stored in a collected `Project::media` map against `collected_dir`.
 pub fn resolve_collected_media_map(
     collected_dir: &Path,
@@ -669,7 +621,7 @@ pub fn collect_project_files(
         let rel_path =
             allocate_unique_rel_path("luts", &pseudo_name, "look.cube", &mut used_rel_paths);
         let dest_path = options.destination_dir.join(&rel_path);
-        atomic_write_text(&dest_path, &inline_lut.contents)?;
+        crate::api::atomic_write(&dest_path, inline_lut.contents.as_bytes())?;
         let (bytes, sha256) = hash_file(&dest_path)?;
         entries.push(CollectManifestEntry {
             id: format!("lut:{}", inline_lut.id),
@@ -732,7 +684,7 @@ pub fn collect_project_files(
     )?;
 
     let project_path = options.destination_dir.join(COLLECT_PROJECT_FILE_NAME);
-    atomic_write_text(&project_path, &final_project_json)?;
+    crate::api::atomic_write(&project_path, final_project_json.as_bytes())?;
 
     entries.sort_by(|a, b| {
         a.kind
@@ -761,7 +713,7 @@ pub fn collect_project_files(
         .map_err(|e| format!("serialize collect manifest: {e}"))?;
     manifest_json.push('\n');
     let manifest_path = options.destination_dir.join(COLLECT_MANIFEST_FILE_NAME);
-    atomic_write_text(&manifest_path, &manifest_json)?;
+    crate::api::atomic_write(&manifest_path, manifest_json.as_bytes())?;
 
     Ok(CollectSummary {
         destination_dir: options.destination_dir.to_string_lossy().into_owned(),

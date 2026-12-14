@@ -843,7 +843,7 @@ pub(crate) fn parse_items_json(
     parse_items_value(&val)
 }
 
-pub(crate) fn parse_items_value(val: &Value) -> Result<ParsedItemsPayload, PatchItemsParseError> {
+fn parse_items_value(val: &Value) -> Result<ParsedItemsPayload, PatchItemsParseError> {
     use PatchItemsParseError::{Invalid, Parse};
     let list = val
         .as_array()

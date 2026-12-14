@@ -603,7 +603,6 @@ pub(super) struct Producer<'a, P> {
 }
 
 impl<'a, P: FramePresenter> Producer<'a, P> {
-    #[allow(clippy::too_many_arguments)]
     fn open(
         gpu: &'a Gpu,
         stages: &'a Stages,
