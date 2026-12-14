@@ -17,9 +17,6 @@ export {
   getThumbnailByMediaId,
   getThumbnailsByMediaIds,
   hasMediaSource,
-  incrementContentRef,
-  mirrorBlobToWorkspace,
-  mirrorJsonToWorkspace,
   proxyDir,
   proxyFilePath,
   proxyMetaPath,
@@ -33,6 +30,7 @@ export {
   saveThumbnail,
   updateMedia,
   writeMediaSource,
+  writeWorkspaceBlob,
 } from '@/infrastructure/storage'
 
 export {

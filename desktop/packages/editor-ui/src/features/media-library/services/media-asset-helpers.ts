@@ -8,7 +8,6 @@ import {
   saveThumbnail as saveThumbnailDB,
   writeMediaSource,
 } from '@/features/media-library/deps/storage'
-import { opfsService } from '@/features/media-library/services/opfs-service'
 
 const logger = createLogger('MediaAssetHelpers')
 
@@ -85,14 +84,6 @@ export async function getGeneratedImageDimensions(
   })
 }
 
-async function blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
-  if (typeof blob.arrayBuffer === 'function') {
-    return blob.arrayBuffer()
-  }
-
-  return new Response(blob).arrayBuffer()
-}
-
 interface PersistGeneratedMediaOptions {
   file: File
   projectId: string
@@ -121,10 +112,6 @@ export async function persistGeneratedMediaAsset({
   try {
     await writeMediaSource(mediaMetadata.id, file, mediaMetadata.fileName, { strict: true })
     sourceWritten = true
-
-    if (mediaMetadata.opfsPath) {
-      await opfsService.saveFile(mediaMetadata.opfsPath, await blobToArrayBuffer(file))
-    }
 
     const rawWidth = Number(thumbnailWidth)
     const rawHeight = Number(thumbnailHeight)
@@ -174,22 +161,10 @@ export async function persistGeneratedMediaAsset({
       }
     }
 
-    if (mediaMetadata.opfsPath) {
-      try {
-        await opfsService.deleteFile(mediaMetadata.opfsPath)
-      } catch (cleanupError) {
-        logger.warn(
-          `Failed to roll back generated OPFS file ${mediaMetadata.opfsPath}:`,
-          cleanupError,
-        )
-      }
-    }
-
     event.failure(error, {
       rollback: {
         metadataDeleted: metadataCreated || sourceWritten ? 'attempted' : 'none',
         thumbnailDeleted: thumbnailSaved ? 'attempted' : 'none',
-        opfsDeleted: mediaMetadata.opfsPath ? 'attempted' : 'none',
       },
     })
     throw error

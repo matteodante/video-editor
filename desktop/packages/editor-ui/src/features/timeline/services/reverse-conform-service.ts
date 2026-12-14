@@ -6,12 +6,11 @@ import {
   type RenderProgress,
 } from '../deps/export-contract'
 import {
-  mirrorBlobToWorkspace,
   readWorkspaceBlob,
   removeWorkspaceCacheEntry,
+  writeWorkspaceBlob,
 } from '@/infrastructure/storage/workspace-fs/cache-mirror'
-import { reverseConformFilePath } from '@/infrastructure/storage/workspace-fs/paths'
-import { opfsService } from '../deps/media-library-service'
+import { reverseConformDir, reverseConformFilePath } from '@/infrastructure/storage/workspace-fs/paths'
 import { resolveMediaUrls } from '../deps/media-library-resolver'
 import { useMediaLibraryStore } from '../deps/media-library-store'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
@@ -39,7 +38,7 @@ interface ReverseConformPrepareOptions {
 
 interface SharedReverseConformJob {
   mediaId: string
-  promise: Promise<{ blob: Blob; opfsPath: string }>
+  promise: Promise<{ blob: Blob; cachePath: string }>
   progressListeners: Set<(progress: number) => void>
   lastProgress: number
   controller: AbortController
@@ -203,19 +202,8 @@ function getSharedObjectUrl(path: string, blob: Blob): string {
   return url
 }
 
-async function saveBlobToOpfs(path: string, blob: Blob): Promise<void> {
-  await opfsService.saveFile(path, await blob.arrayBuffer())
-}
-
-async function loadCachedBlob(pathSegments: string[], opfsPath: string): Promise<Blob | null> {
-  const workspaceBlob = await readWorkspaceBlob(pathSegments)
-  if (workspaceBlob) return workspaceBlob
-
-  try {
-    return await opfsService.getFileBlob(opfsPath)
-  } catch {
-    return null
-  }
+async function loadCachedBlob(pathSegments: string[]): Promise<Blob | null> {
+  return readWorkspaceBlob(pathSegments)
 }
 
 function getConformDimensions(
@@ -352,7 +340,7 @@ export const reverseConformService = {
 
     if (item.type === 'video' && item.reverseConformPreviewPath) {
       const path = item.reverseConformPreviewPath
-      const blob = await loadCachedBlob(path.split('/').filter(Boolean), path)
+      const blob = await loadCachedBlob(path.split('/').filter(Boolean))
       if (currentMediaToken(mediaId) !== tokenAtStart) {
         return item
       }
@@ -364,7 +352,7 @@ export const reverseConformService = {
 
     if (item.reverseConformPath) {
       const path = item.reverseConformPath
-      const blob = await loadCachedBlob(path.split('/').filter(Boolean), path)
+      const blob = await loadCachedBlob(path.split('/').filter(Boolean))
       if (currentMediaToken(mediaId) !== tokenAtStart) {
         return item
       }
@@ -407,7 +395,7 @@ export const reverseConformService = {
       : getSegmentReverseConformKey(item, timelineFps, quality, useProxy)
     const mediaId = item.mediaId ?? item.id
     const pathSegments = reverseConformFilePath(mediaId, key)
-    const opfsPath = pathSegments.join('/')
+    const cachePath = pathSegments.join('/')
     const tokenAtStart = currentMediaToken(mediaId)
 
     let sharedJob = inFlightByKey.get(key)
@@ -420,20 +408,20 @@ export const reverseConformService = {
         mediaId,
         progressListeners: new Set<(progress: number) => void>(),
         lastProgress: 0,
-        promise: undefined as unknown as Promise<{ blob: Blob; opfsPath: string }>,
+        promise: undefined as unknown as Promise<{ blob: Blob; cachePath: string }>,
         controller: new AbortController(),
         waiterCount: 0,
       }
       job.promise = (async () => {
         emitSharedProgress(job, 0)
-        const cached = await loadCachedBlob(pathSegments, opfsPath)
+        const cached = await loadCachedBlob(pathSegments)
         if (cached) {
           throwIfAborted(job.controller.signal)
           if (currentMediaToken(mediaId) !== tokenAtStart) {
             throw new DOMException('Reverse conform cancelled', 'AbortError')
           }
           emitSharedProgress(job, 1)
-          return { blob: cached, opfsPath }
+          return { blob: cached, cachePath }
         }
         const composition = buildConformComposition(item, timelineFps, quality, isSourceLevel)
         composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy })
@@ -459,10 +447,9 @@ export const reverseConformService = {
         if (currentMediaToken(mediaId) !== tokenAtStart) {
           throw new DOMException('Reverse conform cancelled', 'AbortError')
         }
-        await saveBlobToOpfs(opfsPath, result.blob)
-        await mirrorBlobToWorkspace(pathSegments, result.blob)
+        await writeWorkspaceBlob(pathSegments, result.blob)
         emitSharedProgress(job, 1)
-        return { blob: result.blob, opfsPath }
+        return { blob: result.blob, cachePath }
       })().finally(() => {
         if (inFlightByKey.get(key) === job) {
           inFlightByKey.delete(key)
@@ -507,7 +494,7 @@ export const reverseConformService = {
         options.signal.addEventListener('abort', onAbort, { once: true })
       }
       sharedJob.promise.then(
-        ({ blob, opfsPath: path }) => {
+        ({ blob, cachePath: path }) => {
           if (settled) return
           settled = true
           cleanup()
@@ -547,7 +534,7 @@ export const reverseConformService = {
       }
     }
 
-    const prefix = `media/${mediaId}/cache/reverse-conform/`
+    const prefix = `${reverseConformDir(mediaId).join('/')}/`
     for (const [path, url] of objectUrlByPath) {
       if (path.startsWith(prefix)) {
         URL.revokeObjectURL(url)
@@ -555,12 +542,7 @@ export const reverseConformService = {
       }
     }
 
-    const dir = `media/${mediaId}/cache/reverse-conform`
-    const files = await opfsService.listFiles(dir).catch(() => [])
-    await Promise.all(
-      files.map((name) => opfsService.deleteFile(`${dir}/${name}`).catch(() => undefined)),
-    )
-    await removeWorkspaceCacheEntry(['media', mediaId, 'cache', 'reverse-conform'], {
+    await removeWorkspaceCacheEntry(reverseConformDir(mediaId), {
       recursive: true,
     })
   },

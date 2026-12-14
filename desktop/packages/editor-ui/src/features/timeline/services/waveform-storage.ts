@@ -1,13 +1,15 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getCacheMigration } from '@/infrastructure/storage/cache-version'
 import {
-  mirrorBytesToWorkspace,
-  readWorkspaceBlob,
-  removeWorkspaceCacheEntry,
-} from '@/infrastructure/storage/workspace-fs/cache-mirror'
-import { waveformMultiResPath } from '@/infrastructure/storage/workspace-fs/paths'
+  exists as workspaceExists,
+  listDirectory,
+  readArrayBuffer,
+  removeEntry,
+  writeBlob,
+} from '@/infrastructure/storage/workspace-fs/fs-primitives'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { waveformDir, waveformMultiResPath } from '@/infrastructure/storage/workspace-fs/paths'
 
-const logger = createLogger('WaveformOPFS')
+const logger = createLogger('WaveformStorage')
 
 const MAGIC = 'WFORM'
 const RANGE_MAGIC = 'WFRNG'
@@ -15,7 +17,6 @@ const BINARY_VERSION = 1
 const HEADER_SIZE = 48
 const RANGE_HEADER_SIZE = 64
 const LEVEL_INDEX_SIZE = 12
-const WAVEFORM_DIR = 'waveforms'
 
 export const WAVEFORM_LEVELS = [500, 100, 25, 10] as const
 
@@ -36,7 +37,6 @@ interface LevelIndex {
 }
 
 interface RangeIndex {
-  mediaId: string
   fileName: string
   sampleRate: number
   startSample: number
@@ -87,57 +87,7 @@ export function chooseDisplayLevelForZoom(pixelsPerSecond: number): number {
   return 0
 }
 
-class WaveformOPFSStorage {
-  private rootHandle: FileSystemDirectoryHandle | null = null
-  private dirHandle: FileSystemDirectoryHandle | null = null
-  private initPromise: Promise<FileSystemDirectoryHandle> | null = null
-
-  private async ensureDirectory(): Promise<FileSystemDirectoryHandle> {
-    if (this.dirHandle) return this.dirHandle
-
-    if (this.initPromise) return this.initPromise
-
-    this.initPromise = this.initializeWithMigration()
-    return this.initPromise
-  }
-
-  private async initializeWithMigration(): Promise<FileSystemDirectoryHandle> {
-    try {
-      this.rootHandle = await navigator.storage.getDirectory()
-      const dir = await this.rootHandle.getDirectoryHandle(WAVEFORM_DIR, {
-        create: true,
-      })
-
-      const migration = getCacheMigration('waveform')
-      if (migration.needsMigration) {
-        const entries: string[] = []
-        for await (const entry of dir.values()) {
-          if (entry.kind === 'file') {
-            entries.push(entry.name)
-          }
-        }
-
-        for (const name of entries) {
-          await dir.removeEntry(name).catch((error) => {
-            logger.warn(`Failed to remove stale waveform cache file ${name}`, error)
-          })
-        }
-
-        migration.markComplete()
-        logger.info(
-          `Waveform cache version updated: v${migration.oldVersion ?? 'none'} â†’ v${migration.newVersion}${entries.length > 0 ? ` (cleared ${entries.length} files)` : ''}`,
-        )
-      }
-
-      this.dirHandle = dir
-      return dir
-    } catch (error) {
-      logger.error('Failed to initialize OPFS waveform directory:', error)
-      this.initPromise = null
-      throw error
-    }
-  }
-
+class WaveformStorage {
   private writeHeader(view: DataView, header: WaveformHeader): void {
     let offset = 0
 
@@ -153,12 +103,14 @@ class WaveformOPFSStorage {
     view.setUint8(offset++, header.channels)
 
     view.setUint8(offset++, header.levelCount)
-
   }
 
   private readHeader(view: DataView): WaveformHeader | null {
-    let offset = 0
+    if (view.byteLength < HEADER_SIZE) {
+      return null
+    }
 
+    let offset = 0
     let magic = ''
     for (let i = 0; i < MAGIC.length; i++) {
       magic += String.fromCharCode(view.getUint8(offset++))
@@ -177,7 +129,6 @@ class WaveformOPFSStorage {
     offset += 4
 
     const channels = view.getUint8(offset++)
-
     const levelCount = view.getUint8(offset)
 
     return { duration, channels, levelCount }
@@ -200,24 +151,22 @@ class WaveformOPFSStorage {
   }
 
   private getRangeFileName(
-    mediaId: string,
     sampleRate: number,
     startSample: number,
     sampleCount: number,
   ): string {
-    return `${mediaId}.range.${sampleRate}.${startSample}.${sampleCount}.bin`
+    return `range.${sampleRate}.${startSample}.${sampleCount}.bin`
   }
 
   private parseRangeFileName(fileName: string): RangeIndex | null {
-    const match = /^(.+)\.range\.(\d+)\.(\d+)\.(\d+)\.bin$/.exec(fileName)
+    const match = /^range\.(\d+)\.(\d+)\.(\d+)\.bin$/.exec(fileName)
     if (!match) return null
 
-    const [, mediaId, sampleRateValue, startSampleValue, sampleCountValue] = match
+    const [, sampleRateValue, startSampleValue, sampleCountValue] = match
     const sampleRate = Number(sampleRateValue)
     const startSample = Number(startSampleValue)
     const sampleCount = Number(sampleCountValue)
     if (
-      !mediaId ||
       !Number.isFinite(sampleRate) ||
       !Number.isFinite(startSample) ||
       !Number.isFinite(sampleCount) ||
@@ -228,7 +177,7 @@ class WaveformOPFSStorage {
       return null
     }
 
-    return { mediaId, fileName, sampleRate, startSample, sampleCount }
+    return { fileName, sampleRate, startSample, sampleCount }
   }
 
   private writeRangeHeader(
@@ -263,6 +212,10 @@ class WaveformOPFSStorage {
     startSample: number
     sampleCount: number
   } | null {
+    if (view.byteLength < RANGE_HEADER_SIZE) {
+      return null
+    }
+
     let offset = 0
     let magic = ''
     for (let i = 0; i < RANGE_MAGIC.length; i++) {
@@ -347,8 +300,8 @@ class WaveformOPFSStorage {
   }
 
   async save(mediaId: string, waveform: MultiResolutionWaveform): Promise<void> {
-    const dir = await this.ensureDirectory()
-    const fileName = `${mediaId}.bin`
+    const root = getWorkspaceRoot()
+    if (!root) return
 
     try {
       const levelCount = waveform.levels.length
@@ -389,12 +342,7 @@ class WaveformOPFSStorage {
         dataOffset += level.peaks.byteLength
       }
 
-      const fileHandle = await dir.getFileHandle(fileName, { create: true })
-      const writable = await fileHandle.createWritable()
-      await writable.write(buffer)
-      await writable.close()
-
-      void mirrorBytesToWorkspace(waveformMultiResPath(mediaId), buffer)
+      await writeBlob(root, waveformMultiResPath(mediaId), uint8)
 
       logger.debug(
         `Saved waveform ${mediaId}: ${levelCount} levels, ${(totalSize / 1024).toFixed(1)}KB`,
@@ -420,7 +368,9 @@ class WaveformOPFSStorage {
       return
     }
 
-    const dir = await this.ensureDirectory()
+    const root = getWorkspaceRoot()
+    if (!root) return
+
     const floatsPerSample = getFloatsPerSample(range.channels)
     const availableSamples = Math.floor(range.peaks.length / floatsPerSample)
     const startSample = Math.max(0, Math.floor(range.startTime * range.sampleRate))
@@ -446,13 +396,8 @@ class WaveformOPFSStorage {
       RANGE_HEADER_SIZE,
     )
 
-    const fileHandle = await dir.getFileHandle(
-      this.getRangeFileName(mediaId, range.sampleRate, startSample, sampleCount),
-      { create: true },
-    )
-    const writable = await fileHandle.createWritable()
-    await writable.write(buffer)
-    await writable.close()
+    const fileName = this.getRangeFileName(range.sampleRate, startSample, sampleCount)
+    await writeBlob(root, [...waveformDir(mediaId), fileName], uint8)
   }
 
   async getCachedRange(
@@ -461,18 +406,21 @@ class WaveformOPFSStorage {
     startTime: number,
     endTime: number,
   ): Promise<WaveformRange | null> {
+    const root = getWorkspaceRoot()
+    if (!root) return null
+
     try {
-      const dir = await this.ensureDirectory()
+      const dirSegments = waveformDir(mediaId)
+      const entries = await listDirectory(root, dirSegments)
       const requestedStartSample = Math.max(0, Math.floor(startTime * sampleRate))
       const requestedEndSample = Math.max(requestedStartSample + 1, Math.ceil(endTime * sampleRate))
       const candidates: RangeIndex[] = []
 
-      for await (const entry of dir.values()) {
+      for (const entry of entries) {
         if (entry.kind !== 'file') continue
         const parsed = this.parseRangeFileName(entry.name)
         if (
           parsed &&
-          parsed.mediaId === mediaId &&
           parsed.sampleRate === sampleRate &&
           parsed.startSample < requestedEndSample &&
           parsed.startSample + parsed.sampleCount > requestedStartSample
@@ -503,10 +451,9 @@ class WaveformOPFSStorage {
       let peaks: Float32Array | null = null
 
       for (const rangeFile of covering) {
-        const fileHandle = await dir.getFileHandle(rangeFile.fileName)
-        const file = await fileHandle.getFile()
-        const buffer = await file.arrayBuffer()
-        const header = this.readRangeHeader(new DataView(buffer.slice(0, RANGE_HEADER_SIZE)))
+        const buffer = await readArrayBuffer(root, [...dirSegments, rangeFile.fileName])
+        if (!buffer || buffer.byteLength < RANGE_HEADER_SIZE) continue
+        const header = this.readRangeHeader(new DataView(buffer, 0, RANGE_HEADER_SIZE))
         if (!header || header.sampleRate !== sampleRate) {
           continue
         }
@@ -551,64 +498,38 @@ class WaveformOPFSStorage {
   }
 
   async exists(mediaId: string): Promise<boolean> {
+    const root = getWorkspaceRoot()
+    if (!root) return false
     try {
-      const dir = await this.ensureDirectory()
-      await dir.getFileHandle(`${mediaId}.bin`)
-      return true
+      return await workspaceExists(root, waveformMultiResPath(mediaId))
     } catch {
       return false
     }
   }
 
-  private async hydrateFromWorkspace(mediaId: string): Promise<boolean> {
-    try {
-      const blob = await readWorkspaceBlob(waveformMultiResPath(mediaId))
-      if (!blob || blob.size === 0) return false
-
-      const bytes = await blob.arrayBuffer()
-      const dir = await this.ensureDirectory()
-      const fileHandle = await dir.getFileHandle(`${mediaId}.bin`, { create: true })
-      const writable = await fileHandle.createWritable()
-      await writable.write(bytes)
-      await writable.close()
-      logger.debug(`Hydrated waveform ${mediaId} from workspace`)
-      return true
-    } catch (error) {
-      logger.warn(`hydrateFromWorkspace(${mediaId}) failed`, error)
-      return false
-    }
-  }
-
-  private async getWaveformFile(mediaId: string): Promise<File | null> {
-    const dir = await this.ensureDirectory()
-    let fileHandle: FileSystemFileHandle
-    try {
-      fileHandle = await dir.getFileHandle(`${mediaId}.bin`)
-    } catch {
-      if (!(await this.hydrateFromWorkspace(mediaId))) return null
-      fileHandle = await dir.getFileHandle(`${mediaId}.bin`)
-    }
-    return fileHandle.getFile()
+  private async getWaveformBuffer(mediaId: string): Promise<ArrayBuffer | null> {
+    const root = getWorkspaceRoot()
+    if (!root) return null
+    return readArrayBuffer(root, waveformMultiResPath(mediaId))
   }
 
   async getMetadata(
     mediaId: string,
   ): Promise<{ header: WaveformHeader; levels: LevelIndex[] } | null> {
     try {
-      const file = await this.getWaveformFile(mediaId)
-      if (!file) return null
+      const buffer = await this.getWaveformBuffer(mediaId)
+      if (!buffer || buffer.byteLength < HEADER_SIZE) return null
 
-      const headerBuffer = await file.slice(0, HEADER_SIZE).arrayBuffer()
-      const header = this.readHeader(new DataView(headerBuffer))
+      const view = new DataView(buffer)
+      const header = this.readHeader(view)
       if (!header) return null
 
       const indexSize = header.levelCount * LEVEL_INDEX_SIZE
-      const indexBuffer = await file.slice(HEADER_SIZE, HEADER_SIZE + indexSize).arrayBuffer()
-      const indexView = new DataView(indexBuffer)
+      if (buffer.byteLength < HEADER_SIZE + indexSize) return null
 
       const levels: LevelIndex[] = []
       for (let i = 0; i < header.levelCount; i++) {
-        levels.push(this.readLevelIndex(indexView, i))
+        levels.push(this.readLevelIndex(view, i))
       }
 
       return { header, levels }
@@ -622,12 +543,10 @@ class WaveformOPFSStorage {
     levelIndex: number,
   ): Promise<{ sampleRate: number; peaks: Float32Array; channels: number } | null> {
     try {
-      const file = await this.getWaveformFile(mediaId)
-      if (!file) return null
+      const buffer = await this.getWaveformBuffer(mediaId)
+      if (!buffer) return null
 
-      const buffer = await file.arrayBuffer()
       const view = new DataView(buffer)
-
       const header = this.readHeader(view)
       if (!header || levelIndex >= header.levelCount) {
         return null
@@ -643,9 +562,6 @@ class WaveformOPFSStorage {
         channels: header.channels,
       }
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'NotFoundError') {
-        return null
-      }
       if (error instanceof RangeError) {
         await this.delete(mediaId).catch((deleteError) => {
           logger.warn(`Failed to delete corrupted waveform cache for ${mediaId}`, deleteError)
@@ -664,12 +580,10 @@ class WaveformOPFSStorage {
     endTime: number,
   ): Promise<{ sampleRate: number; peaks: Float32Array; startSample: number } | null> {
     try {
-      const file = await this.getWaveformFile(mediaId)
-      if (!file) return null
+      const buffer = await this.getWaveformBuffer(mediaId)
+      if (!buffer) return null
 
-      const buffer = await file.arrayBuffer()
       const view = new DataView(buffer)
-
       const header = this.readHeader(view)
       if (!header || levelIndex >= header.levelCount) return null
 
@@ -703,122 +617,19 @@ class WaveformOPFSStorage {
     }
   }
 
-  async getAllLevels(mediaId: string): Promise<MultiResolutionWaveform | null> {
-    try {
-      const file = await this.getWaveformFile(mediaId)
-      if (!file) return null
-
-      const buffer = await file.arrayBuffer()
-      const view = new DataView(buffer)
-
-      const header = this.readHeader(view)
-      if (!header) return null
-
-      const levels: { sampleRate: number; peaks: Float32Array }[] = []
-      for (let i = 0; i < header.levelCount; i++) {
-        const levelIndex = this.readLevelIndex(view, i)
-        const floatsPerSample = getFloatsPerSample(header.channels)
-        const dataSize = levelIndex.sampleCount * floatsPerSample * 4
-        const peaks = new Float32Array(
-          buffer.slice(levelIndex.offset, levelIndex.offset + dataSize),
-        )
-        levels.push({
-          sampleRate: levelIndex.sampleRate,
-          peaks,
-        })
-      }
-
-      return {
-        duration: header.duration,
-        channels: header.channels,
-        levels,
-      }
-    } catch {
-      return null
-    }
-  }
-
   async delete(mediaId: string): Promise<void> {
-    try {
-      const dir = await this.ensureDirectory()
-      await dir.removeEntry(`${mediaId}.bin`).catch(() => undefined)
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'file' && entry.name.startsWith(`${mediaId}.range.`)) {
-          await dir.removeEntry(entry.name).catch(() => undefined)
-        }
-      }
-    } catch {
-      // File may not exist, ignore
-    }
-    await removeWorkspaceCacheEntry(waveformMultiResPath(mediaId))
-  }
+    const root = getWorkspaceRoot()
+    if (!root) return
 
-  async list(): Promise<string[]> {
-    try {
-      const dir = await this.ensureDirectory()
-      const mediaIds: string[] = []
-
-      for await (const entry of dir.values()) {
-        if (
-          entry.kind === 'file' &&
-          entry.name.endsWith('.bin') &&
-          !this.parseRangeFileName(entry.name)
-        ) {
-          mediaIds.push(entry.name.replace('.bin', ''))
-        }
-      }
-
-      return mediaIds
-    } catch {
-      return []
-    }
-  }
-
-  async getStorageUsage(): Promise<{ count: number; totalBytes: number }> {
-    try {
-      const dir = await this.ensureDirectory()
-      let count = 0
-      let totalBytes = 0
-
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'file' && entry.name.endsWith('.bin')) {
-          count++
-          const fileHandle = await dir.getFileHandle(entry.name)
-          const file = await fileHandle.getFile()
-          totalBytes += file.size
-        }
-      }
-
-      return { count, totalBytes }
-    } catch {
-      return { count: 0, totalBytes: 0 }
-    }
-  }
-
-  async clearAll(): Promise<void> {
-    try {
-      const dir = await this.ensureDirectory()
-      const entries: string[] = []
-
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'file') {
-          entries.push(entry.name)
-        }
-      }
-
-      for (const name of entries) {
-        await dir.removeEntry(name)
-        if (name.endsWith('.bin') && !this.parseRangeFileName(name)) {
-          const mediaId = name.slice(0, -'.bin'.length)
-          await removeWorkspaceCacheEntry(waveformMultiResPath(mediaId))
-        }
-      }
-
-      logger.debug(`Cleared ${entries.length} waveforms from OPFS`)
-    } catch (error) {
-      logger.error('Failed to clear waveforms:', error)
-    }
+    const dirSegments = waveformDir(mediaId)
+    await removeEntry(root, waveformMultiResPath(mediaId)).catch(() => undefined)
+    const entries = await listDirectory(root, dirSegments).catch(() => [])
+    await Promise.all(
+      entries
+        .filter((entry) => entry.kind === 'file' && this.parseRangeFileName(entry.name) !== null)
+        .map((entry) => removeEntry(root, [...dirSegments, entry.name]).catch(() => undefined)),
+    )
   }
 }
 
-export const waveformOPFSStorage = new WaveformOPFSStorage()
+export const waveformStorage = new WaveformStorage()

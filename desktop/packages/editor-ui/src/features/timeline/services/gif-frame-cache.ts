@@ -1,6 +1,6 @@
 import {
   deleteGifFrames,
-  getGifFrames as getGifFramesFromDB,
+  getGifFrames as getStoredGifFrames,
   saveGifFrames,
 } from '@/infrastructure/storage'
 import { createLogger } from '@/shared/logging/logger'
@@ -379,7 +379,7 @@ class GifFrameCacheService {
           await saveGifFrames(gifFrameData)
         }
       } catch (err) {
-        logger.warn('Failed to persist GIF frames to IndexedDB:', err)
+        logger.warn('Failed to persist GIF frames to workspace storage:', err)
       }
 
       onProgress?.(100)
@@ -398,9 +398,9 @@ class GifFrameCacheService {
     }
   }
 
-  private async loadFromIndexedDB(mediaId: string): Promise<CachedGifFrames | null> {
+  private async loadFromStorage(mediaId: string): Promise<CachedGifFrames | null> {
     try {
-      const stored = await getGifFramesFromDB(mediaId)
+      const stored = await getStoredGifFrames(mediaId)
       if (!stored || !stored.frames || stored.frames.length === 0) {
         return null
       }
@@ -430,7 +430,7 @@ class GifFrameCacheService {
 
       return cached
     } catch (err) {
-      logger.warn('Failed to load GIF frames from IndexedDB:', err)
+      logger.warn('Failed to load GIF frames from workspace storage:', err)
       return null
     }
   }
@@ -451,7 +451,7 @@ class GifFrameCacheService {
     }
 
     const tokenAtStart = this.currentGenerationToken(mediaId)
-    const stored = await this.loadFromIndexedDB(mediaId)
+    const stored = await this.loadFromStorage(mediaId)
     if (stored) {
       if (this.currentGenerationToken(mediaId) !== tokenAtStart) {
         for (const bitmap of stored.frames) {

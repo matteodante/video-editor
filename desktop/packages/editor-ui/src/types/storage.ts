@@ -33,7 +33,6 @@ export interface MediaMetadata {
   audioChannels?: number
   audioCodecSupported?: boolean
   videoCodecSupported?: boolean
-  previewAudioOpfsPath?: string
   previewAudioMimeType?: string
   previewAudioConformedAt?: number
   keyframeTimestamps?: number[]
@@ -142,16 +141,6 @@ export interface MediaTranscript {
   updatedAt: number
 }
 
-export interface WaveformData {
-  id: string
-  mediaId: string
-  peaks: ArrayBuffer
-  duration: number
-  sampleRate: number
-  channels: number
-  createdAt: number
-}
-
 export interface WaveformMeta {
   id: string
   mediaId: string
@@ -176,7 +165,7 @@ export interface WaveformBin {
   createdAt?: number
 }
 
-export type WaveformRecord = WaveformData | WaveformMeta | WaveformBin
+export type WaveformRecord = WaveformMeta | WaveformBin
 
 export interface DecodedPreviewAudioMeta {
   id: string

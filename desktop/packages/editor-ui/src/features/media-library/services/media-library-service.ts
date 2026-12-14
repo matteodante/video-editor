@@ -1,6 +1,5 @@
 import type { MediaAttribution, MediaMetadata, ThumbnailData } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
-import { mapWithConcurrency } from '@/shared/utils/async-utils'
 
 const logger = createLogger('MediaLibraryService')
 
@@ -39,9 +38,6 @@ import {
   getThumbnailByMediaId,
   getThumbnailsByMediaIds,
   deleteThumbnailsByMediaId,
-  incrementContentRef,
-  decrementContentRef,
-  deleteContent,
   associateMediaWithProject,
   removeMediaBatchFromProject as removeMediaBatchFromProjectDB,
   removeMediaFromProject as removeMediaFromProjectDB,
@@ -63,7 +59,6 @@ import {
   importGifFrameCache,
   importWaveformCache,
 } from '@/features/media-library/deps/timeline-services'
-import { opfsService } from './opfs-service'
 import { proxyService } from './proxy-service'
 import { queueImportSideWork } from '@/infrastructure/side-work/import-media'
 import { ensureFileHandlePermission, FileAccessError } from './file-access'
@@ -515,41 +510,6 @@ class MediaLibraryService {
     }
   }
 
-  private async deleteOpfsContentIfUnreferenced(media: MediaMetadata): Promise<void> {
-    if (media.storageType !== 'opfs') {
-      return
-    }
-
-    if (!media.contentHash) {
-      if (media.opfsPath) {
-        try {
-          await opfsService.deleteFile(media.opfsPath)
-        } catch (error) {
-          logger.warn('Failed to delete OPFS file (no contentHash):', error)
-        }
-      }
-      return
-    }
-
-    const newRefCount = await decrementContentRef(media.contentHash)
-
-    if (newRefCount !== 0 || !media.opfsPath) {
-      return
-    }
-
-    try {
-      await opfsService.deleteFile(media.opfsPath)
-    } catch (error) {
-      logger.warn('Failed to delete file from OPFS:', error)
-    }
-
-    try {
-      await deleteContent(media.contentHash)
-    } catch (error) {
-      logger.warn('Failed to delete content record:', error)
-    }
-  }
-
   private async cleanupMediaIfUnreferenced(media: MediaMetadata): Promise<void> {
     const remainingProjects = await getProjectsUsingMedia(media.id)
 
@@ -569,7 +529,6 @@ class MediaLibraryService {
     await this.clearReverseConformCacheSafely(media.id)
     await deletePreviewAudioConform(media, { clearMetadata: false })
     await this.deleteProxySafely(media, { preserveSharedAliases: true })
-    await this.deleteOpfsContentIfUnreferenced(media)
   }
 
   private schedulePostImportWork(
@@ -621,7 +580,7 @@ class MediaLibraryService {
     }
   }
 
-  private async importMediaFileToOpfs(
+  private async importMediaFileToWorkspace(
     file: File,
     projectId: string,
     options?: { attribution?: MediaAttribution },
@@ -967,7 +926,7 @@ class MediaLibraryService {
     const file = await handle.getFile()
 
     if (options?.storageMode === 'copy') {
-      return this.importMediaFileToOpfs(file, projectId)
+      return this.importMediaFileToWorkspace(file, projectId)
     }
 
     const filePath = getLinkedFilePath(file)
@@ -1369,7 +1328,7 @@ class MediaLibraryService {
     }
 
     const file = await this.fetchMediaFromUrl(url)
-    return this.importMediaFileToOpfs(file, projectId)
+    return this.importMediaFileToWorkspace(file, projectId)
   }
 
   async importLottieFromUrl(
@@ -1404,7 +1363,7 @@ class MediaLibraryService {
     const fileName = `${sanitizeLottieFileName(options?.fileName)}.${isJson ? 'json' : 'lottie'}`
     const file = new File([blob], fileName, { type: 'application/lottie+json' })
 
-    return this.importMediaFileToOpfs(file, projectId, { attribution: options?.attribution })
+    return this.importMediaFileToWorkspace(file, projectId, { attribution: options?.attribution })
   }
 
   async importGeneratedImage(
@@ -1684,8 +1643,6 @@ class MediaLibraryService {
       }
     }
 
-    await this.deleteOpfsContentIfUnreferenced(media)
-
     await this.deleteThumbnailsSafely(id)
     await this.clearGifFrameCacheSafely(id)
     await this.clearFilmstripCacheSafely(id)
@@ -1735,10 +1692,6 @@ class MediaLibraryService {
     }
 
     await associateMediaWithProject(targetProjectId, mediaId)
-
-    if (media.storageType === 'opfs' && media.contentHash) {
-      await incrementContentRef(media.contentHash)
-    }
   }
 
   async getMediaFile(idOrMedia: string | MediaMetadata): Promise<Blob | null> {
@@ -1783,62 +1736,11 @@ class MediaLibraryService {
       }
     }
 
-    if (media.opfsPath) {
-      try {
-        const blob = await opfsService.getFileBlob(media.opfsPath)
-        const normalized =
-          blob.type === media.mimeType || !media.mimeType
-            ? blob
-            : new Blob([blob], { type: media.mimeType })
-        mirrorSourceToWorkspaceInBackground(id, normalized, media.fileName)
-        return normalized
-      } catch (error) {
-        logger.warn(
-          'Failed to get OPFS media as file blob, falling back to ArrayBuffer read:',
-          error,
-        )
-        try {
-          const arrayBuffer = await opfsService.getFile(media.opfsPath)
-          const blob = new Blob([arrayBuffer], { type: media.mimeType })
-          mirrorSourceToWorkspaceInBackground(id, blob, media.fileName)
-          return blob
-        } catch (fallbackError) {
-          logger.warn('OPFS read failed; trying workspace fallback:', fallbackError)
-          const fallback = await readMediaSourceSafe(id)
-          if (fallback) return fallback
-          logger.error('Failed to get media file from OPFS:', fallbackError)
-          return null
-        }
-      }
-    }
-
     const workspaceSource = await readMediaSourceSafe(id)
     if (workspaceSource) return workspaceSource
 
     logger.error('Media has no valid storage path:', id)
     return null
-  }
-
-  async mirrorOpfsMediaToWorkspace(media: MediaMetadata[]): Promise<{ mirrored: number }> {
-    const candidates = media.filter((m) => m.storageType === 'opfs' && !!m.opfsPath)
-    if (candidates.length === 0) return { mirrored: 0 }
-
-    let mirrored = 0
-    await mapWithConcurrency(candidates, 4, async (m) => {
-      try {
-        if (await hasMediaSource(m.id)) return
-        const blob = await opfsService.getFileBlob(m.opfsPath!)
-        await writeMediaSource(m.id, blob, m.fileName, { strict: true })
-        mirrored++
-      } catch (error) {
-        logger.warn(`mirrorOpfsMediaToWorkspace(${m.id}) skipped:`, error)
-      }
-    })
-
-    if (mirrored > 0) {
-      logger.info(`Mirrored ${mirrored} OPFS media source(s) into the workspace folder`)
-    }
-    return { mirrored }
   }
 
   async needsPermission(id: string): Promise<boolean> {
@@ -2138,46 +2040,6 @@ class MediaLibraryService {
       URL.revokeObjectURL(cached.url)
       this.thumbnailUrlCache.delete(mediaId)
     }
-  }
-
-  async validateSync(): Promise<{
-    orphanedMetadata: string[]
-    orphanedFiles: string[]
-  }> {
-    const allMedia = await getAllMediaDB()
-    const orphanedMetadata: string[] = []
-    const orphanedFiles: string[] = []
-
-    for (const media of allMedia) {
-      if (media.storageType === 'opfs' && media.opfsPath) {
-        try {
-          await opfsService.getFile(media.opfsPath)
-        } catch {
-          orphanedMetadata.push(media.id)
-        }
-      }
-    }
-
-    return { orphanedMetadata, orphanedFiles }
-  }
-
-  async repairSync(): Promise<{ cleaned: number }> {
-    const { orphanedMetadata } = await this.validateSync()
-
-    for (const id of orphanedMetadata) {
-      try {
-        const media = await getMediaDB(id)
-        await this.deleteThumbnailsSafely(id)
-        if (media) {
-          await deletePreviewAudioConform(media, { clearMetadata: false })
-        }
-        await deleteMediaDB(id)
-      } catch (error) {
-        logger.error(`Failed to cleanup orphaned metadata ${id}:`, error)
-      }
-    }
-
-    return { cleaned: orphanedMetadata.length }
   }
 }
 

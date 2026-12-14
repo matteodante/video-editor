@@ -229,12 +229,6 @@ const newStore: MediaLibraryStoreApi =
 
             void get().scanMediaHealth()
 
-            void mediaLibraryService
-              .mirrorOpfsMediaToWorkspace(mediaItems)
-              .catch((error) =>
-                logger.warn('[MediaLibraryStore] OPFS→workspace mirror sweep failed:', error),
-              )
-
             const transcriptStatus = await loadTranscriptStatusMap(mediaItems)
             if (get().currentProjectId !== currentProjectId) {
               return

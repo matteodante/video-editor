@@ -1,6 +1,7 @@
 import type { CompositionInputProps } from '@/types/export'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import { dataUrlToBlob } from '@/shared/utils/data-url'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { proxyService } from '@/features/media-library/services/proxy-service'
@@ -135,8 +136,7 @@ export const importCompositionRenderer = async (): Promise<{
         const targetFrame = Math.max(0, Math.round(frame))
         const dataUrl = await renderProjectFrame(projectJson, targetFrame, mediaFiles)
         if (disposed) return
-        const response = await fetch(dataUrl)
-        const blob = await response.blob()
+        const blob = dataUrlToBlob(dataUrl)
         const bitmap = await createImageBitmap(blob)
         try {
           if (disposed) return

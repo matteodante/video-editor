@@ -1,6 +1,5 @@
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { getMedia, updateMedia } from '@/infrastructure/storage'
-import { opfsService } from '@/features/media-library/services/opfs-service'
 import { createLogger } from '@/shared/logging/logger'
 import type { MediaMetadata } from '@/types/storage'
 import {
@@ -50,35 +49,19 @@ export async function resolvePreviewAudioConformUrl(mediaId: string): Promise<st
   const promise = (async () => {
     try {
       const media = await getMedia(mediaId)
-      if (!media?.previewAudioConformedAt && !media?.previewAudioOpfsPath) {
+      if (!media?.previewAudioConformedAt) {
         return null
       }
       const mimeType = media.previewAudioMimeType || PREVIEW_AUDIO_CONFORM_MIME_TYPE
 
       const workspaceBlob = await readWorkspaceBlob(previewAudioPath(mediaId))
-      if (workspaceBlob) {
-        return blobUrlManager.acquire(
-          cacheKey,
-          new Blob([await workspaceBlob.arrayBuffer()], { type: mimeType }),
-        )
-      }
-
-      const legacyPath = media.previewAudioOpfsPath
-      if (!legacyPath) {
+      if (!workspaceBlob) {
         return null
       }
-      try {
-        const bytes = await opfsService.getFile(legacyPath)
-        await writeBlob(requireWorkspaceRoot(), previewAudioPath(mediaId), new Uint8Array(bytes))
-        return blobUrlManager.acquire(cacheKey, new Blob([bytes], { type: mimeType }))
-      } catch (err) {
-        log.warn('Failed to resolve preview audio conform asset from legacy OPFS', {
-          mediaId,
-          path: legacyPath,
-          err,
-        })
-        return null
-      }
+      return blobUrlManager.acquire(
+        cacheKey,
+        new Blob([await workspaceBlob.arrayBuffer()], { type: mimeType }),
+      )
     } catch (err) {
       log.warn('Failed to resolve preview audio conform asset', { mediaId, err })
       return null
@@ -164,23 +147,9 @@ export async function deletePreviewAudioConform(
 
   await removeWorkspaceCacheEntry(previewAudioPath(mediaId))
 
-  if (media?.previewAudioOpfsPath) {
-    const legacyPath = media.previewAudioOpfsPath
-    try {
-      await opfsService.deleteFile(legacyPath)
-    } catch (err) {
-      log.debug('Legacy OPFS preview audio conform asset was already absent or unreadable', {
-        mediaId,
-        path: legacyPath,
-        err,
-      })
-    }
-  }
-
   if (options?.clearMetadata && media) {
     try {
       await updateMedia(mediaId, {
-        previewAudioOpfsPath: undefined,
         previewAudioMimeType: undefined,
         previewAudioConformedAt: undefined,
       })

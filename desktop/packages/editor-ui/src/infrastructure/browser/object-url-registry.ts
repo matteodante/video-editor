@@ -4,13 +4,6 @@ export interface ObjectUrlSourceMetadata {
   mediaId?: string
   storageType?: MediaStorageType
   fileHandle?: FileSystemFileHandle
-  opfsPath?: string
-  fileSize?: number
-}
-
-export interface DirectObjectUrlSourceMetadata {
-  storageType: 'opfs'
-  opfsPath: string
   fileSize?: number
 }
 
@@ -39,19 +32,6 @@ export function getObjectUrlSourceMetadata(url: string): ObjectUrlSourceMetadata
 
 export function isLiveObjectUrl(url: string): boolean {
   return entriesByUrl.has(url)
-}
-
-export function getObjectUrlDirectFileMetadata(url: string): DirectObjectUrlSourceMetadata | null {
-  const metadata = entriesByUrl.get(url)?.metadata
-  if (!metadata?.opfsPath) {
-    return null
-  }
-
-  return {
-    storageType: 'opfs',
-    opfsPath: metadata.opfsPath,
-    fileSize: metadata.fileSize,
-  }
 }
 
 export function unregisterObjectUrl(url: string): void {

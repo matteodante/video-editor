@@ -1,23 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockOpfsListFiles, mockOpfsDeleteFile, mockRemoveWorkspaceCacheEntry } = vi.hoisted(() => ({
-  mockOpfsListFiles: vi.fn(async () => ['v2__full__k1.mp4']),
-  mockOpfsDeleteFile: vi.fn(async () => undefined),
+const {
+  mockWriteWorkspaceBlob,
+  mockReadWorkspaceBlob,
+  mockRemoveWorkspaceCacheEntry,
+  mockRenderComposition,
+} = vi.hoisted(() => ({
+  mockWriteWorkspaceBlob: vi.fn(async () => undefined),
+  mockReadWorkspaceBlob: vi.fn(async () => null as Blob | null),
   mockRemoveWorkspaceCacheEntry: vi.fn(async () => undefined),
+  mockRenderComposition: vi.fn(async () => ({
+    blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'video/mp4' }),
+  })),
 }))
 
-vi.mock('../deps/media-library-service', () => ({
-  opfsService: {
-    saveFile: vi.fn(async () => undefined),
-    getFileBlob: vi.fn(async () => null),
-    listFiles: mockOpfsListFiles,
-    deleteFile: mockOpfsDeleteFile,
-  },
+vi.mock('../deps/export-contract', () => ({
+  importCanvasRenderOrchestrator: async () => ({
+    renderComposition: mockRenderComposition,
+  }),
+}))
+
+vi.mock('../deps/media-library-resolver', () => ({
+  resolveMediaUrls: vi.fn(async (tracks) => tracks),
 }))
 
 vi.mock('@/infrastructure/storage/workspace-fs/cache-mirror', () => ({
-  mirrorBlobToWorkspace: vi.fn(async () => undefined),
-  readWorkspaceBlob: vi.fn(async () => null),
+  writeWorkspaceBlob: mockWriteWorkspaceBlob,
+  readWorkspaceBlob: mockReadWorkspaceBlob,
   removeWorkspaceCacheEntry: mockRemoveWorkspaceCacheEntry,
 }))
 
@@ -42,6 +51,11 @@ describe('reverseConformService & scrub holds', () => {
     usePlaybackStore.getState().setPreviewFrame(null)
     usePlaybackStore.getState().pause()
     reverseConformService.dispose()
+    mockWriteWorkspaceBlob.mockClear()
+    mockReadWorkspaceBlob.mockReset()
+    mockReadWorkspaceBlob.mockResolvedValue(null)
+    mockRemoveWorkspaceCacheEntry.mockClear()
+    mockRenderComposition.mockClear()
   })
 
   afterEach(() => {
@@ -119,14 +133,46 @@ describe('reverseConformService & scrub holds', () => {
     expect(keyBefore).not.toBe(keyAfter)
   })
 
-  it('clearMedia revokes object URLs and deletes reverse-conform OPFS/workspace entries', async () => {
+  it('prepareVideo writes conformed output to workspace storage and reuses cached workspace blob', async () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:prepared-rev')
+    const item: VideoItem = {
+      id: 'item-prep',
+      type: 'video',
+      trackId: 'track-1',
+      from: 0,
+      durationInFrames: 30,
+      label: 'clip.mp4',
+      mediaId: 'media-prep',
+      src: 'blob:src-prep',
+      sourceStart: 0,
+      sourceEnd: 30,
+      sourceDuration: 30,
+      sourceFps: 30,
+      speed: 1,
+      isReversed: true,
+    }
+
+    const first = await reverseConformService.prepareVideo(item, 30, { quality: 'full' })
+    expect(first.src).toBe('blob:prepared-rev')
+    expect(mockRenderComposition).toHaveBeenCalledTimes(1)
+    expect(mockWriteWorkspaceBlob).toHaveBeenCalledTimes(1)
+    const [writtenSegments] = mockWriteWorkspaceBlob.mock.calls[0] as unknown as [string[], Blob]
+    expect(writtenSegments.join('/')).toBe(first.path)
+
+    mockReadWorkspaceBlob.mockResolvedValueOnce(
+      new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'video/mp4' }),
+    )
+    const second = await reverseConformService.prepareVideo(item, 30, { quality: 'full' })
+    expect(second.path).toBe(first.path)
+    expect(mockRenderComposition).toHaveBeenCalledTimes(1)
+    expect(createSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('clearMedia revokes object URLs and deletes reverse-conform workspace entries', async () => {
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:rev-1')
 
-    const { readWorkspaceBlob } = await import(
-      '@/infrastructure/storage/workspace-fs/cache-mirror'
-    )
-    vi.mocked(readWorkspaceBlob).mockResolvedValueOnce(new Blob([new Uint8Array(16)]))
+    mockReadWorkspaceBlob.mockResolvedValueOnce(new Blob([new Uint8Array(16)]))
 
     const hydrated = await reverseConformService.hydrateItem({
       id: 'item-1',
@@ -147,10 +193,6 @@ describe('reverseConformService & scrub holds', () => {
     await reverseConformService.clearMedia('media-rev')
 
     expect(revokeSpy).toHaveBeenCalledWith('blob:rev-1')
-    expect(mockOpfsListFiles).toHaveBeenCalledWith('media/media-rev/cache/reverse-conform')
-    expect(mockOpfsDeleteFile).toHaveBeenCalledWith(
-      'media/media-rev/cache/reverse-conform/v2__full__k1.mp4',
-    )
     expect(mockRemoveWorkspaceCacheEntry).toHaveBeenCalledWith(
       ['media', 'media-rev', 'cache', 'reverse-conform'],
       { recursive: true },

@@ -45,7 +45,6 @@ export {
 } from '@/infrastructure/storage/workspace-fs/project-media'
 
 export {
-  getWaveform,
   getWaveformRecord,
   getWaveformMeta,
   getWaveformBins,
@@ -98,8 +97,7 @@ export {
 } from '@/infrastructure/storage/workspace-fs/media-source'
 
 export {
-  mirrorBlobToWorkspace,
-  mirrorJsonToWorkspace,
+  writeWorkspaceBlob,
   readWorkspaceBlob,
   removeWorkspaceCacheEntry,
 } from '@/infrastructure/storage/workspace-fs/cache-mirror'

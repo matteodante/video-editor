@@ -29,6 +29,7 @@ import {
   useMediaLibraryStore,
 } from '@/features/preview/deps/media-library-contract'
 import { formatTimecode } from '@/shared/utils/time-utils'
+import { dataUrlToBlob } from '@/shared/utils/data-url'
 import { createLogger } from '@/shared/logging/logger'
 import { toast } from 'sonner'
 import { MonitorVolumeControl } from './monitor-volume-control'
@@ -57,11 +58,6 @@ async function canvasToBlob(
       reject(new Error('Failed to convert frame to blob'))
     }, type)
   })
-}
-
-async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
-  const response = await fetch(dataUrl)
-  return response.blob()
 }
 
 function scheduleBlobUrlRevoke(url: string): void {
@@ -179,7 +175,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         })
 
         if (dataUrl) {
-          frameBlob = await dataUrlToBlob(dataUrl)
+          frameBlob = dataUrlToBlob(dataUrl)
         }
       }
 

@@ -79,7 +79,6 @@ vi.mock('../stores/media-library-service-access', () => ({
       relinkMediaPath: mockRelinkMediaPath,
       getMediaForProject: async () => [],
       prefetchThumbnails: async () => undefined,
-      mirrorOpfsMediaToWorkspace: async () => undefined,
     },
   }),
 }))

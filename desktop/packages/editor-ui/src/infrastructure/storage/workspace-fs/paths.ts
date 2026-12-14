@@ -173,7 +173,7 @@ export function previewAudioPath(mediaId: string): string[] {
   return [...mediaCacheDir(mediaId), CACHE_PREVIEW_AUDIO_FILENAME]
 }
 
-function reverseConformDir(mediaId: string): string[] {
+export function reverseConformDir(mediaId: string): string[] {
   return [...mediaCacheDir(mediaId), 'reverse-conform']
 }
 

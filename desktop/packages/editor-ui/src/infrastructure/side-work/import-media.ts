@@ -26,7 +26,6 @@ const runners: ImportWorkRunners<ImportedClip> = {
           mediaId: media.id,
           storageType: media.storageType,
           fileHandle: media.storageType === 'handle' ? media.fileHandle : undefined,
-          opfsPath: media.storageType === 'opfs' ? media.opfsPath : undefined,
           fileSize: media.fileSize,
         })
       : sourceUrl

@@ -61,7 +61,6 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
         mediaId,
         storageType: media.storageType,
         fileHandle: media.storageType === 'handle' ? media.fileHandle : undefined,
-        opfsPath: media.storageType === 'opfs' ? media.opfsPath : undefined,
         fileSize: media.fileSize,
       })
 

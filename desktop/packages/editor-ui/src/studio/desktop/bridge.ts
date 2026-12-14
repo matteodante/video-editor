@@ -56,6 +56,17 @@ export async function readNativeTextFile(absPath: string): Promise<string> {
   return response.text()
 }
 
+/** Reads raw bytes as a Blob from an absolute local file path via the local media protocol. */
+export async function readNativeFileBlob(absPath: string): Promise<Blob> {
+  const files = requireNativeFilesHost()
+  const url = await files.mediaUrl(absPath)
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Failed to read native file (${response.status})`)
+  }
+  return response.blob()
+}
+
 export function getDesktopBridge(): DesktopBridge | undefined {
   if (typeof window === 'undefined') return undefined
   const files = window.editorHost?.files

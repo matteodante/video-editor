@@ -110,7 +110,7 @@ export function useTimelineAudioSkimPreview(): void {
     async (mediaId: string, item: { type: 'audio' | 'video'; src?: string; audioSrc?: string }) => {
       const media = useMediaLibraryStore.getState().mediaById[mediaId]
       const currentBlobUrl = blobUrlManager.get(mediaId)
-      if (media?.previewAudioConformedAt || media?.previewAudioOpfsPath) {
+      if (media?.previewAudioConformedAt) {
         const conformUrl = await resolvePreviewAudioConformUrl(mediaId)
         if (conformUrl) {
           const resolved: CachedAudioSkimSource = {

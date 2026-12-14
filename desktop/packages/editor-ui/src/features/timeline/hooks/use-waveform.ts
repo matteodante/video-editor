@@ -4,7 +4,7 @@ import {
   type CachedWaveform,
   type CachedWaveformLevel,
 } from '../services/waveform-cache'
-import { chooseDisplayLevelForZoom } from '../services/waveform-opfs-storage'
+import { chooseDisplayLevelForZoom } from '../services/waveform-storage'
 import { getPreviewStartupDelayMs, schedulePreviewWork } from './preview-work-budget'
 import { createLogger } from '@/shared/logging/logger'
 

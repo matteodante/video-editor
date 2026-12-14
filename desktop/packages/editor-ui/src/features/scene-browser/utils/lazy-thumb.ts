@@ -1,4 +1,5 @@
 import { createLogger } from '@/shared/logging/logger'
+import { readNativeFileBlob } from '@/studio/desktop/bridge'
 import {
   importMediaLibraryService,
   useMediaLibraryStore,
@@ -159,16 +160,21 @@ async function generateOne(request: PendingRequest): Promise<string | null> {
 
   const isImage = media.mimeType.startsWith('image/')
   const { mediaLibraryService } = await importMediaLibraryService()
-  const blobUrl = await mediaLibraryService.getMediaBlobUrl(mediaId)
-  if (!blobUrl) return null
+  let blobUrl: string | null = null
 
   try {
     let jpeg: Blob
     if (isImage) {
-      const response = await fetch(blobUrl)
-      const sourceBlob = await response.blob()
+      const sourceBlob =
+        (await mediaLibraryService.getMediaFile(mediaId)) ??
+        (media.storageType === 'path' && media.filePath
+          ? await readNativeFileBlob(media.filePath).catch(() => null)
+          : null)
+      if (!sourceBlob) return null
       jpeg = await captureImage(sourceBlob)
     } else {
+      blobUrl = await mediaLibraryService.getMediaBlobUrl(mediaId)
+      if (!blobUrl) return null
       const video = document.createElement('video')
       video.muted = true
       video.preload = 'auto'
@@ -211,7 +217,9 @@ async function generateOne(request: PendingRequest): Promise<string | null> {
     log.warn('Lazy thumbnail generation failed', { mediaId, captionIndex, timeSec, error })
     return null
   } finally {
-    URL.revokeObjectURL(blobUrl)
+    if (blobUrl) {
+      URL.revokeObjectURL(blobUrl)
+    }
   }
 }
 

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const { workspaceFiles, mockGetWorkspaceRoot } = vi.hoisted(() => ({
+  workspaceFiles: new Map<string, ArrayBuffer>(),
+  mockGetWorkspaceRoot: vi.fn<() => string | null>(() => '/mock-workspace'),
+}))
+
 vi.mock('@/infrastructure/storage', () => ({
-  getWaveform: vi.fn(async () => null),
   getWaveformRecord: vi.fn(async () => null),
   getWaveformMeta: vi.fn(async () => null),
   getWaveformBins: vi.fn(async () => []),
@@ -10,84 +14,72 @@ vi.mock('@/infrastructure/storage', () => ({
   deleteWaveform: vi.fn(async () => undefined),
 }))
 
-vi.mock('@/infrastructure/storage/cache-version', () => ({
-  getCacheMigration: vi.fn(() => ({
-    needsMigration: false,
-    oldVersion: 1,
-    newVersion: 1,
-    markComplete: vi.fn(),
-  })),
+vi.mock('@/infrastructure/storage/workspace-fs/root', () => ({
+  getWorkspaceRoot: mockGetWorkspaceRoot,
 }))
 
-vi.mock('@/infrastructure/storage/workspace-fs/cache-mirror', () => ({
-  mirrorBytesToWorkspace: vi.fn(async () => undefined),
-  readWorkspaceBlob: vi.fn(async () => null),
-  removeWorkspaceCacheEntry: vi.fn(async () => undefined),
+vi.mock('@/infrastructure/storage/workspace-fs/fs-primitives', () => ({
+  exists: vi.fn(async (_root: string, segments: string[]) => workspaceFiles.has(segments.join('/'))),
+  listDirectory: vi.fn(async (_root: string, segments: string[]) => {
+    const prefix = `${segments.join('/')}/`
+    const entries: Array<{ name: string; kind: 'file' | 'directory' }> = []
+    const seen = new Set<string>()
+    for (const key of workspaceFiles.keys()) {
+      if (!key.startsWith(prefix)) continue
+      const rest = key.slice(prefix.length)
+      const slash = rest.indexOf('/')
+      const name = slash >= 0 ? rest.slice(0, slash) : rest
+      const kind = slash >= 0 ? 'directory' : 'file'
+      if (!seen.has(name)) {
+        seen.add(name)
+        entries.push({ name, kind })
+      }
+    }
+    return entries
+  }),
+  readArrayBuffer: vi.fn(async (_root: string, segments: string[]) => {
+    const buf = workspaceFiles.get(segments.join('/'))
+    return buf ? buf.slice(0) : null
+  }),
+  removeEntry: vi.fn(async (_root: string, segments: string[], options?: { recursive?: boolean }) => {
+    const key = segments.join('/')
+    workspaceFiles.delete(key)
+    if (options?.recursive) {
+      const prefix = `${key}/`
+      for (const existing of [...workspaceFiles.keys()]) {
+        if (existing.startsWith(prefix)) {
+          workspaceFiles.delete(existing)
+        }
+      }
+    }
+  }),
+  writeBlob: vi.fn(async (_root: string, segments: string[], data: Blob | ArrayBufferView | ArrayBuffer | string) => {
+    let bytes: Uint8Array
+    if (data instanceof Uint8Array) {
+      bytes = data
+    } else if (ArrayBuffer.isView(data)) {
+      bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    } else if (data instanceof ArrayBuffer) {
+      bytes = new Uint8Array(data)
+    } else if (data instanceof Blob) {
+      bytes = new Uint8Array(await data.arrayBuffer())
+    } else {
+      bytes = new TextEncoder().encode(data)
+    }
+    const copy = new Uint8Array(bytes.byteLength)
+    copy.set(bytes)
+    workspaceFiles.set(segments.join('/'), copy.buffer)
+  }),
 }))
 
 import { waveformCache } from './waveform-cache'
-import { waveformOPFSStorage } from './waveform-opfs-storage'
+import { waveformStorage } from './waveform-storage'
 
-function createFakeOpfsDir() {
-  const files = new Map<string, ArrayBuffer>()
-  const dirHandle = {
-    getDirectoryHandle: vi.fn(async () => dirHandle),
-    getFileHandle: vi.fn(async (name: string, opts?: { create?: boolean }) => {
-      if (!files.has(name) && !opts?.create) {
-        const err = new Error(`NotFoundError: ${name}`)
-        err.name = 'NotFoundError'
-        throw err
-      }
-      if (!files.has(name)) {
-        files.set(name, new ArrayBuffer(0))
-      }
-      return {
-        getFile: async () => {
-          const buf = files.get(name) ?? new ArrayBuffer(0)
-          return {
-            size: buf.byteLength,
-            slice: (start?: number, end?: number) => ({
-              arrayBuffer: async () => buf.slice(start, end),
-            }),
-            arrayBuffer: async () => buf.slice(0),
-          }
-        },
-        createWritable: async () => {
-          let nextBuf = new ArrayBuffer(0)
-          return {
-            write: async (data: ArrayBuffer) => {
-              nextBuf = data.slice(0)
-            },
-            close: async () => {
-              files.set(name, nextBuf)
-            },
-          }
-        },
-      }
-    }),
-    removeEntry: vi.fn(async (name: string) => {
-      files.delete(name)
-    }),
-    values: async function* () {
-      for (const name of files.keys()) {
-        yield { kind: 'file', name }
-      }
-    },
-  }
-  return { files, dirHandle }
-}
-
-describe('WaveformCache & WaveformOPFSStorage', () => {
+describe('WaveformCache & WaveformStorage', () => {
   beforeEach(() => {
     waveformCache.dispose()
-    const storageAny = waveformOPFSStorage as unknown as {
-      rootHandle: unknown
-      dirHandle: unknown
-      initPromise: Promise<unknown> | null
-    }
-    storageAny.rootHandle = null
-    storageAny.dirHandle = null
-    storageAny.initPromise = null
+    workspaceFiles.clear()
+    mockGetWorkspaceRoot.mockReturnValue('/mock-workspace')
     waveformCache.setMediaPathResolver(() => '/media/long.mp4')
   })
 
@@ -98,17 +90,12 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
   })
 
   it('saveRange does not double-offset slices when startTime > 0 and getCachedRange guards bounds', async () => {
-    const { dirHandle } = createFakeOpfsDir()
-    vi.stubGlobal('navigator', {
-      storage: { getDirectory: vi.fn(async () => dirHandle) },
-    })
-
     const rangePeaks = new Float32Array(250)
     for (let i = 0; i < rangePeaks.length; i++) {
       rangePeaks[i] = (i + 1) / 250
     }
 
-    await waveformOPFSStorage.saveRange('m-range', {
+    await waveformStorage.saveRange('m-range', {
       duration: 69.5,
       channels: 1,
       sampleRate: 25,
@@ -117,39 +104,29 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
       peaks: rangePeaks,
     })
 
-    const loaded = await waveformOPFSStorage.getCachedRange('m-range', 25, 60, 70)
+    const loaded = await waveformStorage.getCachedRange('m-range', 25, 60, 70)
     expect(loaded).not.toBeNull()
     expect(loaded!.startSample).toBe(60 * 25)
     expect(loaded!.peaks[60 * 25]).toBeCloseTo(1 / 250, 5)
     expect(loaded!.peaks[60 * 25 + 249]).toBeCloseTo(1, 5)
   })
 
-  it('waveformOPFSStorage.save writes subarray views using byteOffset and byteLength', async () => {
-    const { dirHandle } = createFakeOpfsDir()
-    vi.stubGlobal('navigator', {
-      storage: { getDirectory: vi.fn(async () => dirHandle) },
-    })
-
+  it('waveformStorage.save writes subarray views using byteOffset and byteLength', async () => {
     const backing = new Float32Array([99, 99, 0.25, 0.5, 0.75, 1.0, 88, 88])
     const sub = backing.subarray(2, 6)
 
-    await waveformOPFSStorage.save('m-sub', {
+    await waveformStorage.save('m-sub', {
       duration: 0.4,
       channels: 1,
       levels: [{ sampleRate: 10, peaks: sub }],
     })
 
-    const level = await waveformOPFSStorage.getLevel('m-sub', 0)
+    const level = await waveformStorage.getLevel('m-sub', 0)
     expect(level).not.toBeNull()
     expect(Array.from(level!.peaks)).toEqual([0.25, 0.5, 0.75, 1.0])
   })
 
   it('prepareVisibleWaveformRange caches full decoded peaks so scroll does not re-decode and routes through generationQueue', async () => {
-    const { dirHandle } = createFakeOpfsDir()
-    vi.stubGlobal('navigator', {
-      storage: { getDirectory: vi.fn(async () => dirHandle) },
-    })
-
     const extractWaveform = vi.fn(async (_path: string, sps = 25) => ({
       peaks: new Float32Array(Math.round(600 * sps)).fill(0.5),
       duration: 600,
@@ -169,11 +146,6 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
   })
 
   it('clearMedia aborts in-flight native extractWaveform and drops late completion via generation token', async () => {
-    const { dirHandle } = createFakeOpfsDir()
-    vi.stubGlobal('navigator', {
-      storage: { getDirectory: vi.fn(async () => dirHandle) },
-    })
-
     let resolveNative!: (val: { peaks: Float32Array; duration: number; samplesPerSecond: number }) => void
     const extractWaveform = vi.fn(
       () =>
@@ -202,15 +174,10 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
     await Promise.resolve()
 
     expect(waveformCache.getFromMemoryCacheSync('m-clear')).toBeNull()
-    expect(await waveformOPFSStorage.exists('m-clear')).toBe(false)
+    expect(await waveformStorage.exists('m-clear')).toBe(false)
   })
 
   it('refcounts active consumers so releasing one split clip does not abort a visible sibling', async () => {
-    const { dirHandle } = createFakeOpfsDir()
-    vi.stubGlobal('navigator', {
-      storage: { getDirectory: vi.fn(async () => dirHandle) },
-    })
-
     let resolveNative!: (val: { peaks: Float32Array; duration: number; samplesPerSecond: number }) => void
     const extractWaveform = vi.fn(
       () =>
@@ -245,28 +212,23 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
     releaseB()
   })
 
-  it('waveformOPFSStorage resets rejected initPromise so transient OPFS errors recover', async () => {
-    const { dirHandle } = createFakeOpfsDir()
-    let calls = 0
-    vi.stubGlobal('navigator', {
-      storage: {
-        getDirectory: vi.fn(async () => {
-          calls += 1
-          if (calls === 1) {
-            throw new Error('temporary OPFS error')
-          }
-          return dirHandle
-        }),
-      },
-    })
+  it('waveformStorage handles unmounted workspace gracefully and resumes once workspace root is available', async () => {
+    mockGetWorkspaceRoot.mockReturnValue(null)
+    await expect(waveformStorage.exists('recover-id')).resolves.toBe(false)
+    await expect(waveformStorage.getLevel('recover-id', 0)).resolves.toBeNull()
 
-    await expect(waveformOPFSStorage.exists('recover-id')).resolves.toBe(false)
-    await waveformOPFSStorage.save('recover-id', {
+    mockGetWorkspaceRoot.mockReturnValue('/mock-workspace')
+    await waveformStorage.save('recover-id', {
       duration: 0.2,
       channels: 1,
       levels: [{ sampleRate: 10, peaks: new Float32Array([0.5, 0.5]) }],
     })
-    await expect(waveformOPFSStorage.exists('recover-id')).resolves.toBe(true)
-    expect(calls).toBe(2)
+    await expect(waveformStorage.exists('recover-id')).resolves.toBe(true)
+    const level = await waveformStorage.getLevel('recover-id', 0)
+    expect(level).not.toBeNull()
+    expect(Array.from(level!.peaks)).toEqual([0.5, 0.5])
+
+    await waveformStorage.delete('recover-id')
+    await expect(waveformStorage.exists('recover-id')).resolves.toBe(false)
   })
 })

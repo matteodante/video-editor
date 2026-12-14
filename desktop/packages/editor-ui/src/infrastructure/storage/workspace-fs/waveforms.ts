@@ -1,4 +1,4 @@
-import type { WaveformBin, WaveformData, WaveformMeta, WaveformRecord } from '@/types/storage'
+import type { WaveformBin, WaveformMeta, WaveformRecord } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 
 import { requireWorkspaceRoot, type WorkspaceRoot } from './root'
@@ -8,7 +8,6 @@ import { waveformDir, waveformBinPath } from './paths'
 const logger = createLogger('WorkspaceFS:Waveforms')
 
 const BIN_KEY_PREFIX = ':bin:'
-const LEGACY_FILENAME = 'legacy.json'
 const META_FILENAME = 'meta.json'
 
 interface ParsedBinKey {
@@ -29,28 +28,12 @@ function waveformMetaPath(mediaId: string): string[] {
   return [...waveformDir(mediaId), META_FILENAME]
 }
 
-function waveformLegacyPath(mediaId: string): string[] {
-  return [...waveformDir(mediaId), LEGACY_FILENAME]
-}
-
 function waveformBinMetaPath(mediaId: string, binIndex: number): string[] {
   return [...waveformDir(mediaId), `bin-${binIndex}.meta.json`]
 }
 
-type StoredLegacy = Omit<WaveformData, 'peaks'>
 type StoredMeta = WaveformMeta
 type StoredBinMeta = Omit<WaveformBin, 'peaks'>
-
-async function readLegacy(
-  root: WorkspaceRoot,
-  mediaId: string,
-): Promise<WaveformData | undefined> {
-  const meta = await readJson<StoredLegacy>(root, waveformLegacyPath(mediaId))
-  if (!meta) return undefined
-  const peaks = await readArrayBuffer(root, [...waveformDir(mediaId), 'legacy.bin'])
-  if (!peaks) return undefined
-  return { ...meta, peaks }
-}
 
 async function readMeta(
   root: WorkspaceRoot,
@@ -72,17 +55,6 @@ async function readBin(
   return { ...meta, peaks }
 }
 
-export async function getWaveform(id: string): Promise<WaveformData | undefined> {
-  const root = requireWorkspaceRoot()
-  try {
-    if (parseBinKey(id)) return undefined
-    return await readLegacy(root, id)
-  } catch (error) {
-    logger.error(`getWaveform(${id}) failed`, error)
-    return undefined
-  }
-}
-
 export async function getWaveformRecord(id: string): Promise<WaveformRecord | undefined> {
   const root = requireWorkspaceRoot()
   try {
@@ -90,9 +62,7 @@ export async function getWaveformRecord(id: string): Promise<WaveformRecord | un
     if (binKey) {
       return await readBin(root, binKey.mediaId, binKey.binIndex)
     }
-    const meta = await readMeta(root, id)
-    if (meta) return meta
-    return await readLegacy(root, id)
+    return await readMeta(root, id)
   } catch (error) {
     logger.error(`getWaveformRecord(${id}) failed`, error)
     return undefined
@@ -107,12 +77,6 @@ export async function getWaveformMeta(mediaId: string): Promise<WaveformMeta | u
 export async function saveWaveformRecord(data: WaveformRecord): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
-    if (!('kind' in data)) {
-      const { peaks, ...rest } = data
-      await writeJsonAtomic(root, waveformLegacyPath(data.mediaId), rest)
-      await writeBlob(root, [...waveformDir(data.mediaId), 'legacy.bin'], new Uint8Array(peaks))
-      return
-    }
     if (data.kind === 'meta') {
       await writeJsonAtomic(root, waveformMetaPath(data.mediaId), data)
       return

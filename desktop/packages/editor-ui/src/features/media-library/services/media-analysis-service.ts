@@ -28,8 +28,8 @@ import { updateMedia as updateMediaDB } from '@/infrastructure/storage'
 import { invalidateMediaCaptionCaches } from './media-caption-cache-events'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { importMediaLibraryService } from './media-library-service-loader'
-import { resolveMediaUrl } from '../utils/media-resolver'
 import { getMediaType } from '../utils/validation'
+import { readNativeFileBlob } from '@/studio/desktop/bridge'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('MediaAnalysisService')
@@ -163,12 +163,13 @@ class MediaAnalysisService {
           URL.revokeObjectURL(blobUrl)
         }
       } else {
-        const blobUrl = await mediaLibraryService.getMediaBlobUrl(media.id)
-        if (!blobUrl) throw new Error('Could not load media file')
+        const blob =
+          (await mediaLibraryService.getMediaFile(media.id)) ??
+          (media.storageType === 'path' && media.filePath
+            ? await readNativeFileBlob(media.filePath).catch(() => null)
+            : null)
+        if (!blob) throw new Error('Could not load media file')
 
-        const response = await fetch(blobUrl)
-        const blob = await response.blob()
-        URL.revokeObjectURL(blobUrl)
         captions = await captionImage(blob, { saveThumbnail: stageThumbnail })
       }
 
@@ -397,11 +398,7 @@ class MediaAnalysisService {
       const { mediaLibraryService } = await importMediaLibraryService()
       let file: Blob | null = await mediaLibraryService.getMediaFile(media.id)
       if (!file && media.storageType === 'path' && media.filePath) {
-        const url = await resolveMediaUrl(media.id)
-        if (url) {
-          const response = await fetch(url)
-          if (response.ok) file = await response.blob()
-        }
+        file = await readNativeFileBlob(media.filePath).catch(() => null)
       }
       if (!file) return undefined
       const buffer = await file.arrayBuffer()

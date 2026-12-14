@@ -32,16 +32,40 @@ const RAW_NETWORK_ALLOWLIST = new Set([
   'packages/editor-ui/src/infrastructure/lottie/lottie-metadata.ts',
   'packages/editor-ui/src/shared/utils/onnx-model-cache.ts',
   'packages/editor-ui/src/features/lottie-browser/services/lottiefiles-api.ts',
-  'packages/editor-ui/src/features/preview/deps/export-contract.ts',
-  'packages/editor-ui/src/features/preview/components/playback-controls.tsx',
   'packages/editor-ui/src/features/media-library/utils/audio-scrub-preview.ts',
   'packages/editor-ui/src/features/media-library/services/media-processor-service.ts',
   'packages/editor-ui/src/features/media-library/services/media-library-service.ts',
-  'packages/editor-ui/src/features/media-library/services/media-analysis-service.ts',
-  'packages/editor-ui/src/features/scene-browser/utils/lazy-thumb.ts',
   'packages/editor-ui/src/features/timeline/services/waveform-cache.ts',
   'packages/editor-ui/src/features/timeline/services/gif-frame-cache.ts',
   'packages/editor-ui/src/studio/desktop/bridge.ts',
+])
+
+const OPFS_WORKER_SCRATCH_ALLOWLIST = new Set([
+  'packages/editor-ui/src/features/media-library/services/frame-interpolation-service.ts',
+  'packages/editor-ui/src/features/media-library/services/upscale-service.ts',
+  'packages/editor-ui/src/features/media-library/workers/render-support.ts',
+  'packages/editor-ui/src/features/editor/services/moss-tts-service.ts',
+])
+
+const RETIRED_OPFS_IDENTIFIERS = new Set([
+  'opfsService',
+  'getOpfsFileHandle',
+  'getOpfsFileBlob',
+  'waveformOPFSStorage',
+])
+
+const BANNED_INDEXEDDB_IDENTIFIERS = new Set([
+  'indexedDB',
+  'IDBFactory',
+  'IDBDatabase',
+  'IDBRequest',
+  'IDBOpenDBRequest',
+  'IDBTransaction',
+  'IDBObjectStore',
+  'IDBIndex',
+  'IDBCursor',
+  'IDBKeyRange',
+  'getLegacyWaveformFromIndexedDB',
 ])
 
 const NODE_BUILTINS = new Set(builtinModules)
@@ -196,6 +220,16 @@ export function problemsIn(rel, source) {
     } else if (inMcpServer && (spec === 'node:vm' || spec === 'vm')) {
       problems.push(`${rel}: imports ${spec}: mcp-server must execute mutations via Rust editor-cli, never node:vm`)
     } else if (
+      inUiSrc &&
+      !isTestFile &&
+      /(?:^|\/)(?:opfs-(?:service|worker|file-access)|waveform-opfs-storage)(?:\.[cm]?[jt]sx?)?$/.test(
+        spec,
+      )
+    ) {
+      problems.push(
+        `${rel}: imports retired OPFS module ${spec}: persist desktop media and caches in workspace-fs instead`,
+      )
+    } else if (
       inUi &&
       (/(?:^|\/)keyframes\/utils\/interpolation(?:\.[cm]?[jt]sx?)?$/.test(spec) ||
         (rel.startsWith('packages/editor-ui/src/features/keyframes/utils/') &&
@@ -349,6 +383,41 @@ export function problemsIn(rel, source) {
           `${rel}: emits legacy 'applyJsonPatch': emit typed Rust EditorCommands via submitTyped / dispatchCommand instead`,
         )
         break
+      }
+    }
+    for (const t of tokens) {
+      if (t.kind === SyntaxKind.Identifier && RETIRED_OPFS_IDENTIFIERS.has(t.value)) {
+        problems.push(
+          `${rel}: references retired browser OPFS API ${t.value}: persist desktop media and caches in workspace-fs instead`,
+        )
+        break
+      }
+    }
+    for (const t of tokens) {
+      if (t.kind === SyntaxKind.Identifier && BANNED_INDEXEDDB_IDENTIFIERS.has(t.value)) {
+        problems.push(
+          `${rel}: references browser IndexedDB API ${t.value}: persist desktop data in workspace-fs instead`,
+        )
+        break
+      }
+    }
+    if (!OPFS_WORKER_SCRATCH_ALLOWLIST.has(rel)) {
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i]
+        const op = tokens[i + 1]
+        const prop = tokens[i + 2]
+        if (
+          t.kind === SyntaxKind.Identifier &&
+          t.value === 'storage' &&
+          (op?.kind === SyntaxKind.DotToken || op?.kind === SyntaxKind.QuestionDotToken) &&
+          prop?.kind === SyntaxKind.Identifier &&
+          prop.value === 'getDirectory'
+        ) {
+          problems.push(
+            `${rel}: accesses browser OPFS via storage.getDirectory: persist desktop data in workspace-fs instead`,
+          )
+          break
+        }
       }
     }
   }
@@ -564,6 +633,15 @@ function selfTest() {
     ['packages/editor-ui/src/features/editor/utils/foo.ts', "dispatchCommand({ op: 'applyJsonPatch', patch_json: '{}' })\n", 1],
     ['packages/editor-ui/src/features/editor/utils/foo.ts', 'executeTimelineCommand("FOO", () => {})\n', 1],
     ['packages/editor-ui/src/features/timeline/stores/session-store.test.ts', "const op = 'applyJsonPatch'\n", 0],
+    ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', "import { opfsService } from './opfs-service'\nopfsService.getFile('a')\n", 2],
+    ['packages/editor-ui/src/features/timeline/services/reverse-conform-service.ts', 'const root = await navigator.storage.getDirectory()\n', 1],
+    ['packages/editor-ui/src/features/timeline/services/filmstrip-storage.ts', 'const ok = typeof navigator.storage?.getDirectory === "function"\n', 1],
+    ['packages/editor-ui/src/features/media-library/workers/render-support.ts', 'const root = await navigator.storage.getDirectory()\n', 0],
+    ['packages/editor-ui/src/features/timeline/services/gif-frame-cache.ts', 'const req = indexedDB.open("freecut")\n', 1],
+    ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 'const db = window.indexedDB\n', 1],
+    ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 'const x = await getLegacyWaveformFromIndexedDB(id)\n', 1],
+    ['packages/editor-ui/src/features/timeline/services/waveform-cache.test.ts', 'const req = indexedDB.open("test"); const root = await navigator.storage.getDirectory()\n', 0],
+    ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 'const label = "indexedDB opfsService navigator.storage.getDirectory"\n', 0],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

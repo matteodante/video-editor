@@ -14,17 +14,7 @@ vi.mock('@/infrastructure/storage/workspace-fs/fs-primitives', () => ({
   listDirectory: vi.fn(async () => []),
 }))
 
-vi.mock('@/infrastructure/storage/cache-version', () => ({
-  getCacheMigration: vi.fn(() => ({
-    needsMigration: false,
-    oldVersion: 1,
-    newVersion: 1,
-    markComplete: vi.fn(),
-  })),
-}))
-
 import { filmstripCache } from './filmstrip-cache'
-import { filmstripStorage } from './filmstrip-storage'
 import {
   clearDecodedFilmstripImages,
   getDecodedFilmstripImage,
@@ -178,36 +168,5 @@ describe('filmstrip-cache, filmstrip-image-cache, and filmstrip-storage', () => 
     invalidateFilmstripImage('editor://tile.png')
     expect(getDecodedFilmstripImage('editor://tile.png')).toBeNull()
     unsub2()
-  })
-
-  it('resets filmstripStorage legacyInitPromise after OPFS error so subsequent calls recover', async () => {
-    let calls = 0
-    const fakeDirHandle = {
-      getDirectoryHandle: vi.fn(async () => fakeDirHandle),
-      values: async function* () {},
-    }
-    vi.stubGlobal('navigator', {
-      storage: {
-        getDirectory: vi.fn(async () => {
-          calls += 1
-          if (calls === 1) {
-            throw new Error('transient OPFS lock')
-          }
-          return fakeDirHandle
-        }),
-      },
-    })
-    ;(filmstripStorage as unknown as { legacyInitPromise: Promise<unknown> | null }).legacyInitPromise = null
-
-    const first = await (
-      filmstripStorage as unknown as { getLegacyFilmstripRoot: () => Promise<unknown> }
-    ).getLegacyFilmstripRoot()
-    expect(first).toBeNull()
-
-    const second = await (
-      filmstripStorage as unknown as { getLegacyFilmstripRoot: () => Promise<unknown> }
-    ).getLegacyFilmstripRoot()
-    expect(second).toBe(fakeDirHandle)
-    expect(calls).toBe(2)
   })
 })

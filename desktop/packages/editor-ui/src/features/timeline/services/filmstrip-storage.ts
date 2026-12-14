@@ -1,5 +1,4 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getCacheMigration } from '@/infrastructure/storage/cache-version'
 import {
   readBlob,
   readDirectoryFiles,
@@ -18,7 +17,6 @@ import {
 
 const logger = createLogger('FilmstripStorage')
 
-const FILMSTRIP_DIR = 'filmstrips'
 const FRAME_RATE = 1
 const PRIMARY_FRAME_EXT = 'jpg'
 const LEGACY_FRAME_EXT = 'webp'
@@ -86,7 +84,6 @@ class FilmstripStorage {
   private objectUrls = new Map<string, Map<number, string>>()
   private frameUrlGenerations = new Map<string, number>()
   private clearGeneration = 0
-  private legacyInitPromise: Promise<FileSystemDirectoryHandle | null> | null = null
 
   private beginFrameUrlOperation(mediaId: string): FrameUrlOperationToken {
     const mediaGeneration = (this.frameUrlGenerations.get(mediaId) ?? 0) + 1
@@ -178,123 +175,17 @@ class FilmstripStorage {
 
   private async ensureWorkspaceFilmstrip(mediaId: string): Promise<FilmstripMetadata | null> {
     const existing = await this.readMetadata(mediaId)
-    if (existing) {
-      if (existing.version === FILMSTRIP_FRAME_SCHEMA_VERSION) return existing
-      this.invalidateFrameUrlOperations(mediaId)
-      const staleUrls = this.objectUrls.get(mediaId)
-      if (staleUrls) this.scheduleRevoke([...staleUrls.values()])
-      await Promise.resolve(
-        removeEntry(requireWorkspaceRoot(), filmstripDir(mediaId), { recursive: true }),
-      ).catch(() => undefined)
-      this.objectUrls.delete(mediaId)
-      return null
-    }
+    if (!existing) return null
+    if (existing.version === FILMSTRIP_FRAME_SCHEMA_VERSION) return existing
 
-    const hydrated = await this.hydrateFromLegacyOpfs(mediaId)
-    if (!hydrated) return null
-    return await this.readMetadata(mediaId)
-  }
-
-  private async getLegacyFilmstripRoot(): Promise<FileSystemDirectoryHandle | null> {
-    if (this.legacyInitPromise) return this.legacyInitPromise
-
-    this.legacyInitPromise = (async () => {
-      try {
-        const root = await navigator.storage.getDirectory()
-        const dir = await root.getDirectoryHandle(FILMSTRIP_DIR, { create: true })
-
-        const migration = getCacheMigration('filmstrip')
-        if (migration.needsMigration) {
-          const entries: string[] = []
-          for await (const entry of dir.values()) {
-            entries.push(entry.name)
-          }
-          for (const name of entries) {
-            await dir.removeEntry(name, { recursive: true }).catch(() => undefined)
-          }
-          migration.markComplete()
-          logger.info(`Legacy filmstrip cache cleared for v${migration.newVersion}`)
-        }
-
-        return dir
-      } catch (error) {
-        logger.warn('Failed to access legacy OPFS filmstrip root', error)
-        this.legacyInitPromise = null
-        return null
-      }
-    })()
-
-    return this.legacyInitPromise
-  }
-
-  private async getLegacyMediaDir(mediaId: string): Promise<FileSystemDirectoryHandle | null> {
-    try {
-      const root = await this.getLegacyFilmstripRoot()
-      if (!root) return null
-      return await root.getDirectoryHandle(mediaId)
-    } catch {
-      return null
-    }
-  }
-
-  private async deleteLegacyFilmstrip(mediaId: string): Promise<void> {
-    try {
-      const root = await this.getLegacyFilmstripRoot()
-      if (!root) return
-      await root.removeEntry(mediaId, { recursive: true })
-    } catch {
-      // ignore missing legacy cache
-    }
-  }
-
-  private async clearLegacyFilmstrips(): Promise<void> {
-    try {
-      const root = await this.getLegacyFilmstripRoot()
-      if (!root) return
-      const entries: string[] = []
-      for await (const entry of root.values()) {
-        entries.push(entry.name)
-      }
-      for (const name of entries) {
-        await root.removeEntry(name, { recursive: true }).catch(() => undefined)
-      }
-    } catch (error) {
-      logger.warn('Failed to clear legacy OPFS filmstrips', error)
-    }
-  }
-
-  private async hydrateFromLegacyOpfs(mediaId: string): Promise<boolean> {
-    try {
-      const mediaDir = await this.getLegacyMediaDir(mediaId)
-      if (!mediaDir) return false
-
-      const metaHandle = await mediaDir.getFileHandle('meta.json')
-      const metaFile = await metaHandle.getFile()
-      const metadata = JSON.parse(await metaFile.text()) as FilmstripMetadata
-      await writeJsonAtomic(requireWorkspaceRoot(), filmstripMetaPath(mediaId), {
-        ...metadata,
-        version: FILMSTRIP_FRAME_SCHEMA_VERSION,
-      })
-
-      for await (const entry of mediaDir.values()) {
-        if (entry.kind !== 'file') continue
-        const parsed = parseFrameFileNameParts(entry.name)
-        if (!parsed) continue
-        const file = await (entry as FileSystemFileHandle).getFile()
-        if (file.size <= 0) continue
-        await writeBlob(
-          requireWorkspaceRoot(),
-          filmstripFramePath(mediaId, parsed.index, parsed.ext),
-          file,
-        )
-      }
-
-      logger.debug(`Hydrated filmstrip ${mediaId} from legacy OPFS`)
-      return true
-    } catch (error) {
-      logger.warn(`hydrateFromLegacyOpfs(${mediaId}) failed`, error)
-      return false
-    }
+    this.invalidateFrameUrlOperations(mediaId)
+    const staleUrls = this.objectUrls.get(mediaId)
+    if (staleUrls) this.scheduleRevoke([...staleUrls.values()])
+    await Promise.resolve(
+      removeEntry(requireWorkspaceRoot(), filmstripDir(mediaId), { recursive: true }),
+    ).catch(() => undefined)
+    this.objectUrls.delete(mediaId)
+    return null
   }
 
   async saveMetadata(
@@ -501,7 +392,6 @@ class FilmstripStorage {
     await removeEntry(requireWorkspaceRoot(), filmstripDir(mediaId), {
       recursive: true,
     })
-    await this.deleteLegacyFilmstrip(mediaId)
     logger.debug(`Deleted filmstrip ${mediaId}`)
   }
 
@@ -534,8 +424,6 @@ class FilmstripStorage {
       } catch {
         // media dir may not exist yet — nothing to clear
       }
-
-      await this.clearLegacyFilmstrips()
     } finally {
       this.clearGeneration++
       for (const mediaId of this.objectUrls.keys()) {

@@ -1,21 +1,20 @@
 import { createLogger } from '@/shared/logging/logger'
 import { getSideWork } from '@/infrastructure/side-work'
 import {
-  waveformOPFSStorage,
+  waveformStorage,
   WAVEFORM_LEVELS,
   chooseLevelForZoom,
   type MultiResolutionWaveform,
-} from './waveform-opfs-storage'
+} from './waveform-storage'
 import { SizedAccessedMemoryCache } from './sized-accessed-memory-cache'
 import type { WaveformBin } from '@/types/storage'
 import {
-  getWaveform as getLegacyWaveformFromIndexedDB,
-  getWaveformRecord as getWaveformRecordFromIndexedDB,
-  getWaveformMeta as getWaveformMetaFromIndexedDB,
-  getWaveformBins as getWaveformBinsFromIndexedDB,
-  saveWaveformBin as saveWaveformBinToIndexedDB,
-  saveWaveformMeta as saveWaveformMetaToIndexedDB,
-  deleteWaveform as deleteWaveformFromIndexedDB,
+  getWaveformRecord,
+  getWaveformMeta,
+  getWaveformBins,
+  saveWaveformBin,
+  saveWaveformMeta,
+  deleteWaveform,
 } from '@/infrastructure/storage'
 
 const logger = createLogger('WaveformCache')
@@ -84,7 +83,7 @@ type WaveformUpdateCallback = (waveform: CachedWaveform) => void
 interface WaveformGenerationOptions {
   samplesPerSecond?: number
   persistBins?: boolean
-  persistOPFS?: boolean
+  persistMultiRes?: boolean
   timeoutMs?: number
   startTimeSec?: number
   endTimeSec?: number
@@ -328,7 +327,7 @@ class WaveformCacheService {
 
     const tokenAtStart = this.currentLevelToken(mediaId)
     const request = (async (): Promise<CachedWaveformLevel | null> => {
-      const level = await waveformOPFSStorage.getLevel(mediaId, levelIndex)
+      const level = await waveformStorage.getLevel(mediaId, levelIndex)
       if (!level) return null
 
       if (this.currentLevelToken(mediaId) !== tokenAtStart) return null
@@ -391,7 +390,7 @@ class WaveformCacheService {
     return maxPeak > 0 ? maxPeak : 1
   }
 
-  private async persistToOPFS(
+  private async persistMultiResolution(
     mediaId: string,
     peaks: Float32Array,
     duration: number,
@@ -403,7 +402,7 @@ class WaveformCacheService {
       if (tokenAtStart !== undefined && this.currentGenerationToken(mediaId) !== tokenAtStart) {
         return
       }
-      const levels = waveformOPFSStorage.generateMultiResolution(
+      const levels = waveformStorage.generateMultiResolution(
         peaks,
         sourceSampleRate,
         duration,
@@ -419,9 +418,9 @@ class WaveformCacheService {
       if (tokenAtStart !== undefined && this.currentGenerationToken(mediaId) !== tokenAtStart) {
         return
       }
-      await waveformOPFSStorage.save(mediaId, multiRes)
+      await waveformStorage.save(mediaId, multiRes)
     } catch (saveError) {
-      logger.warn('Failed to persist waveform to OPFS:', saveError)
+      logger.warn('Failed to persist multi-resolution waveform:', saveError)
     }
   }
 
@@ -435,7 +434,7 @@ class WaveformCacheService {
     if (tokenAtStart !== undefined && this.currentGenerationToken(mediaId) !== tokenAtStart) {
       return
     }
-    await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
+    await deleteWaveform(mediaId).catch((e) => {
       logger.debug('Failed to clear waveform before persist:', mediaId, e)
     })
 
@@ -457,13 +456,13 @@ class WaveformCacheService {
         samples: chunk.length,
         createdAt: now,
       }
-      await saveWaveformBinToIndexedDB(bin)
+      await saveWaveformBin(bin)
     }
 
     if (tokenAtStart !== undefined && this.currentGenerationToken(mediaId) !== tokenAtStart) {
       return
     }
-    await saveWaveformMetaToIndexedDB({
+    await saveWaveformMeta({
       id: mediaId,
       mediaId,
       kind: 'meta',
@@ -483,14 +482,14 @@ class WaveformCacheService {
     const isTokenCurrent = () => this.currentGenerationToken(mediaId) === tokenAtStart
 
     try {
-      const meta = await getWaveformMetaFromIndexedDB(mediaId)
+      const meta = await getWaveformMeta(mediaId)
       if (!isTokenCurrent()) return null
       if (meta) {
         if (meta.sampleRate !== SAMPLES_PER_SECOND) {
           logger.debug(
             `Stale waveform sample rate for ${mediaId}; clearing ${meta.sampleRate}Hz cache`,
           )
-          await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
+          await deleteWaveform(mediaId).catch((e) => {
             logger.debug('Failed to clear stale-rate waveform:', mediaId, e)
           })
           return null
@@ -500,13 +499,13 @@ class WaveformCacheService {
           logger.debug(
             `Stale mono waveform for stereo source ${mediaId}; clearing and regenerating`,
           )
-          await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
+          await deleteWaveform(mediaId).catch((e) => {
             logger.debug('Failed to clear stale mono waveform:', mediaId, e)
           })
           return null
         }
 
-        const bins = await getWaveformBinsFromIndexedDB(mediaId, meta.binCount)
+        const bins = await getWaveformBins(mediaId, meta.binCount)
         if (!isTokenCurrent()) return null
         if (bins.length === meta.binCount) {
           const peaks = new Float32Array(meta.totalSamples)
@@ -554,27 +553,27 @@ class WaveformCacheService {
         }
 
         logger.warn(`Invalid waveform bins for ${mediaId}; clearing and regenerating`)
-        await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
+        await deleteWaveform(mediaId).catch((e) => {
           logger.debug('Failed to clear invalid waveform bins:', mediaId, e)
         })
         return null
       }
 
-      const firstBin = await getWaveformRecordFromIndexedDB(`${mediaId}:bin:0`)
+      const firstBin = await getWaveformRecord(`${mediaId}:bin:0`)
       if (!isTokenCurrent()) return null
       if (firstBin && 'kind' in firstBin && firstBin.kind === 'bin') {
         logger.warn(`Partial waveform bins detected without meta for ${mediaId}; regenerating`)
-        await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
+        await deleteWaveform(mediaId).catch((e) => {
           logger.debug('Failed to clear partial waveform:', mediaId, e)
         })
         return null
       }
     } catch (error) {
-      logger.warn(`Failed to load binned waveform from IndexedDB: ${mediaId}`, error)
+      logger.warn(`Failed to load binned waveform from workspace storage: ${mediaId}`, error)
     }
 
     try {
-      const level = await waveformOPFSStorage.getLevel(mediaId, 0)
+      const level = await waveformStorage.getLevel(mediaId, 0)
       if (!isTokenCurrent()) return null
       if (level) {
         if (level.sampleRate !== SAMPLES_PER_SECOND) {
@@ -600,84 +599,13 @@ class WaveformCacheService {
         return cached
       }
     } catch (err) {
-      logger.warn('Failed to load waveform from OPFS, deleting corrupted data:', err)
-      await waveformOPFSStorage.delete(mediaId).catch((e) => {
-        logger.debug('Failed to delete corrupted OPFS waveform:', mediaId, e)
+      logger.warn('Failed to load multi-resolution waveform, deleting corrupted data:', err)
+      await waveformStorage.delete(mediaId).catch((e) => {
+        logger.debug('Failed to delete corrupted multi-resolution waveform:', mediaId, e)
       })
     }
 
-    try {
-      const stored = await getLegacyWaveformFromIndexedDB(mediaId)
-      if (!isTokenCurrent()) return null
-
-      if (stored && stored.peaks) {
-        if (stored.sampleRate !== SAMPLES_PER_SECOND) {
-          logger.debug(
-            `Stale legacy waveform sample rate for ${mediaId}; clearing ${stored.sampleRate}Hz cache`,
-          )
-          await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
-            logger.debug('Failed to clear stale legacy waveform:', mediaId, e)
-          })
-          return null
-        }
-
-        const peaks = new Float32Array(stored.peaks)
-
-        const cached: CachedWaveform = {
-          peaks,
-          duration: stored.duration,
-          sampleRate: stored.sampleRate,
-          channels: stored.channels,
-          stereo: false,
-          maxPeak: this.computeMaxPeak(peaks),
-          loadedSamples: peaks.length,
-          sizeBytes: stored.peaks.byteLength,
-          lastAccessed: Date.now(),
-          isComplete: true,
-        }
-
-        this.storageMissMediaIds.delete(mediaId)
-        this.addToMemoryCache(mediaId, cached)
-        this.notifyUpdate(mediaId, cached)
-        this.migrateToOPFS(mediaId, peaks, stored.duration, stored.channels).catch((e) => {
-          logger.debug('Waveform OPFS migration failed:', mediaId, e)
-        })
-
-        return cached
-      }
-    } catch (error) {
-      logger.warn(`Failed to load legacy waveform from IndexedDB: ${mediaId}`, error)
-    }
-
     return null
-  }
-
-  private async migrateToOPFS(
-    mediaId: string,
-    peaks: Float32Array,
-    duration: number,
-    channels: number,
-  ): Promise<void> {
-    try {
-      const levels = waveformOPFSStorage.generateMultiResolution(
-        peaks,
-        100,
-        duration,
-      )
-
-      const multiRes: MultiResolutionWaveform = {
-        duration,
-        channels,
-        levels,
-      }
-
-      await waveformOPFSStorage.save(mediaId, multiRes)
-
-      await deleteWaveformFromIndexedDB(mediaId)
-      logger.debug(`Migrated waveform ${mediaId} from IndexedDB to OPFS`)
-    } catch (err) {
-      logger.warn(`Failed to migrate waveform ${mediaId}:`, err)
-    }
   }
 
   private async generateNativeWaveform(
@@ -698,7 +626,7 @@ class WaveformCacheService {
     const tokenAtStart = this.currentGenerationToken(mediaId)
     const samplesPerSecond = options.samplesPerSecond ?? SAMPLES_PER_SECOND
     const persistBins = options.persistBins ?? samplesPerSecond === SAMPLES_PER_SECOND
-    const persistOPFS = options.persistOPFS ?? true
+    const persistMultiRes = options.persistMultiRes ?? true
     const updateMemoryCache = options.updateMemoryCache ?? true
     const isCompleteResult = options.isComplete ?? true
 
@@ -757,12 +685,19 @@ class WaveformCacheService {
     if (persistBins && samplesPerSecond === SAMPLES_PER_SECOND) {
       void this.persistBinnedWaveform(mediaId, peaks, raw.duration, 1, tokenAtStart).catch(
         (saveError) => {
-          logger.warn('Failed to persist native waveform bins to IndexedDB:', saveError)
+          logger.warn('Failed to persist native waveform bins to workspace storage:', saveError)
         },
       )
     }
-    if (persistOPFS) {
-      void this.persistToOPFS(mediaId, peaks, raw.duration, 1, samplesPerSecond, tokenAtStart)
+    if (persistMultiRes) {
+      void this.persistMultiResolution(
+        mediaId,
+        peaks,
+        raw.duration,
+        1,
+        samplesPerSecond,
+        tokenAtStart,
+      )
     }
     onProgress?.(100)
     return cached
@@ -947,9 +882,9 @@ class WaveformCacheService {
           channels,
           tokenAtStart,
         ).catch((saveError) => {
-          logger.warn('Failed to persist waveform bins to IndexedDB:', saveError)
+          logger.warn('Failed to persist waveform bins to workspace storage:', saveError)
         })
-        void this.persistToOPFS(
+        void this.persistMultiResolution(
           mediaId,
           cached.peaks,
           duration,
@@ -1068,7 +1003,7 @@ class WaveformCacheService {
       return fullMemoryCached
     }
 
-    const persistedMetadata = await waveformOPFSStorage.getMetadata(mediaId)
+    const persistedMetadata = await waveformStorage.getMetadata(mediaId)
     if (persistedMetadata) {
       const overviewLevelIndex = Math.min(
         WAVEFORM_LEVELS.length - 1,
@@ -1098,7 +1033,7 @@ class WaveformCacheService {
     const nativeOverview = await this.generateNativeWaveform(mediaId, onProgress, {
       samplesPerSecond: WAVEFORM_OVERVIEW_SAMPLES_PER_SECOND,
       persistBins: false,
-      persistOPFS: true,
+      persistMultiRes: true,
     }).catch(() => null)
     if (nativeOverview) {
       return nativeOverview
@@ -1137,7 +1072,7 @@ class WaveformCacheService {
     }
 
     const tokenAtStart = this.currentGenerationToken(mediaId)
-    const cachedRange = await waveformOPFSStorage.getCachedRange(
+    const cachedRange = await waveformStorage.getCachedRange(
       mediaId,
       samplesPerSecond,
       safeStart,
@@ -1182,7 +1117,7 @@ class WaveformCacheService {
         return existingRange
       }
 
-      const persistedRange = await waveformOPFSStorage.getCachedRange(
+      const persistedRange = await waveformStorage.getCachedRange(
         mediaId,
         samplesPerSecond,
         safeStart,
@@ -1209,7 +1144,7 @@ class WaveformCacheService {
       const nativeRange = await this.generateNativeWaveform(mediaId, onProgress, {
         samplesPerSecond,
         persistBins: false,
-        persistOPFS: false,
+        persistMultiRes: false,
         updateMemoryCache: false,
         isComplete: false,
         signal,
@@ -1223,7 +1158,7 @@ class WaveformCacheService {
         this.storageMissMediaIds.delete(mediaId)
         this.rangeCache.add(rangeCacheKey, nativeRange)
         if (nativeRange.duration > 0 && nativeRange.peaks.length > 0) {
-          void waveformOPFSStorage
+          void waveformStorage
             .saveRange(mediaId, {
               duration: nativeRange.duration,
               channels: nativeRange.channels,
@@ -1361,9 +1296,9 @@ class WaveformCacheService {
       }
     }
 
-    await waveformOPFSStorage.delete(mediaId)
-    await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
-      logger.debug('Failed to clear waveform from IndexedDB during cache clear:', mediaId, e)
+    await waveformStorage.delete(mediaId)
+    await deleteWaveform(mediaId).catch((e) => {
+      logger.debug('Failed to clear waveform from workspace storage during cache clear:', mediaId, e)
     })
   }
 
@@ -1416,7 +1351,7 @@ class WaveformCacheService {
     startSample: number
   } | null> {
     const levelIndex = chooseLevelForZoom(pixelsPerSecond)
-    return waveformOPFSStorage.getLevelRange(mediaId, levelIndex, startTime, endTime)
+    return waveformStorage.getLevelRange(mediaId, levelIndex, startTime, endTime)
   }
 
   async getWaveformLevel(
@@ -1428,7 +1363,7 @@ class WaveformCacheService {
     channels: number
   } | null> {
     const levelIndex = chooseLevelForZoom(pixelsPerSecond)
-    return waveformOPFSStorage.getLevel(mediaId, levelIndex)
+    return waveformStorage.getLevel(mediaId, levelIndex)
   }
 }
 

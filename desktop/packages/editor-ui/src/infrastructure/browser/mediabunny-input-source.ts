@@ -3,7 +3,6 @@ import {
   getObjectUrlSourceMetadata,
   type ObjectUrlSourceMetadata,
 } from './object-url-registry'
-import { getOpfsFileBlob } from './opfs-file-access'
 
 type MediabunnyModule = typeof import('mediabunny')
 
@@ -23,35 +22,20 @@ function isWorkerContext(): boolean {
 
 function canUseDirectFileAccess(
   metadata: ObjectUrlSourceMetadata | null,
-): metadata is ObjectUrlSourceMetadata &
-  ({ fileHandle: FileSystemFileHandle } | { opfsPath: string }) {
-  if (!metadata) {
-    return false
-  }
-
-  return Boolean(metadata.fileHandle || metadata.opfsPath)
+): metadata is ObjectUrlSourceMetadata & { fileHandle: FileSystemFileHandle } {
+  return Boolean(metadata?.fileHandle)
 }
 
 function createBrowserFileStreamSource(
   mb: MediabunnyModule,
-  metadata: ObjectUrlSourceMetadata & ({ fileHandle: FileSystemFileHandle } | { opfsPath: string }),
+  metadata: ObjectUrlSourceMetadata & { fileHandle: FileSystemFileHandle },
   fallbackBlob?: Blob | null,
 ): InstanceType<MediabunnyModule['StreamSource']> {
   let filePromise: Promise<Blob> | null = null
 
   const loadFile = async (): Promise<Blob> => {
     if (!filePromise) {
-      filePromise = (async () => {
-        if (metadata.fileHandle) {
-          return metadata.fileHandle.getFile()
-        }
-
-        if (metadata.opfsPath) {
-          return getOpfsFileBlob(metadata.opfsPath)
-        }
-
-        throw new Error('Missing file-backed source metadata')
-      })()
+      filePromise = metadata.fileHandle.getFile()
     }
 
     try {
