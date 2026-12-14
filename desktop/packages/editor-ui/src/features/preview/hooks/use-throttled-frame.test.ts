@@ -41,17 +41,51 @@ describe('subscribeThrottledFrame', () => {
     try {
       vi.advanceTimersByTime(150)
       usePlaybackStore.getState().setPreviewFrame(119, 'v1')
-      expect(scrubFrames.at(-1)).toBe(119)
-      expect(playheadOnlyFrames.at(-1)).toBe(0)
+      expect(scrubFrames).toEqual([0, 119])
+      expect(playheadOnlyFrames).toEqual([0])
 
       vi.advanceTimersByTime(20)
       usePlaybackStore.getState().setCurrentFrame(5)
 
-      expect(scrubFrames.at(-1)).toBe(5)
-      expect(playheadOnlyFrames.at(-1)).toBe(5)
+      expect(scrubFrames).toEqual([0, 119, 5])
+      expect(playheadOnlyFrames).toEqual([0, 5])
     } finally {
       unsubScrub()
       unsubPlayhead()
+    }
+  })
+
+  it('keeps updateDuringScrub:false quiet during setScrubFrame drags and syncs once on release', () => {
+    const playheadOnlyFrames: number[] = []
+    const unsub = subscribeThrottledFrame((f) => playheadOnlyFrames.push(f), {
+      updateDuringScrub: false,
+      throttleMs: 100,
+    })
+
+    try {
+      expect(playheadOnlyFrames).toEqual([0])
+      playheadOnlyFrames.length = 0
+
+      for (const f of [10, 15, 22, 31, 45]) {
+        vi.advanceTimersByTime(16)
+        usePlaybackStore.getState().setScrubFrame(f)
+      }
+      expect(playheadOnlyFrames).toEqual([])
+
+      usePlaybackStore.getState().setPreviewFrame(null)
+      expect(playheadOnlyFrames).toEqual([45])
+
+      playheadOnlyFrames.length = 0
+      for (const f of [50, 60, 72]) {
+        vi.advanceTimersByTime(16)
+        usePlaybackStore.getState().setScrubFrame(f)
+      }
+      expect(playheadOnlyFrames).toEqual([])
+
+      usePlaybackStore.getState().finishScrub(72)
+      expect(playheadOnlyFrames).toEqual([72])
+    } finally {
+      unsub()
     }
   })
 

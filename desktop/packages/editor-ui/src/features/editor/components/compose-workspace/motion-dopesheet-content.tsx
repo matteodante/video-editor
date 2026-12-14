@@ -5,10 +5,7 @@ import {
   getMotionCompositionSnapFrames,
   mergeMotionKeyframeSelection,
 } from './motion-keyframe-selection'
-import {
-  areMotionDopesheetLanesPropsEqual,
-  type MotionDopesheetLanesProps,
-} from './motion-dopesheet-lanes-equality'
+import { areMotionDopesheetLanesPropsEqual, type MotionDopesheetLanesProps } from './motion-dopesheet-lanes-equality'
 import {
   LAYER_COLUMN_WIDTH,
   MOTION_INLINE_PROPERTY_GROUP_IDS,
@@ -29,10 +26,7 @@ import {
   resolveItemTransformAtFrame,
   resolveTransform,
 } from '@/features/editor/deps/composition-runtime'
-import {
-  getAnimatablePropertyBaseValue,
-  setPropertyRangeCanvas,
-} from '@/features/editor/deps/keyframes'
+import { getAnimatablePropertyBaseValue, setPropertyRangeCanvas } from '@/features/editor/deps/keyframes'
 import {
   findStoredVectorKeyframe,
   getStoredVectorKeyframeId,
@@ -73,6 +67,7 @@ import {
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-motion'
 import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { hasEnabledProceduralMotion } from '@/shared/timeline/procedural-motion'
 import { cn } from '@/shared/ui/cn'
 import { worldToLocalTransform } from '@/shared/utils/transform-parenting'
@@ -1754,11 +1749,14 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
             }
           }}
           onRemoveKeyframes={handleRemoveMotionKeyframes}
-          onNavigateToKeyframe={(frame) => onScrub(clampAbsoluteFrame(frame))}
-          onScrub={(frame) =>
-            onScrub(Math.max(0, Math.min(compositionDurationInFrames - 1, frame)))
-          }
+          onNavigateToKeyframe={(frame) => {
+            const playback = usePlaybackStore.getState()
+            playback.pause()
+            playback.finishScrub(clampAbsoluteFrame(frame))
+          }}
+          onScrub={(frame) => onScrub(Math.max(0, Math.min(compositionDurationInFrames - 1, frame)))}
           onScrubStart={() => onSelectItem(item.id)}
+          onScrubEnd={() => usePlaybackStore.getState().setPreviewFrame(null)}
           onActivePropertyChange={() => onSelectItem(item.id)}
           onPropertyChange={(property) => {
             if (!property) return

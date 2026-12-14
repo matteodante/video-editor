@@ -30,9 +30,16 @@ export function subscribeThrottledFrame(
 ): () => void {
   const { updateDuringPlayback = false, updateDuringScrub = true, throttleMs = 100 } = options
 
+  let lastEmittedFrame: number | undefined
+  const emitFrame = (nextFrame: number) => {
+    if (lastEmittedFrame === nextFrame) return
+    lastEmittedFrame = nextFrame
+    onFrame(nextFrame)
+  }
+
   const initial = usePlaybackStore.getState()
   if (!initial.isPlaying) {
-    onFrame(resolvePausedFrame(initial, updateDuringScrub))
+    emitFrame(resolvePausedFrame(initial, updateDuringScrub))
   }
 
   let wasPlaying = initial.isPlaying
@@ -51,7 +58,7 @@ export function subscribeThrottledFrame(
 
     if (wasPlaying && !isPlaying) {
       clearTrailing()
-      onFrame(resolvePausedFrame(state, updateDuringScrub))
+      emitFrame(resolvePausedFrame(state, updateDuringScrub))
       wasPlaying = isPlaying
       return
     }
@@ -59,26 +66,25 @@ export function subscribeThrottledFrame(
     wasPlaying = isPlaying
 
     if (!isPlaying) {
-      if (!updateDuringScrub) {
-        clearTrailing()
-        onFrame(currentFrame)
-        return
-      }
       const previewWins =
         state.previewFrame !== null && state.previewFrameEpoch >= state.currentFrameEpoch
       if (previewWins) {
+        if (!updateDuringScrub) {
+          clearTrailing()
+          return
+        }
         const now = performance.now()
         const remaining = throttleMs - (now - lastUpdateTime)
         if (remaining <= 0) {
           clearTrailing()
-          onFrame(state.previewFrame!)
+          emitFrame(state.previewFrame!)
           lastUpdateTime = now
         } else if (trailingTimer === null) {
           trailingTimer = setTimeout(() => {
             trailingTimer = null
             const latest = usePlaybackStore.getState()
             if (!latest.isPlaying) {
-              onFrame(resolvePausedFrame(latest, true))
+              emitFrame(resolvePausedFrame(latest, true))
               lastUpdateTime = performance.now()
             }
           }, remaining)
@@ -86,7 +92,7 @@ export function subscribeThrottledFrame(
         return
       }
       clearTrailing()
-      onFrame(currentFrame)
+      emitFrame(currentFrame)
       if (previousState.previewFrame !== null && state.previewFrame === null) {
         lastUpdateTime = performance.now()
       }
@@ -99,7 +105,7 @@ export function subscribeThrottledFrame(
 
     const now = performance.now()
     if (now - lastUpdateTime >= throttleMs) {
-      onFrame(currentFrame)
+      emitFrame(currentFrame)
       lastUpdateTime = now
     }
   })
