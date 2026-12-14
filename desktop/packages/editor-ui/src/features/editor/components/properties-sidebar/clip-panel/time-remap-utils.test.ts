@@ -24,10 +24,7 @@ import {
   persistImportedProjectJson,
   resolveAngleTimecode,
 } from '../../toolbar-feature-dialogs'
-import {
-  buildItemMetadataPatchJson,
-  dispatchItemMetadataPatch,
-} from './item-patch'
+import { dispatchItemMetadataPatch } from './item-patch'
 import {
   computeClipTabActiveDots,
   parseMulticamSequenceFromMetadata,
@@ -225,12 +222,21 @@ describe('Pass 2 P0/P1 inspector wiring & UX regressions', () => {
         },
       ])
 
-      // Deleting a key removes only that key while keeping sibling metadata intact.
-      const deleteJson = buildItemMetadataPatchJson('clip-meta-1', 'multicam', null, null, null)
-      const deleteItems = JSON.parse(deleteJson!) as Array<{
-        metadata?: Record<string, unknown>
-      }>
-      expect(deleteItems[0]?.metadata).toBeUndefined()
+      await dispatchItemMetadataPatch(
+        'clip-meta-1',
+        'multicam',
+        null,
+        { type: 'CLEAR_MULTICAM' },
+      )
+      expect(dispatched).toHaveLength(2)
+      const secondCmd = dispatched[1] as Extract<EditorCommand, { op: 'patchItems' }>
+      expect(secondCmd.op).toBe('patchItems')
+      expect(JSON.parse(secondCmd.patches_json)).toEqual([
+        {
+          id: 'clip-meta-1',
+          metadataPatch: { multicam: null },
+        },
+      ])
     } finally {
       dispatchSpy.mockRestore()
       useSessionStore.setState({ lastCommittedDoc: prevDoc })

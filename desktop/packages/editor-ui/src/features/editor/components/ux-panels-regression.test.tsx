@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import type { HostBridge } from '@editor/host-bridge'
+import type { EditorCommand, HostBridge } from '@editor/host-bridge'
 import { SUPPORTED_LANGUAGE_CODES } from '@/i18n/languages'
 import { localeTranslator, localeTree } from '@/i18n/test-locale-trees'
 import type { ShapeItem, TextItem, VideoItem } from '@/types/timeline'
@@ -23,11 +23,12 @@ import { Scene3DSection } from './properties-sidebar/clip-panel/scene3d-section'
 import { ParticlesSection } from './properties-sidebar/clip-panel/particles-section'
 import { VfxTrackingWarpSection } from './properties-sidebar/clip-panel/vfx-tracking-warp-section'
 import { RotoKeyerSection } from './properties-sidebar/clip-panel/roto-keyer-section'
-import { buildItemFieldPatchJson } from './properties-sidebar/clip-panel/item-patch'
+import { dispatchItemFieldPatch } from './properties-sidebar/clip-panel/item-patch'
 import { useScene3DViewportStore } from '@/features/editor/deps/preview'
 import {
   TimelineTransactionActiveError,
   settleTimelineSnapshot,
+  useCompositionNavigationStore,
   useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import { toast } from 'sonner'
@@ -361,9 +362,17 @@ describe('i18n 10-locale completeness for new toolbar keys', () => {
   })
 })
 
-describe('upsertItems item helper (item-patch.ts)', () => {
-  it('emits an upsertItems JSON array merging onto lastCommittedDoc item', () => {
+describe('patchItems item helper (item-patch.ts)', () => {
+  it('dispatches patchItems commands scoped to root or active composition', async () => {
     const prevDoc = useSessionStore.getState().lastCommittedDoc
+    const prevCompId = useCompositionNavigationStore.getState().activeCompositionId
+    const dispatched: EditorCommand[] = []
+    const dispatchSpy = vi
+      .spyOn(useSessionStore.getState(), 'dispatchCommand')
+      .mockImplementation(async (cmd) => {
+        dispatched.push(cmd)
+        return null
+      })
     try {
       useSessionStore.setState({
         lastCommittedDoc: {
@@ -402,33 +411,40 @@ describe('upsertItems item helper (item-patch.ts)', () => {
         } as unknown as NonNullable<typeof prevDoc>,
       })
 
-      const rootPatchJson = buildItemFieldPatchJson(
+      useCompositionNavigationStore.setState({ activeCompositionId: null })
+      await dispatchItemFieldPatch(
         'shape-1',
-        { autoOrient: 'along-path' },
+        { autoOrient: 'alongPath' },
+        { type: 'SET_AUTO_ORIENT' },
         SAMPLE_SHAPE_ITEM,
-        null,
       )
-      expect(rootPatchJson).not.toBeNull()
-      const rootParsed = JSON.parse(rootPatchJson!) as Array<Record<string, unknown>>
-      expect(rootParsed).toHaveLength(1)
-      expect(rootParsed[0]?.id).toBe('shape-1')
-      expect(rootParsed[0]?.type).toBe('shape')
-      expect(rootParsed[0]?.fillColor).toBe('#3b82f6')
-      expect(rootParsed[0]?.autoOrient).toBe('along-path')
 
-      const compPatchJson = buildItemFieldPatchJson(
+      useCompositionNavigationStore.setState({ activeCompositionId: 'comp-sub' })
+      await dispatchItemFieldPatch(
         'sub-item-1',
-        { autoOrient: 'toward-camera' },
-        null,
-        'comp-sub',
+        { autoOrient: 'towardsCamera' },
+        { type: 'SET_AUTO_ORIENT' },
       )
-      expect(compPatchJson).not.toBeNull()
-      const compParsed = JSON.parse(compPatchJson!) as Array<Record<string, unknown>>
-      expect(compParsed).toHaveLength(1)
-      expect(compParsed[0]?.id).toBe('sub-item-1')
-      expect(compParsed[0]?.shapeType).toBe('ellipse')
-      expect(compParsed[0]?.autoOrient).toBe('toward-camera')
+
+      expect(dispatched).toHaveLength(2)
+      const rootCmd = dispatched[0] as Extract<EditorCommand, { op: 'patchItems' }>
+      expect(rootCmd.op).toBe('patchItems')
+      expect(rootCmd.composition_id).toBeUndefined()
+      expect(rootCmd.repair_transitions).toBe(false)
+      expect(JSON.parse(rootCmd.patches_json)).toEqual([
+        { id: 'shape-1', autoOrient: 'alongPath' },
+      ])
+
+      const compCmd = dispatched[1] as Extract<EditorCommand, { op: 'patchItems' }>
+      expect(compCmd.op).toBe('patchItems')
+      expect(compCmd.composition_id).toBe('comp-sub')
+      expect(compCmd.repair_transitions).toBe(false)
+      expect(JSON.parse(compCmd.patches_json)).toEqual([
+        { id: 'sub-item-1', autoOrient: 'towardsCamera' },
+      ])
     } finally {
+      dispatchSpy.mockRestore()
+      useCompositionNavigationStore.setState({ activeCompositionId: prevCompId })
       useSessionStore.setState({ lastCommittedDoc: prevDoc })
     }
   })

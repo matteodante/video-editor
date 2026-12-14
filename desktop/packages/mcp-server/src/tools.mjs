@@ -221,7 +221,7 @@ function builtinGuideEntries() {
         'speed curve',
         'frame interpolation',
       ],
-      text: 'Enable Twixtor-style optical flow frame interpolation and speed ramps via `run` with `{ op: "applyJsonPatch", patchJson: JSON.stringify({ ops: [{ op: "upsert", in: "items", value: { ...clip, motionBlur: { shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" }, speedCurve: [{ frame: 0, speed: 4, ease: "smooth" }, { frame: 30, speed: 0.45 }, { frame: 60, speed: 4 }] } }] }) }` (inspect the clip first with `run({ inspect: true })`). Non-constant `speedCurve` auto-mutes embedded video audio.',
+      text: 'Enable Twixtor-style optical flow frame interpolation and speed ramps via `run` with `commands: [{ op: "setSpeedCurve", itemId: "<clipId>", keys: [{ frame: 0, speed: 4, ease: "smooth" }, { frame: 30, speed: 0.45 }, { frame: 60, speed: 4 }] }, { op: "setMotionBlur", itemId: "<clipId>", motionBlur: { shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" } }]`. Non-constant `setSpeedCurve` ramps auto-mute embedded video audio and recalculate clip duration.',
     },
     {
       title: 'RSMB & Vector Motion Blur (Shutter Angle 0..360)',
@@ -237,7 +237,7 @@ function builtinGuideEntries() {
         'shutter angle',
         'shutterDegrees',
       ],
-      text: 'Apply ReelSmart Motion Blur (RSMB) style pixel-velocity vector motion blur via `run` (`applyJsonPatch` upserting the clip in `items` with `motionBlur: { shutterDegrees: 180 }`; 180 degrees equals RSMB 0.5 shutter, range 0..360). Combine with `smoothSlowMotion: "optical-flow"` for both motion blur and slow-motion frame synthesis.',
+      text: 'Apply ReelSmart Motion Blur (RSMB) style pixel-velocity vector motion blur via `run` with `{ op: "setMotionBlur", itemId: "<clipId>", motionBlur: { shutterDegrees: 180 } }` or `{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", motionBlur: { shutterDegrees: 180 } }]) }` (180 degrees equals RSMB 0.5 shutter, range 0..360). Combine with `smoothSlowMotion: "optical-flow"` for both motion blur and slow-motion frame synthesis.',
     },
     {
       title: 'Music Beat Detection & Rhythm Markers (Native BPM)',
@@ -430,6 +430,7 @@ function builtinGuideEntries() {
         'volume',
         'pitch',
         'audioPitchSemitones',
+        'audioPitchCents',
         'eq',
         'compressor',
         'limiter',
@@ -447,7 +448,7 @@ function builtinGuideEntries() {
         'vst3',
         'audiounit',
       ],
-      text: 'Constant clip speed changes preserve pitch with native WSOLA audio stretching; edit clip `speed`, `volume` (dB), `audioFadeIn`/`audioFadeOut` (frames), `audioPitchSemitones`, and `audioDucking` via `applyJsonPatch`. Build multi-bus mixes via `run`: `addAudioBus`, `removeAudioBus`, `updateMixerStrip`, `setAudioSend`, `removeAudioSend`, `setAutomation`, `recordAutomation`, and `mapClipChannels`. Configure the 8-stage channel-strip DSP suite & voice isolation (`setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`) and out-of-process CLAP/VST3/AU plugins with automatic PDC (`addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, `removeAudioPlugin`). Measure file ITU-R BS.1770 LUFS/True Peak with `editor loudness <file>`.',
+      text: 'Constant clip speed changes preserve pitch with native WSOLA audio stretching; edit clip `speed`, `volume` (dB), `audioFadeIn`/`audioFadeOut` (seconds), `audioPitchSemitones`, `audioPitchCents`, and `audioDucking` via `patchItems` (`{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", ... }]) }`). Build multi-bus mixes via `run`: `addAudioBus`, `removeAudioBus`, `updateMixerStrip`, `setAudioSend`, `removeAudioSend`, `setAutomation`, `recordAutomation`, and `mapClipChannels`. Configure the 8-stage channel-strip DSP suite & voice isolation (`setStripDsp`, `updateStripDsp`, `bypassStripDsp`, `reorderStripDsp`, `normalizeStripLoudness`) and out-of-process CLAP/VST3/AU plugins with automatic PDC (`addAudioPlugin`, `setAudioPluginParam`, `bypassAudioPlugin`, `reorderAudioPlugins`, `removeAudioPlugin`). Measure file ITU-R BS.1770 LUFS/True Peak with `editor loudness <file>`.',
     },
     {
       title: 'Text-Based Editing, Local Whisper Transcription & SRT/WebVTT/ASS Captions',
@@ -530,7 +531,7 @@ function builtinGuideEntries() {
         'warp',
         'liquify',
       ],
-      text: 'Promote layers to 3D via `run` commands `setLayer3d` and `setTransform3d`; add 1/2-node cameras (`addCamera`, `updateCamera`), lights with 2x2 PCF shadows (`addLight3d`, `updateLight3d`, `removeLight3d`), 3D nulls (`addNull3d`), watertight extrusion (`setExtrusion`), and PBR glTF 2.0 models (`addGltfModel`). Configure deterministic 3D GPU particles on a layer via `applyJsonPatch` (`metadata.particleSystem`); add ARAP/Mesh/Bezier/Liquify warps (`gpu-puppet`, `gpu-puppet-pin`, `gpu-mesh-warp`, `gpu-bezier-warp`, `gpu-liquify`) via `addEffect` + `updateEffectParam`. Apply 2D, planar, mask, and pure-Rust SfM 3D camera solves via `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, and `applyCameraSolve`.',
+      text: 'Promote layers to 3D via `run` commands `setLayer3d` and `setTransform3d`; add 1/2-node cameras (`addCamera`, `updateCamera`), lights with 2x2 PCF shadows (`addLight3d`, `updateLight3d`, `removeLight3d`), 3D nulls (`addNull3d`), watertight extrusion (`setExtrusion`), and PBR glTF 2.0 models (`addGltfModel`). Configure deterministic 3D GPU particles on a layer via `patchItems` (`{ op: "patchItems", patchesJson: JSON.stringify([{ id: "<layerId>", metadataPatch: { particleSystem: { ... } } }]) }`); add ARAP/Mesh/Bezier/Liquify warps (`gpu-puppet`, `gpu-puppet-pin`, `gpu-mesh-warp`, `gpu-bezier-warp`, `gpu-liquify`) via `addEffect` + `updateEffectParam`. Apply 2D, planar, mask, and pure-Rust SfM 3D camera solves via `applyPointTrack`, `applyPlanarTrack`, `applyMaskTrack`, and `applyCameraSolve`.',
     },
     {
       title: 'Multicam Editing › Audio/Timecode Sync, Live Grid & Flatten',
@@ -604,7 +605,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['twixtor', 'optical flow', 'slow motion', 'frame interpolation'],
       replaces: ['twixtor', 'ffmpeg minterpolate', 'rife', 'topaz video ai'],
-      howTo: 'Call `run` with `{ command: { op: "applyJsonPatch", patchJson: JSON.stringify({ ops: [{ op: "upsert", in: "items", value: { ...clip, motionBlur: { shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" } } }] }) } }`.',
+      howTo: 'Call `run` with `{ command: { op: "setMotionBlur", itemId: "<clipId>", motionBlur: { shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" } } }` or `{ command: { op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", motionBlur: { shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" } }]) } }`.',
     },
     {
       id: 'rsmb-vector-motion-blur',
@@ -613,7 +614,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['rsmb', 'reelsmart motion blur', 'vector motion blur', 'shutter angle'],
       replaces: ['rsmb', 'reelsmart motion blur', 'after effects pixel motion blur'],
-      howTo: 'Call `run` with `{ command: { op: "applyJsonPatch", patchJson: JSON.stringify({ ops: [{ op: "upsert", in: "items", value: { ...clip, motionBlur: { shutterDegrees: 180 } } }] }) } }` (0..360 degrees; 180 = RSMB 0.5).',
+      howTo: 'Call `run` with `{ command: { op: "setMotionBlur", itemId: "<clipId>", motionBlur: { shutterDegrees: 180 } } }` or `{ command: { op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", motionBlur: { shutterDegrees: 180 } }]) } }` (0..360 degrees; 180 = RSMB 0.5).',
     },
     {
       id: 'speed-ramps-retime',
@@ -622,7 +623,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['speed ramp', 'speed curve', 'retime', 'time remapping'],
       replaces: ['ffmpeg setpts', 'premiere time remapping'],
-      howTo: 'Call `run` with `applyJsonPatch` upserting the clip with `speed` (constant) or `speedCurve: [{ frame: 0, speed: 4, ease: "smooth" }, ...]`, or use `setTimeRemap` on composition layers.',
+      howTo: 'Call `run` with `{ command: { op: "setSpeedCurve", itemId: "<clipId>", keys: [{ frame: 0, speed: 4, ease: "smooth" }, { frame: 30, speed: 0.45 }, { frame: 60, speed: 4 }] } }` for variable speed ramps (auto-mutes embedded audio and recalculates duration), `patchItems` setting `speed` for constant retiming, or `setTimeRemap` on composition layers.',
     },
     {
       id: 'editorial-nle-trim',
@@ -649,7 +650,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['wsola', 'audio fade', 'ducking', 'volume', 'pitch'],
       replaces: ['ffmpeg atempo', 'sox', 'pydub'],
-      howTo: 'Call `run` with `applyJsonPatch` upserting the clip with `speed` (pitch-preserving WSOLA), `volume` (dB), `audioFadeIn`/`audioFadeOut` (frames), `audioPitchSemitones`, or `audioDucking`.',
+      howTo: 'Call `run` with `{ command: { op: "patchItems", patchesJson: JSON.stringify([{ id: "<clipId>", ... }]) } }` setting `speed` (pitch-preserving WSOLA), `volume` (dB), `audioFadeIn`/`audioFadeOut` (seconds), `audioPitchSemitones`, `audioPitchCents`, or `audioDucking`.',
     },
     {
       id: 'audio-mixer-buses-automation',
@@ -730,7 +731,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['mask', 'track matte', 'mask expansion', 'layer style', 'dropShadow', 'bevel', 'stroke', 'shape', 'repeater', 'merge paths', 'auto-orient', 'time remap', 'title', 'text', 'lottie', 'blend mode', 'corner pin'],
       replaces: ['ffmpeg drawtext', 'ffmpeg overlay', 'after effects'],
-      howTo: 'Call `run` with `addLayer`, `setTransform`, `setCrop`, `setBlendMode`, `setMotionBlur`, `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle` (`dropShadow`|`innerShadow`|`outerGlow`|`innerGlow`|`bevel`|`stroke`), `setTimeRemap`, or `applyJsonPatch` for shape operators/mattes/Lottie.',
+      howTo: 'Call `run` with `addLayer`, `setTransform`, `setCrop`, `setBlendMode`, `setMotionBlur`, `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle` (`dropShadow`|`innerShadow`|`outerGlow`|`innerGlow`|`bevel`|`stroke`), `setTimeRemap`, `patchItems` (shape `metadataPatch.shapeModifiers`, `trackMatte`, or Lottie timing fields), or `upsertItems` to insert new shape/mask/Lottie items.',
     },
     {
       id: 'text-animators-and-paths',
@@ -757,7 +758,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['3d', 'scene3d', 'camera', 'dof', 'light', 'shadow map', 'extrusion', 'gltf', 'glb', 'pbr', 'particles', 'null 3d'],
       replaces: ['after effects 3d', 'element 3d', 'trapcode particular'],
-      howTo: 'Call `run` with `setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `addNull3d`, `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`, or `applyJsonPatch` for `metadata.particleSystem`.',
+      howTo: 'Call `run` with `setLayer3d`, `setTransform3d`, `addCamera`, `updateCamera`, `addNull3d`, `addLight3d`, `updateLight3d`, `removeLight3d`, `setExtrusion`, `addGltfModel`, or `patchItems` with `metadataPatch: { particleSystem: ... }`.',
     },
     {
       id: 'tracking-2d-planar-mask-3d',
@@ -1029,16 +1030,25 @@ export function rustCommandMatchesCategory(cmd, category) {
       return cmd.domain === 'effects' || cmd.domain === 'tracking' || cmd.name === 'setEffectEnabled'
     case 'audio':
       return (
-        cmd.name === 'applyJsonPatch' ||
+        cmd.name === 'patchItems' ||
         cmd.domain === 'effects' ||
         cmd.domain === 'mixer' ||
         cmd.domain === 'multicam'
       )
     case 'color':
+      return cmd.name === 'patchItems' || cmd.name === 'setProjectMetadata' || cmd.domain === 'effects'
     case 'retime':
+      return (
+        cmd.name === 'patchItems' ||
+        cmd.name === 'setMotionBlur' ||
+        cmd.name === 'setSpeedCurve' ||
+        cmd.name === 'rateStretch' ||
+        cmd.name === 'setTimeRemap' ||
+        cmd.domain === 'effects'
+      )
     case 'stabilization':
     case 'shadow':
-      return cmd.name === 'applyJsonPatch' || cmd.domain === 'effects'
+      return cmd.name === 'patchItems' || cmd.domain === 'effects'
     case 'track':
     case 'timeline':
     case 'composition':
@@ -1323,7 +1333,7 @@ export const MCP_TOOLS = [
   {
     name: 'run',
     description:
-      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers all 111 Session commands + `setMarkers`: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect updates, freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, OCIO/float32 metadata, and `applyJsonPatch`.',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers all 111 Session commands + `setMarkers`: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect updates (`patchItems`, `upsertItems`, `setItemEffects`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, OCIO/float32 metadata, and legacy `applyJsonPatch`.',
     inputSchema: {
       type: 'object',
       properties: {

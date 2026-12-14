@@ -262,6 +262,15 @@ test('rustCommandMatchesCategory covers tracking, text, scene3d, multicam, and s
   assert.equal(rustCommandMatchesCategory({ name: 'setEffectEnabled', domain: 'other' }, 'effects'), true)
   assert.equal(rustCommandMatchesCategory({ name: 'addAudioBus', domain: 'mixer' }, 'mixer'), true)
   assert.equal(rustCommandMatchesCategory({ name: 'addCamera', domain: 'scene3d' }, 'audio'), false)
+  assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'audio'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'color'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'setProjectMetadata', domain: 'composition' }, 'color'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'retime'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'setMotionBlur', domain: 'timeline' }, 'retime'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'setSpeedCurve', domain: 'timeline' }, 'retime'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'stabilization'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'shadow'), true)
+  assert.equal(rustCommandMatchesCategory({ name: 'applyJsonPatch', domain: 'composition' }, 'retime'), false)
 })
 
 test('catalog supports unfiltered listing, category, filter, and namespace filters', async () => {
@@ -314,7 +323,26 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.ok(full.transitions.gpu.length >= 20 && full.transitions.mask.length >= 20)
   for (const cap of full.capabilities) {
     assert.doesNotMatch(cap.howTo, /\bstudio\.(clips|effects|keyframes|project|markers)\./)
+    assert.doesNotMatch(cap.howTo, /\bapplyJsonPatch\b/)
   }
+  const pitchCap = full.capabilities.find((c) => c.id === 'audio-wsola-fades-ducking')
+  assert.match(pitchCap.howTo, /\bpatchItems\b/)
+  assert.match(pitchCap.howTo, /\baudioPitchCents\b/)
+  const particlesCap = full.capabilities.find((c) => c.id === 'scene3d-lights-gltf-particles')
+  assert.match(particlesCap.howTo, /\bpatchItems\b.*\bmetadataPatch\b/)
+  const retimeCap = full.capabilities.find((c) => c.id === 'speed-ramps-retime')
+  assert.match(retimeCap.howTo, /\bsetSpeedCurve\b/)
+  assert.doesNotMatch(retimeCap.howTo, /\bspeedCurve\b/)
+
+  const topGuides = JSON.parse((await handleToolCall('search', { query: '', limit: 20 })).content[0].text).results
+  for (const guide of topGuides.filter((r) => r.source === 'guide')) {
+    assert.doesNotMatch(guide.text, /\bapplyJsonPatch\b/)
+  }
+  const opticalGuide = topGuides.find((r) => r.location === 'guide://retime/optical-flow')
+  assert.match(opticalGuide.text, /\bsetSpeedCurve\b.*\bsetMotionBlur\b/)
+  assert.doesNotMatch(opticalGuide.text, /\bpatchItems\b/)
+  const pitchSearch = JSON.parse((await handleToolCall('search', { query: 'audioPitchCents', limit: 3 })).content[0].text)
+  assert.ok(pitchSearch.results.some((r) => r.location === 'guide://audio/wsola-fades-ducking'))
 
   for (const cat of ['scene3d', 'tracking', 'multicam', 'text', 'timeline']) {
     const catRes = await handleToolCall('catalog', { category: cat, includeSdkMethods: false })
@@ -798,6 +826,97 @@ test('run executes typed Rust Session commands via editor apply, rejects stale b
     }
     const backups = await fs.readdir(path.join(workDir, 'backups'))
     assert.equal(backups.length, 5)
+
+    const patchRes = await handleToolCall('run', {
+      projectPath,
+      baseRevision: 10,
+      label: 'patch-items',
+      command: {
+        op: 'patchItems',
+        patchesJson: JSON.stringify([
+          {
+            id: 'v0',
+            inputColor: 'dlog-m',
+            stabilization: { enabled: true, method: 'Default', fov: 1.0, horizonLockPercent: 100, framingX: 0, framingY: 0 },
+            motionBlur: { shutterDegrees: 180 },
+            volume: -6,
+            audioFadeIn: 0.5,
+            audioFadeOut: 1.0,
+            audioPitchSemitones: 2,
+            audioPitchCents: 25,
+            audioDucking: { enabled: true, targetGainDb: -12, thresholdDb: -24, attackMs: 20, releaseMs: 250, triggerTrackIds: ['a0'] },
+            shadowRemoval: { pieces: [{ jobId: 'j1', startFrame: 0, frames: 30, path: 'clean.mp4' }], ranges: [{ jobId: 'j1', startFrame: 0, endFrame: 30 }] },
+            metadataPatch: { particleSystem: { birthRate: 250 } },
+          },
+        ]),
+      },
+    })
+    const patchPayload = JSON.parse(patchRes.content[0].text)
+    assert.equal(patchPayload.saved, true)
+    assert.equal(patchPayload.revision, 11)
+    assert.equal(patchPayload.delta.command, 'patchItems')
+
+    const retimeRes = await handleToolCall('run', {
+      projectPath,
+      baseRevision: 11,
+      label: 'speed-ramp-and-motion-blur',
+      commands: [
+        {
+          op: 'setSpeedCurve',
+          itemId: 'v0',
+          keys: [
+            { frame: 0, speed: 4, ease: 'smooth' },
+            { frame: 30, speed: 0.45 },
+            { frame: 60, speed: 4 },
+          ],
+        },
+        {
+          op: 'setMotionBlur',
+          itemId: 'v0',
+          motionBlur: { shutterDegrees: 180, smoothSlowMotion: 'optical-flow', flowDetail: 'high', flowEdges: 'nearest' },
+        },
+      ],
+    })
+    const retimePayload = JSON.parse(retimeRes.content[0].text)
+    assert.equal(retimePayload.saved, true)
+    assert.equal(retimePayload.revision, 13)
+    assert.deepEqual(
+      retimePayload.deltas.map((d) => d.command),
+      ['setSpeedCurve', 'setMotionBlur'],
+    )
+
+    const reloadCheckRes = await handleToolCall('run', {
+      projectPath,
+      baseRevision: 13,
+      label: 'verify-reload',
+      command: { op: 'setGuide', itemId: 'v0', isGuide: false },
+    })
+    const reloadCheckPayload = JSON.parse(reloadCheckRes.content[0].text)
+    assert.equal(reloadCheckPayload.saved, true)
+    assert.equal(reloadCheckPayload.revision, 14)
+
+    const patchedDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+    const v0 = patchedDoc.timeline.items.find((item) => item.id === 'v0')
+    assert.equal(v0.from, 0)
+    assert.equal(v0.sourceStart, 0)
+    assert.ok(v0.durationInFrames > 0 && v0.durationInFrames !== 150)
+    assert.equal(v0.embeddedAudioMuted, true)
+    assert.equal(v0.inputColor, 'dlog-m')
+    assert.equal(v0.stabilization.enabled, true)
+    assert.equal(v0.stabilization.horizonLockPercent, 100)
+    assert.equal(v0.motionBlur.shutterDegrees, 180)
+    assert.equal(v0.motionBlur.smoothSlowMotion, 'optical-flow')
+    assert.ok(v0.speedCurve.keys.length >= 3)
+    assert.equal(v0.speedCurve.keys[0].speed, 4)
+    assert.ok(v0.speedCurve.keys.some((k) => k.speed === 0.45))
+    assert.equal(v0.volume, -6)
+    assert.equal(v0.audioFadeIn, 0.5)
+    assert.equal(v0.audioFadeOut, 1)
+    assert.equal(v0.audioPitchSemitones, 2)
+    assert.equal(v0.audioPitchCents, 25)
+    assert.equal(v0.audioDucking.enabled, true)
+    assert.equal(v0.shadowRemoval.pieces.length, 1)
+    assert.equal(v0.metadata.particleSystem.birthRate, 250)
   } finally {
     await fs.rm(workDir, { recursive: true, force: true })
   }
