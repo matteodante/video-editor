@@ -1,4 +1,5 @@
 import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timeline'
+import type { ShadowPendingClean, ShadowPiece, ShadowRemoval } from '@/types/extensions-data'
 import type { Transition } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { AudioBus, AudioEqSettings } from '@/types/audio'
@@ -27,6 +28,117 @@ import {
 
 export { canonical21ToUiKeyframes, uiKeyframesToCanonical21 }
 export type { SessionPatchOp }
+
+interface ShadowPendingOverlay {
+  keptByAttemptId: Map<string, ShadowPendingClean>
+  clearedAttemptIds: Set<string>
+}
+
+interface ShadowRuntimeState {
+  projectId: string | null
+  pieceSrcByPath: Map<string, string>
+  pendingByItemId: Map<string, ShadowPendingOverlay>
+}
+
+const shadowRuntime: ShadowRuntimeState = {
+  projectId: null,
+  pieceSrcByPath: new Map(),
+  pendingByItemId: new Map(),
+}
+
+export function resetShadowRuntimeMeta(): void {
+  shadowRuntime.projectId = null
+  shadowRuntime.pieceSrcByPath.clear()
+  shadowRuntime.pendingByItemId.clear()
+}
+
+function shadowRuntimeMatchesProject(projectId: string | null): boolean {
+  return shadowRuntime.projectId === null || projectId === null || shadowRuntime.projectId === projectId
+}
+
+function syncShadowRuntimeProject(): void {
+  const currentProjectId = useProjectStore.getState().currentProject?.id ?? null
+  if (
+    shadowRuntime.projectId !== null &&
+    currentProjectId !== null &&
+    shadowRuntime.projectId !== currentProjectId
+  ) {
+    resetShadowRuntimeMeta()
+  }
+  if (currentProjectId !== null) shadowRuntime.projectId = currentProjectId
+}
+
+function pendingOverlayFor(itemId: string): ShadowPendingOverlay {
+  let overlay = shadowRuntime.pendingByItemId.get(itemId)
+  if (!overlay) {
+    overlay = { keptByAttemptId: new Map(), clearedAttemptIds: new Set() }
+    shadowRuntime.pendingByItemId.set(itemId, overlay)
+  }
+  return overlay
+}
+
+export function recordShadowPieceSource(path: string, src: string): void {
+  if (!path || !src) return
+  syncShadowRuntimeProject()
+  shadowRuntime.pieceSrcByPath.set(path, src)
+}
+
+export function recordShadowPendingKeep(itemId: string, pending: ShadowPendingClean): void {
+  syncShadowRuntimeProject()
+  const overlay = pendingOverlayFor(itemId)
+  overlay.clearedAttemptIds.delete(pending.attemptId)
+  overlay.keptByAttemptId.set(pending.attemptId, pending)
+}
+
+export function recordShadowPendingDrop(itemId: string, attemptId: string): void {
+  syncShadowRuntimeProject()
+  const overlay = pendingOverlayFor(itemId)
+  overlay.keptByAttemptId.delete(attemptId)
+  overlay.clearedAttemptIds.add(attemptId)
+}
+
+function isFullProjectHydrationReset(
+  state: ReturnType<typeof useMixerStore.getState>,
+  prev: ReturnType<typeof useMixerStore.getState>,
+): boolean {
+  return (
+    state.automationModes !== prev.automationModes &&
+    state.visibleLanes !== prev.visibleLanes &&
+    state.probedChannels !== prev.probedChannels
+  )
+}
+
+useProjectStore.subscribe((state, prev) => {
+  if (state.currentProject?.id !== prev.currentProject?.id) {
+    resetShadowRuntimeMeta()
+  }
+})
+
+useMixerStore.subscribe((state, prev) => {
+  if (isFullProjectHydrationReset(state, prev)) {
+    resetShadowRuntimeMeta()
+  }
+})
+
+function collectLiveShadowItems(): TimelineItem[] {
+  const nav = useCompositionNavigationStore.getState()
+  const compositions = useCompositionsStore.getState().compositions
+  const activeItems = useItemsStore.getState().items
+  const items: TimelineItem[] = []
+  for (const comp of compositions) {
+    for (const item of comp.items) items.push(item)
+  }
+  if (nav.activeCompositionId !== null) {
+    const activeTabId = nav.breadcrumbs[0]?.compositionId ?? null
+    const rootHolder =
+      activeTabId !== null
+        ? (nav.mainHolder ?? nav.stashStack[0])
+        : (nav.stashStack[0] ?? nav.mainHolder)
+    for (const item of rootHolder?.items ?? []) items.push(item)
+  }
+  for (const item of activeItems) items.push(item)
+  return items
+}
 
 export interface CanonicalTimelineSection {
   tracks: TimelineTrack[]
@@ -64,6 +176,8 @@ export interface UiDisplayMeta {
   itemsById: Record<string, Partial<TimelineItem>>
   compositionsById: Record<string, Partial<SubComposition>>
   separatedVectorPropertiesByItemId?: Record<string, string[]>
+  shadowPieceSrcByPath?: Record<string, string>
+  shadowPendingByItemId?: Record<string, ShadowPendingClean[]>
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
@@ -202,6 +316,8 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
   const itemsState = useItemsStore.getState()
   const compositionsState = useCompositionsStore.getState()
   const markersState = useMarkersStore.getState()
+  const currentProjectId = project?.id ?? null
+  const liveShadowItems = collectLiveShadowItems()
 
   const tracksById: Record<string, Partial<TimelineTrack>> = {}
   const recordTrack = (t: TimelineTrack) => {
@@ -284,14 +400,54 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     }
   }
 
+  const shadowPieceSrcByPath: Record<string, string> = {}
+  const runtimeMatchesProject = shadowRuntimeMatchesProject(currentProjectId)
+  if (runtimeMatchesProject) {
+    for (const [path, src] of shadowRuntime.pieceSrcByPath) {
+      shadowPieceSrcByPath[path] = src
+    }
+  }
+  const shadowPendingByItemId: Record<string, ShadowPendingClean[]> = {}
+  for (const item of liveShadowItems) {
+    if (item.type !== 'video' || !item.shadowRemoval) continue
+    for (const piece of item.shadowRemoval.pieces ?? []) {
+      if (piece.path && piece.src) shadowPieceSrcByPath[piece.path] = piece.src
+    }
+    const pending = item.shadowRemoval.pending
+    if (pending && pending.length > 0) {
+      const cleared = runtimeMatchesProject
+        ? shadowRuntime.pendingByItemId.get(item.id)?.clearedAttemptIds
+        : undefined
+      const active = cleared
+        ? pending.filter((entry) => !cleared.has(entry.attemptId))
+        : [...pending]
+      if (active.length > 0) shadowPendingByItemId[item.id] = active
+    }
+  }
+  if (runtimeMatchesProject) {
+    for (const [itemId, overlay] of shadowRuntime.pendingByItemId) {
+      if (overlay.keptByAttemptId.size === 0) continue
+      const merged = new Map<string, ShadowPendingClean>()
+      for (const entry of shadowPendingByItemId[itemId] ?? []) {
+        if (!overlay.clearedAttemptIds.has(entry.attemptId)) merged.set(entry.attemptId, entry)
+      }
+      for (const entry of overlay.keptByAttemptId.values()) {
+        if (!overlay.clearedAttemptIds.has(entry.attemptId)) merged.set(entry.attemptId, entry)
+      }
+      if (merged.size > 0) shadowPendingByItemId[itemId] = Array.from(merged.values())
+    }
+  }
+
   return {
-    projectId: project?.id ?? null,
+    projectId: currentProjectId,
     projectName: project?.name ?? 'Untitled',
     projectMetadata: project ? { ...project.metadata } : null,
     tracksById,
     itemsById,
     compositionsById,
     separatedVectorPropertiesByItemId,
+    ...(Object.keys(shadowPieceSrcByPath).length > 0 ? { shadowPieceSrcByPath } : {}),
+    ...(Object.keys(shadowPendingByItemId).length > 0 ? { shadowPendingByItemId } : {}),
     markers: markersState.markers,
     inPoint: markersState.inPoint,
     outPoint: markersState.outPoint,
@@ -328,6 +484,98 @@ export function projectSessionJsonToStores(
 ): CanonicalProjectDoc {
   const raw = JSON.parse(jsonStr) as CanonicalProjectDoc
   const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
+  const targetProjectId =
+    raw.id ?? displayMeta?.projectId ?? useProjectStore.getState().currentProject?.id ?? null
+  if (
+    shadowRuntime.projectId !== null &&
+    targetProjectId !== null &&
+    shadowRuntime.projectId !== targetProjectId
+  ) {
+    resetShadowRuntimeMeta()
+  }
+  const runtimeMatchesProject = shadowRuntimeMatchesProject(targetProjectId)
+  const liveShadowItems = collectLiveShadowItems()
+  const pieceSrcByPath = new Map<string, string>()
+  if (displayMeta?.shadowPieceSrcByPath) {
+    for (const [path, src] of Object.entries(displayMeta.shadowPieceSrcByPath)) {
+      if (path && src) pieceSrcByPath.set(path, src)
+    }
+  }
+  for (const liveItem of liveShadowItems) {
+    if (liveItem.type !== 'video' || !liveItem.shadowRemoval) continue
+    for (const piece of liveItem.shadowRemoval.pieces ?? []) {
+      if (piece.path && piece.src) pieceSrcByPath.set(piece.path, piece.src)
+    }
+  }
+  if (runtimeMatchesProject) {
+    for (const [path, src] of shadowRuntime.pieceSrcByPath) {
+      pieceSrcByPath.set(path, src)
+    }
+  }
+  const livePendingByItemId = new Map<string, ShadowPendingClean[]>()
+  if (displayMeta?.shadowPendingByItemId) {
+    for (const [itemId, entries] of Object.entries(displayMeta.shadowPendingByItemId)) {
+      if (entries.length > 0) livePendingByItemId.set(itemId, entries)
+    }
+  }
+  for (const liveItem of liveShadowItems) {
+    if (liveItem.type !== 'video') continue
+    const pending = liveItem.shadowRemoval?.pending
+    if (pending && pending.length > 0) livePendingByItemId.set(liveItem.id, pending)
+    else livePendingByItemId.delete(liveItem.id)
+  }
+
+  const mergeShadowRemoval = (item: TimelineItem): TimelineItem => {
+    if (item.type !== 'video' || !item.shadowRemoval) return item
+    const sr = item.shadowRemoval
+    const overlay = runtimeMatchesProject ? shadowRuntime.pendingByItemId.get(item.id) : undefined
+
+    let piecesChanged = false
+    const rustPieces = Array.isArray(sr.pieces) ? sr.pieces : []
+    const mergedPieces: ShadowPiece[] = rustPieces.map((piece) => {
+      const runtimeSrc = piece.path ? pieceSrcByPath.get(piece.path) : undefined
+      if (runtimeSrc && piece.src !== runtimeSrc) {
+        piecesChanged = true
+        return { ...piece, src: runtimeSrc }
+      }
+      return piece
+    })
+
+    const settledJobIds = new Set<string>()
+    for (const piece of mergedPieces) {
+      if (piece.jobId) settledJobIds.add(piece.jobId)
+    }
+
+    const isCleared = (entry: ShadowPendingClean): boolean =>
+      Boolean(overlay?.clearedAttemptIds.has(entry.attemptId)) ||
+      (entry.jobId !== undefined && settledJobIds.has(entry.jobId))
+
+    const pendingByAttempt = new Map<string, ShadowPendingClean>()
+    const rustPending = Array.isArray(sr.pending) ? sr.pending : []
+    for (const entry of rustPending) {
+      if (!isCleared(entry)) pendingByAttempt.set(entry.attemptId, entry)
+    }
+    for (const entry of livePendingByItemId.get(item.id) ?? []) {
+      if (!isCleared(entry)) pendingByAttempt.set(entry.attemptId, entry)
+    }
+    if (overlay) {
+      for (const entry of overlay.keptByAttemptId.values()) {
+        if (!isCleared(entry)) pendingByAttempt.set(entry.attemptId, entry)
+      }
+    }
+
+    const mergedPending = Array.from(pendingByAttempt.values())
+    const pendingChanged =
+      mergedPending.length !== rustPending.length ||
+      mergedPending.some((entry, idx) => entry !== rustPending[idx])
+
+    if (!piecesChanged && !pendingChanged) return item
+
+    const nextSr: ShadowRemoval = { ...sr, pieces: mergedPieces }
+    if (mergedPending.length > 0) nextSr.pending = mergedPending
+    else delete nextSr.pending
+    return { ...item, shadowRemoval: nextSr }
+  }
 
   const mergeTrack = (track: TimelineTrack): TimelineTrack => {
     const meta = displayMeta?.tracksById[track.id]
@@ -349,12 +597,14 @@ export function projectSessionJsonToStores(
   const mergeItemAt = (fps: number) => (item: TimelineItem): TimelineItem => {
     const meta = displayMeta?.itemsById[item.id]
     const merged = meta ? ({ ...meta, ...item } as TimelineItem) : item
-    return withDerivedAudioSourceEnd(
-      {
-        ...merged,
-        label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
-      } as TimelineItem,
-      fps,
+    return mergeShadowRemoval(
+      withDerivedAudioSourceEnd(
+        {
+          ...merged,
+          label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
+        } as TimelineItem,
+        fps,
+      ),
     )
   }
 

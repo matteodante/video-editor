@@ -1,0 +1,307 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { ShadowPendingClean, ShadowPiece } from '@/types/extensions-data'
+import type { Project } from '@/types/project'
+import type { VideoItem } from '@/types/timeline'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import { useCompositionNavigationStore } from './composition-navigation-store'
+import { useCompositionsStore } from './compositions-store'
+import { useItemsStore } from './items-store'
+import {
+  buildCanonicalProjectSnapshot,
+  captureUiDisplayMeta,
+  projectSessionJsonToStores,
+  recordShadowPendingDrop,
+  recordShadowPendingKeep,
+  recordShadowPieceSource,
+  resetShadowRuntimeMeta,
+} from './session-projection'
+import { useSessionStore } from './session-store'
+import { buildTimelineFromStores, hydrateTimelineStoresFromProject } from './timeline-persistence'
+import { useTimelineSettingsStore } from './timeline-settings-store'
+
+const MARK = { x: 400, y: 300, sourceFrame: 10, radius: 40 }
+
+function makePending(overrides: Partial<ShadowPendingClean> = {}): ShadowPendingClean {
+  return {
+    attemptId: 'att-1',
+    uploadId: 'up-1',
+    startFrame: 0,
+    frames: 60,
+    ranges: [{ startFrame: 0, endFrame: 30 }],
+    passJobId: 'track-1',
+    credits: 10,
+    segments: [
+      {
+        startSeconds: 0,
+        endSeconds: 1,
+        anchor: { timeSeconds: 10 / 30, x: 400, y: 300, radius: 40 },
+        trackJobIds: ['track-1'],
+      },
+    ],
+    startedAt: '2026-12-14T10:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function makeClip(overrides: Partial<VideoItem> = {}): VideoItem {
+  return makeTimelineVideoItem({
+    id: 'clip-1',
+    trackId: 't1',
+    from: 0,
+    durationInFrames: 60,
+    mediaId: 'm1',
+    label: 'clip.mp4',
+    src: 'editor-media:///clip.mp4',
+    shadowRemoval: {
+      mark: MARK,
+      ranges: [],
+      pieces: [],
+    },
+    ...overrides,
+  })
+}
+
+function makeDocJson(items: VideoItem[], projectId = 'proj-shadow', compositions?: unknown[]): string {
+  return JSON.stringify({
+    schemaVersion: '2.1',
+    revision: 2,
+    id: projectId,
+    name: 'Shadow Projection',
+    metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+    timeline: {
+      tracks: [{ id: 't1', order: 0, visible: true }],
+      items,
+      transitions: [],
+      keyframes: [],
+      ...(compositions ? { compositions } : {}),
+    },
+  })
+}
+
+describe('shadowRemoval runtime metadata across session projection', () => {
+  beforeEach(() => {
+    resetShadowRuntimeMeta()
+    useSessionStore.getState().resetSession()
+    useCompositionNavigationStore.getState().resetToRoot()
+    useCompositionsStore.getState().setCompositions([])
+    useTimelineSettingsStore.setState({ fps: 30, isTimelineLoading: false })
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-shadow',
+      name: 'Shadow Projection',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 60,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+    })
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([makeClip()])
+  })
+
+  it('preserves pending clean across unrelated projections with stale displayMeta and does not copy pending to split halves', () => {
+    const staleMeta = captureUiDisplayMeta()
+    const pending = makePending({ attemptId: 'att-live' })
+    recordShadowPendingKeep('clip-1', pending)
+    useItemsStore.getState()._updateItem('clip-1', {
+      shadowRemoval: { mark: MARK, ranges: [], pieces: [], pending: [pending] },
+    })
+
+    const rustSplitWithoutPending = makeDocJson([
+      makeClip({ id: 'clip-1', durationInFrames: 30 }),
+      makeClip({ id: 'clip-1-right', from: 30, durationInFrames: 30 }),
+    ])
+    projectSessionJsonToStores(rustSplitWithoutPending, staleMeta)
+
+    const left = useItemsStore.getState().itemById['clip-1'] as VideoItem
+    const right = useItemsStore.getState().itemById['clip-1-right'] as VideoItem
+    expect(left.shadowRemoval?.pending).toEqual([pending])
+    expect(right.shadowRemoval?.pending).toBeUndefined()
+    expect((buildTimelineFromStores().items[0] as VideoItem).shadowRemoval?.pending).toEqual([pending])
+  })
+
+  it('prefers fresher UI pending fields over stale Rust pending and blocks resurrection after drop or settled piece', () => {
+    const initial = makePending({ attemptId: 'att-1' })
+    const updated = makePending({ attemptId: 'att-1', jobId: 'job-1', state: 'unreachable' })
+    recordShadowPendingKeep('clip-1', updated)
+    useItemsStore.getState()._updateItem('clip-1', {
+      shadowRemoval: { mark: MARK, ranges: [], pieces: [], pending: [updated] },
+    })
+
+    const rustWithStalePending = makeDocJson([
+      makeClip({
+        shadowRemoval: { mark: MARK, ranges: [], pieces: [], pending: [initial] },
+      }),
+    ])
+    projectSessionJsonToStores(rustWithStalePending, captureUiDisplayMeta())
+    expect((useItemsStore.getState().itemById['clip-1'] as VideoItem).shadowRemoval?.pending).toEqual([
+      updated,
+    ])
+
+    const staleMetaWithPending = captureUiDisplayMeta()
+    recordShadowPendingDrop('clip-1', 'att-1')
+    useItemsStore.getState()._updateItem('clip-1', {
+      shadowRemoval: { mark: MARK, ranges: [], pieces: [] },
+    })
+    projectSessionJsonToStores(rustWithStalePending, staleMetaWithPending)
+    expect((useItemsStore.getState().itemById['clip-1'] as VideoItem).shadowRemoval?.pending).toBeUndefined()
+
+    const settledPending = makePending({ attemptId: 'att-2', jobId: 'job-settled' })
+    const rustSettledPiece: ShadowPiece = {
+      jobId: 'job-settled',
+      path: 'media/m1/shadow/0_60_att-2.mp4',
+      startFrame: 0,
+      frames: 60,
+    }
+    useItemsStore.getState()._updateItem('clip-1', {
+      shadowRemoval: { mark: MARK, ranges: [], pieces: [], pending: [settledPending] },
+    })
+    projectSessionJsonToStores(
+      makeDocJson([
+        makeClip({
+          shadowRemoval: { mark: MARK, ranges: [], pieces: [rustSettledPiece] },
+        }),
+      ]),
+    )
+    expect((useItemsStore.getState().itemById['clip-1'] as VideoItem).shadowRemoval?.pending).toBeUndefined()
+  })
+
+  it('preserves runtime piece.src matched by path across root and sub-compositions while honoring Rust piece additions and removals', () => {
+    const pieceA: ShadowPiece = {
+      jobId: 'job-a',
+      path: 'media/m1/shadow/0_60_a.mp4',
+      startFrame: 0,
+      frames: 60,
+    }
+    const pieceB: ShadowPiece = {
+      jobId: 'job-b',
+      path: 'media/m1/shadow/60_30_b.mp4',
+      startFrame: 60,
+      frames: 30,
+    }
+
+    useItemsStore.getState().setItems([
+      makeClip({
+        shadowRemoval: {
+          mark: MARK,
+          ranges: [],
+          pieces: [{ ...pieceA, src: 'editor-media:///hydrated-a.mp4' }],
+        },
+      }),
+    ])
+    const meta = captureUiDisplayMeta()
+    expect(meta.shadowPieceSrcByPath).toEqual({
+      'media/m1/shadow/0_60_a.mp4': 'editor-media:///hydrated-a.mp4',
+    })
+
+    recordShadowPieceSource(pieceA.path, 'editor-media:///redownloaded-a.mp4')
+
+    const rustDoc = makeDocJson(
+      [
+        makeClip({
+          shadowRemoval: {
+            mark: MARK,
+            ranges: [],
+            pieces: [{ ...pieceA, src: 'editor-media:///stale-rust.mp4' }, pieceB],
+          },
+        }),
+      ],
+      'proj-shadow',
+      [
+        {
+          id: 'comp-1',
+          name: 'Comp 1',
+          editorKind: 'sequence',
+          fps: 30,
+          width: 1920,
+          height: 1080,
+          durationInFrames: 60,
+          tracks: [{ id: 'ct1', order: 0, visible: true }],
+          items: [
+            makeClip({
+              id: 'comp-clip-1',
+              trackId: 'ct1',
+              shadowRemoval: { mark: MARK, ranges: [], pieces: [pieceA] },
+            }),
+          ],
+          transitions: [],
+          keyframes: [],
+        },
+      ],
+    )
+    projectSessionJsonToStores(rustDoc, meta)
+
+    const rootClip = useItemsStore.getState().itemById['clip-1'] as VideoItem
+    expect(rootClip.shadowRemoval?.pieces).toEqual([
+      { ...pieceA, src: 'editor-media:///redownloaded-a.mp4' },
+      pieceB,
+    ])
+    const compClip = useCompositionsStore.getState().compositions[0]?.items[0] as VideoItem
+    expect(compClip.shadowRemoval?.pieces).toEqual([
+      { ...pieceA, src: 'editor-media:///redownloaded-a.mp4' },
+    ])
+
+    projectSessionJsonToStores(
+      makeDocJson([makeClip({ shadowRemoval: { mark: MARK, ranges: [], pieces: [] } })]),
+      captureUiDisplayMeta(),
+    )
+    expect((useItemsStore.getState().itemById['clip-1'] as VideoItem).shadowRemoval?.pieces).toEqual([])
+  })
+
+  it('does not resurrect shadowRemoval when Rust removes it and resets runtime overlays on reload or project switch', async () => {
+    const pending = makePending({ attemptId: 'att-discarded' })
+    const piecePath = 'media/m1/shadow/0_60_deleted.mp4'
+    recordShadowPendingKeep('clip-1', pending)
+    recordShadowPieceSource(piecePath, 'editor-media:///deleted-piece.mp4')
+    useItemsStore.getState()._updateItem('clip-1', {
+      shadowRemoval: { mark: MARK, ranges: [], pieces: [], pending: [pending] },
+    })
+
+    const clipWithoutShadow = makeClip()
+    delete clipWithoutShadow.shadowRemoval
+    projectSessionJsonToStores(makeDocJson([clipWithoutShadow]), captureUiDisplayMeta())
+    expect((useItemsStore.getState().itemById['clip-1'] as VideoItem).shadowRemoval).toBeUndefined()
+
+    const reloadedProject = {
+      id: 'proj-shadow',
+      name: 'Shadow Projection',
+      description: '',
+      createdAt: 0,
+      updatedAt: 1,
+      duration: 60,
+      revision: 5,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+      timeline: {
+        tracks: [{ id: 't1', name: 'V1', kind: 'video', height: 72, locked: false, visible: true, muted: false, solo: false, order: 0 }],
+        items: [
+          makeClip({
+            shadowRemoval: {
+              mark: MARK,
+              ranges: [],
+              pieces: [{ jobId: 'job-del', path: piecePath, startFrame: 0, frames: 60 }],
+            },
+          }),
+        ],
+      },
+    } as unknown as Project
+
+    await hydrateTimelineStoresFromProject(reloadedProject)
+    projectSessionJsonToStores(
+      makeDocJson([
+        makeClip({
+          shadowRemoval: {
+            mark: MARK,
+            ranges: [],
+            pieces: [{ jobId: 'job-del', path: piecePath, startFrame: 0, frames: 60 }],
+          },
+        }),
+      ]),
+      captureUiDisplayMeta(),
+    )
+
+    const afterReload = useItemsStore.getState().itemById['clip-1'] as VideoItem
+    expect(afterReload.shadowRemoval?.pending).toBeUndefined()
+    expect(afterReload.shadowRemoval?.pieces[0]?.src).toBeUndefined()
+    expect(buildCanonicalProjectSnapshot()?.timeline.items[0]?.shadowRemoval?.pending).toBeUndefined()
+  })
+})
