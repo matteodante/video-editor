@@ -14,6 +14,14 @@ import { API } from 'typescript/unstable/sync'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export const LEGACY_FILE_CAP = 0
+export const MAX_TS_FILE_LINES = 800
+export const AS_ANY_ALLOWLIST_CAP = 3
+export const RAW_NETWORK_ALLOWLIST_CAP = 10
+export const OPFS_WORKER_SCRATCH_ALLOWLIST_CAP = 4
+export const DIRECT_MUTATOR_UI_ALLOWLIST_CAP = 16
+export const DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP = 2
+export const LARGE_TS_FILE_CAPS_CAP = 80
+export const LARGE_EXTENSION_FILE_CAPS_CAP = 1
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', new Set(["the canvas's webgpu context"])],
@@ -45,6 +53,119 @@ const OPFS_WORKER_SCRATCH_ALLOWLIST = new Set([
   'packages/editor-ui/src/features/media-library/services/upscale-service.ts',
   'packages/editor-ui/src/features/media-library/workers/render-support.ts',
   'packages/editor-ui/src/features/editor/services/moss-tts-service.ts',
+])
+
+const DIRECT_TIMELINE_MUTATORS = new Set(['_updateItem', '_addItems', '_removeItems', '_setItems'])
+
+const DIRECT_MUTATOR_UI_ALLOWLIST = new Set([
+  'packages/editor-ui/src/features/media-library/deps/timeline-actions-contract.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/composition-dissolve-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/composition-precomp-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/item-duplicate-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/item-link-reverse-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/item-move-delete-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/item-mutation-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/item-parenting-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/layer-style-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/motion-modifier-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/preset-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/text-motion-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/track-actions.ts',
+  'packages/editor-ui/src/features/timeline/stores/actions/transform-actions.ts',
+  'packages/editor-ui/src/studio/motion-blur/ui/actions.ts',
+  'packages/editor-ui/src/studio/presets/batch-update.ts',
+])
+
+const DIRECT_MUTATOR_EXTENSION_ALLOWLIST = new Set([
+  'droneclean/desktop/extensions/shadow/pieces-redownload.ts',
+  'droneclean/desktop/extensions/shadow/run.ts',
+])
+
+const LARGE_TS_FILE_CAPS = new Map([
+  ['packages/editor-ui/src/app/debug/project-debug.ts', 862],
+  ['packages/editor-ui/src/config/hotkeys.ts', 906],
+  ['packages/editor-ui/src/features/audio-mixer/components/track-mixer-panel.tsx', 802],
+  ['packages/editor-ui/src/features/editor/components/ai-panel.tsx', 1433],
+  ['packages/editor-ui/src/features/editor/components/animate-workspace/animation-preset-library.tsx', 998],
+  ['packages/editor-ui/src/features/editor/components/audio-meter-panel.tsx', 1363],
+  ['packages/editor-ui/src/features/editor/components/audio-meter-utils.ts', 1229],
+  ['packages/editor-ui/src/features/editor/components/audio-mixer-view.tsx', 1163],
+  ['packages/editor-ui/src/features/editor/components/compose-workspace/compositing-timeline.tsx', 2205],
+  ['packages/editor-ui/src/features/editor/components/compose-workspace/motion-dopesheet-content.tsx', 1953],
+  ['packages/editor-ui/src/features/editor/components/editor.tsx', 1108],
+  ['packages/editor-ui/src/features/editor/components/media-sidebar.tsx', 1653],
+  ['packages/editor-ui/src/features/editor/components/particles/particle-emitter-inspector.tsx', 851],
+  ['packages/editor-ui/src/features/editor/components/preview-area.tsx', 907],
+  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/audio-eq-curve-editor.tsx', 810],
+  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/index.tsx', 1271],
+  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/layout-section.tsx', 985],
+  ['packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx', 810],
+  ['packages/editor-ui/src/features/editor/components/properties-sidebar/transition-panel/index.tsx', 839],
+  ['packages/editor-ui/src/features/editor/components/settings-dialog.tsx', 1122],
+  ['packages/editor-ui/src/features/editor/components/text-animator/text-animator-panel.tsx', 931],
+  ['packages/editor-ui/src/features/editor/components/toolbar-feature-dialogs.tsx', 1013],
+  ['packages/editor-ui/src/features/editor/services/supertonic-tts-service.ts', 1134],
+  ['packages/editor-ui/src/features/effects/components/color-grade-section.tsx', 805],
+  ['packages/editor-ui/src/features/effects/components/effects-section.tsx', 1042],
+  ['packages/editor-ui/src/features/effects/components/panels/gpu-wheels-panel.tsx', 1311],
+  ['packages/editor-ui/src/features/export/components/export-dialog.tsx', 950],
+  ['packages/editor-ui/src/features/keyframes/components/dopesheet-editor/index.tsx', 1043],
+  ['packages/editor-ui/src/features/keyframes/components/value-graph-editor/index.tsx', 1317],
+  ['packages/editor-ui/src/features/media-library/components/compositions-section.tsx', 802],
+  ['packages/editor-ui/src/features/media-library/components/media-card.tsx', 1974],
+  ['packages/editor-ui/src/features/media-library/components/media-library.tsx', 1577],
+  ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', 2046],
+  ['packages/editor-ui/src/features/media-library/services/media-transcription-service.ts', 1197],
+  ['packages/editor-ui/src/features/media-library/utils/caption-items.ts', 1054],
+  ['packages/editor-ui/src/features/preview/components/gizmo-overlay.tsx', 1434],
+  ['packages/editor-ui/src/features/preview/components/mask-editor-overlay.tsx', 1828],
+  ['packages/editor-ui/src/features/preview/components/source-monitor.tsx', 1910],
+  ['packages/editor-ui/src/features/preview/components/video-preview.tsx', 1606],
+  ['packages/editor-ui/src/features/project-bundle/schemas/project-schema.ts', 902],
+  ['packages/editor-ui/src/features/settings/components/hotkey-editor.tsx', 1599],
+  ['packages/editor-ui/src/features/timeline/components/filler-removal-dialog.tsx', 986],
+  ['packages/editor-ui/src/features/timeline/components/keyframe-graph-panel-model.ts', 976],
+  ['packages/editor-ui/src/features/timeline/components/keyframe-graph-panel.tsx', 977],
+  ['packages/editor-ui/src/features/timeline/components/silence-removal-dialog.tsx', 841],
+  ['packages/editor-ui/src/features/timeline/components/timeline-content.tsx', 2077],
+  ['packages/editor-ui/src/features/timeline/components/timeline-header.tsx', 867],
+  ['packages/editor-ui/src/features/timeline/components/timeline-item/clip-content.tsx', 968],
+  ['packages/editor-ui/src/features/timeline/components/timeline-item/index.tsx', 870],
+  ['packages/editor-ui/src/features/timeline/components/timeline-item/item-context-menu.tsx', 842],
+  ['packages/editor-ui/src/features/timeline/components/timeline-item/use-fade-editors.ts', 911],
+  ['packages/editor-ui/src/features/timeline/components/timeline-media-drop-zone.tsx', 1133],
+  ['packages/editor-ui/src/features/timeline/components/timeline-track.tsx', 1274],
+  ['packages/editor-ui/src/features/timeline/components/timeline.tsx', 1036],
+  ['packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-editor-panel.tsx', 1349],
+  ['packages/editor-ui/src/features/timeline/hooks/use-timeline-drag.ts', 1831],
+  ['packages/editor-ui/src/features/timeline/hooks/use-timeline-slip-slide.ts', 1571],
+  ['packages/editor-ui/src/features/timeline/hooks/use-timeline-trim.ts', 1417],
+  ['packages/editor-ui/src/features/timeline/services/filmstrip-cache.ts', 2290],
+  ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 1396],
+  ['packages/editor-ui/src/features/timeline/stores/actions/keyframe-actions.ts', 808],
+  ['packages/editor-ui/src/features/timeline/stores/keyframes-store.ts', 1487],
+  ['packages/editor-ui/src/features/timeline/stores/session-store.ts', 1083],
+  ['packages/editor-ui/src/features/timeline/stores/timeline-persistence-save.ts', 888],
+  ['packages/editor-ui/src/infrastructure/audio/audio-decode-cache.ts', 1218],
+  ['packages/editor-ui/src/infrastructure/audio/audio-scene.ts', 806],
+  ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', 1229],
+  ['packages/editor-ui/src/infrastructure/gpu-effects/effects/color.ts', 1528],
+  ['packages/editor-ui/src/infrastructure/gpu-effects/effects/distort.ts', 1713],
+  ['packages/editor-ui/src/infrastructure/gpu-effects/effects/stylize.ts', 2853],
+  ['packages/editor-ui/src/shared/projects/migrations/migrations.ts', 876],
+  ['packages/editor-ui/src/shared/timeline/transitions/renderers/gpu.ts', 1241],
+  ['packages/editor-ui/src/shared/typography/text-style-presets.ts', 857],
+  ['packages/editor-ui/src/shared/utils/audio-eq.ts', 1673],
+  ['packages/editor-ui/src/studio/sdk/namespaces/clips.ts', 1212],
+  ['packages/editor-ui/src/studio/sdk/types.ts', 3278],
+  ['packages/electron-main/src/app-shell.ts', 895],
+  ['packages/electron-main/src/preload.ts', 1275],
+  ['packages/electron-main/src/workspace-ipc.ts', 888],
+  ['packages/host-bridge/src/index.ts', 1676],
+])
+
+const LARGE_EXTENSION_FILE_CAPS = new Map([
+  ['droneclean/desktop/extensions/shadow/ui/use-shadow-session.ts', 1367],
 ])
 
 const RETIRED_OPFS_IDENTIFIERS = new Set([
@@ -98,16 +219,61 @@ const RETIRED_SESSION_DIFF_APIS = new Set([
   'executeTimelineCommand',
 ])
 
+const REGEX_DISALLOWED_PREV_TOKENS = new Set([
+  SyntaxKind.Identifier,
+  SyntaxKind.PrivateIdentifier,
+  SyntaxKind.NumericLiteral,
+  SyntaxKind.BigIntLiteral,
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TemplateTail,
+  SyntaxKind.RegularExpressionLiteral,
+  SyntaxKind.CloseParenToken,
+  SyntaxKind.CloseBracketToken,
+  SyntaxKind.PlusPlusToken,
+  SyntaxKind.MinusMinusToken,
+  SyntaxKind.ThisKeyword,
+  SyntaxKind.SuperKeyword,
+  SyntaxKind.TrueKeyword,
+  SyntaxKind.FalseKeyword,
+  SyntaxKind.NullKeyword,
+])
+
 function scanSourceTokens(rel, source, onToken) {
   const variant = /\.(tsx|jsx)$/.test(rel) ? LanguageVariant.JSX : LanguageVariant.Standard
   const scanner = createScanner(true, variant, source)
+  const templateBraceDepths = []
   let prevPos = -1
+  let prevKind = null
   let tok
   while ((tok = scanner.scan()) !== SyntaxKind.EndOfFile) {
+    if (tok === SyntaxKind.TemplateHead) {
+      templateBraceDepths.push(0)
+    } else if (tok === SyntaxKind.OpenBraceToken && templateBraceDepths.length > 0) {
+      templateBraceDepths[templateBraceDepths.length - 1]++
+    } else if (tok === SyntaxKind.CloseBraceToken && templateBraceDepths.length > 0) {
+      if (templateBraceDepths[templateBraceDepths.length - 1] === 0) {
+        tok = scanner.reScanTemplateToken(false)
+        if (tok === SyntaxKind.TemplateTail) templateBraceDepths.pop()
+      } else {
+        templateBraceDepths[templateBraceDepths.length - 1]--
+      }
+    } else if (
+      (tok === SyntaxKind.SlashToken || tok === SyntaxKind.SlashEqualsToken) &&
+      (prevKind === null || !REGEX_DISALLOWED_PREV_TOKENS.has(prevKind)) &&
+      !(variant === LanguageVariant.JSX && tok === SyntaxKind.SlashToken && source[scanner.getTokenStart() + 1] === '>')
+    ) {
+      const regexTok = scanner.tryScan(() => {
+        const scanned = scanner.reScanSlashToken()
+        return scanner.isUnterminated() ? null : scanned
+      })
+      if (regexTok !== null) tok = regexTok
+    }
     const start = scanner.getTokenStart()
     const end = scanner.getTokenEnd()
     if (end <= prevPos) break
     prevPos = end
+    prevKind = tok
     const value =
       tok === SyntaxKind.StringLiteral || tok === SyntaxKind.NoSubstitutionTemplateLiteral
         ? scanner.getTokenValue()
@@ -199,18 +365,159 @@ export function checkPlaceholderHandlers(rel, source, tokens) {
   return problems
 }
 
+function isTestSourcePath(rel) {
+  return /\.(test|spec)\.[cm]?[jt]sx?$/.test(rel) || rel.includes('/test-') || rel.includes('test-helpers')
+}
+
+export function countSourceLines(source) {
+  if (source.length === 0) return 0
+  const normalized = source.endsWith('\n') ? source.slice(0, -1) : source
+  return normalized.split('\n').length
+}
+
+function hasAsAny(tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].kind === SyntaxKind.AsKeyword && tokens[i + 1]?.kind === SyntaxKind.AnyKeyword) {
+      return true
+    }
+  }
+  return false
+}
+
+function findRawNetworkProblem(rel, tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    const prev = tokens[i - 1]
+    if (
+      t.kind === SyntaxKind.Identifier &&
+      t.value === 'fetch' &&
+      prev?.kind !== SyntaxKind.DotToken &&
+      tokens[i + 1]?.kind === SyntaxKind.OpenParenToken
+    ) {
+      return `${rel}: calls raw fetch(): route HTTP calls through the dedicated UI/host client`
+    }
+    if (
+      t.kind === SyntaxKind.NewKeyword &&
+      tokens[i + 1]?.kind === SyntaxKind.Identifier &&
+      (tokens[i + 1].value === 'WebSocket' || tokens[i + 1].value === 'XMLHttpRequest')
+    ) {
+      return `${rel}: constructs ${tokens[i + 1].value}: use HostBridge instead of raw sockets/XHR`
+    }
+  }
+  return null
+}
+
+function hasOpfsDirectoryAccess(tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    const op = tokens[i + 1]
+    const prop = tokens[i + 2]
+    if (
+      t.kind === SyntaxKind.Identifier &&
+      t.value === 'storage' &&
+      (op?.kind === SyntaxKind.DotToken || op?.kind === SyntaxKind.QuestionDotToken) &&
+      prop?.kind === SyntaxKind.Identifier &&
+      prop.value === 'getDirectory'
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+export function findDirectTimelineMutatorCalls(tokens) {
+  const hits = new Set()
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    if (
+      (t.kind === SyntaxKind.DotToken || t.kind === SyntaxKind.QuestionDotToken) &&
+      tokens[i + 1]?.kind === SyntaxKind.Identifier &&
+      DIRECT_TIMELINE_MUTATORS.has(tokens[i + 1].value) &&
+      tokens[i + 2]?.kind === SyntaxKind.OpenParenToken
+    ) {
+      hits.add(tokens[i + 1].value)
+    } else if (
+      t.kind === SyntaxKind.OpenBracketToken &&
+      isStringTok(tokens[i + 1]) &&
+      DIRECT_TIMELINE_MUTATORS.has(tokens[i + 1].value) &&
+      tokens[i + 2]?.kind === SyntaxKind.CloseBracketToken &&
+      tokens[i + 3]?.kind === SyntaxKind.OpenParenToken
+    ) {
+      hits.add(tokens[i + 1].value)
+    }
+  }
+  return [...hits]
+}
+
+export function lineCountProblemsIn(rel, source, caps = LARGE_TS_FILE_CAPS, maxLines = MAX_TS_FILE_LINES) {
+  if (!/\.(ts|tsx)$/.test(rel) || rel.endsWith('.d.ts') || isTestSourcePath(rel) || rel.endsWith('/routeTree.gen.ts')) {
+    return []
+  }
+  const lines = countSourceLines(source)
+  const limit = caps.get(rel) ?? maxLines
+  if (lines > limit) {
+    return [`${rel}: ${lines} lines exceeds cap ${limit} (max ${maxLines} for new files; split into smaller modules)`]
+  }
+  return []
+}
+
+export function staleLineCapProblems(
+  caps,
+  capLimit,
+  fileLineCounts,
+  label,
+  maxLines = MAX_TS_FILE_LINES,
+  { checkShrunk = true } = {},
+) {
+  const problems = []
+  if (caps.size > capLimit) {
+    problems.push(`${label}: has ${caps.size} entries, exceeding frozen cap ${capLimit}`)
+  }
+  for (const [rel, recordedLimit] of caps) {
+    if (recordedLimit <= maxLines) {
+      problems.push(`${label}: entry ${rel} has cap ${recordedLimit} <= ${maxLines}; remove it`)
+      continue
+    }
+    const actual = fileLineCounts.get(rel)
+    if (actual === undefined) {
+      problems.push(`${label}: stale entry ${rel} no longer exists; remove it and lower ${label}_CAP`)
+    } else if (checkShrunk && actual <= maxLines) {
+      problems.push(`${label}: stale entry ${rel} is now ${actual} lines (<= ${maxLines}); remove it and lower ${label}_CAP`)
+    }
+  }
+  return problems
+}
+
+export function checkAllowlistCapAndEntries(allowlist, cap, label, fileSources, triggersGuard) {
+  const problems = []
+  if (allowlist.size > cap) {
+    problems.push(`${label}: has ${allowlist.size} entries, exceeding frozen cap ${cap}`)
+  }
+  if (!fileSources) return problems
+  for (const rel of allowlist) {
+    const source = fileSources.get(rel)
+    if (source === undefined) {
+      problems.push(`${label}: stale entry ${rel} no longer exists; remove it and lower ${label}_CAP`)
+    } else if (triggersGuard && !triggersGuard(rel, source)) {
+      problems.push(`${label}: stale entry ${rel} no longer triggers guard; remove it and lower ${label}_CAP`)
+    }
+  }
+  return problems
+}
+
 export function problemsIn(rel, source) {
   const { tokens, hasTsIgnore } = scanSource(rel, source)
   const problems = []
   const inUi = rel.startsWith('packages/editor-ui/')
   const inUiSrc = rel.startsWith('packages/editor-ui/src/')
+  const inExtensions = rel.startsWith('droneclean/desktop/extensions/')
   const inBridge = rel.startsWith('packages/host-bridge/')
   const inShell = rel.startsWith('packages/electron-main/') || rel.includes('/electron/')
   const inMcpServer = rel.startsWith('packages/mcp-server/')
   const inViewport =
     rel === 'packages/editor-ui/src/VideoViewport.tsx' ||
     rel.startsWith('packages/editor-ui/src/viewport/')
-  const isTestFile = /\.(test|spec)\.[cm]?[jt]sx?$/.test(rel) || rel.includes('/test-') || rel.includes('test-helpers')
+  const isTestFile = isTestSourcePath(rel)
 
   for (const spec of extractSpecifiers(tokens)) {
     if (/^electron(\/|$)/.test(spec) && !inShell) {
@@ -328,37 +635,13 @@ export function problemsIn(rel, source) {
     problems.push(`${rel}: uses @ts-ignore: fix types cleanly instead of suppressing TypeScript`)
   }
 
-  if (inUiSrc && !isTestFile && !AS_ANY_ALLOWLIST.has(rel)) {
-    for (let i = 0; i < tokens.length; i++) {
-      if (tokens[i].kind === SyntaxKind.AsKeyword && tokens[i + 1]?.kind === SyntaxKind.AnyKeyword) {
-        problems.push(`${rel}: uses 'as any': strengthen types instead of casting to any`)
-        break
-      }
-    }
+  if (inUiSrc && !isTestFile && !AS_ANY_ALLOWLIST.has(rel) && hasAsAny(tokens)) {
+    problems.push(`${rel}: uses 'as any': strengthen types instead of casting to any`)
   }
 
   if (inUiSrc && !isTestFile && !RAW_NETWORK_ALLOWLIST.has(rel)) {
-    for (let i = 0; i < tokens.length; i++) {
-      const t = tokens[i]
-      const prev = tokens[i - 1]
-      if (
-        t.kind === SyntaxKind.Identifier &&
-        t.value === 'fetch' &&
-        prev?.kind !== SyntaxKind.DotToken &&
-        tokens[i + 1]?.kind === SyntaxKind.OpenParenToken
-      ) {
-        problems.push(`${rel}: calls raw fetch(): route HTTP calls through the dedicated UI/host client`)
-        break
-      }
-      if (
-        t.kind === SyntaxKind.NewKeyword &&
-        tokens[i + 1]?.kind === SyntaxKind.Identifier &&
-        (tokens[i + 1].value === 'WebSocket' || tokens[i + 1].value === 'XMLHttpRequest')
-      ) {
-        problems.push(`${rel}: constructs ${tokens[i + 1].value}: use HostBridge instead of raw sockets/XHR`)
-        break
-      }
-    }
+    const netProblem = findRawNetworkProblem(rel, tokens)
+    if (netProblem) problems.push(netProblem)
   }
 
   if (inUiSrc && !isTestFile) {
@@ -401,23 +684,20 @@ export function problemsIn(rel, source) {
         break
       }
     }
-    if (!OPFS_WORKER_SCRATCH_ALLOWLIST.has(rel)) {
-      for (let i = 0; i < tokens.length; i++) {
-        const t = tokens[i]
-        const op = tokens[i + 1]
-        const prop = tokens[i + 2]
-        if (
-          t.kind === SyntaxKind.Identifier &&
-          t.value === 'storage' &&
-          (op?.kind === SyntaxKind.DotToken || op?.kind === SyntaxKind.QuestionDotToken) &&
-          prop?.kind === SyntaxKind.Identifier &&
-          prop.value === 'getDirectory'
-        ) {
-          problems.push(
-            `${rel}: accesses browser OPFS via storage.getDirectory: persist desktop data in workspace-fs instead`,
-          )
-          break
-        }
+    if (!OPFS_WORKER_SCRATCH_ALLOWLIST.has(rel) && hasOpfsDirectoryAccess(tokens)) {
+      problems.push(
+        `${rel}: accesses browser OPFS via storage.getDirectory: persist desktop data in workspace-fs instead`,
+      )
+    }
+  }
+
+  if ((inUiSrc || inExtensions) && !isTestFile) {
+    const allowed = inUiSrc ? DIRECT_MUTATOR_UI_ALLOWLIST : DIRECT_MUTATOR_EXTENSION_ALLOWLIST
+    if (!allowed.has(rel)) {
+      for (const mutator of findDirectTimelineMutatorCalls(tokens)) {
+        problems.push(
+          `${rel}: calls direct timeline store mutator .${mutator}(): dispatch a typed Rust EditorCommand instead`,
+        )
       }
     }
   }
@@ -464,23 +744,152 @@ export function findCycles(edgeMap) {
   return cycles
 }
 
+export function globToRegex(glob) {
+  let re = '^'
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i]
+    if (ch === '*') {
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') {
+          re += '(?:.*/)?'
+          i += 2
+        } else {
+          re += '.*'
+          i += 1
+        }
+      } else {
+        re += '[^/]*'
+      }
+    } else if ('\\^$.|+?()[]{}'.includes(ch)) {
+      re += `\\${ch}`
+    } else {
+      re += ch
+    }
+  }
+  return new RegExp(`${re}$`)
+}
+
+export function resolveImportMetaGlobPatterns(fromRel, patterns, allRelFiles) {
+  const positive = []
+  const negative = []
+  for (const raw of patterns) {
+    const isNeg = raw.startsWith('!')
+    const pat = isNeg ? raw.slice(1) : raw
+    let normalized = null
+    if (pat.startsWith('@/')) {
+      normalized = path.posix.normalize(pat.slice(2))
+    } else if (pat.startsWith('./') || pat.startsWith('../')) {
+      normalized = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), pat))
+    }
+    if (!normalized || normalized.startsWith('..')) continue
+    const re = globToRegex(normalized)
+    if (isNeg) negative.push(re)
+    else positive.push(re)
+  }
+  if (positive.length === 0) return []
+  return allRelFiles.filter((rel) => positive.some((re) => re.test(rel)) && !negative.some((re) => re.test(rel)))
+}
+
+export function findOrphanFiles(candidates, edgeMap, roots) {
+  const visited = new Set()
+  const queue = []
+  for (const r of roots) {
+    if (!visited.has(r)) {
+      visited.add(r)
+      queue.push(r)
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i]
+    for (const next of edgeMap.get(cur) ?? []) {
+      if (!visited.has(next)) {
+        visited.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  const orphans = []
+  for (const file of candidates) {
+    if (!visited.has(file)) orphans.push(file)
+  }
+  orphans.sort()
+  return orphans
+}
+
+export function checkKnipConfigData(knip, pathExists, knownDeps) {
+  const problems = []
+  for (const entry of knip.ignore ?? []) {
+    if (entry.includes('*')) {
+      const base = entry.split('*')[0].replace(/\/+$/, '')
+      if (base && !pathExists(base)) {
+        problems.push(`knip.json: ignore glob '${entry}' points to missing directory '${base}'`)
+      }
+    } else if (!pathExists(entry)) {
+      problems.push(`knip.json: stale ignore entry '${entry}' does not exist`)
+    }
+  }
+  for (const dep of knip.ignoreDependencies ?? []) {
+    if (!knownDeps.has(dep)) {
+      problems.push(`knip.json: stale ignoreDependencies entry '${dep}' is not declared in any workspace package.json`)
+    }
+  }
+  return problems
+}
+
+function collectWorkspaceDeps(desktopRoot) {
+  const deps = new Set()
+  const readPkg = (pkgPath) => {
+    if (!existsSync(pkgPath)) return
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      for (const name of Object.keys(pkg[field] ?? {})) deps.add(name)
+    }
+  }
+  readPkg(path.join(desktopRoot, 'package.json'))
+  for (const group of ['packages', 'apps']) {
+    const dir = path.join(desktopRoot, group)
+    if (!existsSync(dir)) continue
+    for (const name of readdirSync(dir)) {
+      readPkg(path.join(dir, name, 'package.json'))
+    }
+  }
+  return deps
+}
+
+function loadKnipConfig(desktopRoot) {
+  const knipPath = path.join(desktopRoot, 'knip.json')
+  if (!existsSync(knipPath)) return { ignore: [], ignoreDependencies: [] }
+  return JSON.parse(readFileSync(knipPath, 'utf8'))
+}
+
 function resolveUiImport(uiSrc, fromFile, spec) {
+  const cleanSpec = spec.replace(/\?.*$/, '')
   let base = null
-  if (spec.startsWith('@/')) {
-    base = path.join(uiSrc, spec.slice(2))
-  } else if (spec.startsWith('./') || spec.startsWith('../')) {
-    base = path.resolve(path.dirname(fromFile), spec)
+  if (cleanSpec.startsWith('@/')) {
+    base = path.join(uiSrc, cleanSpec.slice(2))
+  } else if (cleanSpec.startsWith('./') || cleanSpec.startsWith('../')) {
+    base = path.resolve(path.dirname(fromFile), cleanSpec)
   } else {
     return null
   }
-  for (const ext of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx']) {
-    const cand = path.normalize(base + ext)
-    if (existsSync(cand) && statSync(cand).isFile()) return cand.replace(/\\/g, '/')
+  const bases = [base]
+  if (/\.jsx?$/.test(base)) bases.push(base.replace(/\.jsx?$/, ''))
+  for (const b of bases) {
+    for (const ext of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx']) {
+      const cand = path.normalize(b + ext)
+      if (existsSync(cand) && statSync(cand).isFile()) return cand.replace(/\\/g, '/')
+    }
   }
   return null
 }
 
-function checkTypeScriptAstGraph() {
+function relWithin(baseDir, filePath) {
+  const rel = path.relative(baseDir, filePath).replace(/\\/g, '/')
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  return rel
+}
+
+function checkTypeScriptAstGraph(knip) {
   const problems = []
   const uiSrc = path.join(root, 'packages/editor-ui/src')
   const api = new API({ cwd: root })
@@ -488,26 +897,60 @@ function checkTypeScriptAstGraph() {
     const snapshot = api.updateSnapshot({ openProject: path.join(root, 'tsconfig.ui.json') })
     const prog = snapshot.getProjects()[0]?.program
     if (!prog) return ['check-boundaries: failed to open tsconfig.ui.json program']
-    const names = prog
+    const entries = prog
       .getSourceFileNames()
-      .filter((n) => n.replace(/\\/g, '/').includes('/packages/editor-ui/src/'))
+      .map((orig) => ({ orig, norm: orig.replace(/\\/g, '/'), relFromUi: relWithin(uiSrc, orig) }))
+      .filter((entry) => entry.relFromUi !== null)
+    const allUiTsRel = entries
+      .filter((e) => /\.(ts|tsx)$/.test(e.relFromUi) && !e.relFromUi.endsWith('.d.ts'))
+      .map((e) => e.relFromUi)
 
     const runtimeEdges = new Map()
-    const featOf = (p) => {
-      const m = /packages\/editor-ui\/src\/features\/([^/]+)\//.exec(p.replace(/\\/g, '/'))
+    const reachEdges = new Map()
+    const nonTestCandidates = new Set()
+    const testUiFiles = new Set()
+    const featOf = (relFromUi) => {
+      const m = /^features\/([^/]+)\//.exec(relFromUi)
       return m ? m[1] : null
     }
 
-    for (const file of names) {
-      const sf = prog.getSourceFile(file)
+    for (const { orig, norm, relFromUi } of entries) {
+      const sf = prog.getSourceFile(orig)
       if (!sf) continue
-      const normFile = file.replace(/\\/g, '/')
-      const relFromUi = path.relative(uiSrc, normFile).replace(/\\/g, '/')
-      const fromFeat = featOf(normFile)
-      const isTestFile = /\.(test|spec)\.[cm]?[jt]sx?$/.test(normFile) || normFile.includes('test-helpers')
-      const isDepsFile = /\/features\/[^/]+\/(?:deps|contracts)\//.test(normFile)
-      const edges = new Set()
-      runtimeEdges.set(normFile, edges)
+      const fromFeat = featOf(relFromUi)
+      const isTestFile = isTestSourcePath(relFromUi)
+      const isDepsFile = /^features\/[^/]+\/(?:deps|contracts)\//.test(relFromUi)
+      const isTsSource = /\.(ts|tsx)$/.test(relFromUi) && !relFromUi.endsWith('.d.ts')
+      if (isTsSource) {
+        if (isTestFile) testUiFiles.add(relFromUi)
+        else nonTestCandidates.add(relFromUi)
+      }
+      const rtEdges = new Set()
+      const allEdges = new Set()
+      runtimeEdges.set(relFromUi, rtEdges)
+      reachEdges.set(relFromUi, allEdges)
+
+      const addResolvedEdge = (spec, isRuntimeImport, checkFeatureBoundary) => {
+        const resolved = resolveUiImport(uiSrc, norm, spec)
+        if (!resolved) return
+        const resolvedRel = relWithin(uiSrc, resolved)
+        if (!resolvedRel) return
+        allEdges.add(resolvedRel)
+        if (isRuntimeImport) rtEdges.add(resolvedRel)
+        if (checkFeatureBoundary) {
+          const toFeat = featOf(resolvedRel)
+          if (
+            !isTestFile &&
+            !isDepsFile &&
+            fromFeat &&
+            toFeat &&
+            toFeat !== fromFeat &&
+            resolvedRel !== `features/${toFeat}/index.ts`
+          ) {
+            problems.push(`packages/editor-ui/src/${relFromUi}: imports ${spec} bypassing deps/ or index.ts`)
+          }
+        }
+      }
 
       const stack = [sf]
       while (stack.length) {
@@ -516,25 +959,46 @@ function checkTypeScriptAstGraph() {
         if (n.kind === SyntaxKind.ImportDeclaration || n.kind === SyntaxKind.ExportDeclaration) {
           const spec = n.moduleSpecifier?.text
           const isTypeOnly = Boolean(n.importClause?.isTypeOnly || n.isTypeOnly)
-          if (spec) {
-            const resolved = resolveUiImport(uiSrc, normFile, spec)
-            if (resolved) {
-              if (!isTypeOnly) edges.add(resolved)
-              const toFeat = featOf(resolved)
-              if (
-                !isTestFile &&
-                !isDepsFile &&
-                fromFeat &&
-                toFeat &&
-                toFeat !== fromFeat &&
-                !resolved.endsWith(`/features/${toFeat}/index.ts`)
-              ) {
-                problems.push(
-                  `packages/editor-ui/src/${relFromUi}: imports ${spec} bypassing deps/ or index.ts`,
-                )
+          if (spec) addResolvedEdge(spec, !isTypeOnly, true)
+        } else if (n.kind === SyntaxKind.CallExpression) {
+          if (
+            n.expression?.kind === SyntaxKind.ImportKeyword &&
+            (n.arguments?.[0]?.kind === SyntaxKind.StringLiteral ||
+              n.arguments?.[0]?.kind === SyntaxKind.NoSubstitutionTemplateLiteral)
+          ) {
+            addResolvedEdge(n.arguments[0].text, false, false)
+          } else if (
+            n.expression?.kind === SyntaxKind.PropertyAccessExpression &&
+            n.expression.name?.text === 'glob' &&
+            n.expression.expression?.kind === SyntaxKind.MetaProperty
+          ) {
+            const arg0 = n.arguments?.[0]
+            const patterns = []
+            if (arg0?.kind === SyntaxKind.StringLiteral || arg0?.kind === SyntaxKind.NoSubstitutionTemplateLiteral) {
+              patterns.push(arg0.text)
+            } else if (arg0?.kind === SyntaxKind.ArrayLiteralExpression) {
+              for (const el of arg0.elements ?? []) {
+                if (el.kind === SyntaxKind.StringLiteral || el.kind === SyntaxKind.NoSubstitutionTemplateLiteral) {
+                  patterns.push(el.text)
+                }
               }
             }
+            for (const matched of resolveImportMetaGlobPatterns(relFromUi, patterns, allUiTsRel)) {
+              allEdges.add(matched)
+            }
           }
+        } else if (n.kind === SyntaxKind.NewExpression) {
+          if (
+            n.expression?.kind === SyntaxKind.Identifier &&
+            n.expression.text === 'URL' &&
+            (n.arguments?.[0]?.kind === SyntaxKind.StringLiteral ||
+              n.arguments?.[0]?.kind === SyntaxKind.NoSubstitutionTemplateLiteral)
+          ) {
+            addResolvedEdge(n.arguments[0].text, false, false)
+          }
+        } else if (n.kind === SyntaxKind.ImportType) {
+          const spec = n.argument?.literal?.text
+          if (spec) addResolvedEdge(spec, false, false)
         }
         n.forEachChild((c) => {
           stack.push(c)
@@ -544,8 +1008,30 @@ function checkTypeScriptAstGraph() {
 
     const cycles = findCycles(runtimeEdges)
     for (const cycle of cycles) {
-      const short = cycle.map((p) => path.relative(uiSrc, p).replace(/\\/g, '/')).join(' -> ')
-      problems.push(`runtime import cycle detected: ${short}`)
+      problems.push(`runtime import cycle detected: ${cycle.join(' -> ')}`)
+    }
+
+    const knipIgnoreRegexes = (knip.ignore ?? []).map((entry) => globToRegex(entry))
+    const isKnipIgnored = (relFromUi) => {
+      const fullRel = `packages/editor-ui/src/${relFromUi}`
+      return knipIgnoreRegexes.some((re) => re.test(fullRel))
+    }
+    const orphanRoots = new Set(testUiFiles)
+    for (const relFromUi of allUiTsRel) {
+      if (
+        relFromUi === 'main.tsx' ||
+        relFromUi === 'bootstrap.ts' ||
+        relFromUi === 'index.ts' ||
+        relFromUi.startsWith('studio/') ||
+        isKnipIgnored(relFromUi)
+      ) {
+        orphanRoots.add(relFromUi)
+      }
+    }
+    for (const orphanRel of findOrphanFiles(nonTestCandidates, reachEdges, orphanRoots)) {
+      problems.push(
+        `packages/editor-ui/src/${orphanRel}: unreachable orphan source file (not imported from main.tsx, bootstrap.ts, index.ts, studio/**, tests, or knip.json ignore)`,
+      )
     }
   } finally {
     api.close()
@@ -642,6 +1128,22 @@ function selfTest() {
     ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 'const x = await getLegacyWaveformFromIndexedDB(id)\n', 1],
     ['packages/editor-ui/src/features/timeline/services/waveform-cache.test.ts', 'const req = indexedDB.open("test"); const root = await navigator.storage.getDirectory()\n', 0],
     ['packages/editor-ui/src/features/timeline/services/waveform-cache.ts', 'const label = "indexedDB opfsService navigator.storage.getDirectory"\n', 0],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'useItemsStore.getState()._updateItem(id, { label: "x" })\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'store._addItems([item])\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'store._removeItems([id])\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'store._setItems(items)\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'store?._updateItem(id, { label: "x" })\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', "store['_updateItem'](id, { label: 'x' })\n", 1],
+    ['droneclean/desktop/extensions/presets/bad.ts', 'useItemsStore.getState()._updateItem(id, { label: "x" })\n', 1],
+    ['droneclean/desktop/extensions/presets/bad.ts', 'store._setItems([])\n', 1],
+    ['packages/editor-ui/src/studio/presets/batch-update.ts', 'useItemsStore.getState()._updateItem(id, updates)\n', 0],
+    ['droneclean/desktop/extensions/shadow/run.ts', 'useItemsStore.getState()._updateItem(itemId, { shadowRemoval: rec })\n', 0],
+    ['packages/editor-ui/src/features/timeline/stores/items-store.ts', 'const actions = { _addItems: (x) => x, _updateItem: (a, b) => a, _removeItems: (ids) => ids }\n', 0],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.test.ts', 'store._updateItem(id, {}); store._setItems([])\n', 0],
+    ['droneclean/desktop/extensions/shadow/shadow.test.ts', 'store._updateItem(id, {})\n', 0],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', '// store._updateItem(id, {})\nconst msg = "store._addItems([x])"\n', 0],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'const s = `hi ${id} bye`; const re = /[\'"`]/; store._updateItem(id, {})\n', 1],
+    ['packages/editor-ui/src/features/editor/utils/direct-mutator.tsx', 'export const F = () => <div><Comp a={1} />{store._updateItem(id, {})}<Comp b={2} /></div>\n', 1],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],
@@ -654,6 +1156,15 @@ function selfTest() {
   ]
 
   let failed = 0
+  let extraChecks = 0
+  const check = (ok, label) => {
+    extraChecks++
+    if (!ok) {
+      failed++
+      console.error(`self-test: ${label}`)
+    }
+  }
+
   for (const [rel, source, expected] of isolationCases) {
     const got = productIsolationProblemsIn(rel, source).length
     if (got !== expected) {
@@ -677,12 +1188,109 @@ function selfTest() {
     ['a.ts', ['b.ts']],
     ['b.ts', ['a.ts']],
   ])
-  if (findCycles(acyclic).length !== 0 || findCycles(cyclic).length !== 1 || LEGACY_FILE_CAP !== 0) {
-    failed++
-    console.error('self-test: cycle/cap check failed')
-  }
+  check(findCycles(acyclic).length === 0 && findCycles(cyclic).length === 1 && LEGACY_FILE_CAP === 0, 'cycle/legacy-cap check failed')
 
-  const totalCases = cases.length + isolationCases.length + 1
+  check(
+    AS_ANY_ALLOWLIST.size <= AS_ANY_ALLOWLIST_CAP &&
+      RAW_NETWORK_ALLOWLIST.size <= RAW_NETWORK_ALLOWLIST_CAP &&
+      OPFS_WORKER_SCRATCH_ALLOWLIST.size <= OPFS_WORKER_SCRATCH_ALLOWLIST_CAP &&
+      DIRECT_MUTATOR_UI_ALLOWLIST.size <= DIRECT_MUTATOR_UI_ALLOWLIST_CAP &&
+      DIRECT_MUTATOR_EXTENSION_ALLOWLIST.size <= DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP &&
+      LARGE_TS_FILE_CAPS.size <= LARGE_TS_FILE_CAPS_CAP &&
+      LARGE_EXTENSION_FILE_CAPS.size <= LARGE_EXTENSION_FILE_CAPS_CAP,
+    'frozen allowlist caps exceeded',
+  )
+
+  const linesOf = (n) => Array.from({ length: n }, () => 'const x = 1').join('\n') + '\n'
+  const syntheticCaps = new Map([['packages/editor-ui/src/legacy.ts', 950]])
+  check(lineCountProblemsIn('packages/editor-ui/src/fresh.ts', linesOf(800), syntheticCaps).length === 0, '800-line new file should pass')
+  check(lineCountProblemsIn('packages/editor-ui/src/fresh.ts', linesOf(801), syntheticCaps).length === 1, '801-line new file should fail')
+  check(lineCountProblemsIn('packages/editor-ui/src/legacy.ts', linesOf(950), syntheticCaps).length === 0, 'legacy file at cap should pass')
+  check(lineCountProblemsIn('packages/editor-ui/src/legacy.ts', linesOf(951), syntheticCaps).length === 1, 'legacy file above cap should fail')
+  check(lineCountProblemsIn('packages/editor-ui/src/routeTree.gen.ts', linesOf(1200), syntheticCaps).length === 0, 'generated routeTree should be exempt')
+  check(lineCountProblemsIn('packages/editor-ui/src/big.test.ts', linesOf(1200), syntheticCaps).length === 0, 'test file should be exempt')
+  check(lineCountProblemsIn('packages/editor-ui/src/types.d.ts', linesOf(1200), syntheticCaps).length === 0, 'd.ts file should be exempt')
+
+  check(
+    staleLineCapProblems(syntheticCaps, 1, new Map([['packages/editor-ui/src/legacy.ts', 900]]), 'SYN').length === 0,
+    'valid line cap should pass',
+  )
+  check(
+    staleLineCapProblems(syntheticCaps, 0, new Map([['packages/editor-ui/src/legacy.ts', 900]]), 'SYN').length === 1,
+    'line cap overflow should fail',
+  )
+  check(
+    staleLineCapProblems(syntheticCaps, 1, new Map(), 'SYN').length === 1,
+    'deleted file in line cap should fail',
+  )
+  check(
+    staleLineCapProblems(syntheticCaps, 1, new Map([['packages/editor-ui/src/legacy.ts', 700]]), 'SYN').length === 1,
+    'shrunk file in strict line cap should fail',
+  )
+  check(
+    staleLineCapProblems(syntheticCaps, 1, new Map([['packages/editor-ui/src/legacy.ts', 700]]), 'SYN', MAX_TS_FILE_LINES, { checkShrunk: false }).length === 0,
+    'shrunk file with checkShrunk=false should pass',
+  )
+
+  const syntheticAllow = new Set(['a.ts'])
+  const hasMutator = (rel, src) => findDirectTimelineMutatorCalls(scanSource(rel, src).tokens).length > 0
+  check(
+    checkAllowlistCapAndEntries(syntheticAllow, 1, 'ALLOW', new Map([['a.ts', 's._updateItem(1, {})']]), hasMutator).length === 0,
+    'active allowlist entry should pass',
+  )
+  check(
+    checkAllowlistCapAndEntries(syntheticAllow, 0, 'ALLOW', new Map([['a.ts', 's._updateItem(1, {})']]), hasMutator).length === 1,
+    'allowlist cap overflow should fail',
+  )
+  check(
+    checkAllowlistCapAndEntries(syntheticAllow, 1, 'ALLOW', new Map(), hasMutator).length === 1,
+    'deleted allowlist entry should fail',
+  )
+  check(
+    checkAllowlistCapAndEntries(syntheticAllow, 1, 'ALLOW', new Map([['a.ts', 'export const clean = 1']]), hasMutator).length === 1,
+    'cleaned allowlist entry should fail',
+  )
+
+  const orphanEdges = new Map([
+    ['main.tsx', new Set(['app.tsx'])],
+    ['app.tsx', new Set(['used.ts'])],
+    ['used.test.ts', new Set(['helper.ts'])],
+    ['dead.ts', new Set(['dead-dep.ts'])],
+  ])
+  const orphanResult = findOrphanFiles(
+    new Set(['main.tsx', 'app.tsx', 'used.ts', 'helper.ts', 'dead.ts', 'dead-dep.ts']),
+    orphanEdges,
+    new Set(['main.tsx', 'used.test.ts']),
+  )
+  check(
+    orphanResult.length === 2 && orphanResult[0] === 'dead-dep.ts' && orphanResult[1] === 'dead.ts',
+    `orphan detector expected [dead-dep.ts, dead.ts], got ${JSON.stringify(orphanResult)}`,
+  )
+
+  const globMatched = resolveImportMetaGlobPatterns(
+    'features/docs/docs-content.ts',
+    ['./pages/*.ts', '!./pages/skip.ts'],
+    ['features/docs/pages/01.ts', 'features/docs/pages/skip.ts', 'features/docs/pages/de/01.ts'],
+  )
+  check(
+    globMatched.length === 1 && globMatched[0] === 'features/docs/pages/01.ts',
+    `import.meta.glob matcher expected [features/docs/pages/01.ts], got ${JSON.stringify(globMatched)}`,
+  )
+
+  const knipBad = checkKnipConfigData(
+    { ignore: ['packages/editor-ui/src/missing.ts'], ignoreDependencies: ['idb', 'react'] },
+    () => false,
+    new Set(['react']),
+  )
+  check(knipBad.length === 2, `knip validator expected 2 problems, got ${knipBad.length}`)
+  const knipGood = checkKnipConfigData(
+    { ignore: ['packages/editor-ui/src/ok.ts', 'packages/editor-ui/public/**'], ignoreDependencies: ['react'] },
+    (p) => p === 'packages/editor-ui/src/ok.ts' || p === 'packages/editor-ui/public',
+    new Set(['react']),
+  )
+  check(knipGood.length === 0, `knip validator expected 0 problems, got ${knipGood.length}`)
+
+  const totalCases = cases.length + isolationCases.length + extraChecks
   if (failed) {
     console.error(`check-boundaries self-test: ${failed} of ${totalCases} cases wrong`)
     process.exit(1)
@@ -697,10 +1305,61 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
   selfTest()
 } else if (isEntrypoint) {
   const files = sources(path.join(root, 'packages'))
-  const problems = files.flatMap((file) =>
-    problemsIn(path.relative(root, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
+  const pkgSources = new Map()
+  const pkgLineCounts = new Map()
+  const problems = []
+  for (const file of files) {
+    const rel = path.relative(root, file).split(path.sep).join('/')
+    const source = readFileSync(file, 'utf8')
+    pkgSources.set(rel, source)
+    if (/\.(ts|tsx)$/.test(rel) && !rel.endsWith('.d.ts') && !isTestSourcePath(rel) && !rel.endsWith('/routeTree.gen.ts')) {
+      pkgLineCounts.set(rel, countSourceLines(source))
+    }
+    problems.push(...problemsIn(rel, source))
+    problems.push(...lineCountProblemsIn(rel, source, LARGE_TS_FILE_CAPS))
+  }
+
+  problems.push(
+    ...checkAllowlistCapAndEntries(
+      AS_ANY_ALLOWLIST,
+      AS_ANY_ALLOWLIST_CAP,
+      'AS_ANY_ALLOWLIST',
+      pkgSources,
+      (rel, src) => hasAsAny(scanSource(rel, src).tokens),
+    ),
+    ...checkAllowlistCapAndEntries(
+      RAW_NETWORK_ALLOWLIST,
+      RAW_NETWORK_ALLOWLIST_CAP,
+      'RAW_NETWORK_ALLOWLIST',
+      pkgSources,
+      (rel, src) => findRawNetworkProblem(rel, scanSource(rel, src).tokens) !== null,
+    ),
+    ...checkAllowlistCapAndEntries(
+      OPFS_WORKER_SCRATCH_ALLOWLIST,
+      OPFS_WORKER_SCRATCH_ALLOWLIST_CAP,
+      'OPFS_WORKER_SCRATCH_ALLOWLIST',
+      pkgSources,
+      (rel, src) => hasOpfsDirectoryAccess(scanSource(rel, src).tokens),
+    ),
+    ...checkAllowlistCapAndEntries(
+      DIRECT_MUTATOR_UI_ALLOWLIST,
+      DIRECT_MUTATOR_UI_ALLOWLIST_CAP,
+      'DIRECT_MUTATOR_UI_ALLOWLIST',
+      pkgSources,
+      (rel, src) => findDirectTimelineMutatorCalls(scanSource(rel, src).tokens).length > 0,
+    ),
+    ...staleLineCapProblems(LARGE_TS_FILE_CAPS, LARGE_TS_FILE_CAPS_CAP, pkgLineCounts, 'LARGE_TS_FILE_CAPS'),
   )
-  problems.push(...checkTypeScriptAstGraph())
+
+  const knip = loadKnipConfig(root)
+  problems.push(
+    ...checkKnipConfigData(
+      knip,
+      (rel) => existsSync(path.join(root, rel)),
+      collectWorkspaceDeps(root),
+    ),
+  )
+  problems.push(...checkTypeScriptAstGraph(knip))
 
   const repoRoot = path.resolve(root, '..')
   const v2 = path.resolve(repoRoot, '..')
@@ -709,6 +1368,55 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
     !existsSync(path.join(repoRoot, '.git')) &&
     existsSync(path.join(v2, 'Cargo.toml')) &&
     existsSync(path.join(v2, 'droneclean'))
+
+  if (isMonorepo) {
+    const extFiles = sources(path.join(v2, 'droneclean/desktop/extensions'))
+    const extSources = new Map()
+    const extLineCounts = new Map()
+    for (const file of extFiles) {
+      const rel = path.relative(v2, file).split(path.sep).join('/')
+      const source = readFileSync(file, 'utf8')
+      extSources.set(rel, source)
+      if (/\.(ts|tsx)$/.test(rel) && !rel.endsWith('.d.ts') && !isTestSourcePath(rel)) {
+        extLineCounts.set(rel, countSourceLines(source))
+      }
+      problems.push(...problemsIn(rel, source))
+      problems.push(...lineCountProblemsIn(rel, source, LARGE_EXTENSION_FILE_CAPS))
+    }
+    problems.push(
+      ...checkAllowlistCapAndEntries(
+        DIRECT_MUTATOR_EXTENSION_ALLOWLIST,
+        DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP,
+        'DIRECT_MUTATOR_EXTENSION_ALLOWLIST',
+        extSources,
+        (rel, src) => findDirectTimelineMutatorCalls(scanSource(rel, src).tokens).length > 0,
+      ),
+      ...staleLineCapProblems(
+        LARGE_EXTENSION_FILE_CAPS,
+        LARGE_EXTENSION_FILE_CAPS_CAP,
+        extLineCounts,
+        'LARGE_EXTENSION_FILE_CAPS',
+        MAX_TS_FILE_LINES,
+        { checkShrunk: false },
+      ),
+    )
+  } else {
+    problems.push(
+      ...checkAllowlistCapAndEntries(
+        DIRECT_MUTATOR_EXTENSION_ALLOWLIST,
+        DIRECT_MUTATOR_EXTENSION_ALLOWLIST_CAP,
+        'DIRECT_MUTATOR_EXTENSION_ALLOWLIST',
+        null,
+        null,
+      ),
+    )
+    if (LARGE_EXTENSION_FILE_CAPS.size > LARGE_EXTENSION_FILE_CAPS_CAP) {
+      problems.push(
+        `LARGE_EXTENSION_FILE_CAPS: has ${LARGE_EXTENSION_FILE_CAPS.size} entries, exceeding frozen cap ${LARGE_EXTENSION_FILE_CAPS_CAP}`,
+      )
+    }
+  }
+
   const product = isMonorepo
     ? ['video-editor', 'droneclean'].flatMap((tree) => sources(path.join(v2, tree))).filter((file) => file !== self)
     : sources(repoRoot).filter((file) => file !== self)
@@ -731,6 +1439,6 @@ if (isEntrypoint && process.argv.includes('--self-test')) {
     process.exit(1)
   }
   console.log(
-    `check-boundaries (TS AST): ${files.length} files, UI boundaries hold (0 cycles, 0 feature bypasses); ${product.length} product files isolated; _legacy ${legacyCount}/${LEGACY_FILE_CAP}`,
+    `check-boundaries (TS AST): ${files.length} files, UI boundaries hold (0 cycles, 0 feature bypasses, 0 orphans); ${product.length} product files isolated; _legacy ${legacyCount}/${LEGACY_FILE_CAP}`,
   )
 }

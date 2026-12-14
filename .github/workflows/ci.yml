@@ -9,13 +9,21 @@ permissions:
   contents: read
 
 env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
   ONNXRUNTIME_NODE_INSTALL: skip
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
 jobs:
   desktop-and-boundaries:
-    name: TypeScript, UI Boundaries, Rustfmt & Core Tests
-    runs-on: ubuntu-latest
+    name: TypeScript, UI Boundaries, Rustfmt & Core Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -49,6 +57,7 @@ jobs:
         run: npm run check
 
       - name: Run UI unit tests
+        if: matrix.os == 'ubuntu-latest'
         working-directory: desktop
         run: |
           ./node_modules/.bin/vp test run --config apps/standalone/vite.config.ts \
