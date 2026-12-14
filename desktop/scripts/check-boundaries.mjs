@@ -226,7 +226,6 @@ const REGEX_DISALLOWED_PREV_TOKENS = new Set([
   SyntaxKind.CloseParenToken,
   SyntaxKind.CloseBracketToken,
   SyntaxKind.CloseBraceToken,
-  SyntaxKind.ExclamationToken,
   SyntaxKind.PlusPlusToken,
   SyntaxKind.MinusMinusToken,
   SyntaxKind.ThisKeyword,
@@ -242,6 +241,7 @@ function scanSourceTokens(rel, source, onToken) {
   const templateBraceDepths = []
   let prevPos = -1
   let prevKind = null
+  let prevPrevKind = null
   let tok
   while ((tok = scanner.scan()) !== SyntaxKind.EndOfFile) {
     if (tok === SyntaxKind.TemplateHead) {
@@ -257,7 +257,13 @@ function scanSourceTokens(rel, source, onToken) {
       }
     } else if (
       (tok === SyntaxKind.SlashToken || tok === SyntaxKind.SlashEqualsToken) &&
-      (prevKind === null || !REGEX_DISALLOWED_PREV_TOKENS.has(prevKind)) &&
+      (prevKind === null ||
+        (!REGEX_DISALLOWED_PREV_TOKENS.has(prevKind) &&
+          !(
+            prevKind === SyntaxKind.ExclamationToken &&
+            prevPrevKind !== null &&
+            REGEX_DISALLOWED_PREV_TOKENS.has(prevPrevKind)
+          ))) &&
       !(variant === LanguageVariant.JSX && tok === SyntaxKind.SlashToken && source[scanner.getTokenStart() + 1] === '>')
     ) {
       const regexTok = scanner.tryScan(() => {
@@ -273,6 +279,7 @@ function scanSourceTokens(rel, source, onToken) {
       continue
     }
     prevPos = end
+    prevPrevKind = prevKind
     prevKind = tok
     const value =
       tok === SyntaxKind.StringLiteral || tok === SyntaxKind.NoSubstitutionTemplateLiteral
@@ -1145,6 +1152,9 @@ function selfTest() {
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', '// store._updateItem(id, {})\nconst msg = "store._addItems([x])"\n', 0],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.ts', 'const s = `hi ${id} bye`; const re = /[\'"`]/; store._updateItem(id, {})\n', 1],
     ['packages/editor-ui/src/features/editor/utils/direct-mutator.tsx', 'export const F = () => <div><Comp a={1} />{store._updateItem(id, {})}<Comp b={2} /></div>\n', 1],
+    ['packages/editor-ui/src/Panel.tsx', "if (!/foo'bar/.test(x)) { const y = z as any }\n", 1],
+    ['packages/editor-ui/src/Panel.tsx', 'const ratio = a! / w + b / i\n', 0],
+    ['packages/editor-ui/src/Panel.tsx', 'const ratio = a! / (z as any) + b / i\n', 1],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

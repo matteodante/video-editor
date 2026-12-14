@@ -705,7 +705,10 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
   }
 
   const bridge: SessionBridge = {
-    applyCommand: async (command) => {
+    applyCommand: async (command, baseRevision) => {
+      if (baseRevision !== undefined && baseRevision !== rev) {
+        throw new Error(`revision conflict: expected ${baseRevision}, actual ${rev}`)
+      }
       const cmd: EditorCommand = typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command
       const before = structuredClone(currentDoc)
       const compKey = 'composition_id' in cmd ? (cmd.composition_id ?? '__root__') : '__root__'

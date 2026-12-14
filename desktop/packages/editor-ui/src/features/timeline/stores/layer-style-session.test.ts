@@ -264,7 +264,7 @@ describe('layer styles and time remap through the session', () => {
       }),
       useSessionStore.getState().displayMeta,
     )
-    useSessionStore.getState().markSessionOpened(useSessionStore.getState().lastCommittedDoc!, 2)
+    useSessionStore.getState().markSessionOpened(useSessionStore.getState().lastCommittedDoc!, 1)
 
     updateItem('comp-item', { from: 30 })
     updateItem('comp-item', { label: 'Renamed' })
