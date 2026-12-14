@@ -518,9 +518,14 @@ export type TimelineEditorCommand =
   | { readonly op: 'setMediaPath'; readonly media_id: string; readonly path: string }
   | { readonly op: 'removeMediaPath'; readonly media_id: string }
   | {
-      readonly op: 'applyJsonPatch'
+      readonly op: 'setMarkers'
       readonly composition_id?: string | null
-      readonly patch_json: string
+      readonly markers: readonly {
+        readonly id: string
+        readonly frame: number
+        readonly label?: string | null
+        readonly color?: string | null
+      }[]
     }
   | {
       readonly op: 'deleteSourceRanges'
@@ -700,7 +705,7 @@ export type TimelineEditorCommand =
       readonly prune_orphans?: boolean
     }
   | {
-      readonly op: 'upsertItems'
+      readonly op: 'insertItems'
       readonly composition_id?: string | null
       readonly items_json: string
       readonly repair_transitions?: boolean

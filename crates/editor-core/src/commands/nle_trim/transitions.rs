@@ -701,8 +701,8 @@ pub(in crate::commands) fn repair_cut_transitions(
     Ok(breakages)
 }
 
-/// Repairs transitions touching `changed_ids` after structural edits (`UpsertItems`, `MoveItems`,
-/// `RemoveItems`), returning the prior transition list if any changed alongside removed breakages.
+/// Repairs transitions touching `changed_ids` after structural edits (`InsertItems`, `PatchItems`,
+/// `MoveItems`, `RemoveItems`), returning the prior transition list if any changed alongside removed breakages.
 pub(in crate::commands) fn repair_timeline_transitions(
     project: &mut Project,
     composition_id: Option<&str>,

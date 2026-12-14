@@ -35,7 +35,7 @@ import {
   activeCompositionArg,
   applyMarkerInOutSnapshot,
   captureMarkerInOutSnapshot,
-  captureUpsertProjectionGuard,
+  captureInsertProjectionGuard,
   commandReferencesMissingTarget,
   composeUiUndoRedo,
   getSessionBridge,
@@ -369,7 +369,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         const queuedGen = runtime.sessionGeneration
         const queuedAtRefusalEpoch = runtime.refusalEpoch
         const tracksAuthoritative = !options?.optimisticApply
-        const upsertGuard = captureUpsertProjectionGuard(runtime, finalCmd)
+        const insertGuard = captureInsertProjectionGuard(runtime, finalCmd)
         if (tracksAuthoritative) runtime.pendingAuthoritativeCommands += 1
         void enqueueBridgeTask(async () => {
           try {
@@ -398,7 +398,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
           try {
             delta = await bridge.applyCommand(
               finalCmd,
-              resolveBaseRevisionWithGuard(runtime, undefined, upsertGuard),
+              resolveBaseRevisionWithGuard(runtime, undefined, insertGuard),
               resolvedMedia,
             )
           } catch (err) {
@@ -545,7 +545,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
       const queuedGen = runtime.sessionGeneration
       const queuedAtRefusalEpoch = runtime.refusalEpoch
       const tracksAuthoritative = !hasOptimisticMutation
-      const upsertGuard = captureUpsertProjectionGuard(runtime, command, baseRevision)
+      const insertGuard = captureInsertProjectionGuard(runtime, command, baseRevision)
       if (tracksAuthoritative) runtime.pendingAuthoritativeCommands += 1
       return enqueueBridgeTask(async () => {
         try {
@@ -566,7 +566,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
         const startRecoveryEpoch = runtime.recoveryEpoch
         let delta: SessionDelta
         try {
-          const effectiveBaseRevision = resolveBaseRevisionWithGuard(runtime, baseRevision, upsertGuard)
+          const effectiveBaseRevision = resolveBaseRevisionWithGuard(runtime, baseRevision, insertGuard)
           delta = await bridge.applyCommand(command, effectiveBaseRevision, media)
         } catch (err) {
           if (queuedGen !== runtime.sessionGeneration) return null
@@ -823,7 +823,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
           const ticket = ++runtime.editsWithoutSession
           const queuedGen = runtime.sessionGeneration
           const queuedAtRefusalEpoch = runtime.refusalEpoch
-          const upsertGuard = captureUpsertProjectionGuard(runtime, finalCmd)
+          const insertGuard = captureInsertProjectionGuard(runtime, finalCmd)
           void enqueueBridgeTask(async () => {
             if (queuedGen !== runtime.sessionGeneration) return
             if (!get().sessionOpen) {
@@ -850,7 +850,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => {
             try {
               delta = await bridge.applyCommand(
                 finalCmd,
-                resolveBaseRevisionWithGuard(runtime, undefined, upsertGuard),
+                resolveBaseRevisionWithGuard(runtime, undefined, insertGuard),
                 resolvedMedia,
               )
             } catch (err) {

@@ -125,7 +125,7 @@ export function addItem(item: TimelineItem): void {
   submitTyped(
     'ADD_ITEM',
     {
-      op: 'upsertItems',
+      op: 'insertItems',
       composition_id: getActiveSessionCompositionId(),
       items_json: serializeItemsForSession([normalized]),
       repair_transitions: false,
@@ -149,7 +149,7 @@ export function addItems(items: TimelineItem[]): void {
   submitTyped(
     'ADD_ITEMS',
     {
-      op: 'upsertItems',
+      op: 'insertItems',
       composition_id: getActiveSessionCompositionId(),
       items_json: serializeItemsForSession(placedItems),
       repair_transitions: false,
@@ -194,7 +194,7 @@ export function addItemWithLinkedAudio(video: VideoItem): void {
     })
   }
   commands.push({
-    op: 'upsertItems',
+    op: 'insertItems',
     composition_id: compId,
     items_json: serializeItemsForSession(normalizedItems),
     repair_transitions: false,
@@ -226,7 +226,7 @@ export function addItemOnNewTrack(item: TimelineItem, tracks: TimelineTrack[]): 
         prune_orphans: false,
       },
       {
-        op: 'upsertItems',
+        op: 'insertItems',
         composition_id: compId,
         items_json: serializeItemsForSession([normalized]),
         repair_transitions: false,
@@ -258,7 +258,7 @@ export function addItemsOnNewTracks(items: TimelineItem[], tracks: TimelineTrack
         prune_orphans: false,
       },
       {
-        op: 'upsertItems',
+        op: 'insertItems',
         composition_id: compId,
         items_json: serializeItemsForSession(normalized),
         repair_transitions: false,
@@ -348,7 +348,7 @@ export function commitTimelineItems({
       normalizeFrameFields(item),
     )
     commands.push({
-      op: 'upsertItems',
+      op: 'insertItems',
       composition_id: compId,
       items_json: serializeItemsForSession(placedItems),
       repair_transitions: false,

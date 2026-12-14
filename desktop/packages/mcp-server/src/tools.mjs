@@ -731,7 +731,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['mask', 'track matte', 'mask expansion', 'layer style', 'dropShadow', 'bevel', 'stroke', 'shape', 'repeater', 'merge paths', 'auto-orient', 'time remap', 'title', 'text', 'lottie', 'blend mode', 'corner pin'],
       replaces: ['ffmpeg drawtext', 'ffmpeg overlay', 'after effects'],
-      howTo: 'Call `run` with `addLayer`, `setTransform`, `setCrop`, `setBlendMode`, `setMotionBlur`, `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle` (`dropShadow`|`innerShadow`|`outerGlow`|`innerGlow`|`bevel`|`stroke`), `setTimeRemap`, `patchItems` (shape `metadataPatch.shapeModifiers`, `trackMatte`, or Lottie timing fields), or `upsertItems` to insert new shape/mask/Lottie items.',
+      howTo: 'Call `run` with `addLayer`, `setTransform`, `setCrop`, `setBlendMode`, `setMotionBlur`, `setMaskExpansion`, `setMaskBooleanMode`, `addLayerStyle` (`dropShadow`|`innerShadow`|`outerGlow`|`innerGlow`|`bevel`|`stroke`), `setTimeRemap`, `patchItems` (shape `metadataPatch.shapeModifiers`, `trackMatte`, or Lottie timing fields), or `insertItems` to insert new shape/mask/Lottie items.',
     },
     {
       id: 'text-animators-and-paths',
@@ -1333,7 +1333,7 @@ export const MCP_TOOLS = [
   {
     name: 'run',
     description:
-      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers all 111 Session commands + `setMarkers`: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect updates (`patchItems`, `upsertItems`, `setItemEffects`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, OCIO/float32 metadata, and legacy `applyJsonPatch`.',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass `inspect: true` to read the project, or pass a typed Rust `command` object or `commands` array (camelCase or snake_case fields both accepted; optional `baseRevision` optimistic lock and `dryRun: true`). Covers all 111 Session commands: timeline/editorial NLE trims, structural track/item/transition/composition/bus/keyframe/effect/marker updates (`insertItems`, `patchItems`, `setItemEffects`, `setMarkers`), freeze-frame/join/rate-stretch/speed-curve/motion-blur/ripple-delete/close-gap/batch, effects/warps/OFX/WASM, masks/layer styles, keyframes/expressions/templates, text animators/paths, 3D cameras/lights/extrusion/glTF, 2D/planar/mask/3D tracking, multicam, audio mixer/buses/DSP/plugins, transcript cuts, and OCIO/float32 metadata.',
     inputSchema: {
       type: 'object',
       properties: {

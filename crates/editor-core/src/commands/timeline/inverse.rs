@@ -415,6 +415,19 @@ pub(in crate::commands) fn apply_inverse(
                 vec![transition.id.clone()],
             ))
         }
+        InverseOp::RestoreMarkers {
+            composition_id,
+            markers,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            tl.markers = markers.clone();
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Metadata,
+                Vec::new(),
+            ))
+        }
         _ => Err(SessionError::Invalid {
             reason: "unsupported timeline inverse op".into(),
         }),

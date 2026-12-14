@@ -43,6 +43,17 @@ pub struct Project {
     pub warnings: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineMarker {
+    pub id: String,
+    pub frame: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Timeline {
     pub(crate) tracks: Vec<Track>,
@@ -63,6 +74,7 @@ pub struct Timeline {
     pub(crate) lights: Vec<Light3D>,
     /// Per-layer 3D extrusion geometry & PBR material settings keyed by `Layer::id`.
     pub(crate) extrusions: BTreeMap<String, ExtrusionSettings>,
+    pub(crate) markers: Vec<TimelineMarker>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

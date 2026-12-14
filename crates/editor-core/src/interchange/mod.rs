@@ -1238,18 +1238,11 @@ impl ProjectBuilder {
         let timeline = Timeline {
             tracks: self.tracks,
             layers: self.layers,
-            masks: Vec::new(),
-            controllers: Vec::new(),
-            keyframes: HashMap::new(),
             transitions: self.transitions,
             windows,
-            adjustments: Vec::new(),
             audio: self.audio,
             last_end,
-            audio_buses: Vec::new(),
-            cameras: Vec::new(),
-            lights: Vec::new(),
-            extrusions: BTreeMap::new(),
+            ..Timeline::default()
         };
         let project = Project {
             width: self.width,

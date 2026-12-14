@@ -176,8 +176,6 @@ fn mask_modes_expansion_and_opacity_survive_a_round_trip() {
 
 #[test]
 fn the_ui_patch_that_sets_a_matte_a_mask_mode_and_an_expansion_lane_reaches_the_project() {
-    // The ops the editor UI sends for Track Matte, Mask Mode and a Mask Expansion keyframe (`applyJsonPatch`, its
-    // keyframes in the session document's `lanes`, `uiKeyframesToCanonical21`).
     let fill = r#"{"id": "fill", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "image", "mediaId": "m"}"#;
     let mask = r##"{"id": "k", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "shape",
         "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true,

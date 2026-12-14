@@ -14,13 +14,6 @@ pub fn normalize_command_json(mut val: Value) -> Value {
                 obj.insert((*snake).to_owned(), v);
             }
         }
-        if obj.get("op").and_then(Value::as_str) == Some("applyJsonPatch")
-            && !obj.contains_key("patch_json")
-            && let Some(patch_obj) = obj.remove("patch")
-            && let Ok(s) = serde_json::to_string(&patch_obj)
-        {
-            obj.insert("patch_json".into(), Value::String(s));
-        }
         if obj.get("op").and_then(Value::as_str) == Some("batch")
             && let Some(Value::Array(sub_cmds)) = obj.get_mut("commands")
         {
@@ -58,7 +51,6 @@ fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
         ("durationInFrames", "duration_in_frames"),
         ("masterBusDb", "master_bus_db"),
         ("mediaId", "media_id"),
-        ("patchJson", "patch_json"),
         ("outputBusId", "output_bus_id"),
         ("stripId", "strip_id"),
         ("busId", "bus_id"),

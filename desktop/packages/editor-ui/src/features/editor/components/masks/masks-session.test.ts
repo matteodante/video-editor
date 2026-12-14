@@ -15,8 +15,6 @@ import { projectSessionJsonToStores } from '@/features/timeline/stores/session-p
 import { commitMaskExpansion, setMaskMode, setShapesAsMasks } from './mask-edits'
 import { setTrackMatteLayer, setTrackMatteMode, type TrackMatteLayer } from './track-matte'
 
-type PatchOp = { op: string; in?: string; value?: Record<string, unknown> }
-
 function shape(id: string, overrides: Partial<ShapeItem> = {}): ShapeItem {
   return {
     id,
@@ -69,16 +67,12 @@ async function commandsOf(sent: EditorCommand[], step: () => void): Promise<Edit
   return sent.slice(before)
 }
 
-function findUpserted(
+function findMutatedItem(
   command: EditorCommand | undefined,
   id: string,
 ): Record<string, unknown> | undefined {
   if (!command) return undefined
-  if (command.op === 'applyJsonPatch') {
-    const ops = (JSON.parse(command.patch_json) as { ops: PatchOp[] }).ops
-    return ops.find((o) => o.op === 'upsert' && o.in === 'items' && o.value?.id === id)?.value
-  }
-  if (command.op === 'upsertItems') {
+  if (command.op === 'insertItems') {
     const items = JSON.parse(command.items_json) as Array<Record<string, unknown>>
     return items.find((item) => item.id === id)
   }
@@ -88,7 +82,7 @@ function findUpserted(
   }
   if (command.op === 'batch') {
     for (let i = command.commands.length - 1; i >= 0; i -= 1) {
-      const found = findUpserted(command.commands[i], id)
+      const found = findMutatedItem(command.commands[i], id)
       if (found) return found
     }
   }
@@ -96,8 +90,8 @@ function findUpserted(
 }
 
 function upserted(command: EditorCommand | undefined, id: string): Record<string, unknown> {
-  const found = findUpserted(command, id)
-  if (!found) throw new Error(`no upsert of ${id} in ${command?.op}`)
+  const found = findMutatedItem(command, id)
+  if (!found) throw new Error(`no item edit of ${id} in ${command?.op}`)
   return found
 }
 

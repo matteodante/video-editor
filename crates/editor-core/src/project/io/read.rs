@@ -8,7 +8,8 @@ use super::super::{
 };
 use super::audio::{audio_bus, audio_eq_from_value, routing};
 use super::helpers::{
-    flag, hex_colour, number, object, required_number, string, warn_unknown_keys,
+    flag, hex_colour, number, object, parse_timeline_markers, required_number, string,
+    warn_unknown_keys,
 };
 use super::items::{item, parse_extrusion};
 use super::keyframes::parse_item_keyframes_with_warnings;
@@ -601,6 +602,7 @@ fn timeline_body(
             lights.push(parse_light_3d(v, warnings)?);
         }
     }
+    let markers = parse_timeline_markers(map, what, warnings)?;
     let timeline = Timeline {
         tracks,
         layers,
@@ -616,6 +618,7 @@ fn timeline_body(
         cameras,
         lights,
         extrusions,
+        markers,
     };
     validate_timeline(&timeline, what)?;
     Ok(timeline)
@@ -874,32 +877,36 @@ pub(crate) fn parse_tracks_json(tracks_json: &str) -> Result<Vec<Track>, Project
     Ok(tracks)
 }
 
-pub(crate) fn parse_items_json(items_json: &str) -> Result<ParsedItemsPayload, ProjectError> {
-    let val: Value =
-        serde_json::from_str(items_json).map_err(|e| refuse(format!("items JSON: {e}")))?;
+pub(crate) fn parse_items_json(
+    items_json: &str,
+) -> Result<ParsedItemsPayload, PatchItemsParseError> {
+    let val: Value = serde_json::from_str(items_json)
+        .map_err(|e| PatchItemsParseError::Parse(format!("items JSON: {e}")))?;
     parse_items_value(&val)
 }
 
-pub(crate) fn parse_items_value(val: &Value) -> Result<ParsedItemsPayload, ProjectError> {
+pub(crate) fn parse_items_value(val: &Value) -> Result<ParsedItemsPayload, PatchItemsParseError> {
+    use PatchItemsParseError::{Invalid, Parse};
     let list = val
         .as_array()
-        .ok_or_else(|| refuse("itemsJson must be a JSON array"))?;
+        .ok_or_else(|| Parse("itemsJson must be a JSON array".into()))?;
     let mut warnings = Vec::new();
     let mut items = Vec::with_capacity(list.len());
     let mut extrusions = BTreeMap::new();
     let mut seen = std::collections::HashSet::with_capacity(list.len());
     for entry in list {
-        let parsed = item(entry, false, &mut warnings)?;
+        let parsed = item(entry, false, &mut warnings).map_err(|e| Parse(e.0))?;
         let id = parsed.id().to_owned();
         if id.is_empty() {
-            return Err(refuse("item id must not be empty"));
+            return Err(Invalid("item id must not be empty".into()));
         }
         if !seen.insert(id.clone()) {
-            return Err(refuse(format!("duplicate item id `{id}` in upsertItems")));
+            return Err(Invalid(format!("duplicate item id `{id}` in insertItems")));
         }
         if let Item::Image(l) = &parsed
             && let Some(obj) = entry.as_object()
-            && let Some(ext) = parse_extrusion(obj, &format!("item `{}`", l.id), &mut warnings)?
+            && let Some(ext) = parse_extrusion(obj, &format!("item `{}`", l.id), &mut warnings)
+                .map_err(|e| Parse(e.0))?
         {
             extrusions.insert(l.id.clone(), ext);
         }
@@ -1062,8 +1069,7 @@ pub(crate) fn parse_patched_items_json(
         merged_entries.push(base_val);
     }
 
-    let parsed = parse_items_value(&Value::Array(merged_entries))
-        .map_err(|e| PatchItemsParseError::Parse(e.0))?;
+    let parsed = parse_items_value(&Value::Array(merged_entries))?;
     Ok(ParsedPatchedItemsPayload {
         items: parsed.items,
         old_spans,
@@ -1077,12 +1083,4 @@ pub(crate) fn parse_composition_json(
         .map_err(|e| refuse(format!("composition JSON: {e}")))?;
     let mut warnings = Vec::new();
     composition(&val, &mut warnings)
-}
-
-pub(crate) fn parse_audio_eq_json(
-    eq_json: &str,
-) -> Result<crate::audio_dsp::AudioEqSettings, ProjectError> {
-    let val: Value =
-        serde_json::from_str(eq_json).map_err(|e| refuse(format!("audio EQ JSON: {e}")))?;
-    audio_eq_from_value(&val).ok_or_else(|| refuse("busAudioEq must be a JSON object"))
 }

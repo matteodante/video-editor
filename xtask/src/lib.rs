@@ -1826,14 +1826,13 @@ pub fn font_provider_boundary_problems(ve_root: &Path, prefix: &str) -> Vec<Stri
 }
 
 pub const MAX_RUST_FILE_LINES: usize = 900;
-pub const MAX_LARGE_RUST_FILE_CAPS: usize = 85;
+pub const MAX_LARGE_RUST_FILE_CAPS: usize = 84;
 pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-audio-host/src/ffi/clap.rs", 947),
     ("crates/editor-bridge/src/playback.rs", 1982),
-    ("crates/editor-cli/src/main.rs", 2649),
+    ("crates/editor-cli/src/main.rs", 2583),
     ("crates/editor-core/src/audio_dsp.rs", 1850),
-    ("crates/editor-core/src/commands/audio.rs", 933),
-    ("crates/editor-core/src/commands/composition.rs", 908),
+    ("crates/editor-core/src/commands/audio.rs", 931),
     ("crates/editor-core/src/commands/mod.rs", 1249),
     ("crates/editor-core/src/commands/multicam.rs", 1226),
     (
@@ -1843,7 +1842,7 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/commands/nle_trim/plans.rs", 984),
     ("crates/editor-core/src/commands/nle_trim/window.rs", 1124),
     ("crates/editor-core/src/commands/scene3d_lights.rs", 972),
-    ("crates/editor-core/src/commands/structure.rs", 2062),
+    ("crates/editor-core/src/commands/structure.rs", 2060),
     ("crates/editor-core/src/commands/track.rs", 1136),
     ("crates/editor-core/src/commands/transcript.rs", 2036),
     ("crates/editor-core/src/cube.rs", 1131),
@@ -1855,7 +1854,7 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/graph.rs", 2421),
     ("crates/editor-core/src/interchange/aaf.rs", 2858),
     ("crates/editor-core/src/interchange/fcpxml.rs", 2079),
-    ("crates/editor-core/src/interchange/mod.rs", 1307),
+    ("crates/editor-core/src/interchange/mod.rs", 1300),
     ("crates/editor-core/src/interchange/otio.rs", 1368),
     ("crates/editor-core/src/keyframes.rs", 962),
     ("crates/editor-core/src/outline.rs", 1058),
@@ -1863,8 +1862,8 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/project/audio.rs", 1231),
     ("crates/editor-core/src/project/io/items.rs", 1367),
     ("crates/editor-core/src/project/io/keyframes.rs", 1075),
-    ("crates/editor-core/src/project/io/patch.rs", 1687),
-    ("crates/editor-core/src/project/io/read.rs", 1088),
+    ("crates/editor-core/src/project/io/patch.rs", 1604),
+    ("crates/editor-core/src/project/io/read.rs", 1086),
     ("crates/editor-core/src/project/io/text_shape.rs", 1466),
     ("crates/editor-core/src/property_registry.rs", 1488),
     ("crates/editor-core/src/puppet.rs", 3085),
@@ -1877,7 +1876,7 @@ pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
     ("crates/editor-core/src/text.rs", 1513),
     ("crates/editor-core/src/text_animator.rs", 1593),
     ("crates/editor-core/src/transitions.rs", 993),
-    ("crates/editor-engine/src/api.rs", 1876),
+    ("crates/editor-engine/src/api.rs", 1875),
     ("crates/editor-engine/src/audio_mixer.rs", 2804),
     ("crates/editor-engine/src/audio_out.rs", 1857),
     ("crates/editor-engine/src/export.rs", 2452),

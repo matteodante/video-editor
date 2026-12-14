@@ -18,7 +18,8 @@ pub use types::{
     ExtrusionSettings, GltfModelRef, Layer, LayerStyle, Light3D, Light3DKind, LightFalloff,
     MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project,
     ResolvedLight3D, Scene3dCameraState, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
-    TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection, WorkingFormat,
+    TimelineMarker, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection,
+    WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]

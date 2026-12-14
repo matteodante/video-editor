@@ -447,7 +447,7 @@ export function insertCompositionIntoMain(compositionId: string): TimelineItem |
   }
   if (createdItems.length > 0) {
     commands.push({
-      op: 'upsertItems',
+      op: 'insertItems',
       items_json: serializeItemsForSession(createdItems),
       repair_transitions: false,
     })

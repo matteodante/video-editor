@@ -243,50 +243,6 @@ pub fn apply_compat_json_patch(
     Ok((next, next_json))
 }
 
-/// The parts of the project a JSON patch writes, read before it is applied so the session can keep them for undo.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct PatchTargets {
-    pub(crate) metadata: bool,
-    pub(crate) master_bus_db: bool,
-    pub(crate) bus_audio_eq: bool,
-    pub(crate) root_timeline: bool,
-    pub(crate) compositions: std::collections::BTreeSet<String>,
-}
-
-/// Which parts of the project `patch_json` writes. Only its JSON syntax is checked here: [`apply_compat_json_patch`]
-/// refuses the ops it cannot apply.
-pub(crate) fn patch_targets(patch_json: &str) -> Result<PatchTargets, String> {
-    let parsed: Value =
-        serde_json::from_str(patch_json).map_err(|e| format!("invalid patch JSON: {e}"))?;
-    let mut targets = PatchTargets::default();
-    if let Some(ops) = parsed.get("ops").and_then(Value::as_array) {
-        for op in ops {
-            let kind = op.get("op").and_then(Value::as_str);
-            if kind == Some("set") {
-                match op.get("key").and_then(Value::as_str) {
-                    Some("metadata") => targets.metadata = true,
-                    Some("masterBusDb") => targets.master_bus_db = true,
-                    Some("busAudioEq") => targets.bus_audio_eq = true,
-                    _ => targets.root_timeline = true,
-                }
-            } else if let Some(cid) = op.get("composition").and_then(Value::as_str) {
-                targets.compositions.insert(cid.to_owned());
-            } else if op.get("in").and_then(Value::as_str) == Some("compositions") {
-                if let Some(cid) = op
-                    .get("id")
-                    .or_else(|| op.get("value").and_then(|v| v.get("id")))
-                    .and_then(Value::as_str)
-                {
-                    targets.compositions.insert(cid.to_owned());
-                }
-            } else {
-                targets.root_timeline = true;
-            }
-        }
-    }
-    Ok(targets)
-}
-
 fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
     let kind = op["op"]
         .as_str()
@@ -456,6 +412,7 @@ fn keep_engine_owned_timeline(old: Option<&Timeline>, next: &mut Timeline) {
         cameras,
         lights,
         extrusions,
+        markers: _,
     } = next;
     let strip_new = old.is_none();
     match old {
@@ -974,6 +931,9 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: b
         ) {
             continue;
         }
+        if key == "markers" && !overwrite_ui {
+            continue;
+        }
         if key == "name" {
             if val.is_string() {
                 out_obj.insert(key.clone(), val.clone());
@@ -1459,49 +1419,6 @@ impl ShadowRemovalMap {
                 l.id == *item_id && matches!(l.content, crate::project::Content::Video { .. })
             })
         });
-    }
-
-    pub(crate) fn update_from_patch(&mut self, patch_json: &str) {
-        let Ok(patch) = serde_json::from_str::<Value>(patch_json) else {
-            return;
-        };
-        let Some(ops) = patch.get("ops").and_then(Value::as_array) else {
-            return;
-        };
-        for op in ops {
-            let kind = op.get("op").and_then(Value::as_str);
-            let collection = op.get("in").and_then(Value::as_str);
-            if collection != Some("items") {
-                continue;
-            }
-            let comp_id = op
-                .get("composition")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            match kind {
-                Some("upsert") => {
-                    if let Some(obj) = op.get("value").and_then(Value::as_object)
-                        && let Some(id) = obj.get("id").and_then(Value::as_str)
-                    {
-                        let key = (comp_id, id.to_owned());
-                        match obj.get("shadowRemoval").filter(|v| !v.is_null()) {
-                            Some(sr) => {
-                                self.0.insert(key, sr.clone());
-                            }
-                            None => {
-                                self.0.remove(&key);
-                            }
-                        }
-                    }
-                }
-                Some("remove") => {
-                    if let Some(id) = op.get("id").and_then(Value::as_str) {
-                        self.0.remove(&(comp_id, id.to_owned()));
-                    }
-                }
-                _ => {}
-            }
-        }
     }
 
     pub(crate) fn update_from_items_json(&mut self, comp_id: Option<&str>, items_json: &str) {

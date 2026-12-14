@@ -301,7 +301,7 @@ pub enum Command {
         #[serde(default)]
         prune_orphans: bool,
     },
-    UpsertItems {
+    InsertItems {
         #[serde(default)]
         composition_id: Option<String>,
         items_json: String,
@@ -410,10 +410,10 @@ pub enum Command {
     RemoveMediaPath {
         media_id: String,
     },
-    ApplyJsonPatch {
+    SetMarkers {
         #[serde(default)]
         composition_id: Option<String>,
-        patch_json: String,
+        markers: Vec<crate::project::TimelineMarker>,
     },
     AddAudioBus {
         id: String,
@@ -442,7 +442,7 @@ pub enum Command {
         /// A bus id, or `null` for the master; absent leaves the output alone.
         #[serde(
             default,
-            deserialize_with = "audio::double_option",
+            deserialize_with = "double_option_of",
             skip_serializing_if = "Option::is_none"
         )]
         output_bus_id: Option<Option<String>>,
@@ -1017,7 +1017,7 @@ impl Command {
             Self::UpsertComposition { .. } => "upsertComposition",
             Self::SetAudioBusState { .. } => "setAudioBusState",
             Self::SetTracks { .. } => "setTracks",
-            Self::UpsertItems { .. } => "upsertItems",
+            Self::InsertItems { .. } => "insertItems",
             Self::PatchItems { .. } => "patchItems",
             Self::RemoveItems { .. } => "removeItems",
             Self::MoveItems { .. } => "moveItems",
@@ -1029,7 +1029,7 @@ impl Command {
             Self::SetProjectMetadata { .. } => "setProjectMetadata",
             Self::SetMediaPath { .. } => "setMediaPath",
             Self::RemoveMediaPath { .. } => "removeMediaPath",
-            Self::ApplyJsonPatch { .. } => "applyJsonPatch",
+            Self::SetMarkers { .. } => "setMarkers",
             Self::AddAudioBus { .. } => "addAudioBus",
             Self::RemoveAudioBus { .. } => "removeAudioBus",
             Self::UpdateMixerStrip { .. } => "updateMixerStrip",
@@ -1133,15 +1133,15 @@ impl Command {
             | Self::UpsertComposition { composition_id, .. }
             | Self::SetAudioBusState { composition_id, .. }
             | Self::SetTracks { composition_id, .. }
-            | Self::UpsertItems { composition_id, .. }
+            | Self::InsertItems { composition_id, .. }
             | Self::PatchItems { composition_id, .. }
             | Self::RemoveItems { composition_id, .. }
             | Self::MoveItems { composition_id, .. }
             | Self::DuplicateItems { composition_id, .. }
             | Self::UpdateTransition { composition_id, .. }
             | Self::SetItemKeyframes { composition_id, .. }
-            | Self::SetItemEffects { composition_id, .. } => composition_id.as_deref(),
-            Self::ApplyJsonPatch { composition_id, .. }
+            | Self::SetItemEffects { composition_id, .. }
+            | Self::SetMarkers { composition_id, .. }
             | Self::SetTimeRemap { composition_id, .. } => composition_id.as_deref(),
             Self::SetProjectMetadata { .. }
             | Self::SetMediaPath { .. }

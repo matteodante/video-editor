@@ -128,6 +128,17 @@ pub(crate) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             }
         }
     }
+    for marker in &timeline.markers {
+        if marker.id.is_empty() {
+            return Err(refuse(format!("{what} has a marker with an empty id")));
+        }
+        if marker.frame < 0 {
+            return Err(refuse(format!(
+                "{what} has marker `{}` with a negative frame ({})",
+                marker.id, marker.frame
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -234,6 +245,10 @@ impl Timeline {
         &self,
     ) -> &std::collections::BTreeMap<String, super::types::ExtrusionSettings> {
         &self.extrusions
+    }
+
+    pub fn markers(&self) -> &[super::types::TimelineMarker] {
+        &self.markers
     }
 
     /// All enabled 3D lights covering `frame` whose owning track (if named) is visible.

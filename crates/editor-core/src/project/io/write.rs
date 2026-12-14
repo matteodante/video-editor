@@ -2,7 +2,8 @@ use super::super::{
     ProjectError, refuse,
     types::{
         AutoOrientMode, Camera3D, Composition, Content, ExtrusionMaterial, ExtrusionSettings,
-        Layer, Light3D, MaskBooleanMode, Project, Timeline, Transform3D, WorkingFormat,
+        Layer, Light3D, MaskBooleanMode, Project, Timeline, TimelineMarker, Transform3D,
+        WorkingFormat,
     },
 };
 use super::audio::{
@@ -677,6 +678,14 @@ fn timeline_to_value(
             Value::Array(tl.lights.iter().map(light_3d_to_value).collect()),
         );
     }
+    if !tl.markers.is_empty() {
+        let mut sorted = tl.markers.clone();
+        sorted.sort_by(|a, b| a.frame.cmp(&b.frame).then_with(|| a.id.cmp(&b.id)));
+        out.insert(
+            "markers".into(),
+            Value::Array(sorted.iter().map(marker_to_value).collect()),
+        );
+    }
     out.insert("tracks".into(), Value::Array(tracks));
     out.insert("items".into(), Value::Array(items));
     out.insert("transitions".into(), Value::Array(transitions));
@@ -685,6 +694,19 @@ fn timeline_to_value(
         out.insert("compositions".into(), c.clone());
     }
     Value::Object(out)
+}
+
+fn marker_to_value(marker: &TimelineMarker) -> Value {
+    let mut m = Map::new();
+    m.insert("id".into(), Value::String(marker.id.clone()));
+    m.insert("frame".into(), json!(marker.frame));
+    if let Some(label) = &marker.label {
+        m.insert("label".into(), Value::String(label.clone()));
+    }
+    if let Some(color) = &marker.color {
+        m.insert("color".into(), Value::String(color.clone()));
+    }
+    Value::Object(m)
 }
 
 fn camera_3d_to_value(c: &Camera3D) -> Value {

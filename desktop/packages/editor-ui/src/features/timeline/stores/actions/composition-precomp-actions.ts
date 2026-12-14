@@ -570,7 +570,7 @@ export function createPreComp(
   }
   if (wrappers.length > 0) {
     commands.push({
-      op: 'upsertItems',
+      op: 'insertItems',
       composition_id: compId,
       items_json: serializeItemsForSession(wrappers),
       repair_transitions: false,

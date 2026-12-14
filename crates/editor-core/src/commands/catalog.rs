@@ -278,10 +278,10 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: false,
     },
     CommandMeta {
-        name: "applyJsonPatch",
-        domain: "composition",
-        description: "Apply a schema 2.1 JSON patch (`{ ops: [{ op: \"upsert\"|\"remove\", in: \"items\"|\"tracks\"|\"transitions\"|\"keyframes\"|\"compositions\", value?, id?, composition? } | { op: \"set\", key: \"metadata\"|\"tracks\"|\"masterBusDb\"|\"busAudioEq\", value }] }`)",
-        params: "{ patchJson: string, compositionId? }",
+        name: "setMarkers",
+        domain: "timeline",
+        description: "Replace timeline or composition markers (validated and sorted by frame then id)",
+        params: "{ markers: [{ id, frame, label?, color? }], compositionId? }",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -712,9 +712,9 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         mutates_timeline: true,
     },
     CommandMeta {
-        name: "upsertItems",
+        name: "insertItems",
         domain: "timeline",
-        description: "Insert or update one or more schema 2.1 items with optional transition repair and engine-owned field preservation",
+        description: "Insert one or more new schema 2.1 items (refuses existing or duplicate ids; use patchItems to update existing items)",
         params: "{ itemsJson: string, repairTransitions?, compositionId? }",
         mutates_timeline: true,
     },

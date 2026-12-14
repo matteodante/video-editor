@@ -98,9 +98,10 @@ fn execute_with_depth(
         | Command::SetBlendMode { .. }
         | Command::SetMotionBlur { .. }
         | Command::AddTransition { .. }
-        | Command::RemoveTransition { .. } => timeline::exec(project, cmd, &mut delta)?,
+        | Command::RemoveTransition { .. }
+        | Command::SetMarkers { .. } => timeline::exec(project, cmd, &mut delta)?,
         Command::SetTracks { .. }
-        | Command::UpsertItems { .. }
+        | Command::InsertItems { .. }
         | Command::PatchItems { .. }
         | Command::RemoveItems { .. }
         | Command::MoveItems { .. }
@@ -132,8 +133,7 @@ fn execute_with_depth(
         | Command::SetTimeRemap { .. }
         | Command::SetProjectMetadata { .. }
         | Command::SetMediaPath { .. }
-        | Command::RemoveMediaPath { .. }
-        | Command::ApplyJsonPatch { .. } => composition::exec(project, cmd, &mut delta)?,
+        | Command::RemoveMediaPath { .. } => composition::exec(project, cmd, &mut delta)?,
         Command::AddAudioBus { .. }
         | Command::RemoveAudioBus { .. }
         | Command::UpdateMixerStrip { .. }
@@ -197,6 +197,17 @@ fn execute_with_depth(
     Ok((inv, delta))
 }
 
+pub(in crate::commands) fn validate_timeline_invariants(
+    tl: &crate::project::Timeline,
+    composition_id: Option<&str>,
+) -> Result<(), SessionError> {
+    let what = composition_id.map_or_else(
+        || "the timeline".to_owned(),
+        |id| format!("composition `{id}`"),
+    );
+    crate::project::validate_timeline(tl, &what).map_err(|e| SessionError::Invalid { reason: e.0 })
+}
+
 pub fn apply_compat_json_patch_preview(
     project: &Project,
     patch_json: &str,
@@ -227,9 +238,8 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreBlendMode { .. }
         | InverseOp::RestoreMotionBlur { .. }
         | InverseOp::RemoveTransition { .. }
-        | InverseOp::RestoreTransition { .. } => {
-            timeline::apply_inverse(project, inv, delta_command)
-        }
+        | InverseOp::RestoreTransition { .. }
+        | InverseOp::RestoreMarkers { .. } => timeline::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreKeyframes { .. } => keyframes::apply_inverse(project, inv, delta_command),
         InverseOp::RestoreEffects { .. }
         | InverseOp::RestoreEffectParam { .. }
@@ -240,7 +250,7 @@ pub(crate) fn apply_inverse(
             effects::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreTracksAndOrphans(_)
-        | InverseOp::RestoreUpsertedItems(_)
+        | InverseOp::RestoreItems(_)
         | InverseOp::RestoreRemovedItems(_)
         | InverseOp::RestoreMovedItems(_)
         | InverseOp::RemoveDuplicatedItems(_)

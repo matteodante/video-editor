@@ -17,7 +17,7 @@ import {
   type SessionHistoryEntry,
   type SessionRuntime,
   type UiMarkerInOutSnapshot,
-  type UpsertProjectionGuard,
+  type InsertProjectionGuard,
 } from './session-store-types'
 
 export function packTypedCommand(
@@ -117,7 +117,7 @@ export function commandReferencesMissingTarget(
         }
       }
       return false
-    case 'upsertItems': {
+    case 'insertItems': {
       try {
         const parsed = JSON.parse(command.items_json) as Array<{ id?: unknown }>
         if (Array.isArray(parsed)) {
@@ -339,9 +339,9 @@ export function activeCompositionArg(activeContextKey: string): string | undefin
   return activeContextKey === ROOT_HISTORY_CONTEXT ? undefined : activeContextKey
 }
 
-function commandContainsUpsertItems(command: EditorCommand): boolean {
-  if (command.op === 'upsertItems') return true
-  if (command.op === 'batch') return command.commands.some(commandContainsUpsertItems)
+function commandContainsInsertItems(command: EditorCommand): boolean {
+  if (command.op === 'insertItems') return true
+  if (command.op === 'batch') return command.commands.some(commandContainsInsertItems)
   return false
 }
 
@@ -391,12 +391,12 @@ export function joinJournalSiblingPath(journalPath: string, fileName: string): s
 }
 
 
-export function captureUpsertProjectionGuard(
+export function captureInsertProjectionGuard(
   runtime: SessionRuntime,
   command: EditorCommand,
   explicitBaseRevision?: number,
-): UpsertProjectionGuard | null {
-  if (explicitBaseRevision !== undefined || !commandContainsUpsertItems(command)) {
+): InsertProjectionGuard | null {
+  if (explicitBaseRevision !== undefined || !commandContainsInsertItems(command)) {
     return null
   }
   const hasUnprojectedAuthoritative =
@@ -414,7 +414,7 @@ export function captureUpsertProjectionGuard(
 export function resolveBaseRevisionWithGuard(
   runtime: SessionRuntime,
   explicitBaseRevision: number | undefined,
-  guard: UpsertProjectionGuard | null,
+  guard: InsertProjectionGuard | null,
 ): number | undefined {
   if (explicitBaseRevision !== undefined) return explicitBaseRevision
   if (

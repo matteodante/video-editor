@@ -152,14 +152,12 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
     let mut applied = Vec::new();
     for revision in 2..42u64 {
         let started = Instant::now();
-        let patch = format!(
-            r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
-            item(200, revision as i64)
-        );
+        let patches = format!("[{}]", item(200, revision as i64));
         doc.apply(
-            Command::ApplyJsonPatch {
+            Command::PatchItems {
                 composition_id: None,
-                patch_json: patch,
+                patches_json: patches,
+                repair_transitions: false,
             },
             None,
         )
@@ -198,14 +196,12 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
         std::thread::sleep(Duration::from_millis(300));
         for k in 0..8 {
             let started = Instant::now();
-            let patch = format!(
-                r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
-                item(200, revision as i64)
-            );
+            let patches = format!("[{}]", item(200, revision as i64));
             doc.apply(
-                Command::ApplyJsonPatch {
+                Command::PatchItems {
                     composition_id: None,
-                    patch_json: patch,
+                    patches_json: patches,
+                    repair_transitions: false,
                 },
                 None,
             )
@@ -318,19 +314,12 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     .expect("spawn short project");
     assert_eq!(playback.frames(), 30);
 
-    let long_patch = r##"{"ops":[
-        {"op":"upsert","in":"items","value":{
-            "id":"v0","trackId":"t0","from":0,"durationInFrames":120,"type":"video","mediaId":"m",
-            "sourceWidth":256,"sourceHeight":144,"sourceFps":30,"sourceStart":0,"sourceDuration":60,"speed":1
-        }},
-        {"op":"upsert","in":"items","value":{
-            "id":"a0","trackId":"t1","from":0,"durationInFrames":120,"type":"audio","mediaId":"m","volume":0
-        }}
-    ]}"##;
+    let long_patches = r#"[{"id":"v0","durationInFrames":120},{"id":"a0","durationInFrames":120}]"#;
     doc.apply(
-        Command::ApplyJsonPatch {
+        Command::PatchItems {
             composition_id: None,
-            patch_json: long_patch.to_owned(),
+            patches_json: long_patches.to_owned(),
+            repair_transitions: false,
         },
         None,
     )
@@ -367,19 +356,12 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         "audio should be playing across document update"
     );
 
-    let shrink_patch = r##"{"ops":[
-        {"op":"upsert","in":"items","value":{
-            "id":"v0","trackId":"t0","from":0,"durationInFrames":30,"type":"video","mediaId":"m",
-            "sourceWidth":256,"sourceHeight":144,"sourceFps":30,"sourceStart":0,"sourceDuration":60,"speed":1
-        }},
-        {"op":"upsert","in":"items","value":{
-            "id":"a0","trackId":"t1","from":0,"durationInFrames":30,"type":"audio","mediaId":"m","volume":0
-        }}
-    ]}"##;
+    let shrink_patches = r#"[{"id":"v0","durationInFrames":30},{"id":"a0","durationInFrames":30}]"#;
     doc.apply(
-        Command::ApplyJsonPatch {
+        Command::PatchItems {
             composition_id: None,
-            patch_json: shrink_patch.to_owned(),
+            patches_json: shrink_patches.to_owned(),
+            repair_transitions: false,
         },
         None,
     )
@@ -468,5 +450,61 @@ fn engine_api_split_ripple_journal_recovery_and_double_undo_matches_frame_10() {
         orig_frame10, restored_frame10,
         "recovered + double-undone frame 10 must match original pixels byte-for-byte"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_project_checked_preserves_ui_metadata_markers_overlay() {
+    let dir = std::env::temp_dir().join(format!("engine-api-markers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dest = dir.join("project.json");
+    let initial = r##"{
+        "schemaVersion": "2.1",
+        "revision": 1,
+        "id": "p-ui-mk",
+        "name": "UI Markers",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##;
+    std::fs::write(&dest, initial).expect("write initial");
+
+    let mut api = EngineApi::open(initial, HashMap::new()).expect("open");
+    let ui_with_markers = r##"{
+        "id": "p-ui-mk",
+        "name": "UI Markers",
+        "timeline": {
+            "markers": [
+                { "id": "ui-mk-1", "frame": 18, "label": "Drop", "color": "#ff5500" }
+            ]
+        }
+    }"##;
+    api.save_project_checked(&dest, Some(1), Some(ui_with_markers))
+        .expect("save with ui markers");
+    let saved_text = std::fs::read_to_string(&dest).expect("read saved");
+    let parsed = editor_core::project::Project::parse(&saved_text).expect("parse saved");
+    assert_eq!(parsed.timeline.markers().len(), 1);
+    assert_eq!(parsed.timeline.markers()[0].id, "ui-mk-1");
+    assert_eq!(parsed.timeline.markers()[0].frame, 18);
+
+    let ui_cleared_markers = r##"{
+        "id": "p-ui-mk",
+        "name": "UI Markers",
+        "timeline": {
+            "markers": []
+        }
+    }"##;
+    api.save_project_checked(&dest, Some(1), Some(ui_cleared_markers))
+        .expect("save cleared ui markers");
+    let cleared_text = std::fs::read_to_string(&dest).expect("read cleared");
+    let reparsed = editor_core::project::Project::parse(&cleared_text).expect("parse cleared");
+    assert!(reparsed.timeline.markers().is_empty());
+
     let _ = std::fs::remove_dir_all(&dir);
 }

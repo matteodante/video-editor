@@ -1014,7 +1014,7 @@ fn journal_snapshot_encode_decode_and_recover_work_cleanly() {
 }
 
 #[test]
-fn apply_json_patch_root_undo_preserves_subcomposition_edits() {
+fn scoped_structure_root_undo_preserves_subcomposition_edits() {
     let raw = r##"{
         "schemaVersion": "2.1",
         "id": "scoped-undo",
@@ -1040,31 +1040,39 @@ fn apply_json_patch_root_undo_preserves_subcomposition_edits() {
     }"##;
     let mut session = Session::from_json(raw, 1).expect("open");
 
-    // Root timeline edit via applyJsonPatch (simulating root split/upsert).
-    let root_patch = r##"{"ops":[{"op":"upsert","in":"items","value":{"id":"r0","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"}},{"op":"upsert","in":"items","value":{"id":"r1","trackId":"t0","from":30,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"}}]}"##;
     session
         .apply(
-            Command::ApplyJsonPatch {
+            Command::Batch {
                 composition_id: None,
-                patch_json: root_patch.to_owned(),
+                cross_scope: false,
+                commands: vec![
+                    Command::PatchItems {
+                        composition_id: None,
+                        patches_json: r##"[{"id":"r0","durationInFrames":30}]"##.into(),
+                        repair_transitions: false,
+                    },
+                    Command::InsertItems {
+                        composition_id: None,
+                        items_json: r##"[{"id":"r1","trackId":"t0","from":30,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"}]"##.into(),
+                        repair_transitions: false,
+                    },
+                ],
             },
             Some(1),
         )
-        .expect("root patch");
+        .expect("root batch");
 
-    // Independent edit inside subcomposition c1 via applyJsonPatch.
-    let sub_patch = r##"{"ops":[{"op":"upsert","in":"items","composition":"c1","value":{"id":"s0","trackId":"ct0","from":12,"durationInFrames":40,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000"}}]}"##;
     session
         .apply(
-            Command::ApplyJsonPatch {
+            Command::PatchItems {
                 composition_id: Some("c1".into()),
-                patch_json: sub_patch.to_owned(),
+                patches_json: r##"[{"id":"s0","from":12,"durationInFrames":40}]"##.into(),
+                repair_transitions: false,
             },
             Some(2),
         )
         .expect("sub patch");
 
-    // Undoing root patch must restore root items without clobbering c1's edit.
     session.undo(None).expect("undo root");
     assert_eq!(session.project().timeline.layers().len(), 1);
     assert_eq!(
@@ -1362,4 +1370,414 @@ fn a_sync_locked_ripple_that_cuts_a_linked_pair_links_the_right_halves_anew() {
         )
         .expect("ripple");
     assert_cut_pair_links(&session, &file);
+}
+
+#[test]
+fn insert_items_is_strictly_insert_only_with_clean_undo_redo_and_refusals() {
+    let mut session = Session::from_json(&base_project_json(), 1).expect("open");
+    let before_json = session.to_json().expect("initial json");
+
+    let dup_err = session
+        .apply(
+            Command::InsertItems {
+                composition_id: None,
+                items_json: r##"[
+                    {"id":"dup-1","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"},
+                    {"id":"dup-1","trackId":"t0","from":30,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000"}
+                ]"##
+                .into(),
+                repair_transitions: false,
+            },
+            Some(1),
+        )
+        .expect_err("duplicate ids in batch must fail");
+    assert!(
+        matches!(dup_err, SessionError::Invalid { .. }),
+        "{dup_err:?}"
+    );
+    assert_eq!(session.revision(), 1);
+    assert!(!session.is_dirty());
+    assert_eq!(session.undo_depth(None), 0);
+    assert_eq!(session.to_json().expect("unchanged"), before_json);
+
+    let existing_err = session
+        .apply(
+            Command::InsertItems {
+                composition_id: None,
+                items_json: r##"[
+                    {"id":"fresh-1","trackId":"t0","from":0,"durationInFrames":20,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"},
+                    {"id":"clip-0","trackId":"t0","from":20,"durationInFrames":20,"type":"shape","shapeType":"rectangle","fillColor":"#00ff00"}
+                ]"##
+                .into(),
+                repair_transitions: false,
+            },
+            Some(1),
+        )
+        .expect_err("existing item id must fail");
+    assert!(
+        matches!(existing_err, SessionError::Invalid { .. }),
+        "{existing_err:?}"
+    );
+    assert_eq!(session.revision(), 1);
+    assert!(!session.is_dirty());
+    assert_eq!(session.undo_depth(None), 0);
+    assert_eq!(session.to_json().expect("unchanged"), before_json);
+
+    let delta = session
+        .apply(
+            Command::InsertItems {
+                composition_id: None,
+                items_json: r##"[
+                    {"id":"new-a","trackId":"t0","from":120,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#112233"},
+                    {"id":"new-b","trackId":"t0","from":150,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#445566"}
+                ]"##
+                .into(),
+                repair_transitions: false,
+            },
+            Some(1),
+        )
+        .expect("insert new items");
+    assert_eq!(delta.command, "insertItems");
+    assert_eq!(session.revision(), 2);
+    assert!(session.project().timeline.layer("new-a").is_some());
+    assert!(session.project().timeline.layer("new-b").is_some());
+    let inserted_json = session.to_json().expect("inserted json");
+    Project::parse(&inserted_json).expect("parse inserted");
+
+    session.undo(None).expect("undo insert");
+    assert!(session.project().timeline.layer("new-a").is_none());
+    assert!(session.project().timeline.layer("new-b").is_none());
+    assert_eq!(session.to_json().expect("undone"), before_json);
+
+    session.redo(None).expect("redo insert");
+    assert_eq!(session.to_json().expect("redone"), inserted_json);
+}
+
+#[test]
+fn set_markers_validates_sorts_clears_and_round_trips_undo_redo() {
+    use editor_core::project::TimelineMarker;
+
+    let mut session = Session::from_json(&base_project_json(), 1).expect("open");
+    let before_json = session.to_json().expect("initial");
+    assert!(!before_json.contains("\"markers\""));
+
+    let empty_id_err = session
+        .apply(
+            Command::SetMarkers {
+                composition_id: None,
+                markers: vec![TimelineMarker {
+                    id: String::new(),
+                    frame: 10,
+                    label: None,
+                    color: None,
+                }],
+            },
+            Some(1),
+        )
+        .expect_err("empty id must fail");
+    assert!(matches!(empty_id_err, SessionError::Invalid { .. }));
+
+    let neg_frame_err = session
+        .apply(
+            Command::SetMarkers {
+                composition_id: None,
+                markers: vec![TimelineMarker {
+                    id: "m1".into(),
+                    frame: -5,
+                    label: None,
+                    color: None,
+                }],
+            },
+            Some(1),
+        )
+        .expect_err("negative frame must fail");
+    assert!(matches!(neg_frame_err, SessionError::Invalid { .. }));
+    assert_eq!(session.revision(), 1);
+    assert_eq!(session.undo_depth(None), 0);
+
+    let delta = session
+        .apply(
+            Command::SetMarkers {
+                composition_id: None,
+                markers: vec![
+                    TimelineMarker {
+                        id: "m-b".into(),
+                        frame: 30,
+                        label: Some("Chorus".into()),
+                        color: None,
+                    },
+                    TimelineMarker {
+                        id: "m-a".into(),
+                        frame: 10,
+                        label: Some("Intro".into()),
+                        color: Some("#ff5500".into()),
+                    },
+                    TimelineMarker {
+                        id: "m-a2".into(),
+                        frame: 10,
+                        label: None,
+                        color: None,
+                    },
+                ],
+            },
+            Some(1),
+        )
+        .expect("setMarkers");
+    assert_eq!(delta.command, "setMarkers");
+    let ids_after: Vec<&str> = session
+        .project()
+        .timeline
+        .markers()
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(ids_after, vec!["m-a", "m-a2", "m-b"]);
+    let with_markers_json = session.to_json().expect("with markers");
+    let reparsed = Project::parse(&with_markers_json).expect("reparse");
+    assert_eq!(reparsed.timeline.markers().len(), 3);
+
+    session
+        .apply(
+            Command::SetMarkers {
+                composition_id: None,
+                markers: Vec::new(),
+            },
+            Some(2),
+        )
+        .expect("clear markers");
+    assert!(session.project().timeline.markers().is_empty());
+    let cleared_json = session.to_json().expect("cleared");
+    let cleared_val: serde_json::Value = serde_json::from_str(&cleared_json).expect("json");
+    assert!(cleared_val["timeline"].get("markers").is_none());
+
+    session.undo(None).expect("undo clear");
+    assert_eq!(session.to_json().expect("restored"), with_markers_json);
+    session.undo(None).expect("undo set");
+    assert_eq!(session.to_json().expect("initial restored"), before_json);
+    session.redo(None).expect("redo set");
+    assert_eq!(session.to_json().expect("redone"), with_markers_json);
+}
+
+#[test]
+fn remaining_mutators_validate_timeline_invariants_and_roll_back_cleanly() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-inv",
+        "name": "Invariants",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "t-muted", "kind": "video", "visible": true, "muted": true, "volume": 0, "order": 0, "items": [] },
+                { "id": "t-quiet", "kind": "video", "visible": true, "muted": false, "volume": -60, "order": 1, "items": [] },
+                { "id": "t-adj", "kind": "video", "visible": true, "muted": false, "volume": 0, "order": 2, "items": [] },
+                { "id": "t-aud", "kind": "audio", "visible": true, "muted": false, "volume": 0, "order": 3, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "vid-ramp-muted-track",
+                    "type": "video",
+                    "trackId": "t-muted",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m-vid",
+                    "audioSrc": "embedded",
+                    "speedCurve": { "keys": [{ "frame": 0, "speed": 0.5 }, { "frame": 60, "speed": 2.0 }] }
+                },
+                {
+                    "id": "vid-ramp-quiet-track",
+                    "type": "video",
+                    "trackId": "t-quiet",
+                    "from": 0,
+                    "durationInFrames": 60,
+                    "mediaId": "m-vid",
+                    "audioSrc": "embedded",
+                    "volume": 0,
+                    "speedCurve": { "keys": [{ "frame": 0, "speed": 0.5 }, { "frame": 60, "speed": 2.0 }] }
+                },
+                { "id": "sh-a", "type": "shape", "shapeType": "rectangle", "trackId": "t-adj", "from": 0, "durationInFrames": 60 },
+                { "id": "sh-b", "type": "shape", "shapeType": "rectangle", "trackId": "t-adj", "from": 0, "durationInFrames": 60 },
+                { "id": "adj-1", "type": "adjustment", "trackId": "t-adj", "from": 0, "durationInFrames": 60 },
+                { "id": "aud-1", "type": "audio", "trackId": "t-aud", "from": 0, "durationInFrames": 60, "mediaId": "m-aud" }
+            ],
+            "transitions": [],
+            "keyframes": []
+        }
+    }"##;
+    let mut session = Session::from_json(raw, 1).expect("open");
+    let baseline = session.to_json().expect("baseline");
+
+    let assert_refused_clean = |s: &mut Session, cmd: Command, expected_json: &str, rev: u64| {
+        let depth = s.undo_depth(None);
+        let err = s.apply(cmd, Some(rev)).expect_err("must be refused");
+        assert!(matches!(err, SessionError::Invalid { .. }), "{err:?}");
+        assert_eq!(s.revision(), rev);
+        assert_eq!(s.undo_depth(None), depth);
+        let after = s.to_json().expect("to_json after refusal");
+        assert_eq!(after, expected_json);
+        Project::parse(&after).expect("project remains parseable");
+    };
+
+    assert_refused_clean(
+        &mut session,
+        Command::UpdateTrack {
+            composition_id: None,
+            id: "t-muted".into(),
+            order: None,
+            visible: None,
+            solo: None,
+            muted: Some(false),
+            volume: None,
+            locked: None,
+            sync_locked: None,
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::UpdateMixerStrip {
+            strip_id: "t-muted".into(),
+            name: None,
+            volume: None,
+            pan: None,
+            muted: Some(false),
+            solo: None,
+            output_bus_id: None,
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::UpdateMixerStrip {
+            strip_id: "t-quiet".into(),
+            name: None,
+            volume: Some(0.0),
+            pan: None,
+            muted: None,
+            solo: None,
+            output_bus_id: None,
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetItemKeyframes {
+            composition_id: None,
+            item_id: "vid-ramp-quiet-track".into(),
+            keyframes_json: Some(
+                r#"{"itemId":"vid-ramp-quiet-track","lanes":[{"property":"volume","keyframes":[{"frame":0,"value":-60.0,"easing":"linear"}]}]}"#.into(),
+            ),
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetKeyframe {
+            composition_id: None,
+            item_id: "vid-ramp-quiet-track".into(),
+            property: "volume".into(),
+            frame: 0.0,
+            value: editor_core::commands::CommandPropertyValue::Scalar(-60.0),
+            easing: "linear".into(),
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetPropertyLink {
+            composition_id: None,
+            item_id: "sh-a".into(),
+            target_property: "x".into(),
+            source_item_id: "adj-1".into(),
+            source_property: "x".into(),
+            enabled: true,
+            offset_frames: 0.0,
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetPropertyLink {
+            composition_id: None,
+            item_id: "sh-a".into(),
+            target_property: "x".into(),
+            source_item_id: "nonexistent".into(),
+            source_property: "x".into(),
+            enabled: true,
+            offset_frames: 0.0,
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetPropertyLink {
+            composition_id: None,
+            item_id: "sh-a".into(),
+            target_property: "x".into(),
+            source_item_id: "sh-a".into(),
+            source_property: "x".into(),
+            enabled: true,
+            offset_frames: 0.0,
+        },
+        &baseline,
+        1,
+    );
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetPropertyExpression {
+            composition_id: None,
+            item_id: "sh-a".into(),
+            target_property: "x".into(),
+            source: r#"thisComp.layer("aud-1").transform.x"#.into(),
+            enabled: true,
+        },
+        &baseline,
+        1,
+    );
+
+    session
+        .apply(
+            Command::SetPropertyLink {
+                composition_id: None,
+                item_id: "sh-a".into(),
+                target_property: "x".into(),
+                source_item_id: "sh-b".into(),
+                source_property: "x".into(),
+                enabled: true,
+                offset_frames: 0.0,
+            },
+            Some(1),
+        )
+        .expect("valid link sh-a -> sh-b");
+    let linked_json = session.to_json().expect("linked json");
+    Project::parse(&linked_json).expect("linked parses");
+
+    assert_refused_clean(
+        &mut session,
+        Command::SetPropertyLink {
+            composition_id: None,
+            item_id: "sh-b".into(),
+            target_property: "x".into(),
+            source_item_id: "sh-a".into(),
+            source_property: "x".into(),
+            enabled: true,
+            offset_frames: 0.0,
+        },
+        &linked_json,
+        2,
+    );
 }

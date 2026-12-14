@@ -1,4 +1,7 @@
-use super::super::{ProjectError, refuse, types::MaskVertex, types::MetadataValue};
+use super::super::{
+    ProjectError, refuse,
+    types::{MaskVertex, MetadataValue, TimelineMarker},
+};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -301,6 +304,68 @@ pub(super) fn path_vertices_to_value(verts: &[MaskVertex]) -> Value {
             })
             .collect(),
     )
+}
+
+const MARKER_KEYS: &[&str] = &["id", "frame", "label", "color"];
+
+pub(super) fn parse_timeline_markers(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<TimelineMarker>, ProjectError> {
+    let Some(entries) = map.get("markers").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let list = entries
+        .as_array()
+        .ok_or_else(|| refuse(format!("{what}'s `markers` is not a list")))?;
+    let mut markers = Vec::with_capacity(list.len());
+    for (idx, entry) in list.iter().enumerate() {
+        let m_what = format!("{what}'s markers[{idx}]");
+        let obj = object(entry, &m_what)?;
+        warn_unknown_keys(obj, MARKER_KEYS, &m_what, warnings);
+        let id = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| refuse(format!("{m_what}.id must be a non-empty string")))?
+            .to_owned();
+        let frame = obj
+            .get("frame")
+            .and_then(|v| {
+                v.as_i64().or_else(|| {
+                    v.as_f64()
+                        .filter(|f| f.is_finite() && f.fract() == 0.0 && *f <= i64::MAX as f64)
+                        .map(|f| f as i64)
+                })
+            })
+            .filter(|f| *f >= 0)
+            .ok_or_else(|| refuse(format!("{m_what}.frame must be an integer >= 0")))?;
+        let label = match obj.get("label").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| refuse(format!("{m_what}.label must be a string")))?
+                    .to_owned(),
+            ),
+        };
+        let color = match obj.get("color").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| refuse(format!("{m_what}.color must be a string")))?
+                    .to_owned(),
+            ),
+        };
+        markers.push(TimelineMarker {
+            id,
+            frame,
+            label,
+            color,
+        });
+    }
+    markers.sort_by(|a, b| a.frame.cmp(&b.frame).then_with(|| a.id.cmp(&b.id)));
+    Ok(markers)
 }
 
 #[cfg(test)]

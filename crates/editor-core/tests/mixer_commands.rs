@@ -429,16 +429,12 @@ fn a_document_patch_cannot_undo_mixer_state_it_does_not_carry_or_carries_stale()
                 }
             })
             .collect();
-        for ops in [
-            serde_json::json!([{ "op": "set", "key": "tracks", "value": tracks }]),
-            serde_json::json!([{ "op": "upsert", "in": "tracks", "value": t }]),
-        ] {
-            let patch = serde_json::json!({
-                "op": "applyJsonPatch",
-                "patch_json": serde_json::json!({ "ops": ops }).to_string(),
-            });
-            s.apply(cmd(&patch.to_string()), None).unwrap();
-            assert_eq!(mix(&doc(&s)), before, "{name}: {ops}");
-        }
+        let set_tracks = serde_json::json!({
+            "op": "setTracks",
+            "tracksJson": serde_json::Value::Array(tracks).to_string(),
+            "pruneOrphans": false,
+        });
+        s.apply(cmd(&set_tracks.to_string()), None).unwrap();
+        assert_eq!(mix(&doc(&s)), before, "{name}");
     }
 }

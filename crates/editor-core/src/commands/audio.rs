@@ -3,8 +3,9 @@
 //! [`crate::audio::mixer`]); a strip id names a root track or a bus, which share one namespace.
 
 use super::{
-    ChangeKind, Command, InverseOp, SessionDelta, SessionError, keyframes::parse_easing,
-    timeline::has_item_id, timeline_mut,
+    ChangeKind, Command, InverseOp, SessionDelta, SessionError,
+    dispatch::validate_timeline_invariants, keyframes::parse_easing, timeline::has_item_id,
+    timeline_mut,
 };
 use crate::audio::mixer::{
     AudioBus, AudioSend, AutomationLane, FADER_MAX_DB, FADER_MIN_DB, Routing, SEND_MAX_DB,
@@ -15,7 +16,7 @@ use crate::keyframes::{ItemKeyframes, KeyframeLane, UnifiedKeyframe};
 use crate::project::types::{AudioItem, Track};
 use crate::project::{Content, Project, Timeline};
 use editor_types::property::PropertyId;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// The most source channels a clip may name (0-based indices stay below this).
 pub const MAX_SOURCE_CHANNELS: u16 = 64;
@@ -43,13 +44,6 @@ pub struct ChannelTarget {
     pub track_id: String,
     #[serde(default)]
     pub new_item_id: Option<String>,
-}
-
-/// `null` and a missing key differ: `Some(None)` routes to the master, `None` leaves the output alone.
-pub(crate) fn double_option<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
 }
 
 /// A root track's mixer state, as an inverse restores it.
@@ -320,6 +314,10 @@ pub(super) fn exec(
             }
             if let Some(out) = output_bus_id {
                 r.output = out.clone();
+            }
+            if let Err(err) = validate_timeline_invariants(&project.timeline, None) {
+                let _ = apply_inverse(project, &inverse, "updateMixerStrip");
+                return Err(err);
             }
             mixer_delta(delta, &[strip_id]);
             Ok(inverse)

@@ -1,10 +1,11 @@
-//! Authoritative timeline structure commands: replacing tracks, upserting/removing/moving/duplicating
+//! Authoritative timeline structure commands: replacing tracks, inserting/patching/removing/moving/duplicating
 //! items, and updating transitions with exact undo/redo, transition repair, and engine-owned field
 //! preservation.
 
 use super::{
     ChangeKind, Command, DuplicateItemSpec, InverseOp, MoveItemTarget, RemovedItemSnapshot,
     SessionDelta, SessionError, TransitionPropertySpec,
+    dispatch::validate_timeline_invariants,
     nle_trim::repair_timeline_transitions,
     timeline::{
         has_item_id, parse_transition_direction, parse_transition_properties,
@@ -37,7 +38,7 @@ pub(crate) struct TracksAndOrphansUndo {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct UpsertedItemsUndo {
+pub(crate) struct ItemsUndo {
     pub composition_id: Option<String>,
     pub items: Vec<(String, Option<RemovedItemSnapshot>)>,
     pub extrusions: Vec<(String, Option<ExtrusionSettings>)>,
@@ -76,17 +77,6 @@ fn invalid(reason: impl Into<String>) -> SessionError {
 
 fn not_found(what: impl Into<String>) -> SessionError {
     SessionError::NotFound { what: what.into() }
-}
-
-fn validate_timeline_invariants(
-    tl: &Timeline,
-    composition_id: Option<&str>,
-) -> Result<(), SessionError> {
-    let what = composition_id.map_or_else(
-        || "the timeline".to_owned(),
-        |id| format!("composition `{id}`"),
-    );
-    crate::project::validate_timeline(tl, &what).map_err(|e| invalid(e.0))
 }
 
 fn commit_validated(
@@ -272,11 +262,11 @@ pub(super) fn exec(
             *prune_orphans,
             delta,
         ),
-        Command::UpsertItems {
+        Command::InsertItems {
             composition_id,
             items_json,
             repair_transitions,
-        } => exec_upsert_items(
+        } => exec_insert_items(
             project,
             composition_id.as_deref(),
             items_json,
@@ -531,7 +521,7 @@ fn prepare_item_updates(tl: &Timeline, items: &mut [Item]) -> Result<bool, Sessi
 
 fn finish_item_updates(
     project: &mut Project,
-    mut undo: UpsertedItemsUndo,
+    mut undo: ItemsUndo,
     has_comp_ref: bool,
     repair_transitions: bool,
     changed_ids: &[String],
@@ -545,7 +535,7 @@ fn finish_item_updates(
         validate_timeline_invariants(timeline_mut(project, comp_id)?, comp_id).err()
     };
     if let Some(err) = check_err {
-        let rollback = InverseOp::RestoreUpsertedItems(Box::new(undo));
+        let rollback = InverseOp::RestoreItems(Box::new(undo));
         let _ = apply_inverse(project, &rollback, cmd_name);
         return Err(err);
     }
@@ -560,20 +550,37 @@ fn finish_item_updates(
     }
     recompute_timeline_derived(timeline_mut(project, undo.composition_id.as_deref())?);
     delta.changes.push(ChangeKind::Items);
-    Ok(InverseOp::RestoreUpsertedItems(Box::new(undo)))
+    Ok(InverseOp::RestoreItems(Box::new(undo)))
 }
 
-fn exec_upsert_items(
+fn map_items_parse_err(err: PatchItemsParseError) -> SessionError {
+    match err {
+        PatchItemsParseError::Parse(reason) => SessionError::Parse { reason },
+        PatchItemsParseError::Invalid(reason) => SessionError::Invalid { reason },
+        PatchItemsParseError::NotFound(what) => SessionError::NotFound { what },
+    }
+}
+
+fn exec_insert_items(
     project: &mut Project,
     composition_id: Option<&str>,
     items_json: &str,
     repair_transitions: bool,
     delta: &mut SessionDelta,
 ) -> Result<InverseOp, SessionError> {
-    let mut parsed =
-        parse_items_json(items_json).map_err(|e| SessionError::Parse { reason: e.0 })?;
-    let has_comp_ref =
-        prepare_item_updates(timeline_mut(project, composition_id)?, &mut parsed.items)?;
+    let mut parsed = parse_items_json(items_json).map_err(map_items_parse_err)?;
+    let has_comp_ref = {
+        let tl = timeline_mut(project, composition_id)?;
+        for item in &parsed.items {
+            if has_item_id(tl, item.id()) {
+                return Err(invalid(format!(
+                    "item `{}` already exists; use patchItems to update existing items",
+                    item.id()
+                )));
+            }
+        }
+        prepare_item_updates(tl, &mut parsed.items)?
+    };
 
     let mut prior_items = Vec::with_capacity(parsed.items.len());
     let mut prior_extrusions = Vec::new();
@@ -582,14 +589,11 @@ fn exec_upsert_items(
         let tl = timeline_mut(project, composition_id)?;
         for item in parsed.items {
             let id = item.id().to_owned();
-            let is_layer = matches!(item, Item::Image(_));
             let span = item.span();
             let prev = upsert_single_item(tl, item);
             if let Some(ext) = parsed.extrusions.remove(&id) {
                 let prev_ext = tl.extrusions.insert(id.clone(), ext);
                 prior_extrusions.push((id.clone(), prev_ext));
-            } else if !is_layer && let Some(prev_ext) = tl.extrusions.remove(&id) {
-                prior_extrusions.push((id.clone(), Some(prev_ext)));
             }
             prior_items.push((id.clone(), prev));
             changed_ids.push(id.clone());
@@ -600,7 +604,7 @@ fn exec_upsert_items(
 
     finish_item_updates(
         project,
-        UpsertedItemsUndo {
+        ItemsUndo {
             composition_id: composition_id.map(str::to_owned),
             items: prior_items,
             extrusions: prior_extrusions,
@@ -609,7 +613,7 @@ fn exec_upsert_items(
         has_comp_ref,
         repair_transitions,
         &changed_ids,
-        "upsertItems",
+        "insertItems",
         delta,
     )
 }
@@ -623,11 +627,7 @@ fn exec_patch_items(
 ) -> Result<InverseOp, SessionError> {
     let mut parsed = {
         let tl = timeline_mut(project, composition_id)?;
-        parse_patched_items_json(tl, patches_json).map_err(|err| match err {
-            PatchItemsParseError::Parse(reason) => SessionError::Parse { reason },
-            PatchItemsParseError::Invalid(reason) => SessionError::Invalid { reason },
-            PatchItemsParseError::NotFound(what) => SessionError::NotFound { what },
-        })?
+        parse_patched_items_json(tl, patches_json).map_err(map_items_parse_err)?
     };
     let old_spans = parsed.old_spans;
     let has_comp_ref =
@@ -661,7 +661,7 @@ fn exec_patch_items(
 
     finish_item_updates(
         project,
-        UpsertedItemsUndo {
+        ItemsUndo {
             composition_id: composition_id.map(str::to_owned),
             items: prior_items,
             extrusions: prior_extrusions,
@@ -1211,7 +1211,7 @@ pub(super) fn apply_inverse(
                 affected,
             ))
         }
-        InverseOp::RestoreUpsertedItems(undo) => {
+        InverseOp::RestoreItems(undo) => {
             let tl = timeline_mut(project, undo.composition_id.as_deref())?;
             let mut affected = Vec::with_capacity(undo.items.len());
             for (id, prev) in undo.items.iter().rev() {
@@ -1441,25 +1441,23 @@ mod tests {
     }
 
     #[test]
-    fn upsert_move_duplicate_remove_and_transition_update_round_trip() {
+    fn patch_move_duplicate_remove_and_transition_update_round_trip() {
         let mut s = Session::from_json(BASE_DOC, 1).expect("open");
         let initial = s.to_json().expect("initial");
 
-        // 1. UpsertItems updates c1 preserving audioChannelMap=[0] and updates shadowRemoval.
         s.apply(
-            Command::UpsertItems {
+            Command::PatchItems {
                 composition_id: None,
-                items_json: r##"[{
-                    "id": "c1", "type": "video", "trackId": "v1", "from": 0, "durationInFrames": 60,
-                    "mediaId": "m1", "sourceStart": 0, "sourceEnd": 60, "sourceFps": 30, "sourceDuration": 200,
+                patches_json: r##"[{
+                    "id": "c1",
                     "shadowRemoval": { "mark": { "sourceFrame": 9, "x": 0.2, "y": 0.3 } }
                 }]"##
-                .into(),
+                    .into(),
                 repair_transitions: true,
             },
             None,
         )
-        .expect("upsert c1");
+        .expect("patch c1");
         let Content::Video { embedded_audio, .. } = &s.project().timeline.layers[0].content else {
             panic!("expected video");
         };

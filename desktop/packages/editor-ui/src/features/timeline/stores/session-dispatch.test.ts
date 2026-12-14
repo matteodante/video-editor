@@ -486,10 +486,12 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
 
     const ops = sent.map((c) => c.op)
     expect(ops).not.toContain('applyJsonPatch')
+    expect(ops).not.toContain('upsertItems')
     expect(ops).toEqual(
       expect.arrayContaining([
         'setTracks',
-        'upsertItems',
+        'insertItems',
+        'patchItems',
         'moveItems',
         'duplicateItems',
         'addTransition',
@@ -533,7 +535,8 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
         { op: 'setTracks' },
       ],
     })
-    expect(sent.every((c) => c.op !== 'applyJsonPatch')).toBe(true)
+    expect(sent.map((c) => c.op)).not.toContain('applyJsonPatch')
+    expect(sent.map((c) => c.op)).not.toContain('upsertItems')
   })
 
   it('preserves track group/color and reverseConform metadata across real Rust-like projection and cleans on un-reverse', () => {
@@ -783,7 +786,8 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
 
     expect(allOps.length).toBeGreaterThanOrEqual(16)
     expect(allOps).not.toContain('applyJsonPatch')
-    expect(allOps).toContain('upsertItems')
+    expect(allOps).not.toContain('upsertItems')
+    expect(allOps).toContain('insertItems')
     expect(allOps).toContain('addLayerStyle')
     expect(allOps).toContain('removeLayerStyle')
     expect(allOps).toContain('setItemKeyframes')
@@ -868,7 +872,7 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(isTimelineProjectionStale()).toBe(false)
   })
 
-  it('skips upsertItems and undo entries on no-op commitTextMotionEdit and commitMotionModifierEdit', async () => {
+  it('skips insertItems/patchItems and undo entries on no-op commitTextMotionEdit and commitMotionModifierEdit', async () => {
     const { sent } = await openSpySession()
     const beforeDepth = useSessionStore.getState().undoDepth
     const beforeSent = sent.length
@@ -884,7 +888,7 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(useSessionStore.getState().undoDepth).toBe(beforeDepth)
   })
 
-  it('applies addEffect via setItemEffects without clobbering an in-flight split and freezes baseRevision for stale upsertItems', async () => {
+  it('applies addEffect via setItemEffects without clobbering an in-flight split and freezes baseRevision for stale insertItems', async () => {
     useItemsStore.getState().setTracks([
       makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
     ])
@@ -930,18 +934,27 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
           timeline: { items: Array<Record<string, unknown>> }
         }
         const left = splitDoc.timeline.items.find((i) => i.id === 'c1')!
-        left.durationInFrames = 50
-        splitDoc.timeline.items.push({
+        const right = {
           ...left,
           id: 'c1-right',
           from: 50,
           durationInFrames: 50,
-        })
+        }
         const delta = await rawApply(
           {
-            op: 'upsertItems',
-            items_json: JSON.stringify(splitDoc.timeline.items),
-            repair_transitions: false,
+            op: 'batch',
+            commands: [
+              {
+                op: 'patchItems',
+                patches_json: JSON.stringify([{ id: 'c1', durationInFrames: 50 }]),
+                repair_transitions: false,
+              },
+              {
+                op: 'insertItems',
+                items_json: JSON.stringify([right]),
+                repair_transitions: false,
+              },
+            ],
           },
           baseRevision,
           media,
@@ -974,21 +987,18 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     }
     expect(releaseSplit).not.toBeNull()
 
-    // 2. While split is in flight (UI still sees 100f c1), addEffect must send setItemEffects (not upsertItems).
     addEffect('c1', { type: 'gpu-effect', gpuEffectType: 'gpu-brightness', params: { amount: 0.25 } })
 
-    // 3. Also queue a stale upsertItems carrying the pre-split 100f clip; its baseRevision must be
-    // frozen to the pre-split revision (1) so Rust rejects it instead of overlapping c1 over c1-right.
-    const staleClip = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
-    const staleUpsertPromise = useSessionStore
+    const staleClip = { ...useItemsStore.getState().itemById['c1']!, id: 'c-stale', durationInFrames: 100 }
+    const staleInsertPromise = useSessionStore
       .getState()
       .dispatchCommand(
         {
-          op: 'upsertItems',
+          op: 'insertItems',
           items_json: JSON.stringify([staleClip]),
           repair_transitions: false,
         },
-        { type: 'UPDATE_ITEM' },
+        { type: 'ADD_ITEM' },
         undefined,
         undefined,
         undefined,
@@ -1001,27 +1011,27 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
 
     releaseSplit!()
     await splitPromise
-    const staleErr = await staleUpsertPromise
+    const staleErr = await staleInsertPromise
     await useSessionStore.getState().flush()
 
     const effectEntry = seenBaseRevs.find((entry) => entry.op === 'setItemEffects')
     expect(effectEntry).toBeDefined()
-    expect(seenBaseRevs.filter((entry) => entry.op === 'upsertItems')).toEqual([
-      { op: 'upsertItems', baseRevision: 1 },
+    expect(seenBaseRevs.filter((entry) => entry.op === 'insertItems')).toEqual([
+      { op: 'insertItems', baseRevision: 1 },
     ])
     expect(staleErr).toBeInstanceOf(Error)
     expect((staleErr as Error).name).toBe('RevisionConflictError')
 
-    // Final projected timeline: left clip stays 50f WITH the brightness effect, right clip stays 50f, zero overlap.
     const leftAfter = useItemsStore.getState().itemById['c1']
     const rightAfter = useItemsStore.getState().itemById['c1-right']
     expect(leftAfter?.durationInFrames).toBe(50)
     expect(leftAfter?.effects).toHaveLength(1)
     expect(rightAfter?.from).toBe(50)
     expect(rightAfter?.durationInFrames).toBe(50)
+    expect(useItemsStore.getState().itemById['c-stale']).toBeUndefined()
   })
 
-  it('freezes upsertItems baseRevision to lastProjectedRevision when queued while split projectJson() is in flight', async () => {
+  it('freezes insertItems baseRevision to lastProjectedRevision when queued while split projectJson() is in flight', async () => {
     useItemsStore.getState().setTracks([
       makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
     ])
@@ -1066,18 +1076,27 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
           timeline: { items: Array<Record<string, unknown>> }
         }
         const left = splitDoc.timeline.items.find((i) => i.id === 'c1')!
-        left.durationInFrames = 50
-        splitDoc.timeline.items.push({
+        const right = {
           ...left,
           id: 'c1-right',
           from: 50,
           durationInFrames: 50,
-        })
+        }
         const delta = await rawApply(
           {
-            op: 'upsertItems',
-            items_json: JSON.stringify(splitDoc.timeline.items),
-            repair_transitions: false,
+            op: 'batch',
+            commands: [
+              {
+                op: 'patchItems',
+                patches_json: JSON.stringify([{ id: 'c1', durationInFrames: 50 }]),
+                repair_transitions: false,
+              },
+              {
+                op: 'insertItems',
+                items_json: JSON.stringify([right]),
+                repair_transitions: false,
+              },
+            ],
           },
           baseRevision,
           media,
@@ -1124,20 +1143,17 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     // UI store still holds the unprojected 100f clip while lastAcceptedRevision already bumped to 2.
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(100)
 
-    // 2. Two consecutive stale upsertItems mutations (e.g. updateLayerStyle) fire during
-    // await bridge.projectJson(). BOTH must keep immutable baseRevision = 1 even after the
-    // first rejection resyncs the session!
-    const staleClip1 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
-    const staleClip2 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100, label: 'Second stale' }
-    const staleUpsertPromise1 = useSessionStore
+    const staleClip1 = { ...useItemsStore.getState().itemById['c1']!, id: 'c-stale-1', durationInFrames: 100 }
+    const staleClip2 = { ...useItemsStore.getState().itemById['c1']!, id: 'c-stale-2', durationInFrames: 100, label: 'Second stale' }
+    const staleInsertPromise1 = useSessionStore
       .getState()
       .dispatchCommand(
         {
-          op: 'upsertItems',
+          op: 'insertItems',
           items_json: JSON.stringify([staleClip1]),
           repair_transitions: false,
         },
-        { type: 'UPDATE_LAYER_STYLE' },
+        { type: 'ADD_ITEM' },
         undefined,
         undefined,
         undefined,
@@ -1147,15 +1163,15 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
         true,
       )
       .catch((err: unknown) => err)
-    const staleUpsertPromise2 = useSessionStore
+    const staleInsertPromise2 = useSessionStore
       .getState()
       .dispatchCommand(
         {
-          op: 'upsertItems',
+          op: 'insertItems',
           items_json: JSON.stringify([staleClip2]),
           repair_transitions: false,
         },
-        { type: 'UPDATE_LAYER_STYLE' },
+        { type: 'ADD_ITEM' },
         undefined,
         undefined,
         undefined,
@@ -1168,25 +1184,26 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
 
     releaseProjectJson!(await rawProjectJson())
     await splitPromise
-    const [staleErr1, staleErr2] = await Promise.all([staleUpsertPromise1, staleUpsertPromise2])
+    const [staleErr1, staleErr2] = await Promise.all([staleInsertPromise1, staleInsertPromise2])
     await useSessionStore.getState().flush()
 
-    expect(seenBaseRevs.filter((e) => e.op === 'upsertItems')).toEqual([
-      { op: 'upsertItems', baseRevision: 1 },
-      { op: 'upsertItems', baseRevision: 1 },
+    expect(seenBaseRevs.filter((e) => e.op === 'insertItems')).toEqual([
+      { op: 'insertItems', baseRevision: 1 },
+      { op: 'insertItems', baseRevision: 1 },
     ])
     expect(staleErr1).toBeInstanceOf(Error)
     expect((staleErr1 as Error).name).toBe('RevisionConflictError')
     expect(staleErr2).toBeInstanceOf(Error)
     expect((staleErr2 as Error).name).toBe('RevisionConflictError')
 
-    // Zero overlap: left stays [0, 50], right stays [50, 100].
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)
+    expect(useItemsStore.getState().itemById['c-stale-1']).toBeUndefined()
+    expect(useItemsStore.getState().itemById['c-stale-2']).toBeUndefined()
   })
 
-  it('allows consecutive optimistic upsertItems (12 -> 25 during projectJson) without false revision conflicts', async () => {
+  it('allows consecutive optimistic layer style updates (18 -> 25 during projectJson) without false revision conflicts', async () => {
     useItemsStore.getState().setTracks([
       makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
     ])
@@ -1257,7 +1274,7 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     expect(finalStyle?.distance).toBe(25)
   })
 
-  it('rejects stale upsertItems queued behind a split while openWithJournal() is still in flight', async () => {
+  it('rejects stale insertItems queued behind a split while openWithJournal() is still in flight', async () => {
     useItemsStore.getState().setTracks([
       makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
     ])
@@ -1303,13 +1320,22 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
           timeline: { items: Array<Record<string, unknown>> }
         }
         const left = splitDoc.timeline.items.find((i) => i.id === 'c1')!
-        left.durationInFrames = 50
-        splitDoc.timeline.items.push({ ...left, id: 'c1-right', from: 50, durationInFrames: 50 })
+        const right = { ...left, id: 'c1-right', from: 50, durationInFrames: 50 }
         const delta = await rawApply(
           {
-            op: 'upsertItems',
-            items_json: JSON.stringify(splitDoc.timeline.items),
-            repair_transitions: false,
+            op: 'batch',
+            commands: [
+              {
+                op: 'patchItems',
+                patches_json: JSON.stringify([{ id: 'c1', durationInFrames: 50 }]),
+                repair_transitions: false,
+              },
+              {
+                op: 'insertItems',
+                items_json: JSON.stringify([right]),
+                repair_transitions: false,
+              },
+            ],
           },
           baseRevision,
           media,
@@ -1331,21 +1357,20 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     }
     expect(releaseOpen).not.toBeNull()
 
-    // Queue split (non-optimistic) and then TWO stale upsertItems (100f) BEFORE openWithJournal resolves.
     useSessionStore.getState().submitTypedCommand(
       { op: 'splitItems', cuts: [{ itemId: 'c1', frame: 50, newItemId: 'c1-right' }] },
       { type: 'SPLIT_ITEM' },
     )
-    const staleClip1 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100 }
-    const staleClip2 = { ...useItemsStore.getState().itemById['c1']!, durationInFrames: 100, label: 'Stale #2' }
+    const staleClip1 = { ...useItemsStore.getState().itemById['c1']!, id: 'c-open-1', durationInFrames: 100 }
+    const staleClip2 = { ...useItemsStore.getState().itemById['c1']!, id: 'c-open-2', durationInFrames: 100, label: 'Stale #2' }
     useSessionStore.getState().submitTypedCommand(
-      { op: 'upsertItems', items_json: JSON.stringify([staleClip1]), repair_transitions: false },
-      { type: 'UPDATE_LAYER_STYLE' },
+      { op: 'insertItems', items_json: JSON.stringify([staleClip1]), repair_transitions: false },
+      { type: 'ADD_ITEM' },
       { optimisticApply: () => undefined },
     )
     useSessionStore.getState().submitTypedCommand(
-      { op: 'upsertItems', items_json: JSON.stringify([staleClip2]), repair_transitions: false },
-      { type: 'UPDATE_LAYER_STYLE' },
+      { op: 'insertItems', items_json: JSON.stringify([staleClip2]), repair_transitions: false },
+      { type: 'ADD_ITEM' },
       { optimisticApply: () => undefined },
     )
 
@@ -1353,10 +1378,11 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
     await openPromise
     await useSessionStore.getState().flush()
 
-    // BOTH stale upsertItems must have been rejected instead of overwriting c1 back to 100f.
     expect(useItemsStore.getState().itemById['c1']?.durationInFrames).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.from).toBe(50)
     expect(useItemsStore.getState().itemById['c1-right']?.durationInFrames).toBe(50)
+    expect(useItemsStore.getState().itemById['c-open-1']).toBeUndefined()
+    expect(useItemsStore.getState().itemById['c-open-2']).toBeUndefined()
   })
 
   it('applies consecutive updateLayerStyle patches during split projectJson() with zero conflicts and intact geometry', async () => {
@@ -1408,12 +1434,23 @@ describe('Wave 2 structural actions emit typed Rust commands', () => {
         interceptSplitProjectJson = true
         await rawApply(
           {
-            op: 'upsertItems',
-            items_json: JSON.stringify([
-              { ...useItemsStore.getState().itemById['c1']!, from: 0, durationInFrames: 50, sourceEnd: 50 },
-              { ...useItemsStore.getState().itemById['c1']!, id: 'c1-right', from: 50, durationInFrames: 50, sourceStart: 50, sourceEnd: 100 },
-            ]),
-            repair_transitions: false,
+            op: 'batch',
+            commands: [
+              {
+                op: 'patchItems',
+                patches_json: JSON.stringify([
+                  { id: 'c1', from: 0, durationInFrames: 50, sourceEnd: 50 },
+                ]),
+                repair_transitions: false,
+              },
+              {
+                op: 'insertItems',
+                items_json: JSON.stringify([
+                  { ...useItemsStore.getState().itemById['c1']!, id: 'c1-right', from: 50, durationInFrames: 50, sourceStart: 50, sourceEnd: 100 },
+                ]),
+                repair_transitions: false,
+              },
+            ],
           },
           baseRev,
           media,

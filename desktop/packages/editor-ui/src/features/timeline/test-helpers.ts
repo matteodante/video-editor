@@ -167,41 +167,6 @@ export function resetTimelineCompositionTestState() {
   useSessionStore.getState().clearHistory()
 }
 
-type TestSessionOp =
-  | { op: 'upsert'; in: string; value: Record<string, unknown>; composition?: string }
-  | { op: 'remove'; in: string; id: string; composition?: string }
-  | { op: 'set'; key: 'metadata' | 'tracks' | 'masterBusDb' | 'busAudioEq'; value: unknown }
-
-function applyTestPatch(doc: CanonicalProjectDoc, patchJson: string): CanonicalProjectDoc {
-  const next = structuredClone(doc)
-  const parsed = JSON.parse(patchJson) as { ops: TestSessionOp[] }
-  for (const op of parsed.ops) {
-    if (op.op === 'set') {
-      if (op.key === 'metadata') next.metadata = op.value as CanonicalProjectDoc['metadata']
-      else if (op.key === 'tracks') next.timeline.tracks = op.value as TimelineTrack[]
-      else if (op.key === 'masterBusDb') next.timeline.masterBusDb = op.value as number
-      else if (op.key === 'busAudioEq') next.timeline.busAudioEq = op.value as CanonicalProjectDoc['timeline']['busAudioEq']
-      continue
-    }
-    const targetTimeline = op.composition
-      ? next.timeline.compositions?.find((c) => c.id === op.composition)
-      : next.timeline
-    if (!targetTimeline) continue
-    const list = ((targetTimeline as Record<string, unknown>)[op.in] ??= []) as Array<Record<string, unknown>>
-    const idKey = op.in === 'keyframes' ? 'itemId' : 'id'
-    if (op.op === 'upsert') {
-      const id = String(op.value[idKey])
-      const idx = list.findIndex((entry) => String(entry[idKey]) === id)
-      if (idx >= 0) list[idx] = op.value
-      else list.push(op.value)
-    } else if (op.op === 'remove') {
-      const idx = list.findIndex((entry) => String(entry[idKey]) === op.id)
-      if (idx >= 0) list.splice(idx, 1)
-    }
-  }
-  return next
-}
-
 /**
  * Install an in-memory test `SessionBridge` on `window.editorHost` so Vitest specs can verify
  * `useSessionStore` command dispatch, undo, redo, and projection without Electron IPC.
@@ -246,9 +211,6 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
       }
       return after
     }
-    if (cmd.op === 'applyJsonPatch') {
-      return applyTestPatch(after, cmd.patch_json)
-    }
     if (cmd.op === 'setTracks') {
       const scope = getScope()
       if (scope) {
@@ -284,16 +246,33 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
         if (cmd.locked != null) tr.locked = cmd.locked
         if (cmd.sync_locked != null) tr.syncLock = cmd.sync_locked
       }
-    } else if (cmd.op === 'upsertItems') {
+    } else if (cmd.op === 'insertItems') {
       const scope = getScope()
       if (scope) {
         const incoming = JSON.parse(cmd.items_json) as Array<Record<string, unknown>>
         const items = ((scope.items as Array<Record<string, unknown>> | undefined) ??= [])
+        const seen = new Set<string>()
         for (const item of incoming) {
           const id = String(item.id)
-          const idx = items.findIndex((existing) => String(existing.id) === id)
-          if (idx >= 0) items[idx] = item
-          else items.push(item)
+          if (!id || seen.has(id) || items.some((existing) => String(existing.id) === id)) {
+            throw new Error(`insertItems refused duplicate or existing item id ${id}`)
+          }
+          seen.add(id)
+        }
+        for (const item of incoming) {
+          items.push(item)
+        }
+      }
+    } else if (cmd.op === 'setMarkers') {
+      const scope = getScope()
+      if (scope) {
+        const sorted = [...cmd.markers].sort(
+          (a, b) => a.frame - b.frame || a.id.localeCompare(b.id),
+        )
+        if (sorted.length > 0) {
+          scope.markers = sorted
+        } else {
+          delete scope.markers
         }
       }
     } else if (cmd.op === 'patchItems') {

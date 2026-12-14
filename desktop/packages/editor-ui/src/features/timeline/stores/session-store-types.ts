@@ -226,7 +226,7 @@ export const MAX_UNDO_HISTORY = 500
 
 export type SessionStore = SessionStoreState & SessionStoreActions
 
-export interface UpsertProjectionGuard {
+export interface InsertProjectionGuard {
   readonly queuedProjectedRev: number | null
   readonly queuedAuthSeq: number
   readonly hadUnprojectedAuthoritativeAtEnqueue: boolean

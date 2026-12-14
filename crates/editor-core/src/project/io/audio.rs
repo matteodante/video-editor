@@ -669,3 +669,11 @@ pub(super) fn audio_item_to_value(aud: &AudioItem) -> Value {
     }
     Value::Object(am)
 }
+
+pub(crate) fn parse_audio_eq_json(
+    eq_json: &str,
+) -> Result<crate::audio_dsp::AudioEqSettings, ProjectError> {
+    let val: Value =
+        serde_json::from_str(eq_json).map_err(|e| refuse(format!("audio EQ JSON: {e}")))?;
+    audio_eq_from_value(&val).ok_or_else(|| refuse("busAudioEq must be a JSON object"))
+}

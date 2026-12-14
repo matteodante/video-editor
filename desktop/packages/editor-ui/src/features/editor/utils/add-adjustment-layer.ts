@@ -101,7 +101,7 @@ export function addAdjustmentLayer(
     })
   }
   commands.push({
-    op: 'upsertItems',
+    op: 'insertItems',
     composition_id: compId,
     items_json: serializeItemsForSession([adjustmentItem]),
     repair_transitions: false,

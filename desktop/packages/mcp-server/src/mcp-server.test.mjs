@@ -270,7 +270,7 @@ test('rustCommandMatchesCategory covers tracking, text, scene3d, multicam, and s
   assert.equal(rustCommandMatchesCategory({ name: 'setSpeedCurve', domain: 'timeline' }, 'retime'), true)
   assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'stabilization'), true)
   assert.equal(rustCommandMatchesCategory({ name: 'patchItems', domain: 'timeline' }, 'shadow'), true)
-  assert.equal(rustCommandMatchesCategory({ name: 'applyJsonPatch', domain: 'composition' }, 'retime'), false)
+  assert.equal(rustCommandMatchesCategory({ name: 'createComposition', domain: 'composition' }, 'retime'), false)
 })
 
 test('catalog supports unfiltered listing, category, filter, and namespace filters', async () => {
@@ -294,7 +294,11 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.equal(cliCatalog.schemaVersion, '2.1')
   assert.deepEqual(full.commands, cliCatalog.commands)
   assert.ok(full.commands.every((cmd) => typeof cmd.params === 'string' && cmd.params.length > 0))
-  assert.ok(full.cliOnlyCommands.some((cmd) => cmd.name === 'setMarkers'))
+  assert.ok(full.commands.some((cmd) => cmd.name === 'setMarkers'))
+  assert.ok(full.commands.some((cmd) => cmd.name === 'insertItems'))
+  assert.ok(!full.commands.some((cmd) => cmd.name === 'applyJsonPatch'))
+  assert.ok(!full.commands.some((cmd) => cmd.name === 'upsertItems'))
+  assert.deepEqual(full.cliOnlyCommands, [])
   assert.deepEqual(full.cliSubcommands, cliCatalog.cliSubcommands)
   assert.equal(full.totalCliSubcommands, full.cliSubcommands.length)
   assert.ok(full.totalCliSubcommands >= 12)

@@ -480,43 +480,6 @@ pub(super) fn exec(
                 old_path,
             })
         }
-        Command::ApplyJsonPatch {
-            composition_id,
-            patch_json,
-        } => {
-            let targets = crate::project::io::patch_targets(patch_json)
-                .map_err(|reason| SessionError::Parse { reason })?;
-            let root_metadata = targets.metadata.then_some((
-                project.width,
-                project.height,
-                project.fps,
-                project.background,
-            ));
-            let root_master_bus_db = targets.master_bus_db.then_some(project.master_bus_db);
-            let root_bus_audio_eq = targets.bus_audio_eq.then(|| project.bus_audio_eq.clone());
-            let root_timeline = targets.root_timeline.then(|| project.timeline.clone());
-            let compositions = targets
-                .compositions
-                .into_iter()
-                .map(|cid| {
-                    let prev = project.compositions.get(&cid).cloned();
-                    (cid, prev)
-                })
-                .collect();
-
-            let (next, _) = crate::project::io::apply_compat_json_patch(project, None, patch_json)
-                .map_err(|e| SessionError::Parse { reason: e.0 })?;
-            *project = next;
-            delta.changes.push(ChangeKind::Items);
-            Ok(InverseOp::RestorePatchedSections {
-                composition_id: composition_id.clone(),
-                root_metadata,
-                root_master_bus_db,
-                root_bus_audio_eq,
-                root_timeline,
-                compositions,
-            })
-        }
         _ => Err(SessionError::Invalid {
             reason: "unsupported composition command".into(),
         }),

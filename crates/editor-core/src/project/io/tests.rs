@@ -111,51 +111,49 @@ fn engine_owned_mixer_keys_are_not_merged_back_from_a_prior_document() {
 }
 
 #[test]
-fn the_patch_targets_are_the_sections_a_patch_writes() {
-    let targets = patch_targets(
-        r#"{"ops": [
-            {"op": "set", "key": "metadata", "value": {"width": 640, "height": 360, "fps": 24}},
-            {"op": "set", "key": "busAudioEq", "value": {}},
-            {"op": "upsert", "in": "items", "composition": "c1", "value": {"id": "a"}},
-            {"op": "remove", "in": "compositions", "id": "c2"},
-            {"op": "upsert", "in": "compositions", "value": {"id": "c3"}}
-        ]}"#,
-    )
-    .unwrap();
-    let compositions = ["c1", "c2", "c3"].map(String::from).into();
-    assert_eq!(
-        targets,
-        PatchTargets {
-            metadata: true,
-            bus_audio_eq: true,
-            compositions,
-            ..PatchTargets::default()
+fn saved_project_json_clears_engine_markers_without_overlay_and_keeps_ui_overlay_markers() {
+    let prior = r##"{
+        "schemaVersion": "2.1",
+        "id": "p-mk",
+        "name": "Markers",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "markers": [{ "id": "m1", "frame": 10, "label": "Old", "color": "#ff0000" }],
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [],
+            "transitions": [],
+            "keyframes": []
         }
-    );
-    let targets = patch_targets(
-        r#"{"ops": [{"op": "set", "key": "masterBusDb", "value": -3},
-            {"op": "set", "key": "audioBuses", "value": []}]}"#,
-    )
-    .unwrap();
-    let expected = PatchTargets {
-        master_bus_db: true,
-        root_timeline: true,
-        ..PatchTargets::default()
-    };
-    assert_eq!(targets, expected);
-    let targets =
-        patch_targets(r#"{"ops": [{"op": "upsert", "in": "items", "value": {"id": "a"}}]}"#);
-    let expected = PatchTargets {
-        root_timeline: true,
-        ..PatchTargets::default()
-    };
-    assert_eq!(targets.unwrap(), expected);
-    assert_eq!(patch_targets("{}").unwrap(), PatchTargets::default());
-    assert!(
-        patch_targets("{ops")
-            .unwrap_err()
-            .starts_with("invalid patch JSON: ")
-    );
+    }"##;
+    let mut session = crate::session::Session::from_json(prior, 1).expect("open");
+    assert_eq!(session.project().timeline.markers().len(), 1);
+    session
+        .apply(
+            crate::commands::Command::SetMarkers {
+                composition_id: None,
+                markers: Vec::new(),
+            },
+            Some(1),
+        )
+        .expect("clear markers");
+    let cleared_engine = session.to_json().expect("to_json");
+    let cli_saved = saved_project_json(&cleared_engine, Some(prior), None, 2).expect("cli save");
+    let cli_val: serde_json::Value = serde_json::from_str(&cli_saved).expect("parse cli save");
+    assert!(cli_val["timeline"].get("markers").is_none());
+
+    let ui_overlay = r##"{
+        "id": "p-mk",
+        "name": "Markers",
+        "timeline": {
+            "markers": [{ "id": "ui-1", "frame": 24, "label": "UI Beat", "color": "#00ff00" }]
+        }
+    }"##;
+    let desktop_saved =
+        saved_project_json(&cleared_engine, Some(prior), Some(ui_overlay), 2).expect("ui save");
+    let desktop_val: serde_json::Value =
+        serde_json::from_str(&desktop_saved).expect("parse ui save");
+    assert_eq!(desktop_val["timeline"]["markers"][0]["id"], "ui-1");
+    assert_eq!(desktop_val["timeline"]["markers"][0]["frame"], 24);
 }
 
 #[test]
@@ -218,7 +216,7 @@ fn a_patch_and_a_save_keep_or_drop_the_link_of_a_time_remapped_composition_clip_
     // The linked sound project of `audio`'s tests: `inst` (time remapped) and its sound `snd` share a link group.
     let remapped = linked_sound_project(r#", "timeRemap": 0.5"#);
 
-    // Through the patch the editor sends (`ApplyJsonPatch`): a patch that leaves the clip and its sound alone keeps
+    // Through the preview patch path: a patch that leaves the clip and its sound alone keeps
     // their link; upserting them without `linkedGroupId` (unlinking them) lets the sound play, and the project no
     // longer carries the link.
     let patch = |remapped: &Project, ops: serde_json::Value| {
@@ -369,9 +367,9 @@ fn engine_owned(p: &Project) -> String {
     )
 }
 
-/// Patches in the shapes the editor's document sync and an agent's `applyJsonPatch` send, each carrying an older or
-/// missing copy of an engine-owned part next to an edit of its own (a clip or composition 40 frames long). None of
-/// them changes the engine's copy, on the root timeline or inside the composition, and undo and redo keep it too.
+/// Preview compatibility patches and typed session commands each carrying an older or missing copy
+/// of an engine-owned part next to an edit of their own (a clip or composition 40 frames long).
+/// None changes the engine's copy on root or inside the composition, and undo/redo keep it too.
 #[test]
 fn a_document_patch_keeps_every_engine_owned_part_on_the_root_and_inside_a_composition() {
     let original = Project::parse(ENGINE_OWNED).unwrap();
@@ -470,23 +468,130 @@ fn a_document_patch_keeps_every_engine_owned_part_on_the_root_and_inside_a_compo
             kept,
             "{what}: returned JSON holds corrected engine-owned state"
         );
+    }
 
-        // Through the session: the patch, its undo and its redo.
+    let typed_cases: [(&str, crate::commands::Command); 6] = [
+        (
+            "setTracks + patchItems",
+            crate::commands::Command::Batch {
+                composition_id: None,
+                cross_scope: false,
+                commands: vec![
+                    crate::commands::Command::SetTracks {
+                        composition_id: None,
+                        tracks_json: stale_tracks.to_string(),
+                        prune_orphans: false,
+                    },
+                    crate::commands::Command::PatchItems {
+                        composition_id: None,
+                        patches_json: serde_json::json!([audio(
+                            "a",
+                            "ta",
+                            serde_json::json!([1, 0])
+                        )])
+                        .to_string(),
+                        repair_transitions: false,
+                    },
+                ],
+            },
+        ),
+        (
+            "patchItems on root",
+            crate::commands::Command::PatchItems {
+                composition_id: None,
+                patches_json: serde_json::json!([audio("a", "ta", serde_json::json!([0, 1]))])
+                    .to_string(),
+                repair_transitions: false,
+            },
+        ),
+        (
+            "patchItems in composition",
+            crate::commands::Command::PatchItems {
+                composition_id: Some("inner".into()),
+                patches_json: serde_json::json!([audio("ca", "cta", serde_json::json!([1, 1]))])
+                    .to_string(),
+                repair_transitions: false,
+            },
+        ),
+        (
+            "setItemKeyframes preserves controls",
+            crate::commands::Command::Batch {
+                composition_id: None,
+                cross_scope: true,
+                commands: vec![
+                    crate::commands::Command::SetItemKeyframes {
+                        composition_id: None,
+                        item_id: "s".into(),
+                        keyframes_json: Some(
+                            shape_keyframes("s", serde_json::json!([])).to_string(),
+                        ),
+                    },
+                    crate::commands::Command::SetItemKeyframes {
+                        composition_id: Some("inner".into()),
+                        item_id: "cs".into(),
+                        keyframes_json: None,
+                    },
+                    crate::commands::Command::PatchItems {
+                        composition_id: None,
+                        patches_json: serde_json::json!([audio(
+                            "a",
+                            "ta",
+                            serde_json::json!([1, 0])
+                        )])
+                        .to_string(),
+                        repair_transitions: false,
+                    },
+                ],
+            },
+        ),
+        (
+            "upsertComposition",
+            crate::commands::Command::UpsertComposition {
+                composition_id: None,
+                composition_json: inner.to_string(),
+            },
+        ),
+        (
+            "setProjectMetadata + patchItems",
+            crate::commands::Command::Batch {
+                composition_id: None,
+                cross_scope: false,
+                commands: vec![
+                    crate::commands::Command::SetProjectMetadata {
+                        width: Some(1280),
+                        height: Some(720),
+                        fps: Some(30.0),
+                        background: Some([0, 0, 0]),
+                        master_bus_db: None,
+                        working_format: None,
+                        color_management: None,
+                    },
+                    crate::commands::Command::PatchItems {
+                        composition_id: None,
+                        patches_json: serde_json::json!([audio(
+                            "a",
+                            "ta",
+                            serde_json::json!([1, 0])
+                        )])
+                        .to_string(),
+                        repair_transitions: false,
+                    },
+                ],
+            },
+        ),
+    ];
+    for (what, cmd) in typed_cases {
+        let scope = cmd.composition_id().map(str::to_owned);
         let mut session = crate::session::Session::from_json(ENGINE_OWNED, 1).unwrap();
         session
-            .apply(
-                crate::commands::Command::ApplyJsonPatch {
-                    composition_id: None,
-                    patch_json: patch,
-                },
-                None,
-            )
+            .apply(cmd, None)
             .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert!(edited(session.project()), "{what}: applied");
         assert_eq!(engine_owned(session.project()), kept, "{what}: applied");
-        session.undo(None).unwrap();
+        session.undo(scope.as_deref()).unwrap();
         assert!(!edited(session.project()), "{what}: undone");
         assert_eq!(engine_owned(session.project()), kept, "{what}: undone");
-        session.redo(None).unwrap();
+        session.redo(scope.as_deref()).unwrap();
         assert!(edited(session.project()), "{what}: redone");
         assert_eq!(engine_owned(session.project()), kept, "{what}: redone");
     }
@@ -1450,17 +1555,10 @@ fn shadow_removal_preserves_mark_pending_and_extra_fields_through_session_patch_
     assert_eq!(ssr["ranges"][0]["passJobId"], "pass-1");
     assert_eq!(ssr["pieces"][0]["availableUntil"], "2026-12-20T00:00:00Z");
 
-    // Session ApplyJsonPatch updating shadowRemoval + undo/redo round-trip.
-    let patch_cmd = Command::ApplyJsonPatch {
+    let patch_cmd = Command::PatchItems {
         composition_id: None,
-        patch_json: serde_json::json!({
-            "ops": [{
-                "op": "upsert",
-                "in": "items",
-                "value": editor_done["timeline"]["items"][0]
-            }]
-        })
-        .to_string(),
+        patches_json: serde_json::json!([editor_done["timeline"]["items"][0]]).to_string(),
+        repair_transitions: false,
     };
     session.apply(patch_cmd, None).expect("apply shadow patch");
     let after_val: serde_json::Value =
@@ -1624,12 +1722,10 @@ fn shadow_removal_survives_split_reversed_join_merge_and_cross_composition_undo(
         { "startFrame": 40, "endFrame": 90, "credits": 12, "jobId": "j2", "passJobId": "p2" }
     ]);
     s.apply(
-        Command::ApplyJsonPatch {
+        Command::PatchItems {
             composition_id: None,
-            patch_json: serde_json::json!({
-                "ops": [{ "op": "upsert", "in": "items", "value": r_obj }]
-            })
-            .to_string(),
+            patches_json: serde_json::json!([r_obj]).to_string(),
+            repair_transitions: false,
         },
         None,
     )

@@ -436,14 +436,17 @@ fn template_packages_import_with_their_nested_compositions_renamed() {
         "the logo follows its renamed composition"
     );
 
-    // An instance of the imported template draws its own value.
     target
         .apply(
-            command(json!({"op": "applyJsonPatch", "patch": {"ops": [{"op": "upsert", "in": "items",
-                "value": {"id": "c", "type": "composition", "trackId": "v1", "compositionId": "lt-2",
-                          "from": 0, "durationInFrames": 90, "compositionWidth": 1280,
-                          "compositionHeight": 720, "sourceStart": 0, "speed": 1,
-                          "transform": transform(0.0, 0.0, 1280.0, 720.0)}}]}})),
+            command(json!({
+                "op": "insertItems",
+                "itemsJson": json!([{
+                    "id": "c", "type": "composition", "trackId": "v1", "compositionId": "lt-2",
+                    "from": 0, "durationInFrames": 90, "compositionWidth": 1280,
+                    "compositionHeight": 720, "sourceStart": 0, "speed": 1,
+                    "transform": transform(0.0, 0.0, 1280.0, 720.0)
+                }]).to_string()
+            })),
             None,
         )
         .expect("instance");

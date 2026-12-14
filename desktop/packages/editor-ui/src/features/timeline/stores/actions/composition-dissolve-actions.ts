@@ -377,7 +377,7 @@ export function dissolvePreComp(compositionItemId: string): boolean {
   }
   if (restoredItems.length > 0) {
     commands.push({
-      op: 'upsertItems',
+      op: 'insertItems',
       composition_id: compId,
       items_json: serializeItemsForSession(restoredItems),
       repair_transitions: false,

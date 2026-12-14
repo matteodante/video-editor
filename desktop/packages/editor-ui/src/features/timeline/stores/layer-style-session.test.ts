@@ -72,12 +72,12 @@ function flattenCommands(command: EditorCommand | undefined): EditorCommand[] {
   return command.op === 'batch' ? command.commands.flatMap((c) => flattenCommands(c)) : [command]
 }
 
-function findUpsertedItemInCommand(
+function findItemMutationInCommand(
   command: EditorCommand | undefined,
   id: string,
 ): Record<string, unknown> | undefined {
   if (!command) return undefined
-  if (command.op === 'upsertItems') {
+  if (command.op === 'insertItems') {
     const items = JSON.parse(command.items_json) as Array<Record<string, unknown>>
     return items.find((item) => item.id === id)
   }
@@ -87,7 +87,7 @@ function findUpsertedItemInCommand(
   }
   if (command.op === 'batch') {
     for (let i = command.commands.length - 1; i >= 0; i -= 1) {
-      const found = findUpsertedItemInCommand(command.commands[i], id)
+      const found = findItemMutationInCommand(command.commands[i], id)
       if (found) return found
     }
   }
@@ -95,8 +95,8 @@ function findUpsertedItemInCommand(
 }
 
 function upsertedItem(command: EditorCommand | undefined, id: string): Record<string, unknown> {
-  const found = findUpsertedItemInCommand(command, id)
-  if (!found) throw new Error(`no upsert of ${id} in ${command?.op}`)
+  const found = findItemMutationInCommand(command, id)
+  if (!found) throw new Error(`no item edit of ${id} in ${command?.op}`)
   return found
 }
 

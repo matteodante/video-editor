@@ -408,7 +408,7 @@ export function createNullParentForItems(params: {
       prune_orphans: false,
     },
     {
-      op: 'upsertItems',
+      op: 'insertItems',
       composition_id: compId,
       items_json: serializeItemsForSession([normalizeFrameFields(parent)]),
       repair_transitions: false,

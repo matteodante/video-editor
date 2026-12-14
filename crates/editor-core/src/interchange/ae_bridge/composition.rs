@@ -756,6 +756,7 @@ pub(super) fn convert_composition(
         cameras,
         lights,
         extrusions: BTreeMap::new(),
+        markers: Vec::new(),
     };
 
     (timeline, markers)

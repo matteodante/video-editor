@@ -664,9 +664,9 @@ export function problemsIn(rel, source) {
         )
         break
       }
-      if (isStringTok(t) && t.value === 'applyJsonPatch') {
+      if (isStringTok(t) && (t.value === 'applyJsonPatch' || t.value === 'upsertItems')) {
         problems.push(
-          `${rel}: emits legacy 'applyJsonPatch': emit typed Rust EditorCommands via submitTyped / dispatchCommand instead`,
+          `${rel}: emits retired '${t.value}': emit typed Rust EditorCommands (insertItems/patchItems) via submitTyped / dispatchCommand instead`,
         )
         break
       }
@@ -1120,6 +1120,7 @@ function selfTest() {
     ['packages/editor-ui/src/features/timeline/stores/session-patch.ts', 'export function buildTypedCommandFromDiff() {}\n', 1],
     ['packages/editor-ui/src/features/timeline/stores/session-projection.ts', 'export function buildTypedEditorCommand() {}\n', 1],
     ['packages/editor-ui/src/features/editor/utils/foo.ts', "dispatchCommand({ op: 'applyJsonPatch', patch_json: '{}' })\n", 1],
+    ['packages/editor-ui/src/features/editor/utils/foo.ts', "dispatchCommand({ op: 'upsertItems', items_json: '[]' })\n", 1],
     ['packages/editor-ui/src/features/editor/utils/foo.ts', 'executeTimelineCommand("FOO", () => {})\n', 1],
     ['packages/editor-ui/src/features/timeline/stores/session-store.test.ts', "const op = 'applyJsonPatch'\n", 0],
     ['packages/editor-ui/src/features/media-library/services/media-library-service.ts', "import { opfsService } from './opfs-service'\nopfsService.getFile('a')\n", 2],

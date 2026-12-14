@@ -1907,7 +1907,7 @@ fn shadow_removal_ui_fields_and_legacy_metadata_round_trip_through_session() -> 
 }
 
 #[test]
-fn timeline_invariants_guard_patch_upsert_tracks_move_and_duplicate() -> Result<(), String> {
+fn timeline_invariants_guard_patch_insert_tracks_move_and_duplicate() -> Result<(), String> {
     let raw = ok(serde_json::to_string(&full_schema_project_json()), "encode")?;
     let mut session = ok(Session::from_json(&raw, 1), "from_json")?;
     let initial_json = ok(session.to_json(), "initial")?;
@@ -2007,7 +2007,7 @@ fn timeline_invariants_guard_patch_upsert_tracks_move_and_duplicate() -> Result<
 
     assert_refused(
         &mut session,
-        Command::UpsertItems {
+        Command::InsertItems {
             composition_id: None,
             items_json: json!([{
                 "id": "vid-bad",
@@ -2028,7 +2028,7 @@ fn timeline_invariants_guard_patch_upsert_tracks_move_and_duplicate() -> Result<
 
     assert_refused(
         &mut session,
-        Command::UpsertItems {
+        Command::InsertItems {
             composition_id: None,
             items_json: json!([{
                 "id": "ctl-null",
@@ -2045,11 +2045,31 @@ fn timeline_invariants_guard_patch_upsert_tracks_move_and_duplicate() -> Result<
         1,
     )?;
 
+    assert_refused(
+        &mut session,
+        Command::InsertItems {
+            composition_id: None,
+            items_json: json!([{
+                "id": "bad-child",
+                "type": "shape",
+                "shapeType": "rectangle",
+                "trackId": "t-main",
+                "from": 0,
+                "durationInFrames": 30,
+                "transformParent": sample_parent_binding("aud-main")
+            }])
+            .to_string(),
+            repair_transitions: false,
+        },
+        &initial_json,
+        1,
+    )?;
+
     assert!(!session.is_dirty());
 
     ok(
         session.apply(
-            Command::UpsertItems {
+            Command::InsertItems {
                 composition_id: None,
                 items_json: json!([{
                     "id": "vid-muted-track",

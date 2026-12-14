@@ -1,11 +1,47 @@
 use super::{
     ChangeKind, Command, CommandPropertyValue, InverseOp, SessionDelta, SessionError,
-    parse_property_id, timeline_mut,
+    dispatch::validate_timeline_invariants, parse_property_id, timeline_mut,
 };
 use crate::graph::{Expression, Link};
 use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
-use crate::project::Project;
-use editor_types::property::{PropertyKind, PropertyValue};
+use crate::project::{Project, Timeline};
+use editor_types::property::{PropertyId, PropertyKind, PropertyValue};
+use std::collections::HashSet;
+
+fn restore_keyframes(tl: &mut Timeline, item_id: &str, old: Option<ItemKeyframes>) {
+    match old {
+        Some(kf) => {
+            tl.keyframes.insert(item_id.to_owned(), kf);
+        }
+        None => {
+            tl.keyframes.remove(item_id);
+        }
+    }
+}
+
+fn has_property_link_cycle(tl: &Timeline, start_item: &str, start_prop: &PropertyId) -> bool {
+    let mut visited = HashSet::new();
+    let mut stack = vec![(start_item.to_owned(), start_prop.clone())];
+    while let Some((cur_item, cur_prop)) = stack.pop() {
+        let Some(kf) = tl.keyframes.get(&cur_item) else {
+            continue;
+        };
+        for link in kf
+            .links
+            .iter()
+            .filter(|l| l.enabled && l.target == cur_prop)
+        {
+            let next_prop = link.source.clone().unwrap_or_else(|| link.target.clone());
+            if link.source_item == start_item && next_prop == *start_prop {
+                return true;
+            }
+            if visited.insert((link.source_item.clone(), next_prop.clone())) {
+                stack.push((link.source_item.clone(), next_prop));
+            }
+        }
+    }
+    false
+}
 
 pub(super) fn exec(
     project: &mut Project,
@@ -73,6 +109,10 @@ pub(super) fn exec(
                     property: prop_id,
                     keyframes: vec![kf],
                 });
+            }
+            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
+                restore_keyframes(tl, item_id, old);
+                return Err(err);
             }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
@@ -206,6 +246,10 @@ pub(super) fn exec(
                     }
                 }
             }
+            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
+                restore_keyframes(tl, item_id, old);
+                return Err(err);
+            }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {
@@ -223,19 +267,46 @@ pub(super) fn exec(
             enabled,
             offset_frames,
         } => {
+            if !offset_frames.is_finite() {
+                return Err(SessionError::Invalid {
+                    reason: "property link offset_frames must be finite".into(),
+                });
+            }
             let target = parse_property_id(target_property)?;
             let source = parse_property_id(source_property)?;
             let tl = timeline_mut(project, composition_id.as_deref())?;
+            if !super::timeline::has_item_id(tl, item_id) {
+                return Err(SessionError::Invalid {
+                    reason: format!("property link target item `{item_id}` does not exist"),
+                });
+            }
+            if !super::timeline::has_item_id(tl, source_item_id) {
+                return Err(SessionError::Invalid {
+                    reason: format!("property link source item `{source_item_id}` does not exist"),
+                });
+            }
             let old = tl.keyframes.get(item_id).cloned();
             let entry = tl.keyframes.entry(item_id.clone()).or_default();
             entry.links.retain(|l| l.target != target);
             entry.links.push(Link {
-                target,
+                target: target.clone(),
                 source_item: source_item_id.clone(),
                 source: Some(source),
                 enabled: *enabled,
                 offset: *offset_frames,
             });
+            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
+                restore_keyframes(tl, item_id, old);
+                return Err(err);
+            }
+            if *enabled && has_property_link_cycle(tl, item_id, &target) {
+                restore_keyframes(tl, item_id, old);
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "property link on `{item_id}.{target_property}` creates a dependency cycle"
+                    ),
+                });
+            }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {
@@ -285,6 +356,10 @@ pub(super) fn exec(
             entry
                 .expressions
                 .push(Expression::new(target, source.clone(), *enabled));
+            if let Err(err) = validate_timeline_invariants(tl, composition_id.as_deref()) {
+                restore_keyframes(tl, item_id, old);
+                return Err(err);
+            }
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {

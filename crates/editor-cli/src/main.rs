@@ -1618,15 +1618,7 @@ fn catalog_json_value() -> serde_json::Value {
     serde_json::json!({
         "schemaVersion": editor_core::project::SCHEMA_VERSION,
         "commands": Session::catalog(),
-        "cliOnlyCommands": [
-            {
-                "name": "setMarkers",
-                "domain": "timeline",
-                "description": "Replace timeline markers (sorted and deduplicated by frame) via `editor apply`",
-                "params": "{ markers: [{ id, frame, label?, color? }] }",
-                "mutatesTimeline": true,
-            }
-        ],
+        "cliOnlyCommands": [],
         "cliSubcommands": MCP_CLI_ALLOWLIST,
         "effects": catalog_effects_json(),
         "layerStyles": [
@@ -1690,77 +1682,6 @@ fn read_command_spec(spec: &str) -> Result<String, CliError> {
     }
 }
 
-fn normalize_markers_command(val: &serde_json::Value) -> Result<Vec<serde_json::Value>, CliError> {
-    let raw_markers = val
-        .get("markers")
-        .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| structured_parse_error("setMarkers requires a `markers` array".into()))?;
-    let mut normalized = Vec::with_capacity(raw_markers.len());
-    for (idx, item) in raw_markers.iter().enumerate() {
-        let obj = item
-            .as_object()
-            .ok_or_else(|| structured_parse_error(format!("markers[{idx}] must be an object")))?;
-        let id = obj
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                structured_parse_error(format!("markers[{idx}].id must be a non-empty string"))
-            })?;
-        let frame = obj
-            .get("frame")
-            .and_then(serde_json::Value::as_i64)
-            .filter(|f| *f >= 0)
-            .ok_or_else(|| {
-                structured_parse_error(format!("markers[{idx}].frame must be an integer >= 0"))
-            })?;
-        let mut out = serde_json::Map::new();
-        out.insert("id".into(), serde_json::Value::String(id.to_owned()));
-        out.insert("frame".into(), serde_json::json!(frame));
-        if let Some(label) = obj.get("label") {
-            let label_str = label.as_str().ok_or_else(|| {
-                structured_parse_error(format!("markers[{idx}].label must be a string"))
-            })?;
-            out.insert(
-                "label".into(),
-                serde_json::Value::String(label_str.to_owned()),
-            );
-        }
-        if let Some(color) = obj.get("color") {
-            let color_str = color.as_str().ok_or_else(|| {
-                structured_parse_error(format!("markers[{idx}].color must be a string"))
-            })?;
-            out.insert(
-                "color".into(),
-                serde_json::Value::String(color_str.to_owned()),
-            );
-        }
-        normalized.push(serde_json::Value::Object(out));
-    }
-    normalized.sort_by(|a, b| {
-        let fa = a
-            .get("frame")
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(0);
-        let fb = b
-            .get("frame")
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(0);
-        fa.cmp(&fb).then_with(|| {
-            let ia = a
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            let ib = b
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            ia.cmp(ib)
-        })
-    });
-    Ok(normalized)
-}
-
 fn normalize_command_json(val: serde_json::Value) -> serde_json::Value {
     editor_core::commands::normalize_command_json(val)
 }
@@ -1809,7 +1730,6 @@ fn apply_commands_to_file(
     };
 
     let mut deltas = Vec::with_capacity(items.len());
-    let mut markers_override: Option<Vec<serde_json::Value>> = None;
 
     for (idx, item_val) in items.into_iter().enumerate() {
         let step_base = if idx == 0 {
@@ -1817,44 +1737,28 @@ fn apply_commands_to_file(
         } else {
             Some(session.revision())
         };
-        if item_val.get("op").and_then(serde_json::Value::as_str) == Some("setMarkers") {
-            let normalized = normalize_markers_command(&item_val)?;
-            let mut delta = session
-                .apply(
-                    Command::ApplyJsonPatch {
-                        composition_id: None,
-                        patch_json: "{\"ops\":[]}".into(),
-                    },
-                    step_base,
-                )
-                .map_err(structured_session_error)?;
-            delta.command = "setMarkers".to_owned();
-            markers_override = Some(normalized);
-            deltas.push(delta);
-        } else {
-            let cmd: Command = serde_json::from_value(normalize_command_json(item_val))
-                .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
-            validate_cli_command_ocio_pre(&cmd)?;
-            let may_change_cm = cli_command_may_change_color_management(&cmd);
-            let prev_cm = may_change_cm
-                .then(|| session.project().color_management.clone())
-                .flatten();
-            let delta = session
-                .apply(cmd, step_base)
-                .map_err(structured_session_error)?;
-            if may_change_cm
-                && let Some(settings) = &session.project().color_management
-                && prev_cm.as_ref() != Some(settings)
-                && let Err(reason) = settings
-                    .check()
-                    .and_then(|()| editor_engine::color_kit::check_settings(settings))
-            {
-                return Err(structured_session_error(
-                    editor_core::commands::SessionError::Invalid { reason },
-                ));
-            }
-            deltas.push(delta);
+        let cmd: Command = serde_json::from_value(normalize_command_json(item_val))
+            .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
+        validate_cli_command_ocio_pre(&cmd)?;
+        let may_change_cm = cli_command_may_change_color_management(&cmd);
+        let prev_cm = may_change_cm
+            .then(|| session.project().color_management.clone())
+            .flatten();
+        let delta = session
+            .apply(cmd, step_base)
+            .map_err(structured_session_error)?;
+        if may_change_cm
+            && let Some(settings) = &session.project().color_management
+            && prev_cm.as_ref() != Some(settings)
+            && let Err(reason) = settings
+                .check()
+                .and_then(|()| editor_engine::color_kit::check_settings(settings))
+        {
+            return Err(structured_session_error(
+                editor_core::commands::SessionError::Invalid { reason },
+            ));
         }
+        deltas.push(delta);
     }
 
     let serialized = session.to_json().map_err(structured_session_error)?;
@@ -1863,13 +1767,6 @@ fn apply_commands_to_file(
     editor_core::project::merge_non_engine_metadata(&mut out_val, &input_val);
     if let Some(out_obj) = out_val.as_object_mut() {
         out_obj.insert("revision".into(), serde_json::json!(session.revision()));
-        if let Some(markers) = markers_override
-            && let Some(tl) = out_obj
-                .get_mut("timeline")
-                .and_then(serde_json::Value::as_object_mut)
-        {
-            tl.insert("markers".into(), serde_json::Value::Array(markers));
-        }
     }
 
     let dest = target.as_path(project_file);
@@ -1915,8 +1812,7 @@ fn validate_cli_command_ocio_pre(cmd: &Command) -> Result<(), CliError> {
 
 fn cli_command_may_change_color_management(cmd: &Command) -> bool {
     match cmd {
-        Command::ApplyJsonPatch { .. }
-        | Command::SetProjectMetadata {
+        Command::SetProjectMetadata {
             color_management: Some(_),
             ..
         } => true,
@@ -2121,8 +2017,12 @@ mod tests {
             .as_array()
             .expect("mask transitions");
         assert!(gpu_tr.len() >= 20 && mask_tr.len() >= 20);
+        assert!(commands.iter().any(|c| c["name"] == "setMarkers"));
+        assert!(commands.iter().any(|c| c["name"] == "insertItems"));
+        assert!(!commands.iter().any(|c| c["name"] == "applyJsonPatch"));
+        assert!(!commands.iter().any(|c| c["name"] == "upsertItems"));
         let cli_only = val["cliOnlyCommands"].as_array().expect("cliOnlyCommands");
-        assert!(cli_only.iter().any(|c| c["name"] == "setMarkers"));
+        assert!(cli_only.is_empty());
         let cli_subs = val["cliSubcommands"].as_array().expect("cliSubcommands");
         assert_eq!(cli_subs.len(), MCP_CLI_ALLOWLIST.len());
         for expected in [
@@ -2269,6 +2169,40 @@ mod tests {
         assert_eq!(saved["revision"], 2);
         assert_eq!(saved["timeline"]["markers"][0]["id"], "a");
         assert_eq!(saved["timeline"]["markers"][1]["id"], "b");
+
+        let cleared = apply_commands_to_file(
+            &project_path,
+            r#"{"op":"setMarkers","markers":[]}"#,
+            Some(2),
+            ApplyTarget::InPlace,
+        )
+        .expect("clear markers");
+        assert_eq!(cleared.revision, 3);
+        let after_clear: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read cleared"))
+                .expect("json cleared");
+        assert!(
+            after_clear["timeline"].get("markers").is_none(),
+            "clearing markers via setMarkers([]) must not resurrect prior markers from disk"
+        );
+        assert!(
+            apply_commands_to_file(
+                &project_path,
+                r#"{"op":"setMarkers","markers":[{"id":"","frame":5}]}"#,
+                Some(3),
+                ApplyTarget::InPlace,
+            )
+            .is_err()
+        );
+        assert!(
+            apply_commands_to_file(
+                &project_path,
+                r#"{"op":"setMarkers","markers":[{"id":"neg","frame":-1}]}"#,
+                Some(3),
+                ApplyTarget::InPlace,
+            )
+            .is_err()
+        );
     }
 
     #[test]

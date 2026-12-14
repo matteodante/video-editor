@@ -81,12 +81,7 @@ function installRefusingSession(): RefusingSession {
       const cmd = typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command
       // The reader runs on every mutation: one that would leave a reversed video item is refused.
       const findReversedInCommand = (c: EditorCommand): { id?: string } | undefined => {
-        if (c.op === 'applyJsonPatch') {
-          const patched = JSON.parse(c.patch_json) as { ops: Array<{ value?: { id?: string; type?: string; isReversed?: boolean } }> }
-          const hit = patched.ops.find((op) => op.value?.type === 'video' && op.value.isReversed)
-          return hit?.value
-        }
-        if (c.op === 'upsertItems') {
+        if (c.op === 'insertItems') {
           const list = JSON.parse(c.items_json) as Array<{ id?: string; type?: string; isReversed?: boolean }>
           return list.find((item) => item.type === 'video' && item.isReversed)
         }

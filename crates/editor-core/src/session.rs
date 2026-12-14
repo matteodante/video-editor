@@ -240,8 +240,7 @@ impl Session {
 
 fn command_can_add_shadow_removals(cmd: &Command) -> bool {
     match cmd {
-        Command::ApplyJsonPatch { .. }
-        | Command::UpsertItems { .. }
+        Command::InsertItems { .. }
         | Command::PatchItems { .. }
         | Command::UpsertComposition { .. } => true,
         Command::Batch { commands, .. } => commands.iter().any(command_can_add_shadow_removals),
@@ -273,8 +272,7 @@ fn apply_shadow_removals_step(
         return;
     }
     match cmd {
-        Command::ApplyJsonPatch { patch_json, .. } => map.update_from_patch(patch_json),
-        Command::UpsertItems {
+        Command::InsertItems {
             composition_id,
             items_json,
             ..

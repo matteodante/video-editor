@@ -468,7 +468,7 @@ pub(crate) enum InverseOp {
         old_bus_audio_eq: Option<Option<crate::audio_dsp::AudioEqSettings>>,
     },
     RestoreTracksAndOrphans(Box<structure::TracksAndOrphansUndo>),
-    RestoreUpsertedItems(Box<structure::UpsertedItemsUndo>),
+    RestoreItems(Box<structure::ItemsUndo>),
     RestoreRemovedItems(Box<structure::RemovedItemsUndo>),
     RestoreMovedItems(Box<structure::MovedItemsUndo>),
     RemoveDuplicatedItems(Box<structure::DuplicatedItemsUndo>),
@@ -494,6 +494,10 @@ pub(crate) enum InverseOp {
     RestoreMediaPath {
         media_id: String,
         old_path: Option<String>,
+    },
+    RestoreMarkers {
+        composition_id: Option<String>,
+        markers: Vec<crate::project::TimelineMarker>,
     },
     RestorePatchedSections {
         composition_id: Option<String>,

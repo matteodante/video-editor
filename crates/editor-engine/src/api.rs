@@ -380,8 +380,7 @@ impl EngineApi {
 
     fn command_may_change_color_management(cmd: &Command) -> bool {
         match cmd {
-            Command::ApplyJsonPatch { .. }
-            | Command::SetProjectMetadata {
+            Command::SetProjectMetadata {
                 color_management: Some(_),
                 ..
             } => true,
