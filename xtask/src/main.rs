@@ -26,16 +26,17 @@
 //!       stands in `THIRD_PARTY_NOTICES.md`, each SHA-256 on the line of its version.
 
 use editor_xtask::{
-    DocBudget, built_editor_cli, cargo_cmd, cargo_metadata, check_crate_includes,
-    check_editor_core_purity, check_editor_types_deps, check_json_value_boundary,
-    check_mutable_statics, check_napi_deps, check_napi_tokens, check_ort_and_network_deps,
-    check_path_deps, check_pkg_config_deps, check_platform_crates, check_platform_tokens,
-    check_presentation_tokens, check_unsafe_isolation, create_texture_problems, dependency_closure,
-    doc_hygiene_problems, font_provider_boundary_problems, has_cargo_nextest, leak_problems,
-    licence_problems, npm_cmd, origin_problems, package_rel_dir, packager_ocio_license_problems,
-    pin_problems, platform_file_split_problems, private_refs, run_captured, runtime_envs,
-    rust_files, script_problems, search_path, strip_comments, workspace_members,
-    workspace_packages,
+    DocBudget, allowlist_cap_problems, built_editor_cli, cargo_cmd, cargo_metadata,
+    check_crate_includes, check_editor_core_purity, check_editor_types_deps,
+    check_json_value_boundary, check_mutable_statics, check_napi_deps, check_napi_tokens,
+    check_ort_and_network_deps, check_path_deps, check_pkg_config_deps, check_platform_crates,
+    check_platform_tokens, check_presentation_tokens, check_unsafe_isolation,
+    create_texture_problems, dependency_closure, doc_hygiene_problems,
+    font_provider_boundary_problems, has_cargo_machete, has_cargo_nextest,
+    large_rust_file_problems, leak_problems, licence_problems, npm_cmd, origin_problems,
+    package_rel_dir, packager_ocio_license_problems, pin_problems, platform_file_split_problems,
+    private_refs, run_captured, runtime_envs, rust_files, script_problems, search_path,
+    strip_comments, workspace_members, workspace_packages,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -165,10 +166,17 @@ fn verify() -> ExitCode {
             if !run_cargo("check-boundaries", &["xtask", "check-boundaries"]) {
                 return false;
             }
-            if !run_cargo("build editor-cli", &["build", "-p", "editor-cli"]) {
-                return false;
+            if has_cargo_machete(&cargo, &path) {
+                if !run_cargo(
+                    "machete",
+                    &["machete", "--skip-target-dir", "crates", "xtask"],
+                ) {
+                    return false;
+                }
+            } else {
+                println!("verify: machete skipped (cargo-machete not installed on PATH)");
             }
-            true
+            run_cargo("build editor-cli", &["build", "-p", "editor-cli"])
         })();
 
         let js_res = match js_handle.join() {
@@ -345,6 +353,8 @@ fn check_boundaries() -> ExitCode {
     // Rule 15 (PR-38): strict platform file split and DesktopFontProvider isolation
     problems.extend(platform_file_split_problems(&root, ""));
     problems.extend(font_provider_boundary_problems(&root, ""));
+    problems.extend(allowlist_cap_problems());
+    problems.extend(large_rust_file_problems(&root, ""));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS

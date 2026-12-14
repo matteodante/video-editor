@@ -7,14 +7,22 @@ use std::process::{Command, Stdio};
 
 pub mod private_refs;
 
-pub fn has_cargo_nextest(cargo: &str, path: &std::ffi::OsStr) -> bool {
+fn has_cargo_subcommand(cargo: &str, path: &std::ffi::OsStr, subcommand: &str) -> bool {
     Command::new(cargo)
-        .args(["nextest", "--version"])
+        .args([subcommand, "--version"])
         .env("PATH", path)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
+}
+
+pub fn has_cargo_nextest(cargo: &str, path: &std::ffi::OsStr) -> bool {
+    has_cargo_subcommand(cargo, path, "nextest")
+}
+
+pub fn has_cargo_machete(cargo: &str, path: &std::ffi::OsStr) -> bool {
+    has_cargo_subcommand(cargo, path, "machete")
 }
 
 pub fn cargo_cmd(
@@ -250,6 +258,7 @@ pub const PRESENTATION_TOKENS: &[&str] = &[
     "ntHandle",
 ];
 
+pub const MAX_MUTABLE_STATIC_ALLOWLIST: usize = 28;
 pub const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
     (
         "crates/editor-audio-host/src/host.rs",
@@ -920,6 +929,7 @@ pub fn has_word(code: &str, token: &str) -> bool {
     false
 }
 
+pub const MAX_BRAND_ALLOWLIST: usize = 6;
 pub const BRAND_ALLOWLIST: &[&str] = &[
     "ORIGINS.md",
     "README.md",
@@ -1002,6 +1012,7 @@ pub fn brand_problems(editor_root: &Path) -> Vec<String> {
     problems
 }
 
+pub const MAX_CREATE_TEXTURE_ALLOWLIST: usize = 19;
 pub const CREATE_TEXTURE_ALLOWLIST: &[&str] = &[
     "crates/editor-engine/src/api.rs",
     "crates/editor-engine/src/export.rs",
@@ -1090,6 +1101,7 @@ pub const PERMISSIVE_EXCEPTIONS: &[&str] = &["LLVM-exception"];
 /// Dependencies kept on purpose although the permissive licences cannot satisfy theirs, each with the reason. An entry
 /// matches the crate name and its exact `license` field (`None`: the crate gives only a `license_file`), so a change of
 /// licence fails the check again.
+pub const MAX_LICENCE_EXCEPTIONS: usize = 2;
 pub const LICENCE_EXCEPTIONS: &[(&str, Option<&str>, &str)] = &[
     (
         "cbindgen",
@@ -1812,6 +1824,267 @@ pub fn font_provider_boundary_problems(ve_root: &Path, prefix: &str) -> Vec<Stri
     problems
 }
 
+pub const MAX_RUST_FILE_LINES: usize = 900;
+pub const MAX_LARGE_RUST_FILE_CAPS: usize = 85;
+pub const LARGE_RUST_FILE_CAPS: &[(&str, usize)] = &[
+    ("crates/editor-audio-host/src/ffi/clap.rs", 947),
+    ("crates/editor-bridge/src/playback.rs", 1982),
+    ("crates/editor-cli/src/main.rs", 2649),
+    ("crates/editor-core/src/audio_dsp.rs", 1850),
+    ("crates/editor-core/src/commands/audio.rs", 933),
+    ("crates/editor-core/src/commands/composition.rs", 908),
+    ("crates/editor-core/src/commands/mod.rs", 1249),
+    ("crates/editor-core/src/commands/multicam.rs", 1226),
+    (
+        "crates/editor-core/src/commands/nle_trim/editorial.rs",
+        2051,
+    ),
+    ("crates/editor-core/src/commands/nle_trim/plans.rs", 984),
+    ("crates/editor-core/src/commands/nle_trim/window.rs", 1124),
+    ("crates/editor-core/src/commands/scene3d_lights.rs", 972),
+    ("crates/editor-core/src/commands/structure.rs", 2126),
+    ("crates/editor-core/src/commands/track.rs", 1136),
+    ("crates/editor-core/src/commands/transcript.rs", 2036),
+    ("crates/editor-core/src/cube.rs", 1131),
+    ("crates/editor-core/src/effects.rs", 2543),
+    ("crates/editor-core/src/expression/ae.rs", 1321),
+    ("crates/editor-core/src/expression/builtins.rs", 1182),
+    ("crates/editor-core/src/expression/eval.rs", 2161),
+    ("crates/editor-core/src/expression/parser.rs", 1365),
+    ("crates/editor-core/src/graph.rs", 2421),
+    ("crates/editor-core/src/interchange/aaf.rs", 2858),
+    ("crates/editor-core/src/interchange/fcpxml.rs", 2079),
+    ("crates/editor-core/src/interchange/mod.rs", 1307),
+    ("crates/editor-core/src/interchange/otio.rs", 1368),
+    ("crates/editor-core/src/keyframes.rs", 962),
+    ("crates/editor-core/src/outline.rs", 1058),
+    ("crates/editor-core/src/particles.rs", 1368),
+    ("crates/editor-core/src/project/audio.rs", 1231),
+    ("crates/editor-core/src/project/io/items.rs", 1367),
+    ("crates/editor-core/src/project/io/keyframes.rs", 1075),
+    ("crates/editor-core/src/project/io/patch.rs", 1687),
+    ("crates/editor-core/src/project/io/read.rs", 1088),
+    ("crates/editor-core/src/project/io/text_shape.rs", 1466),
+    ("crates/editor-core/src/property_registry.rs", 1488),
+    ("crates/editor-core/src/puppet.rs", 3085),
+    ("crates/editor-core/src/render_plan/builder.rs", 995),
+    ("crates/editor-core/src/render_plan/hash.rs", 1119),
+    ("crates/editor-core/src/scene3d.rs", 1443),
+    ("crates/editor-core/src/shape.rs", 1406),
+    ("crates/editor-core/src/shape_ops.rs", 1839),
+    ("crates/editor-core/src/subtitle/interchange.rs", 989),
+    ("crates/editor-core/src/text.rs", 1513),
+    ("crates/editor-core/src/text_animator.rs", 1593),
+    ("crates/editor-core/src/transitions.rs", 993),
+    ("crates/editor-engine/src/api.rs", 1876),
+    ("crates/editor-engine/src/audio_mixer.rs", 2804),
+    ("crates/editor-engine/src/audio_out.rs", 1857),
+    ("crates/editor-engine/src/export.rs", 2452),
+    ("crates/editor-engine/src/gltf_loader.rs", 1325),
+    ("crates/editor-engine/src/gop_cache.rs", 1184),
+    ("crates/editor-engine/src/playback/control.rs", 1222),
+    ("crates/editor-engine/src/playback/producer.rs", 1772),
+    ("crates/editor-engine/src/project_collect.rs", 1460),
+    ("crates/editor-engine/src/render_graph/plugins.rs", 944),
+    ("crates/editor-engine/src/render_graph/scene3d.rs", 1484),
+    ("crates/editor-engine/src/render_queue.rs", 1198),
+    ("crates/editor-engine/src/retime.rs", 1056),
+    ("crates/editor-engine/src/reverse_audio.rs", 1330),
+    ("crates/editor-engine/src/roto.rs", 921),
+    ("crates/editor-engine/src/text.rs", 1947),
+    ("crates/editor-engine/src/tracker.rs", 1890),
+    ("crates/editor-engine/src/video.rs", 1535),
+    ("crates/editor-gpu/src/color.rs", 2014),
+    ("crates/editor-gpu/src/compositing/masks.rs", 1524),
+    ("crates/editor-gpu/src/compositing/mod.rs", 2537),
+    ("crates/editor-gpu/src/effect_chain/mod.rs", 929),
+    ("crates/editor-gpu/src/effects/blur.rs", 1527),
+    ("crates/editor-gpu/src/effects/flow.rs", 993),
+    ("crates/editor-gpu/src/effects/particles.rs", 1116),
+    ("crates/editor-gpu/src/interop/d3d11.rs", 1830),
+    ("crates/editor-gpu/src/scene3d/extrude.rs", 1269),
+    ("crates/editor-gpu/src/scene3d/mod.rs", 1354),
+    ("crates/editor-gpu/src/scopes/mod.rs", 1425),
+    ("crates/editor-gpu/src/styles/mod.rs", 1246),
+    ("crates/editor-gpu/src/text.rs", 1724),
+    ("crates/editor-gpu/src/transitions/mod.rs", 1217),
+    ("crates/editor-media/src/audio.rs", 1198),
+    ("crates/editor-media/src/decode.rs", 2076),
+    ("crates/editor-media/src/encode.rs", 2859),
+    ("crates/editor-media/src/probe.rs", 913),
+    ("crates/editor-plugins/src/ofx/ffi/host_impl.rs", 2714),
+    ("crates/editor-plugins/src/ofx/platform/mod.rs", 956),
+    ("crates/editor-vision/src/whisper/mod.rs", 1299),
+];
+
+const _: () = {
+    assert!(MUTABLE_STATIC_ALLOWLIST.len() <= MAX_MUTABLE_STATIC_ALLOWLIST);
+    assert!(CREATE_TEXTURE_ALLOWLIST.len() <= MAX_CREATE_TEXTURE_ALLOWLIST);
+    assert!(BRAND_ALLOWLIST.len() <= MAX_BRAND_ALLOWLIST);
+    assert!(LICENCE_EXCEPTIONS.len() <= MAX_LICENCE_EXCEPTIONS);
+    assert!(LARGE_RUST_FILE_CAPS.len() <= MAX_LARGE_RUST_FILE_CAPS);
+};
+
+pub fn check_allowlist_cap(name: &str, count: usize, max: usize) -> Option<String> {
+    (count > max).then(|| {
+        format!(
+            "{name} has {count} entries, above the frozen cap of {max} (shrink allowlists instead of growing them)"
+        )
+    })
+}
+
+pub fn allowlist_cap_problems() -> Vec<String> {
+    [
+        check_allowlist_cap(
+            "MUTABLE_STATIC_ALLOWLIST",
+            MUTABLE_STATIC_ALLOWLIST.len(),
+            MAX_MUTABLE_STATIC_ALLOWLIST,
+        ),
+        check_allowlist_cap(
+            "CREATE_TEXTURE_ALLOWLIST",
+            CREATE_TEXTURE_ALLOWLIST.len(),
+            MAX_CREATE_TEXTURE_ALLOWLIST,
+        ),
+        check_allowlist_cap(
+            "BRAND_ALLOWLIST",
+            BRAND_ALLOWLIST.len(),
+            MAX_BRAND_ALLOWLIST,
+        ),
+        check_allowlist_cap(
+            "LICENCE_EXCEPTIONS",
+            LICENCE_EXCEPTIONS.len(),
+            MAX_LICENCE_EXCEPTIONS,
+        ),
+        check_allowlist_cap(
+            "LARGE_RUST_FILE_CAPS",
+            LARGE_RUST_FILE_CAPS.len(),
+            MAX_LARGE_RUST_FILE_CAPS,
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn collect_non_test_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if path.is_dir() {
+            if !matches!(name_str, "tests" | "examples" | "benches" | "target")
+                && !name_str.starts_with('.')
+            {
+                collect_non_test_rust_files(&path, out);
+            }
+        } else if name_str.ends_with(".rs")
+            && name_str != "tests.rs"
+            && !name_str.ends_with("_tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
+pub fn rust_file_line_ratchet_problems(
+    root: &Path,
+    scan_dirs: &[&str],
+    max_lines: usize,
+    caps: &[(&str, usize)],
+    prefix: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut cap_map = std::collections::HashMap::with_capacity(caps.len());
+    for &(rel, cap) in caps {
+        if cap_map.insert(rel, cap).is_some() {
+            problems.push(format!(
+                "{prefix}{rel} is duplicated in Rust line-count caps"
+            ));
+        }
+        if cap <= max_lines {
+            problems.push(format!(
+                "{prefix}{rel} has Rust line-count cap {cap} <= {max_lines} (remove unnecessary cap entry)"
+            ));
+        }
+    }
+
+    let mut files = Vec::new();
+    for &dir in scan_dirs {
+        let scan_root = root.join(dir);
+        if !scan_root.is_dir() {
+            problems.push(format!(
+                "{prefix}{dir} directory is missing for Rust line-count check"
+            ));
+            continue;
+        }
+        collect_non_test_rust_files(&scan_root, &mut files);
+    }
+    files.sort();
+    files.dedup();
+
+    let mut seen = std::collections::HashSet::with_capacity(files.len());
+    for file in files {
+        let Ok(rel_path) = file.strip_prefix(root) else {
+            continue;
+        };
+        let rel = rel_path.to_string_lossy().replace('\\', "/");
+        seen.insert(rel.clone());
+        let source = match std::fs::read_to_string(&file) {
+            Ok(source) => source,
+            Err(err) => {
+                problems.push(format!("{prefix}{rel} cannot be read ({err})"));
+                continue;
+            }
+        };
+        let lines = source.lines().count();
+        match cap_map.get(rel.as_str()) {
+            Some(&cap) => {
+                if lines > cap {
+                    problems.push(format!(
+                        "{prefix}{rel} has {lines} lines, exceeding its ratchet cap of {cap} (split the module instead of raising the cap)"
+                    ));
+                } else if lines <= max_lines {
+                    problems.push(format!(
+                        "{prefix}{rel} dropped to {lines} lines (<= {max_lines}); remove its stale entry from the Rust line-count cap table"
+                    ));
+                }
+            }
+            None => {
+                if lines > max_lines {
+                    problems.push(format!(
+                        "{prefix}{rel} has {lines} lines, above the {max_lines}-line limit for non-test Rust files (split into focused submodules)"
+                    ));
+                }
+            }
+        }
+    }
+
+    for &(rel, _) in caps {
+        if !seen.contains(rel) {
+            problems.push(format!(
+                "{prefix}{rel} is listed in the Rust line-count cap table but does not exist as a non-test Rust file (remove stale entry)"
+            ));
+        }
+    }
+
+    problems
+}
+
+pub fn large_rust_file_problems(ve_root: &Path, prefix: &str) -> Vec<String> {
+    rust_file_line_ratchet_problems(
+        ve_root,
+        &["crates"],
+        MAX_RUST_FILE_LINES,
+        LARGE_RUST_FILE_CAPS,
+        prefix,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2131,5 +2404,145 @@ mod tests {
         assert!(
             check_font_provider_boundary("crates/editor-engine/src/fonts.rs", test_only).is_empty()
         );
+    }
+
+    #[test]
+    fn allowlist_caps_enforce_frozen_limits() {
+        assert!(allowlist_cap_problems().is_empty());
+        assert!(
+            check_allowlist_cap(
+                "MUTABLE_STATIC_ALLOWLIST",
+                MAX_MUTABLE_STATIC_ALLOWLIST,
+                MAX_MUTABLE_STATIC_ALLOWLIST,
+            )
+            .is_none()
+        );
+        assert!(
+            check_allowlist_cap(
+                "MUTABLE_STATIC_ALLOWLIST",
+                MAX_MUTABLE_STATIC_ALLOWLIST - 1,
+                MAX_MUTABLE_STATIC_ALLOWLIST,
+            )
+            .is_none()
+        );
+        let over = check_allowlist_cap(
+            "CREATE_TEXTURE_ALLOWLIST",
+            MAX_CREATE_TEXTURE_ALLOWLIST + 1,
+            MAX_CREATE_TEXTURE_ALLOWLIST,
+        )
+        .expect("cap exceeded should report an error");
+        assert!(over.contains("CREATE_TEXTURE_ALLOWLIST"));
+        assert!(over.contains(&format!("cap of {MAX_CREATE_TEXTURE_ALLOWLIST}")));
+    }
+
+    #[test]
+    fn rust_file_line_ratchet_checks_limits_stale_caps_and_skips_tests() {
+        let unique = format!(
+            "xtask-line-ratchet-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let root = std::env::temp_dir().join(unique);
+        let write_lines = |rel: &str, count: usize| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let content = "fn f() {}\n".repeat(count);
+            std::fs::write(path, content).unwrap();
+        };
+
+        write_lines("crates/a/src/ok_900.rs", 900);
+        write_lines("crates/a/src/at_limit.rs", 900);
+        write_lines("crates/a/src/new_over.rs", 901);
+        write_lines("crates/a/src/legacy_exact.rs", 950);
+        write_lines("crates/a/src/legacy_grew.rs", 951);
+        write_lines("crates/a/src/legacy_shrunk.rs", 900);
+        write_lines("crates/a/src/tests.rs", 1200);
+        write_lines("crates/a/src/foo_tests.rs", 1200);
+        write_lines("crates/a/tests/integration.rs", 1200);
+        write_lines("crates/a/examples/demo.rs", 1200);
+        write_lines("crates/a/benches/perf.rs", 1200);
+
+        let caps = &[
+            ("crates/a/src/legacy_exact.rs", 950),
+            ("crates/a/src/legacy_grew.rs", 950),
+            ("crates/a/src/legacy_shrunk.rs", 950),
+            ("crates/a/src/deleted.rs", 1000),
+            ("crates/a/src/legacy_exact.rs", 950),
+            ("crates/a/src/at_limit.rs", 900),
+        ];
+
+        let problems =
+            rust_file_line_ratchet_problems(&root, &["crates"], MAX_RUST_FILE_LINES, caps, "ve/");
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("ve/crates/a/src/new_over.rs has 901 lines")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|p| {
+                p.contains(
+                    "ve/crates/a/src/legacy_grew.rs has 951 lines, exceeding its ratchet cap of 950",
+                )
+            }),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("ve/crates/a/src/legacy_shrunk.rs dropped to 900 lines")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|p| {
+                p.contains("ve/crates/a/src/deleted.rs is listed in the Rust line-count cap table")
+            }),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("ve/crates/a/src/legacy_exact.rs is duplicated")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|p| {
+                p.contains("ve/crates/a/src/at_limit.rs has Rust line-count cap 900 <= 900")
+            }),
+            "{problems:?}"
+        );
+        assert!(
+            !problems.iter().any(|p| p.contains("ok_900.rs")),
+            "uncapped 900-line file must pass: {problems:?}"
+        );
+        assert!(
+            !problems.iter().any(|p| p.contains("tests.rs")
+                || p.contains("foo_tests.rs")
+                || p.contains("integration.rs")
+                || p.contains("demo.rs")
+                || p.contains("perf.rs")),
+            "test/example/bench files must be skipped: {problems:?}"
+        );
+
+        let missing = rust_file_line_ratchet_problems(&root, &["missing_dir"], 900, &[], "ve/");
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].contains("ve/missing_dir directory is missing"));
+    }
+
+    #[test]
+    fn has_cargo_subcommand_detects_present_and_missing_subcommands() {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        assert!(has_cargo_subcommand(&cargo, &path, "fmt"));
+        assert!(!has_cargo_subcommand(
+            &cargo,
+            &path,
+            "definitely-nonexistent-xtask-subcommand"
+        ));
     }
 }
